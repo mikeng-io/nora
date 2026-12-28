@@ -290,7 +290,8 @@ test("how somebody spent their days is summed for a week or for thirty, and a da
   expect(stat()).toMatch(/At home\d+ hOut\d+ h.*Flat 12.*Trips\d+Longest stay.*Most time withTheo/);
   // Each part is there on a day that was seen whole, however short it was.
   expect([...box.querySelectorAll(".stat-days li")].map((day) => day.querySelectorAll("i[class]").length)).toEqual([0, 3, 3, 3, 3, 3, 3]);
-  expect(stat()).toMatch(/Some of this time can't be read, with nothing for \w+\./);
+  expect(stat()).toContain("Some of this time can't be read.");
+  expect(stat()).not.toContain("with nothing for");
   // Each linked place row is itself the link, including its duration and bar.
   const placeLink = box.querySelector(".stat-bars a.stat-bar")!;
   expect([placeLink.querySelector("span")?.textContent, placeLink.querySelector("b") !== null, placeLink.querySelector("i") !== null]).toEqual(["Flat 12", true, true]);

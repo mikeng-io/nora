@@ -97,6 +97,7 @@
 | design | [design/subagents/worker.md](design/subagents/worker.md) | the worker, a coding harness that is not Nora, driven through a session port inside the computer |
 | design | [design/system/README.md](design/system/README.md) | the whole system: the processes Nora is made of, the stores they share and how they connect |
 | design | [design/system/connections.md](design/system/connections.md) | what an instance is connected to outside: its accounts and providers, how their credentials are kept, and how a new instance is set up |
+| design | [design/system/read-path.md](design/system/read-path.md) | the read path: how everything that shows what Nora holds asks Clearance first, and is checked by it again |
 | design | [design/system/settings.md](design/system/settings.md) | where each fact about how an instance is set up is held, and how a setting is declared and changed |
 | design | [design/voice/README.md](design/voice/README.md) | voice, hearing a woken utterance and answering aloud as a surface of a room |
 | design | [design/voice/live-call.md](design/voice/live-call.md) | the live call: one person talking with Nora aloud, in one open pass of the engagement loop |
@@ -171,6 +172,7 @@
 | adr | [adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md](adr/0052-noras-own-site-accounts-live-in-one-sandbox-read-by-opencli-first.md) | Nora's own site accounts live in one sandbox of their own, read by OpenCLI first and by a free public reader second |
 | adr | [adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md](adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md) | An agent is an instance with a database, a sign-in and processes of its own; one host may hold several |
 | adr | [adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md](adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md) | Settings, rooms and outside credentials live in Nora's database and are changed while she runs |
+| adr | [adr/0055-everything-is-read-on-one-path-with-clearance-in-front.md](adr/0055-everything-is-read-on-one-path-with-clearance-in-front.md) | Everything Nora holds is read on one path, with Clearance in front of the search and asked again after it |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
 | guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |

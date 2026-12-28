@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ScanFace, X } from "lucide-react";
-import { useEffect, useLayoutEffect, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import { q } from "../api/queries";
 import type { Schemas } from "../api/client";
 import { submit } from "../api/submit";
@@ -49,20 +49,32 @@ export function FaceAnswers({ by, busy, chats, onAnswer, Answer = Plain }: { by:
 /** Where the question has no place: a page still empty, which speaks for itself, the map and the graph, where it stands already, under an open window, and beside anything else that waits for an answer or says what happened. */
 const TAKEN = ".world, .faceq, .undone, .drafts, .renewed, .leave, .forgets, dialog[open], [role=dialog]";
 
-/** Whether the page leaves room for a question. It is first put once the page is there, for only then is it known to be empty. What somebody is to be `told` comes on an empty page too: on a first day there may be no other. */
-function useRoom(told: boolean) {
-  const [room, setRoom] = useState(false);
-  useEffect(() => {
-    const main = document.querySelector("main")!;
+/** Whether the question may stand on this page. It never comes into a page that already stands without it:
+ * if recognition had not answered (or something else held the page) when the page showed, it waits for the next page. */
+function useGate(path: string, wants: boolean, told: boolean): boolean {
+  const [gate, setGate] = useState<{ path: string; state: "wait" | "show" | "miss" }>({ path, state: "wait" });
+  const current = gate.path === path ? gate.state : "wait";
+  useLayoutEffect(() => {
+    const main = document.querySelector("main");
+    if (!main) return;
     // A page may keep a side that is not shown, which takes nothing.
     const seen = (what: string) => [...main.querySelectorAll(what)].some((el) => !el.closest("[hidden]"));
-    const look = () => setRoom((was) => !seen(TAKEN) && (told || !seen(".begins")) && (was || !seen(".tacked")));
+    const look = () => {
+      if (seen(".tacked")) return;
+      const room = !seen(TAKEN) && (told || !seen(".begins"));
+      setGate((g) => {
+        const s = g.path === path ? g.state : "wait";
+        if (s === "miss") return g.path === path ? g : { path, state: "miss" };
+        if (s === "show") return room ? (g.path === path ? g : { path, state: "show" }) : { path, state: "miss" };
+        return { path, state: wants && room ? "show" : "miss" };
+      });
+    };
     const watch = new MutationObserver(look);
     watch.observe(main, { childList: true, subtree: true, attributeFilter: ["hidden", "open"] });
     look();
     return () => watch.disconnect();
-  }, [told]);
-  return room;
+  }, [path, wants, told]);
+  return current === "show" && wants;
 }
 
 /** Whom it was put to since the page was loaded, and whether they closed it. */
@@ -97,14 +109,26 @@ function FaceTold({ own, busy, onOff, onYes, onClose }: { own: Schemas["Recognit
  * Where they are recognised without being asked, or in more than they were asked of, it tells them so instead, until they closed it once on any device. */
 export function FacesAsked() {
   const { person } = session.use(), { data, isError } = useQuery(q.recognition), client = useQueryClient();
-  const path = useRouterState({ select: (s) => s.location.pathname });
+  // Follow the resolved route so `<Outlet />` has already swapped when the new page is checked.
+  const path = useRouterState({ select: (s) => s.resolvedLocation?.pathname ?? s.location.pathname });
   const { turn, busy, failure } = useRecognition(), here = put.use();
   /** What they said, told on the page where they said it. */
   const [said, setSaid] = useState<"on" | "off" | null>(null);
   useEffect(() => setSaid(null), [path]);
+  const stay = person === null ? "" : facesAsked.stay(person);
+  const open = person !== null && (here?.stay === stay ? !here.closed : !facesAsked.of(stay));
+  const own = data?.payload, told = own?.state === "included" || own?.state === "on";
+  // A failed answer is told here, also when she cannot be read right after.
+  const wants = person !== null && !said && (own?.state === "unanswered" || (told && own.told === false)) && (!isError || !!failure) && open;
+  const shown = useGate(path, wants, told);
+  const onSeen = useCallback(() => {
+    if (!stay) return;
+    facesAsked.keep(stay);
+    put.set({ stay, closed: false });
+  }, [stay]);
   if (person === null) return null;
-  const stay = facesAsked.stay(person);
   const close = () => {
+    facesAsked.keep(stay);
     put.set({ stay, closed: true });
     setSaid(null);
     requestAnimationFrame(() => settle(document.querySelector<HTMLElement>("main :is(a, button)")));
@@ -120,28 +144,12 @@ export function FacesAsked() {
     requestAnimationFrame(() => settle(document.querySelector<HTMLElement>(".faceask .ib")));
   };
   if (said) return <Card title={t(said === "on" ? "faces.saidYes" : "faces.saidNo")} close={close} label={t("faces.done")}><p role="status">{t(said === "on" ? "faces.afterYes" : "faces.afterNo")}</p></Card>;
-  const open = here?.stay === stay ? !here.closed : !facesAsked.of(stay);
-  const own = data?.payload, told = own?.state === "included" || own?.state === "on";
-  // A failed answer is told here, also when she cannot be read right after.
-  return (own?.state === "unanswered" || (told && own.told === false)) && (!isError || failure) && open ? (
-    <Put stay={stay} told={told}>
-      <Card title={t(told ? "faces.included" : "faces.title")} close={told ? understood : close} label={t(told ? "faces.done" : "faces.close")}>
-        {told ? <FaceTold own={own} busy={busy} onOff={() => void answer("off")} onYes={() => void answer("on")} onClose={understood} /> : <FaceAnswers by="faces-title" busy={busy} chats={own?.group_pictures} onAnswer={(to) => void answer(to)} />}
-        {failure}
-      </Card>
-    </Put>
+  return shown ? (
+    <Card title={t(told ? "faces.included" : "faces.title")} close={told ? understood : close} label={t(told ? "faces.done" : "faces.close")} onSeen={onSeen}>
+      {told ? <FaceTold own={own!} busy={busy} onOff={() => void answer("off")} onYes={() => void answer("on")} onClose={understood} /> : <FaceAnswers by="faces-title" busy={busy} chats={own?.group_pictures} onAnswer={(to) => void answer(to)} />}
+      {failure}
+    </Card>
   ) : null;
-}
-
-/** Shows it where there is room, and keeps that it was shown. */
-function Put({ stay, told, children }: { stay: string; told: boolean; children: ReactNode }) {
-  const room = useRoom(told);
-  useEffect(() => {
-    if (!room) return;
-    facesAsked.keep(stay);
-    put.set({ stay, closed: false });
-  }, [room, stay]);
-  return room ? children : null;
 }
 
 /** Whether a window is open over the page, so the row does not show beside another question. */
@@ -156,11 +164,22 @@ function useUnder(): boolean {
   return under;
 }
 
-function Card({ title, label, close, children }: { title: string; label: string; close: () => void; children: ReactNode }) {
+function Card({ title, label, close, onSeen, children }: { title: string; label: string; close: () => void; onSeen?: () => void; children: ReactNode }) {
   // It keeps its place in the page, so that the keyboard finds back to it.
-  const proving = useProving(), under = useUnder();
+  const proving = useProving(), under = useUnder(), box = useRef<HTMLElement>(null);
+  // Counts as asked only once the region has really been in view.
+  useEffect(() => {
+    if (!onSeen || proving || under || !box.current || typeof IntersectionObserver === "undefined") return;
+    const watch = new IntersectionObserver((entries) => {
+      if (!entries.some((e) => e.isIntersecting)) return;
+      onSeen();
+      watch.disconnect();
+    });
+    watch.observe(box.current);
+    return () => watch.disconnect();
+  }, [onSeen, proving, under]);
   return (
-    <section className="faceask" data-under={under || undefined} hidden={proving} aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
+    <section ref={box} className="faceask" data-under={under || undefined} hidden={proving} aria-labelledby="faces-title" onKeyDown={(e) => { if (e.key === "Escape") (e.preventDefault(), close()); }}>
       <header>
         <ScanFace className="i" aria-hidden="true" />
         <h2 id="faces-title">{title}</h2>

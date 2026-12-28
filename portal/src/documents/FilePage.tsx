@@ -34,8 +34,8 @@ export default function FilePage({ id }: { id: string }) {
     return <One file={made} held={{ key: f.blob.key, name: f.title, type: f.media_type, size: f.size, about: (f.room?.name ? t("file.madeFor", { room: roomName(f.room), when }) : t("file.made", { when })) + (f.revised ? t("join.sentences") + t("file.revised") : "") }} />;
   }
   const unserved = (e: unknown) => e instanceof Unserved;
-  const error = (sent.error && !unserved(sent.error) ? sent.error : null) ?? (made.error && !unserved(made.error) ? made.error : null) ?? (sent.error && made.error ? made.error : null);
   const pending = sent.isPending || made.isPending;
+  const error = pending ? null : (sent.error && !unserved(sent.error) ? sent.error : null) ?? (made.error && !unserved(made.error) ? made.error : null) ?? (sent.error && made.error ? made.error : null);
   const gone = !pending && !error && (sent.data?.outcome === "nothing_found" || unserved(sent.error)) && (made.data?.outcome === "nothing_found" || unserved(made.error));
   return (
     <div className="in wide read">

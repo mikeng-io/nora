@@ -3,7 +3,9 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { live } from "../api/changes";
+import { demo } from "../api/demo";
 import { q } from "../api/queries";
+import { sampleFetch } from "../api/sample/fetch";
 import { sampleMusic } from "../api/sample/music";
 import { session } from "../shell/session";
 import { change, music, type Music } from "./data";
@@ -348,13 +350,22 @@ test("another group's music can be chosen on the page as it was opened, with no 
   at.remove();
 }, 60_000);
 
-test("when nothing has been played yet and the list is absent, the search field and 'Add the first song' give a way on", async () => {
+test("when a group's music is not found, neither the search box nor an add button is offered", async () => {
   absent = true;
   const page = await open();
-  const field = page.at.querySelector<HTMLInputElement>("#music-search")!;
-  const cta = [...page.at.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent === "Add the first song")!;
-  expect([!!field, !!cta]).toEqual([true, true]);
-  await page.press(cta);
-  expect(document.activeElement).toBe(field);
+  expect(page.at.querySelector(".nothing")?.textContent).toBe("Nothing is playing");
+  expect(page.at.querySelector("#music-search")).toBeNull();
+  expect([...page.at.querySelectorAll("button")].map((b) => b.textContent)).toEqual([]);
   await page.end();
+});
+
+test("the empty sample serves an empty music list rather than not found", async () => {
+  demo.signedIn.set(true);
+  demo.answers.set("nothing");
+  try {
+    const answer = await (await sampleFetch(new Request("http://localhost/v1/music/lists?unit=u"))).json();
+    expect([answer.outcome, answer.payload.items]).toEqual(["ok", [{ unit: "u", revision: 0, now: null, next: [], player: null }]]);
+  } finally {
+    demo.answers.set("now");
+  }
 });

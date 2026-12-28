@@ -35,6 +35,12 @@ test("the tab follows the portal's own addresses, and an unknown one is not call
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
   await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
+  // Once recognition has answered on a prior page, the next page opens with the faces region after its heading, not before it.
+  await act(async () => void (await router.navigate({ to: "/settings" })));
+  await vi.waitFor(() => onceDone(() => {
+    const h1 = box.querySelector("main h1"), ask = box.querySelector<HTMLElement>("main section.faceask");
+    expect([h1?.textContent, !!ask, ask?.getAttribute("aria-labelledby"), !!(h1 && ask && (h1.compareDocumentPosition(ask) & Node.DOCUMENT_POSITION_FOLLOWING))]).toEqual(["Settings", true, "faces-title", true]);
+  }), SLOW);
 }, 60_000);
 
 test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {

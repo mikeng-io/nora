@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import contract from "../../contract/v1.json";
+import { api } from "../api/client";
 import { demo } from "../api/demo";
 import * as files from "../api/sample/files";
 import * as merged from "../api/sample/merged";
@@ -200,6 +201,22 @@ test("a file that is gone says so with a heading, and one that cannot be read is
   await open("/files/file-trail");
   await shows(() => expect(box.querySelector(".note.bad span")?.textContent).toBe(t("read.cantRead", { what: t("read.file") })));
   expect([box.querySelector("h1")?.textContent, box.textContent!.includes(t("file.notThere"))]).toEqual([t("read.file"), false]);
+});
+
+test("a file is not called unreadable while the second of its two reads is still under way", async () => {
+  const real = api.GET.bind(api) as (...a: unknown[]) => Promise<unknown>;
+  let finish!: (value: unknown) => void;
+  vi.spyOn(api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => {
+    if (path === "/v1/files/attachments/{id}") return { error: { outcome: "unavailable" }, response: new Response(null, { status: 503 }) };
+    if (path === "/v1/files/exports/{id}") return new Promise((resolve) => { finish = resolve; });
+    return real(path, ...rest);
+  }) as never);
+  await open("/files/file-view");
+  await shows(() => expect(finish).toBeTypeOf("function"));
+  expect([box.querySelector(".note.bad"), !!box.querySelector(".tacked")]).toEqual([null, true]);
+  await act(async () => finish({ data: files.fileItem("file-view"), response: new Response() }));
+  await shows(() => expect(box.querySelector("h1")?.textContent).toBe("the-view-from-the-ridge.png"));
+  expect(box.querySelector(".note.bad")).toBeNull();
 });
 
 test("document previews keep their own headings out of the page outline", async () => {
