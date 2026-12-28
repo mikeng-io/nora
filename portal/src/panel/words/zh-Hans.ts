@@ -1000,4 +1000,17 @@ export const hans: Said = {
   "con.halted": "有人选择继续使用密钥后，她就可以再回答。",
   "con.yet": "她收到下一条消息时，就会知道它能否使用。",
   "con.yetGiven": "提供密钥时它可以使用。她收到下一条消息时，就会知道它是否仍然可以。",
+
+  "bar.back": "返回{page}",
+  "bar.open": "打开{page}",
+  "bar.close": "关闭",
+  "bar.unread": "读取不到",
+  "bar.look.one": "{count} 个要看看",
+  "bar.look.other": "{count} 个要看看",
+  "bar.used": "使用中 {count} 个",
+  "bar.work": "{all} 项中 {count} 项正常",
+  "bar.failed": "{count} 次失败",
+  "dash.busyShort": "她有多忙",
+  "people.noneIn": "在 {room} 还没有人获得任何权限。",
+  "set.runsNow": "正在使用：{now}",
 };

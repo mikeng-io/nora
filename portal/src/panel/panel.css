@@ -1,4 +1,5 @@
 /* The control panel: dense, across all of the window, and loaded only with it. Its colours, type and controls are those of every page (../styles.css). */
+@import "./set.css";
 .in.cp { max-width: none; padding-inline: 40px; }
 .cp > .top { margin-bottom: 28px; align-items: center; }
 /* The button that opens the conversation has the edge of the page to itself, all the way down: here it would lie on switches and on what is told. */
@@ -77,7 +78,7 @@
 .cp-figure { font: 650 34px/1.15 var(--display); letter-spacing: calc(-.02em * var(--tight)); font-variant-numeric: tabular-nums; }
 .cp-change { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
 .cp-spark { height: 44px; padding-top: 6px; }
-.cp-chart { min-width: 0; } .cp [data-slot=chart] { aspect-ratio: auto; width: 100%; height: 100%; } .cp .recharts-text { fill: var(--soft); }
+.cp-chart { min-width: 0; } :is(.cp, .cp-below) [data-slot=chart] { aspect-ratio: auto; width: 100%; height: 100%; } :is(.cp, .cp-below) .recharts-text { fill: var(--soft); }
 /* Nothing in a drawing is pressed, though the library lets a finger choose a bar. */
 .cp [data-slot=chart] :focus { outline: 0; }
 .cp-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--soft); } .cp-key li { display: flex; align-items: center; gap: 7px; }
@@ -292,3 +293,63 @@
 .cp > .cp-give { max-width: 720px; }
 @media (pointer: coarse) { .cp-tools label { min-height: 44px; } }
 @container (max-width: 620px) { .cp-line { grid-template-columns: minmax(0, 1fr); } .cp-line .cp-holds { justify-items: start; max-width: none; text-align: left; } .cp-acts > li:has(.cp-to-unit) { flex-wrap: wrap; } .cp-to-unit { justify-content: flex-start; } }
+
+/* On a phone, held either way (docs/design/web/control-panel.md): rows that open, one thing at a time from below, and the way around at the foot. */
+/* A row: what it is at the left, what it comes to at the right, and all of it pressed. */
+.cp-entry:is([data-slot]) { position: relative; flex-wrap: nowrap; gap: 12px; min-height: 52px; padding: 8px 14px; border: 0; border-radius: 0; }
+.cp-entry [data-slot=item-content] { gap: 1px; min-width: 0; } .cp-entry [data-slot=item-title] { gap: 6px; max-width: 100%; font: 500 16px/1.35 var(--body); } .cp-entry [data-slot=item-title] > .cp-over { min-width: 0; padding: 0; font-weight: inherit; text-align: left; overflow-wrap: anywhere; } .cp-entry [data-slot=item-title] > .i { flex: none; width: 15px; height: 15px; color: var(--copper-t); }
+.cp-entry [data-slot=item-description] { font-size: 13px; line-height: 1.4; color: var(--soft); } .cp-entry [data-slot=item-description]:not(:has(:not(:empty))):empty { display: none; }
+.cp-entry [data-slot=item-actions] { flex: none; gap: 8px; max-width: 58%; min-width: 0; } .cp-entry [data-slot=item-actions] > .i { flex: none; width: 18px; height: 18px; color: var(--soft); } .cp-entry [data-slot=switch] { z-index: 1; }
+.cp-worth { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; color: var(--soft); font-variant-numeric: tabular-nums; }
+.cp-entry .cp-over::after { inset: 0; border-radius: 0; } .cp-entry:active .cp-over::after { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.cp-souls, .cp-folds { border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); overflow: clip; } .cp-souls > li + li, .cp-fold + .cp-fold { border-top: 1px solid var(--p6); }
+.cp-souls .cp-entry { min-height: 60px; } .cp-souls .av { width: 36px; height: 36px; } .cp-entry [data-slot=item-media] { align-self: center; translate: none; } .cp-souls .cp-worth .st { display: inline-flex; align-items: center; gap: 6px; }
+
+/* a card that is one line until it is unfolded */
+.cp-fold h2 { font: 500 16px/1.35 var(--body); letter-spacing: 0; } .cp-fold [data-slot=collapsible-trigger] { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 8px 14px; text-align: left; } .cp-fold [data-slot=collapsible-trigger] > :first-child { flex: 1; } .cp-fold [data-slot=collapsible-trigger] > .small { color: var(--soft); font-variant-numeric: tabular-nums; } .cp-fold [data-slot=collapsible-trigger] > .i { flex: none; width: 18px; height: 18px; color: var(--soft); } .cp-fold [data-slot=collapsible-trigger][data-panel-open] > .i { rotate: 180deg; }
+.cp-fold [data-slot=collapsible-trigger]:focus-visible { outline-offset: -2px; }
+.cp-fold [data-slot=collapsible-content] { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 2px 14px 8px; font-size: 15px; } .cp-fold [data-slot=collapsible-content][hidden] { display: none; } .cp-fold [data-slot=toggle-group] { justify-self: start; } .cp-fold [data-slot=collapsible-content] > .cp-go { min-height: 44px; }
+
+/* the few numbers, side by side as long as each fits */
+.cp-tiles { display: flex; flex-wrap: wrap; border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); overflow: clip; }
+.cp-tile { position: relative; flex: 1 1 30%; display: flex; flex-direction: column; min-width: max-content; padding: 10px 12px; } .cp-tile + .cp-tile { border-left: 1px solid var(--p6); } .cp-tile:has(.note) { min-width: 100%; border-left: 0; }
+.cp-tile h3 { order: 1; width: 0; min-width: 100%; font: 400 13px/1.3 var(--body); letter-spacing: 0; } .cp-tile .cp-over { padding: 0; font-weight: inherit; text-align: left; } .cp-tile .cp-over::after { inset: 0; border-radius: 0; } .cp-tile:active .cp-over::after { background: color-mix(in oklab, var(--ink) 6%, transparent); }
+.cp-tile .cp-figure { font-size: 22px; } .cp-tile .cp-change { order: 2; width: 0; min-width: 100%; } .cp-tile .cp-change [data-slot=badge] { align-items: flex-start; height: auto; white-space: normal; text-align: left; padding: 0; background: none; font-weight: 400; color: var(--soft); } .cp-tile > .note, .cp-tile > :has(button):not(h3) { position: relative; z-index: 1; }
+
+/* what opens from below */
+.cp-below:is([data-slot]) { max-height: calc(100dvh - 40px - env(safe-area-inset-top)); border: 0; border-radius: 22px 22px 0 0; background: var(--raised); box-shadow: var(--shadow); font-size: 16px; --drawer-bleed-background: var(--raised); } .cp-below [data-slot=drawer-swipe-handle]::after { background: var(--p7); width: 40px; }
+[data-slot=drawer-overlay]:has(~ [data-slot=drawer-viewport] > .cp-below) { background: color-mix(in oklab, #000 34%, transparent); backdrop-filter: none; }
+.cp-below [data-slot=drawer-header] { flex-direction: row; align-items: center; gap: 12px; padding: 4px 10px 0 20px; } .cp-below [data-slot=drawer-title] { flex: 1; font: 650 20px/1.25 var(--display); text-align: left; }
+.cp-below-is { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 20px calc(16px + env(safe-area-inset-bottom) + var(--drawer-keyboard-inset, 0px)); } .cp-below-is > .cp-go { min-height: 44px; }
+.cp-change-it { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; } .cp-change-it :is(.cp-count, .cp-text, .cp-seek) { width: 100%; max-width: none; } .cp-change-it .cp-count input { flex: 1; text-align: left; }
+.cp-any:is([data-slot]) { gap: 0; } .cp-any .cp-way-of, .cp-turn { align-items: center; padding: 6px 0; min-height: 48px; } .cp-any .cp-way-of + .cp-way-of { border-top: 1px solid var(--p6); } .cp-any .cp-way-of > [role=radio] { margin-top: 0; } .cp-turn { justify-content: space-between; border-block: 1px solid var(--p6); font-weight: 500; }
+.cp-change-it .cp-ask { grid-column: auto; padding: 0; background: none; font-size: 15px; gap: 12px; } .cp-change-it .cp-ask > p { padding: 12px 14px; border-radius: 12px; background: var(--copper-w); } .cp-change-it .cp-ask > div { flex-direction: column; } .cp-change-it .cp-ask > div > [data-slot=button] { width: 100%; min-height: 48px; font-size: 16px; }
+.cp-whose { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 12px; min-height: 44px; } .cp-whose [data-slot=button] { margin-right: -12px; color: var(--soft); font-weight: 400; }
+
+/* the foot: it has its place to itself, and nothing of the page is under it */
+.cp-bar { display: flex; align-items: center; gap: 4px; width: 100%; height: calc(64px + env(safe-area-inset-bottom)); padding: 0 max(16px, env(safe-area-inset-right)) env(safe-area-inset-bottom) max(16px, env(safe-area-inset-left)); border-top: 1px solid var(--p6); background: var(--canvas); }
+.cp-at { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; min-height: 48px; text-decoration: none; color: var(--ink); } .cp-at > .i { flex: none; width: 24px; height: 24px; margin-left: -6px; } .cp-at > span { display: grid; min-width: 0; line-height: 1.25; } .cp-at :is(b, small) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cp-at b { font: 600 16px/1.3 var(--display); } .cp-at small { font-size: 13px; color: var(--soft); }
+.cp-bar > .ib { flex: none; width: 48px; height: 48px; display: grid; place-items: center; }
+
+@media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
+  :root { scroll-padding-block: 16px calc(76px + env(safe-area-inset-bottom)); }
+  .rail:has(> .cp-bar) { inset: auto 0 0; }
+  .frame.solo .main > .in.cp, .in.cp { display: flex; flex-direction: column; padding: calc(max(20px, env(safe-area-inset-top)) + var(--off)) max(16px, env(safe-area-inset-right)) calc(84px + env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left)); }
+  .cp-of, .cp-back-to { display: none; }
+  /* A page begins with what is on it, and what it is there for stands at its end. */
+  .cp > .top, .cp > .top > div:first-child { display: contents; } .cp > .top h1 { font-size: 26px; margin-bottom: 14px; } .cp:not([data-one]) > .top > div:first-child > h1 + p:last-child { order: 1; margin-top: 28px; font-size: 14px; } .cp[data-one] > .top h1 { margin-bottom: 4px; } .cp[data-one] > .top > div:first-child > p { margin: 0 0 16px; } .cp > .top > :not(:first-child) { align-self: flex-start; margin-bottom: 16px; }
+  .cp:is([data-page=people], [data-page=rooms]):not([data-one]) > .top h1 { margin-bottom: 2px; } .cp:is([data-page=people], [data-page=rooms]):not([data-one]) > .top > div:first-child > h1 + p:is(:last-child, *) { order: 0; margin: 0 0 14px; font-size: 14px; }
+  .cp-top { margin-bottom: 20px; }
+  /* How she is, is the heading of the first page, whose name stands at the foot. */
+  .cp[data-page=overview] > .top h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); margin: 0; }
+  .cp-how, .cp-how:not(:has(+ .cp-needs)) { align-items: flex-start; gap: 10px; margin-bottom: 14px; font-size: 22px; } .cp-how .i { width: 24px; height: 24px; margin-top: 3px; }
+  .cp-needs { gap: 0; margin-bottom: 18px; border-radius: 18px; overflow: clip; background: var(--bad-w); } .cp-needs li + li { border-top: 1px solid color-mix(in oklab, var(--ink) 8%, transparent); } .cp-needs a, .cp-needs li[data-quiet] a { flex-wrap: nowrap; gap: 12px; min-height: 52px; padding: 10px 14px; border-radius: 0; } .cp-needs a > span:not(.cp-go) { flex: 1; } .cp-needs :is(b, li[data-quiet] b) { font-size: 16px; } .cp-needs .cp-go { font-size: 0; gap: 0; min-height: 0; } .cp-needs .cp-go .i { width: 18px; height: 18px; color: var(--soft); }
+  .cp-when { flex-wrap: nowrap; margin: 0 0 8px; } .cp-when h2 { font-size: 16px; } .cp-tiles { margin-bottom: 14px; }
+  .cp-find { margin-bottom: 14px; } .cp-find > [data-slot=input-group] { width: 100%; } .cp > .note { margin: 0 0 16px; }
+  .cp-sides section { padding-bottom: 22px; } .cp-sides h2 { font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); padding-left: 14px; }
+  .cp-sides .cp-sets { border: 1px solid var(--p6); border-radius: 18px; background: var(--raised); overflow: clip; } .cp-sides .cp-sets > li:last-child { border-bottom: 0; }
+  .cp-souls { margin-top: 12px; } .cp-souls + h2 { margin: 20px 0 0 14px; font: 500 14px/1.4 var(--body); letter-spacing: 0; color: var(--soft); } .cp-souls + h2 + .cp-souls { margin-top: 6px; }
+  .cp > .top + .blk { margin-top: 0; } .cp-soul { flex-wrap: nowrap; gap: 14px; } .cp-soul > .av { flex: none; width: 52px; height: 52px; } .cp-top + .person1 { position: static; width: auto; padding: 0; } .cp-top + .person1::before { content: none; }
+}
+/* A phone that makes room for its keyboard has none left for the foot. */
+@media (max-width: 639px) and (max-height: 520px) { .frame:has(.main :is(input, textarea):focus) .cp-bar { display: none; } }

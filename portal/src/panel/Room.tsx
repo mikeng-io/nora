@@ -26,6 +26,7 @@ import { Facts, Head } from "./parts";
 import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registry";
 import { hears, StandsThere, tellsWhere, toolNames } from "./Rooms";
 import { Act, Sure } from "./Sure";
+import { Title } from "./title";
 import { p, type Word } from "./words";
 
 /** How often it is looked whether somebody gave the sign that one waits for, in ms. */
@@ -56,7 +57,7 @@ function One({ place, places }: { place: Place; places: Place[] }) {
   return (
     <>
       <BackToRooms />
-      <div className="cp-top"><span className="tile">{kind === "unit" ? <UsersRound className="i" aria-hidden="true" /> : <Brand of={place.platform ?? ""} />}</span><div><h1>{name}</h1><p className="soft">{kindOf(place)}</p></div>{(kind !== "unit" || removed) && <StandsThere place={place} />}</div>
+      <div className="cp-top"><span className="tile">{kind === "unit" ? <UsersRound className="i" aria-hidden="true" /> : <Brand of={place.platform ?? ""} />}</span><div><Title>{name}</Title><p className="soft">{kindOf(place)}</p></div>{(kind !== "unit" || removed) && <StandsThere place={place} />}</div>
       <div className="cp-one-way">
         <div ref={main} tabIndex={-1}>
           {waiting && <Waits place={place} waiting={waiting} unit={unit} />}

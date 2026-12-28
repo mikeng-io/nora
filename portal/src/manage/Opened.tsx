@@ -252,16 +252,22 @@ function Sum({ who, member, unit, places, stands }: { who: Who; member: Somebody
   return lines.length > 0 && <div className="sum">{lines.map(({ key, waits, says, at, quiet }) => <p key={key} className={quiet ? "small soft" : undefined}>{says.split(GAP)[0]}{at && (quiet ? at : <b>{at}</b>)}{says.split(GAP)[1]}{waits && <span className="soft"> {t(WAITS[waits])}</span>}</p>)}</div>;
 }
 
-/** Where what stands comes from and since when, a deny before all else, and whether it is in force. */
-function Since({ own, places }: { own: Statement[]; places: Place[] }) {
+/** Where what stands comes from and since when, a deny before all else. */
+export function since(own: Statement[], places: Place[]): string | null {
   const first = own.find((s) => s.effect === "deny") ?? own[0];
   if (!first) return null;
   const list = first.sources.find((s) => s.kind === "member_list");
   // Named only where it is another place's list, and one that the viewer manages.
   const from = places.find((p) => p.id === list?.resource && p.id !== first.resource);
+  return t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from ? nameOf(from) : "" });
+}
+/** The same in its place, and whether it is in force. */
+function Since({ own, places }: { own: Statement[]; places: Place[] }) {
+  const says = since(own, places);
+  if (!says) return null;
   return (
     <>
-      <span className="small soft">{t(list ? (from ? "manage.fromListOf" : "manage.fromList") : first.effect === "deny" ? "manage.sinceShut" : "manage.since", { when: clock(first.since), place: from ? nameOf(from) : "" })}</span>
+      <span className="small soft">{says}</span>
       {pending(own) && <span className="small">{notYet(own)}</span>}
     </>
   );

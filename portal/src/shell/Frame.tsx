@@ -36,6 +36,7 @@ import { calm, useCalm } from "./calm";
 import { Avatar, useLooks } from "./people";
 import { useOthers } from "./others";
 import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places";
+import { onPhone, shaped } from "./phone";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
 import { FacesAsked } from "../you/Faces";
@@ -43,19 +44,8 @@ import { Lamp } from "../status/Lamp";
 import { useHer } from "../thread/her";
 import { Rosette } from "../thread/Rosette";
 
-/** Where the places are behind one round button: on a phone, also one that is held sideways. */
-const PHONE = "(max-width: 639px), (max-width: 1099px) and (max-height: 580px)";
-
-function useMedia(query: string): boolean {
-  const [matches, setMatches] = useState(() => matchMedia(query).matches);
-  useEffect(() => {
-    const m = matchMedia(query);
-    const on = () => setMatches(m.matches);
-    m.addEventListener("change", on);
-    return () => m.removeEventListener("change", on);
-  }, [query]);
-  return matches;
-}
+/** Whether the menu stands beside the page with its words. */
+const onWide = shaped(WIDE);
 
 /** The page comes first; the conversation and what draws its cards follow. */
 const Conversation = lazy(() => import("../conversation/Conversation"));
@@ -177,7 +167,7 @@ function Inside({ away }: { away: boolean }) {
   useRings(me?.person.id);
   const offline = useOffline();
   const open = talk.open.use(), rest = calm.use();
-  const wide = useMedia(WIDE), over = !beside.use();
+  const wide = onWide.use(), over = !beside.use();
   const page = useRouterState({ select: ({ location: { pathname } }) => (pathname === "/circle" ? "map" : isPanel(pathname) ? "panel" : null) });
   // Before it is drawn, or it would lie over the page for a moment.
   useLayoutEffect(() => besidePage(page), [page]);
@@ -248,9 +238,9 @@ function Rail({ inert }: { inert: boolean }) {
   const path = useRouterState({ select: (s) => s.location.pathname });
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
-  const wide = useMedia(WIDE), rest = calm.use();
+  const wide = onWide.use(), rest = calm.use();
   const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps(), others = useOthers();
-  const phone = useMedia(PHONE);
+  const phone = onPhone.use();
   if (isPanel(path)) {
     const menu = <Suspense><PanelMenu path={path} phone={phone} /></Suspense>;
     return phone ? <div className="rail" inert={inert}>{menu}</div> : <Glaze className="rail" inert={inert}>{menu}</Glaze>;

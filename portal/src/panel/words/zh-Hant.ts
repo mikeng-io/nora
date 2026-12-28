@@ -1000,4 +1000,17 @@ export const hant: Said = {
   "con.halted": "有人選擇繼續使用密鑰後，她就可以再回答。",
   "con.yet": "她收到下一個訊息時，就會知道它能否使用。",
   "con.yetGiven": "提供密鑰時它可以使用。她收到下一個訊息時，就會知道它是否仍然可以。",
+
+  "bar.back": "返回{page}",
+  "bar.open": "打開{page}",
+  "bar.close": "關閉",
+  "bar.unread": "讀取不到",
+  "bar.look.one": "{count} 個要看看",
+  "bar.look.other": "{count} 個要看看",
+  "bar.used": "使用中 {count} 個",
+  "bar.work": "{all} 項中 {count} 項正常",
+  "bar.failed": "{count} 次失敗",
+  "dash.busyShort": "她有多忙",
+  "people.noneIn": "在 {room} 還沒有人獲得任何權限。",
+  "set.runsNow": "現正使用：{now}",
 };

@@ -999,4 +999,17 @@ export const en = {
   "con.halted": "She can again once somebody goes on with the key.",
   "con.yet": "Whether it works shows with the next message to her.",
   "con.yetGiven": "The key worked when it was given. Whether it still does shows with the next message to her.",
+
+  "bar.back": "Back to {page}",
+  "bar.open": "Open {page}",
+  "bar.close": "Close",
+  "bar.unread": "Can't be read",
+  "bar.look.one": "{count} needs a look",
+  "bar.look.other": "{count} need a look",
+  "bar.used": "{count} in use",
+  "bar.work": "{count} of {all} work",
+  "bar.failed": "{count} failed",
+  "dash.busyShort": "How busy she was",
+  "people.noneIn": "Nobody was given anything in {room}.",
+  "set.runsNow": "Runs now: {now}",
 };

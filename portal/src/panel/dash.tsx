@@ -1,13 +1,16 @@
 // What the cards of the panel are made of: the frame of one, the figure, the chart with its table, and the shares of a whole.
 import { Link } from "@tanstack/react-router";
-import { ArrowDown, ArrowRight, ArrowUp } from "lucide-react";
-import { lazy, Suspense, useId, type ComponentProps, type CSSProperties, type ReactNode } from "react";
+import { ArrowDown, ArrowRight, ArrowUp, ChevronDown } from "lucide-react";
+import { createContext, lazy, Suspense, useContext, useId, useState, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { Badge } from "@portal/ui/badge";
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from "@portal/ui/card";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import { Skeleton } from "@portal/ui/skeleton";
 import { t } from "../i18n";
+import { store } from "../shell/store";
 import { Held } from "../threads/ReadNotice";
 import { writtenDay } from "../time";
+import { Below } from "./Below";
 import type { Bars as DrawnBars, Row, Series } from "./charts";
 import type { PageName } from "./names";
 import { addressOf } from "./pages";
@@ -18,9 +21,24 @@ import { p } from "./words";
 const charts = () => import("./charts");
 const LateBars = lazy(async () => ({ default: (await charts()).Bars })), LateSpark = lazy(async () => ({ default: (await charts()).Spark }));
 
+/** Whether a page is told in short: each card is one line that unfolds, and each figure its number, with the rest of it a tap away. */
+export const InShort = createContext(false);
+/** Which lines are unfolded. They are still so when one comes back from the page that one of them led to. */
+const unfolded = store<readonly string[]>([]);
+
 /** One card. Its name leads to the page that has all of it, where there is one. */
-export function Box({ title, page, note, size, beside, lately, children }: { title: string; page?: PageName; note?: ReactNode; /** How much of the width it takes, of twelve. */ size: 4 | 6 | 8 | 12; beside?: ReactNode; /** That it stands at the top where a third one has room there. */ lately?: boolean; children: ReactNode }) {
-  const id = useId();
+export function Box({ title, page, note, size, beside, lately, brief, children }: { title: string; page?: PageName; note?: ReactNode; /** How much of the width it takes, of twelve. */ size: 4 | 6 | 8 | 12; beside?: ReactNode; /** That it stands at the top where a third one has room there. */ lately?: boolean; /** What it comes to, for where it is folded. */ brief?: ReactNode; children: ReactNode }) {
+  const id = useId(), short = useContext(InShort), all = unfolded.use();
+  // What is folded is not read either, but for what the line itself tells.
+  if (short) return (
+    <Collapsible role="region" aria-labelledby={id} className="cp-fold" open={all.includes(title)} onOpenChange={(to) => unfolded.set(to ? [...all, title] : all.filter((x) => x !== title))}>
+      <h2><CollapsibleTrigger><span id={id}>{title}</span>{brief && <span className="small">{brief}</span>}<ChevronDown className="i turn" aria-hidden="true" /></CollapsibleTrigger></h2>
+      <CollapsibleContent>
+        {note && <p className="small soft">{note}</p>}{beside}{children}
+        {page && <Link to={addressOf(page) as never} className="cp-go">{p("bar.open", { page: p(`page.${page}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}
+      </CollapsibleContent>
+    </Collapsible>
+  );
   return (
     <Card role="region" aria-labelledby={id} data-size-of={size} data-lately={lately || undefined}>
       <CardHeader>
@@ -49,12 +67,24 @@ function Changed({ now, before, slower }: Change) {
 
 /** One figure of those that stand side by side. Its name leads to the page that has all of it. */
 export function Figure({ title, page, children }: { title: string; page: PageName; children: ReactNode }) {
-  const id = useId();
+  const id = useId(), short = useContext(InShort), [open, setOpen] = useState(false);
+  if (short) return (
+    <section aria-labelledby={id} className="cp-tile">
+      <h3 id={id}><button type="button" className="cp-over" aria-haspopup="dialog" onClick={() => setOpen(true)}>{title}</button></h3>
+      {children}
+      <Below title={title} open={open} onOpen={setOpen}>
+        <InShort value={false}>{children}</InShort>
+        <p className="small soft">{p("dash.outside")}</p>
+        <Link to={addressOf(page) as never} className="cp-go">{p("bar.open", { page: p(`page.${page}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>
+      </Below>
+    </section>
+  );
   return <section aria-labelledby={id}><h3 id={id}><Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link></h3>{children}</section>;
 }
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };
 /** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `line`: how it went, where no chart shows that. */
 Figure.Told = function Told({ value, change, says, more, line }: { value: ReactNode; change: Change | null; says: string | null; more?: ReactNode; line?: Line }) {
+  if (useContext(InShort)) return <><p className="cp-figure">{value}</p>{change && <p className="cp-change small"><Changed {...change} /></p>}</>;
   return (
     <>
       <p className="cp-figure">{value}</p>
