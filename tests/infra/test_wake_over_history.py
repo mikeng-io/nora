@@ -60,12 +60,7 @@ async def _gathering_with_peer(scenario):
         life360=tuple(Life360Membership(person, f"member-{person}", "fixture-circle")
                       for person in (AUTHOR, OTHER, _COMPANION)),
     )
-    # All three are in the other room and say there where they are; its other member asks alone.
-    together = frozenset({AUTHOR, OTHER, _COMPANION})
-    rooms = tuple(
-        replace(room, location=True,
-                persons=together if room.primary_id == OTHER_ROOM else room.persons)
-        for room in scenario.policy.rooms())
+    rooms = tuple(replace(room, location=True) for room in scenario.policy.rooms())
     scenario.policy = Policy(rooms)
     await pointers(scenario)
     await scenario.entity("gathering-peer-pointer", pointer_kind="identity", pointer_ref=_COMPANION)

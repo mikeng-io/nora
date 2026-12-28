@@ -24,7 +24,6 @@ from nora.domain.lineage import (
     LineageEntry,
     LineageSnapshot,
     LiveRoom,
-    message,
     room_key,
 )
 from nora.domain.managed import ManagedPerson, PersonLifecycle, room_scope_id
@@ -48,16 +47,7 @@ from nora.testing.managed import (
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_pass_anchors import SCOPE, pointers, reader
 from tests.infra.test_proactive_claims import DUE, claim_rows
-from tests.infra.test_retrieval_scope import (
-    AT,
-    DM,
-    OTHER,
-    OTHER_ROOM,
-    PERSON,
-    ROOM,
-    UNIT,
-    write_edge,
-)
+from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import slots
 from tests.infra.test_situation_staleness import intention
@@ -212,7 +202,7 @@ async def test_an_ended_parent_is_shown_with_the_child_as_it_stands_or_not_at_al
 
 
 @pytest.mark.parametrize(("live", "unreadable"), [
-    (LiveRoom(frozenset({PERSON})), {"said-elsewhere"}),
+    (LiveRoom(frozenset({PERSON})), {"with-former"}),
     (LiveRoom(frozenset({PERSON}), unnamed=1), set()),
     (LiveRoom(frozenset({PERSON}), degraded=True), set()),
     (LiveRoom(frozenset(), available=False), set()),
@@ -221,11 +211,11 @@ async def test_an_uncertain_roster_never_decides_that_a_row_is_unreadable(
     scenario, live, unreadable,
 ):
     await pointers(scenario)
-    there = Lineage.of({ROW: (message(f"signal:{OTHER_ROOM}"),)}).to_json()
-    await scenario.claim("said-elsewhere", lineage=there)
+    played = Lineage.of({ROW: (LineageEntry(PLAY, "former-member"),)}).to_json()
+    await scenario.claim("with-former", lineage=played)
     scope = replace(SCOPE, room=replace(SCOPE.room, live=live))
     seeds = await reader(scenario).build(
-        declaration("wake"), WakeInput((replace(observation("said-elsewhere"), kind="valid_to"),)),
+        declaration("wake"), WakeInput((replace(observation("with-former"), kind="valid_to"),)),
         scope, await scenario.now(),
     )
     assert (seeds.cause, seeds.unreadable) == (None, unreadable)
@@ -435,10 +425,10 @@ class _Faulty(_ManagedOutage):
         super().__init__(file_persons=scenario.persons, file_policy=scenario.policy)
         self.down, self.read = False, read
 
-    async def person_refs(self):
+    async def direct_addresses_on(self, platforms):
         if self.read == "rights":
             raise RuntimeError("fixture fault")
-        return await super().person_refs()
+        return await super().direct_addresses_on(platforms)
 
     async def lineage_snapshot(self, scopes):
         if self.read == "members":
@@ -449,7 +439,6 @@ class _Faulty(_ManagedOutage):
 @pytest.mark.parametrize("read", ["rights", "members"])
 async def test_a_fault_in_the_access_layer_is_counted_like_any_other(scenario, read):
     await scenario.item("said")
-    scenario.policy = replace(scenario.policy, _primary=UNIT)  # whose people have private chats
     wake = WakeClaim(GROUP, (observation("said"),), await scenario.now(), "settled")
     outcome = await runner(scenario, WakeModel([]), access=_Faulty(scenario, read)).run(wake)
     assert outcome == WakeFailed("error")

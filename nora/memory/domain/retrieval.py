@@ -8,7 +8,6 @@ from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Literal, Protocol
 
-from nora.domain.clearance import Clearance
 from nora.domain.lineage import LiveRoom, RenderRoom
 from nora.memory.domain.events import EventPlace, PartOfDay
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
@@ -61,16 +60,14 @@ class RetrievalScope:
     social_off: frozenset[str]
     as_of: datetime | None
     room_keys: Mapping[str, str]
-    #: What the readers may be shown; None for a reader that no clearance is about.
-    clearance: Clearance | None = None
+    #: References of every room whose people all of the readers are among: what may be used here.
+    search_rooms: frozenset[str] | None = None
+    search_dm_rooms: frozenset[str] = frozenset()  # of every private chat, whoever holds it
+    unit_present: bool = False  # everybody present is known and in the unit
     whole_unit: bool = False
     document_rooms: frozenset[str] = frozenset()
+    play_audience: frozenset[str] | None = None
     unsettled: frozenset[str] = frozenset()  # existing channels the unit has no room for now
-
-    @property
-    def search_rooms(self) -> frozenset[str] | None:
-        """References of every room a search may look in; None looks in all."""
-        return None if self.clearance is None else self.clearance.rooms
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,8 +124,6 @@ class RetrievalAnchors:
     include_settled: bool = False
     #: Whoever searches named the time, which is a question of its own.
     by_time: bool = False
-    #: Only the messages of the room that is read, not of every room its readers are in.
-    this_room: bool = False
 
     @property
     def asks(self) -> bool:

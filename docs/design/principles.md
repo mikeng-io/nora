@@ -45,14 +45,13 @@ app, documents and jobs. Other documents say how; none may say otherwise.
    is known it stays there, else nobody is shown it. When Nora cannot tell who is present, she
    takes it that somebody is who may not know.
 10. **What belongs to the unit is open to the unit, and to nobody else**: what was given to the
-    whole unit, such as a member's post, what they play as far as they let it be seen, or a document
-    somebody shared with it. It is used only where everybody is known and in the unit. A **guest**
-    is anybody there who is not: an account Nora cannot place, or somebody of no room of the unit,
-    human or bot. One guest closes it in that room for as long as they are there, and nowhere else:
-    what the room's own people know from it stays theirs, in their private chats too. The one it is
-    about need not be there. A place a member saved is the unit's too, and may also be named in a
-    group where somebody of the unit tells where they are (12). What Nora makes herself is the unit's
-    only when all of its sources are.
+    whole unit, such as a place a member saved, a member's post, where somebody is or what they play as
+    far as they let it be seen, or a document somebody shared with it. It is used only where
+    everybody is known and in the unit. A **guest** is anybody there who is not: an account Nora
+    cannot place, or somebody of no room of the unit, human or bot. One guest closes it in that
+    room for as long as they are there, and nowhere else: what the room's own people know from it
+    stays theirs, in their private chats too. The one it is about need not be there.
+    What Nora makes herself is the unit's only when all of its sources are.
 
 ## What may cross, and only when somebody asks
 
@@ -60,13 +59,11 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     may share its document with the unit, have her pass on a message to a room they are both in,
     or change a matter of a room from their private chat. Only the thing itself crosses: never
     the words around it or where it was asked.
-12. **Where somebody is counts as something they said, in every group they are in where location is
-    on.** It needs no rule of its own. The people of that group may hear it, there whoever else is
-    there, and in their private chats (6). In another group with location on it comes up only when
-    everybody there is also in the first. It ends when they leave the group, stop sharing it or
-    location is switched off. Whoever may look at a group without being in it says nothing there.
-    Where somebody was itself is always its own to hear in its private chats. What Nora concluded
-    from where people were follows this too: one group must have heard of them all.
+12. **Where somebody is, is told only where location is on**, and only about those who share it
+    there. In a group, location is a switch. In a private chat it is on for whatever its identity
+    could be told in one of its groups: the group has location on, and everybody it is about
+    shares theirs there. Where it was itself is always its own to hear there. What Nora concluded
+    from where people were follows the same rule.
 
 ## What is held of somebody who was not there
 
@@ -87,7 +84,7 @@ before anything is shown:
   because a list could not be read, Nora could not look there, and that is never *nothing*. It closes
   only what depends on that list.
 - In the one room it came from, a record may be used whoever is there, but for 13. What it also takes from
-  elsewhere follows 10 and 12 in that room too, such as what somebody played or where they were. The people of the
+  the unit, such as where somebody was, follows 10 and 12 in that room too. The people of the
   unit are those its rooms allow by name to look, never whoever an open room lets in. A record without a source is used nowhere.
 - When nobody is here, as when she thinks over what came in, she may use the rooms of one unit
   together, or one private chat with the rooms its identity is in; never a private chat with
@@ -116,6 +113,5 @@ Anna, Ben and Carl are in the unit. All three are in *Friends*; only Anna and Be
 | a document of *Games* that Ben shared with the unit | yes | yes | yes | yes |
 | a place saved for the unit | yes | yes | yes | yes |
 | an evening of Anna and Ben, known from where they were; location is on in *Friends* alone | yes | no | yes | yes |
-| the same, while a guest is in *Friends* | yes | no | yes | yes |
-| a post of Anna's, while a guest is in *Friends* | no | yes | yes | yes |
+| the same, while a guest is in *Friends* | no | no | yes | yes |
 | what was said in *Friends* about Carl before he joined, as far as a note holds it | no | yes | yes | no |
