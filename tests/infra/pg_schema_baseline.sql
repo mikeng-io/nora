@@ -475,7 +475,7 @@ $q$, rows_query) INTO content;
 );
 );
 );
-32, '0')::uuid
+12, '0'), 32, '0')::uuid
 ADD CONSTRAINT access_statement_pkey PRIMARY KEY (id);
 ADD CONSTRAINT account_relink_pkey PRIMARY KEY (id);
 ADD CONSTRAINT activity_admission_pkey PRIMARY KEY (event_key);
@@ -1635,6 +1635,7 @@ AND (r.id IN (p_started, p_intention) OR r.id IN (
 AND (source = ANY(source_ids) OR source = ANY(context_ids))
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
 AND EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_id
+AND NOT (by_owner AND NEW.taken_up_by_id IS NULL)
 AND NOT (now IS NULL
 AND NOT nora_graph_revoked(p_unit, p_id, 'messages', image->>'message_id')
 AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
@@ -1933,6 +1934,7 @@ CONSTRAINT ck_audit_log_error_type CHECK ((error_type ~ '^[A-Za-z0-9_.]{1,120}$'
 CONSTRAINT ck_audit_log_goes_on CHECK (((status IS NOT NULL) OR (num_nonnulls(duration_ms, status_code) = 0))),
 CONSTRAINT ck_audit_log_id CHECK ((uuid_extract_version(id) = 7)),
 CONSTRAINT ck_audit_log_kind CHECK ((kind ~ '^[a-z_]+(\.[a-z_]+)+$'::text)),
+CONSTRAINT ck_audit_log_order CHECK ((ended_at >= uuid_extract_timestamp(id))),
 CONSTRAINT ck_audit_log_person CHECK (((person_id IS NULL) OR (actor = 'person'::text))),
 CONSTRAINT ck_audit_log_private CHECK (((actor <> 'nora'::text) OR (unit_id IS NOT NULL) OR unplaced OR ((kind = 'model.call'::text) AND (num_nonnulls(parent_id, taken_up_by_id, pass_id, trace_id, cause) = 0)))),
 CONSTRAINT ck_audit_log_room CHECK (((room_id IS NULL) OR (unit_id IS NOT NULL))),
@@ -2809,7 +2811,7 @@ CREATE DOMAIN public.chat_platform AS text
 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public;
 CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 CREATE FUNCTION public.audit_log_allows_a_part() RETURNS trigger
-CREATE FUNCTION public.audit_log_close_left(no_sign_for interval) RETURNS bigint
+CREATE FUNCTION public.audit_log_close_left(no_sign_for interval, asks uuid) RETURNS bigint
 CREATE FUNCTION public.audit_log_finds_its_place() RETURNS trigger
 CREATE FUNCTION public.audit_log_first_id(moment timestamp with time zone) RETURNS uuid
 CREATE FUNCTION public.audit_log_forget_old(batch integer) RETURNS bigint
@@ -3403,6 +3405,7 @@ CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON public.audit_log_count F
 CREATE TRIGGER audit_log_allows_a_part BEFORE INSERT ON public.audit_log_target FOR EACH ROW EXECUTE FUNCTION public.audit_log_allows_a_part();
 CREATE TRIGGER audit_log_finds_its_place BEFORE INSERT ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_finds_its_place();
 CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON public.audit_log FOR EACH ROW EXECUTE FUNCTION public.audit_log_keeps_what_happened();
+CREATE TRIGGER audit_log_keeps_what_happened BEFORE UPDATE ON public.service_instance FOR EACH ROW EXECUTE FUNCTION public.audit_log_keeps_what_happened();
 CREATE TRIGGER computer_events_append_only BEFORE DELETE OR UPDATE ON public.computer_events FOR EACH ROW EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_events_no_truncate BEFORE TRUNCATE ON public.computer_events FOR EACH STATEMENT EXECUTE FUNCTION public.computer_events_refuse_change();
 CREATE TRIGGER computer_exports_append_only BEFORE DELETE OR UPDATE ON public.computer_exports FOR EACH ROW EXECUTE FUNCTION public.computer_exports_refuse_change();
@@ -3743,6 +3746,7 @@ DECLARE
 DECLARE
 DECLARE
 DECLARE
+DECLARE
 DECLARE candidate graph_search;
 DECLARE retired bigint[];
 DECLARE row record;
@@ -3832,6 +3836,8 @@ END $$;
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
+END IF;
 END IF;
 END IF;
 END IF;
@@ -4015,6 +4021,7 @@ IF NEW.status = 'current' AND OLD.status IS DISTINCT FROM NEW.status THEN
 IF NOT EXISTS (SELECT FROM registry WHERE id = NEW.id AND unit = NEW.unit
 IF NOT EXISTS (SELECT FROM registry WHERE unit = p_unit AND id = p_graph) THEN
 IF NOT FOUND OR p_at > newest.until_ms THEN
+IF NOT by_owner AND OLD.written_by <> SESSION_USER THEN
 IF NOT nora_graph_notice_send(p_kind, head || body || tail) THEN
 IF NOT p_restored THEN
 IF NOT visible THEN
@@ -4048,6 +4055,7 @@ IF TG_TABLE_NAME = 'forget_request' THEN
 IF TG_TABLE_NAME = 'graph_claim_revocation' THEN
 IF TG_TABLE_NAME = 'messages' THEN
 IF TG_TABLE_NAME = 'nora_act_outcome' THEN
+IF TG_TABLE_NAME = 'service_instance' THEN
 IF anchor.graph_id IS NOT NULL THEN
 IF body <> first AND NOT nora_graph_notice_send(p_kind, head || body || tail) THEN
 IF candidate.text IS NULL THEN
@@ -4238,7 +4246,6 @@ LANGUAGE sql
 LANGUAGE sql
 LANGUAGE sql
 LANGUAGE sql
-LANGUAGE sql
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE
@@ -4247,6 +4254,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+LANGUAGE sql SECURITY DEFINER
 LANGUAGE sql SECURITY DEFINER
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
@@ -4438,7 +4446,7 @@ OR NEW.parent_id IS NOT NULL AND NEW.parent_id IS DISTINCT FROM OLD.parent_id
 OR NEW.person_id IS DISTINCT FROM OLD.person_id
 OR NEW.person_id IS NOT NULL AND NEW.person_id IS DISTINCT FROM OLD.person_id
 OR NEW.status IS NULL
-OR NEW.taken_up_by_id IS NOT NULL AND NEW.taken_up_by_id <> OLD.taken_up_by_id
+OR NEW.taken_up_by_id IS DISTINCT FROM OLD.taken_up_by_id AND OLD.taken_up_by_id IS NOT NULL
 OR NEW.ts IS DISTINCT FROM OLD.ts
 OR NOT EXISTS (SELECT FROM registry r
 OR at_ms - lag(at_ms) OVER told > 300000 AS begins
@@ -4500,6 +4508,7 @@ PERFORM pg_notify('nora_changes', p_payload);
 PERFORM set_config('nora.graph_notices_' || p_kind,
 PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
+RAISE EXCEPTION 'another login wrote this'
 RAISE EXCEPTION 'the main process alone records what became of a connection'
 RAISE EXCEPTION 'this entry has no %', TG_TABLE_NAME
 RAISE EXCEPTION 'this kind is not asked of a connection'
@@ -4511,6 +4520,7 @@ RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
 RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN FOUND;
+RETURN NEW;
 RETURN NEW;
 RETURN NEW;
 RETURN NEW;
@@ -4666,9 +4676,10 @@ SELECT p_exposure IN ('external', 'location') AND CASE p_kind
 SELECT p_unit, unnest(members) ON CONFLICT DO NOTHING;
 SELECT pg_advisory_xact_lock(781507, 0);
 SELECT pg_advisory_xact_lock(hashtextextended(
+SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 SELECT place.label FROM presence_derived_places place
 SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
-SELECT rpad(lpad(to_hex(floor(extract(epoch FROM moment) * 1000)::bigint), 12, '0'),
+SELECT rpad(lpad(to_hex(floor(extract(epoch FROM greatest(moment, 'epoch')) * 1000)::bigint),
 SELECT s.outcome, s.until_ms FROM source_health_stretch s
 SELECT set_config('nora.graph_visibility', 'held', true);
 SELECT source, scope, outcome, min(at_ms), max(at_ms) FROM (
@@ -4870,6 +4881,7 @@ USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'integrity_constraint_violation';
 USING ERRCODE = 'integrity_constraint_violation';
+USING ERRCODE = 'integrity_constraint_violation';
 VALUES (p_id, p_kind, 'pending', p_asked, p_person)
 VALUES (p_source, p_scope, p_outcome, p_at, p_at);
 VALUES (p_unit, p_id, candidate.text, candidate.table_name, candidate.state, candidate.exposure, candidate.origin_room, candidate.identities, candidate.lineage, candidate.occurred_at, candidate.asserted_at, candidate.valid_from, candidate.valid_to)
@@ -4940,7 +4952,7 @@ WHERE f.unit = p_unit AND f.state = 'live' AND f.targets && family.ids
 WHERE f.unit = p_unit AND f.state = 'live' AND f.targets @> ARRAY[p_id]
 WHERE h.table_name = 'messages' AND h.image->>'unit' = p_unit
 WHERE h.table_name = source AND h.image->>'unit' = p_unit
-WHERE i.id = l.service_instance_id AND l.status IS NULL
+WHERE i.id = l.service_instance_id AND l.status IS NULL AND i.id <> asks
 WHERE id < audit_log_first_id(now() - interval '13 months')
 WHERE id = NEW.act_id AND executor = 'document.write';
 WHERE id = NEW.id AND unit = NEW.unit AND table_name IS NULL;
@@ -5303,6 +5315,7 @@ built_at text,
 built_at timestamp with time zone DEFAULT now() NOT NULL,
 built_at timestamp with time zone,
 by_name text,
+by_owner boolean := CURRENT_USER = (
 c.identities, c.lineage) AS image
 c.identities, c.lineage))::text))
 cache_write_tokens bigint,
@@ -8766,6 +8779,7 @@ written_at bigint NOT NULL,
 written_at timestamp with time zone NOT NULL,
 written_by text CONSTRAINT relation_written_by_not_null NOT NULL,
 written_by text DEFAULT 'tag'::text NOT NULL,
+written_by text DEFAULT SESSION_USER NOT NULL,
 written_by text DEFAULT SESSION_USER NOT NULL,
 written_by text DEFAULT SESSION_USER NOT NULL,
 written_by text NOT NULL,

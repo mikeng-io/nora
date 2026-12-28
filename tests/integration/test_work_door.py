@@ -21,6 +21,7 @@ from nora.__main__ import build_app
 from nora.app.bridge_reader import record_intake_event
 from nora.app.settings import import_settings
 from nora.app.startup import StartupError
+from nora.domain.audit_log import LANGUAGES, AuditKind, Place, begin
 from nora.domain.computer import computer_unit_scope
 from nora.domain.work_nudges import WorkKind
 from nora.infra.computer import code_interpreter
@@ -250,6 +251,31 @@ async def test_a_rented_computer_ends_with_the_work_it_was_rented_for(
         monkeypatch.setattr(door.deps.bridge_runtime.runner, "look", turn)
         assert (await door.work("room", KEY))["state"] == "done"
         assert (aws.live, len(aws.stopped)) == ({}, 1)
+
+
+async def test_what_a_stop_breaks_off_is_left_to_a_restart(make, monkeypatch):
+    world, under_way = make(), asyncio.Event()
+    kind = AuditKind("garden.watered", dict.fromkeys(LANGUAGES, "Watered"), (6003, 99))
+
+    async def turn(_kind, _key):
+        going_on = begin(kind, Place(), actor="service")
+        under_way.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            going_on.end("failure", "stopped")
+
+    async with world.door() as door:
+        monkeypatch.setattr(door.deps.bridge_runtime.runner, "look", turn)
+        asked = asyncio.create_task(door.work("room", KEY))
+        await under_way.wait()
+    await asyncio.gather(asked, return_exceptions=True)
+    engine = create_sql_engine(world.database_url)
+    async with engine.connect() as conn:
+        ended = (await conn.execute(sa.text("SELECT status_code FROM audit_log "
+                                            "WHERE kind = 'garden.watered'"))).scalars().all()
+    await engine.dispose()
+    assert ended == ["restart"]
 
 
 async def test_it_refuses_the_computer_of_home_whose_jobs_live_in_one_process(make, monkeypatch):

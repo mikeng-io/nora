@@ -129,7 +129,9 @@ class AuditLogRecord:
                 self._lose(len(taken))
 
     async def prune_all(self) -> int:
-        """Close what runs that are gone left open, and delete what is older than it is kept."""
+        """Close what runs that are gone left open, and delete what is older than it is kept. It
+        signs first, so that no other process takes this one for gone."""
+        await self._store.sign()
         await self._store.close_left()
         return await self._store.forget_old()
 
@@ -146,13 +148,16 @@ class AuditLogRecord:
 
     async def close(self) -> None:
         """Write what still waits, once nothing is left that could still end, and say that this
-        process stopped."""
-        await self._write()
+        process stopped. All of it has the time of one write: what closes after it needs the rest
+        of the time a stop is given."""
         try:
             async with asyncio.timeout(_WRITE_SECONDS):
+                await self._write()
                 await self._store.end_run()
         except Exception as exc:  # noqa: BLE001 — a later process closes what this one left
             log.error("the end of this process was not written: %s", type(exc).__name__)
+            self._lose(len(self._waiting))
+            self._waiting.clear()
 
 
 def start_audit_log(

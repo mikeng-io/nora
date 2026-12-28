@@ -147,9 +147,9 @@ def new_id(at: datetime | None = None) -> UUID:
     return UUID(int=whole << 80 | 7 << 76 | rest * 4096 // 1_000_000 << 64 | 2 << 62 | random)
 
 
-def error_name(error: BaseException) -> str:
+def _error(name: str | None, status: Status) -> str | None:
     """The name of an error, never its message, which may quote anything."""
-    return type(error).__name__
+    return name if name and status != "success" and _ERROR_NAME.fullmatch(name) else None
 
 
 class Happening:
@@ -169,7 +169,7 @@ class Happening:
         self.ended = True
         self._keeper.end(self.entry, Ending(
             status, _reason(self.entry.kind, reason),
-            error_name(error) if error is not None and status != "success" else None,
+            _error(type(error).__name__ if error is not None else None, status),
             counts, shown, duration_ms=round((time.monotonic() - self._started) * 1000)))
 
 
@@ -222,13 +222,12 @@ def happened(
             return
         entry = replace(entry, parent=None, trace_id=None, span_id=None, target=None,
                         counts=_NOTHING, place=Place(private=True))
-        reason = None
+        reason = error = None
     ended = datetime.now(UTC) if began is None or duration_ms is None else (
         began + timedelta(milliseconds=duration_ms))
     keeper.add(replace(entry, ending=Ending(
         status, _reason(kind, reason),
-        error if error and status != "success" and _ERROR_NAME.fullmatch(error) else None,
-        at=ended, duration_ms=duration_ms)))
+        _error(error, status), at=ended, duration_ms=duration_ms)))
 
 
 def _declared(name: str | None) -> str | None:
