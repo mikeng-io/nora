@@ -170,6 +170,8 @@ class ConversationSlots:
     async def _take(self, key: Key) -> RoomHold | None:
         hold = RoomHold(room_key(*key), self._holds)
         try:
+            if self._policy is not None:
+                await self._policy.refresh()  # the room may be gone, or of another unit, by now
             taken = await hold.take(self._handoff.get(key))
         except Exception as exc:  # noqa: BLE001 — an unreadable slot is busy, never free
             log.warning("room hold take failed (%s)", type(exc).__name__)

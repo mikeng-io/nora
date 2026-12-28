@@ -91,6 +91,9 @@ class Policy:
     _unit_names: Mapping[str, str] = field(repr=False, default_factory=dict)
     # The statements on record, where the rooms come from the tables; None expands the listings.
     _recorded: frozenset[Statement] | None = field(repr=False, compare=False, default=None)
+    # Servers that take only the channels given to them, which a file cannot say.
+    _given_spaces: Mapping[tuple[str, str], Conversation] = field(
+        repr=False, compare=False, default_factory=dict)
     statements: frozenset[Statement] = field(repr=False, compare=False, init=False)
     registry: PolicyRegistry = field(repr=False, compare=False, init=False)
 
@@ -100,7 +103,7 @@ class Policy:
             declared_ids=self._by_id, spaces=self._by_guild,
             voice_rooms=self._voice_by_guild, music_rooms=self._music_by_guild,
             channels=self._channels, discovery=self._discovery, primary=self._primary,
-            direct_tools=self._direct_tools,
+            direct_tools=self._direct_tools, given_spaces=self._given_spaces,
         )
         statements = self._recorded
         if statements is None:
@@ -109,6 +112,10 @@ class Policy:
         registry.register_direct_rooms(statements)
         object.__setattr__(self, "statements", statements)
         object.__setattr__(self, "registry", registry)
+
+    async def refresh(self) -> None:
+        """Have the rooms as they are on record now. Whoever lets somebody in by them, and asks
+        access nothing, awaits it first. A policy of its own has no record behind it."""
 
     def location_unit(self, platform: str, conversation_id: str) -> str | None:
         """A room's unit where location may be told in the room, else None."""

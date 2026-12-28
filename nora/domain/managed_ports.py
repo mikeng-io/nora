@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 
 from nora.domain.access_contract import (
+    MANAGEMENT_ACTIONS,
     Action,
     Identity,
     ResourceAddress,
@@ -35,6 +36,7 @@ from nora.domain.managed import (
     SourceObservation,
 )
 from nora.domain.management import LinkSide, Operation, Scope
+from nora.domain.registry_rows import RegistryRecord
 
 
 @runtime_checkable
@@ -132,7 +134,8 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
     """
 
     def mutation(self) -> AbstractAsyncContextManager[None]:
-        """Serialize managed orchestration while preserving individually committed saga steps."""
+        """Serialize managed orchestration while preserving individually committed saga steps. Where
+        the rooms are on record, whoever gets it has the tree of now before they go on."""
         ...
 
     def person_lock(self, person_id: str) -> AbstractAsyncContextManager[None]:
@@ -318,6 +321,27 @@ class TopologySource(Protocol):
     """Configuration establishes scope containment. Propagate read failures because unavailable
     topology cannot prove that a scope is absent.
     """
+
+    @property
+    def record(self) -> RegistryRecord | None:
+        """Nora's record of groups, servers and rooms, and None while a file holds them."""
+        return None
+
+    @property
+    def rooms_on_record(self) -> bool:
+        return self.record is not None
+
+    @property
+    def management_actions(self) -> frozenset[Action]:
+        """Every management action that can be given here. A file that holds the rooms leaves
+        nobody anything to manage of them, so `manage_rooms` is refused."""
+        return MANAGEMENT_ACTIONS if self.rooms_on_record else (
+            MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS})
+
+    async def refresh(self, *, anew: bool = False) -> str | None:
+        """Have the tree that is on record now, and answer its revision. `anew` reads it whatever
+        that says. A failure raises. Without a record there is nothing to do and no revision."""
+        return None
 
     async def registry(self) -> ResourceRegistry:
         """The current resource registry snapshot for evaluation and publishing."""

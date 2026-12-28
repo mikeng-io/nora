@@ -207,7 +207,7 @@ ACCESS_STATEMENT = sa.Table(
         postgresql_nulls_not_distinct=True,
     ),
     sa.CheckConstraint(
-        "action IN ('speak','view','direct','manage_members','manage_grants',"
+        "action IN ('speak','view','direct','manage_members','manage_grants','manage_rooms',"
         "'manage_settings','manage_credentials','delegate')",
         name="ck_access_statement_action"),
     sa.CheckConstraint(

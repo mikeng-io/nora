@@ -36,6 +36,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.people.app.authentication import list_own_sessions, live_client_sign_ins
+from nora.people.app.registry_stage import Effects
 from nora.people.domain.first_account import ClaimedFrom
 from nora.people.domain.sessions import Issuer, SessionAuthority
 
@@ -57,6 +58,9 @@ ManagementRejection = Literal[
     "not_allowed", "no_second_factor", "own_management", "no_such_subject", "invalid_statement",
     "subject_without_second_factor", "last_administrator", "own_last_management_action",
     "subject_proofs_unconfirmed",
+    "at_host", "unconfirmed", "already_registered", "no_such_place", "no_such_unit", "name_taken",
+    "names_a_network", "no_name", "not_empty", "primary", "other_unit", "with_its_server",
+    "loses_denial", "opens_history", "not_a_setting", "waiting", "not_removed", "not_possible",
     "not_waiting", "account_taken", "account_restricted", "account_unconfirmed", "account_held",
     "account_unproven",
 ]
@@ -100,6 +104,8 @@ class ManagementOperation:
     account: ClaimedFrom | None = None
     #: The subject's strong proofs, with the refusal that asks which of them are theirs.
     proofs: tuple[HeldProof, ...] | None = None
+    #: What a change of a group, a server or a room does besides, asked about first.
+    effects: Effects | None = None
     #: None where nothing was recorded for this request.
     recorded_at: datetime | None = None
 

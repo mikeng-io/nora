@@ -15,6 +15,7 @@ class Instance implements Namespace {
     grant_view: Identity[]
     grant_manage_members: Identity[]
     grant_manage_grants: Identity[]
+    grant_manage_rooms: Identity[]
     grant_manage_settings: Identity[]
     grant_manage_credentials: Identity[]
     grant_delegate: Identity[]
@@ -22,6 +23,7 @@ class Instance implements Namespace {
     deny_view: Identity[]
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
+    deny_manage_rooms: Identity[]
     deny_manage_settings: Identity[]
     deny_manage_credentials: Identity[]
     deny_delegate: Identity[]
@@ -57,6 +59,13 @@ class Instance implements Namespace {
       !this.permits.blocked_manage_grants(ctx) &&
       this.related.grant_manage_grants.includes(ctx.subject),
 
+    blocked_manage_rooms: (ctx: Context) =>
+      this.related.deny_manage_rooms.includes(ctx.subject),
+
+    manage_rooms: (ctx: Context) =>
+      !this.permits.blocked_manage_rooms(ctx) &&
+      this.related.grant_manage_rooms.includes(ctx.subject),
+
     blocked_manage_settings: (ctx: Context) =>
       this.related.deny_manage_settings.includes(ctx.subject),
 
@@ -88,12 +97,14 @@ class Unit implements Namespace {
     grant_view: Identity[]
     grant_manage_members: Identity[]
     grant_manage_grants: Identity[]
+    grant_manage_rooms: Identity[]
     grant_delegate: Identity[]
     grant_direct: Identity[]
     deny_speak: Identity[]
     deny_view: Identity[]
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
+    deny_manage_rooms: Identity[]
     deny_delegate: Identity[]
     deny_direct: Identity[]
   }
@@ -135,6 +146,15 @@ class Unit implements Namespace {
       (this.related.grant_manage_grants.includes(ctx.subject) ||
         this.related.instance.traverse((i) => i.permits.manage_grants(ctx))),
 
+    blocked_manage_rooms: (ctx: Context) =>
+      this.related.deny_manage_rooms.includes(ctx.subject) ||
+      this.related.instance.traverse((i) => i.permits.blocked_manage_rooms(ctx)),
+
+    manage_rooms: (ctx: Context) =>
+      !this.permits.blocked_manage_rooms(ctx) &&
+      (this.related.grant_manage_rooms.includes(ctx.subject) ||
+        this.related.instance.traverse((i) => i.permits.manage_rooms(ctx))),
+
     blocked_delegate: (ctx: Context) =>
       this.related.deny_delegate.includes(ctx.subject) ||
       this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)),
@@ -162,11 +182,13 @@ class Space implements Namespace {
     grant_view: Identity[]
     grant_manage_members: Identity[]
     grant_manage_grants: Identity[]
+    grant_manage_rooms: Identity[]
     grant_delegate: Identity[]
     deny_speak: Identity[]
     deny_view: Identity[]
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
+    deny_manage_rooms: Identity[]
     deny_delegate: Identity[]
   }
 
@@ -207,6 +229,15 @@ class Space implements Namespace {
       (this.related.grant_manage_grants.includes(ctx.subject) ||
         this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
 
+    blocked_manage_rooms: (ctx: Context) =>
+      this.related.deny_manage_rooms.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_manage_rooms(ctx)),
+
+    manage_rooms: (ctx: Context) =>
+      !this.permits.blocked_manage_rooms(ctx) &&
+      (this.related.grant_manage_rooms.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.manage_rooms(ctx))),
+
     blocked_delegate: (ctx: Context) =>
       this.related.deny_delegate.includes(ctx.subject) ||
       this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
@@ -227,11 +258,13 @@ class Room implements Namespace {
     grant_view: Identity[]
     grant_manage_members: Identity[]
     grant_manage_grants: Identity[]
+    grant_manage_rooms: Identity[]
     grant_delegate: Identity[]
     deny_speak: Identity[]
     deny_view: Identity[]
     deny_manage_members: Identity[]
     deny_manage_grants: Identity[]
+    deny_manage_rooms: Identity[]
     deny_delegate: Identity[]
   }
 
@@ -279,6 +312,17 @@ class Room implements Namespace {
       (this.related.grant_manage_grants.includes(ctx.subject) ||
         this.related.unit.traverse((u) => u.permits.manage_grants(ctx)) ||
         this.related.space.traverse((s) => s.permits.manage_grants(ctx))),
+
+    blocked_manage_rooms: (ctx: Context) =>
+      this.related.deny_manage_rooms.includes(ctx.subject) ||
+      this.related.unit.traverse((u) => u.permits.blocked_manage_rooms(ctx)) ||
+      this.related.space.traverse((s) => s.permits.blocked_manage_rooms(ctx)),
+
+    manage_rooms: (ctx: Context) =>
+      !this.permits.blocked_manage_rooms(ctx) &&
+      (this.related.grant_manage_rooms.includes(ctx.subject) ||
+        this.related.unit.traverse((u) => u.permits.manage_rooms(ctx)) ||
+        this.related.space.traverse((s) => s.permits.manage_rooms(ctx))),
 
     blocked_delegate: (ctx: Context) =>
       this.related.deny_delegate.includes(ctx.subject) ||

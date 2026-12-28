@@ -42,6 +42,7 @@ class Action(Enum):
     DIRECT = "direct"
     MANAGE_MEMBERS = "manage_members"
     MANAGE_GRANTS = "manage_grants"
+    MANAGE_ROOMS = "manage_rooms"
     MANAGE_SETTINGS = "manage_settings"
     MANAGE_CREDENTIALS = "manage_credentials"
     DELEGATE = "delegate"
@@ -54,7 +55,7 @@ INSTANCE_ACTIONS: frozenset[Action] = frozenset(
     {Action.MANAGE_SETTINGS, Action.MANAGE_CREDENTIALS}
 )
 MANAGEMENT_ACTIONS: frozenset[Action] = INSTANCE_ACTIONS | {
-    Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE,
+    Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.MANAGE_ROOMS, Action.DELEGATE,
 }
 #: The only actions *anyone* may be allowed, and never denied.
 ANYONE_ACTIONS: frozenset[Action] = frozenset({Action.SPEAK, Action.VIEW})
@@ -399,7 +400,8 @@ class Admin:
 
 RoleListing = RoomUser | PrivateConversationUser | Admin
 
-#: Without the actions of the instance alone, which nobody holds until somebody grants them.
+#: Without `manage_rooms`, for a file that lists its admins holds the rooms too, and without the
+#: actions of the instance alone, which nobody holds until somebody grants them.
 _ADMIN_INSTANCE_ACTIONS: tuple[Action, ...] = (
     Action.SPEAK, Action.VIEW, Action.MANAGE_MEMBERS, Action.MANAGE_GRANTS, Action.DELEGATE,
 )

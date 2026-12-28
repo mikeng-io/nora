@@ -247,6 +247,7 @@ def managed_services(
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
+    from nora.people.adapters.member_lists import SqlMemberLists
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
     from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
@@ -286,7 +287,7 @@ def managed_services(
         engine=engine, membership_left=left,
         linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
         sign_ins_ended=None if hydra is None else client_sign_ins_ended,
-        lock_engine=lock_engine,
+        lock_engine=lock_engine, before_change=topology.refresh,
     )
     return ManagedServices(
         bindings=bindings,
@@ -298,7 +299,7 @@ def managed_services(
                                 admin_key=key(managed.kratos_admin_key_env)),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
-        record_circles=record_circles,
+        record_circles=record_circles, member_lists=SqlMemberLists(engine),
         client_sign_ins=None if hydra is None else ClientSignInCleanup(
             bindings, hydra, apps=apps,
             in_a_unit=functools.partial(on_any_list, bindings, topology)),
@@ -481,7 +482,8 @@ def set_up(
     return SetUp(
         links=SqlSetUpLinks(engine), bindings=services.bindings, registry=services.registry,
         proofs=services.proofs, opener=opener, authority=services.authority,
-        portal_origin=cfg.api.public.portal_origin, name=cfg.doctrine.display_name)
+        topology=services.topology, portal_origin=cfg.api.public.portal_origin,
+        name=cfg.doctrine.display_name)
 
 
 def manage_people_routes(

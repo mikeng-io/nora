@@ -33,9 +33,6 @@ def policy_from_rows(
     """`statements` are those on record: they say who is listed in a room, as the file did. What
     waits is left out, and so is what is retired, but for a channel nobody set anything on: its
     server's listing says whether that one is there."""
-    # A server that takes no new channels is left out too, and its rooms read as the file's entries
-    # of a server it does not name: a space in a `Policy` is one whose channels are discovered.
-    # So no statement may stand on such a server (`refusals`).
     units = {unit.key: unit for unit in rows.units if unit.state == "active"}
     if rows.instance is None:
         units = {}
@@ -63,7 +60,8 @@ def policy_from_rows(
             own = tools["room", room.key, "group"]
             offered = {**tools["space", space.key, "group"], **own} if space is not None else own
             declared.append(_room(room, space, ids[room.key], _allowed(offered), listed))
-    servers = {}
+    servers: dict[tuple[str, str], Conversation] = {}
+    given: dict[tuple[str, str], Conversation] = {}
     music = {}
     for space in spaces.values():
         where = space.platform, space.native_id
@@ -75,13 +73,12 @@ def policy_from_rows(
                 music[where] = Conversation(
                     space.platform, frozenset(), frozenset(), unit=space.unit_key,
                     music_channel=channel)
-        if space.takes_new_channels:
-            servers[where] = Conversation(
-                space.platform, frozenset(), listed.at(ResourceKind.SPACE, space.key),
-                label=space.label or "", tools=_allowed(tools["space", space.key, "group"]),
-                location=space.location, unit=space.unit_key, ambient=space.ambient,
-                guild=space.native_id, ignored_ids=frozenset(kept_out[space.key]),
-                ambient_ids=frozenset(ambient[space.key]))
+        (servers if space.takes_new_channels else given)[where] = Conversation(
+            space.platform, frozenset(), listed.at(ResourceKind.SPACE, space.key),
+            label=space.label or "", tools=_allowed(tools["space", space.key, "group"]),
+            location=space.location, unit=space.unit_key, ambient=space.ambient,
+            guild=space.native_id, ignored_ids=frozenset(kept_out[space.key]),
+            ambient_ids=frozenset(ambient[space.key]))
     primary = next((key for key, unit in units.items() if unit.is_primary), None)
     conversations = sorted(
         (*servers.values(), *declared), key=lambda one: (one.unit, one.label, one.primary_id))
@@ -94,6 +91,7 @@ def policy_from_rows(
         _music_by_guild=music,
         declared_units=frozenset(units),
         _by_guild=servers,
+        _given_spaces=given,
         _channels=channels,
         _discovery=discovery,
         _primary=primary,
@@ -122,7 +120,7 @@ def as_discovered(
     it, there or gone, with a label that is told apart from the others'."""
     untouched = RoomRow(room.key, room.unit_key, room.platform, room.space_key)
     return (
-        room.state != "waiting" and room.ambient is not False
+        room.state in ("active", "retired") and room.ambient is not False
         and space.takes_new_channels and len(ids) == 1
         and replace(room, ambient=None, state="active") == untouched
         and not any((one.resource_kind, one.resource_key) == ("room", room.key) for one in permits)

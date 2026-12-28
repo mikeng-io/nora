@@ -117,6 +117,8 @@ from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
 from nora.people.app.registry_compare import registry_differences as registry_differences
 from nora.people.app.registry_import import import_registry as import_registry
+from nora.people.app.registry_operations import RegistryOperations as RegistryOperations
+from nora.people.app.registry_reads import RegistryReads as RegistryReads
 from nora.people.app.replaced_sessions import ReplacedSessions as ReplacedSessions
 from nora.people.app.room_invocation import (
     Clarify as Clarify,

@@ -490,6 +490,9 @@ class GrantOperations:
         """Why the caller, who holds the action it needs there, may not make this change."""
         if proof.caller is not True:
             return _unavailable() if proof.caller is None else _denied("no_second_factor")
+        if (Action.MANAGE_ROOMS in asked.actions and asked.kind == GRANT
+                and not self._topology.rooms_on_record):
+            return _rejected("at_host")  # the host's file holds the rooms: it applies to nothing
         if isinstance(asked.subject, Identity) and asked.subject.id != person and (
                 not await self._known(asked.subject, change, reach)):
             return _rejected("no_such_subject")

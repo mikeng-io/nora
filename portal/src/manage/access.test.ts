@@ -78,7 +78,7 @@ test("one action alone is given by lifting its deny as well, and what stands ben
   expect(toMake(stands(["direct"], list), "theo", "room", [["direct", "unset"]])).toEqual({ ops: [op("deny", "direct")], blocks: ["direct"] });
 });
 
-const at = (id: string, parent: string | null): Place => ({ id, parent, kind: "room", name: id, actions: [], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null });
+const at = (id: string, parent: string | null): Place => ({ id, parent, kind: "room", name: id, actions: [], origin: "declared", retired: false, platform: null, primary: null, listing: null, settings: null, revision: null, label: null, server: null, own: null, waiting: null, removed: null, tool_servers: null });
 const places = [at("deep", "server"), at("unit", null), at("server", "unit"), at("room", "unit")];
 
 test("the tree is read from the top down, and from a place up as far as it goes", () => {
