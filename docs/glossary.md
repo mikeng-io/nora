@@ -167,6 +167,7 @@
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
+| followed face | one face in a live call's camera, held together from picture to picture for as long as it is in view; a name belongs to it and to no single picture |  | [design/voice/live-call.md](design/voice/live-call.md) |
 | fresh proof | a proof of control made moments ago, required before an act that a borrowed device must not perform |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | front door | the production ingress paths through which every evaluation input enters Nora |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | gallery | the part of Circle that shows held pictures and videos with the people and things recognised in them, where a person may correct what is said about their own face |  | [design/web/gallery.md](design/web/gallery.md) |

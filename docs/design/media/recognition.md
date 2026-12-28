@@ -176,10 +176,11 @@ only a sure match is named, beside its reading.
 ## On the camera of a live call
 
 A [live call](../voice/live-call.md#who-is-in-the-picture) compares what its camera shows as it
-comes, with the references of the primary unit. These pictures are not held: they are no item, so
-none has a sighting, none is learned from, and all that was measured goes with the picture, but for
-a face its caller [says is theirs](../voice/live-call.md#who-is-in-the-picture), which goes with the
-call. Nora
+comes, with the references of the primary unit. There a name belongs to a
+face that is followed from picture to picture, so *sure* need not be reached in each one. These
+pictures are not held: they are no item, so none has a sighting and none is learned from. What was
+measured of a face goes when it is no longer followed, or with the call where its caller [says it is
+theirs](../voice/live-call.md#who-is-in-the-picture). Nora
 herself asks the matcher, never the call host, and never a [managed one](#the-matcher-is-replaceable).
 
 ## In the graph

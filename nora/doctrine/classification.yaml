@@ -114,7 +114,7 @@ files:
     What you see and hear beside the talk:
       bucket: law
       reason: Names a face only from the matcher and knows her own notes from their words.
-      sha: 8145beb740a3
+      sha: 85427f16946a
   rooms/conduct.md:
     Reading your context:
       bucket: practice

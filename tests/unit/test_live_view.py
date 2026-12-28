@@ -13,7 +13,8 @@ from uuid import uuid4
 import pytest
 
 from nora.domain.faces import FoundFace
-from nora.media.app.live_view import CLAIM_SECONDS, LiveView
+from nora.domain.in_view import PictureLookedAt, WhoIsInView
+from nora.media.app.live_view import CLAIM_SECONDS, STALE_SECONDS, LiveView
 from nora.media.domain.face_references import FaceReference, LearnedFace
 from nora.media.domain.recognition import PersonStanding
 from nora.testing.faces import FakeFaceFinder
@@ -36,6 +37,8 @@ class Camera:
         self.standing = dict.fromkeys(NAMES, "nameable")
         self.said: asyncio.Queue[tuple[str, list[str], int]] = asyncio.Queue()
         self.may_be_you: bool | None = None
+        self.whole: list[WhoIsInView] = []
+        self.pictures: list[PictureLookedAt] = []
         self.now = 100.0
         self.view = LiveView(
             unit=UNIT, caller="cleo", finder=self.finder, references=self, name_of=self._name,
@@ -55,13 +58,16 @@ class Camera:
     async def standings(self, unit, people):
         return {person: PersonStanding((person,), self.standing[person]) for person in people}
 
-    async def show(self, *faces: tuple[float, ...]) -> None:
-        """One more picture, looked at before this returns."""
+    async def show(self, *faces: tuple[float, ...], turned: float = 0.0,
+                   at: tuple[int, ...] | None = None) -> None:
+        """One more picture, looked at before this returns. Its faces stand side by side, or `at`
+        so many pixels from the left."""
         self._shown += 1
         picture = b"\xff\xd8\xff" + str(self._shown).encode()
         self.finder.faces[picture] = tuple(
-            FoundFace((0, 0, 100, 100), 0.99, 100, 500.0, 0.0, face) for face in faces)
-        self.view.see(picture)
+            FoundFace((left, 0, 100, 100), 0.99, 100, 500.0, turned, face)
+            for face, left in zip(faces, at or range(0, 250 * len(faces), 250), strict=True))
+        self.view.see(picture, self._shown)
         await self.looked()
 
     async def looked(self) -> None:
@@ -76,11 +82,17 @@ class Camera:
 async def camera() -> AsyncIterator[Camera]:
     camera = Camera()
 
-    async def told(status: str, names: list[str], others: int, may_be_you: bool) -> None:
-        camera.may_be_you = may_be_you
-        camera.said.put_nowait((status, names, others))
+    async def told(who: WhoIsInView) -> None:
+        camera.may_be_you = who.may_be_caller
+        camera.whole.append(who)
+        names = [one.name for one in who.people if one.name]
+        camera.said.put_nowait((
+            "ok" if who.known else "unavailable", names, len(who.people) - len(names)))
 
-    task = asyncio.create_task(camera.view.run(told))
+    async def looked(picture: PictureLookedAt) -> None:
+        camera.pictures.append(picture)
+
+    task = asyncio.create_task(camera.view.run(told, looked))
     yield camera
     task.cancel()
     await asyncio.gather(task, return_exceptions=True)
@@ -358,3 +370,167 @@ async def test_a_camera_that_goes_off_during_the_look_leaves_nothing_claimed(cam
     for _ in range(4):
         await camera.show(STRANGER)
     assert camera.told() == [("ok", [], 1)]
+
+
+#: A face so far to the side that it is like nobody, Ada's among them.
+SIDE = _vector(0.1, 0, 0, 0, 1)
+
+
+async def test_who_looks_aside_for_long_keeps_their_name_and_is_no_news(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.told()
+    for _ in range(8):
+        await camera.show(SIDE, turned=0.5)
+    assert camera.pictures[-1].faces[0].name == "Ada"
+    await camera.show(ADA)
+    assert camera.told() == []
+
+
+async def test_somebody_else_in_the_same_seat_does_not_get_the_name(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    await camera.show(STRANGER)
+    assert camera.pictures[-1].faces[0].name is None
+    await camera.show(STRANGER)
+    assert camera.told()[-1] == ("ok", [], 1)
+    assert "Ada" in [name for who in camera.whole for name in who.left]
+
+
+async def test_who_comes_back_is_told_as_that_and_not_as_new(camera) -> None:
+    for _ in range(2):
+        await camera.show(ADA)
+    for _ in range(3):
+        await camera.show()
+    for _ in range(2):
+        await camera.show(ADA)
+    first, gone, again = camera.whole
+    assert not first.people[0].came_back
+    assert gone.left == ("Ada",) and not gone.people
+    assert again.people[0].came_back and again.people[0].number != first.people[0].number
+
+
+async def test_people_are_told_from_left_to_right_and_each_mark_is_on_its_own_face(camera) -> None:
+    for _ in range(2):
+        await camera.show(ADA, STRANGER, BEN, at=(800, 400, 0))
+    assert [one.name for one in camera.whole[-1].people] == ["Ben", None, "Ada"]
+    assert [(face.name, face.box[0]) for face in camera.pictures[-1].faces] == [
+        ("Ada", 0.8), (None, 0.4), ("Ben", 0.0)]
+
+
+async def test_a_likeness_is_shown_only_of_whom_it_names(camera) -> None:
+    close = _vector(0.45, 0, 0, 0.89)  # like Ada, and not enough to say so
+    for _ in range(3):
+        await camera.show(close, BEN)
+    unknown, ben = camera.pictures[-1].faces
+    assert unknown.name is None and unknown.likeness is None
+    assert ben.name == "Ben" and ben.likeness == pytest.approx(1.0)
+
+
+async def test_a_no_while_looking_aside_takes_the_name_with_the_next_picture(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.standing["ada"] = "off"
+    await camera.show(SIDE, turned=0.5)
+    assert camera.pictures[-1].faces[0].name is None
+    camera.standing["ada"] = "nameable"
+    await camera.show(SIDE, turned=0.5)
+    assert camera.pictures[-1].faces[0].name is None
+
+
+async def test_somebody_a_little_like_a_friend_in_their_seat_is_not_long_them(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    alike = _vector(0.45, 0, 0, 0.89)
+    for _ in range(4):
+        await camera.show(alike)
+    assert camera.pictures[-1].faces[0].name is None
+    for _ in range(4):  # and nobody comes to the name by being like that one
+        await camera.show(_vector(0, 0, 0, 1))
+    assert camera.pictures[-1].faces[0].name is None
+
+
+async def test_after_a_long_time_without_a_look_nobody_goes_on_by_their_place(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.now += STALE_SECONDS + 1
+    await camera.show(SIDE, turned=0.5)
+    assert camera.pictures[-1].faces[0].name is None
+
+
+async def test_while_a_face_is_there_it_is_never_said_that_nobody_is(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    for _ in range(4):
+        await camera.show(STRANGER)  # who took her seat
+    assert camera.told() == [("ok", ["Ada"], 0), ("ok", [], 1)]
+    assert camera.whole[-1].left == ("Ada",)
+
+
+async def test_a_face_missed_while_another_begins_is_not_told_as_one_more(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA, BEN)
+    camera.told()
+    for _ in range(3):
+        await camera.show(BEN, STRANGER, at=(250, 700))
+    assert [names for _, names, _ in camera.told()] == [["Ben"]]
+    assert len(camera.whole[-1].people) == 2
+
+
+async def test_who_never_left_does_not_come_back_after_an_outage(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.finder.down = True
+    for _ in range(5):
+        await camera.show(ADA)
+    camera.finder.down = False
+    for _ in range(3):
+        await camera.show(ADA)
+    assert camera.whole[-1].people[0].name == "Ada" and not camera.whole[-1].people[0].came_back
+
+
+async def test_nobody_goes_on_by_their_place_after_an_outage(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.finder.down = True
+    for _ in range(5):
+        await camera.show(ADA)
+    camera.finder.down = False
+    await camera.show(SIDE, turned=0.5)
+    assert camera.pictures[-1].faces[0].name is None
+
+
+async def test_a_name_that_cannot_be_read_once_does_not_end_the_view(camera) -> None:
+    name_of = camera.view._name_of
+
+    async def broken(_person: str) -> str:
+        raise OSError
+
+    for _ in range(3):
+        await camera.show(ADA)
+    camera.view._name_of = broken
+    await camera.show(ADA)
+    camera.view._name_of = name_of
+    for _ in range(2):
+        await camera.show(ADA, BEN)
+    assert camera.told()[-1] == ("ok", ["Ada", "Ben"], 0)
+
+
+async def test_who_lost_their_name_for_a_moment_and_never_left_does_not_come_back(camera) -> None:
+    for _ in range(3):
+        await camera.show(ADA, BEN)
+    await camera.show(SIDE, turned=0.5)  # she looks aside while he is missed
+    for _ in range(3):
+        await camera.show(ADA, BEN)
+    assert camera.whole[-1].people[0].name == "Ada"
+    assert not any(one.came_back for who in camera.whole for one in who.people)
+
+
+async def test_who_was_there_before_the_camera_was_off_comes_back(camera) -> None:
+    for _ in range(2):
+        await camera.show(ADA)
+    camera.view.off()
+    await camera.looked()
+    for _ in range(2):
+        await camera.show(ADA)
+    assert camera.whole[-1].people[0].came_back

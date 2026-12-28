@@ -99,3 +99,11 @@ test("refused, it says why; taken away, it is off", async () => {
   tracks[0]!.onended!();
   expect([told.at(-1), kinds()]).toEqual([null, ["picture", "camera_off"]]);
 });
+
+test("who one camera showed is past once the other is on", async () => {
+  faces = "user";
+  const { c, kinds } = one();
+  await c.on();
+  await c.on(true);
+  expect(kinds()).toEqual(["picture", "camera_off", "picture"]);
+});

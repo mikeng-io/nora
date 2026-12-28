@@ -4,6 +4,7 @@ the test moves (docs/design/voice/live-call.md)."""
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
@@ -13,6 +14,8 @@ import pytest
 from nora.calls.app.host_call import HostCall, Limits
 from nora.calls.app.page_stream import (
     CameraOff,
+    FaceInView,
+    Faces,
     HangUp,
     Heard,
     InView,
@@ -25,6 +28,7 @@ from nora.calls.app.pass_stream import (
     LookShown,
     PassEnded,
     PeopleInView,
+    PictureFaces,
     Read,
     RequestState,
     StopLine,
@@ -99,15 +103,35 @@ class _Call:
         self.page, self.held, self.speech = _Page(), _Pass(), _Speech()
         self.now = 1000.0
         self._tick: asyncio.Queue[None] = asyncio.Queue()
+        self.late = asyncio.Event()
         self.host = HostCall(
             page=self.page, held=self.held, speech=self.speech, limits=Limits(),
             recalls=changes.pop("recalls", False), knows_faces=changes.pop("knows_faces", False),
+            mark=self._mark,
             clock=lambda: self.now, sleep=self._sleep,
             today=lambda: datetime(2026, 12, 27, 13, 0, tzinfo=UTC))
         self.running: asyncio.Task[Any] = asyncio.create_task(self.host.run())
 
-    async def _sleep(self, _seconds: float) -> None:
-        await self._tick.get()
+    async def _sleep(self, seconds: float) -> None:
+        await (self.late.wait() if seconds == Limits().unmarked else self._tick.get())
+
+    def _mark(self, jpeg: bytes, faces: Any) -> bytes:
+        if faces[0].name == "broken":
+            raise OSError
+        return jpeg + b" marked " + faces[0].name.encode()
+
+    async def looked_at(self, number: int, *names: str) -> None:
+        """The pass says who is in the picture that came with this number."""
+        self.held.come.put_nowait(PictureFaces(number=number, faces=Faces(
+            took_seconds=0.03, faces=[FaceInView(
+                number=1, name=name, box=(0.1, 0.1, 0.2, 0.2), joined="new", pictures=2,
+                steady=None, likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
+                for name in names])))
+        await asyncio.sleep(0.05)  # it is drawn in a thread
+        await self.settle()
+
+    def pictures(self) -> list[bytes]:
+        return [told[1] for told in self.speech.told if told[0] == "picture"]
 
     async def settle(self) -> None:
         for _ in range(30):
@@ -369,10 +393,85 @@ async def test_a_picture_goes_to_the_model_and_to_the_pass_only_where_faces_are_
         call.page.come.put_nowait(ThatsMe(type="thats_me"))
         call.page.come.put_nowait(CameraOff(type="camera_off"))
         await call.settle()
-        assert ("picture", b"\xff\xd8\xff\xe0\x00\x10") in call.speech.told
+        # With the camera off, one that still waited for its marks is not given at all.
+        assert call.pictures() == ([] if knows else [b"\xff\xd8\xff\xe0\x00\x10"])
         assert [m.type for m in call.held.told] == (
             ["seen", "own_face", "unseen"] if knows else [])
         call.running.cancel()
+
+
+A_PICTURE = b"\xff\xd8\xff\xe0\x00\x10"
+
+
+@pytest.fixture
+async def seeing() -> AsyncIterator[_Call]:
+    made = _Call(knows_faces=True)
+    made.page.come.put_nowait(Picture(type="picture", jpeg="/9j/4AAQ"))
+    await made.settle()
+    yield made
+    made.running.cancel()
+    await asyncio.gather(made.running, return_exceptions=True)
+
+
+async def test_a_picture_waits_for_its_marks_and_is_given_once_with_them(seeing):
+    assert seeing.pictures() == [] and seeing.written("seen")[0].number == 1
+    await seeing.looked_at(1, "Ada")
+    seeing.late.set()
+    await seeing.settle()
+    assert seeing.pictures() == [A_PICTURE + b" marked Ada"]
+    assert (len(seeing.host.marked_after), seeing.host.plain) == (1, 0)
+    assert [face.name for face in seeing.shown("faces")[0].faces] == ["Ada"]
+
+
+async def test_a_picture_whose_marks_are_late_goes_plain_and_never_twice(seeing):
+    seeing.late.set()
+    await seeing.settle()
+    await seeing.looked_at(1, "Ada")
+    assert seeing.pictures() == [A_PICTURE]
+    assert seeing.shown("faces")  # the page shows them nevertheless
+    assert (seeing.host.marked_after, seeing.host.plain) == ([], 1)
+
+
+async def test_marks_are_never_drawn_on_another_picture_than_their_own(seeing):
+    seeing.page.come.put_nowait(Picture(type="picture", jpeg="/9j/4AAR"))
+    await seeing.settle()
+    assert seeing.pictures() == [A_PICTURE]  # overtaken, so plain
+    await seeing.looked_at(1, "Ada")
+    assert seeing.pictures() == [A_PICTURE]
+    await seeing.looked_at(2, "Ben")
+    assert seeing.pictures()[1:] == [b"\xff\xd8\xff\xe0\x00\x11 marked Ben"]
+
+
+async def test_a_picture_that_waits_when_the_camera_goes_off_is_not_given_any_more(seeing):
+    seeing.page.come.put_nowait(CameraOff(type="camera_off"))
+    await seeing.settle()
+    seeing.late.set()
+    await seeing.looked_at(1, "Ada")
+    assert seeing.pictures() == []
+
+
+async def test_a_camera_that_goes_off_while_a_picture_is_drawn_keeps_it_from_the_model(seeing):
+    drawing, drawn = threading.Event(), threading.Event()
+
+    def slowly(jpeg: bytes, _faces: Any) -> bytes:
+        drawing.set()
+        drawn.wait(5)
+        return jpeg
+
+    seeing.host._mark = slowly
+    looked = asyncio.create_task(seeing.looked_at(1, "Ada"))
+    await asyncio.to_thread(drawing.wait, 5)
+    seeing.page.come.put_nowait(CameraOff(type="camera_off"))
+    await seeing.settle()
+    drawn.set()
+    await looked
+    assert seeing.pictures() == []
+
+
+@pytest.mark.parametrize("names", [(), ("broken",)])
+async def test_a_picture_with_nobody_or_that_cannot_be_drawn_on_goes_plain(seeing, names):
+    await seeing.looked_at(1, *names)
+    assert seeing.pictures() == [A_PICTURE]
 
 
 async def test_who_is_in_view_is_told_between_two_turns(call):

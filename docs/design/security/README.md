@@ -102,7 +102,7 @@ The operator rules all five in scope, none out.
 - **Development-only paths**, unless they are reachable in the production image.
 - **A caller's voice and camera leaving the house** in a [live
   call](../voice/live-call.md#what-leaves-the-house) they started, with the names of members its
-  camera sees where that is switched on, and the first words of a leak
+  camera sees, and which face is whose, where that is switched on, and the first words of a leak
   being heard by that caller, and by whoever is in earshot, before the sound stops.
 - **The model provider misbehaving**: a provider returning malicious or wrong
   output. Prompt injection from room members or web content stays in scope

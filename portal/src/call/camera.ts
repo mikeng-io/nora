@@ -53,8 +53,9 @@ export function camera(ready: () => boolean, send: (message: FromPage) => void, 
     /** Throws what the browser throws where it gives no camera; then it is off. */
     async on(back = false) {
       const mine = ++asked;
-      // A phone gives one camera at a time.
+      // A phone gives one camera at a time. Who the one showed is not who the other shows.
       letGo();
+      dark();
       let got: MediaStream;
       try {
         got = await navigator.mediaDevices.getUserMedia({ video: { facingMode: back ? "environment" : "user", width: { ideal: 1_280 } } });

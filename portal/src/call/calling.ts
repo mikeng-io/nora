@@ -34,6 +34,8 @@ export type Call = {
   /** The newest lines, the oldest first. */
   said: Said[];
   view: Extract<ToPage, { type: "in_view" }> | null;
+  /** The faces of the newest picture she looked at, to be drawn on it. */
+  faces: Extract<ToPage, { type: "faces" }> | null;
   /** They said that the face she does not know is their own: she still looks, or did not find it. */
   me: "looking" | "missed" | null;
   /** What she sees to beside the call, by its id. */
@@ -73,7 +75,8 @@ export function shownBy(now: Call, message: ToPage, at = performance.now()): Par
       return { said: had ? now.said.map((l) => (l.id === id ? line : l)) : [...now.said, line].slice(-4) };
     }
     // One that was on its way when the camera went off tells of nobody any more.
-    case "in_view": return now.camera ? { view: message, me: null } : {};
+    case "in_view": return now.camera ? { view: message, me: null, ...(message.status !== "ok" && { faces: null }) } : {};
+    case "faces": return now.camera ? { faces: message } : {};
     case "asked": return { asked: { ...now.asked, [message.id]: message.state } };
     case "quiet": return { quiet: message.ends_in_seconds === null ? null : at + message.ends_in_seconds * 1_000 };
     default: return {};
@@ -91,7 +94,7 @@ export function begin(offer: Offer) {
   ended.set(null);
   call.set({
     offer, step: "telling", refused: null, mood: "awake", seeking: false, mic: true, micRefused: null, voice: true, camera: null, coming: false, cameraRefused: null,
-    outputs: [], output: "default", said: [], view: null, me: null, asked: {}, quiet: null,
+    outputs: [], output: "default", said: [], view: null, faces: null, me: null, asked: {}, quiet: null,
   });
   if (told(offer)) void start();
 }
@@ -216,7 +219,7 @@ export function turnVoice(on: boolean) { put({ voice: on }); parts?.her.turn(on)
 export async function turnCamera(on: boolean, back = false) {
   const mine = parts;
   if (!mine) return;
-  mine.camera ??= camera(() => call.get()?.step === "open" && !!mine.line && mine.line.waiting() < BUSY, send, (camera) => put({ camera, coming: false, ...(!camera && { view: null, me: null }) }));
+  mine.camera ??= camera(() => call.get()?.step === "open" && !!mine.line && mine.line.waiting() < BUSY, send, (camera) => put({ camera, coming: false, faces: null, ...(!camera && { view: null, me: null }) }));
   put({ cameraRefused: null, coming: on });
   if (!on) return mine.camera.off();
   try { await mine.camera.on(back); } catch (e) { put({ coming: false, cameraRefused: why(e) }); }
@@ -271,14 +274,16 @@ export const herself = {
   heard: () => (parts?.her.talking ? parts.her.level : parts?.conduct.mood === "thinking" || !call.get()?.mic ? null : parts?.mic?.level ?? null),
 };
 
-/** How their own picture stands beside her, and whether the words are shown, as this device was told last. */
+/** How their own picture stands beside her, whether the words are shown and whether all that is measured is, as this device was told last. */
 export const OWN = ["beside", "corner", "hidden"] as const;
 export type Own = (typeof OWN)[number];
-const VIEW = "call-own", WORDS = "call-words";
+const VIEW = "call-own", WORDS = "call-words", NERD = "call-nerd";
 export const kept = {
   own: (): Own => OWN.find((o) => o === ownStorage.getItem(VIEW)) ?? "corner",
   words: () => ownStorage.getItem(WORDS) !== "no",
+  nerd: () => ownStorage.getItem(NERD) === "yes",
   setOwn: (own: Own) => ownStorage.setItem(VIEW, own),
+  setNerd: (on: boolean) => ownStorage.setItem(NERD, on ? "yes" : "no"),
   setWords: (on: boolean) => ownStorage.setItem(WORDS, on ? "yes" : "no"),
 };
 
