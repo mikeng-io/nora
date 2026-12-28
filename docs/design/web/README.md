@@ -28,7 +28,7 @@ no group conversation, and nobody needs it to be answered by her.
 It adds no memory, no loop and no model. It reads the
 [graph's presentations](../cognition/graph.md#presentations) for one person, and
 what a person does in it is that person's own recorded act. Its look is
-[appearance](../appearance/README.md), desk register.
+[appearance](../appearance/README.md), desk register. Pages share [web app conventions](conventions.md).
 
 ## Parts
 
