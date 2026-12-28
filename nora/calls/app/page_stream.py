@@ -129,6 +129,35 @@ class InView(BaseModel):
                     "and the person themselves she does not see.")
 
 
+class FaceInView(BaseModel):
+    """One face of the newest picture, with what she measured of it."""
+
+    number: int = Field(description="Stays with the face for as long as it is followed.")
+    name: str | None = Field(description="Null for somebody she does not know.")
+    box: tuple[float, float, float, float] = Field(
+        description="Left, top, width and height, as shares of the picture as it was sent.")
+    joined: Literal["likeness", "place", "new"] = Field(
+        description="How it was found to be the face of the picture before: it looks like it, or "
+                    "it is too turned to compare and is where that was.")
+    pictures: int = Field(ge=1, description="In how many pictures it was seen.")
+    steady: float | None = Field(description="How like it is to what it was, 1 at most.")
+    likeness: float | None = Field(
+        description="How like it is to the nearest picture of the one it is named as; null "
+                    "without a name.")
+    score: float = Field(description="How sure it is that this is a face, 0 to 1.")
+    turn: float = Field(description="How far it is turned: 0 facing, about 0.5 in profile.")
+    sharpness: float
+    size: int = Field(description="Its shorter side in pixels.")
+
+
+class Faces(BaseModel):
+    """The faces of one picture as they are followed. The next one replaces it."""
+
+    type: Literal["faces"] = "faces"
+    faces: list[FaceInView]
+    took_seconds: float = Field(description="How long finding and comparing them took.")
+
+
 class Asked(BaseModel):
     """Something the call cannot do itself, which she sees to beside it and answers in writing."""
 
@@ -154,6 +183,6 @@ class Ended(BaseModel):
 
 
 ToPage = Annotated[
-    Opened | Speaking | Line | Stop | Looking | Looked | InView | Asked | Quiet | Ended,
+    Opened | Speaking | Line | Stop | Looking | Looked | InView | Faces | Asked | Quiet | Ended,
     Field(discriminator="type")]
 TO_PAGE: TypeAdapter[ToPage] = TypeAdapter(ToPage)

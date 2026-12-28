@@ -184,7 +184,7 @@ function groups(rooms: Place[], places: Place[]) {
 }
 
 /** Where somebody is and was let in: the first place with how many more there are, and all of them by name. Of one who is in none of them it says that, and not what they would be let in to. */
-function sum(stands: Stands, member: Somebody, places: Place[]): { short: string; all?: string } {
+export function sum(stands: Stands, member: Somebody, places: Place[]): { short: string; all?: string } {
   const at = spots(stands, member, places), inside = letIn(at), named = (all: typeof at) => all.map(({ place }) => (place.kind === "room" ? told(places, place) : nameOf(place)));
   const is = inside.filter((s) => s.there === "there" && s.own.some((o) => o.in_force)), wide = (s: (typeof at)[number]) => s.place.kind === "space";
   const there = named([...is.filter(wide), ...is.filter((s) => !wide(s))]), [first, ...more] = there;

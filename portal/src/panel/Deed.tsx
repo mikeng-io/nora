@@ -6,6 +6,7 @@ import type { Place } from "../api/managed";
 import { panel, toPass, type Changed, type Pass, type PassItem, type PassWhole, type Whose } from "../api/panel";
 import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
+import { onPhone } from "../shell/phone";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, clock, dayHeading, hourMinute, onDay } from "../time";
@@ -38,17 +39,20 @@ const Lacks = ({ read, what }: { read: Alone; what: string }) => (
 );
 
 function OnePass({ id }: { id: string }) {
-  const read = useQuery(panel.pass(id)), kept = useKept<Pass>(["passes"], id), whole = read.data?.payload ?? null, of: PassItem | undefined = whole ?? kept?.of;
+  const read = useQuery(panel.pass(id)), phone = onPhone.use(), kept = useKept<Pass>(["passes"], id), whole = read.data?.payload ?? null, of: PassItem | undefined = whole ?? kept?.of;
   if (!of) return <Lacks read={read} what={p("read.deeds")} />;
   const row = toPass(of), spent = whole && spentOn(whole);
+  const order = (
+    <div key="order">
+      {whole ? <><h2>{p("deed.order")}</h2><InOrder of={whole} /></> : read.isPending ? <Waiting what={p("read.order")} many={4} /> : <ReadNotice error={read.error} what={p("read.order")} />}
+      <p className="small soft">{p("deed.never")}</p>
+    </div>
+  );
   return (
     <>
       <Head title={called(row)} lede={parts([row.group.name ?? t("room.unnamed"), ...when(of.began_at)])}><Ended row={row} /></Head>
       <div className="cp-one-way">
-        <div>
-          {whole ? <><h2>{p("deed.order")}</h2><InOrder of={whole} /></> : read.isPending ? <Waiting what={p("read.order")} many={4} /> : <ReadNotice error={read.error} what={p("read.order")} />}
-          <p className="small soft">{p("deed.never")}</p>
-        </div>
+        {!phone && order}
         <aside>
           <h2>{p("deed.whole")}</h2>
           <Facts all={[
@@ -61,6 +65,8 @@ function OnePass({ id }: { id: string }) {
             [p("deed.kept"), whole && (whole.kept.claims + whole.kept.intentions ? listed([whole.kept.claims && pn("deed.claims", whole.kept.claims), whole.kept.intentions && pn("deed.intentions", whole.kept.intentions)].filter((x) => x !== 0)) : p("deed.keptNothing"))],
           ]} />
         </aside>
+        {/* Where the one is below the other, what it came to is first, for its order may be long. */}
+        {phone && order}
       </div>
     </>
   );

@@ -17,7 +17,7 @@ from pydantic import ValidationError
 
 from nora.agent.live_looks import unmade
 from nora.calls.adapters.requests import CallRequests
-from nora.calls.app.page_stream import InView
+from nora.calls.app.page_stream import FaceInView, Faces, InView
 from nora.calls.app.pass_stream import (
     FROM_HOST,
     FROM_PASS,
@@ -36,6 +36,7 @@ from nora.calls.app.pass_stream import (
     PassEnded,
     PassOpened,
     PeopleInView,
+    PictureFaces,
     Read,
     Refused,
     Request,
@@ -48,6 +49,7 @@ from nora.calls.app.pass_stream import (
 )
 from nora.config_live_call import CALL_HOST_LINE
 from nora.domain.api import Caller, CallerKind
+from nora.domain.in_view import PersonInView, PictureLookedAt, WhoIsInView
 from nora.domain.room_hold import HoldLost
 from nora.domain.usage import Measured
 from nora.engagement.live import CallRefused, LiveCall, LivePasses, Opening
@@ -66,7 +68,7 @@ _SOUGHT = ("query", "exact_terms", "text", "words", "name", "place")
 class Watching(Protocol):
     """Who the camera shows, for one call."""
 
-    def see(self, picture: bytes) -> None: ...
+    def see(self, picture: bytes, number: int) -> None: ...
 
     def off(self) -> None: ...
 
@@ -75,10 +77,11 @@ class Watching(Protocol):
         ...
 
     async def run(
-        self, told: Callable[[str, list[str], int, bool], Coroutine[Any, Any, None]],
+        self, told: Callable[[WhoIsInView], Coroutine[Any, Any, None]],
+        looked: Callable[[PictureLookedAt], Coroutine[Any, Any, None]],
     ) -> None:
-        """Tell each change until cancelled: `ok` or `unavailable`, the names, how many more, and
-        whether one of those may be the caller."""
+        """Until cancelled, give the faces of each picture that was looked at, and who is there
+        whenever that has changed."""
         ...
 
 
@@ -178,9 +181,8 @@ class _Conversation:
             looks=[LookOffered(name=look["name"], description=look["description"],
                                parameters=look["schema"]) for look in opening.looks]))
         if watching is not None:
-            nobody_told = InView(status="unavailable", names=[], others=0, may_be_you=False)
-            self._start(watching.run(self._in_view), PeopleInView(
-                view=nobody_told, said=_in_words(nobody_told)))
+            self._start(watching.run(self._in_view, self._looked_at),
+                        _people(WhoIsInView(known=False)))
         ways = [asyncio.create_task(self._listen()), asyncio.create_task(self._call.ended.wait())]
         try:
             await asyncio.wait(ways, return_when=asyncio.FIRST_COMPLETED)
@@ -223,7 +225,7 @@ class _Conversation:
             case Seen() if self._watching is not None:
                 with_picture = _bytes(told.jpeg)
                 if with_picture is not None:
-                    self._watching.see(with_picture)
+                    self._watching.see(with_picture, told.number)
             case Unseen() if self._watching is not None:
                 self._watching.off()
             case OwnFace() if self._watching is not None:
@@ -270,12 +272,17 @@ class _Conversation:
                 await self._tell(RequestState(id=asked.id, state=state, text=text))
                 return
 
-    async def _in_view(
-        self, status: str, names: list[str], others: int, may_be_you: bool,
-    ) -> None:
-        view = InView(status="ok" if status == "ok" else "unavailable", names=names, others=others,
-                      may_be_you=may_be_you)
-        await self._tell(PeopleInView(view=view, said=_in_words(view)))
+    async def _in_view(self, who: WhoIsInView) -> None:
+        await self._tell(_people(who))
+
+    async def _looked_at(self, picture: PictureLookedAt) -> None:
+        await self._tell(PictureFaces(number=picture.picture, faces=Faces(
+            took_seconds=picture.took_seconds,
+            faces=[FaceInView(
+                number=face.number, name=face.name, box=face.box, joined=face.joined,
+                pictures=face.pictures, steady=face.steady, likeness=face.likeness,
+                score=face.score, turn=face.turn, sharpness=face.sharpness, size=face.size)
+                for face in picture.faces])))
 
     def _start(self, work: Coroutine[Any, Any, None], lost: FromPass) -> None:
         """Do `work` beside the talk. Should it fail, `lost` is said, so nobody waits for it."""
@@ -303,17 +310,33 @@ def _bytes(picture: str) -> bytes | None:
         return None
 
 
-def _in_words(view: InView) -> str:
+def _people(who: WhoIsInView) -> PeopleInView:
+    names = [one.name for one in who.people if one.name is not None]
+    return PeopleInView(said=_in_words(who), view=InView(
+        status="ok" if who.known else "unavailable", names=names,
+        others=len(who.people) - len(names), may_be_you=who.may_be_caller))
+
+
+def _in_words(who: WhoIsInView) -> str:
     """The line the speech model is given; the doctrine of a call says how to take it."""
-    if view.status == "unavailable":
+    if not who.known:
         return "(camera) You cannot tell who is in view now."
-    if not view.names and not view.others:
-        return "(camera) Nobody is in view."
-    known = ", ".join(view.names)
-    if not view.others:
-        return f"(camera) In view: {known}."
-    more = "one person" if view.others == 1 else f"{view.others} people"
-    who = f"{known}, and {more} you do not know" if known else f"{more} you do not know"
-    return f"(camera) In view: {who}" + (
-        " by face, so you cannot tell whether it is the one you are talking with."
-        if view.may_be_you else ".")
+    left = f" {_listed(who.left)} left." if who.left else ""
+    if not who.people:
+        return f"(camera) Nobody is in view.{left}"
+    if len(who.people) == 1 and who.may_be_caller:
+        return ("(camera) In view: one person you do not know by face, so you cannot tell whether "
+                f"it is the one you are talking with.{left}")
+    order = ", from left to right" if len(who.people) > 1 else ""
+    back = tuple(one.name for one in who.people if one.came_back and one.name)
+    again = f" {_listed(back)} came back." if back else ""
+    return f"(camera) In view{order}: {'; '.join(map(_person, who.people))}.{again}{left}"
+
+
+def _person(one: PersonInView) -> str:
+    """By the number the picture is marked with, for a name may be one that cannot be drawn."""
+    return "one person you do not know" if one.name is None else f"{one.name} (marked {one.number})"
+
+
+def _listed(names: tuple[str, ...]) -> str:
+    return " and ".join(names)

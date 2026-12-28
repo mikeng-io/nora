@@ -20,7 +20,7 @@ vi.mock("../api/newest", () => ({ readNewest: vi.fn(async () => {}) }));
 const OFFER: Offer = { id: "call", provider: "Example", knows_faces: true, quiet_seconds: 30, longest_seconds: 600 };
 const OPEN: Call = {
   offer: OFFER, step: "open", refused: null, mood: "awake", seeking: false, mic: true, micRefused: null, voice: true, camera: null, coming: false, cameraRefused: null, outputs: [], output: "default",
-  said: [{ id: "a", by: "person", text: "Who is coming?", state: "settled" }, { id: "b", by: "nora", text: "Three so far, and", state: "cut_off" }], view: null, me: null, asked: {}, quiet: null,
+  said: [{ id: "a", by: "person", text: "Who is coming?", state: "settled" }, { id: "b", by: "nora", text: "Three so far, and", state: "cut_off" }], view: null, faces: null, me: null, asked: {}, quiet: null,
 };
 let root: Root, box: HTMLElement;
 beforeEach(() => {
@@ -31,7 +31,7 @@ beforeEach(() => {
   // Nothing is read before it is known who is here.
   present({ person: { id: "person-you", name: "Ines" }, operator: false });
   unsent.set({ ...unsent.get(), who: "person-you" });
-  for (const kept of ["call-own", "call-words"]) ownStorage.removeItem(kept);
+  for (const kept of ["call-own", "call-words", "call-nerd"]) ownStorage.removeItem(kept);
   box = document.body.appendChild(document.createElement("div"));
   root = createRoot(box);
 });
@@ -148,4 +148,39 @@ test("back in the conversation it says why the call ended, and its lines are rea
   expect(box.querySelector("[role=alert]")!.textContent).toBe("The call ended because it had reached the longest a call can be.");
   await press("Close this notice");
   expect(box.querySelector("[role=alert]")).toBeNull();
+});
+
+type Face = NonNullable<Call["faces"]>["faces"][number];
+const FACE: Face = { number: 1, name: "Ada", box: [0.1, 0.2, 0.2, 0.3], joined: "likeness", pictures: 4, steady: 0.91, likeness: 0.71, score: 0.94, turn: 0.1, sharpness: 210, size: 120 };
+const faces = (...some: Partial<Face>[]): NonNullable<Call["faces"]> => ({ type: "faces", took_seconds: 0.041, faces: some.map((f) => ({ ...FACE, ...f })) });
+
+test("the marks that she is given are on the caller's own picture, turned round with it where that is a mirror", async () => {
+  await show({ ...OPEN, camera: camera(), faces: faces({}, { number: 2, name: null, likeness: null, box: [0.6, 0.2, 0.2, 0.3] }) });
+  const marks = () => [...box.querySelectorAll<HTMLElement>(".facemark")];
+  expect(marks().map((m) => m.textContent)).toEqual(["1 Ada", "?"]);
+  expect(parseFloat(marks()[0]!.style.left)).toBeCloseTo(70);
+  await show({ ...OPEN, camera: { ...camera(), back: true }, faces: faces({}) });
+  expect(parseFloat(marks()[0]!.style.left)).toBeCloseTo(10);
+  await press("Hidden");
+  expect(marks()).toEqual([]);
+});
+
+test("the nerd view shows what was measured on the large picture, and is remembered", async () => {
+  const camera_ = camera();
+  await show({ ...OPEN, camera: camera_, faces: faces({}) });
+  expect(box.querySelector(".facereadings")).toBeNull();
+  await press("Nerd view");
+  expect([pressed("Nerd view"), pressed("Beside her"), ownStorage.getItem("call-nerd")]).toEqual(["true", "true", "yes"]);
+  await show({ ...OPEN, camera: camera_, faces: faces({ name: null, likeness: null, joined: "place" }) });
+  const mark = box.querySelector(".facemark")!.textContent!, readings = box.querySelector(".facereadings")!.textContent!;
+  expect(mark).toContain("by place");
+  expect(mark).toContain("LIKENESS–");
+  expect(readings).toContain("41 ms");
+  expect(readings).toContain("face 1 is Ada");
+  expect(readings).toContain("face 1 must be known anew");
+});
+
+test("where faces are not known there is no nerd view", async () => {
+  await show({ ...OPEN, offer: { ...OFFER, knows_faces: false }, camera: camera() });
+  expect(key("Nerd view")).toBeUndefined();
 });

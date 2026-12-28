@@ -1,0 +1,6 @@
+/* What of the official set only the panel uses, made with it and not with the first page of the portal (../ui/ui.css leaves it out). In a layer, for a name that both sheets make is worth what the first makes of it. */
+@reference "../ui/ui.css";
+@layer set { @tailwind utilities source(none); }
+@source "../ui/drawer.tsx";
+@source "../ui/item.tsx";
+@source "../ui/separator.tsx";

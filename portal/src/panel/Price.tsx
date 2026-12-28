@@ -37,7 +37,7 @@ export function Prices() {
     <Box size={12} title={p("price.title")} note={p("price.per")}>
       <Shown read={read} what={p("read.prices")} high={180} none={p("price.none")}>{({ items }) => (
         <Sheet label={p("price.title")} columns={columns} sorts={sorts} rows={[...items].sort((a, b) => Number(!!a.price) - Number(!!b.price) || a.id.localeCompare(b.id)).map((of) => ({
-          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />], is: { name: of.id, source: kindOf(of), ...Object.fromEntries(PARTS.map((part) => [part, of.price && Number(of.price[part])])) },
+          id: of.id, cells: [<Link to={addressOfPrice(of.id) as never} className="cp-go">{of.id}<ArrowRight className="i" aria-hidden="true" /></Link>, ...(of.price ? costs(of.price) : PARTS.map(() => "")), <Source of={of} />], short: { name: of.id, says: of.price && inShort(of.price), to: addressOfPrice(of.id) }, is: { name: of.id, source: kindOf(of), ...Object.fromEntries(PARTS.map((part) => [part, of.price && Number(of.price[part])])) },
         }))} />
       )}</Shown>
       <p className="cp-price small soft">{p("use.priceNote")}</p>

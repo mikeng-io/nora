@@ -120,7 +120,7 @@ Test PostgreSQL:
   `make test-all` and `make full-gate` set it.
 - A server of either kind runs with `fsync`, `synchronous_commit` and
   `full_page_writes` off, `max_wal_size` at 128 MB and its data on tmpfs (8 GiB
-  shared, 2 GiB for a run's own, which Testcontainers/Ryuk removes). Pure tests
+  shared, 2 GiB for a run's own, which Testcontainers/Ryuk removes outside CI). Pure tests
   need no Docker.
 
 Each executed runner invocation keeps `nora-test-cost-<run-id>.json` in its
