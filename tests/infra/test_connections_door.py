@@ -38,6 +38,7 @@ from nora.domain.source_health import STATUS_SCOPE, PartNow
 from nora.infra.sql.connections import ConnectionDesk, ConnectionFacts, Given, SqlConnections
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
+from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
@@ -295,25 +296,27 @@ async def test_the_door_as_it_is_built_opens_to_manage_credentials_and_to_nothin
     await world.add(_allow("members", Action.MANAGE_SETTINGS, INSTANCE))
     given = {"bindings": world.bindings, "sessions": world.sessions, "topology": world.topology,
              "authority": world.authority, "connections": door.connections}
+    relinks = SqlRelinks(door.engine)
     client = await aiohttp_client(build_public_door(
         routes=public_routes(**given),
         operations=public_operations(
             **given, statements=FakeStatementRecord(), fresh_proof_seconds=300,
-            documents=SimpleNamespace()),
+            documents=SimpleNamespace(), relinks=relinks),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
 
-    async def _told(person: str) -> tuple[str, str]:
+    async def _told(person: str) -> tuple[str, ...]:
         read = await (await client.get(PATH, headers=_h(person))).json()
-        asked = await (await client.post("/v1/management/operations", headers=_h(person), json={
-            "id": str(uuid4()), "kind": "pause_connection", "subject": "tavily",
-            "revision": "none"})).json()
-        return read["outcome"], asked["outcome"]
+        asked = [await (await client.post("/v1/management/operations", headers=_h(person), json={
+            "id": str(uuid4()), **what})).json() for what in (
+                {"kind": "pause_connection", "subject": "tavily", "revision": "none"},
+                {"kind": "relink", "subject": "whatsapp", "key": "B" + "A" * 86})]
+        return read["outcome"], *(said["outcome"] for said in asked)
 
     for person in (*ADMINS, "members", "viewer", "bob"):
-        assert await _told(person) == ("nothing_found", "denied"), person
+        assert await _told(person) == ("nothing_found", "denied", "denied"), person
     await world.add(_allow("viewer", Action.MANAGE_CREDENTIALS, INSTANCE))
-    read, asked = await _told("viewer")
-    assert read == "ok" and asked != "denied"
+    read, *asked = await _told("viewer")
+    assert read == "ok" and "denied" not in asked
 
 
 async def test_a_record_that_cannot_be_read_is_unavailable_and_never_not_set_up(
