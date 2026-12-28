@@ -94,10 +94,20 @@ async def managed_read(
 ) -> Read[Any]:
     """What `read` gives, for whoever manages what `by_management` asks. To anybody else it is as
     if there were nothing, and so is what `read` finds nothing of."""
+    return await read_of_held(request, source, lambda _: read(), by_management=by_management,
+                              clock=clock, log=log)
+
+
+async def read_of_held(
+    request: ReadRequest, source: str, read: Callable[[Any], Awaitable[Any]], *,
+    by_management: Callable[..., Awaitable[tuple[Outcome, Any | None]]],
+    clock: Callable[[], datetime], log: logging.Logger,
+) -> Read[Any]:
+    """As `managed_read`, where `read` is told what the caller manages of what is asked."""
     observed_at, scope = clock(), Scope(kind=ScopeKind.SELF)
 
-    async def _read(theirs: bool) -> Any:
-        return await read() if theirs else None
+    async def _read(theirs: Any) -> Any:
+        return await read(theirs) if theirs else None
 
     def answer(outcome: ReadOutcome, payload: Any = None) -> Read[Any]:
         told = outcome is not ReadOutcome.UNAVAILABLE

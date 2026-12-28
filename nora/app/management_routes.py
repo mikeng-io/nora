@@ -16,7 +16,12 @@ from nora.app.connections_api import (
 from nora.app.installation_api import InstallationItem, installations_route
 from nora.app.prices_api import DoorPrices, prices_route
 from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
-from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
+from nora.app.settings_api import (
+    DoorSettings,
+    manages_settings,
+    settings_routes,
+    told_changes,
+)
 from nora.app.setup_api import Setup, setups_route
 from nora.app.status_api import RecordedHealth, recorded_health_route
 from nora.app.usage_api import UsageReads, usage_routes
@@ -112,9 +117,10 @@ def management_routes(
     if settings is not None:
         if topology is None or authority is None:
             raise ValueError("settings, topology and authority go together")
-        routes += settings_routes(settings, by_management=functools.partial(
-            read_by_management, topology=topology, authority=authority,
-            manages=manages_settings))
+        asked = functools.partial(read_by_management, topology=topology, authority=authority)
+        routes += settings_routes(
+            settings, by_management=functools.partial(asked, manages=manages_settings),
+            by_changes=functools.partial(asked, manages=told_changes))
     if usage is not None:
         if topology is None or authority is None:
             raise ValueError("usage, topology and authority go together")

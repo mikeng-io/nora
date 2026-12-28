@@ -161,23 +161,19 @@ export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of
 /** PROPOSED: one act that stands by itself. */
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
-/** One change of how she is set up. Nora tells those of settings and prices. PROPOSED: a change of a connection or a resource, or of who looks after her. The list and the one are the same. */
+/** One change of how she is set up. Nora tells those of settings, prices and connections. PROPOSED: a change of a resource, of who looks after her or of her version. The list and the one are the same. */
 export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "change"> & {
-  change: Schemas["ConfigurationChangeItem"]["change"] | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "manager_given" | "manager_taken" | "version";
+  change: Schemas["ConfigurationChangeItem"]["change"] | "feature" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "manager_given" | "manager_taken" | "version";
 } & Partial<{
-  group: Group | null; outcome: Outcome;
+  group: Group | null;
   /** What made it, where that was nobody. */
   process: "release" | "roster" | "service" | null;
-  /** What was changed, by its name then. */
-  name: string | null;
   /** Which part of it, such as `tools` of a room. */
   field: string | null;
-  /** Why it failed, by the operation's own word. */
-  reason: string | null;
 }>;
 /** The same as the list of what she did has it. A setting belongs to no group, and one that was refused changed nothing and has no row. */
 export type Changed = Required<ConfigurationChange> & { what: "change"; kind: "change" };
-export const toChanged = (of: ConfigurationChange): Changed => ({ what: "change", kind: "change", group: null, outcome: "done", process: null, name: null, field: null, reason: null, ...of });
+export const toChanged = (of: ConfigurationChange): Changed => ({ what: "change", kind: "change", group: null, process: null, field: null, ...of });
 /** By what the lists are narrowed, by the names Nora takes. A page of one that is narrowed may be empty and the list go on all the same. `by` is asked of changes alone. */
 export type Narrowed = { unit?: string; kind?: NonNullable<Deed["kind"]>; outcome?: Outcome; date?: string; by?: string };
 type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };

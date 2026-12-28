@@ -41,6 +41,7 @@ from nora.infra.sql.schema_managed import MANAGED_OPERATION
 
 __all__ = [
     "Attempt", "ConnectionDesk", "ConnectionFacts", "Given", "InUse", "SqlConnections",
+    "not_removed", "was_put_in_use",
 ]
 
 _N, _C, _E, _H, _O = (CONNECTION.c, CREDENTIAL.c, CREDENTIAL_EVENT.c, HOST_CONNECTION.c,
@@ -184,18 +185,34 @@ class SqlConnections(_Asked):
         return found if same else None
 
 
+def was_put_in_use(event: Any) -> sa.ColumnElement[bool]:
+    """Of the columns of `credential_event`. The latest such event of a place names the version
+    that is in use there, as long as it is `not_removed`."""
+    return sa.and_(event.act == "replace", event.failure.is_(None))
+
+
+def not_removed(used: Any, *before: sa.ColumnElement[int]) -> sa.ColumnElement[bool]:
+    """Whether the version that `used` put in use is there still, or was at the event `before`."""
+    gone = CREDENTIAL_EVENT.alias("gone")
+    return ~sa.exists().where(_same_version(gone.c, used), gone.c.act == "remove",
+                              gone.c.id > used.id, *(gone.c.id < id_ for id_ in before))
+
+
+def _same_version(event: Any, used: Any) -> sa.ColumnElement[bool]:
+    return sa.and_(event.service == used.service, event.name == used.name,
+                   event.version == used.version, event.failure.is_(None))
+
+
 async def _in_use(conn: AsyncConnection) -> dict[str, Given]:
     """The credentials in use, told from the record alone: the door cannot read `credential`."""
     used = sa.select(_E.id, _E.service, _E.name, _E.version, _E.recorded_at).where(
-        _E.act == "replace", _E.failure.is_(None)).ext(distinct_on(_E.service, _E.name)).order_by(
+        was_put_in_use(_E)).ext(distinct_on(_E.service, _E.name)).order_by(
         _E.service, _E.name, _E.id.desc()).subquery("used")
-    gone, gave = CREDENTIAL_EVENT.alias("gone"), CREDENTIAL_EVENT.alias("gave")
-    same = [sa.and_(e.c.service == used.c.service, e.c.name == used.c.name,
-                    e.c.version == used.c.version, e.c.failure.is_(None)) for e in (gone, gave)]
+    gave = CREDENTIAL_EVENT.alias("gave")
     rows = await conn.execute(
         sa.select(used.c.service, used.c.recorded_at, gave.c.person_id)
-        .outerjoin(gave, sa.and_(same[1], gave.c.act == "give"))
-        .where(~sa.exists().where(same[0], gone.c.act == "remove", gone.c.id > used.c.id)))
+        .outerjoin(gave, sa.and_(_same_version(gave.c, used.c), gave.c.act == "give"))
+        .where(not_removed(used.c)))
     return {service: Given(since, person) for service, since, person in rows}
 
 

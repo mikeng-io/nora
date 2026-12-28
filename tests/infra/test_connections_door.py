@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -117,6 +118,8 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
     assert (signal["account"], signal["bound"], signal["at_host"]) == ("… 4567", True, True)
     assert signal["credential"] == {"since": None, "by": None}
     [models] = [item for item in items.values() if item["kind"] == "models"]
+    assert (models["id"], models["name"]) == ("models", "models")
+    assert str(urlsplit(example_config.llm.base_url).hostname) not in json.dumps(items)
     # The example names no health reading of the model, and nobody tried the key at the host.
     assert (models["state"], models["at_host"]) == ("unknown", True)
     assert items["tavily"] == {
