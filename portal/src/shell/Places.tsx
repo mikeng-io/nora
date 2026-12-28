@@ -1,6 +1,6 @@
 import { useNavigate, useRouter } from "@tanstack/react-router";
 import { Menu } from "glisse";
-import { ArrowUpRight, FileText, Gamepad2, Music2, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
+import { ArrowUpRight, FileText, Gamepad2, Music2, Server, Settings, SlidersHorizontal, UserRound, UsersRound } from "lucide-react";
 import { useRef, type ReactNode, type TouchEvent } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
 import { Wrote } from "../conversation/Wrote";
@@ -10,6 +10,7 @@ import { parts, t, type MessageKey } from "../i18n";
 import { SoundMark } from "../music/Sounding";
 import { Lamp } from "../status/Lamp";
 import { Arches, Reaching, Spool, Strands } from "./icons";
+import { useOthers } from "./others";
 
 type Place = { to: "/" | "/circle" | "/graph" | "/music" | "/documents" | "/you" | "/panel" | "/status"; label: MessageKey; icon: ReactNode; under: string[] };
 
@@ -32,7 +33,7 @@ export function usePlaces(manages: boolean): Place[] {
 
 /** After this place the menu names the apps. */
 export const APPS_AFTER = "/music";
-export const appIcon = icon(Gamepad2);
+export const appIcon = icon(Gamepad2), agentIcon = icon(Server);
 /** An app is a site of its own, so it has a tab of its own and the portal stays where it is. */
 export const openApp = (url: string) => void window.open(url, "_blank", "noopener");
 /** An app's name in the menu, and that it opens beside the portal. */
@@ -84,11 +85,12 @@ export function PhoneMenu({ label, rows }: { label: string; rows: Row[] }) {
 
 /** The places of the portal there. */
 export function Places({ path, manages }: { path: string; manages: boolean }) {
-  const places = usePlaces(manages), apps = useApps().map(({ name, url }): Row => ({ name: <AppName name={name} />, icon: appIcon, does: () => openApp(url) }));
+  const places = usePlaces(manages), away = (mark: ReactNode) => ({ name, url }: { name: string; url: string }): Row => ({ name: <AppName name={name} />, icon: mark, does: () => openApp(url) }), apps = useApps().map(away(appIcon)), others = useOthers().map(away(agentIcon));
   return (
     <PhoneMenu label={t("nav.label")} rows={[
       ...places.flatMap((p): Row[] => [{ to: p.to, name: <>{t(p.label)}{p.to === "/status" && <Lamp />}{p.to === "/music" && <SoundMark />}</>, icon: p.icon, here: isAt(p, path) }, ...(p.to === APPS_AFTER ? apps : [])]),
       { to: "/settings", name: t("nav.settings"), icon: icon(Settings), here: path === "/settings" },
+      ...others,
     ]} />
   );
 }

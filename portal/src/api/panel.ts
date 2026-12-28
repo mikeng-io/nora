@@ -235,6 +235,9 @@ async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
   return got;
 }
 
+/** What else runs here. The menu asks for it (./queries.ts), and loads this file for it alone where somebody may know. */
+export const others = () => ask((s) => s.instances());
+
 type Listed<T> = { payload: Page<T> | null };
 /** `what`: which list it is, and whose. While it is narrowed otherwise what it had is still shown, and never what another had. */
 const listed = <T, R extends Listed<T>>(what: string[], narrowed: Narrowed, ask: (cursor: string | null) => Promise<R>) => infiniteQueryOptions({
@@ -269,7 +272,6 @@ export const panel = {
   // Nothing tells the page of a change, so it is asked again whenever somebody comes to it.
   settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => read(api.GET("/v1/management/settings")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
-  instances: queryOptions({ queryKey: ["managed", "panel", "instances"], queryFn: () => ask((s) => s.instances()) }),
   steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => read(api.GET("/v1/management/set-up-steps")) }),
   passes: (narrowed: Narrowed) => listed(["passes"], narrowed, (cursor) => passes(narrowed, cursor)),
   pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => read(api.GET("/v1/management/passes/{id}", { params: { path: { id } } })) }),

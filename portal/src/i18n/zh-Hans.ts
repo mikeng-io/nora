@@ -11,6 +11,8 @@ export const hans: Catalogue = {
   "nav.documents": "文档",
   "nav.music": "音乐",
   "nav.newTab": "在新标签页打开",
+  "nav.others": "这里还有",
+  "nav.othersNote": "各有自己的登录。",
   "nav.you": "你",
   "nav.panel": "控制台",
   "nav.status": "状态",

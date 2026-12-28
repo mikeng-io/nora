@@ -11,6 +11,8 @@ export const hant: Catalogue = {
   "nav.documents": "文件",
   "nav.music": "音樂",
   "nav.newTab": "在新分頁開啟",
+  "nav.others": "這裏還有",
+  "nav.othersNote": "各有自己的登入。",
   "nav.you": "你",
   "nav.panel": "控制台",
   "nav.status": "狀態",

@@ -130,3 +130,20 @@ test("the row of the status page has the mark of what is wrong", async () => {
   expect(rows().flatMap((r) => [...r.querySelectorAll(".lamp")].map((m) => [r.textContent, m.getAttribute("aria-label")]))).toEqual([["Status", "File storage is slow."]]);
   client.clear();
 });
+
+test("the other agents that run here stand last among the rows, each in a tab of its own, for whoever manages something of the whole of this one", async () => {
+  const { resourceList } = await import("../api/sample/manage"), all = resourceList(), opens = vi.spyOn(window, "open").mockReturnValue(null), named = () => rows().map((r) => r.textContent).slice(-3);
+  client.setQueryData(q.places.queryKey, all as never);
+  client.setQueryData(q.others.queryKey, ok((await import("../api/sample/panel")).instances()));
+  await show("/", true);
+  await act(async () => button().click());
+  expect(named()).toEqual(["Settings", "Fern opens in a new tab", "Nora"]);
+  await act(async () => row("Fern opens in a new tab").click());
+  expect(opens.mock.calls).toEqual([["https://fern.example/", "_blank", "noopener"]]);
+  // What is kept of them is shown to nobody else.
+  await act(async () => { client.setQueryData(q.places.queryKey, { ...all, payload: { ...all.payload!, items: all.payload!.items.filter((x) => x.kind !== "instance") } } as never); });
+  await act(async () => button().click());
+  expect(named()).toEqual(["Status", "Settings", "Nora"]);
+  client.clear();
+  opens.mockRestore();
+});

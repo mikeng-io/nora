@@ -10,7 +10,8 @@ import { useGallery } from "../pictures/data";
 import { Glaze } from "./Glaze";
 import { isDark } from "./dark";
 import { Arches, Reaching, Spool } from "./icons";
-import { appIcon, openApp } from "./Places";
+import { useOthers } from "./others";
+import { agentIcon, appIcon, openApp } from "./Places";
 import { composing } from "./keys";
 import { matching, useNamed, type Known } from "./records";
 import { ReadNotice } from "../threads/ReadNotice";
@@ -116,7 +117,7 @@ function Box() {
 
 function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known, "kind">)[] } {
   const navigate = useNavigate(), me = useMe()?.person.id;
-  const manages = useManageNamed(), apps = useApps(), gallery = useGallery();
+  const manages = useManageNamed(), apps = useApps(), gallery = useGallery(), others = useOthers();
   return useMemo(() => {
     const viewTransition = true;
     // The one who looks is found as the page of their own.
@@ -134,10 +135,11 @@ function useItems(known: Known[]): { pages: Item[]; records: (Item & Pick<Known,
       { id: "status", name: t("nav.status"), note: t("status.lede"), mark: <Reaching />, go: () => void navigate({ to: "/status", viewTransition }) },
       { id: "nora", name: "Nora", note: t("circle.noraLine"), mark: icon(CornerDownRight), go: () => void navigate({ to: "/nora", viewTransition }) },
       { id: "settings", name: t("nav.settings"), mark: icon(Settings), go: () => void navigate({ to: "/settings", viewTransition }) },
+      ...others.map(({ id, name, url }) => ({ id: `other-${id}`, name, note: t("nav.newTab"), mark: agentIcon, go: () => openApp(url) })),
       { id: "add", name: t("jump.add"), mark: icon(CalendarPlus), go: () => void navigate({ to: "/circle", viewTransition }).then(() => startAdding("event")) },
       { id: "talk", name: t("talk.open"), mark: icon(MessageCircle), go: () => askAbout(null) },
       { id: "theme", name: t(isDark() ? "jump.light" : "jump.dark"), mark: icon(isDark() ? Sun : Moon), go: () => setTheme(isDark() ? "light" : "dark") },
     ];
     return { pages, records };
-  }, [known, me, manages, apps, gallery, navigate]);
+  }, [known, me, manages, apps, others, gallery, navigate]);
 }

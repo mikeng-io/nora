@@ -10,6 +10,8 @@ export const en = {
   "nav.documents": "Documents",
   "nav.music": "Music",
   "nav.newTab": "opens in a new tab",
+  "nav.others": "Also running here",
+  "nav.othersNote": "Each has a sign-in of its own.",
   "nav.you": "You",
   "nav.panel": "Control panel",
   "nav.status": "Status",

@@ -34,6 +34,7 @@ import { attempt } from "./store";
 import { opened } from "./ahead";
 import { calm, useCalm } from "./calm";
 import { Avatar, useLooks } from "./people";
+import { useOthers } from "./others";
 import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
@@ -64,6 +65,9 @@ const ThemeSwitch = lazy(() => import("./Schemes").then((m) => ({ default: m.The
 
 /** The control panel has a menu of its own, which comes with it: few people ever open it. */
 const PanelMenu = lazy(() => import("../panel/Menu"));
+/** What the name opens where other agents run here. It comes by itself, for hardly anybody is told of one. */
+const Named = lazy(() => import("./Named").then((m) => ({ default: m.Named })));
+const BRAND = "NORA";
 const isPanel = (path: string) => /^\/panel(\/|$)/.test(path);
 
 /** Whether somebody was here since this tab was last sent to an address. Going back from the sign-in page opens the frame anew, after a reload
@@ -245,7 +249,7 @@ function Rail({ inert }: { inert: boolean }) {
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
   const wide = useMedia(WIDE), rest = calm.use();
-  const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps();
+  const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps(), others = useOthers();
   const phone = useMedia(PHONE);
   if (isPanel(path)) {
     const menu = <Suspense><PanelMenu path={path} phone={phone} /></Suspense>;
@@ -256,7 +260,7 @@ function Rail({ inert }: { inert: boolean }) {
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
         <img src={emblem} alt="" />
-        <span>NORA</span>
+        <span>{others.length ? <CatchBoundary getResetKey={() => "named"} errorComponent={() => <>{BRAND}</>}><Suspense fallback={BRAND}><Named name={BRAND} /></Suspense></CatchBoundary> : BRAND}</span>
       </div>
       {units.length > 1 && unit?.name && <div className="unit" title={t("nav.group")}>{unit.name}</div>}
       <Find />

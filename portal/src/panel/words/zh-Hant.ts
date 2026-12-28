@@ -972,7 +972,6 @@ export const hant: Said = {
 
   "con.tried": "現正為 {name} 試用新的密鑰或帳戶。完成之前不能再提供其他的。",
 
-  "others": "這裏還有",
-  "others.note": "各有自己的登入。",
+
   "price.willNone": "在此設定的價格會被移除，之後它沒有價格，所以不知道調用的費用。",
 };

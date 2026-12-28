@@ -7,6 +7,7 @@ import { Unserved } from "../api/client";
 import type { Step } from "../api/panel";
 import { t } from "../i18n";
 import { ManagePage } from "../manage/ManagePage";
+import { Named } from "../shell/Named";
 import { jump } from "../shell/Jump";
 import { NoPage } from "../shell/Lost";
 import { useOwnName } from "../shell/tab";
@@ -21,7 +22,6 @@ import { useConnections } from "./connected";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
 import { Instance } from "./Instance";
-import { Named } from "./Named";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
 import { addressOf, calledOf, onIt, usePages } from "./pages";
@@ -61,9 +61,8 @@ function Page({ page, item }: Shown) {
 
 /** All of the width, under the page's own name in the browser's tab. `of`: which instance it is about, where the menu has no room to say it. */
 function Area({ name, of, children }: { name?: PageName; of: string; children: ReactNode }) {
-  const { holds } = usePages();
   useOwnName(name && p(`page.${name}`));
-  return <div className="in wide cp" data-page={name}><div className="cp-of"><Named name={of} may={holds} /><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
+  return <div className="in wide cp" data-page={name}><div className="cp-of"><Named name={of} /><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
 }
 
 /** How each part of her is, by her accounts as well, for whoever may see those. */

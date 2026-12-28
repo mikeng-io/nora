@@ -75,3 +75,13 @@ test("what an area of the app brings along stands before all else, also before a
   await act(async () => { beside.set(null); jump.set(true); });
   expect(rows()).toContain("Mei");
 });
+
+test("another agent that runs here is gone to from the box as well, in a tab of its own", async () => {
+  const opens = vi.spyOn(window, "open").mockReturnValue(null), { calm } = await import("./calm");
+  await act(async () => calm.set(true));
+  await look("fern");
+  await vi.waitFor(() => onceDone(() => expect(rows()).toContain("Fern")));
+  await key("Enter");
+  expect([opens.mock.calls, went.mock.calls]).toEqual([[["https://fern.example/", "_blank", "noopener"]], []]);
+  opens.mockRestore();
+});

@@ -353,6 +353,17 @@ svg.i.out { width: 13px; height: 13px; margin-left: 5px; vertical-align: -1px; o
 .rail > * { flex: none; } .mark + .find { margin-top: 10px; }
 .mark { display: flex; align-items: center; gap: 8px; padding: 4px 8px 6px; font: 650 24px/1 var(--display); letter-spacing: calc(-.02em * var(--tight)); color: var(--mark); }
 .mark img { width: 32px; height: 32px; }
+.mark b { font-weight: inherit; } .mark:has(.others) { align-items: flex-start; } .mark:has(.others) > span { flex: 1; min-width: 0; padding-top: 4px; }
+/* The other agents stand below the name that opens them, in what holds the name. */
+.others { display: grid; min-width: 0; }
+.others > [data-slot=collapsible-trigger] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; justify-self: start; max-width: 100%; border-radius: 8px; }
+.others > [data-slot=collapsible-trigger] > .i { width: 15px; height: 15px; flex: none; color: var(--soft); }
+.others > [data-slot=collapsible-trigger]:hover > .i { color: var(--ink); }
+.others [data-slot=collapsible-content] { padding: 12px 0 6px; font: 400 14px/1.35 var(--body); letter-spacing: 0; }
+.others a { display: grid; align-content: center; gap: 2px; min-height: 48px; border-bottom: 1px solid var(--p6); color: var(--ink); } .others a > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .others a > :first-child { font-weight: 550; } .others a > .small { font-size: 13px; }
+.others a:hover > :first-child { text-decoration: underline; text-underline-offset: 4px; }
+.others ul + p { margin-top: 8px; }
+@media (pointer: coarse) { .others > [data-slot=collapsible-trigger] { min-height: 44px; } }
 .unit { min-height: 20px; padding: 0 12px; margin-bottom: 14px; font-size: 13px; line-height: 20px; color: var(--soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .find { display: flex; align-items: center; gap: 12px; height: 40px; padding: 0 8px 0 12px; margin-bottom: 8px; border-radius: 10px; background: var(--p4); color: var(--soft); font-size: 14px; transition: background-color .1s var(--in); }
 .find:hover { background: var(--p5); color: var(--ink); }

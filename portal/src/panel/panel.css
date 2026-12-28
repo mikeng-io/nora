@@ -17,17 +17,9 @@
 .cp-mark > span { flex: 1; display: grid; gap: 3px; min-width: 0; }
 .cp-mark b { font-weight: 650; font-size: 20px; line-height: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cp-mark small { font: 400 13px/1.2 var(--body); letter-spacing: 0; color: var(--soft); }
-/* The other agents stand below the name that opens them, in what holds the name. */
-.cp-others { display: grid; min-width: 0; } .cp-mark .cp-others { gap: 3px; } .cp-of .cp-others { flex: 1; } .cp-of .cp-others [data-slot=collapsible-content] { padding-bottom: 20px; }
-.cp-others > [data-slot=collapsible-trigger] { display: inline-flex; align-items: center; gap: 6px; min-width: 0; justify-self: start; max-width: 100%; border-radius: 8px; }
-.cp-others > [data-slot=collapsible-trigger] > .i { width: 15px; height: 15px; flex: none; color: var(--soft); }
-.cp-others > [data-slot=collapsible-trigger]:hover > .i { color: var(--ink); }
-.cp-others [data-slot=collapsible-content] { padding: 12px 0 6px; font: 400 14px/1.35 var(--body); letter-spacing: 0; }
-.cp-others a { display: flex; align-items: center; gap: 8px; min-height: 48px; border-bottom: 1px solid var(--p6); color: var(--ink); } .cp-others a > span { flex: 1; min-width: 0; display: grid; } .cp-others a :is(b, .small) { font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .cp-others a b { font-weight: 550; } .cp-others a .small { font-size: 13px; }
-.cp-others a > .i { width: 15px; height: 15px; flex: none; color: var(--copper-t); } .cp-others a:hover b { text-decoration: underline; text-underline-offset: 4px; }
-.cp-others ul + p { margin-top: 8px; }
-@media (pointer: coarse) { .cp-others > [data-slot=collapsible-trigger] { min-height: 44px; } }
-.cp-of > b, .cp-of .cp-others > [data-slot=collapsible-trigger] b { font-size: 13px; font-weight: 400; color: var(--soft); }
+/* The name at the top opens the other agents (styles.css). */
+.cp-mark .others { gap: 3px; } .cp-of .others { flex: 1; } .cp-of .others [data-slot=collapsible-content] { padding-bottom: 20px; }
+.cp-of > b, .cp-of .others > [data-slot=collapsible-trigger] b { font-size: 13px; font-weight: 400; color: var(--soft); }
 .nav.cp-back { color: var(--soft); font-weight: 400; } .nav.cp-back:hover { color: var(--ink); }
 .cp-menu > div { display: grid; gap: 2px; padding-top: 12px; margin-top: 12px; border-top: 1px solid var(--p6); }
 .cp-menu > div:first-child { margin-top: 8px; }
@@ -84,7 +76,6 @@
 .cp [data-slot=chart] :focus { outline: 0; }
 .cp-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: var(--soft); } .cp-key li { display: flex; align-items: center; gap: 7px; }
 :is(.cp-key li, .cp-near) > i { flex: none; width: 10px; height: 10px; border-radius: 3px; background: var(--c); }
-.cp-lately .st { justify-self: start; font-size: 13px; }
 :is(.cp-key li, .cp-near) > i[data-look=hollow] { background: none; box-shadow: inset 0 0 0 1.5px var(--c); } :is(.cp-key li, .cp-near) > i[data-look=hatched] { mask: repeating-linear-gradient(45deg, #000 0 2px, rgb(0 0 0 / .35) 2px 4px); }
 .cp-near { display: flex; align-items: center; gap: 8px; width: 100%; } .cp-near b { margin-left: auto; padding-left: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .cp-numbers { font-size: 14px; } .cp-numbers summary { width: fit-content; padding-block: 6px; color: var(--copper-t); cursor: pointer; } .cp-numbers > div { max-height: 320px; overflow: auto; margin-top: 4px; }
@@ -93,6 +84,7 @@
 .cp-shares i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: linear-gradient(to right, var(--indigo) var(--of), var(--p6) 0); }
 .cp-list li { display: flex; align-items: center; gap: 12px; min-height: 44px; border-bottom: 1px solid var(--p6); } .cp-list li:last-child { border-bottom: 0; } .cp-list li > :nth-child(2) { margin-left: auto; text-align: right; } .cp-list .st { flex: none; }
 .cp-lately { padding: 0; list-style: none; } .cp-lately li { position: relative; display: grid; gap: 1px; padding: 0 0 16px 24px; }
+.cp-lately .st { justify-self: start; font-size: 13px; }
 .cp-lately li::before { content: ""; position: absolute; left: 0; top: 6px; width: 10px; height: 10px; border-radius: 99px; background: var(--p9); }
 .cp-lately li:not(:last-child)::after { content: ""; position: absolute; left: 4.5px; top: 20px; bottom: -3px; width: 1px; background: var(--p7); }
 

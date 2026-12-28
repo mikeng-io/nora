@@ -971,7 +971,6 @@ export const en = {
 
   "con.tried": "Something is being tried for {name} just now. Nothing else can be given until that has ended.",
 
-  "others": "Also running here",
-  "others.note": "Each has a sign-in of its own.",
+
   "price.willNone": "What was set here is gone, and it has no price then. What its calls cost is not known.",
 };

@@ -232,11 +232,11 @@ test("the name at the top leads to the other agents that run here, each at its o
     const name = top.querySelector("[data-slot=collapsible-trigger]")!;
     expect([name.textContent, name.getAttribute("aria-expanded"), top.querySelector("a")]).toEqual(["Nora Also running here", "false", null]);
     await press(name);
-    expect([...top.querySelectorAll("li a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")])).toEqual([["Fernfern.example", "https://fern.example/", "noreferrer"]]);
+    expect([...top.querySelectorAll("li a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")])).toEqual([["Fern opens in a new tabfern.example", "https://fern.example/", "noopener noreferrer"]]);
   }
 });
 
-const plain = () => [box.querySelector(".cp-mark b")!.textContent, box.querySelectorAll(".cp-others").length];
+const plain = () => [box.querySelector(".cp-mark b")!.textContent, box.querySelectorAll(".others").length];
 test("where Nora has no route for what else runs here her name is a name", async () => {
   await open("overview", { real: () => null });
   expect(plain()).toEqual(["Nora", 0]);

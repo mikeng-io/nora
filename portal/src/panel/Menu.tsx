@@ -5,10 +5,10 @@ import { talk } from "../conversation/state";
 import { Wrote } from "../conversation/Wrote";
 import { t } from "../i18n";
 import { Find } from "../shell/Jump";
+import { Named } from "../shell/Named";
 import { PhoneMenu } from "../shell/Places";
 import { ThemeSwitch } from "../shell/Schemes";
 import { Lamp } from "../status/Lamp";
-import { Named } from "./Named";
 import type { PageName } from "./names";
 import { addressOf, calledOf, ICONS, usePages } from "./pages";
 import { p } from "./words";
@@ -18,12 +18,12 @@ const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections",
 
 /** The control panel's own menu, in place of the portal's. It names only the pages that are there for whoever looks, and the instance it is about. */
 export default function PanelMenu({ path, phone }: { path: string; phone: boolean }) {
-  const { places, pages, holds } = usePages(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`));
+  const { places, pages } = usePages(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`));
   const back = <ArrowLeft className="i" aria-hidden="true" />, mark = (page: PageName) => page === "health" && <Lamp />;
   if (phone) return <PhoneMenu label={p("menu")} rows={[{ to: "/", name: p("back"), icon: back }, ...(pages ?? []).map((page) => ({ to: addressOf(page), name: <>{p(`page.${page}`)}{mark(page)}</>, icon: ICONS[page], here: here(page) }))]} />;
   return (
     <>
-      <div className="mark cp-mark"><img src={emblem} alt="" /><span><Named name={name} may={holds}><small>{p("panel")}</small></Named></span></div>
+      <div className="mark cp-mark"><img src={emblem} alt="" /><span><Named name={name}><small>{p("panel")}</small></Named></span></div>
       <Link to="/" className="nav cp-back" viewTransition>{back}<span className="l">{p("back")}</span></Link>
       <Find />
       <nav className="cp-menu" aria-label={p("menu")}>
