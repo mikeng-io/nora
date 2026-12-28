@@ -3,7 +3,7 @@
 import asyncio
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import monotonic
 
 from nora.domain.blocks import ContextBlock, engagement_order
@@ -156,7 +156,8 @@ class PassAssembler:
         if clock is not None:
             scope = replace(scope, as_of=None)
         bounds = choice.bounds(scope.as_of or now, clock=clock, data=data)
-        seeds, result, claims = await self._read_pass(choice, data, scope, bounds, now, clock)
+        seeds, result, claims, records = await self._read_pass(
+            choice, data, scope, bounds, now, clock)
         if seeds.partial is not None and result.status != "unavailable":
             result = replace(result, status="partial", cause=result.cause or seeds.partial)
         if isinstance(data, WakeInput) and result.status != "unavailable":
@@ -186,7 +187,7 @@ class PassAssembler:
             choice, seeds, result, floor, now, claims=claims,
             floor_ids=due_ids,
             due_id=data.intention if isinstance(data, ProactiveInput) else None,
-            show_nora_profile=scope.show_nora_profile,
+            show_nora_profile=scope.show_nora_profile, records=records,
         )
         observed: tuple[tuple[str, str], ...] = ()
         if clock is not None and isinstance(data, WakeInput):
@@ -208,7 +209,7 @@ class PassAssembler:
     async def _read_pass(
         self, choice: PassDeclaration, data: PassInput, scope: PassScope,
         bounds: RetrievalBounds, now: datetime, clock: datetime | None,
-    ) -> tuple[AnchorRead, RetrievalResult, RetrievalResult]:
+    ) -> tuple[AnchorRead, RetrievalResult, RetrievalResult, RetrievalResult]:
         started = asyncio.get_running_loop().time()
         deadline = started + RETRIEVAL_TIMEOUT_SECONDS
         if scope.read_deadline is not None:
@@ -216,11 +217,12 @@ class PassAssembler:
         # Anchors, lexical search and embedding share the first half of the remaining budget.
         # Preserve the latter half for the walk and load when the embedder stalls.
         embedding_deadline = started + (deadline - started) / 2
+        query = "" if choice.since_yesterday else pass_query(data)
         try:
             if scope.anchor_failure is not None:
                 raise RetrievalUnavailableError(scope.anchor_failure)
             async with (
-                self._retrieval.asking(pass_query(data), embedding_deadline) as asked,
+                self._retrieval.asking(query, embedding_deadline) as asked,
                 self._anchors.request_snapshot(),
             ):
                 seeds = await self._anchors.build(choice, data, scope, now, ceiling=clock)
@@ -228,10 +230,12 @@ class PassAssembler:
                     bounds = replace(bounds, since=min(bounds.since, seeds.required_since))
                 if seeds.cause is not None:
                     failure = RetrievalResult("unavailable", bounds, cause=seeds.cause)
-                    return seeds, failure, failure
+                    return seeds, failure, failure, failure
                 ids = tuple(dict.fromkeys(
                     key for key in (
-                        *(subject.graph_id for subject in (*seeds.collective, *seeds.people)),
+                        *(subject.graph_id for subject in (*seeds.collective, *seeds.people)
+                          if scope.show_nora_profile or "lessons" in choice.presentations
+                          or subject.pointer_ref != "nora"),
                         *seeds.room_entities,
                     ) if key
                 ))
@@ -252,7 +256,30 @@ class PassAssembler:
             seeds = await self._anchors.build(choice, data, failed_scope, now, ceiling=clock)
             result = RetrievalResult("unavailable", bounds, cause=str(exc))
             claims = result
-        return seeds, result, claims
+        records = result
+        # A read of its own, after the pass's: one that is stopped cannot take the others with it.
+        if choice.since_yesterday and result.status != "unavailable":
+            records = await self._since_yesterday(scope, seeds, bounds, now, deadline)
+        return seeds, result, claims, records
+
+    async def _since_yesterday(
+        self, scope: PassScope, seeds: AnchorRead, bounds: RetrievalBounds, now: datetime,
+        deadline: float,
+    ) -> RetrievalResult:
+        """What whoever is here may know of what is remembered since yesterday began."""
+        today = bounds.until.astimezone(now.tzinfo).replace(
+            hour=0, minute=0, second=0, microsecond=0)
+        # At most half of what is left, so that a slow read costs the pass its records alone.
+        left = deadline - asyncio.get_running_loop().time()
+        try:
+            async with asyncio.timeout(max(0.0, left / 2)):
+                return await self._retrieval.search(
+                    scope.room, RetrievalAnchors(by_time=True),
+                    replace(bounds, since=today - timedelta(days=1)), concerns=seeds.concerns,
+                    as_of=scope.as_of, already_shown=frozenset(), now=now,
+                )
+        except TimeoutError:
+            return RetrievalResult("unavailable", bounds, cause="graph_read_timeout")
 
 
 def _render_anchors(
@@ -261,6 +288,8 @@ def _render_anchors(
     anchors = replace(seeds.anchors, include_settled=(
         "intentions_and_situations" in choice.presentations
     ))
+    if choice.since_yesterday:
+        anchors = replace(anchors, query="")
     if "lessons" in choice.presentations and (nora := seeds.collective[0].graph_id):
         anchors = replace(anchors, graph_ids=(*anchors.graph_ids, nora))
     if (
@@ -276,7 +305,7 @@ def _presentation_order(
     choice: PassDeclaration, seeds: AnchorRead, result: RetrievalResult,
     floor: Sequence[ContextBlock], now: datetime, *, claims: RetrievalResult,
     floor_ids: frozenset[str] = frozenset(), show_nora_profile: bool = True,
-    due_id: str | None = None,
+    due_id: str | None = None, records: RetrievalResult | None = None,
 ) -> tuple[tuple[ContextBlock, ...], frozenset[str]]:
     builder = GraphPresentationBlocks(now, seeds.room, seeds.dm_rooms)
     early: list[ContextBlock] = []
@@ -324,10 +353,11 @@ def _presentation_order(
         late.append(block)
         shown.update(ids)
     if "connected_records" in chosen:
-        rows = related(result, shown | hidden)
+        records = result if records is None else records
+        rows = related(records, shown | hidden)
         previewed: set[str] = set()
         late.append(builder.related_block(
-            result, rows, previewed=previewed if engagement else None,
+            records, rows, previewed=previewed if engagement else None,
         ))
         # A shortened exchange grants its own handle, never unseen references or witnesses.
         shown.update(row.graph_id for row in rows if row.graph_id in previewed

@@ -29,6 +29,7 @@ from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
+from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.app.act_scope import (
     active_act_authority,
     pass_shown,
@@ -84,6 +85,11 @@ class GraphReadTools:
             max(bounds.since, since) if since is not None else bounds.since
         )
         end = min(bounds.until, until) if until is not None else bounds.until
+        if search and not (anchors.query or anchors.exact_terms or sender):
+            # Words were all said by now, but a plan has a day ahead: as far ahead as back.
+            ahead = max(bounds.until, start) + (bounds.until - bounds.since)
+            end = min(until, ahead) if until is not None else (
+                bounds.until if start <= bounds.until else ahead)
         if start > end:
             return {"status": "nothing_found", "note": (
                 "That window is outside what this search reaches: "
@@ -125,7 +131,7 @@ class GraphReadTools:
                     if sender is not None:
                         anchors = replace(anchors, sender_ids=(identity_id,),
                                           kind=anchors.kind or "message")
-                    elif search and (anchors.query or anchors.exact_terms or anchors.kind):
+                    elif search and anchors.asks:
                         anchors = replace(anchors, person_ids=(identity_id,))
                 if identity_id is not None and not (anchors.person_ids or anchors.sender_ids):
                     pointer = await self._pointer(
@@ -186,8 +192,14 @@ class GraphReadTools:
         conversation_id: str,
     ) -> tuple[PersonRef, ...]:
         target, here = held.target, held.target.room
-        if held.scope.whole_unit:
-            return await self._unit_matches(target.rooms, held.scope.search_rooms, name)
+        if held.scope.whole_unit or held.scope.is_dm:
+            # Whoever is in a room this search reads may be asked for by name.
+            seen = view is not None and view.available
+            matches = await self._unit_matches(
+                target.rooms, held.scope.search_rooms, name, view.people if view and seen else ())
+            if not (matches or seen or held.scope.whole_unit):
+                raise RetrievalUnavailableError("person_lookup_unavailable")
+            return matches
         if (room is None or view is None or here is None
                 or room.platform != held.reading.platform
                 or not here.is_room(conversation_id) or not view.available):
@@ -200,12 +212,17 @@ class GraphReadTools:
 
     async def _unit_matches(
         self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
+        here: Sequence[PersonRef] = (),
     ) -> tuple[PersonRef, ...]:
         matches = {}
-        for facts in rooms:
-            if room_key(facts.platform, facts.primary_id) not in (allowed or ()):
-                continue
-            people = await self._access.room_refs(facts.platform, facts.primary_id)
+        groups = [here]
+        try:
+            for facts in rooms:
+                if room_key(facts.platform, facts.primary_id) in (allowed or ()):
+                    groups.append(await self._access.room_refs(facts.platform, facts.primary_id))
+        except Exception as exc:
+            raise RetrievalUnavailableError(read_cause(exc)) from exc
+        for people in groups:
             for person in people:
                 if person.person_id == name:
                     return (person,)
@@ -367,6 +384,8 @@ def _read_payload(
             note += " The result reached a bound."
     elif search and result.status == "partial":
         note = f"The graph read reached a bound in {window}. Exact coverage was not measured."
+        if "rows" in result.limits:
+            note += " There may be more than is listed: name a shorter time, a person or a kind."
     elif search:
         note = f"Searched {window}. Exact coverage was not measured."
     elif result.status == "partial":
@@ -461,12 +480,12 @@ def _make_graph_search(deps):
 
         Returns ok, partial, nothing_found or unavailable, with a note.
         Exact terms cover exchanges, claims, entities, intentions, episodes,
-        social posts, pages, and her own outputs by default. A kind with no query
-        lists the rows of that kind.
+        social posts, pages, and her own outputs by default. A kind or a time with
+        no query lists what is remembered of it.
 
         Args:
             query: Topic or phrase to find.
-            person: Person ID from members to focus the search.
+            person: Person ID or name to focus the search.
             since: First day or time to include, as shown in your context.
             until: Last day or time to include, as shown in your context.
             depth: Maximum hops for a read by person alone.
@@ -484,10 +503,7 @@ def _make_graph_search(deps):
         terms = tuple(dict.fromkeys(
             term.strip() for term in (*(exact_terms or ()), *words, text or "") if term.strip()
         ))
-        if text is not None or (
-            kind is None and person is None and not query.strip() and not terms
-            and (since is not None or until is not None)
-        ):
+        if text is not None:
             kind = "message"
         since_at = _memory_day(since, end=False) if since is not None else None
         until_at = _memory_day(until, end=True) if until is not None else None
@@ -499,7 +515,8 @@ def _make_graph_search(deps):
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         result = await graph.read(
             room, deps.bound_conversation_id, scope, deps.now_fn(),
-            anchors=RetrievalAnchors(query=query.strip(), exact_terms=terms, kind=kind),
+            anchors=RetrievalAnchors(query=query.strip(), exact_terms=terms, kind=kind,
+                                     by_time=since is not None or until is not None),
             depth=depth, identity=person, since=since_at, until=until_at,
             content_checks=deps.content_checks, search=True, sender=sender,
         )

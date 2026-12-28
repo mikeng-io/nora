@@ -263,6 +263,13 @@ class LostJobBody:
 #: the same escaping checks cover both paths.
 TAG_HEADER = "Somebody just called you in this conversation. That is why this turn opened."
 
+#: A live call sets no tone of its own, and what is said last is what a voice model keeps to.
+LIVE_HEADER = (
+    "The person here has called you, and you are talking with them aloud. From your first word to "
+    "your last, talk the way the profiles above say that this person, this conversation and their "
+    "unit talk."
+)
+
 #: The shared prefill closes in her own voice; the occasion decides whether
 #: reading calls for a reply.
 CLOSING_LINE = "Understood. I'll read the conversation as myself."
