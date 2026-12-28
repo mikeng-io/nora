@@ -14,6 +14,7 @@ from nora.agent.ports import adapt
 from nora.agent.room import Room
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
+from nora.domain.acquaintances import SAME_PERSON
 from nora.memory.adapters.tools.intentions import (
     _entry,
     resolve_operation_handles,
@@ -106,7 +107,8 @@ _PART_FIELDS = {
         "For a fact about one subject: which attribute it states, with its value. Use other when "
         "no word fits, and none for what connects two subjects. role is what somebody or "
         "something does for others, constraint a limit to keep to, instruction what somebody "
-        "asks of you."
+        "asks of you. same_person says that a person you made an entry for is a member: put both "
+        "in about, and their name in value."
     ),
     "sort": (
         "For a situation: plan for an event or a piece of work ahead, question for something to "
@@ -160,6 +162,13 @@ _PART_FIELDS = {
 }
 
 
+_WHAT = (
+    "What the entry is for. person: somebody who is no member of this unit, whom people here told "
+    "of; what you link to them is kept from them if they join. subject: anything else people deal "
+    "with, a company or a public figure too."
+)
+
+
 def _describe_inputs(name: str, schema: dict) -> None:
     """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
@@ -171,7 +180,9 @@ def _describe_inputs(name: str, schema: dict) -> None:
                     field_name != "content" or "title" in owner["properties"]):
                 field["description"] = _PART_FIELDS[field_name]
                 if field_name == "attribute":
-                    field["enum"] = list(ATTRIBUTES)
+                    field["enum"] = [*ATTRIBUTES, SAME_PERSON]
+            if field_name == "what":
+                field["description"] = _WHAT
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "

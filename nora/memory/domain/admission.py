@@ -7,6 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Literal, cast, get_args
 
+from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.doctrine_check import LawRule
 from nora.domain.graph_registration import (
     Exposure,
@@ -16,7 +17,7 @@ from nora.domain.graph_registration import (
     source_lineage,
 )
 from nora.domain.lineage import ROW, Lineage, message, unresolved
-from nora.memory.domain import graph
+from nora.memory.domain import graph, told_of
 from nora.memory.domain import skill_admission as skills
 from nora.memory.domain.admission_proposals import (
     AddEdge,
@@ -335,11 +336,14 @@ class _Admission:
             raise _RefusalError("orphan_entity", "links")
         inputs = restricting_inputs(
             (*grounding, *endpoints, *((base,) if base is not None else ())))
-        if not sourced_row:
-            sources = tuple(row for row in inputs if row.pointer_kind is None)
+        if sourced_row:
+            sources += told_of.told_in(data, links, self.rows)
+        else:
+            sources = tuple(
+                told_of.as_a_source(data, row) for row in inputs if row.pointer_kind is None)
         row = self._scope(data, kind, state, inputs, sources, base)
         row = replace(
-            row,
+            told_of.with_told_of(data, row, base, links, self.rows),
             source_ref=source_ref,
             identities=self._claim_identities(data, row, base, links),
             date_moves=date_moves,
@@ -392,7 +396,8 @@ class _Admission:
             for field, row in (("source", source), ("survivor", target)):
                 if row.pointer_kind is not None:
                     raise _RefusalError("pointer_entity", field)
-                if row.kind != "entity" or row.basis != "inferred" or row.state != "admitted":
+                if (row.kind != "entity" or row.basis != "inferred" or row.state != "admitted"
+                        or told_of.acquaintances_in(row.lineage)):  # That is private.
                     raise _RefusalError("invalid_merge", field)
             if source.id == target.id:
                 raise _RefusalError("invalid_merge", "survivor")
@@ -675,6 +680,9 @@ class _Admission:
                 for endpoint in self._relation(data, row, link, evidence)
                 if endpoint.id != row.id
             )
+        if isinstance(data, CreateClaim) and data.attribute == SAME_PERSON and (
+                not told_of.links_two(data, base, links, self.rows)):
+            raise _RefusalError("invalid_field", "attribute")
         if evidence:
             src = base.id if survivor is not None and base else row.id
             links += tuple(
@@ -706,16 +714,10 @@ class _Admission:
             and (row.id not in (link.source, link.target) or link.type == "cites")
         ):
             raise _RefusalError("illegal_endpoints", "links")
-        source = (
-            row
-            if link.source == row.id
-            else self._get(link.source, "source", reason="illegal_endpoints")
-        )
-        target = (
-            row
-            if link.target == row.id
-            else self._get(link.target, "target", reason="illegal_endpoints")
-        )
+        source = row if link.source == row.id else self._get(
+            link.source, "source", reason="illegal_endpoints")
+        target = row if link.target == row.id else self._get(
+            link.target, "target", reason="illegal_endpoints")
         if not graph.endpoints_legal(link.type, source.kind, target.kind):
             raise _RefusalError("illegal_endpoints", "target")
         if link.type == "about":
@@ -756,6 +758,8 @@ class _Admission:
         if isinstance(data, AddEdge) and link.type in _SOURCE_LINKS and (
             ExposureOrder.index(source.exposure) < ExposureOrder.index(target.exposure)
             or (target.room_is_dm and source.origin_room != target.origin_room)
+            or not told_of.acquaintances_in(target.lineage) <= told_of.acquaintances_in(
+                source.lineage)
         ):
             raise _RefusalError("scope_widening", "source")
         if link.type == "rests_on" and not graph.rests_on_legal(
