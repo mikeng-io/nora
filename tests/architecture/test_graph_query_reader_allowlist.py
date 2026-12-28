@@ -60,6 +60,7 @@ from tests.architecture.test_graph_blob_custody import (
 )
 from tests.architecture.test_graph_reader_narrowing import only_leaves_rows_out, reads_fewer_tables
 from tests.architecture.test_graph_reader_structural_proofs import (
+    _RELOCATED_READERS,
     DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
     MOBILITY_COVERAGE,
@@ -443,10 +444,8 @@ def _current_module(module: str) -> str | None:
 
 
 def _by_site(raw: str) -> dict[Site, dict]:
-    return {
-        Site(entry["module"], entry["symbol"], entry["fingerprint"]): entry
-        for entry in json.loads(raw)
-    }
+    return {Site(entry["module"], entry["symbol"], entry["fingerprint"]): entry
+            for entry in json.loads(raw)}
 
 
 def _relocated_transcript_readers(
@@ -485,7 +484,7 @@ def _guarded_replacements(
     replaced: Counter[Site] = Counter()
     for new, count in (counts - previous).items():
         fingerprint = after[new].get("replaces")
-        if fingerprint is None:
+        if fingerprint is None or new in _RELOCATED_READERS:
             continue  # The shrink check rejects an unpaired new site.
         old = Site(new.module, new.symbol, fingerprint)
         assert removed[old] >= count, (old, new, "replacement increases the read count")

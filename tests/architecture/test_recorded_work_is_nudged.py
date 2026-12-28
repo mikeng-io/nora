@@ -34,7 +34,7 @@ NO_NUDGE = {
     "infra/sql/compute_jobs.py:_sweep": "ends the work; the recovery tells the person itself",
     "infra/sql/cognitive_graph_store.py:end_intention_in": "ends the intention",
     "infra/sql/cognitive_graph_store.py:end_intention_by_clock_in": "ends the intention",
-    "memory/adapters/admission_store.py:_additional_deliveries":
+    "memory/adapters/write_engine.py:_additional_deliveries":
         "the first delivery's nudge names the same unit and the same times",
     "memory/adapters/sightings.py:_hide": "hides the claim, so nothing falls due",
     "memory/adapters/told_sightings.py:tell": "hides the claim; the one in its place is admitted",
