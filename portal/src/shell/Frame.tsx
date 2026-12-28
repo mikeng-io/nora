@@ -260,7 +260,7 @@ function Rail({ inert }: { inert: boolean }) {
           <Link key={p.to} to={p.to} className="nav" aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
-            {p.to === "/status" && <Lamp />}
+            {p.to === "/health" && <Lamp />}
             {p.to === "/music" && <SoundMark />}
           </Link>
         );
