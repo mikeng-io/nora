@@ -226,7 +226,7 @@ test("what a change does besides is told by Nora before it is made, and the very
   await proven();
   const sent = await watched();
   await press(button(main(), "Take away"));
-  await sees(() => expect(asked()!.textContent).toContain("She records nothing and answers nobody in any of its rooms."));
+  await sees(() => expect(asked()!.textContent).toContain("She records nothing, answers nobody and sends nothing in any of its rooms any more, reminders included."));
   await press(button(asked()!, "Take away"));
   await sees(() => expect(besides()).toEqual(["3 rooms of the server go with it.", "That anyone there may talk with her ends."]));
   expect(stands()).toBe("She takes part");

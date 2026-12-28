@@ -24,6 +24,7 @@ from nora.infra.sql.claim_revocation_prepare import rebuild_claim_revocations
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_replay_prepare import restore_receipt_inputs
 from nora.infra.sql.graph_revocations import (
+    FROM_BEFORE_THE_GRAPH,
     RestoreRevocations,
     RevocationsUnavailableError,
     install_revocations_in,
@@ -184,6 +185,13 @@ async def _require_history(conn: AsyncConnection) -> None:
             "the source keeps no row_history: it predates migration "
             "0068_system_time_history, so no store can be read as of T there"
         )
+    if not await _has_table(conn, "forget_request"):
+        raise SnapshotRefusedError(FROM_BEFORE_THE_GRAPH)
+
+
+def _copied_history(at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
+    """The versions held at `at`, without those of the tables that a copy leaves empty."""
+    return (ROW_HISTORY.c.recorded_at <= at, ROW_HISTORY.c.table_name.not_in(BEFORE_THE_GRAPH))
 
 
 async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:
@@ -211,8 +219,7 @@ async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:
                     f'SELECT count(*) FROM "{table}" WHERE "{column}" <= :at'  # noqa: S608 — table and column names are module constants, never input
                 ), {"at": at})).scalar_one())
         history_rows = int((await conn.execute(
-            sa.select(sa.func.count()).select_from(ROW_HISTORY)
-            .where(ROW_HISTORY.c.recorded_at <= at)
+            sa.select(sa.func.count()).select_from(ROW_HISTORY).where(*_copied_history(at))
         )).scalar_one())
         return SnapshotPlan(
             at=at,
@@ -421,7 +428,7 @@ def _same_database(a: str, b: str) -> bool:
 
 
 async def _target_columns(conn: AsyncConnection, table: str) -> list[tuple[str, str | None, bool]]:
-    """Skip generated columns because PostgreSQL rejects explicit values. Keep due_tick writable."""
+    """Skip generated columns because PostgreSQL rejects explicit values."""
     rows = (await conn.execute(sa.text(
         "SELECT column_name, column_default, is_nullable = 'NO' "
         "FROM information_schema.columns "
@@ -650,7 +657,7 @@ async def _copy_history(
             ROW_HISTORY.c.op, ROW_HISTORY.c.image, ROW_HISTORY.c.recorded_at,
             cleared.label("superseded_at"), cleared_by.label("superseded_by"),
         )
-        .where(ROW_HISTORY.c.recorded_at <= at)
+        .where(*_copied_history(at))
         .order_by(ROW_HISTORY.c.id)
     )
     total = 0
