@@ -1,7 +1,7 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ok, page } from "../api/sample/common";
 import { days, DAYS, type Interruption } from "./before";
-import { atPresent, faults, grouped, type HealthPart } from "./vitals";
+import { atPresent, faults, grouped, standOf, type HealthPart } from "./vitals";
 import { zone } from "../zone";
 
 const NOW = new Date(2026, 5, 20, 18).getTime(), HOUR = 3_600_000;
@@ -64,6 +64,14 @@ test("an answer that has grown old says nothing of now", () => {
   const read = (minutes: number) => ok(page([part(), part({ id: "model", state: "unavailable", reason: "refused" })]), iso(minutes / 60));
   expect(atPresent(read(4), NOW).map((p) => p.state)).toEqual(["ok", "unavailable"]);
   expect(atPresent(read(6), NOW)).toEqual([part({ state: "unknown", since: iso(0.1) }), part({ id: "model", state: "unknown", since: iso(0.1) })]);
+});
+
+test("a state that this page does not know yet is not checked, and never down, whatever is said beside it", () => {
+  const later = { state: "resting" as never, since: iso(1) };
+  expect([standOf({ ...later, reason: null }), standOf({ ...later, reason: "signed_out" }), standOf({ state: "unavailable", reason: "tired" as never })]).toEqual(["unchecked", "unchecked", "down"]);
+  // For all that asks about it, it is as one that nobody can tell of.
+  const [now] = atPresent(ok(page([part({ ...later, reason: "refused" })]), iso(0)), NOW);
+  expect([now!.state, now!.reason, now!.since]).toEqual(["unknown", null, null]);
 });
 
 test("parts stand in the order people think of them, with one this page does not know at the end", () => {

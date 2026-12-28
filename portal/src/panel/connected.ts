@@ -4,16 +4,25 @@ import { Unserved } from "../api/client";
 import { panel, type Connection, type Standing } from "../api/panel";
 import { q } from "../api/queries";
 import { useNow } from "../now";
-import { atPresent, type HealthPart } from "../status/vitals";
+import { atPresent, type HealthPart, type Stand } from "../status/vitals";
 import type { useSetup } from "./pages";
 import { useSteady } from "./steady";
+import type { Word } from "./words";
+
+/** What each state of a connection comes to in the words of all pages, and what more there is to say of it where nothing beside it does. */
+export const STANDS: Record<Standing, [Stand, Word?]> = {
+  connected: ["works"], partly: ["slow"], needs_you: ["needs_you"], waiting: ["needs_you"], no_key: ["needs_you"], not_working: ["down"], paused: ["off", "state.paused"], not_set_up: ["off", "state.not_set_up"], unused: ["off", "state.unused"], connecting: ["unchecked", "state.connecting"], unknown: ["unchecked"], unwatched: ["unchecked"], yet: ["unchecked"],
+};
+/** A state that only a newer Nora knows is one that nobody here can tell of. */
+export const known = (state: Standing): Standing => (Object.hasOwn(STANDS, state) ? state : "unknown");
 
 /** What how she is set up tells of a connection. Accounts and keys are not in it. */
 const fromSetup = ({ id, state, since, last_message_at }: Schemas["ConnectionItem"]): Connection =>
-  ({ id, kind: id === "life360" ? "positions" : "chat", name: id === "life360" ? "Life360" : id, way: "host", asks: [], account: null, bound: false, state: state === "off" ? "not_set_up" : state, since, last_written_at: last_message_at, credential: null, used: state !== "off", at_host: false, being_tried: false, offers: [], trying: null, revision: "", reason: null, health_part: id === "life360" ? "positions" : `platform.${id}` });
+  ({ id, kind: id === "life360" ? "positions" : "chat", name: id === "life360" ? "Life360" : id, way: "host", asks: [], account: null, bound: false, state: state === "off" ? "not_set_up" : known(state), since, last_written_at: last_message_at, credential: null, used: state !== "off", at_host: false, being_tried: false, offers: [], trying: null, revision: "", reason: null, health_part: id === "life360" ? "positions" : `platform.${id}` });
 
 /** How one stands with whether her settings use it: one that they use and that has no key is a fault, and of one that nothing uses it is not said that it works. */
-export function standing({ kind, way, state, reason, used, credential }: Connection): Connection["state"] {
+export function standing({ kind, way, state: told, reason, used, credential }: Connection): Connection["state"] {
+  const state = known(told);
   if (state === "unknown" && reason === "not_asked") return "yet";
   if (way !== "paste" || kind === "chat" || kind === "posts") return state;
   if (used) return state === "not_set_up" ? "no_key" : state;

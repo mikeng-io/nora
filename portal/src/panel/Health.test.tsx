@@ -21,6 +21,8 @@ async function everybody({ phone = false, manages = true, keys = true } = {}) {
   root = createRoot(page);
   await act(async () => root!.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>));
   await sees(() => { expect(page.querySelector("[data-part]")).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+  // Her connections are asked for only once it is known who looks, so that nothing is being read says not yet that they were.
+  if (manages && keys) await sees(() => { const read = client.getQueryState(["managed", "panel", "connections"]); expect([read?.fetchStatus, read?.status]).toEqual(["idle", "success"]); });
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return client;
 }
@@ -107,6 +109,15 @@ describe("one fault", () => {
   });
 });
 
+test("what a newer Nora says that this page has no word for is not checked, everywhere, and breaks no page", async () => {
+  await standing({ telegram: "resting", tavily: "resting" }, { parts: { "platform.telegram": ["resting", "signed_out"], files: "resting" } });
+  await open("overview");
+  expect([text(main().querySelector(".cp-how")), word(listed("Connections", "Telegram")), word(listed("Connections", "Tavily")), word(listed("Health", "Telegram")), word(listed("Health", "File storage")), main().querySelector(".cp-needs")]).toEqual([expect.stringMatching(/^Nora answers people\. .*can't be checked\./), ...Array(4).fill("Not checked"), null]);
+  await open("connections");
+  expect([...main().querySelectorAll(".cp-way")].filter((li) => word(li) === "Not checked").map((li) => text(li.querySelector("a")))).toEqual(["Telegram", "Tavily"]);
+  for (const phone of [false, true]) { await everybody({ phone }); expect(["platform.telegram", "files"].map((id) => word(row(page, id)))).toEqual(["Not checked", "Not checked"]); }
+});
+
 test("it has one name in its address, in both menus, in the search and over the page, in every language", async () => {
   const [{ p }, { t, learn, language }] = await Promise.all([import("./words"), import("../i18n")]);
   for (const [of, name] of [["en", "Health"], ["zh-Hant-HK", "運作狀況"], ["zh-Hans", "运行状况"]] as const) {
@@ -127,6 +138,8 @@ test("whatever stands on a page stands in one of six ways, and each has its word
     expect((Object.keys(MARKS) as (keyof typeof MARKS)[]).map(said)).toEqual(WORDS);
     const first = Object.keys(EVERY).map((state) => saysOf({ state, health_part: null } as never).split(/, |，/)[0]);
     expect(first.filter((w) => !(WORDS as readonly string[]).includes(w!))).toEqual([]);
+    // One that this page does not know yet has the last of them.
+    expect(saysOf({ state: "resting", health_part: null } as never)).toBe(WORDS[5]);
   }
   // Red is only what somebody has to look at.
   expect(Object.entries(MARKS).filter(([, [mood]]) => mood === "bad").map(([stand]) => stand)).toEqual(["needs_you", "down"]);

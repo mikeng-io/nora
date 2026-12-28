@@ -5,9 +5,10 @@ export type HealthPart = Schemas["RecordedHealthPart"] & { /** How it stands by 
 export type PartState = HealthPart["state"];
 /** How anything of hers stands, on every page. There is no other state, and each has one mark and one word (./stands.tsx). `needs_you` is what stays down until somebody lets her in again. */
 export type Stand = "works" | "slow" | "needs_you" | "down" | "off" | "unchecked";
+const STATES: readonly string[] = ["ok", "degraded", "unavailable", "unknown"] satisfies PartState[];
 /** Where only somebody can mend it: she is told why to whoever looks after something, and to them alone. */
 const OURS: readonly HealthPart["reason"][] = ["signed_out", "refused"];
-export const standOf = ({ state, reason, stand }: Pick<HealthPart, "state" | "reason" | "stand">): Stand => stand ?? (state === "ok" ? "works" : state === "degraded" ? "slow" : state === "unknown" ? "unchecked" : OURS.includes(reason) ? "needs_you" : "down");
+export const standOf = ({ state, reason, stand }: Pick<HealthPart, "state" | "reason" | "stand">): Stand => stand ?? (state === "ok" ? "works" : state === "degraded" ? "slow" : state !== "unavailable" ? "unchecked" : OURS.includes(reason) ? "needs_you" : "down");
 /** How many of her parts work, and of how many: of all that whoever asks is told of. It is counted here alone, so no page can come to another number. */
 export const working = (parts: HealthPart[]) => ({ count: parts.filter((p) => standOf(p) === "works").length, all: parts.length });
 
@@ -33,9 +34,9 @@ export function grouped(parts: HealthPart[]): [Group, HealthPart[]][] {
 
 /** Whether an answer is too old to say anything of now. */
 export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
-/** What is so now, which an answer that grew old while the page was open does not say. */
+/** What is so now, which an answer that grew old while the page was open does not say. A state that only a newer Nora knows is one that nobody here can tell of. */
 export function atPresent({ when, payload }: Schemas["health.list"], now: number): HealthPart[] {
-  return (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
+  return (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : STATES.includes(p.state) ? p : { ...p, state: "unknown", reason: null, since: null }));
 }
 /** Whether nothing is known of it only because she has asked nothing there since she started or was given another key, in a quiet house for hours. That is no fault. */
 export const yet = ({ reason }: Pick<HealthPart, "reason">) => reason === "not_asked";
