@@ -179,7 +179,7 @@
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
 | group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
-| group room | a platform chat or channel Nora takes part in, keyed on its platform and primary conversation id |  | [design/identity/rooms.md](design/identity/rooms.md) |
+| group room | a platform chat or channel Nora takes part in, found by its platform addresses |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | grow | what Nora lives through changes what she believes, how she does things and what she wants |  | [design/cognition/cycle.md](design/cognition/cycle.md) |
 | handoff note | what Nora decided or left open in a pass and did not say, in her own words, written with the act that ends the pass and never delivered |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | heartbeat | the driver that takes each due delivery on a tick and hands it to the fire path; it knows time passed and nothing about why it matters |  | [design/agenda/README.md](design/agenda/README.md) |
@@ -345,7 +345,7 @@
 | reviewed case | a case with a review record from another vendor |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | reviser | the upkeep that gives a stored claim the parts of its label its writer left out, and changes nothing else |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | revision | an append-only snapshot of a document that names the base it read |  | [design/documents/lifecycle.md](design/documents/lifecycle.md) |
-| room | one conversation within a unit, with its own transcript and culture: a group room keyed on platform and primary conversation id, or a direct room keyed as direct messages states |  | [design/identity/rooms.md](design/identity/rooms.md) |
+| room | one conversation within a unit, with its own transcript and culture: a group room with a generated id, or a direct room keyed as direct messages states |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room addressing verification |  |  | [engineering/room-addressing-verification.md](engineering/room-addressing-verification.md) |
 | room directory |  |  | [design/identity/rooms.md](design/identity/rooms.md) |
 | room id | the generated id a group room is known by everywhere in Nora, or the key direct messages gives a direct room |  | [design/identity/rooms.md](design/identity/rooms.md) |

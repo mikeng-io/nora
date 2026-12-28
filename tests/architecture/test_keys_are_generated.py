@@ -31,13 +31,24 @@ _NOT_BY_THE_RULE = {
 _NAMES_A_THING = re.compile(
     r"(^|_)(unit|person|room|space|resource|operation|pass|scope(?=_))(_ids?|_keys?)?$")
 _NO_NAME = (sa.Boolean, sa.Integer, sa.DateTime)
+_POINTS = re.compile(r"_ids?$")
 
 
 def _generated(column: sa.Column) -> bool:
-    """Whether nobody chose the value: the database or the code made it, here or where it points."""
+    """Whether the database makes the value, here or where the column points."""
     if column.foreign_keys:
         return any(_generated(key.column) for key in column.foreign_keys)
-    return isinstance(column.type, sa.Uuid) or column.table.autoincrement_column is column
+    default = getattr(column.server_default, "arg", "")
+    return column.table.autoincrement_column is column or (
+        isinstance(column.type, sa.Uuid) and "uuid" in str(default))
+
+
+def _names_a_thing(column: sa.Column) -> bool:
+    if column.name.endswith("_slug"):
+        return True
+    if isinstance(column.type, (sa.Uuid, sa.Integer)) and _POINTS.search(column.name):
+        return True
+    return bool(_NAMES_A_THING.search(column.name)) and not isinstance(column.type, _NO_NAME)
 
 
 def _chosen_keys(metadata: sa.MetaData) -> dict[str, list[str]]:
@@ -47,8 +58,7 @@ def _chosen_keys(metadata: sa.MetaData) -> dict[str, list[str]]:
         key = list(table.primary_key.columns)
         chosen = name not in _NOT_BY_THE_RULE and not (key and all(map(_generated, key)))
         columns = [column.name for column in table.columns
-                   if _NAMES_A_THING.search(column.name) and not _generated(column)
-                   and not isinstance(column.type, _NO_NAME) and key != [column]]
+                   if _names_a_thing(column) and not _generated(column) and key != [column]]
         if chosen or columns:
             found[name] = ["PRIMARY KEY"] * chosen + columns
     return found
@@ -92,6 +102,11 @@ def test_what_the_rule_refuses_and_what_it_lets_pass() -> None:
     table("by_slug", own_id(), sa.Column("unit_key", sa.ForeignKey("thing.slug")),
           sa.Column("origin_room", sa.Text), sa.Column("scope_id", sa.Text),
           sa.Column("person_ids", sa.ARRAY(sa.Text)))
+    table("unmade", sa.Column("id", sa.Uuid, primary_key=True))
+    table("loose", own_id(), sa.Column("unit_id", sa.Uuid), sa.Column("song_id", sa.Uuid),
+          sa.Column("message_id", sa.BigInteger), sa.Column("group_slug", sa.Text))
     assert _chosen_keys(metadata) == {
         "by_word": ["PRIMARY KEY"], "partly": ["PRIMARY KEY"], "keyless": ["PRIMARY KEY"],
-        "by_slug": ["unit_key", "origin_room", "scope_id", "person_ids"]}
+        "by_slug": ["unit_key", "origin_room", "scope_id", "person_ids"],
+        "unmade": ["PRIMARY KEY"],
+        "loose": ["unit_id", "song_id", "message_id", "group_slug"]}

@@ -105,7 +105,7 @@ look wakes one that sleeps.
 
 You need:
 
-- **a PostgreSQL** that answers over TLS with a certificate from a public authority,
+- **a PostgreSQL, version 18 or newer,** that answers over TLS with a certificate from a public authority,
   in the Region you install in, and its address with a role that may make roles and
   databases, and that owns the database in the address. Nearby is not enough: with Nora in Tokyo and
   her database in Singapore one question about who may do what took 6.1 seconds, she waits 5 for it, and
