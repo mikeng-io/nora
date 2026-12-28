@@ -55,7 +55,6 @@
   {"module": "nora.infra.sql.fetched_pages", "symbol": "SqlFetchedPageStore.purge_expired", "action": "delete", "class": "running", "tables": {"fetched_pages": 1}},
   {"module": "nora.infra.sql.graph_exchanges", "symbol": "SqlExchanges._retire", "action": "update", "class": "running", "tables": {"graph_exchange": 1, "registry": 1}},
   {"module": "nora.infra.sql.graph_exchanges", "symbol": "SqlExchanges._write", "action": "insert", "class": "running", "tables": {"graph_exchange": 1}},
-  {"module": "nora.infra.sql.graph_exchanges", "symbol": "_write_edges", "action": "insert", "class": "running", "tables": {"edge": 1, "registry": 1}},
   {"module": "nora.infra.sql.graph_exchanges", "symbol": "_write_edges", "action": "update", "class": "running", "tables": {"edge": 1}},
   {"module": "nora.infra.sql.graph_replay_prepare", "symbol": "_ready_unit", "action": "delete", "class": "job", "tables": {"graph_replay_ready_input": 1, "graph_replay_unknown_input": 1}},
   {"module": "nora.infra.sql.graph_replay_prepare", "symbol": "_ready_unit", "action": "insert", "class": "job", "tables": {"graph_replay_ready_input": 1, "graph_replay_ready_state": 1, "graph_replay_unknown_input": 1}},
