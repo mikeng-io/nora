@@ -85,7 +85,7 @@ jobs:
   web:
     if: github.repository == 'mikeng-io/nora'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 60 # one file draws every page, which takes about twenty minutes here
     strategy:
       fail-fast: false
       matrix:
@@ -100,7 +100,7 @@ jobs:
       - run: npm ci --prefix portal
       - run: >-
           python3 -m scripts.ci_night load python3 -m scripts.ci_night stops-alone
-          npm run check --prefix portal -- --shard=${{ matrix.part }}/4
+          npm run check --prefix portal -- --shard=${{ matrix.part }}/4 --reporter=verbose
 
   report:
     needs: [plan, backend, web]

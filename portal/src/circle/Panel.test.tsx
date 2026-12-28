@@ -1,10 +1,16 @@
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { focusManager, QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { createMemoryHistory, createRootRoute, createRoute, createRouter, RouterProvider } from "@tanstack/react-router";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest";
 import { people } from "../api/sample/common";
 import { onceDone } from "../testWait";
+
+// The clock of the sample runs twenty times as fast as ours, so on a slow machine it would be another hour for the later tests. Here it runs as ours.
+vi.mock("../api/sample/clock", async (real) => {
+  const clock = await real<typeof import("../api/sample/clock")>(), opened = Date.now(), start = clock.sampleNow();
+  return { ...clock, sampleNow: () => start + Date.now() - opened };
+});
 
 let box: HTMLElement, root: Root, client: QueryClient;
 const scrolled = vi.fn();
@@ -33,8 +39,8 @@ const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const type = (field: string, text: string) => act(async () => { const el = box.querySelector<HTMLInputElement>(field)!; Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(el, text); el.dispatchEvent(new Event("input", { bubbles: true })); });
 const settled = () => vi.waitFor(() => onceDone(() => expect(client.isFetching()).toBe(0)));
 type Positions = { from: { failed?: string[] }; payload: { complete: boolean; items: { person: { id: string; name: string | null }; sharing: string; position: { coordinate: object; taken_at: string; driving: boolean } | null; place: object | null; since: string | null }[] } };
-/** What was read of where people are, changed as if Nora had answered so. */
-const positions = (to: (read: Positions["payload"], all: Positions) => void) => act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload, now); return now; }));
+/** What was read of where people are, changed as if Nora had answered so. The page reads it anew every 1.5 s while it is looked at, so from then on nobody looks. */
+const positions = (to: (read: Positions["payload"], all: Positions) => void) => act(async () => { focusManager.setFocused(false); await client.cancelQueries({ queryKey: ["positions"] }); client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload, now); return now; }); });
 /** Takes somebody out of what was read of a day. */
 const nothingOf = (id: string, date: string) => act(async () => { for (const what of ["stays", "trips"]) client.setQueryData(["map", "days", date, what], (was: { payload: { items: { person: { id: string } }[] } } | undefined) => ({ ...was!, payload: { ...was!.payload, items: was!.payload.items.filter((s) => s.person.id !== id) } })); });
 /** Somebody is at a point, or at a place as Nora says, in no stay that she has made out yet. */
@@ -73,6 +79,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => root.unmount());
+  focusManager.setFocused(undefined);
   const { demo } = await import("../api/demo"), { view, startView } = await import("./moment");
   demo.answers.set("now");
   view.set(startView);

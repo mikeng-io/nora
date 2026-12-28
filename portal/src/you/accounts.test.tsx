@@ -63,7 +63,7 @@ const give = async (code: string) => {
 const kept = () => JSON.stringify([{ ...localStorage }, { ...sessionStorage }, location.href, history.state, document.title]);
 
 test("a code is shown until it lapses, is there again after a walk through other pages, and is kept nowhere", async () => {
-  replies = [done({ code: CODE, until: later(1_500) })];
+  replies = [done({ code: CODE, until: later(600_000) })];
   await draw();
   await press("Link another");
   button("Show a code")!.focus();
@@ -78,7 +78,9 @@ test("a code is shown until it lapses, is there again after a walk through other
   await draw();
   await press("Link another");
   expect(box.querySelector(".linkcode")?.textContent).toBe(CODE);
-  // A timer draws it, so nothing of the test's own may hold the drawing back.
+  // Only now is its end near. A timer draws that, so nothing of the test's own may hold the drawing back.
+  const { showCode } = await import("./linkcode");
+  await act(async () => showCode({ person: "person-you", account: "a-1", platform: "signal", code: CODE, until: later(300), beside: [] }));
   await vi.waitFor(() => expect(box.textContent).toContain("That code is over."));
   expect([box.innerHTML.includes(CODE), !!button("Show a new code")]).toEqual([false, true]);
 });
