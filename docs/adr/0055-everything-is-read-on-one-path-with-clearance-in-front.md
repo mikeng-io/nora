@@ -45,7 +45,7 @@ where somebody was in a group with location off, or before a stranger, where a n
 
 - A chat, a call and a page give one person one answer about one record.
 - A new way to search, or a new store, brings no rule of its own.
-- **Worse: a single unregistered guest closes a group's location, play and saved places for everybody** for as
+- **Worse: a single unregistered guest closes location, play and saved places in that group for everybody** for as
   long as they are there. Until then such a group was served.
 - **Worse: every read pays for the second asking**, and a fault it finds makes the answer *partial*.
 - **Worse: until every part has moved, two ways stand side by side.** Each part drops its own rule in the change

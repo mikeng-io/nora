@@ -62,7 +62,8 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 12. **Where somebody is, is told only where location is on**, and only about those who share it
     there. In a group, location is a switch. In a private chat it is on for whatever its identity
     could be told in one of its groups: the group has location on, and everybody it is about
-    shares theirs there. What Nora concluded from where people were follows the same rule.
+    shares theirs there. Where it was itself is always its own to hear there. What Nora concluded
+    from where people were follows the same rule.
 
 ## One check
 
