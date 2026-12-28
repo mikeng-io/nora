@@ -54,6 +54,23 @@ test("a price has an address under its own collection, is a page of Usage, and w
   await vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe("talker-large")), SLOW);
 }, 60_000);
 
+test("a page turned to in a table of Usage is a step within it, and the way back from a price leads to the month as it was chosen", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  const here = () => location.pathname + location.search, list = "/panel/usage?month=2026-11&split=day";
+  const sees = (is: () => void) => vi.waitFor(() => onceDone(is), SLOW), press = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
+  const place = () => box.querySelector(".dt-pages span")?.textContent, price = () => box.querySelector<HTMLAnchorElement>('main a[href="/panel/prices/talker-large"]');
+  await act(async () => void (await router.navigate({ to: list as never })));
+  await sees(() => expect(place()).toBe("1 to 25 of 30"));
+  await press([...box.querySelectorAll(".dt-pages button")].find((b) => b.textContent === "Next"));
+  await sees(() => expect([place(), here()]).toEqual(["26 to 30 of 30", `${list}&page=2`]));
+  await act(async () => { const came = new Promise((went) => addEventListener("popstate", went, { once: true })); history.back(); await came; });
+  await sees(() => expect([place(), here()]).toEqual(["1 to 25 of 30", list]));
+  await press(price());
+  await sees(() => expect(here()).toBe("/panel/prices/talker-large"));
+  await press(box.querySelector("main .cp-back-to"));
+  await sees(() => expect(here()).toBe(list));
+}, 60_000);
+
 test("a page that somebody opened takes the focus to its heading, and one that only puts its address right leaves them where they are", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));

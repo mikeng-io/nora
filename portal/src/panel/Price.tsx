@@ -16,6 +16,7 @@ import { Box, Shown } from "./dash";
 import { DataTable, type Column } from "./DataTable";
 import { priceName } from "./names";
 import { Head, Is, rate } from "./parts";
+import { useCameFrom } from "./view";
 import { p } from "./words";
 
 /** Where one model's price is. `among`: all that are listed, so that two never come to one address. */
@@ -50,7 +51,7 @@ export function Prices() {
 }
 
 // The way back has the month and the order of the page that it leads back to.
-const Back = () => <Link to={"/panel/usage" as never} search={true as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.usage")}</Link>;
+const Back = () => <Link to={"/panel/usage" as never} search={useCameFrom("/panel/usage") as never} className="cp-back-to"><ArrowLeft className="i" aria-hidden="true" />{p("page.usage")}</Link>;
 /** One model's price at its own address: what holds, what its maker lists, and what is to hold instead. */
 export function PricePage({ model }: { model: string }) {
   const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], all = items.map((x) => x.id), one = items.find((x) => priceName(x.id, all) === model) ?? items.find((x) => priceName(x.set_as) === model);
