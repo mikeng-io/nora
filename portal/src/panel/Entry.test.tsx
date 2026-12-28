@@ -189,6 +189,11 @@ test("a change of a connection says what was done with which, how it ended and w
   }
 });
 
+test("an entry of which there is no more to tell has no empty frame for it", async () => {
+  await open("audit-log", { item: "change-c7", phone: true });
+  expect([head()[0], main().querySelector("dl")]).toEqual(["Replaced the key for Google Maps.", null]);
+});
+
 test("a setting that this release has no more is told without its internal name, and nothing leads there", async () => {
   await open("audit-log", { item: "change-x", real: ofConnection({ change: "setting", subject: "llm.of_old", name: null, before: "a", after: "b" }) });
   expect([head()[0], now(), main().textContent!.includes("of_old")]).toEqual(["Changed something that this version has no name for.", undefined, false]);
