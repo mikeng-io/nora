@@ -220,11 +220,11 @@ class WakePoller:
 
     async def poll(self, unit: str | None = None, *, reviews: bool = True) -> None:
         """Claim and start due wakes; `unit` limits it to one unit's groups and reviews."""
-        now = self._clock()
         if reviews:
             self.review(unit)
-        await self._recover_at(now, unit)
-        groups, unplaced = await self._store.groups(now, self._admission)
+        await self._recover_at(self._clock(), unit)
+        # The clock is read anew after each wait: a unit put back meanwhile is after an older time.
+        groups, unplaced = await self._store.groups(self._clock(), self._admission)
         groups = tuple(g for g in groups if unit is None or g.unit == unit)
         if unplaced:
             self._metrics.inc("nora_errors_total", value=unplaced, stage="wake_unplaced_room")
@@ -242,7 +242,7 @@ class WakePoller:
                 self._ask_again(group.unit)
                 continue
             try:
-                claim = await self._store.claim(group, now, self._admission)
+                claim = await self._store.claim(group, self._clock(), self._admission)
             except BaseException:
                 await hold.release()
                 raise

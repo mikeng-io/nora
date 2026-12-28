@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.item_registration import of_units_on
 from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
 from nora.memory.app.reviser import ClaimToRevise
 from nora.memory.domain.claim_parts import WITH_PARTS, ClaimParts
@@ -31,6 +32,7 @@ class SqlClaimsToRevise:
                 c.identities, c.valid_to,
                 sa.func.coalesce(c.occurred_at, c.asserted_at).label("told"),
             ).where(
+                of_units_on(self._engine, c.unit),
                 c.part.in_(WITH_PARTS), c.state.in_(STANDS), c.parts_checked_at.is_(None),
                 sa.or_(c.title.is_(None), c.summary.is_(None),
                        sa.and_(c.part == "fact", c.attribute.is_(None)),

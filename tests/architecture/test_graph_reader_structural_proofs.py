@@ -323,6 +323,10 @@ _RELOCATED_READERS = {
     Site("nora.memory.adapters.memory_intake", "_lock_claim", "6002ba50f96c6cb64e51"):
         Site("nora.memory.adapters.memory_intake", "SqlMemoryIntake.dispute",
              "5d997496165324bc0dac"),
+    # The clock's locked read of what falls due, also used to settle a unit that was off.
+    Site("nora.memory.adapters.graph_clock", "scheduled_intentions", "6a822bee0d818509b0cb"):
+        Site("nora.memory.adapters.graph_clock", "SqlDueSchedules._intentions",
+             "6a822bee0d818509b0cb"),
 } | {
     # Whether a pass sent its reply, which a changed series also asks about its earlier days.
     Site("nora.memory.adapters.proactive_claims", "_reply_sent", key):

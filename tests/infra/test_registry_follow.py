@@ -20,6 +20,7 @@ from nora.domain.registry_rows import FOLLOWED, IMPORTED, RegistryRefusedError
 from nora.domain.resource_registry import DiscoveredRooms
 from nora.infra.sql.audit_log_reads import Viewer
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.registry_rows import SqlRegistryRecord
 from nora.infra.sql.schema_managed import (
     ACCESS_STATEMENT,
@@ -96,7 +97,7 @@ class Installed:
 
 @pytest.fixture
 async def nora(clean_pg_url, tmp_path):
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     async with engine.begin() as conn:
         await conn.execute(
             sa.insert(RESOURCE_CHANNEL_OBSERVATION), [asdict(row) for row in OBSERVED])

@@ -7,6 +7,7 @@ import asyncio
 import json
 import time
 import uuid
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -252,11 +253,13 @@ async def test_removing_the_last_reference_at_the_door_takes_one_connection_of_i
     engine, reference = create_sql_engine(clean_pg_url), uuid.uuid4()
     try:
         async with asyncio.timeout(60), door_world(cfg, clean_pg_url) as world:
-            async with engine.begin() as conn:
-                await conn.execute(sa.insert(FACE_REFERENCE).values(
-                    id=reference, unit=UNIT, person_id=world.person, vector=[0.0] * 128,
-                    matcher="generated", picture_sha256="a" * 64, source="generated",
-                    source_at=sa.func.now(), quality={}, confirmed=False))
+            async with engine.begin() as conn:  # The second is in a unit the policy does not name.
+                await conn.execute(sa.insert(FACE_REFERENCE), [{
+                    "id": id_, "unit": unit, "person_id": world.person, "vector": [0.0] * 128,
+                    "matcher": "generated", "picture_sha256": picture * 64, "source": "generated",
+                    "source_at": datetime.now(UTC), "quality": {}, "confirmed": False}
+                    for id_, unit, picture in (
+                        (reference, UNIT, "a"), (uuid.uuid4(), "unit-that-is-off", "b"))])
             for subject, came_to in ((uuid.uuid4(), ("rejected", False)),
                                      (reference, ("complete", True))):
                 async with asyncio.timeout(10), world.http.post(

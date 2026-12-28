@@ -39,7 +39,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.item_registration import RegistrationScope, serve_every_unit
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import FETCHED_PAGES, SOCIAL_ITEM_STATE
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
@@ -482,7 +482,7 @@ async def test_proactive_poll_never_picks_up_a_forgotten_intention(
             revocation_authority_url=clean_pg_url,
             template=pg_template,
         ) as (url, _report):
-            restored = create_sql_engine(url)
+            restored = serve_every_unit(create_sql_engine(url))
             try:
                 await poll(replace(scenario, engine=restored))
             finally:

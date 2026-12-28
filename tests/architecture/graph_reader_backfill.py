@@ -293,9 +293,12 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
          "23159095f83348cba73d"): "c378ac8285c2d56497dd",
     Site("nora.memory.adapters.delivery_arbitration", "_acts",
          "838be6889e5463cde735"): "c378ac8285c2d56497dd",
-    # The prior claim is read the same; what it returns now also names the pass that had it.
+    # The prior claim is read the same, once the unit is on; what it returns also names its pass.
     Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.claim",
-         "89816c834109ade9cc33"): "38236d2a06741ab0a802",
+         "89816c834109ade9cc33"): "bcf5f21ee5e77efe6473",
+    # Whether a post is gone is asked the same; the copy that stands for it is of a unit that is on.
+    Site("nora.infra.sql.social_stream", "SqlSocialStreamStore._readable",
+         "98382060a619131b8768"): "f49c11ae0e2384636782",
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
     # The parent read is the same; word of a file the edit took off follows the insert, and a bot's

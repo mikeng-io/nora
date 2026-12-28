@@ -15,7 +15,7 @@ from uuid import uuid4
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import insert as pg_insert
-from sqlalchemy.ext.asyncio import AsyncConnection
+from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from sqlalchemy.sql import FromClause
 from sqlalchemy.sql.dml import Insert
 
@@ -148,8 +148,7 @@ class RegistrationPolicy(Protocol):
     @property
     def conversations(self) -> Sequence[_Conversation]: ...
 
-    @property
-    def declared_units(self) -> Set[str] | None: ...
+    def named_units(self) -> frozenset[str]: ...
 
     def conversation(self, platform: str, conversation_id: str) -> _Conversation | None: ...
 
@@ -363,8 +362,7 @@ class RegistrationScope:
 
     def units_on(self) -> frozenset[str]:
         """Every unit the policy names now. Any other is off, and what it holds stays as it is."""
-        named = {room.unit for room in self._policy.conversations if room.unit}
-        return frozenset(named | (self._policy.declared_units or set()))
+        return self._policy.named_units()
 
     def room_unit(self, platform: str, room: str) -> str | None:
         conversation = self._policy.conversation(platform, room)
@@ -482,6 +480,33 @@ class RegistrationScope:
         return tuple(sorted({
             c.unit for c in self._policy.conversations if c.platform == source and c.unit
         }))
+
+
+class PolicyNotGivenError(LookupError):
+    """Work asks which units are on of an engine that nobody gave a policy."""
+
+
+def serve_every_unit(engine: AsyncEngine) -> AsyncEngine:
+    """Say that this engine's process has no policy and works on every unit: a command somebody
+    runs by hand, or a test of what has nothing to do with units."""
+    engine.update_execution_options(item_registration=None)
+    return engine
+
+
+def units_on(engine: AsyncEngine) -> frozenset[str] | None:
+    """The units that are on, for work that finds its units in stored rows. None after
+    `serve_every_unit`. Raises where neither was said, or a unit that is off would count as on."""
+    options = engine.get_execution_options()
+    if "item_registration" not in options:
+        raise PolicyNotGivenError("this engine was given no policy, nor told that it needs none")
+    registration = options["item_registration"]
+    return None if registration is None else registration.scope.units_on()
+
+
+def of_units_on(engine: AsyncEngine, unit: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
+    """`units_on` as a condition on a row's unit."""
+    on = units_on(engine)
+    return sa.true() if on is None else unit.in_(on)
 
 
 class Revisions(Protocol):

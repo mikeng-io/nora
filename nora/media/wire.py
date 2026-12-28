@@ -350,8 +350,8 @@ def recognition(
         learner=LearnApart(timeout_seconds=600), metrics=metrics, turns=turns,
     )
     in_rooms = RoomNaming(
-        units=items.units, pictures=SqlRoomPictures(engine, rooms), naming=naming, turns=turns,
-        metrics=metrics,
+        units=items.current_units, pictures=SqlRoomPictures(engine, rooms), naming=naming,
+        turns=turns, metrics=metrics,
     ) if cfg.group_pictures else None
     return naming, RecognitionLoop(
         items=items, naming=naming, learning=learning, lock=LearningLock(engine),

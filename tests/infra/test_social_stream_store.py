@@ -181,13 +181,13 @@ async def test_a_place_row_is_the_current_place_and_hides_nothing(stores) -> Non
     assert await store.insert_item(item("2002"), person="ada", origin="poll", seen_at=T0)
     ids = ["2001", "2002", "2003"]
     assert await store.current_places(network="instagram", item_ids=ids) == {
-        "2001": "Placeholder Square", "2002": None,
+        "2001": {"Placeholder Square"}, "2002": {None},
     }
     await store.record_place(network="instagram", item_id="2001", place="Placeholder Pier")
     await store.record_place(network="instagram", item_id="2002", place="Placeholder Hill")
     await store.record_place(network="instagram", item_id="2001", place=None)
     assert await store.current_places(network="instagram", item_ids=ids) == {
-        "2001": None, "2002": "Placeholder Hill",
+        "2001": {None}, "2002": {"Placeholder Hill"},
     }
     assert await store.item_state(network="instagram", item_id="2001") is None
     assert [u.item_id for u in await store.unperceived(since=T0, limit=10)] == ["2001"]

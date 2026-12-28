@@ -13,6 +13,7 @@ from aiohttp import web
 
 from nora.domain.api import Caller, CallerKind
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.music.adapters.api import music_blob_route, music_operations_route, music_routes
 from nora.music.adapters.store import SqlMusicStore
 from nora.music.app.fetching import Fetching
@@ -96,7 +97,7 @@ class World:
         return tuple(sorted(self.members.get(person, set())))
 
     def store(self) -> SqlMusicStore:
-        engine = create_sql_engine(self.url)
+        engine = serve_every_unit(create_sql_engine(self.url))
         self.engines.append(engine)
         return SqlMusicStore(engine)
 

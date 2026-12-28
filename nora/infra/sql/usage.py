@@ -199,7 +199,7 @@ class SqlUsage:
             key, _C.at >= since, _C.at < until,
             _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
         ):
-            found[value] = _both(found.get(value, Used()), used)
+            found[value] = both(found.get(value, Used()), used)
         return sorted(found.items())
 
     async def used_outside_units(self, *, since: datetime, until: datetime) -> Used | None:
@@ -208,7 +208,7 @@ class SqlUsage:
         for _, used in await self._sums(
             sa.literal(""), _C.unit_key.is_(None), _C.at >= since, _C.at < until,
         ):
-            total = used if total is None else _both(total, used)
+            total = used if total is None else both(total, used)
         return total
 
     async def _sums(
@@ -270,14 +270,15 @@ class SqlUsage:
 
     async def unit_passes(
         self, *, limit: int, before: PassPlace | None = None, unit: str | None = None,
+        units: Collection[str] | None = None,
         kind: PassKind | None = None, outcome: PassEnd | None = None,
         since: datetime | None = None, until: datetime | None = None,
     ) -> tuple[list[PassFacts], PassPlace | None]:
-        """The passes of the units that asked a model, the latest begun first, and where to go on,
+        """The passes of `units` that asked a model, the latest begun first, and where to go on,
         None at the end. Those of one time are told by their id: a row's own number counts the
         calls of private rooms too."""
         look = limit + 1 if outcome is None else _MOST_LOOKED
-        places = _places(look, before, unit, kind, since, until)
+        places = _places(look, before, unit, units, kind, since, until)
         facts = _facts(_C.pass_id == places.c.pass_id, of=places).lateral("facts")
         page = sa.select(facts, places.c.position).select_from(places.join(facts, sa.true()))
         if outcome is not None:
@@ -308,7 +309,7 @@ class SqlUsage:
         for _, some in await self._sums(
             sa.literal(""), _C.pass_id == id_, _C.unit_key == found.unit,
         ):
-            used = _both(used, some)
+            used = both(used, some)
         return found, steps, used
 
     async def pass_counts(self, *, since: datetime, asked: datetime, timezone: str) -> Counted:
@@ -381,7 +382,7 @@ async def taken_up(conn: AsyncConnection, pass_ids: Collection[str], by: str) ->
 
 
 def _places(
-    limit: int, before: PassPlace | None, unit: str | None,
+    limit: int, before: PassPlace | None, unit: str | None, units: Collection[str] | None,
     kind: PassKind | None, since: datetime | None, until: datetime | None,
 ) -> sa.Subquery:
     """The first call of each pass, the latest first, with its number in that order."""
@@ -392,6 +393,7 @@ def _places(
     ).where(
         _C.pass_id.is_not(None),
         _C.unit_key.is_not(None) if unit is None else _C.unit_key == unit,
+        sa.true() if units is None else _C.unit_key.in_(units),
         ~sa.exists().where(earlier.pass_id == _C.pass_id, sa.tuple_(
             earlier.at, earlier.id) < sa.tuple_(_C.at, _C.id)),
         *(() if before is None else (sa.tuple_(_C.at, _C.pass_id) < before,)),
@@ -517,7 +519,7 @@ def _reason(row: Any) -> PassReason:
     return "refused" if row.refused else "not_delivered" if row.arrived is False else "error"
 
 
-def _both(one: Used, other: Used) -> Used:
+def both(one: Used, other: Used) -> Used:
     added = {name: getattr(one, name) + getattr(other, name) for name in (
         "calls", "failed", "input_tokens", "cached_tokens", "output_tokens",
         "without_tokens", "without_price", "without_served")}

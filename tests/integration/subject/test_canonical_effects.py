@@ -11,6 +11,7 @@ from nora.access import IdentityAccess
 from nora.app.adoption import backfill
 from nora.domain.models import PersonRef
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -51,7 +52,7 @@ async def test_effects_omit_a_forgotten_delivery(scenario, clean_pg_url, pg_temp
     cut = await scenario.now()
 
     async def evidence(url):
-        engine = create_sql_engine(url)
+        engine = serve_every_unit(create_sql_engine(url))
         try:
             return await read_effects(
                 engine, since=boundary, unit=UNIT,
@@ -115,7 +116,7 @@ async def test_journey_startup_does_not_adopt_forgotten_messages(
             revocation_authority_url=clean_pg_url,
             template=pg_template,
         ) as (url, _report):
-            restored = create_sql_engine(url)
+            restored = serve_every_unit(create_sql_engine(url))
             try:
                 await adopt(restored)
             finally:
@@ -139,7 +140,7 @@ async def test_versions_survive_change_and_deletion(scenario):
 
 @pytest.mark.asyncio
 async def test_refused_tool_effects_keep_domain_and_transport_outcomes_separate(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         boundary = await effect_boundary(engine)
         events = [{"kind": "tool_finished", "event_id": "e1", "invocation_id": "i1",
@@ -159,7 +160,7 @@ async def test_refused_tool_effects_keep_domain_and_transport_outcomes_separate(
 
 @pytest.mark.asyncio
 async def test_effect_indexes_refuse_an_unowned_or_closed_database(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     foreign = create_sql_engine(
         engine.url.set(database="another-generated-database").render_as_string(hide_password=False))
     try:
@@ -176,7 +177,7 @@ async def test_effect_indexes_refuse_an_unowned_or_closed_database(clean_pg_url)
 
 @pytest.mark.asyncio
 async def test_a_prior_delivery_action_completed_inside_the_boundary_is_retained(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.insert(BRIDGE_ACTION).values(action_id="generated-prior-action",
@@ -216,7 +217,7 @@ async def test_receipts_that_stood_before_are_no_effects_though_stamped_later(cl
     """A copy's receipts can carry a time after the boundary; only one that changed counts."""
     since = datetime(2026, 9, 26, tzinfo=UTC) if replay else datetime.now(UTC)
     later = since + timedelta(days=2)
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         async with engine.begin() as conn:
             await conn.execute(_action("untouched", state="confirmed", created_at=later,

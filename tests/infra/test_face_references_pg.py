@@ -21,6 +21,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.recognition_lock import lock_people
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_REFUSAL, PERSON_CONSENT
@@ -55,7 +56,7 @@ class _Gate:
 
 @pytest.fixture
 async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         async with engine.begin() as conn:
             await conn.execute(sa.insert(MANAGED_PERSON), [

@@ -491,7 +491,9 @@ KNOWN_CALLS = {
                                        'SqlFaceReferences.remove publish': 1,
                                        'SqlFaceReferences.refuse sa.delete FACE_REFERENCE': 1,
                                        'SqlFaceReferences.refuse publish': 1,
-                                       'SqlFaceReferences._refuse sa.delete FACE_REFERENCE': 1},
+                                       'SqlFaceReferences._refuse sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.discard sa.delete FACE_REFERENCE': 1,
+                                       'SqlFaceReferences.discard publish': 1},
  # Small copies are Nora's own derived bytes: their rows and their deletion stay in her stores.
  'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
                                         'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},

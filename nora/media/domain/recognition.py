@@ -112,6 +112,8 @@ class HeldItems(Protocol):
 
     async def units(self) -> tuple[str, ...]: ...
 
+    async def current_units(self) -> tuple[str, ...]: ...
+
     async def withdrawn(self, unit: str, occasions: Collection[str]) -> frozenset[str]:
         """Which of `occasions` the unit may no longer read: removed at the source, forgotten, or
         by someone who opted out. One that only expired is not among them."""
@@ -130,6 +132,10 @@ class References(Protocol):
     async def replace(self, unit: str, person_id: str, faces: Sequence[LearnedFace]) -> int: ...
 
     async def delete_person(self, person_id: str, *, unit: str | None = None) -> None: ...
+
+    async def discard(self, unit: str, references: Collection[FaceReference]) -> None:
+        """Delete these of the unit's references, and hide the sightings that rest on them."""
+        ...
 
 
 class FrameSampler(Protocol):

@@ -22,6 +22,7 @@ from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
+    serve_every_unit,
 )
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
@@ -61,7 +62,7 @@ def _group_rooms(*people: str) -> tuple[Conversation, ...]:
 @pytest.fixture
 async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
     """PERSON and OTHER share the unit's rooms; only OTHER may talk with Nora directly."""
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     people = {pid: PersonRef(pid, f"Fixture {pid}") for pid in (PERSON, OTHER)}
     persons = Persons(people, {}, _subject_aliases={FORMER: OTHER})
     try:
@@ -213,7 +214,7 @@ async def test_the_survivor_reads_what_a_former_ids_portal_room_holds(scenario):
 @pytest.fixture
 async def threads(clean_pg_url: str) -> AsyncIterator[Scenario]:
     """A and B share the group room; each has a portal room; B's direct, the threads' A's."""
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     people = {pid: PersonRef(pid, pid) for pid in (A, B)}
     scenario = Scenario(engine, Persons(people, {}), _policy(
         *_group_rooms(A, B), direct=frozenset({A, B})))

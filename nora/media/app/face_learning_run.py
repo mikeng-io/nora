@@ -121,9 +121,7 @@ class LearningRun:
         for person_id, person in standing.items():
             if person.standing in ("left", "off"):
                 await self._references.delete_person(person_id, unit=unit)
-        # What a person confirmed is theirs on their own word, not on the post's.
-        learned = [ref for ref in held if not ref.face.confirmed]
-        gone = await self._items.withdrawn(unit, {ref.face.source for ref in learned})
+        learned, gone = await self._withdrawn(unit, held)
         losing = {standing[ref.person_id].ids for ref in learned if ref.face.source in gone
                   and standing[ref.person_id].standing == "nameable"}
         for ids in sorted(losing):
@@ -136,6 +134,20 @@ class LearningRun:
             await self._references.replace(unit, ids[0], faces)
             for person_id in ids:
                 await self._sightings.retire_unsupported(unit, person_id, still=still)
+
+    async def forget_withdrawn(self, unit: str) -> None:
+        """`forget` in a unit that is off: nobody has left it, so only what rests on a post that may
+        no longer be read goes, and the rest is there when the unit is put back."""
+        learned, gone = await self._withdrawn(unit, await self._references.held(unit))
+        await self._references.discard(unit, [ref for ref in learned if ref.face.source in gone])
+
+    async def _withdrawn(
+        self, unit: str, held: Collection[FaceReference],
+    ) -> tuple[list[FaceReference], Collection[str]]:
+        """The learned references, and which of their posts may no longer be read."""
+        # What a person confirmed is theirs on their own word, not on the post's.
+        learned = [ref for ref in held if not ref.face.confirmed]
+        return learned, await self._items.withdrawn(unit, {ref.face.source for ref in learned})
 
     async def _learn(self, unit: str) -> None:
         posters = await self._items.posters(unit)

@@ -817,14 +817,14 @@
   {
     "module": "nora.infra.sql.record_store",
     "symbol": "SqlRecordStore.unattributed",
-    "fingerprint": "b3dc1707df792fc5e6c8",
+    "fingerprint": "0103165441b681126058",
     "count": 1,
     "tables": "messages",
     "purpose": "Identity enrichment input page; placed rows possible. **Cross-unit workflow.** Page registered identity-enrichment work per authorized unit and keep genuinely unplaced messages on the intake path.",
     "approved_rewrite": "observation-and-journey-revocations",
     "guard": "guarded",
-    "replaces": "2aaf53e09cd83c7cb140",
-    "replacement_reason": "The guarded adoption input carries its unit for the same scoped media decision.",
+    "replaces": "b3dc1707df792fc5e6c8",
+    "replacement_reason": "Leave out the lines of a unit that is off, which wait for its return.",
     "proof": "The guarded adoption input carries its unit for the same scoped media decision."
   },
   {
@@ -3105,7 +3105,7 @@
       "to": "excused",
       "reason": "The exact native social item key resolves only unit and person for recording counts.",
       "proof_kind": "structural-columns",
-      "owner": "c9db5a8342c18fec2c5a"
+      "owner": "07857f34af12aea2ce82"
     }
   },
   {
@@ -3143,7 +3143,7 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore._readable",
-    "fingerprint": "360087962650e18624e5",
+    "fingerprint": "7b0e6ba157e75c339804",
     "count": 1,
     "census_omission": true,
     "guard": "excused",
@@ -3154,9 +3154,11 @@
       "to": "excused",
       "reason": "Social duplicate admission compares native object keys and recording order before the separate visible payload read.",
       "proof_kind": "structural-columns",
-      "owner": "24ce0cc4b230f8a38f34"
+      "owner": "f49c11ae0e2384636782"
     },
-    "excuse": "operational-metadata"
+    "excuse": "operational-metadata",
+    "replaces": "360087962650e18624e5",
+    "replacement_reason": "Take the readable copy of a post among the units that are on."
   },
   {
     "module": "nora.infra.sql.social_stream",
@@ -3172,7 +3174,7 @@
       "to": "excused",
       "reason": "Social duplicate admission checks source lifecycle state by exact object key.",
       "proof_kind": "structural-columns",
-      "owner": "24ce0cc4b230f8a38f34"
+      "owner": "f49c11ae0e2384636782"
     },
     "excuse": "operational-metadata"
   },
@@ -3223,13 +3225,14 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.current_places",
-    "fingerprint": "dbb87c1e2102a5f13e7a",
+    "fingerprint": "871326b4b1a922e220dd",
     "count": 1,
     "tables": "social_item, social_item_state",
     "purpose": "Current place for requested item keys, source compute. **Cross-unit workflow.** Enumerate authorized placements for the network/person or item keys. Read each unit separately; collector dedup/merge uses only permitted native event keys and scalars outside the engine.",
-    "guard": "unguarded",
-    "reachable_from": [],
-    "proof": "SocialPoller traffic shaping and intake consume these store methods. Composition explicitly leaves the hosted social poller stopped in eval subjects; the model-facing social reader has its own scoped paths."
+    "guard": "guarded",
+    "proof": "SocialPoller traffic shaping and intake consume these store methods. Composition explicitly leaves the hosted social poller stopped in eval subjects; the model-facing social reader has its own scoped paths.",
+    "replaces": "dbb87c1e2102a5f13e7a",
+    "replacement_reason": "Read each copy's unit too, so that a place kept by a unit that is off starts no write."
   },
   {
     "module": "nora.infra.sql.social_stream",
@@ -4223,16 +4226,14 @@
   },
   {
     "module": "nora.memory.adapters.graph_clock",
-    "symbol": "SqlDueSchedules._intentions",
+    "symbol": "scheduled_intentions",
     "fingerprint": "6a822bee0d818509b0cb",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit’s occurrences.",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "649956a16be861f7fd5d",
-    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
+    "proof": "Reachable or conservatively retained through composed E6 call targets."
   },
   {
     "module": "nora.memory.adapters.graph_clock",
@@ -4744,7 +4745,7 @@
       "to": "excused",
       "reason": "Claim arbitration reads the prior claim clock by exact unit, occurrence, intention and claimant.",
       "proof_kind": "structural-columns",
-      "owner": "38236d2a06741ab0a802"
+      "owner": "bcf5f21ee5e77efe6473"
     },
     "excuse": "operational-metadata"
   },
