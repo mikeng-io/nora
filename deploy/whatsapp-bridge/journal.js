@@ -199,13 +199,18 @@ export class Journal {
       } finally {
         await file.close();
       }
-      if (this.#end < upto || statSync(this.path).size !== this.#end) return false;
-      const fd = openSync(tmp, 'a');
+      const was = openSync(this.path, 'r');
       try {
-        writeAll(fd, readFileSync(this.path).subarray(upto));
-        fsyncSync(fd);
+        if (this.#end < upto || fstatSync(was).size !== this.#end) return false;
+        const fd = openSync(tmp, 'a');
+        try {
+          writeAll(fd, readFileSync(was).subarray(upto));
+          fsyncSync(fd);
+        } finally {
+          closeSync(fd);
+        }
       } finally {
-        closeSync(fd);
+        closeSync(was);
       }
       renameSync(tmp, this.path);
     } finally {
