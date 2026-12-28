@@ -21,6 +21,7 @@ from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.computer import SandboxStatus, computer_unit_scope
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.engagement import slots
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.memory import WakeClaim, WakeClosed, WakeFailed, WakeGroup
@@ -143,9 +144,9 @@ class _Reflection:
         return WakeClosed()
 
 
-def _process(engine, *, seconds: float = 60.0, claims=None, kind=SqlRoomHolds):
+def _process(engine, *, claims=None, kind=SqlRoomHolds):
     reflection, metrics = _Reflection(), Metrics()
-    holds = kind(engine, seconds=seconds, work=True)
+    holds = kind(engine, seconds=60.0, work=True)
     poller = WakePoller(claims or _Claims(), reflection, metrics, lambda: NOW,
                         config=CognitionConfig(), holds=holds)
     return poller, reflection, metrics, holds
@@ -190,10 +191,11 @@ async def test_a_dead_processes_unit_is_free_again_when_its_hold_expires(clean_p
 
 
 async def test_a_pass_whose_unit_hold_is_lost_stops_and_writes_nothing_more(
-    clean_pg_url, engines,
+    clean_pg_url, engines, monkeypatch,
 ):
+    monkeypatch.setattr(slots, "_RENEWALS", 1200)  # each 0.05 s, so that the loss is seen at once
     claims = _Claims()
-    a, a_pass, _, _ = _process(engines(), seconds=0.4, claims=claims)
+    a, a_pass, _, _ = _process(engines(), claims=claims)
     b, b_pass, _, _ = _process(engines())
     await a.poll()
     await a_pass.started.wait()

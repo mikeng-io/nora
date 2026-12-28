@@ -30,8 +30,10 @@ test("a step can be opened out of its turn at its own address, and one that is d
   await open("set-up", { item: "room" });
   expect([on(), doing().textContent]).toEqual(["A room", expect.stringContaining("A room belongs to a group, and there is none yet.")]);
   await having({ group: "open" });
+  const before = main();
   await open("set-up", { item: "model" });
   expect(on()).toBe("A group");
+  expect(before.isConnected).toBe(false); // the page before was taken down, or it asks on for ever
 });
 
 test("from nothing to her first answer: each is done right here, that is said, and the next one has the keyboard", async () => {
