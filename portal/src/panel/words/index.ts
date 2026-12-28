@@ -1,4 +1,4 @@
-import { activity } from "./activity";
+import { auditLog } from "./audit-log";
 import { behaviour } from "./behaviour";
 import { connections } from "./connections";
 import { health } from "./health";
@@ -12,7 +12,7 @@ import { shared } from "./shared";
 import { usage } from "./usage";
 
 /** The words of the control panel alone, a file for each part. They are loaded with it, for most people never open it. */
-export const PARTS = [shared, overview, people, rooms, connections, behaviour, activity, usage, health, instance, setUp] as const;
+export const PARTS = [shared, overview, people, rooms, connections, behaviour, auditLog, usage, health, instance, setUp] as const;
 type Part = (typeof PARTS)[number];
 export type Word = Part extends infer P ? (P extends { en: Record<infer K, string> } ? K : never) : never;
 export type Said = Record<Word, string>;

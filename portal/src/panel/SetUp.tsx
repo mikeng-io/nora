@@ -18,7 +18,7 @@ import { nameOfWay, whereKeys } from "./Connections";
 import type { PageName } from "./names";
 import { NoneYet } from "./FirstAccount";
 import { Brought, OwnAccount } from "./OwnAccount";
-import { onIt } from "./pages";
+import { addressOfStep, onIt } from "./pages";
 import { Choice, Head, Is, Stands } from "./parts";
 import { changes, whyNot } from "./registry";
 import { InRoom } from "./Room";
@@ -26,7 +26,6 @@ import { SettingRow } from "./Setting";
 import { ifTheirs } from "./steady";
 import { p, pn } from "./words";
 
-const addressOf = (id: Step["id"]) => `/panel/set-up/${id}`;
 /** How often it is looked whether one is done that is done elsewhere: in a chat, or by Nora. */
 const LOOKS_MS = 5_000;
 /** What somebody must hold on the whole of her to say of a step that it can wait. Of the others whoever manages anything says it. */
@@ -37,7 +36,8 @@ export const aboutStep = ({ id, keeps }: Step) => { const rest = keeps.filter((w
 const PAGE: Partial<Record<Step["id"], [to: string, name: () => string]>> = { model: ["/panel/behaviour", () => p("page.behaviour")], group: ["/panel/rooms", () => p("page.rooms")], account: ["/panel/connections", () => p("page.connections")], room: ["/panel/rooms", () => p("page.rooms")] };
 
 /** The steps from nothing to her first answer, each done right here. The first that is left is open, so whoever comes back goes on where it was left; `item` opens another. */
-export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]; item?: string | undefined; told: Told; pages: PageName[]; places: Place[] }) {
+export function SetUp({ steps: all, item: named, told, pages, places }: { steps: Step[]; item?: string | undefined; told: Told; pages: PageName[]; places: Place[] }) {
+  const item = named?.replace("-", "_");
   const client = useQueryClient(), left = all.filter((s) => s.state === "open").length;
   const head = useRef<HTMLAnchorElement>(null);
   /** The one that was open last, and the one before it that was then done or put aside: that is said, and the next one is there with the keyboard on it. `from`: its address, where the page is still at that, for it opens the next one from then on. */
@@ -61,7 +61,7 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
             <li key={id} data-state={state} data-open={on || undefined} aria-current={on ? "step" : undefined}>
               <div className="cp-step">
                 <span>
-                  {state === "done" ? <b>{p(`step.${id}`)}</b> : <Link ref={on ? head : undefined} to={addressOf(id) as never} replace={on} onClick={() => setOver(null)} className="cp-over">{p(`step.${id}`)}</Link>}
+                  {state === "done" ? <b>{p(`step.${id}`)}</b> : <Link ref={on ? head : undefined} to={addressOfStep(id) as never} replace={on} onClick={() => setOver(null)} className="cp-over">{p(`step.${id}`)}</Link>}
                   {state !== "done" && <span className="small soft">{aboutStep(one)}</span>}
                 </span>
                 {state === "done" && page && pages.includes(page[0].slice("/panel/".length) as PageName) && <Link to={page[0] as never} className="cp-go">{page[1]()}<ArrowRight className="i" aria-hidden="true" /></Link>}
@@ -91,7 +91,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
     own_account: () => (account ? <OwnAccount may={keys} /> : <NoneYet may={keys} />),
-    room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOf("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
+    room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOfStep("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
     answer: () => <Answer told={told} may={onIt(places, "manage_settings")} />,
   };
   const work = atHost ? <p className="soft">{p("step.atHost")}</p> : does[id]();
@@ -127,7 +127,7 @@ function Model({ told, heard }: { told: Told; heard: Heard }) {
   const starts = sets.length === 2 && sets.every((s) => s.applies === "at_once" && s.value) && !keyOf(String(provider));
   return (
     <>
-      {!!ready.length && <ul className="cp-sets">{ready.map((c) => <li key={c.id} className="cp-have"><b>{nameOfWay(c)}</b><Stands state={c.state} /></li>)}</ul>}
+      {!!ready.length && <ul className="cp-sets">{ready.map((c) => <li key={c.id} className="cp-have"><b>{nameOfWay(c)}</b><Stands way={c} /></li>)}</ul>}
       {(!ready.length || more) && <One all={models.filter((c) => !c.credential)} every={items} everything={told.everything} label={p("step.model.provider")} />}
       {!!ready.length && !more && models.length > ready.length && <div className="cp-another"><Button variant="link" size="sm" onClick={() => setMore(true)}>{p("step.model.another")}</Button></div>}
       {!!ready.length && <><h3>{p("step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} keyAt={whereKeys(ways, true)} {...(s.id === "llm.provider" && { keyOf })} />)}</ul></>}

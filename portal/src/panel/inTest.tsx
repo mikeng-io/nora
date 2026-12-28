@@ -14,7 +14,7 @@ export const at = held;
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search: _s, state: _st, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; state?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
-  useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
+  CatchBoundary: ({ children }: { children: ReactNode }) => children, useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
 }));
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
@@ -44,10 +44,17 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={item ? `${addressOf(page)}/${item}` : addressOf(page)} phone={phone} /></div><main><PanelPage page={page} item={item} /></main><ProofAsked /></QueryClientProvider>));
-  await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
-  // That all of it was read is not yet that it was drawn: on a busy machine what a part says of its fault comes later than that.
-  await sees(() => expect(box.querySelector("main :is([data-slot=skeleton], .tacked)")).toBeNull());
-  await act(async () => { await new Promise((told) => setTimeout(told)); });
+  // An answer may lead to the next question, which is asked only once that answer was drawn. So all of it is there once everything was drawn and nothing more was asked or came meanwhile.
+  let news = 0, before = 0;
+  const done = client.getQueryCache().subscribe(() => void (news += 1));
+  do {
+    await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
+    // That all of it was read is not yet that it was drawn: on a busy machine what a part says of its fault comes later than that.
+    await sees(() => expect(box.querySelector("main :is([data-slot=skeleton], .tacked)")).toBeNull());
+    before = news;
+    await act(async () => { await new Promise((told) => setTimeout(told)); });
+  } while (client.isFetching() || news !== before);
+  done();
   return { client };
 }
 /** Waits until something is there. It is not done by `act`, within which React holds back what it draws until all of it has ended: so what is there for a while alone is seen as well. */
@@ -84,8 +91,9 @@ export const card = (name: string) => [...main().querySelectorAll("[role=region]
 export const figureOf = (name: string) => [...main().querySelectorAll(".cp-figures > section")].find((s) => s.querySelector("h2, h3")?.textContent === name)!;
 /** What such a figure is, and what is said below it. */
 export const figure = (name: string) => [figureOf(name).querySelector(".cp-figure")!.textContent, figureOf(name).querySelector(".cp-change")!.textContent];
-/** What did she do and who changed what, row by row. */
-export const rows = () => [...main().querySelectorAll(".cp-row:not(.cp-heads)")];
+/** What happened, row by row, and each of them in the words of its cells. */
+export const rows = () => [...main().querySelectorAll(".dt tbody tr:not([data-group])")];
+export const said = (row: Element | undefined) => [...(row?.children ?? [])].map((cell) => cell.textContent!.trim());
 /** The sample with something else for some of its reads. */
 export async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
 /** The connections, steps and parts of the sample, made into others. */

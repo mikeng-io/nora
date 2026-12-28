@@ -30,7 +30,7 @@ import { Working } from "./Working";
 /** Where one is, or why an answer may take its time, as far as that is known. `away`: there is no way to her. */
 function Whether({ away }: { away: boolean }) {
   const offline = useOffline(), read = useQuery(q.health).data, now = useNow();
-  const worst = read && faults(atPresent(read, now).filter((p) => p.id === "messages" || p.id === "model"))[0]?.state;
+  const worst = read && faults(atPresent(read, now).filter((p) => p.id === "messages" || p.id === "model"))[0]?.parts[0]?.state;
   const trouble = away ? (offline ? "talk.offline" : "talk.away") : worst === "unavailable" ? "talk.cannot" : worst === "degraded" ? "talk.slow" : null;
   return <div className={trouble ? "small" : "small soft usual"} role="status">{t(trouble ?? "talk.where")}</div>;
 }
@@ -107,7 +107,7 @@ function Line() {
   const { day, when, about, refused, held, fresh, settled, ended, spoken, again } = useAuiState((s) => s.message.metadata.custom) as Beside;
   return (
     <>
-      {day && <h3 className="dayline">{day}</h3>}
+      {day && <h2 className="dayline">{day}</h2>}
       <MessagePrimitive.Root className={`m ${hers ? "hers" : "mine"} ${fresh ? "fresh" : settled ? "" : "swap"}`}>
         <span className="sr" data-aui-quote-selectable="false">{t(hers ? "talk.byHer" : "talk.byYou")}</span>
         {about && <About about={about} />}

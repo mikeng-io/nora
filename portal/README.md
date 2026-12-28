@@ -9,11 +9,21 @@ serves the built files.
 npm ci
 npm run dev      # sample data, at http://127.0.0.1:5173
 npm run check    # types from the contract, type check, tests
+npm run check:browser  # contrast and names over the built sample, in Chromium
 npm run build    # static files in dist/
 ```
 
 It runs in Chrome 116, Safari 17.4, Firefox 128 and newer, over https or on this machine:
 one page at a time sends what a person wrote, which needs the browser's locks.
+
+## Conventions
+
+Every page follows the [web app's conventions](../docs/design/web/conventions.md). `src/conventions.test.ts` opens each page of
+the sample from the real router, at a desk, on a phone and unreadable, and holds it to them. `npm run check:browser` builds the
+sample and judges contrast and accessible names in Chromium, in the three colour schemes; CI runs it in its `browser` job, and on
+another machine `NORA_TEST_CHROME` names the Chrome to use. `src/conventions.red.ts` lists what is broken today, and only gets
+shorter, beside the few things that stay and why. A new page is added to `src/conventions.pages.ts` with a word of the sample's
+that only the drawn page shows.
 
 ## Types from the contract
 
@@ -63,7 +73,7 @@ device and in the page's colours. A person's id decides it until they choose ano
 `src/thread/` is everything that moves by itself or answers a hand, by the rules in
 [motion](../docs/design/appearance/motion.md). `Weave.tsx` draws the one ribbon behind every page and
 `poses.ts` says how it lies on each; `Rosette.tsx` winds Nora's thread about her clasp, `her.ts` tells how
-she is from Status and `mood.ts` how that looks; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
+she is from Health and `mood.ts` how that looks; `Pull.tsx` is the line beside a row and `Length.tsx` a length of time between
 two knots. `../conversation/Working.tsx` is her thread at work, one way for each step, while an answer
 is on its way. An empty page is `src/shell/First.tsx` with one of the `drawings.tsx`, and the ribbon begins at the `.tie` in it.
 `pace.ts` decides what a device is asked for: every one of them reads `still()` and draws
@@ -91,17 +101,24 @@ class names Tailwind reads, so a page that writes such names is added there when
 choice of light or dark and the large view of a message's picture have moved: the others have the plain elements of `styles.css`
 until they are changed.
 
+## Health
+
+`src/status/` is the [page that says whether every part of her works](../docs/design/web/status.md), and what every other page says of
+it. `vitals.ts` has how something stands (`Stand`, a closed set) and the one count of what works, `stands.tsx` the mark and the word of
+each, `said.ts` their words, and `mend.ts` where somebody mends it. A page that tells how anything stands takes it from there and writes
+no word or mark of its own.
+
 ## Control panel
 
 `src/panel/` is the [area for whoever looks after something](../docs/design/web/control-panel.md), loaded when it is opened: `PanelPage.tsx` is
 its pages, `Menu.tsx` the menu it has in place of the portal's, `pages.tsx` says which pages somebody's actions open, and `words/` and
 `panel.css` are its own words and styles, so that no other page carries them. People and Groups and rooms are drawn by `src/manage/`, and Health is
-Status under another name. What Nora has no route for yet is typed and read in `src/api/panel.ts`, as in `proposed.ts`. In Settings the sample can be
+the page that everybody has. What Nora has no route for yet is typed and read in `src/api/panel.ts`, as in `proposed.ts`. In Settings the sample can be
 switched to somebody who looks after one group alone.
 
 On a phone (`src/shell/phone.ts`) it is [told in rows that open](../docs/design/web/control-panel.md#on-a-phone): `Bar.tsx` is its foot, `Line.tsx` a row,
 `Below.tsx` what opens from below, `over.ts` the one way it is closed by, whatever closes it, `Narrow.tsx` what narrows a list, `Placed.tsx` what somebody may in one place, and `InShort` in `dash.tsx` folds
-the cards of the Overview and of Usage. Health has a page of its own there (`Health.tsx`), and the rest are the same components asking `onPhone`. What of the shadcn/ui set only the panel uses is named in
+the cards of the Overview and of Usage. Health is drawn anew there (`src/status/OnPhone.tsx`), for everybody, so the styles of rows and sheets stand by themselves in `lines.css`. The rest are the same components asking `onPhone`. What of the shadcn/ui set only the panel uses is named in
 `set.css` and left out in `src/ui/ui.css`, or the first page of the portal would carry its styles.
 
 ## Glass

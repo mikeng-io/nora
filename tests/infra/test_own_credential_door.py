@@ -47,7 +47,7 @@ from tests.infra.test_connection_operations_door import (
     nora,  # noqa: F401 — the fixture
 )
 
-TOKEN = "7001:made-up-token"  # noqa: S105 — nobody's
+TOKEN = f"{HERS.key}:made-up-token"
 PATH, OPERATOR = "/v1/system/own-credentials", "operator-token-of-this-test"
 BRIDGE = ServiceRegistration("telegram-bridge", frozenset({ContractName.SYSTEM}),
                              connection="telegram")
@@ -378,8 +378,8 @@ async def test_after_a_start_a_paused_platform_is_no_lost_account(
 async def test_a_token_is_tried_at_telegram_and_whose_bot_it_is_is_asked(
     nora: Nora, aiohttp_server: Any, caplog: pytest.LogCaptureFixture,  # noqa: F811
 ) -> None:
-    token = "7001:planted-token-of-a-stand-in"  # noqa: S105 — made up
-    there = FakeBotApi(token=token, bot_id=7001, username="her_bot")
+    token = f"{HERS.key}:planted-token-of-a-stand-in"
+    there = FakeBotApi(token=token, bot_id=int(HERS.key), username="her_bot")
     app, paths = there.app(), []
 
     @web.middleware

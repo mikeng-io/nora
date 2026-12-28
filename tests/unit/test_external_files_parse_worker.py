@@ -65,21 +65,15 @@ async def test_a_parse_past_its_deadline_is_killed_and_refused_too_slow(monkeypa
 
 
 async def test_the_event_loop_keeps_running_while_a_file_is_parsed():
-    ticks = 0
-
-    async def tick() -> None:
-        nonlocal ticks
-        while True:
-            await asyncio.sleep(0.05)
-            ticks += 1
-
-    ticker = asyncio.create_task(tick())
-    with pytest.raises(ExternalFileError):
-        await parse_isolated(
-            "pdf", _slow_pdf(), max_bytes=10 << 20, max_chars=2_000_000, deadline_seconds=1.5,
-        )
-    ticker.cancel()
-    assert ticks >= 15  # ~30 at 1.5 s; a parse on the loop would allow ~0
+    parsing = asyncio.create_task(parse_isolated(
+        "pdf", _slow_pdf(), max_bytes=10 << 20, max_chars=2_000_000, deadline_seconds=300,
+    ))
+    for _ in range(15):
+        await asyncio.sleep(0.05)
+    assert not parsing.done()  # a parse on the loop would be over before the first of them
+    parsing.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await parsing
 
 
 async def test_a_plain_file_reads_through_the_child():

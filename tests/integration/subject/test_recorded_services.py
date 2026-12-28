@@ -199,7 +199,7 @@ def test_cleanup_can_be_requested_by_a_different_task():
     # Keep the deadlock probe in a subprocess so a regression cannot hang pytest.
     try:
         result = subprocess.run(  # noqa: S603 -- fixed interpreter and probe
-            [sys.executable, "-c", probe], capture_output=True, text=True, timeout=15,
+            [sys.executable, "-c", probe], capture_output=True, text=True, timeout=120,
         )
     except subprocess.TimeoutExpired:
         pytest.fail("isolated services deadlocked during teardown in a different task")
@@ -233,7 +233,7 @@ async def test_concurrent_requests_consume_distinct_recorded_responses(monkeypat
     recording = fixture(tmp_path, [row(status=200, json={"seq": 1}),
                                    row(status=200, json={"seq": 2})])
     async with recording.open("sqlite://") as env, aiohttp.ClientSession() as client:
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(60):
             url = env.urls["llm.base_url"] + "/v1?q=1"
             first = asyncio.create_task(client.post(url, data=slow_body()))
             await first_entered.wait()

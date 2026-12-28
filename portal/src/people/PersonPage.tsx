@@ -74,9 +74,10 @@ export function PersonPage({ id }: { id: string }) {
         <ChevronLeft className="i" aria-hidden="true" />
         {t("nav.circle")}
       </Link>
+      {!person && read.error && <h1>{t("read.people")}</h1>}
       <ReadNotice error={read.error} what={t("read.people")} />
       {read.isPending && !person && <Waiting what={t("read.people")} like="page" many={4} />}
-      {read.data?.outcome === "nothing_found" && <NotThere>{t("person.notThere")}</NotThere>}
+      {read.data?.outcome === "nothing_found" && <NotThere title={t("person.notThere")} />}
       {person && (
         <>
           <div className="top of-person">
