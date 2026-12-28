@@ -12,7 +12,7 @@ import { announce, sampleState } from "./state";
 
 const { you, theo } = people;
 type Told = Omit<Connection, "revision" | "offers" | "trying" | "being_tried">;
-const none = { account: null, bound: false, state: "not_set_up" as Standing, since: null, last_written_at: null, credential: null, used: true, at_host: false, asks: [] };
+const none = { account: null, bound: false, state: "not_set_up" as Standing, since: null, last_written_at: null, credential: null, used: true, at_host: false, asks: [], reason: null, health_part: null };
 const way = (id: string, kind: Connection["kind"], name: string, of: Connection["way"], more: Partial<Told> = {}): Told => ({ ...none, id, kind, name, way: of, ...(of === "paste" && { asks: kind === "chat" || kind === "posts" ? ["token"] : ["key"] }), ...more });
 const given = (hours: number, by: typeof you | null = you) => ({ since: ago(hours), by }), HELD = { since: null, by: null };
 

@@ -10,7 +10,7 @@ import { useSteady } from "./steady";
 
 /** What how she is set up tells of a connection. Accounts and keys are not in it. */
 const fromSetup = ({ id, state, since, last_message_at }: Schemas["ConnectionItem"]): Connection =>
-  ({ id, kind: id === "life360" ? "positions" : "chat", name: id === "life360" ? "Life360" : id, way: "host", asks: [], account: null, bound: false, state: state === "off" ? "not_set_up" : state, since, last_written_at: last_message_at, credential: null, used: state !== "off", at_host: false, being_tried: false, offers: [], trying: null, revision: "" });
+  ({ id, kind: id === "life360" ? "positions" : "chat", name: id === "life360" ? "Life360" : id, way: "host", asks: [], account: null, bound: false, state: state === "off" ? "not_set_up" : state, since, last_written_at: last_message_at, credential: null, used: state !== "off", at_host: false, being_tried: false, offers: [], trying: null, revision: "", reason: null, health_part: null });
 
 /** How one stands with whether her settings use it: one that they use and that has no key is a fault, and of one that nothing uses it is not said that it works. */
 export function standing({ kind, way, state, used, credential }: Connection): Connection["state"] {
