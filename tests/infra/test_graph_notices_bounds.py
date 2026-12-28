@@ -321,7 +321,7 @@ async def test_a_pass_of_fifty_rows_asks_each_of_a_hundred_streams_once(
     hub = ChangeHub({ChangeFeed.HOLDINGS: audience}, timings)
     heard = _Heard(hub)
     listener = ChangeListener(listen_dsn(clean_pg_url), heard, health_interval=0.5,
-                              health_timeout=2.0, backoff=(0.05,))
+                              health_timeout=60.0, backoff=(0.05,))
     await listener.start()
     tasks, queues = [], []
     try:

@@ -86,6 +86,30 @@ def test_the_load_ends_with_the_command_and_its_result_is_kept(monkeypatch):
     assert len(loads) == 2 and all(load.returncode is not None for load in loads)
 
 
+def test_whatever_was_stopped_goes_on_and_the_result_is_kept(tmp_path, monkeypatch):
+    enough, sent = tmp_path / "enough", []
+
+    def signal(name, pids):
+        sent.append((name, pids))
+        if len(sent) == 4:
+            enough.touch()
+
+    monkeypatch.setattr(ci_night, "_parts", lambda _tests: {"the tests": ["7"]})
+    monkeypatch.setattr(ci_night, "_signal", signal)
+    monkeypatch.setattr(ci_night, "_BETWEEN_SECONDS", (0.0, 0.01))
+    monkeypatch.setattr(ci_night, "_STILL_SECONDS", 0.01)
+    waits = ("import pathlib, sys, time\n"
+             "while not pathlib.Path(sys.argv[1]).exists(): time.sleep(0.01)\nsys.exit(5)")
+    assert ci_night.with_stops([sys.executable, "-c", waits, str(enough)]) == 5
+    assert len(sent) >= 4 and [name for name, _ in sent] == ["STOP", "CONT"] * (len(sent) // 2)
+    assert all(pids == ["7"] for _, pids in sent)
+
+
+def test_the_processes_below_one_are_found_at_any_depth(monkeypatch):
+    monkeypatch.setattr(ci_night, "_lines", lambda *_: ["2 1", "3 2", "4 3", "9 8", "1 0"])
+    assert sorted(ci_night._below(2)) == ["3", "4"]
+
+
 class _Ended:
     def __init__(self, returncode: int) -> None:
         self.returncode = returncode

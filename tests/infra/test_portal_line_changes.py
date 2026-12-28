@@ -54,7 +54,7 @@ from tests.infra.test_portal_room_lines import FORMER, MS, _store
 from tests.infra.test_portal_room_lines import scenario as scenario
 from tests.infra.test_retrieval_scope import OTHER, PERSON, ROOM, UNIT, Scenario
 
-TIMINGS = OftenChecked(keepalive=10.0, decide=0.05, check=0.4, check_timeout=15.0, life=100.0,
+TIMINGS = OftenChecked(keepalive=1000.0, decide=0.05, check=0.4, check_timeout=15.0, life=1000.0,
                        per_person=3, total=8, slow_bound=10)
 MARKER = line_change("fixture-nobody")  # a line no stream's person owns
 MESSAGES_FRAME = notice_frame(ContractName.GRAPH, "messages", ChangeKind.CONTENT_CHANGED)
