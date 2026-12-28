@@ -58,6 +58,9 @@ jobs:
         with:
           node-version: '24.22.1'
       - name: Install backend test dependencies and start Ory
+        env:
+          SHARDS: ${{ needs.plan.outputs.shards }}
+          SHARD: ${{ matrix.shard }}
         run: bash scripts/ci-backend-services.sh
       - name: Run planned test files on a busy machine
         env:

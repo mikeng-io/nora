@@ -27,6 +27,10 @@ class Running:
     def pytest_runtest_logfinish(self, nodeid: str) -> None:
         self._since.pop(nodeid, None)
 
+    @pytest.hookimpl(optionalhook=True)
+    def pytest_handlecrashitem(self, crashitem: str) -> None:
+        self._since.pop(crashitem, None)  # It ended with its worker.
+
     def pytest_unconfigure(self) -> None:
         self._over.set()
 
