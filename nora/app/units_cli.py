@@ -68,7 +68,8 @@ async def run_erase(
         try:
             erasing = await erasure.find(unit)
             reasons = await _refusals(cfg, config_path, erasure, erasing)
-            await _tell(erasure, erasing, blobs, queue)
+            if not await _tell(erasure, erasing, blobs, queue):
+                return 0
             for reason in reasons:
                 print(f"refused: {reason}")
             if reasons or not yes:
@@ -101,6 +102,7 @@ async def _erase(
     # What waits there would be written as new rows.
     if queue is not None:
         print(f"queue: {await forget_rooms(queue, erasing.rooms)} arrivals")
+    await erasure.quicken()
     gone: dict[str, int] = {}
 
     def told(table: str, rows: int) -> None:
@@ -122,6 +124,7 @@ async def _erase(
             print(f"still there: {kept} files; one that was sent within the hour is kept so long")
         print("not finished: run it again to go on")
         return 1
+    await erasure.settle()
     print(f"erased: {await erasure.finish(erasing, f'erase_unit:{uuid4()}')} rows and earlier "
           "versions; nothing of the unit is left in the database")
     return 0
@@ -143,8 +146,12 @@ async def _delete_bytes(
 async def _tell(
     erasure: SqlUnitErasure, erasing: Erasing, blobs: BlobStore | None,
     queue: aioredis.Redis | None,
-) -> None:
+) -> bool:
+    """Say what is held and what stays; False when there is nothing to erase."""
     held = await erasure.count(erasing)
+    if not held and not erasing.begun:
+        print(f"nothing is held of {erasing.unit}")
+        return False
     rows = sum(rows for rows, _ in held.values())
     versions = sum(versions for _, versions in held.values())
     print(f"held of {erasing.unit}: {rows} rows and {versions} earlier versions "
@@ -167,6 +174,7 @@ async def _tell(
     print(f"not reached: its computer, if it had one (nora-computer-"
           f"{computer_unit_scope(erasing.unit)[:12]}), the bridges' journals, traces, "
           "providers' logs, backups and the chat itself; see the operations guide")
+    return True
 
 
 async def _refusals(

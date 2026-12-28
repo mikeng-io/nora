@@ -44,6 +44,23 @@ _BLOBS = tuple(sorted(
     if table in ERASED))
 
 
+# Before a row goes, Postgres looks in every table that may point at it. These are the large ones it
+# would have to read whole for each row, since no index of theirs begins with that key.
+_UNSERVED = """
+    SELECT DISTINCT p.relname, a.attname FROM pg_constraint c
+    JOIN pg_class p ON p.oid = c.conrelid AND p.relpages > 100
+    JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
+    JOIN pg_class parent ON parent.oid = c.confrelid AND parent.relname = ANY(:tables)
+    WHERE c.contype = 'f' AND NOT EXISTS (
+        SELECT 1 FROM pg_index i, generate_series(0, i.indnkeyatts - 1) k
+        WHERE i.indrelid = c.conrelid AND i.indisvalid
+          AND (i.indkey::int2[])[0:k] <@ c.conkey AND a.attnum = ANY((i.indkey::int2[])[0:k])
+          AND (i.indpred IS NULL
+               OR pg_get_expr(i.indpred, i.indrelid) = format('(%I IS NOT NULL)', a.attname)))
+    ORDER BY 1, 2"""
+_HELPS = "erasing_"
+
+
 class ErasingElsewhereError(RuntimeError):
     """Another process is erasing a unit now."""
 
@@ -59,7 +76,8 @@ class Erasing:
     chats: tuple[str, ...]
     guilds: tuple[str, ...]
     hashes: tuple[str, ...] = ()
-    erased: int = 0
+    # A run began and has not finished.
+    begun: bool = False
     # Rooms another unit has rows of too, so that what says no unit there is left alone.
     shared: tuple[str, ...] = field(default=(), compare=False)
 
@@ -78,8 +96,7 @@ class SqlUnitErasure:
     @asynccontextmanager
     async def alone(self) -> AsyncIterator[None]:
         """One erasing at a time in the whole installation."""
-        async with self._engine.connect() as conn:
-            conn = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        async with self._apart() as conn:
             key = sa.func.hashtextextended(_LOCK, 0)
             if not await conn.scalar(sa.select(sa.func.pg_try_advisory_lock(key))):
                 raise ErasingElsewhereError
@@ -103,7 +120,7 @@ class SqlUnitErasure:
         return Erasing(
             unit, both(row.names, now.names), both(row.rooms, now.rooms),
             both(row.chats, now.chats), both(row.guilds, now.guilds), tuple(row.hashes),
-            row.erased, now.shared)
+            True, now.shared)
 
     async def may_erase(self) -> bool:
         """Whether this login owns the tables; no other gets past what refuses a deletion."""
@@ -187,6 +204,34 @@ class SqlUnitErasure:
                 "AND small_sha256 IS NOT NULL").bindparams(_texts("found")),
                 {"found": sorted(found)})
             return found | set(small)
+
+    async def quicken(self) -> int:
+        """Build the indexes that a deletion here needs and Nora does not, without stopping a
+        writer. They stay for the next run when this one is stopped, and go with `settle`."""
+        async with self._apart() as conn:
+            await self._drop(conn, "AND NOT i.indisvalid")
+            missing = (await conn.execute(
+                sa.text(_UNSERVED).bindparams(_texts("tables")), {"tables": list(ERASED)})).all()
+            for table, column in missing:
+                await conn.execute(sa.text(
+                    f'CREATE INDEX CONCURRENTLY "{_HELPS}{table}_{column}" ON {table} ({column})'))
+        return len(missing)
+
+    async def settle(self) -> None:
+        """Take those indexes away again."""
+        async with self._apart() as conn:
+            await self._drop(conn)
+
+    @asynccontextmanager
+    async def _apart(self) -> AsyncIterator[AsyncConnection]:
+        async with self._engine.connect() as conn:
+            yield await conn.execution_options(isolation_level="AUTOCOMMIT")
+
+    async def _drop(self, conn: AsyncConnection, which: str = "") -> None:
+        for name in (await conn.scalars(sa.text(
+                "SELECT c.relname FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid "
+                f"WHERE starts_with(c.relname, '{_HELPS}') {which}"))).all():
+            await conn.execute(sa.text(f'DROP INDEX CONCURRENTLY "{name}"'))
 
     async def erase(self, erasing: Erasing, told: Callable[[str, int], None]) -> bool:
         """Delete every row of the unit. False when rows of it still came at the end."""

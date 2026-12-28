@@ -180,6 +180,7 @@
 | operations | [operations/backup-and-upgrade.md](operations/backup-and-upgrade.md) | how Nora's data is backed up, restored, upgraded and rolled back |
 | operations | [operations/bridge-operations.md](operations/bridge-operations.md) | how the platform bridges' queue, telemetry, rename and cutover are run |
 | operations | [operations/configuration.md](operations/configuration.md) | how Nora is configured, the files, keys and settings the deployment owns |
+| operations | [operations/erase-a-unit.md](operations/erase-a-unit.md) | removing a unit for good, with everything Nora holds of it |
 | operations | [operations/eval-sop.md](operations/eval-sop.md) | how an evaluation run is prepared, run and read |
 | operations | [operations/exposure.md](operations/exposure.md) | how Nora is exposed, the entry points and who can reach each |
 | operations | [operations/external-files-sign-in.md](operations/external-files-sign-in.md) | signing Nora's own provider account in for read-only file access |

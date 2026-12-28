@@ -4,18 +4,23 @@ belongs to a unit covers a table from the day it is added."""
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import uuid
+from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.computer import computer_unit_scope
+from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.unit_tables import ERASED, LOOSENED
+from tests.conftest import _pg_database
 
 #: Whose words, wherever a column says who somebody is: the same people are in every unit.
 PERSON = "person-of-all"
@@ -178,6 +183,23 @@ async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
                     "INSERT INTO row_history (table_name, row_key, op, image, recorded_at, "
                     f"superseded_at) SELECT '{table}', jsonb_build_object('at', t.ctid::text), "
                     f"'{op}', to_jsonb(t), now(), {until} FROM {table} t"))
+
+
+#: The unit that a test erases, and two others with the same people.
+GOING, NEXT, LAST = MadeUnit("going", 11), MadeUnit("next", 22), MadeUnit("last", 33)
+
+
+@pytest.fixture(scope="module")
+def pg_template(pg_admin, pg_template: str) -> Iterator[str]:
+    """The migrated database with those three filled in, so that each test starts from a copy."""
+    with _pg_database(pg_admin, pg_template) as url:
+        async def filled() -> None:
+            engine = create_sql_engine(url)
+            await fill(engine, [GOING, NEXT, LAST])
+            await engine.dispose()
+
+        asyncio.run(filled())
+        yield url.rpartition("/")[2]
 
 
 async def everything(engine: AsyncEngine) -> dict[str, list[str]]:

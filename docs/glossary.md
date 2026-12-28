@@ -152,6 +152,7 @@
 | entity | an anchor row for a person, room, unit or Nora, or for a thing people deal with, such as a place, project, course, game, topic or kept thing, computed when code resolves it and inferred when its identity is judged |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | entry points | every way something outside Nora can reach her, and who can use it |  | [operations/exposure.md](operations/exposure.md) |
 | episode emission |  |  | [design/presence/README.md](design/presence/README.md) |
+| erasing a unit | the host command that deletes a unit's rows, their earlier versions, its files and its queued arrivals |  | [operations/erase-a-unit.md](operations/erase-a-unit.md) |
 | eval scope | a disposable computer scope reserved for one evaluation run |  | [design/computer/README.md](design/computer/README.md) |
 | evaluation adapter | the one task that restores the subject, sends case inputs through the front door, waits for positive settlement and returns the trace projection with outcomes |  | [engineering/evaluation.md](engineering/evaluation.md) |
 | evaluation settlement | the positive end of a stimulus's work, proven by the appropriate close event and the actions bound to that work's owner |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |

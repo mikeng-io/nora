@@ -13,11 +13,20 @@ from nora.app import units_cli
 from nora.app.units_cli import run_erase
 from nora.config import load
 from nora.infra.sql.engine import create_sql_engine
-from tests.infra.unit_rows import MadeUnit, fill, sha
+from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
+from nora.platform.bridge.queue import (
+    CONSUMER_GROUP,
+    StreamProducer,
+    ensure_group,
+    forget_rooms,
+    held_of_rooms,
+)
+from tests.infra.unit_rows import GOING, NEXT, pg_template, sha
+
+__all__ = ["pg_template"]
 
 pytestmark = pytest.mark.asyncio
 
-GOING, NEXT, LAST = MadeUnit("going", 11), MadeUnit("next", 22), MadeUnit("last", 33)
 BOTH, PAPER = "a picture two units have", "a document two units have"
 
 
@@ -30,7 +39,6 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
     monkeypatch.setenv("NORA_REDIS_URL", f"redis://{pool['host']}:{pool['port']}")
     cfg = load(example_config_path, require_secrets=False)
     engine = create_sql_engine(clean_pg_url)
-    await fill(engine, [GOING, NEXT, LAST])
     async with engine.begin() as conn:
         await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
         await conn.execute(sa.text(
@@ -86,9 +94,10 @@ async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
     assert {one["conversation_id"] for one in left} == {"chat-next"} and len(left) == 3
     assert await world.count("media_objects") == 1, "nobody's own"
     assert "nothing of the unit is left" in capsys.readouterr().out
-    # Once more there is nothing to do, and the record of the first run stays.
+    # Once more there is nothing to do, and nothing more is recorded.
     assert await world() == 0
-    assert await world.count("managed_operation WHERE kind = 'erase_unit'") == 2
+    assert "nothing is held of going" in capsys.readouterr().out
+    assert await world.count("managed_operation WHERE kind = 'erase_unit'") == 1
 
 
 async def test_a_file_that_cannot_be_deleted_now_is_said_and_goes_with_the_next_run(
@@ -132,3 +141,33 @@ async def test_it_refuses_while_a_settings_file_names_the_unit_or_its_room(
     assert await world() == 1
     assert f"{world.cfg.identity_file.name} names it or a room of it at" in capsys.readouterr().out
     assert await world.count("messages") == 3
+
+
+async def test_a_bridge_that_sends_its_journal_again_brings_nothing_back(redis_client) -> None:
+    stream = "nq:in:signal:one"
+
+    def arrived(chat: str) -> Envelope:
+        key = canonical_source_key("signal", "one", chat, "message", "1")
+        return Envelope(
+            platform="signal", account_key="one", kind="message", source_key=key,
+            event_id=event_id(key, key=b"k", key_version=1), conversation_id=chat,
+            conversation_type="group", sender_id="somebody", sender_name=None, sent_ms=1,
+            received_ms=1, queued_ms=1, time_quality="upstream", message=None)
+
+    bridge = StreamProducer(redis_client, stream)
+    for chat in ("chat-going", "chat-next"):
+        await bridge.enqueue(arrived(chat))
+    # More than one page of them, taken by Nora or not.
+    for number in range(600):
+        await redis_client.xadd(stream, {"e": json.dumps(
+            {"platform": "signal", "conversation_id": "chat-going", "n": number})})
+    await redis_client.xadd(stream, {"e": "not an envelope"})
+    await ensure_group(redis_client, stream)
+    await redis_client.xreadgroup(CONSUMER_GROUP, "nora", {stream: ">"}, count=300)
+
+    assert await held_of_rooms(redis_client, ["signal:chat-going"]) == 601
+    assert await forget_rooms(redis_client, ["signal:chat-going"]) == 601
+    await bridge.enqueue(arrived("chat-going"))
+
+    assert await held_of_rooms(redis_client, ["signal:chat-going"]) == 0
+    assert await redis_client.xlen(stream) == 2

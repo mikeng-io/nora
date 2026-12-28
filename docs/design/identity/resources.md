@@ -68,6 +68,10 @@ platform adapter   transport for a network: receives, sends, reports health.
   made, and moves to another only at the host with Nora stopped, because everybody's private rooms
   and everybody's `direct` move with it. It is never removed. Another unit is removed only once no room and no
   server is left in it.
+- **A removed unit can be erased.** Whoever runs Nora does it, at the host alone: every row that is
+  the unit's goes with its earlier versions and the files nobody else has. A person, another unit's
+  row and what the installation counts for itself stay. Every table says what of a unit it keeps, and
+  what is otherwise append-only gives way to this alone, for the unit being erased.
 
 ## Added and discovered
 

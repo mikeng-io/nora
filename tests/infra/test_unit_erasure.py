@@ -12,11 +12,11 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import ErasingElsewhereError, SqlUnitErasure
 from nora.infra.sql.unit_tables import ERASED, LOOSENED
-from tests.infra.unit_rows import MadeUnit, everything, fill
+from tests.infra.unit_rows import GOING, LAST, NEXT, everything, pg_template
+
+__all__ = ["pg_template"]
 
 pytestmark = pytest.mark.asyncio
-
-GOING, NEXT, LAST = MadeUnit("going", 11), MadeUnit("next", 22), MadeUnit("last", 33)
 
 
 @pytest.fixture
@@ -41,7 +41,6 @@ async def _erase(engine: AsyncEngine, unit: str = GOING.key) -> dict[str, int]:
 
 
 async def test_nothing_of_the_unit_is_left_and_nothing_of_the_others_is_touched(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     before = await everything(engine)
     held = {table for table, rows in before.items()
             if any(mark in row for row in rows for mark in GOING.marks())}
@@ -78,7 +77,6 @@ async def _values(engine: AsyncEngine, query: str) -> list:
 
 
 async def test_a_row_of_several_units_stays_and_no_longer_names_this_one(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     both = "ARRAY['next', 'going']"
     await _run(
         engine, f"UPDATE activity_head SET units = {both} WHERE units = ARRAY['next']",
@@ -100,7 +98,6 @@ async def test_a_row_of_several_units_stays_and_no_longer_names_this_one(engine)
 
 
 async def test_a_name_that_is_spelled_as_the_key_is_somebody_elses(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     said = '{"scope": {"id": "next", "kind": "unit"}, "nickname": "going"}'
     await _run(engine, f"UPDATE managed_operation SET snapshot = '{said}' "
                        "WHERE operation_id = 'operation-22'")
@@ -119,7 +116,6 @@ async def test_a_name_that_is_spelled_as_the_key_is_somebody_elses(engine) -> No
 async def test_a_message_without_a_unit_goes_only_from_a_room_that_is_the_units_alone(
     engine, shared: bool,
 ) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     copy = ("INSERT INTO messages SELECT (jsonb_populate_record(m, jsonb_build_object("
             "'id', {id}, 'unit', {unit}, 'graph_id', {id}::text, 'replaces', NULL))).* "
             "FROM messages m WHERE id = 11")
@@ -133,7 +129,6 @@ async def test_a_message_without_a_unit_goes_only_from_a_room_that_is_the_units_
 
 
 async def test_what_is_append_only_goes_only_in_an_erasing_of_its_own_unit(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     erasure = SqlUnitErasure(engine)
     mark = "SELECT set_config('nora.erasing_unit', 'going', true)"
     refused = [
@@ -170,7 +165,6 @@ async def test_what_is_append_only_goes_only_in_an_erasing_of_its_own_unit(engin
 
 
 async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     erasure = SqlUnitErasure(engine)
     first = await erasure.begin(await erasure.find("going"))
 
@@ -188,7 +182,7 @@ async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
 
     again = await erasure.find("going")
     assert (again.rooms, again.hashes) == (first.rooms, first.hashes)
-    assert again.erased > 0
+    assert again.begun
     await _erase(engine)
     assert await _values(engine, "SELECT (snapshot->>'rows')::int > 0 FROM managed_operation "
                                  "WHERE kind = 'erase_unit'") == [True]
@@ -196,7 +190,6 @@ async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
 
 
 async def test_the_erasing_writes_no_version_of_what_it_erases(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     last = (await _values(engine, "SELECT max(id) FROM row_history"))[0]
 
     await _erase(engine)
@@ -207,7 +200,6 @@ async def test_the_erasing_writes_no_version_of_what_it_erases(engine) -> None:
 
 
 async def test_an_open_stay_goes_on_from_the_copies_of_a_persons_other_units(engine) -> None:
-    await fill(engine, [GOING, NEXT, LAST])
     row = ("INSERT INTO presence_fixes (id, circle_id, person_id, ts, lat, lng, recorded_at, unit, "
            "wire_state) VALUES ({}, 'c', 'p', {}, 1, 1, 1, '{}', 'ok')")
     await _run(
@@ -230,3 +222,25 @@ async def test_only_one_run_at_a_time(engine) -> None:
                 pass
     async with erasure.alone():
         pass
+
+
+async def test_an_index_that_only_the_erasing_needs_goes_with_it(engine) -> None:
+    # Enough observations that reading them all for each message would take seconds.
+    await _run(
+        engine, "INSERT INTO platform_observation SELECT (jsonb_populate_record(o, "
+        "jsonb_build_object('id', g, 'event_id', g, 'source_digest', g, 'graph_id', g, "
+        "'replaces', NULL))).* "
+        "FROM platform_observation o, generate_series(100, 3000) g WHERE id = 22")
+    async with engine.connect() as conn:
+        await (await conn.execution_options(isolation_level="AUTOCOMMIT")).execute(
+            sa.text("ANALYZE platform_observation"))
+    built = "SELECT relname FROM pg_class WHERE starts_with(relname, 'erasing_') ORDER BY 1"
+    erasure = SqlUnitErasure(engine)
+
+    assert await erasure.quicken() == 2
+    assert await _values(engine, built) == [
+        "erasing_platform_observation_delivered_message_id",
+        "erasing_platform_observation_target_message_id"]
+    assert await erasure.quicken() == 0, "a run that goes on finds them"
+    await erasure.settle()
+    assert await _values(engine, built) == []
