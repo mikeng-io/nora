@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0241_audit_log"
+revision = "0240_audit_log"
 down_revision = "0239_generated_ids"
 branch_labels = None
 depends_on = None
