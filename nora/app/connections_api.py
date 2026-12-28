@@ -16,7 +16,7 @@ from pydantic import BaseModel, Field
 from nora.app.known_services import known_services
 from nora.app.setup_api import PersonNames, SetupReads, as_started
 from nora.app.status_api import RecordedHealth, read_of_held
-from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
+from nora.domain.access_contract import Action
 from nora.domain.api import (
     Caller,
     CallerKind,
@@ -54,12 +54,9 @@ def manages_credentials(reach: Reach) -> bool:
                for item in reach.resources)
 
 
-def manages_everything(reach: Reach) -> bool:
-    """Whether they hold every management action on the instance. Without `manage_rooms`: nobody
-    has it while a file holds the rooms, and whoever holds all others may give it to themselves."""
-    return any(item.kind == "instance"
-               and set(item.actions) >= MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}
-               for item in reach.resources)
+def manages_everything(reach: Reach, given: frozenset[Action]) -> bool:
+    """Whether they hold on the instance every management action that can be `given` here."""
+    return any(item.kind == "instance" and set(item.actions) >= given for item in reach.resources)
 
 
 #: What somebody holds of a connection's rights: *manage credentials*, or every management action,
@@ -71,10 +68,10 @@ WhoConnects = Callable[
     [Caller, Callable[[Held | None], Awaitable[Any]]], Awaitable[tuple[Outcome, Any | None]]]
 
 
-def held_of(reach: Reach) -> Held | None:
+def held_of(reach: Reach, given: frozenset[Action]) -> Held | None:
     if not manages_credentials(reach):
         return None
-    return "everything" if manages_everything(reach) else "credentials"
+    return "everything" if manages_everything(reach, given) else "credentials"
 
 
 class CredentialInUse(BaseModel):

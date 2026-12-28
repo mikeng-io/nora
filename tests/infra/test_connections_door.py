@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -29,7 +29,8 @@ from nora.app.known_services import known_services
 from nora.app.management_routes import who_connects
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config_models import ProviderConfig
-from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
+from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action, Effect
+from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import PlatformIdentity
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.connections import ConnectionDesk, SqlConnections
@@ -220,9 +221,29 @@ def test_only_the_instance_gives_the_right_and_a_first_account_takes_every_actio
     assert manages_credentials(reach("instance", Action.MANAGE_CREDENTIALS))
     assert not manages_credentials(reach("unit", Action.MANAGE_CREDENTIALS))
     assert not manages_credentials(reach("instance", Action.MANAGE_SETTINGS))
-    assert manages_everything(reach("instance", *MANAGEMENT_ACTIONS))
-    # Nobody can be given the rooms while a file holds them.
-    needed = MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}
-    assert manages_everything(reach("instance", *needed))
-    for missing in needed:
-        assert not manages_everything(reach("instance", *(MANAGEMENT_ACTIONS - {missing}))), missing
+    assert manages_everything(reach("instance", *MANAGEMENT_ACTIONS), MANAGEMENT_ACTIONS)
+    for missing in MANAGEMENT_ACTIONS:
+        assert not manages_everything(
+            reach("instance", *(MANAGEMENT_ACTIONS - {missing})), MANAGEMENT_ACTIONS), missing
+
+
+@pytest.mark.parametrize(("on_record", "denied", "held"), [
+    (False, False, "everything"), (True, True, "credentials"), (True, False, "everything")])
+async def test_a_first_account_takes_the_rooms_too_once_her_record_holds_them(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, on_record: bool, denied: bool, held: str,
+) -> None:
+    """While a file holds them nobody can be given them, so they are not asked for."""
+    world: World = await _seeded(tmp_path)
+    monkeypatch.setattr(type(world.topology), "record", object() if on_record else None)
+    given = MANAGEMENT_ACTIONS if on_record else MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}
+    await world.add(*(_allow("carol", action, INSTANCE) for action in given))
+    if denied:
+        await world.add(replace(
+            _allow("carol", Action.MANAGE_ROOMS, INSTANCE), effect=Effect.DENY))
+    told: list[object] = []
+
+    async def read(what: object) -> tuple[()]:
+        told.append(what)
+        return ()
+    await who_connects(world.topology, world.authority)(Caller(CallerKind.PERSON, "carol"), read)
+    assert told == [held]

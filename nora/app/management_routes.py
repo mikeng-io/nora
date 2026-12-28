@@ -49,7 +49,8 @@ from nora.web.v1 import CollectionRoute
 def who_connects(topology: TopologySource, authority: AuthorityService) -> WhoConnects:
     """What somebody may do with connections here."""
     return functools.partial(
-        read_by_management, topology=topology, authority=authority, manages=held_of)
+        read_by_management, topology=topology, authority=authority,
+        manages=functools.partial(held_of, given=topology.management_actions))
 
 
 def management_routes(
