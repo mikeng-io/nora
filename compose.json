@@ -18,7 +18,7 @@
       "entrypoint": [
         "/bin/sh",
         "-c",
-        "umask 077 && case \"$NORA_REDIS_PRODUCER_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_PRODUCER_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && case \"$NORA_REDIS_CONSUMER_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_CONSUMER_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && case \"$NORA_REDIS_INSPECTOR_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_INSPECTOR_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && printf '%s\\n' 'user default off resetpass ~* &* +@all' \"user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +ping\" \"user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping\" \"user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping\" > /run/acl/users.acl &&${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&} chown redis:redis /run/acl/users.acl && exec docker-entrypoint.sh redis-server --aclfile /run/acl/users.acl --appendonly yes --appendfsync everysec --maxmemory-policy noeviction --no-appendfsync-on-rewrite no --dir /data"
+        "umask 077 && case \"$$NORA_REDIS_PRODUCER_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_PRODUCER_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && case \"$$NORA_REDIS_CONSUMER_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_CONSUMER_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && case \"$$NORA_REDIS_INSPECTOR_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_INSPECTOR_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && printf '%s\\n' 'user default off resetpass ~* &* +@all' \"user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +xinfo|groups +xpending +ping\" \"user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping\" \"user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping\" > /run/acl/users.acl &&${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&} chown redis:redis /run/acl/users.acl && exec docker-entrypoint.sh redis-server --aclfile /run/acl/users.acl --appendonly yes --appendfsync everysec --maxmemory-policy noeviction --no-appendfsync-on-rewrite no --dir /data"
       ],
       "tmpfs": [
         "/run/acl"
@@ -35,7 +35,7 @@
       }
     },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:8b4a6bdeb00bda6093395754e8fba5846405c3d41a35751f22b0fc3c4ccedc0c",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:af97a14bd1dbe4430140e55424813230a51dd0d942b725c85670c909ae41378e",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -95,7 +95,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:2092f8c623a2b04968ce18f84328c19f59b84ae890c5bf7a89b6d2cca29d535f",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:a367828f92476640cd7a83c8d6f5cb25372e5f9437023eb4610bfa1140237410",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -160,7 +160,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:0fc85d04b8d7ba388d79f2306e273d90e3a4e04b19bfb26696a915ed08ea0f16",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:2c857d80f52d08867855db823d62f8844fb74470ca196a6b134cf68bd1c1f78b",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -222,7 +222,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:db81b39d10510ddafc3a758fe68858378f4a6ac4b9e94604cedcda7455788ada",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:0d27f8732ce15d1b6491b8aaa66b2bb04bc4111da0f9b57c744af754751bd5f5",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -292,7 +292,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:a7d067383dbcd8d81ba6fbb900137cea64755ca995f24ddd052d91858acd47f3",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:9c6ff67da6ce775828208f263dfb2a0e5f6a238707922848bf6ebd44e18933a4",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -348,7 +348,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e0c386c8fe1c3dc9e5283d48f1f19aac9a79f9c0dd6fed5c4aba52f64fab5653",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:47cb2760d3ec0df537f455bc89bc365034e3a71003c48dd8f866f75c7aacf383",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -450,7 +450,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:f2445d22c86533db7b3e39e6a6c0888d5ba9a4fce48074781eab8871fdc3209f",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:13d3a484ef0005e805b8bdd75655920e388fd1c4df6c9bc2c66894465582cba4",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -468,7 +468,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e0c386c8fe1c3dc9e5283d48f1f19aac9a79f9c0dd6fed5c4aba52f64fab5653",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:47cb2760d3ec0df537f455bc89bc365034e3a71003c48dd8f866f75c7aacf383",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -524,7 +524,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e0c386c8fe1c3dc9e5283d48f1f19aac9a79f9c0dd6fed5c4aba52f64fab5653",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:47cb2760d3ec0df537f455bc89bc365034e3a71003c48dd8f866f75c7aacf383",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1034,7 +1034,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:e0c386c8fe1c3dc9e5283d48f1f19aac9a79f9c0dd6fed5c4aba52f64fab5653",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:47cb2760d3ec0df537f455bc89bc365034e3a71003c48dd8f866f75c7aacf383",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1117,7 +1117,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:3ad1d418c2a5b19fbca689bddb7c91980acd6d228b14c708114f1291955c99e3",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:6372c9cfb6b144bde14ee8be5269a99b84223ddf29736c26f8938ac9fb3a5a3f",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1221,7 +1221,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:e0c386c8fe1c3dc9e5283d48f1f19aac9a79f9c0dd6fed5c4aba52f64fab5653",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:47cb2760d3ec0df537f455bc89bc365034e3a71003c48dd8f866f75c7aacf383",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
