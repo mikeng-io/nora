@@ -349,6 +349,7 @@ class _FakeGraphRead:
             for version in self._versions.values()
             if version.row.replaces is not None
         }
+        cut = False
         for key in dict.fromkeys(graph_ids[:cap]):
             root = self._eligible(key)
             if root is None:
@@ -360,12 +361,16 @@ class _FakeGraphRead:
                 if successor is None:
                     break
                 if hop == self._budget.revision_hops:
-                    return GraphReadResult("partial", (), GraphStop("revisions", "revision_hops"))
+                    cut = True
+                    break
                 row = successor.row
             if row.state not in {"retired", "ended", "superseded", "merged", "tombstoned"} or (
                 retain_inactive_anchor and row.graph_id == key and row.state in {"ended", "retired"}
             ):
                 picked[row.graph_id] = replace(row, image=None)
+        if cut:
+            return GraphReadResult("partial", tuple(picked.values())[: self._budget.rows],
+                                   GraphStop("revisions", "revision_hops"))
         return self._result(
             tuple(picked.values()),
             "revisions",

@@ -18,6 +18,7 @@ async def confirm_seeds(
     budget = read._budget
     target = budget.rows if limit is None else limit
     confirmed: dict[str, GraphRow] = {}
+    cut = False
     pending = iter(ids)
     witnesses = () if outside is None else outside.ids
     witness_ids = frozenset(witnesses)
@@ -26,7 +27,7 @@ async def confirm_seeds(
         batch = tuple(islice(pending, target - len(confirmed)
                              if stop_at_slots else budget.candidates))
         if not batch and not witness_ids:
-            return tuple(confirmed.values()), False, window
+            return tuple(confirmed.values()), cut, window
         opened = await read._open((*batch, *witnesses), "structure")
         roots = {row.graph_id: row for row, _ in opened if not row.deleted_source}
         if witness_ids:
@@ -43,10 +44,11 @@ async def confirm_seeds(
         witnesses = ()
         witness_ids = frozenset()
         visible, incomplete = await read._resolve_from(roots, False)
+        cut = cut or incomplete
         for row in visible:
             if time.admits_seed(row.event_time):
                 confirmed[row.graph_id] = row
             elif row.event_time is not None:
                 window = "witness"
-        if incomplete or len(confirmed) >= target:
-            return tuple(confirmed.values())[:limit], incomplete, window
+        if len(confirmed) >= target:
+            return tuple(confirmed.values())[:limit], cut, window

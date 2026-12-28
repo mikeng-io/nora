@@ -316,8 +316,6 @@ class SqlGraphRead:
         self, roots: dict[str, GraphRow], retain_inactive_anchor: bool,
     ) -> tuple[tuple[GraphRow, ...], bool]:
         current, incomplete = await advance_revisions(self, roots)
-        if incomplete:
-            return (), True
         picked = {
             row.graph_id: row
             for root, row in current.items()
@@ -331,7 +329,7 @@ class SqlGraphRead:
                 )
             )
         }
-        return tuple(picked.values()), False
+        return tuple(picked.values()), incomplete
 
     async def _successors(self, ids: tuple[str, ...]) -> dict[str, str]:
         by_prior, merges = await successor_keys(
@@ -406,10 +404,11 @@ class SqlGraphRead:
                         limit=None if candidates.exceeded else cap,
                         stop_at_slots=candidates.exceeded and self._lazy_vector_confirmation,
                     )
-                    if candidates.remaining and not incomplete and len(visible) < cap:
-                        later, incomplete, more_outside = await confirm_seeds(
+                    if candidates.remaining and len(visible) < cap:
+                        later, cut, more_outside = await confirm_seeds(
                             self, candidates.remaining, limit=cap,
                         )
+                        incomplete = incomplete or cut
                         if more_outside == "witness":
                             outside = more_outside
                         by_id = {row.graph_id: row for row in (*visible, *later)}
