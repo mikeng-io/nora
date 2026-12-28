@@ -195,6 +195,24 @@ async def test_sql_consolidation_is_atomic_alias_and_support_merging(store):
     assert (await authority.check(scope=ROOM, person_id=PERSON_A, permit=Action.VIEW)).allowed
 
 
+async def test_a_place_that_waits_for_the_former_person_waits_for_the_survivor(store):
+    *_, links, svc, engine = await _world(store)
+    async with engine.begin() as conn:
+        await conn.execute(sa.text(
+            "WITH asked AS (INSERT INTO managed_operation (operation_id, kind, state) "
+            "VALUES ('added', 'add_resource', 'complete') RETURNING id) "
+            "INSERT INTO resource (kind, state, waiting_since, waiting_for_id, operation_id) "
+            "SELECT 'room', 'waiting', now(), p.id, asked.id FROM asked, managed_person p "
+            "WHERE p.person_id = :person"), {"person": PERSON_B})
+    await _approved(svc, links)
+    outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
+    assert outcome.status is OutcomeStatus.COMPLETE
+    async with engine.connect() as conn:
+        assert (await conn.scalars(sa.text(
+            "SELECT person_id FROM resource JOIN managed_person p ON p.id = waiting_for_id"
+        ))).all() == [PERSON_A]
+
+
 async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store):
     store, _statements, grants, _authority, topology, registry, links, svc, engine = (
         await _world(store)

@@ -11,7 +11,7 @@
 set -euo pipefail
 umask 077
 
-# The same tables as in the migration 0240_before_the_graph; a test compares the two.
+# The same tables as in the migration that drops them; a test compares the two.
 TABLES="artifacts cognition_carry cognition_self_wake cognition_session cognition_session_close
 cognition_wake cognition_wake_outcome comprehend_result comprehend_web_page consolidation_watermark
 culture culture_revision dream_schedule_state event_revision event_rsvps events exchange_observation

@@ -15,7 +15,7 @@ from nora.infra.sql.schema import METADATA
 from tests.architecture.source_scan import ROOT
 
 GONE = frozenset(
-    importlib.import_module("nora.infra.sql.migrations.versions.0240_before_the_graph").TABLES)
+    importlib.import_module("nora.infra.sql.migrations.versions.0242_before_the_graph").TABLES)
 _MIGRATIONS = "nora/infra/sql/migrations/"
 
 _ANY = "|".join(sorted(GONE, key=len, reverse=True))

@@ -46,6 +46,9 @@ _ONLINE_PREPARATION_BATCH_ROWS = 128
 #: has waited deadlock_timeout (1s by default), longer than the 750ms lock waits used here.
 _UPGRADE_DEADLOCK_TIMEOUT = "100ms"
 
+#: The oldest PostgreSQL the schema can be made on: 18 brought `uuidv7()`.
+LEAST_POSTGRES = 18
+
 #: Keep this key stable across processes because changing it mid-upgrade allows concurrent
 #: migrations.
 MIGRATION_LOCK_KEY = 0x4E4F52414D494752
@@ -186,10 +189,29 @@ def _outwaiting_autovacuum(
     return {**(session_settings or {}), "deadlock_timeout": _UPGRADE_DEADLOCK_TIMEOUT}
 
 
+def _server_version(url: str) -> int:
+    engine = create_sync_engine(url)
+    try:
+        with engine.connect() as conn:
+            return int(conn.scalar(text("SHOW server_version_num")))
+    finally:
+        engine.dispose()
+
+
+def _refuse_an_old_server(url: str) -> None:
+    """The tables are made with functions older servers lack, so look before anything changes."""
+    if (found := _server_version(url)) < LEAST_POSTGRES * 10_000:
+        raise DatabaseRefusedError(
+            f"this version of Nora needs PostgreSQL {LEAST_POSTGRES} or newer and the server is "
+            f"{found // 10_000}. Nothing was changed, so the version of Nora before this one still "
+            "runs with this database. Upgrade PostgreSQL, then start this one again")
+
+
 def run_migrations(url: str, *, session_settings: Mapping[str, str] | None = None) -> None:
     """Serialize upgrades so a waiting process checks the head after the winner commits and can
     safely do nothing.
     """
+    _refuse_an_old_server(url)
     session_settings = _outwaiting_autovacuum(url, session_settings)
     sync_url = sync_url_for(url, session_settings=session_settings)
     with _migration_lock(sync_url):
@@ -359,6 +381,8 @@ def _advance_online(url: str, config: Config, target: str) -> None:
     history = [r.revision for r in ScriptDirectory.from_config(config).iterate_revisions(
         "heads", "base",
     )]
+
+    _refuse_an_old_server(url)
 
     def advance() -> None:
         # Alembic rolls back transactional DDL on failure. Start the next

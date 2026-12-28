@@ -10,8 +10,8 @@ import json
 import sqlalchemy as sa
 from alembic import op
 
-revision = "0240_before_the_graph"
-down_revision = "0238_activity_reasons"
+revision = "0242_before_the_graph"
+down_revision = "0239_generated_ids"
 branch_labels = None
 depends_on = None
 

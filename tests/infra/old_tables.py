@@ -7,7 +7,7 @@ from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 
 #: The revision under the drop. There is no way back over the drop itself.
 BEFORE = str(ScriptDirectory.from_config(alembic_config("postgresql://")).get_revision(
-    "0240_before_the_graph").down_revision)
+    "0242_before_the_graph").down_revision)
 
 
 def up_to_the_drop(url: str) -> None:

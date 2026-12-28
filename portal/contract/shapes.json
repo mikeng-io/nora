@@ -1,0 +1,10 @@
+{
+  "about": "How Nora writes the values that the contract types only as strings, and where she does it. src/conventions.test.ts holds the sample to these.",
+  "pass": { "pattern": "^(wake:[0-9a-f]{64}|review:[0-9a-f]{32})$", "from": "WakeClaim.pass_id in nora/memory/domain/wake.py, and nora/app/review_pass.py" },
+  "trace": { "pattern": "^[0-9a-f]{32}$", "from": "nora/obs/tracing.py" },
+  "change": { "pattern": "^[0-9a-f]{32}$", "from": "change_id in nora/infra/sql/setting_reads.py" },
+  "tool": { "pattern": "^[a-z]+(_[a-z]+)*$", "from": "_KEY_ORDER in nora/agent/catalog/entries/__init__.py, as tool_of in nora/infra/sql/one_pass.py serves it" },
+  "usage": { "pattern": "^(\\d{4}-\\d{2}|\\d+)/((day|unit|job|model)/.+|no-unit)$", "from": "_usage in nora/app/usage_api.py" },
+  "counts": { "pattern": "^\\d+$", "from": "UsageReads.counts in nora/app/usage_api.py" },
+  "resource": { "pattern": "^(unit|space|room):[0-9a-f]{12}$", "from": "resource_id in nora/people/app/management_reach.py" }
+}

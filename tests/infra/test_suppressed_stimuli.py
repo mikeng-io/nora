@@ -215,6 +215,7 @@ async def test_a_feed_check_stored_without_an_event_kind_is_no_input_and_starts_
     }
 
 
+@pytest.mark.before_the_drop
 async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_receipts(world):
     """A database upgraded from 0169 backfills stimulus metadata before any suppression check."""
     settled = await post(world.engine, "settled", STORY)
