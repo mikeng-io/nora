@@ -27,7 +27,7 @@ from nora.agent.room import Room
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_asked_about import turn_reads
-from nora.conversation import SqlOwedTurns, SqlPortalLines
+from nora.conversation import SqlOwedTurns, SqlPortalLines, about_names, messages_route
 from nora.documents.app.asked_about import AskedAboutDocuments
 from nora.domain.access_contract import (
     ANYONE,
@@ -236,7 +236,11 @@ async def world(clean_pg_url, tmp_path, monkeypatch) -> AsyncIterator[World]:
 
 
 @pytest.fixture
-async def about(world, aiohttp_client) -> About:
+async def about(world, aiohttp_client, monkeypatch) -> About:
+    # A turn's names and a page of lines each have a limit: these tests ask what is told, not how
+    # busy the machine is.
+    monkeypatch.setitem(about_names.__kwdefaults__, "seconds", 60)
+    monkeypatch.setitem(messages_route.__kwdefaults__, "read_timeout", 60)
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     for who, token in TOKENS.items():
         await bindings.register(

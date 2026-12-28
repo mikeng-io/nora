@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import asyncio
 import importlib.util
+import json
 import logging
 import os
 import sys
@@ -848,20 +849,18 @@ class TestBootstrap:
         the SAME `config.toml` (`obs.logging` + `obs.tracing`): JSON logging
         comes up with the deployment's own settings and a real provider is
         registered when `[obs.tracing].enabled`."""
-        cfg_text = example_config_path.read_text().replace(
-            'exporter = "file"', 'exporter = "console"')
         cfg = tmp_path / "config.toml"
-        cfg.write_text(cfg_text)
+        cfg.write_text(example_config_path.read_text().replace(
+            'exporter = "file"', 'exporter = "console"'))
         code = textwrap.dedent("""
             import importlib.util, logging, sys
-            spec = importlib.util.spec_from_file_location(
-                "entry", sys.argv[1])
+            spec = importlib.util.spec_from_file_location("entry", sys.argv[1])
             mod = importlib.util.module_from_spec(spec)
             sys.modules["entry"] = mod
             spec.loader.exec_module(mod)
             mod._bootstrap_obs(sys.argv[2])
-            fmt = logging.getLogger().handlers[0].formatter
-            print("FORMATTER:" + type(fmt).__name__)
+            line = logging.makeLogRecord({"levelname": "INFO", "msg": "with it-bot in it"})
+            print("LINE:" + logging.getLogger().handlers[0].format(line))
         """)
         proc = self._run(
             code, str(ROOT / "deploy/discord-bridge/entry.py"), str(cfg),
@@ -876,8 +875,9 @@ class TestBootstrap:
             })
         assert proc.returncode == 0, proc.stderr
         assert "PROVIDER:TracerProvider" in proc.stdout
-        # The structured-JSON pipeline, not basicConfig's text line.
-        assert "FORMATTER:ProcessorFormatter" in proc.stdout
+        # The structured-JSON pipeline with its redaction, not basicConfig's text line.
+        told = json.loads(proc.stdout.partition("LINE:")[2].splitlines()[0])
+        assert (told["message"], told["level"]) == ("with ***REDACTED*** in it", "INFO")
 
 
 class TestCollectorOutage:
