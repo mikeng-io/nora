@@ -13,7 +13,7 @@ import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { toCircle, toDocument, toDocuments, toFile, toMusic, toNora, toPanel, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
+import { toCircle, toDocument, toDocuments, toFile, toHealth, toMusic, toNora, toPanel, toPerson, toRoom, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
@@ -245,7 +245,8 @@ const movedOn = ({ location }: { location: { href: string } }) => {
 const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", beforeLoad: (to) => { movedOn(to); /* The prices stand on Usage, and have no page of their own. */ if (to.params.page === "prices") throw redirect({ to: "/panel/$page", params: { page: "usage" }, search: true, replace: true } as never); }, component: OfPanel });
 /** One thing of a page, such as a connection or something she did. */
 const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", /* Where a price was before, by the model's own name. */ beforeLoad: ({ params }) => { if (params.page === "usage") throw redirect({ to: "/panel/$page/$item", params: { page: "prices", item: priceName(params.item!) }, search: true, replace: true } as never); }, component: OfPanel });
-const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
+/** On a phone the days before of one part open over the page, which its address says (./panel/over.ts). */
+const health = createRoute({ getParentRoute: () => frame, path: "/health", validateSearch: (s: Record<string, unknown>): { over?: string | undefined } => ({ over: typeof s.over === "string" && s.over ? s.over : undefined }), staticData: { called: "nav.health" }, loader: () => { toHealth(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
 const other = createRoute({
@@ -258,7 +259,7 @@ const other = createRoute({
 
 const routeTree = root.addChildren([
   signIn, handOn, approve, setUp, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, status, other]),
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, health, other]),
 ]);
 
 export const router = createRouter({

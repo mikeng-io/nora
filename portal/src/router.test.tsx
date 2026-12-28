@@ -29,18 +29,18 @@ afterEach(async () => {
 test("the tab follows the portal's own addresses, and an unknown one is not called after a place", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const lost = "There is no page here · Nora";
-  for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/api", "Nora's API · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/status", "Status · Nora"], ["/pictures", "Pictures · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
+  for (const [to, name] of [["/privacy", "Privacy · Nora"], ["/nowhere", lost], ["/settings", "Settings · Nora"], ["/api", "Nora's API · Nora"], ["/documents/a/b", lost], ["/nora", "Nora"], ["/health", "Health · Nora"], ["/pictures", "Pictures · Nora"], ["/settings/more", lost], ["/terms", "Terms · Nora"]]) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([to, document.title]).toEqual([to, name])), SLOW);
   }
   // Whatever page is open, the menu marks what is wrong with her, and only where that is told.
   await act(async () => void (await router.navigate({ to: "/nora" })));
-  await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/status"])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([...document.querySelectorAll(".lamp")].map((m) => m.parentElement!.getAttribute("href"))).toEqual(["/health"])), SLOW);
 }, 60_000);
 
 test("an address of the portal before this one leads on, and one that never was is said inside the frame", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
+  for (const [to, now, title] of [["/zh-Hant/downloads", "/documents?tab=files", "Documents"], ["/en/account", "/you", "Ines"], ["/status", "/health", "Health"], ["/en/status?over=files", "/health?over=files", "Health"], ["/zh-Hant/nowhere", "/nowhere", "There is no page here"], ["/manage?view=rooms", "/panel/rooms", "Groups and rooms"], ["/panel/overview", "/panel/overview", "There is no page here"], ["/settings/more", "/settings/more", "There is no page here"]] as const) {
     await act(async () => void (await router.navigate({ to: to as never })));
     await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, box.querySelector(".frame main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([now, title, 1])), SLOW);
   }
@@ -74,14 +74,14 @@ test("a page turned to in a table of Usage is a step within it, and the way back
 
 test("a page that somebody opened takes the focus to its heading, and one that only puts its address right leaves them where they are", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
+  const go = (to: "/settings" | "/health" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));
   const at = () => [location.pathname, document.activeElement?.tagName, document.activeElement?.textContent];
   await go("/settings");
   await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/settings", "H1", "Settings"])), SLOW);
   const entry = box.querySelector<HTMLElement>(".rail a")!;
   entry.focus();
-  await go("/status");
-  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/status", "H1", "Status"])), SLOW);
+  await go("/health");
+  await vi.waitFor(() => onceDone(() => expect(at()).toEqual(["/health", "H1", "Health"])), SLOW);
   entry.focus();
   await go("/you", true);
   await vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe("Ines")), SLOW);

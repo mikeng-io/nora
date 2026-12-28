@@ -9,7 +9,7 @@ import { p, pn } from "./words";
 
 /** What was read, each null while it could not be. What no route serves is no fault: whoever asks gives it as if there were none of it. */
 export type Known = {
-  /** Whether she can answer people, as Status has it, and "unserved" where nothing tells. */
+  /** Whether she can answer people, as Health has it, and "unserved" where nothing tells. */
   her: HerState | "unserved" | null;
   parts: HealthPart[] | null;
   /** `theirs`: whether the connections are for them to see. Where they are not, nothing is said of them. */
@@ -26,11 +26,11 @@ const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && sta
 
 /** How she is in one sentence, and whatever needs somebody. What stands first here is what is said, and that nothing needs anybody only where all of it was read. */
 export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
-  const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly" || halted(c)), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
+  const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || halted(c)), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
   // What is told of its part while one is being tried is of before that, so here too it is on its way and not down.
   const by = (x: HealthPart, some: Connection[]) => some.some((c) => c.health_part === x.id), tried = all.filter((c) => c.state === "connecting"), none = !!parts?.some((x) => x.reason === "no_model");
   const down = (parts ?? []).filter((x) => x.state === "unavailable" && x.reason !== "no_model" && !by(x, tried) && !by(x, out) && !(x.id === "model" && left.some((s) => s.id === "model")));
-  const how = (mark: How["mark"], says: string | null): How => ({ mark, says, none, down, out, left }), still = (c: Connection) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) });
+  const how = (mark: How["mark"], says: string | null): How => ({ mark, says, none, down, out, left }), still = (c: Connection) => p(`overview.${c.state as "connecting" | "unknown" | "partly"}`, { name: nameOfWay(c) });
   if (her === "silent") return how("bad", p("how.silent"));
   if (none) return how("bad", sentences([p("how.notYet"), t("status.reason.no_model")]));
   // Her model's provider tells why, where there is one. Else it comes before that anything is down: without these there is nothing yet that could be.
