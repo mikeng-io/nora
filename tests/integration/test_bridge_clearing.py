@@ -4,17 +4,25 @@
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import importlib.util
+import json
 import os
 import sys
+import time
+import zlib
 from collections.abc import Callable
 from contextlib import suppress
 from dataclasses import replace
-from pathlib import Path
+from io import BytesIO
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
+import yaml
+from PIL import Image
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.__main__ import build_parser
@@ -26,7 +34,10 @@ from nora.domain.media import (
     label_for,
     placeholder_suffix,
 )
+from nora.infra.blobs.cipher import BlobCipher
+from nora.infra.blobs.filesystem import FilesystemBlobStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
+from nora.ingest.exif import strip_exif
 from nora.platform.bridge import clearing
 from nora.platform.bridge.envelope import canonical_digest
 from tests.bridge_worlds import SignalWorld, TelegramWorld, signal_wrapper
@@ -169,27 +180,90 @@ async def _arrival(
             await store.patch_event(conn, event, {"handoff": {"message": {"body": words}}})
 
 
-async def test_only_files_that_nora_could_not_store_and_the_bridge_holds_are_counted(
-        store) -> None:
+DAY = 24 * 3600
+NOW = 1_000 * DAY
+
+
+def _file(path: Path, data: bytes, days: float) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+    os.utime(path, (NOW - days * DAY,) * 2)
+    return path
+
+
+def _photo() -> bytes:
+    exif, out = Image.Exif(), BytesIO()
+    exif[271] = "a made-up camera"
+    Image.new("RGB", (8, 8), "red").save(out, format="JPEG", exif=exif)
+    return out.getvalue()
+
+
+async def test_a_file_is_counted_that_nora_has_in_no_form(tmp_path: Path) -> None:
+    ours, theirs = tmp_path / "bridge", tmp_path / "client"
+    photo = _photo()
+    held = {hashlib.sha256(b"stored").hexdigest(),
+            hashlib.sha256(strip_exif(photo, "image/jpeg")).hexdigest()}
+    assert hashlib.sha256(photo).hexdigest() not in held
+    _file(ours / "stored", b"stored", 100)
+    _file(ours / "photo", photo, 100)
+    _file(ours / "recorded.bin", b"stored in other bytes", 100)
+    _file(ours / "recorded.json", b"a note of the bridge", 100)
+    _file(ours / "sent by nobody known", b"1234", 100)
+    _file(theirs / "the same.jpg", b"1234", 20)
+    _file(ours / "new", b"12", 1)
+
+    async def has(sha256: str) -> bool:
+        return sha256 in held
+
+    found = await bridges_cli.count_files(
+        (ours, theirs), recorded={"recorded"}, has=has, now=NOW)
+
+    assert (found.hers, found.recorded, found.unread) == (2, 1, 0)
+    assert found.only == {"7 to 30 days": [1, 4], "under 7 days": [1, 2]}
+
+
+def test_a_message_is_counted_that_nora_has_no_record_of(tmp_path: Path) -> None:
+    def line(source: str, days: float, crc: str = "d") -> bytes:
+        said = json.dumps({"envelope": {
+            "source_key": source, "received_ms": (NOW - days * DAY) * 1000}}).encode()
+        return f"{len(said)} {zlib.crc32(said):{crc}} ".encode() + said + b"\n"
+
+    journal = tmp_path / "x.jsonl"
+    journal.write_bytes(
+        line("known", 100) + line("lost", 100) + line("lost", 100) + line("lost too", 40, "08x")
+        + b'2 1 {"enqueued":{}}\n' + b"damaged\n" + line("being written", 1)[:-1])
+
+    found = bridges_cli.count_messages(journal, known={canonical_digest("known")}, now=NOW)
+
+    assert (found.hers, found.unread) == (1, 1)
+    assert {age: count for age, (count, _) in found.only.items()} == {
+        "over 90 days": 1, "30 to 90 days": 1}
+
+
+async def test_only_what_nora_recorded_as_stored_whole_counts_as_recorded(store) -> None:
     await _arrival(store, "stored", ["a"], [True])
     await _arrival(store, "lost", ["b"], [False])
     await _arrival(store, "one of two lost", ["c", "d"], [True, False])
-    await _arrival(store, "stored another time", ["a"], [False])
     await _arrival(store, "never recorded", ["e"], None)
-    await _arrival(store, "nowhere", ["f"], [False])
-    await _arrival(store, "without a file", [], None)
-    await _arrival(store, "not told", ["g"], [False], platform="discord")
-    asked: list[str] = []
+    assert bridges_cli.stored_keys(await store.arrivals_with_files()) == {("signal", "a")}
+    assert len(await store.arrivals()) == 4
 
-    async def holds(platform: str, key: str) -> bool | None:
-        asked.append(key)
-        return None if platform == "discord" else key != "f"
 
-    found = await bridges_cli.count(store, holds)
-    signal, discord = found["signal"], found["discord"]
-    assert (len(signal.only_bridge), signal.nobody, signal.unknown) == (3, 1, 0)
-    assert (len(discord.only_bridge), discord.nobody, discord.unknown) == (0, 0, 1)
-    assert "a" not in asked, "a file Nora has is asked for nowhere"
+def test_the_count_looks_where_the_bridges_keep_their_files() -> None:
+    services = yaml.safe_load((REPO_ROOT / "docker-compose.yml").read_text())["services"]
+    for platform, places in bridges_cli._FOLDERS.items():
+        if (service := services.get(f"{platform}-bridge")) is None:
+            continue
+        env = dict(one.split("=", 1) for one in service["environment"])
+        inside = {there: here.removeprefix("./state/") for here, there, *_ in (
+            one.split(":") for one in service["volumes"] if one.startswith("./state/"))}
+        journal = PurePosixPath(env["NORA_BRIDGE_JOURNAL"])
+        for path, wanted in (
+                (journal, f"bridge/{platform}/journal/{platform}.jsonl"),
+                (PurePosixPath(env.get("NORA_BRIDGE_ATTACH_DIR") or journal.parent / "attachments"),
+                 places[0])):
+            root = next(one for one in inside if path.is_relative_to(one))
+            assert str(inside[root] / path.relative_to(root)) == wanted
 
 
 async def _command(*words: str) -> int:
@@ -197,11 +271,32 @@ async def _command(*words: str) -> int:
     return int(await args.func(args))
 
 
-async def test_the_command_counts_and_fails_where_no_bridge_answers(
-        store, clean_pg_url, example_config_path, monkeypatch, capsys) -> None:
-    await _arrival(store, "lost", ["b", "c"], [False, True])
+async def test_the_command_counts_changes_nothing_and_fails_where_a_place_is_missing(
+        store, clean_pg_url, example_config_path, tmp_path, monkeypatch, capsys) -> None:
     monkeypatch.setenv("DATABASE_URL", clean_pg_url)
-    assert await _command("bridges", "only-copies", "--config", str(example_config_path)) == 1
-    assert capsys.readouterr().out == (
-        "signal: 0 files that only its bridge holds, 0 that neither it nor Nora holds, 1 it did not"
-        " say\n")
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
+    config = example_config_path.read_text()
+    assert 'data_dir = "~/workspace/nora/data"' in config
+    example_config_path.write_text(
+        config.replace('data_dir = "~/workspace/nora/data"', f'data_dir = "{tmp_path / "data"}"'))
+    hers = FilesystemBlobStore(tmp_path / "data" / "media", cipher=BlobCipher(b"k" * 32))
+    await hers.put(data=b"bridge/signal/attachments/hers")
+    state = tmp_path / "state"
+    ages = {"bridge/signal/attachments/a": 1, "bridge/signal/attachments/hers": 400,
+            "signal-cli/attachments/b.jpg": 400}
+    for name, days in ages.items():
+        os.utime(_file(state / name, name.encode(), 0), (time.time() - days * DAY,) * 2)
+    before = {path: path.stat().st_mtime_ns for path in state.rglob("*")}
+
+    words = ("bridges", "only-copies", "--config", str(example_config_path), "--state", str(state))
+    assert await _command(*words) == 1
+    said = capsys.readouterr().out
+    assert "signal: NOT COUNTED WHOLE, 1 of its places are not there" in said
+    assert ("signal, files that only its bridge has: under 7 days 1 (0.0 MB), 7 to 30 days 0 "
+            "(0.0 MB), 30 to 90 days 0 (0.0 MB), over 90 days 1 (0.0 MB); Nora has 1") in said
+    assert "b.jpg" not in said
+    assert {path: path.stat().st_mtime_ns for path in state.rglob("*")} == before
+
+    (state / "bridge/signal/journal").mkdir()
+    (state / "bridge/signal/journal/signal.jsonl").touch()
+    assert await _command(*words) == 0

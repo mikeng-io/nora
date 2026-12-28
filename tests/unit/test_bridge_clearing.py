@@ -167,8 +167,12 @@ async def test_the_first_clearing_of_an_installation_says_what_it_would_take_and
                                  " bytes)") == 1
         world.allow()
         assert await clearing.once()
-    assert world.names() == []
-    assert not old.exists()
+        assert world.names() == []
+        assert not old.exists()
+        (world.path.parent / ALLOWED).unlink()
+        again = world.file("gone too", days=9)
+        assert not await clearing.once()
+        assert again.exists(), "taking the leave back stops it"
 
 
 async def test_a_new_installation_clears_by_itself(world) -> None:

@@ -102,17 +102,16 @@ export class Clearing {
       this.log(`${unfinished} arrivals older than seven days stay, with their files: Nora is not known to have finished with them`, 'WARNING');
     }
     this.#told.unfinished = unfinished > 0;
-    // Its lines need no leave: this bridge has always let go of those it handed over.
-    if (gone.size && !(await this.journal.without(gone, records.length))) return false;
     const spare = this.attachments.spare(named, limitMs);
     const bytes = spare.reduce((sum, one) => sum + one.size, 0);
     if (!existsSync(this.allowed)) {
       if (!this.#told.waits) {
-        this.log(`the first clearing waits to be allowed: it would take ${spare.length} files (${bytes} bytes) older than seven days`, 'WARNING');
+        this.log(`the first clearing waits to be allowed: it would take ${gone.size} journal lines and ${spare.length} files (${bytes} bytes) older than seven days`, 'WARNING');
       }
       this.#told.waits = true;
       return false;
     }
+    if (gone.size && !(await this.journal.without(gone, records.length))) return false;
     for (const [nth, { key }] of spare.entries()) {
       this.attachments.release(key, limitMs);
       if (nth % 20 === 19) await new Promise(setImmediate);

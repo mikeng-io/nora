@@ -1,85 +1,205 @@
-"""`nora bridges only-copies`: before a bridge clears for the first time, count the files that
-people sent and only the bridge still holds. It names none and changes nothing."""
+"""`nora bridges only-copies`: before a bridge clears for the first time, count by age what only its
+folder holds. It names nothing, shows no words and changes nothing."""
 
 from __future__ import annotations
 
 import argparse
-from collections.abc import Awaitable, Callable
+import asyncio
+import hashlib
+import json
+import time
+from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping
 from contextlib import AsyncExitStack
 from dataclasses import dataclass, field
+from pathlib import Path
+from types import MappingProxyType
 
-from nora.app.bridge_endpoints import bridge_endpoint
+from nora.app.file_store import files_client, media_cipher
 from nora.config import Config
-from nora.domain.media import placeholders_in
+from nora.domain.media import placeholders_in, sniff_media_type
+from nora.infra.blobs.filesystem import FilesystemBlobStore
+from nora.infra.blobs.rustfs import RustfsBlobStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_readonly_sql_engine
-from nora.platform.bridge.calls import BridgeCalls, BridgeUnavailableError
-from nora.platform.bridge.wire import attachment_key_ok
+from nora.ingest.exif import strip_exif
+from nora.platform.bridge.envelope import canonical_digest
 from nora.platform.bridged import bridge_platforms
 
-#: Whether the bridge of a platform holds the file under a key, None while it does not say.
-Holds = Callable[[str, str], Awaitable[bool | None]]
+_DAY = 24 * 3600.0
+#: What is younger than the first of these stays with the bridge whatever happens.
+_AGES = ((7.0, "under 7 days"), (30.0, "7 to 30 days"), (90.0, "30 to 90 days"))
+_OLDEST = "over 90 days"
+
+#: Where each bridge keeps files, under the state directory. Telegram's keeps none.
+_FOLDERS: Mapping[str, tuple[str, ...]] = MappingProxyType({
+    "signal": ("bridge/signal/attachments", "signal-cli/attachments"),
+    "discord": ("bridge/discord/attachments",),
+    "whatsapp": ("bridge/whatsapp/journal/attachments",),
+    "instagram": ("bridge/instagram/journal/attachments",),
+    "telegram": (),
+})
+
+#: Whether Nora's store holds the file with this digest. It raises when that cannot be told.
+Has = Callable[[str], Awaitable[bool]]
 
 
 @dataclass
-class Copies:
-    """Of one platform's files that Nora could not store: who holds them."""
+class Found:
+    """Of one bridge's files or messages: how many only it has, with their bytes, by age."""
 
-    only_bridge: set[str] = field(default_factory=set)
-    nobody: int = 0
-    unknown: int = 0
+    only: dict[str, list[int]] = field(default_factory=dict)
+    hers: int = 0
+    # Nora recorded that she stored them, and her store has no file of the same bytes.
+    recorded: int = 0
+    unread: int = 0
+
+    def add(self, at: float, now: float, size: int) -> None:
+        days = (now - at) / _DAY
+        age = next((name for most, name in _AGES if days < most), _OLDEST)
+        held = self.only.setdefault(age, [0, 0])
+        held[0] += 1
+        held[1] += size
 
 
-async def count(store: SqlBridgeStore, holds: Holds) -> dict[str, Copies]:
-    """Where a message lost some of its files and not others, at most that many are counted: its
-    record does not say which."""
-    arrivals = [(platform, [str(one.get("platform_id") or "") for one in media],
-                 len(media) - len(placeholders_in(words)))
-                for platform, media, words in await store.arrivals_with_files()]
-    stored = {(platform, key) for platform, keys, lost in arrivals if lost <= 0 for key in keys}
-    found: dict[str, Copies] = {}
-    for platform, keys, lost in arrivals:
-        copies = found.setdefault(platform, Copies())
-        for key in keys:
-            if lost <= 0:
-                break
-            if (platform, key) in stored:  # the same file came another time, and was stored then
-                lost -= 1
-                continue
-            held = await holds(platform, key) if attachment_key_ok(key) else False
-            if held is None:
-                copies.unknown += 1
-            elif held:
-                copies.only_bridge.add(key)
-            else:
-                continue
-            lost -= 1
-        copies.nobody += max(lost, 0)
+@dataclass
+class _File:
+    at: float
+    size: int
+    names: set[str]
+    # Nora takes a picture's metadata off before she stores it.
+    stripped: str
+
+
+def stored_keys(
+    arrivals: Iterable[tuple[str, list[dict[str, object]], str]],
+) -> frozenset[tuple[str, str]]:
+    """The files of arrivals of which Nora recorded that she stored every one."""
+    return frozenset(
+        (platform, str(one.get("platform_id") or "")) for platform, media, words in arrivals
+        if len(placeholders_in(words)) >= len(media) for one in media)
+
+
+def _files_in(folders: Iterable[Path]) -> tuple[dict[str, _File], int]:
+    """The files by their digest, and how many could not be read."""
+    found: dict[str, _File] = {}
+    unread = 0
+    for path in (path for folder in folders for path in folder.iterdir()):
+        # Instagram's bridge keeps a note beside each file.
+        noted = path.suffix == ".json" and path.with_suffix(".bin").exists()
+        if noted or path.is_symlink() or not path.is_file():
+            continue
+        try:
+            at, data = path.stat().st_mtime, path.read_bytes()
+        except FileNotFoundError:
+            continue
+        except OSError:
+            unread += 1
+            continue
+        digest = stripped = hashlib.sha256(data).hexdigest()
+        if (kind := sniff_media_type(data)).startswith("image/"):
+            stripped = hashlib.sha256(strip_exif(data, kind)).hexdigest()
+        held = found.setdefault(digest, _File(at, len(data), set(), stripped))
+        held.at = max(held.at, at)
+        held.names.add(path.name.removesuffix(".bin"))
+    return found, unread
+
+
+async def count_files(
+    folders: Iterable[Path], *, recorded: Collection[str], has: Has, now: float,
+) -> Found:
+    files, unread = await asyncio.to_thread(_files_in, folders)
+    found = Found(unread=unread)
+    for digest, one in files.items():
+        if await has(digest) or (one.stripped != digest and await has(one.stripped)):
+            found.hers += 1
+        elif one.names & set(recorded):
+            found.recorded += 1
+        else:
+            found.add(one.at, now, one.size)
     return found
 
 
-async def tell(cfg: Config, url: str) -> int:
+def count_messages(journal: Path, *, known: Collection[str], now: float) -> Found:
+    """The journal's arrivals that Nora has no record of. All bridges write one line for each
+    record, its length and its checksum before it."""
+    found, seen = Found(), set[str]()
+    for line in journal.read_bytes().split(b"\n")[:-1]:
+        try:
+            envelope = json.loads(line.split(b" ", 2)[2]).get("envelope")
+            if envelope is None:
+                continue
+            digest = canonical_digest(str(envelope["source_key"]))
+            at = float(envelope["received_ms"]) / 1000
+        except (ValueError, IndexError, KeyError, TypeError, AttributeError):
+            found.unread += 1
+            continue
+        if digest in seen:
+            continue
+        seen.add(digest)
+        if digest in known:
+            found.hers += 1
+        else:
+            found.add(at, now, len(line))
+    return found
+
+
+def _said(platform: str, what: str, found: Found) -> str:
+    ages = [name for _, name in _AGES] + [_OLDEST]
+    only = ", ".join(f"{age} {count} ({size / 1e6:.1f} MB)" for age in ages
+                     for count, size in [found.only.get(age, [0, 0])])
+    return (f"{platform}, {what} that only its bridge has: {only}; Nora has {found.hers}"
+            + (f"; {found.recorded} she recorded as stored, in other bytes"
+               if found.recorded else "")
+            + (f"; {found.unread} COULD NOT BE READ" if found.unread else ""))
+
+
+async def tell(cfg: Config, url: str, state: Path) -> int:
     engine = create_readonly_sql_engine(url)
-    async with AsyncExitStack() as open_calls:
-        open_calls.push_async_callback(engine.dispose)
-        calls = {name: await open_calls.enter_async_context(
-            BridgeCalls(bridge_endpoint(cfg, name))) for name in bridge_platforms(cfg.platforms)}
+    whole, now = True, time.time()
+    async with AsyncExitStack() as opened:
+        opened.push_async_callback(engine.dispose)
+        has = _her_store(cfg, opened)
+        store = SqlBridgeStore(engine)
+        recorded, known = stored_keys(await store.arrivals_with_files()), await store.arrivals()
+        enabled = bridge_platforms(cfg.platforms)
+        for platform, places in _FOLDERS.items():
+            journal = state / "bridge" / platform / "journal" / f"{platform}.jsonl"
+            folders = [state / place for place in places]
+            missing = [path for path in (journal, *folders) if not path.exists()]
+            if missing and platform in enabled:
+                whole = False
+                print(f"{platform}: NOT COUNTED WHOLE, {len(missing)} of its places are not there")
+            if any(folder.exists() for folder in folders):
+                files = await count_files(
+                    [folder for folder in folders if folder.exists()], has=has, now=now,
+                    recorded={key for name, key in recorded if name == platform})
+                print(_said(platform, "files", files))
+                whole = whole and not files.unread
+            if journal.exists():
+                messages = await asyncio.to_thread(
+                    count_messages, journal, now=now,
+                    known={digest for name, digest in known if name == platform})
+                print(_said(platform, "messages", messages))
+                whole = whole and not messages.unread
+    return 0 if whole else 1
 
-        async def holds(platform: str, key: str) -> bool | None:
-            if platform not in calls:
-                return None
-            try:
-                return await calls[platform].get_file(key) is not None
-            except BridgeUnavailableError:
-                return None
 
-        found = await count(SqlBridgeStore(engine), holds)
-    for platform, copies in sorted(found.items()):
-        print(f"{platform}: {len(copies.only_bridge)} files that only its bridge holds, "
-              f"{copies.nobody} that neither it nor Nora holds, {copies.unknown} it did not say")
-    if not found:
-        print("no arrival had a file")
-    return 1 if any(copies.unknown for copies in found.values()) else 0
+def _her_store(cfg: Config, opened: AsyncExitStack[bool | None]) -> Has:
+    """Files lie in the object store and, from before it or while it was away, in her folder."""
+    cipher, rustfs = media_cipher(cfg), cfg.media.rustfs
+    stores: list[FilesystemBlobStore | RustfsBlobStore] = [
+        FilesystemBlobStore(cfg.store.data_dir / "media", cipher=cipher)]
+    if rustfs.enabled:
+        client = files_client(cfg)
+        opened.callback(client.close)
+        stores.append(RustfsBlobStore(s3_client=client, bucket=rustfs.bucket, cipher=cipher))
+
+    async def has(sha256: str) -> bool:
+        for store in stores:
+            if await store.has(key=sha256):
+                return True
+        return False
+    return has
 
 
 def add_bridges_subcommand(
@@ -89,13 +209,14 @@ def add_bridges_subcommand(
 ) -> None:
     async def run(args: argparse.Namespace) -> int:
         cfg = config(args)
-        return await tell(cfg, database_url(cfg))
+        return await tell(cfg, database_url(cfg), Path(args.state))
 
     verbs = commands.add_parser(
         "bridges", help="what the platforms' bridges hold (operator only)",
     ).add_subparsers(dest="bridges_command", required=True)
-    verbs.add_parser(
+    counting = verbs.add_parser(
         "only-copies", parents=[parent],
-        help="count the files that Nora could not store and only a bridge still holds, before "
-             "you allow its first clearing",
-    ).set_defaults(func=run)
+        help="count by platform and age what only a bridge's folder still holds, before you "
+             "allow its first clearing; reads only")
+    counting.add_argument("--state", default="/app/state", help="the state directory")
+    counting.set_defaults(func=run)

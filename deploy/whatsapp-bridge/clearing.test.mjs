@@ -72,18 +72,23 @@ test('only what is old and finished goes, with the files nothing else names', ()
   assert.ok(w.said.some((line) => line.startsWith(`${unfinished} arrivals older than seven days stay`)));
 }));
 
-test('the first clearing of an installation waits, but what was handed over leaves the journal', () => world(async (w) => {
+test('nothing goes before the first clearing is allowed, or once that is taken back', () => world(async (w) => {
   w.message('old', 9, '10-0', ['gone']);
   w.file('gone', 9);
   w.file('too new to go', 1);
   const clearing = w.clearing();
   assert.equal(await clearing.once(), false);
   assert.equal(await clearing.once(), false);
-  assert.deepEqual([w.ids(), w.files()], [[], ['gone', 'too new to go']]);
-  assert.equal(w.said.filter((line) => line.includes('it would take 1 files (9 bytes)')).length, 1);
+  assert.deepEqual([w.ids(), w.files()], [['old'], ['gone', 'too new to go']]);
+  assert.equal(w.said.filter((line) => line.includes('it would take 3 journal lines and 1 files (9 bytes)')).length, 1);
   w.allow();
   assert.equal(await clearing.once(), true);
-  assert.deepEqual(w.files(), ['too new to go']);
+  assert.deepEqual([w.ids(), w.files()], [[], ['too new to go']]);
+  rmSync(path.join(w.dir, ALLOWED));
+  w.message('old too', 9, '11-0', ['gone too']);
+  w.file('gone too', 9);
+  assert.equal(await clearing.once(), false);
+  assert.deepEqual([w.ids(), w.files()], [['old too'], ['gone too', 'too new to go']]);
 }));
 
 test('a new installation clears by itself', () => world(async (w) => {

@@ -191,7 +191,7 @@ what the platform's own client downloaded.
 - Nothing waits for the clearing. A fault in it leaves everything where it is, and it is tried again.
 - An installation from before it holds what may be the only copy of a file Nora could not store. There
   the first clearing waits until whoever runs her allows it; from then on, and in a new installation from the
-  start, it goes by itself. WhatsApp's journal lines need no leave, for that bridge never kept them.
+  start, it goes by itself.
 - A restart therefore sends no more than the last week again. What a reaction or a title was before that is
   forgotten: a late repeat of it is recognised by the queue or recorded once more, never as something new to answer.
 

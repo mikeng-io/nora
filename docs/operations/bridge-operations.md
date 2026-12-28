@@ -29,25 +29,44 @@ its log what it cleared. An installation that has its bridges from before this r
 bridge may hold the only copy of a file that Nora could not store:
 
 1. The bridge's log says `the first clearing waits to be allowed`, with how much it would take. It says so once after each
-   start.
-2. Count the files that only a bridge holds. No name is shown and nothing is changed:
+   start. Until then nothing goes from any bridge, neither a file nor a line of a journal.
+2. Count by platform and age what only a bridge's folder holds. This reads only, and shows neither names nor words:
 
    ```bash
    docker exec nora uv run --no-sync python -m nora bridges only-copies
    ```
 
-   `only its bridge holds` are those a clearing takes for good. `neither it nor Nora holds` were lost before; Signal's may
-   still lie in `state/signal-cli/attachments`. Where a bridge does not answer, the command says so and fails. Files that
-   no arrival in the database names are not counted: what Nora sent herself, and what came before she kept arrivals.
-   To keep something, copy `state/bridge/` and `state/signal-cli/attachments` elsewhere now.
-3. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
+   A file counts where Nora's store has none of the same bytes, whoever sent it and whenever it came; a message, where
+   her database has no record that it arrived. What is older than seven days is what a clearing can take for good.
+   Those `she recorded as stored, in other bytes` are most likely pictures whose metadata was taken off by an earlier version.
+   It fails where a place is missing or cannot be read, and then the count is not whole.
+3. Take a copy and try it. Files are never written twice and a journal only grows, so the bridges run on:
+
+   ```bash
+   (
+     set -euo pipefail; umask 077
+     cd "$HOME/workspace/nora/state"
+     KEEP="$HOME/backups/bridges-$(date -u +%Y%m%dT%H%M%SZ)"; mkdir -p "$KEEP/tried"
+     places=(bridge); if [ -d signal-cli/attachments ]; then places+=(signal-cli/attachments); fi
+     find "${places[@]}" -path '*/attachments/*' -type f -mmin +60 -print0 | sort -z | xargs -0r sha256sum > "$KEEP/files.sha256"
+     tar -cf "$KEEP/bridges.tar" "${places[@]}" || [ $? = 1 ]   # 1: a journal grew meanwhile
+     tar -C "$KEEP/tried" -xf "$KEEP/bridges.tar"
+     (cd "$KEEP/tried" && sha256sum --quiet --strict -c "$KEEP/files.sha256")
+     for journal in bridge/*/journal/*.jsonl; do cmp -n "$(stat -c %s "$KEEP/tried/$journal")" "$KEEP/tried/$journal" "$journal"; done
+     echo "RESTORED AND THE SAME: $(wc -l < "$KEEP/files.sha256") files, in $KEEP"
+   )
+   ```
+
+   Go on only after `RESTORED AND THE SAME`. Remove `tried` afterwards and keep `bridges.tar` like any
+   [backup](backup-and-upgrade.md#what-belongs-to-the-set): it holds what people sent.
+4. Allow it, for each bridge by itself. It begins within ten minutes and needs no restart:
 
    ```bash
    touch state/bridge/signal/journal/clearing-allowed
    ```
 
-   Take the file away and nothing is cleared any more; WhatsApp's journal lines alone go on being cleared, as they always
-   were.
+   To stop it, take the file away: no clearing begins any more. One that has begun ends first, within moments; `docker stop` of
+   that bridge ends it at once. What is gone comes back only out of the copy.
 
 `arrivals older than seven days stay` in the log means that Nora is not known to have finished with some: look at the
 pending entries of the queue. `nothing is cleared for now` names a fault, and it is tried again every ten minutes. Right after an

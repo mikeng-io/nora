@@ -240,6 +240,13 @@ class SqlBridgeStore:
                 BRIDGE_EVENT.c.platform == platform, BRIDGE_EVENT.c.account_key == account_key,
                 ~BRIDGE_EVENT.c.state.in_(tuple(EVENT_TERMINAL)))))
 
+    async def arrivals(self) -> frozenset[tuple[str, str]]:
+        """The platform and source digest of every arrival Nora has a record of."""
+        async with self._engine.connect() as conn:
+            rows = await conn.execute(
+                sa.select(BRIDGE_EVENT.c.platform, BRIDGE_EVENT.c.source_digest))
+            return frozenset((platform, digest) for platform, digest in rows)
+
     async def arrivals_with_files(self) -> list[tuple[str, list[dict[str, Any]], str]]:
         """Of each arrival with files: its platform, what its bridge said of them, and the words it
         was recorded with, which name each file Nora stored; empty where it was not recorded."""
