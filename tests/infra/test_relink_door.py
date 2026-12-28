@@ -32,7 +32,7 @@ from nora.platform.bridge.client import BridgeUnavailableError
 from tests.web.test_management_reach_api import World, _h, _seeded
 
 PATH = "/v1/management/operations"
-# As wide as a real one, so that no date, number or sealed text holds a line of it by chance.
+# As wide as the smallest QR code, so that no time or sealed text holds a line of it by chance.
 CODE = ["101100111010110010101", "011010011100101101001",
         "110101001011001110010", "100011010110100101110"]
 
