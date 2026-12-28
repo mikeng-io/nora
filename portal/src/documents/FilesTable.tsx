@@ -12,7 +12,7 @@ import type { FileRowData } from "./RoomFiles";
 export type FileTableRow = FileRowData & { room?: string | null | undefined };
 
 /** The Files list as a real table on a desktop (name, kind, size, room or from, when) and a list on a phone.
- * Loaded lazily with `/documents?tab=files` alone, so `DataTable` and the panel's words stay out of the first load. */
+ * Loaded lazily with `/documents`, so `DataTable` and its shared table words stay out of the first load. */
 export default function FilesTable({ rows, whose = false, partial = false }: { rows: FileTableRow[]; /** True when narrowed to one room, showing who sent each file instead of its room. */ whose?: boolean; /** True when Nora serves the list in parts, so client-side sorting and paging stay off. */ partial?: boolean }) {
   const names = useNames();
   const columns = useMemo<Column<FileTableRow>[]>(() => [

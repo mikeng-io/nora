@@ -23,7 +23,7 @@ async function open(address: string) {
   const top = createRootRoute({ staticData: { called: "lost.title" }, component: Outlet }), at = { getParentRoute: () => top, staticData: { called: "files.tab" as const } };
   const list = createRoute({ ...at, path: "/documents", component: () => { const { tab, room } = list.useSearch() as { tab?: "files"; room?: string }; return <DocumentsPage tab={tab ?? "documents"} room={room} />; } });
   const few = createRoute({ ...at, path: "/few", component: () => <RoomFiles unit={rooms.hikers.unit} room={HIKERS} few={5} /> });
-  const sent = createRoute({ ...at, path: "/files/$id", validateSearch: () => ({ tab: undefined, room: undefined, sort: undefined, page: undefined }), component: () => <FilePage id={(sent.useParams() as { id: string }).id} /> });
+  const sent = createRoute({ ...at, path: "/files/$id", component: () => <FilePage id={(sent.useParams() as { id: string }).id} /> });
   const router = createRouter({ routeTree: top.addChildren([list, few, sent]), history: createMemoryHistory({ initialEntries: [address] }) });
   client = newCache();
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
@@ -158,7 +158,7 @@ test("a file's name is text and nothing else, and stands in no address", async (
   await open(LIST);
   await shows(() => expect(names()).toEqual(expect.arrayContaining(["<img src=x onerror=alert(1)>.html", "دليل المسار إلى القمة.pdf", t("file.unnamed")])));
   expect(box.querySelector("table img")).toBeNull();
-  expect([...box.querySelectorAll("tbody a")].map((a) => new URL(a.getAttribute("href")!, location.origin).pathname).filter((to) => !/^\/files\/(came-\d+|file-\w+)$/.test(to))).toEqual([]);
+  expect([...box.querySelectorAll("tbody a")].map((a) => a.getAttribute("href")).filter((to) => !/^\/files\/(came-\d+|file-\w+)$/.test(to ?? ""))).toEqual([]);
   expect([...box.querySelectorAll(".filename")].every((b) => b.getAttribute("dir") === "auto")).toBe(true);
 });
 

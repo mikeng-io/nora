@@ -186,8 +186,6 @@ const file = createRoute({
   getParentRoute: () => frame,
   path: "/files/$id",
   staticData: { called: "files.tab" },
-  // A file's own address carries none of the Files table's query parameters (A4).
-  validateSearch: (): { tab?: undefined; room?: undefined; sort?: undefined; page?: undefined } => ({ tab: undefined, room: undefined, sort: undefined, page: undefined }),
   loader: ({ params }) => { toFile(params.id); return FilePage.preload?.(); },
   component: function File() {
     const { id } = file.useParams();

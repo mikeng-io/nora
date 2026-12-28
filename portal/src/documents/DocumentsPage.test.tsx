@@ -24,7 +24,7 @@ async function open(address: string) {
   const top = createRootRoute({ staticData: { called: "lost.title" }, component: Outlet });
   const list = createRoute({ getParentRoute: () => top, path: "/documents", staticData: { called: "nav.documents" }, component: () => <DocumentsPage tab={(list.useSearch() as { tab?: Tab }).tab ?? "documents"} /> });
   const page = createRoute({ getParentRoute: () => top, path: "/documents/$id", staticData: { called: "nav.documents" }, component: () => "the document" });
-  const file = createRoute({ getParentRoute: () => top, path: "/files/$id", staticData: { called: "files.tab" }, validateSearch: () => ({ tab: undefined, room: undefined, sort: undefined, page: undefined }), component: () => <FilePage id={(file.useParams() as { id: string }).id} /> });
+  const file = createRoute({ getParentRoute: () => top, path: "/files/$id", staticData: { called: "files.tab" }, component: () => <FilePage id={(file.useParams() as { id: string }).id} /> });
   const router = createRouter({ routeTree: top.addChildren([list, page, file]), history: createMemoryHistory({ initialEntries: [address] }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
@@ -125,17 +125,18 @@ test("a file in the list leads to its page, which gives it to keep; desktop is a
   await open("/documents?tab=files");
   await shows(() => expect(box.querySelector("table")).not.toBeNull());
   expect([...box.querySelectorAll("thead th[scope=col]")].map((th) => th.textContent)).toEqual(["Name", "Kind", "Size", "Room", "Day"]);
-  const link = [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => new URL(a.href).pathname === "/files/file-view");
+  const link = [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => a.getAttribute("href") === "/files/file-view");
   expect(link?.textContent).toContain("the-view-from-the-ridge.png");
   // Sorting by Size puts the largest file first.
   await act(async () => [...box.querySelectorAll<HTMLButtonElement>("thead th button")].find((b) => b.textContent === "Size")!.click());
   await shows(() => expect(box.querySelector("tbody th[scope=row]")?.textContent).toContain("every-photograph-of-the-flat"));
-  // On a phone the same rows stand as a list, with no table.
+  // On a phone the same rows stand as a list, with no table and clean row addresses.
   await act(async () => onPhone.set(true));
   await shows(() => expect([box.querySelector("table"), box.querySelectorAll(".cp-lines li a").length]).toEqual([null, 5]));
+  expect([...box.querySelectorAll<HTMLAnchorElement>(".cp-lines li a")].map((a) => a.getAttribute("href"))).toContain("/files/file-view");
   await act(async () => onPhone.set(false));
   await shows(() => expect(box.querySelector("table")).not.toBeNull());
-  await act(async () => [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => new URL(a.href).pathname === "/files/file-view")!.click());
+  await act(async () => [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => a.getAttribute("href") === "/files/file-view")!.click());
   await shows(() => expect(box.querySelector<HTMLAnchorElement>("a[download]")?.download).toBe("the-view-from-the-ridge.png"));
 });
 
