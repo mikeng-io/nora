@@ -212,8 +212,8 @@ only written down teaches nothing.
 - **A gathering is finished when it has been thought about and decided**, or passed over. Each is settled by itself:
   when a reflection is cut off, what was finished stays finished, and the others are given back and come
   first the next time.
-- **It costs what matters, not what came in.** Every step begins with the same story, which is read again at little cost; the
-  thinking opens one gathering at a time, and only those that deserve it.
+- **It costs what matters, not what came in.** The story is composed once and stays as it is for the whole reflection;
+  what one gathering changed is told after it. The thinking opens one gathering at a time, and only those that deserve it.
 - **What was told in private stays there** ([principles](../principles.md)): it guides nothing elsewhere. A
   [direct room](../identity/direct-messages.md) has a reflection of its own.
 

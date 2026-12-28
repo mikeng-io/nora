@@ -39,7 +39,7 @@ bounds. Passes differ only in those.
 | **intentions_and_situations** | Nora's current position in the room: open intentions with their children, the most recently settled ones with what they were and how they ended, her newest [deeds](observation.md#deeds) with their handoff notes, and the situation claims about where the conversation stands |
 | **in_mind** | Nora's own desires, and the desires, predictions and open questions [near what came in](reflection.md#notice); in every pass that speaks or thinks |
 | **how_things_stand** | when she [looks around](reflection.md#looking-around): what is different with the people and matters here, against its own past |
-| **what_happened** | the events of the [story](story.md) in one order of time: the unit's in a wake; in a conversation the room's transcript, with what happened around it between the messages |
+| **what_happened** | the events of the [story](story.md) in one order of time: the unit's in a wake; in a conversation one block, the floor's transcript with what happened around it between the messages, and the transcript alone when the rest is late or cannot be read |
 | **right_now** | the story's present: the [presence](observation.md#aggregates) head of each person the pass concerns, since when, and when it was last seen |
 | **lessons** | the claims about Nora's practice in the unit |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance. A [live call](../voice/live-call.md#what-she-knows) begins without words to seed from, so there it is what is remembered since yesterday began |
