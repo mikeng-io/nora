@@ -249,6 +249,14 @@ SOCIAL_BRIDGE = "SOCIAL_BRIDGE_CREDENTIAL"
 _GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY", "NORA_OTP_API_TOKEN")
 
 
+def _allow_servers_settings(old: dict, new: dict) -> None:
+    _allow_database_settings(old["db"], new["db"])
+    # Redis may load its own file. No release makes it again: the host's own step brings this.
+    old["redis"]["entrypoint"] = [
+        part.replace("'user default off'", "'user default off resetpass ~* &* +@all'")
+        for part in old["redis"]["entrypoint"]]
+
+
 def _allow_database_settings(old_db, new_db):
     if not old_db.get("command"):
         assert new_db.pop("shm_size")
@@ -349,7 +357,7 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
     for name in ("INSTAGRAM_LIKE_DOC_ID", "INSTAGRAM_UNLIKE_DOC_ID"):
         if name not in old_bridge:
             assert new_bridge.pop(name) == ""
-    _allow_database_settings(old_model["services"]["db"], new_model["services"]["db"])
+    _allow_servers_settings(old_model["services"], new_model["services"])
     # What a page waits for is never swapped, and the embedder has room for what it holds.
     for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake", "redis"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
@@ -408,11 +416,6 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         assert after["healthcheck"]["test"] == [
             "CMD", "curl", "-fsS", "-m", "5", "http://127.0.0.1:18082/ready"]
         before["healthcheck"]["test"] = after["healthcheck"]["test"]
-    # Redis may load its own file. No release makes it again, so only the host's own step brings it.
-    old_redis = old_model["services"]["redis"]
-    old_redis["entrypoint"] = [
-        part.replace("'user default off'", "'user default off resetpass ~* &* +@all'")
-        for part in old_redis["entrypoint"]]
     assert (new_model, new_services) == (old_model, old_services)
     record_property("base_wrapper_sha", revision)
     print(f"Base wrapper {revision}: "
