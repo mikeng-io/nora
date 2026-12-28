@@ -370,6 +370,7 @@ async def identity_backend(
         keeps_rooms=record)
     access = managed.services.access
     await access.refresh_aliases(ttl_seconds=0)
+    importlib.import_module("nora.memory").wire.tell_acquaintances(stores_database.engine, access)
     if not access.is_file_backend:
         stores_database.engine.update_execution_options(item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, None, access=access),

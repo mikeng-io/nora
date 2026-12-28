@@ -10,7 +10,7 @@ import hashlib
 import itertools
 import json
 import re
-from collections.abc import Callable, Iterable
+from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 from urllib.parse import parse_qs, parse_qsl, unquote, urlsplit
@@ -491,10 +491,10 @@ class FileCodeLookup:
 
 async def resolve_file_code(
     store: RecordStore, *, code: str, platform: str, conversation_id: str, now_ms: int,
-    days: int = ROOM_MEDIA_DAYS,
+    days: int = ROOM_MEDIA_DAYS, closed: Callable[[], Awaitable[frozenset[int]]],
 ) -> FileCodeLookup:
     """Search recent messages only in the caller's room because a model-supplied room could
-    resolve another conversation's files.
+    resolve another conversation's files. `closed` tells which lines are left out.
     """
     hex_code = handle_hex(code)
     if len(hex_code) < HANDLE_CHARS:
@@ -503,6 +503,7 @@ async def resolve_file_code(
     try:
         # `now_ms` bounds the rows AND their edit folds — the resolver
         # answers as of its own instant, `room_sightings`' rule.
+        left_out = await closed()
         rows = await store.external_file_rows(
             platform=platform, conversation_id=conversation_id,
             since_ts=now_ms - days * 86_400_000, limit=ROOM_MEDIA_ROWS + 1,
@@ -512,7 +513,8 @@ async def resolve_file_code(
         return FileCodeLookup("unavailable")
     truncated = len(rows) > ROOM_MEDIA_ROWS
     found: dict[tuple[str, str], ExternalFileRef] = {}
-    for row in sorted(rows[:ROOM_MEDIA_ROWS], key=lambda r: (r.ts, r.id), reverse=True):
+    held = [row for row in rows[:ROOM_MEDIA_ROWS] if row.id not in left_out]
+    for row in sorted(held, key=lambda r: (r.ts, r.id), reverse=True):
         for ref in refs_from_external_files_json(row.external_files_json):
             if ref.digest.startswith(hex_code):
                 found.setdefault((ref.provider, ref.file_id), ref)

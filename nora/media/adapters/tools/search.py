@@ -152,6 +152,7 @@ def _make__media_search_room(deps):
                 conversation_id=bound_conversation_id,
                 now_ms=_now_ms(),
                 days=span,
+                closed=await deps.closed_lines(),
             )
             photos = room_photos(reach.sightings)
             look = await index.lookup(

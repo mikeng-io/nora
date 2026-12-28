@@ -60,7 +60,6 @@ from nora.domain.external_files import (
     resolve_file_code,
 )
 from nora.domain.lineage import (
-    LiveRoom,
     RenderRoom,
     RoomFacts,
 )
@@ -390,13 +389,22 @@ class ToolDeps:
         """What whoever is here now may be shown, asked anew; None where nothing can tell it."""
         if self.lineage is None:
             return None
-        view = await self.room.scope()
-        access = getattr(self.room, "access", None) or self.lineage._access
-        _, cleared = await Readers(access, self.lineage).clearance_for(
-            self.room.platform, self.bound_conversation_id,
-            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                     view.available, view.degraded))
+        live = (await self.room.scope()).live()
+        _, cleared = await Readers(self._identities, self.lineage).clearance_for(
+            self.room.platform, self.bound_conversation_id, live)
         return cleared
+
+    @property
+    def _identities(self) -> Any:
+        """Who tells who somebody is; None only where nothing here does."""
+        return getattr(self.room, "access", None) or getattr(self.lineage, "_access", None)
+
+    async def closed_lines(self) -> frozenset[int]:
+        """The ids of recorded messages that are closed to somebody here, whatever room they are
+        from: they were said of them before they joined. Raises when nobody could look."""
+        # Without identities nobody is known here, so nobody can be linked to an acquaintance.
+        cleared = None if self._identities is None else await self.clearance()
+        return frozenset() if cleared is None else cleared.before.closed_lines()
 
     async def _lineage_target(
         self, tool: str, *, always: bool = False,
@@ -415,14 +423,7 @@ class ToolDeps:
             return None
         view = await self.room.scope()
         return (
-            target.with_live(
-                LiveRoom(
-                    person_ids=frozenset(p.person_id for p in view.people),
-                    unnamed=view.unnamed,
-                    available=view.available,
-                    degraded=view.degraded,
-                )
-            ),
+            target.with_live(view.live()),
             target.room,
             view,
         )
@@ -526,6 +527,7 @@ class ToolDeps:
             platform=self.room.platform,
             conversation_id=self.bound_conversation_id,
             now_ms=self._now_ms(),
+            closed=self.closed_lines,
         )
         if found.status == "unavailable" or (found.status == "nothing_found" and found.truncated):
             _record_media(self.metrics, "unavailable", reason="files_lookup")

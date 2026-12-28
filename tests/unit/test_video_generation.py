@@ -979,7 +979,7 @@ class _Media:
         self._held = held
 
     async def recent(self, *, conversation_id: str, limit: int) -> list[Any]:
-        row = type("Row", (), {})()
+        row = type("Row", (), {"id": 1})()
         row.media_json = json.dumps(
             [{"sha256": sha, "media_type": media_type} for sha, media_type in self._held])
         return [row]

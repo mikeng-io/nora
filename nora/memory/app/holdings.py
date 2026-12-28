@@ -58,6 +58,7 @@ from nora.memory.domain.holdings import (
 )
 from nora.memory.domain.member_scope import place_room
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     GraphEdge,
     GraphReadBudget,
     GraphReadResult,
@@ -620,6 +621,7 @@ def _sendable(opened: GraphReadResult[GraphRow]) -> GraphReadResult[GraphRow]:
     sent = tuple(row for row in opened.values if sent_as(row) is not None)
     kept = tuple(row for row in sent if row.unavailable is None)
     # Only a row that would be sent marks the answer: one never sent says nothing of itself.
-    if opened.rows_withheld and kept == sent:
+    # Of one that nobody could look at it is not known whether it would be.
+    if opened.rows_withheld and opened.cause != LINKS_UNREAD and kept == sent:
         return GraphReadResult("ok", kept)
     return replace(opened, values=kept)

@@ -22,7 +22,7 @@ from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
 from nora.domain.documents import DocumentAuthority
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
-from nora.domain.lineage import PORTAL, LiveRoom, room_key, split_room
+from nora.domain.lineage import PORTAL, room_key, split_room
 from nora.domain.managed import AccessUnreadError, Verdict
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
@@ -206,8 +206,7 @@ class WakeRoomFloor:
             raise LookupError("Wake reading room unavailable in claim unit")
         platform, id_ = room.platform, room.primary_id
         view = await self._room_for(platform, id_).scope()
-        live = LiveRoom(frozenset(person.person_id for person in view.people),
-                        view.unnamed, view.available, view.degraded)
+        live = view.live()
         if not view.available and (not self._access.is_file_backend or (
                 await self._access.audiences([(platform, id_)]))[0] is None):
             raise AccessUnreadError("Wake reading-room membership unavailable")

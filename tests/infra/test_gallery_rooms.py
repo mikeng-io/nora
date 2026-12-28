@@ -15,6 +15,7 @@ import pytest
 import sqlalchemy as sa
 from PIL import Image, PngImagePlugin
 
+from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.api import ContractName, decode_cursor, encode_cursor
 from nora.domain.asker import asker_is_there
 from nora.domain.changes import Change, ChangeKind, media_lost
@@ -221,6 +222,34 @@ async def test_who_may_not_view_the_room_gets_what_was_never_sent(world: RoomsWo
         world.scopes["cy"] = lost
         await _nowhere(world, keys)
     assert told(await world.list()) == told(await world.list(unit="unknown"))
+
+
+async def test_a_picture_said_of_somebody_before_they_joined_is_closed_to_them(
+    world: RoomsWorld,
+) -> None:
+    said = await world.send(reading="a generated harbour")
+    await world.copies()
+    keys, others = await _keys(world), await _keys(world, "ada")
+    async with world.engine.connect() as conn:
+        record = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == said))
+
+    async def links(unit: str) -> tuple[AcquaintanceLink, ...]:
+        return (AcquaintanceLink("entity:cy", frozenset({"cy"}), records=frozenset({record})),
+                ) if unit == FRIENDS else ()
+
+    world.access.acquaintance_links = links
+    await _nowhere(world, keys)
+    assert await world.items() == []
+    assert await _keys(world, "ada") == others
+    await world.send(ago=2)
+    assert len(await world.items()) == 1, "what nobody said of them is shown"
+
+    async def down(_: str) -> tuple[AcquaintanceLink, ...]:
+        raise OSError("down")
+
+    world.access.acquaintance_links = down
+    assert (await world.list())["outcome"] == "unavailable"
+    assert (await world.one(keys["id"]))["outcome"] == "unavailable"
 
 
 async def test_a_room_lost_while_it_was_read_gives_nothing(world: RoomsWorld) -> None:

@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.room import Room
 from nora.app.audience import RecordedRosterAt
-from nora.domain.lineage import LiveRoom
 from nora.infra.sql.schema import MESSAGES
 from nora.people import SqlRecognitionChoice, answered
 
@@ -63,8 +62,7 @@ async def _rooms(engine: AsyncEngine, access: Any) -> dict[str, Counter[str]]:
             platform=platform, conversation_id=chat, access=access,
             roster_source=RecordedRosterAt(engine, platform, lambda: datetime.now(UTC)),
             self_ids=own.get(platform, frozenset())).scope()
-        if LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                    view.available, view.degraded).everybody_known:
+        if view.live().everybody_known:
             count["everybody known"] += 1
         else:
             count["unregistered account" if view.unnamed else "list unread"] += 1

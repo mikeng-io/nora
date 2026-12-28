@@ -21,7 +21,7 @@ from nora.agent.toolkit.results import (
     _with_note,
 )
 from nora.agent.toolkit.spec import _spec
-from nora.domain.lineage import LiveRoom, RoomFacts, room_key
+from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
 from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
@@ -100,10 +100,7 @@ class GraphReadTools:
         if scope is None and (room is None or view is None):
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         reading = scope.room if scope is not None else ReadingRoom(
-            room.platform, conversation_id,
-            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                     view.available, view.degraded),
-        )
+            room.platform, conversation_id, view.live())
         concerns = scope.concerns if scope is not None else frozenset()
         subject_note = ""
         identity_id = None
@@ -240,10 +237,7 @@ class GraphReadTools:
         now = clock or now
         view = await room.scope()
         reading = scope.room if scope is not None else ReadingRoom(
-            room.platform, conversation_id,
-            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                     view.available, view.degraded),
-        )
+            room.platform, conversation_id, view.live())
         concerns = scope.concerns if scope is not None else frozenset()
         if not words.strip():
             return {
@@ -266,6 +260,7 @@ class GraphReadTools:
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:
                     exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
+                    scan_complete = scan_complete and not read.left_out
                     selected = exact[: bounds.rows]
                     rows = await load_selected(
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
@@ -278,7 +273,7 @@ class GraphReadTools:
                 "partial" if not output_complete else
                 "ok" if rows else "nothing_found",
                 bounds, rows,
-                cause="aggregate_input_revoked" if missing else None,
+                cause="aggregate_input_revoked" if missing else read.left_out,
                 match_count=count if output_complete else None,
                 match_count_at_least=None if output_complete else count,
                 coverage=coverage,

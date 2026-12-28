@@ -446,9 +446,12 @@ async def _attachments(_env: dict[str, Any]) -> list[Page]:
     async def shown(_viewer: str, rows: Any) -> Any:
         return {row: ("k",) * row for row in rows}
 
+    async def nothing_closed(_viewer: str, _units: Any) -> frozenset[str]:
+        return frozenset()
+
     held: Any = _HeldFiles()
     reads = AttachmentReads(store=held, screen=lambda text: None, authority=Authority(
-        rooms=rooms, ids=nobody, people=nobody, line_keys=shown,
+        rooms=rooms, ids=nobody, people=nobody, line_keys=shown, closed=nothing_closed,
         primary_room=str.__add__, room_label=str.__add__))
 
     async def fetch(cursor: str | None) -> Page:
