@@ -10,6 +10,8 @@ from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
+from .record import write_private
+
 #: All a command is given of the caller's own environment: Compose prefers a variable there to the
 #: agent's file, so another agent's credential could be taken for this one's.
 _PASSED = ("PATH", "HOME", "DOCKER_HOST", "DOCKER_CONFIG", "DOCKER_CONTEXT", "DOCKER_CERT_PATH",
@@ -42,10 +44,8 @@ def _kept(log: Path | None, step: str, words: str) -> str:
     if log is None:
         return ""
     try:
-        log.mkdir(mode=0o700, parents=True, exist_ok=True)
         path = log / f"{step.replace(' ', '-')}.log"
-        path.write_text(words)
-        path.chmod(0o600)
+        write_private(path, words)
     except OSError:
         return "; its own words could not be kept"
     return f"; what it said is in {path}"

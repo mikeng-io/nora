@@ -16,6 +16,7 @@
 | accounts sandbox | the one virtual machine that holds the signed-in browser of Nora's own site accounts and nothing else |  | [design/social/accounts.md](design/social/accounts.md) |
 | active case | a proven case present on master |  | [engineering/evaluation-coverage.md](engineering/evaluation-coverage.md) |
 | activity source | a push or pull intake adapter for one digital platform that emits normalized observations and operational coverage without adding graph kinds or tools |  | [design/presence/digital-activity.md](design/presence/digital-activity.md) |
+| added agent | an instance made by `nora instance add`, whose folder is `instances/<name>/` of the runtime root and is its only register |  | [operations/instances.md](operations/instances.md) |
 | administration pass | the called pass a marked request opens, holding the administration tool class and the reply and nothing else |  | [design/identity/administration.md](design/identity/administration.md) |
 | administration request | a fresh message whose sender marks it with `!!!` as an instruction to change who is admitted, which rooms Nora is in or a room itself |  | [design/identity/administration.md](design/identity/administration.md) |
 | admission |  |  | [design/identity/access.md](design/identity/access.md) |
@@ -262,6 +263,7 @@
 | offer | a fixed set of options Nora puts to named people about one intention |  | [design/web/cards.md](design/web/cards.md) |
 | one identity |  |  | [design/identity/identity.md](design/identity/identity.md) |
 | OODAS | the five stages of the Cognitive Cycle, which both loops run: observe, orient, decide, act, study |  | [design/cognition/loop.md](design/cognition/loop.md) |
+| opening | the one time that the first agent is closed off from others and the shared servers are made ready for them |  | [operations/instances.md](operations/instances.md) |
 | operation kind | one named change a contract offers, with one owner, which alone carries it out |  | [design/api/contracts.md](design/api/contracts.md) |
 | operation outcomes | the closed set of ways a request to change something ends |  | [design/api/conventions.md](design/api/conventions.md) |
 | operation table | a bridge's closed list of the platform operations it will forward, and of the parameters each may be given |  | [design/platform/administration.md](design/platform/administration.md) |

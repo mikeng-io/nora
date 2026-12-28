@@ -129,11 +129,21 @@ class Agent:
 
 def write_private(path: Path, text: str) -> None:
     """Replace a file that its owner alone may read, whole or not at all."""
-    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if not path.parent.exists():
+        path.parent.mkdir(mode=0o700, parents=True)
+        belongs_with_its_folder(path.parent)
     temporary = path.with_name(f".{path.name}.new")
     descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(descriptor, "w") as file:
         file.write(text)
         file.flush()
         os.fsync(file.fileno())
+    belongs_with_its_folder(temporary)
     temporary.replace(path)
+
+
+def belongs_with_its_folder(path: Path) -> None:
+    """Where root brings a release, the operator still reads and replaces what it wrote."""
+    if os.geteuid() == 0:
+        folder = path.parent.stat()
+        os.chown(path, folder.st_uid, folder.st_gid)

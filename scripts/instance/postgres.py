@@ -159,8 +159,8 @@ class Postgres:
 
     def lets_in(self, login: str, database: str) -> bool:
         """Whether the server has the login and its right to connect, by its own books."""
-        return self.run(f"SELECT has_database_privilege(oid, '{database}', 'CONNECT') FROM pg_roles "
-                        f"WHERE rolname = '{login}'").strip() == "t"
+        return self.run(f"SELECT has_database_privilege(oid, '{database}', 'CONNECT') "
+                        f"FROM pg_roles WHERE rolname = '{login}'").strip() == "t"
 
     def opens(self, login: str, password: str, database: str) -> bool:
         """Whether a login gets into a database. Anything but a plain refusal is no answer."""

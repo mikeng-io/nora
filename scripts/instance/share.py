@@ -15,7 +15,7 @@ from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from . import files, model, queue
-from .docker import StepError, docker, inspect, server
+from .docker import StepError, docker, inspect, named, server
 from .objects import Objects
 from .postgres import PER_AGENT, PROCESSES, Postgres, checked_with, new_password, quoted
 from .record import FOLDER, Installation, RefusedError, write_private
@@ -229,14 +229,17 @@ def _try_redis(home: Installation, release: Any) -> dict[str, Any]:
     """Start Redis as it would be started, beside the one that runs and with nothing in it."""
     queue.write_gather(home)
     redis = release.model["services"]["redis"]
-    runs = inspect("container", server(home.project, "redis") or "")
-    if runs and runs[0]["Config"]["Image"] != redis["image"]:
+    [runs] = inspect("container", queue.Queue(home).container)
+    if runs["Config"]["Image"] != redis["image"]:
         raise RefusedError("Redis here is not the one of this release: bring it up to date first")
     part = queue.shared_part(home, redis)
     start = part["services"]["redis"]["entrypoint"]
     passwords = {f"NORA_REDIS_{role.upper()}_PASSWORD": new_password() for role in queue.ROLES}
+    name = f"{home.project}-redis-tried"
+    if name in named("container"):  # left by a run that was killed
+        docker("rm", "-fv", name, step="end the tried Redis")
     tried = docker(
-        "run", "-d", "--rm", "--network", "none", "--tmpfs", "/run/acl", "-v",
+        "run", "-d", "--rm", "--name", name, "--network", "none", "--tmpfs", "/run/acl", "-v",
         f"{queue.users_folder(home)}:/agents:ro",
         *(word for name in passwords for word in ("-e", name)), "--entrypoint", start[0],
         redis["image"], start[1], start[2].replace("$$", "$"), env=passwords,
@@ -250,7 +253,7 @@ def _try_redis(home: Installation, release: Any) -> dict[str, Any]:
                 return part
         raise StepError("Redis does not start in the new way")
     finally:
-        docker("rm", "-f", tried, step="end the tried Redis")
+        docker("rm", "-fv", tried, step="end the tried Redis")
 
 
 def _restart_servers(home: Installation, postgres: Postgres, part: dict[str, Any]) -> None:
@@ -345,7 +348,11 @@ def first_environment(home: Installation) -> dict[str, str]:
 def _write_lines(home: Installation, lines: dict[str, str]) -> None:
     """Add the first agent's new lines to `.env` in one marked block, and keep the file's mode."""
     path = home.root / ".env"
-    text = _without_block(path.read_text() if path.exists() else "")
+    whole = path.read_text() if path.exists() else ""
+    text = _without_block(whole)
+    # On a server restored from a backup the logins are there, and their lines are in the block.
+    kept = whole.partition(_BEGIN)[2].partition(_END)[0].split()
+    lines = {**dict(one.split("=", 1) for one in kept), **lines}
     block = "\n".join([_BEGIN, *(f"{name}={value}" for name, value in sorted(lines.items())), _END])
     mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
     write_private(path, f"{text.rstrip()}\n\n{block}\n")

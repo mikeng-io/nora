@@ -14,7 +14,7 @@ import pytest
 
 from nora.config import load
 from scripts.instance import cli, files, model, neighbours, queue, share
-from scripts.instance.record import Agent, Installation, RefusedError, check_name
+from scripts.instance.record import Agent, Installation, RefusedError, check_name, write_private
 from tests.unit.test_installed_ory import DOCKER_CLI
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -227,9 +227,22 @@ def test_the_first_agents_lines_go_in_and_out_of_its_file_and_leave_the_rest(hom
     path.chmod(0o640)
     share._write_lines(home, {"NORA_MAIN_DATABASE_URL": "x"})
     share._write_lines(home, {"NORA_MAIN_DATABASE_URL": "y"})
+    share._write_lines(home, {"NORA_FILES_USER": "z=1"})
+    assert "NORA_FILES_USER=z=1\nNORA_MAIN_DATABASE_URL=y\n" in path.read_text()
     assert path.read_text().count("NORA_MAIN_DATABASE_URL") == 1
     assert "NORA_MAIN_DATABASE_URL=y" in path.read_text() and path.stat().st_mode & 0o777 == 0o640
     assert share._without_block(path.read_text()) == "A=1\nB='two words'\n"
+
+
+def test_what_root_writes_for_a_release_stays_the_operators(tmp_path, monkeypatch):
+    given = []
+    monkeypatch.setattr("os.geteuid", lambda: 0)
+    monkeypatch.setattr("os.chown", lambda path, uid, gid: given.append((path.name, uid, gid)))
+    write_private(tmp_path / "failed" / "start.log", "words")
+    mine = tmp_path.stat()
+    assert given == [("failed", mine.st_uid, mine.st_gid), (".start.log.new", mine.st_uid,
+                                                            mine.st_gid)]
+    assert (tmp_path / "failed" / "start.log").stat().st_mode & 0o777 == 0o600
 
 
 @pytest.mark.parametrize("address", [

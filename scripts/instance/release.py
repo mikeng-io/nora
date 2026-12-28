@@ -66,6 +66,7 @@ def bring_up(agent: Agent, release: Release) -> None:
     files.write_seed(agent, release.image)
     files.let_nora_read(agent, release.image)
     model.make_networks(agent)
+    Postgres(agent.home).close_all()  # a database made or restored since lets everybody in
     kept = files.secrets_of(agent)
     Queue(agent.home).allow(agent, {
         role: kept[f"NORA_REDIS_{role.upper()}_PASSWORD"]
@@ -169,7 +170,7 @@ def _verifier() -> Any:
 def stop(agent: Agent) -> None:
     """Remove the containers and networks. What the agent holds stays, and its volume."""
     if containers := labelled("container", f"{LABEL}={agent.name}"):
-        docker("rm", "-f", *containers, step="stop")
+        docker("rm", "-fv", *containers, step="stop")
     model.remove_networks(agent)
 
 
