@@ -69,7 +69,7 @@ export function MarkOf({ row }: { row: Deed | Changed }) {
 export const whoOf = (row: Deed | Changed) => (row.what !== "change" ? "Nora" : row.by ? nameOf(row.by) : p(row.process ? `did.process.${row.process}` : "did.atHost"));
 
 /** The setting that was changed, while this release still has it. Null: it has none of that name. */
-function useSetting(id: string | null) {
+export function useSetting(id: string | null) {
   const { data } = useQuery({ ...panel.settings, refetchOnMount: false, enabled: !!id });
   return id && data ? (data.payload?.items.find((s) => s.id === id) ?? null) : undefined;
 }

@@ -23,3 +23,11 @@ test("what still has its address only loses the language, and an address that ne
   expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);
   expect(["/nowhere", "/settings/more", "/today/more", "/english"].map(moved)).toEqual([null, null, null, null]);
 });
+
+test("one person has one address, and the one the board had before leads to it, with what narrowed the list", () => {
+  expect([
+    "/panel/people?who=person_3f9a1c2b4d5e6f708192", "/panel/people?group=unit_9b2d&who=person_3f9a1c2b4d5e6f708192#instance", "/zh-Hant/panel/people?who=anyone", "/panel/people?group=unit_9b2d",
+  ].map((old) => moved(old) ?? "stays")).toEqual([
+    "/panel/people/person_3f9a1c2b4d5e6f708192", "/panel/people/person_3f9a1c2b4d5e6f708192?group=unit_9b2d#instance", "/panel/people/anyone", "stays",
+  ]);
+});

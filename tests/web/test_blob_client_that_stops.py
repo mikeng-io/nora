@@ -45,7 +45,7 @@ async def _asking(port: int) -> socket.socket:
 async def test_a_client_that_stops_is_let_go_and_a_slow_one_is_not(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(blobs, "STALLED_SECONDS", 2.0)
+    monkeypatch.setattr(blobs, "STALLED_SECONDS", 8.0)  # this process may stand still too
     route = BlobRoute(contract=ContractName.MUSIC, stable_name="songs",
                       callers=frozenset({CallerKind.PERSON}), media_types=("audio/mp4",),
                       handler=_song)

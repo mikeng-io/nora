@@ -89,8 +89,8 @@ test("its parts are what the whole says, and a call without an answer has nothin
 });
 
 test.each<[string, string, Record<string, string>, string | undefined]>([
-  ["c1", "Set “Effort” from Low (the default) to Medium.", {}, "/panel/behaviour/llm.reasoning_effort"],
-  ["c3", "Theo now looks after Book circle.", {}, "/panel/people"],
+  ["c1", "Set “Effort” from Low (the default) to Medium.", {}, "/panel/behaviour/reasoning-effort"],
+  ["c3", "Theo now looks after Book circle.", {}, "/panel/people/person-theo"],
   ["c4", "Updated Nora from 8.0.31 to 8.1.0.", {}, "/panel/instance"],
   ["c6", "Added the room “#lifts”.", {}, "/panel/rooms/room-crag-lifts"],
   ["c7", "Replaced the key for Google Maps.", {}, "/panel/connections/google_maps"],
@@ -168,6 +168,11 @@ test("a change of a connection says what was done with which, how it ended and w
     expect([head()[0], head()[2], now(), facts()]).toEqual([...says, "/panel/connections/telegram", {}]);
     await gone();
   }
+});
+
+test("a setting that this release has no more is told without its internal name, and nothing leads there", async () => {
+  await open("audit-log", { item: "change-x", real: ofConnection({ change: "setting", subject: "llm.of_old", name: null, before: "a", after: "b" }) });
+  expect([head()[0], now(), main().textContent!.includes("of_old")]).toEqual(["Changed something that this version has no name for.", undefined, false]);
 });
 
 test("a provider without a name of its own is called by what it is, and one that her settings have no more by its name in them", async () => {

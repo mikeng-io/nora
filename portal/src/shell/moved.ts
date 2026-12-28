@@ -19,6 +19,12 @@ export function moved(href: string): string | null {
   const { pathname, search, hash } = new URL(href, location.origin);
   // Two strokes at the front would name another site.
   const path = pathname.replace(/^\/(en|zh-Hant)(?=\/|$)/i, "").replace(/\/+/g, "/").replace(/\/$/, "") || "/";
+  // Where there is room for the board, one person's address was that of the board with their name in its question.
+  const asked = new URLSearchParams(search), who = path === "/panel/people" && asked.get("who");
+  if (who) {
+    asked.delete("who");
+    return `${path}/${encodeURIComponent(who)}${asked.size ? `?${asked}` : ""}${hash}`;
+  }
   if (path === "/manage") return MANAGED[new URLSearchParams(search).get("view") ?? ""] ?? "/panel/people";
   // The list of what happened has another name now, and is the same list.
   if (/^\/panel\/activity(\/|$)/.test(path)) return path.replace("activity", "audit-log") + search + hash;

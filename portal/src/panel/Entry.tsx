@@ -18,7 +18,8 @@ import { onIt, whoseChanges } from "./pages";
 import { Cost, counted, Facts, few, Head, Is, jobName, took } from "./parts";
 import { addressOfPrice } from "./Price";
 import { addressOfPlace } from "./registry";
-import { ChangeLine, changedIn, headOf, isRates, lookedIn, moreOf, Result, useFromTo, wasNew, wayOut, whoOf } from "./told";
+import { addressOfSetting } from "./Setting";
+import { ChangeLine, changedIn, headOf, isRates, lookedIn, moreOf, Result, useFromTo, useSetting, wasNew, wayOut, whoOf } from "./told";
 import { spentOn } from "./used";
 import { WayBack } from "./WayBack";
 import { p, pn, type Word } from "./words";
@@ -135,13 +136,13 @@ function Took({ of }: { of: PassWhole }) {
 /** The part of a room or a group that was changed, as its page calls it. */
 const FIELD: Partial<Record<string, Word>> = { name: "rooms.set.name", purpose: "rooms.set.purpose", ambient: "rooms.set.ambient", location_disclosure: "rooms.set.where", home_room: "rooms.set.unasked", proactive: "rooms.set.unasked", voice: "rooms.set.voice", tools: "rooms.set.tools", takes_new_channels: "rooms.set.takes" };
 /** Where what was changed stands today, for whoever may open that page. */
-function placeOf({ change, subject }: Changed, places: Place[], pages: PageName[]): string | null {
+function placeOf({ change, subject }: Changed, one: ReturnType<typeof useSetting>, places: Place[], pages: PageName[]): string | null {
   const may = (page: PageName, to: string) => (pages.includes(page) ? to : null);
-  if (change === "setting") return may("behaviour", `/panel/behaviour/${subject}`);
+  if (change === "setting") return one ? may("behaviour", addressOfSetting(one)) : null;
   if (change === "feature") return may("behaviour", "/panel/behaviour");
   if (change === "price") return may("usage", addressOfPrice(subject));
   if (change === "version") return may("instance", "/panel/instance");
-  if (change === "manager_given" || change === "manager_taken") return may("people", `/panel/people?who=${encodeURIComponent(subject)}`);
+  if (change === "manager_given" || change === "manager_taken") return may("people", `/panel/people/${encodeURIComponent(subject)}`);
   if (change.startsWith("room_") || change.startsWith("group_")) return places.some((x) => x.id === subject) ? addressOfPlace(subject) : null;
   return may("connections", addressOfWay(subject));
 }
@@ -149,11 +150,11 @@ function placeOf({ change, subject }: Changed, places: Place[], pages: PageName[
 function OneChange({ id, places, pages }: { id: string; places: Place[]; pages: PageName[] }) {
   const whose = whoseChanges(places), read = useQuery(panel.change(whose, id)), kept = useKept<Changed>(["changed", whose], id), of = read.data?.payload ?? kept;
   if (!of) return <Lacks read={read} what={p("read.changed")} />;
-  return <OfChange of={of} to={placeOf(of, places, pages)} pages={pages} known={read.error} />;
+  return <OfChange of={of} places={places} pages={pages} known={read.error} />;
 }
-function OfChange({ of, to, pages, known }: { of: Changed; to: string | null; pages: PageName[]; known: unknown }) {
+function OfChange({ of, places, pages, known }: { of: Changed; places: Place[]; pages: PageName[]; known: unknown }) {
   // Of a setting its name already says from what to what.
-  const moved = useFromTo(of.change === "price" ? of : null), way = wayOut(of, pages), [path, who] = to?.split("?who=") ?? [];
+  const moved = useFromTo(of.change === "price" ? of : null), way = wayOut(of, pages), one = useSetting(of.change === "setting" ? of.subject : null), to = placeOf(of, one, places, pages);
   return (
     <>
       <Head title={<ChangeLine of={of} />} lede={parts([...when(of.at), of.group && (of.group.name ?? t("room.unnamed")), whoOf(of)])}><Result row={of} /></Head>
@@ -164,7 +165,7 @@ function OfChange({ of, to, pages, known }: { of: Changed; to: string | null; pa
         [p("deed.counts"), of.change === "price" && isRates(of.after) && (of.after.since ? p("price.since", { when: clock(of.after.since) }) : p("price.always"))],
         [p("deed.field"), of.field && (FIELD[of.field] ? p(FIELD[of.field]!) : of.field)],
       ]} />
-      {to && !way && <p><Link to={path as never} {...(who && { search: { who: decodeURIComponent(who) } as never })} className="cp-go">{p("deed.now")}<ArrowRight className="i" aria-hidden="true" /></Link></p>}
+      {to && !way && <p><Link to={to as never} className="cp-go">{p("deed.now")}<ArrowRight className="i" aria-hidden="true" /></Link></p>}
     </>
   );
 }
