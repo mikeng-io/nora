@@ -44,7 +44,7 @@ there could not do by hand. It needs Python 3.11.
   ```bash
   mkdir -p /tmp/nora-host && docker cp nora:/app/host/. /tmp/nora-host
   sudo diff -r /tmp/nora-host /etc/komodo/nora-deploy
-  sudo flock /tmp/nora-deploy.lock cp -R /tmp/nora-host/. /etc/komodo/nora-deploy/
+  flock /tmp/nora-deploy.lock sudo cp -R /tmp/nora-host/. /etc/komodo/nora-deploy/  # root may not open it in /tmp
   sudo ln -s /etc/komodo/nora-deploy/nora_host.py /usr/local/bin/nora
   mkdir -m 700 ~/workspace/nora/instances
   ```

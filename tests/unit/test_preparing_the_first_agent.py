@@ -64,6 +64,8 @@ class Host:
                       "nora-nora-run-1": self.made_of("nora", oneoff=True)}
         self.boxes |= self.aside
         self.more: dict[str, Any] = {}
+        #: A file in `compose.d/` over a service that the release has in a part of its own.
+        self.lies_over_a_part = False
         self.calls: list[str] = []
         self.kill_at, self.fail, self.dead, self.made = 0, "", False, 0
         self._patch(monkeypatch)
@@ -155,11 +157,16 @@ class Host:
         self.up(list(SERVICES), force=False)
         self.told = True
 
-    def docker(self, *words: str, step: str, env: Any = None, **_: Any) -> str:
+    def docker(self, *words: str, step: str, env: Any = None, given: str = "", **_: Any) -> str:
         if "printenv" in words:
             return ROOTS[words[-1]] + "\n"
         if words[0] == "compose":
-            assert words[words.index("-f") + 1].endswith("mine.yml"), "not as it was started"
+            if words[words.index("-f") + 1] == "-":
+                assert [*json.loads(given)["services"]] == [words[-1]] == ["redis"]
+            else:
+                assert words[words.index("-f") + 1].endswith("mine.yml"), "not as it was started"
+                if self.lies_over_a_part and "--no-consistency" not in words:
+                    raise StepError('service "portal" has neither an image nor a build context')
             if "--services" in words:
                 return " ".join([*SERVICES, *SERVERS, "signal-bridge"])
             if "config" in words:
@@ -200,7 +207,7 @@ class Host:
     def _resolved(self, env: dict[str, str]) -> str:
         whole = self.env.read_text()
         self.env.write_text(whole + "".join(f"{name}={value}\n" for name, value in env.items()))
-        services = {name: {"environment": self.given_to(name)} for name in SERVICES}
+        services = {name: {"environment": self.given_to(name)} for name in (*SERVICES, "redis")}
         self.env.write_text(whole)
         door = {"public-door": services.pop("public-door")}  # as the release has it
         door["public-door"]["environment"] = [
@@ -635,3 +642,9 @@ def test_the_operators_own_files_lie_over_a_release_as_its_wrapper_does_it(host)
     (own / "logs.yaml").write_text("{}")
     named = [word for word in prepare.first_compose(host.home) if word.endswith("yaml")]
     assert named == ([str(own / "logs.yaml")] if host.home.manifest else [])
+
+
+@pytest.mark.parametrize("new", ["releases"], indirect=True)
+def test_a_file_of_the_operators_over_the_web_app_or_ory_stops_nothing(host):
+    host.lies_over_a_part = True
+    _ready(host)
