@@ -312,8 +312,11 @@
 | query engine | the one component every graph read goes through; it applies authority, scope, forget requests, revisions, time and work bounds in one place |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
 | quiet | what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it |  | [design/cognition/claims.md](design/cognition/claims.md) |
 | R-n | a behavioural rule that must hold, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
+| reach | what the readers may be shown, as conditions on where a record came from; made by the rules alone, and never widened after |  | [design/system/read-path.md](design/system/read-path.md) |
 | read context | what a read may see and on whose authority, the time it reads at and its work budget, minted by code and never widened by a consumer |  | [design/cognition/query-engine.md](design/cognition/query-engine.md) |
+| read path | the one way from a question to anything Nora holds: readers, rules, reach, query engine, stores |  | [design/system/read-path.md](design/system/read-path.md) |
 | read window | one bounded temporal slice of long media, read on its own and ordered by its source start |  | [design/media/reading.md](design/media/reading.md) |
+| readers | the identities an answer is for, and the place they are in; nobody, when Nora thinks something over |  | [design/system/read-path.md](design/system/read-path.md) |
 | reading coverage | the set of source intervals a reading actually read, holes included |  | [design/media/reading.md](design/media/reading.md) |
 | reading join | the one shared step that puts an item's reading beside its handle in every presentation |  | [design/media/comprehension.md](design/media/comprehension.md) |
 | Real-Text Rule | every word on the stage is live text in the document, even when a scene draws it over WebGL |  | [design/appearance/typography.md](design/appearance/typography.md) |
@@ -350,6 +353,7 @@
 | row renderer | the one renderer per row kind that turns a record into the same line in every block and occasion, with escaping always on |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | row style | how a row renderer writes one row: its fields in a fixed order, escaped, with no prose of its own |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | rubric family | a related set of judge rubrics calibrated and gated together |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
+| rules | the one part that decides who may know what; it turns readers into a reach and holds no data |  | [design/system/read-path.md](design/system/read-path.md) |
 | run budget | the declared per-run ceiling on model-gateway spend for subject and judge dispatches |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | run plan | the approved binding of case versions, corpus trial counts and bindings, judge lock, subject SHA, source cut and budget |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
 | run receipt | the per-run report of execution, measurement validity, behaviour, counts and spend |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -397,6 +401,7 @@
 | status place | the place in the portal that tells everyone signed in whether each part of Nora that is switched on works, is slow, is down or cannot be checked |  | [design/web/status.md](design/web/status.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | stop | a person's own act that ends an intention owed to them, effective when it is recorded |  | [design/web/threads.md](design/web/threads.md) |
+| store | something Nora keeps or can look at, behind one adapter that answers only within a reach |  | [design/system/read-path.md](design/system/read-path.md) |
 | strong proof | a passkey or a second factor: what a person proves themselves with that no chat account receives |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |

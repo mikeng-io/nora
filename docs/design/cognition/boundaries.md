@@ -82,9 +82,8 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   citing them, a claim or what became of a job among them, is put before a model or shown
   to anybody but its holder: in their own direct rooms, the [portal
   room](../identity/direct-messages.md#the-portal-room) included, and on their own pages. There its origin adds no
-  mark, and its exposure still may, except for a fact, trait or guess about the holder
-  alone, which is theirs to hear there and goes to no outside service. On the portal a claim
-  resting on presence is shown only when the presence is its owner's alone. A pass over a
+  mark, and what rests on where people were follows the [principle](../principles.md#what-may-cross-and-only-when-somebody-asks)
+  for a private chat. A fact, trait or guess about the holder alone is theirs to hear there and goes to no outside service. A pass over a
   direct room changes no row that shows outside it, but for a matter its holder asked to change, next.
 - **A room's own matter changed on request stays in its room.** When a person among the
   people of a room, who may speak in it, asks Nora in their portal room to revise, drop or close an intention
@@ -119,10 +118,11 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   through the same common guards. Every act passes the act envelope.
 - Credential and doctrine leak protection always run.
 - Content checks — identifier and coordinate filters, place and person-name
-  screens, the location audience subset and unknown-person checks — follow
+  screens — follow
   the repository's content-check operating mode, off by default
   ([ADR 0030](../../adr/0030-content-filters-are-disabled-by-default-and-reversible.md)).
-  When enabled they fail closed. Scope, consent, availability and the
+  When enabled they fail closed. Who may be told where somebody is, and what a guest closes, is no
+  content check but a [principle](../principles.md). It, scope, consent, availability and the
   three-state results never switch off.
 - Silence is a valid outcome of every delivering pass.
 - An outside query carries only the minimum public question: never a private
