@@ -274,45 +274,46 @@ async def _build_mobility(engine: AsyncEngine, build: int, reg: SqlItemRegistrat
         stays=[Stay(_PERSON, _PERSON, _CIRCLE, _UPDATED, _END, 1.0, 2.0, 5.0, 2)],
         trips=[Trip(_PERSON, _PERSON, _CIRCLE, _UPDATED, _END, 10.0, 5.0, 2, ("Road",))],
     )
-    place = await store.save_place(
-        subject_id=_PERSON,
-        circle_id=_CIRCLE,
-        place_id=None,
-        lat=1.0,
-        lng=2.0,
-        radius_m=5.0,
-        kind="home",
-        confidence=0.8,
-        label="A place",
-        saved_place_id=None,
-        first_seen_ts=_UPDATED,
-        last_seen_ts=_END,
-    )
-    await store.relink_stays(subject_id=_PERSON, links={_UPDATED: place})
-    await store.save_corridor(
-        subject_id=_PERSON,
-        corridor_id=None,
-        sequence=("Road",),
-        sample_count=1,
-        first_seen_ts=_UPDATED,
-        last_seen_ts=_END,
-    )
-    await store.replace_occupancy(
-        subject_id=_PERSON,
-        place_id=place,
-        bins={5: 5000},
-        now_ms=_END,
-    )
-    await store.upsert_rhythm(
-        subject_id=_PERSON,
-        place_id=place,
-        mean_arrival_minute=10,
-        mean_departure_minute=11,
-        duration_median_ms=5000,
-        duration_mad_ms=10,
-        sample_count=1,
-        now_ms=_END,
-    )
+    for _, own in await store.for_each_unit(subject_id=_PERSON):
+        place = await own.save_place(
+            subject_id=_PERSON,
+            circle_id=_CIRCLE,
+            place_id=None,
+            lat=1.0,
+            lng=2.0,
+            radius_m=5.0,
+            kind="home",
+            confidence=0.8,
+            label="A place",
+            saved_place_id=None,
+            first_seen_ts=_UPDATED,
+            last_seen_ts=_END,
+        )
+        await own.relink_stays(subject_id=_PERSON, links={_UPDATED: place})
+        await own.save_corridor(
+            subject_id=_PERSON,
+            corridor_id=None,
+            sequence=("Road",),
+            sample_count=1,
+            first_seen_ts=_UPDATED,
+            last_seen_ts=_END,
+        )
+        await own.replace_occupancy(
+            subject_id=_PERSON,
+            place_id=place,
+            bins={5: 5000},
+            now_ms=_END,
+        )
+        await own.upsert_rhythm(
+            subject_id=_PERSON,
+            place_id=place,
+            mean_arrival_minute=10,
+            mean_departure_minute=11,
+            duration_median_ms=5000,
+            duration_mad_ms=10,
+            sample_count=1,
+            now_ms=_END,
+        )
 
 
 async def _build_rollup(
@@ -750,7 +751,8 @@ async def test_growing_presence_span_keeps_the_first_registered_identity(
     table = METADATA.tables[family]
 
     async def save(build: int, id_: int | None, end: int) -> int:
-        mobility = SqlMobilityStore(engine, build_id=build, registration=registration)
+        [(_, mobility)] = await SqlMobilityStore(
+            engine, build_id=build, registration=registration).for_each_unit(subject_id=_PERSON)
         if family == "presence_corridors":
             return await mobility.save_corridor(
                 subject_id=_PERSON, corridor_id=id_, sequence=("Generated way",),

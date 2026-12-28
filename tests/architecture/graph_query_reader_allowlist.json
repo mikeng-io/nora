@@ -423,13 +423,14 @@
   {
     "module": "nora.infra.sql.aggregate_crossings",
     "symbol": "SqlAggregateCrossings.publish_crossings",
-    "fingerprint": "8041fbe1dbedb5bd6e68",
+    "fingerprint": "75a576a49b65c84e301f",
     "count": 1,
     "tables": "presence_stays",
     "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
     "guard": "guarded",
     "reachable_from": null,
-    "replaces": "119787c707d04b79e39c"
+    "replaces": "8041fbe1dbedb5bd6e68",
+    "replacement_reason": "The same guarded read, narrowed to the unit for which the stay is unusual."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -567,38 +568,8 @@
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.span_copies",
-    "fingerprint": "5103fdc90250450c33a2",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Reads the native placement key and its build copies for delete, relink, bucket writing, or registration. Consumers use only id and unit to reach the exact writes."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.span_copies",
-    "fingerprint": "5cfdf009bb1972115ce2",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Reads the native placement key and its build copies for delete, relink, bucket writing, or registration. Consumers use only id and unit to reach the exact writes."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.store_presence",
     "fingerprint": "996b3a4864b1c8697c3c",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Finds the native row being replaced and verifies whether the previous graph id retains another live placement before retirement."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.store_presence",
-    "fingerprint": "b7fef06f94041abfc58f",
     "count": 1,
     "census_omission": true,
     "guard": "excused",
@@ -2285,15 +2256,15 @@
   {
     "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore._build_scope",
-    "fingerprint": "b8a7e22b46c7f450b8cf",
+    "fingerprint": "96f1171861daeb59c087",
     "count": 1,
     "approved_rewrite": "held-rollup-coverage",
     "guard": "excused",
     "reachable_from": null,
-    "replaces": "96f1171861daeb59c087",
-    "replacement_reason": "Where no audience asks, the copy read is the whole one among the units the person is in now, no longer the one with the first key.",
+    "replaces": "3959d30c165b056de524",
+    "replacement_reason": "The placement-only witness considers just the requesting unit for legacy fallback and retains a revoked scoped copy as a blocker.",
     "excuse": "operational-metadata",
-    "proof": "The aggregate alias projects only unit for one build and subject; its times only order the copies. A revoked scoped copy must still displace the unplaced aggregate."
+    "proof": "The aggregate alias projects only unit for one build and subject. A revoked scoped copy must still displace the unplaced aggregate."
   },
   {
     "module": "nora.infra.sql.mobility",
@@ -2435,25 +2406,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact placed native row whose identity will be rewritten in the same transaction."
-  },
-  {
-    "module": "nora.infra.sql.mobility_writes",
-    "symbol": "MobilityWrites.delete_corridors",
-    "fingerprint": "ef5ca08b473d5f1a9ab5",
-    "count": 1,
-    "tables": "presence_corridors",
-    "purpose": "Selects old registered rows for retirement by output generation",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "operational-metadata",
-    "proof": "The write reads a sequence for the exact corridor IDs it retires.",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The write reads a sequence for the exact corridor IDs it retires.",
-      "proof_kind": "structural-columns",
-      "owner": "d7d8c2311d5d78bc5ae7"
-    }
   },
   {
     "module": "nora.infra.sql.notes",

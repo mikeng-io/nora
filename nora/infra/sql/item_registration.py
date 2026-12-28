@@ -231,6 +231,10 @@ class UnlinkedPersonError(RuntimeError):
     """A row that must be linked to its person names someone nobody holds: it is not written."""
 
 
+class UnitsUnreadError(RuntimeError):
+    """Nobody can say now which units a person is in."""
+
+
 class RegistrationScope:
     """The current process's policy and identity snapshot at a source write."""
 
@@ -394,6 +398,13 @@ class RegistrationScope:
     async def person_units(self, person: str) -> tuple[str, ...]:
         """The person's units; none too when membership is unavailable, so a source is kept."""
         return await self.known_person_units(person) or ()
+
+    async def units_now(self, person: str) -> tuple[str, ...]:
+        """The person's units, for what is worked out once and never looked at again. Raises
+        `UnitsUnreadError` while they cannot be read."""
+        if (units := await self.known_person_units(person)) is None:
+            raise UnitsUnreadError("who is in which unit cannot be read")
+        return units
 
     async def known_person_units(self, person: str) -> tuple[str, ...] | None:
         """The person's units, or None when membership could not be read."""

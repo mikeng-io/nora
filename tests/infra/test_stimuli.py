@@ -182,7 +182,8 @@ async def test_crossing_references_the_registered_aggregate_without_an_intention
     stay_store = SqlMobilityStore(engine, build_id=build)
     rows = (await _rows(engine, PRESENCE_STAYS)).values()
     (row,) = (r for r in rows if r["unit"] == _UNITS[0])
-    stays = await stay_store.stays_for_subject(subject_id=row["subject_id"])
+    stays = [(unit, stay) for stay in await stay_store.stays_for_subject(
+        subject_id=row["subject_id"]) for unit in (row["unit"], "generated-other", None)]
     stimuli = SqlGraphStimuli(engine)
     producer = SqlAggregateCrossings(engine)
     await producer.publish_crossings(build, ())
@@ -209,7 +210,8 @@ async def test_crossing_publication_rechecks_a_stay_after_forget(engine, forgott
     [target] = (await _rows(engine, PRESENCE_STAYS)).values()
     [revoked] = (await _rows(engine, forgotten)).values()
     mobility = SqlMobilityStore(engine, build_id=build)
-    stays = await mobility.stays_for_subject(subject_id=target["subject_id"])
+    stays = [(target["unit"], stay)
+             for stay in await mobility.stays_for_subject(subject_id=target["subject_id"])]
     assert len(stays) == 1
     producer = SqlAggregateCrossings(engine)
     stimuli = SqlGraphStimuli(engine)

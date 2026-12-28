@@ -317,8 +317,8 @@ async def test_a_long_history_cites_its_events_in_one_statement(engine):
 
 async def test_a_long_history_is_linked_to_its_place_in_one_statement(engine):
     record, build, starts = await _long_history(engine)
-    store = record.mobility.scoped(build)
     person = record.people[0]
+    [(_, store)] = await record.mobility.scoped(build).for_each_unit(subject_id=person)
     place = await store.save_place(
         subject_id=person, circle_id=record.circle, place_id=None, lat=_HERE[0], lng=_HERE[1],
         radius_m=50.0, kind="home", confidence=0.8, label=None, saved_place_id=None,
@@ -334,7 +334,8 @@ async def test_a_long_history_publishes_its_unusual_stays(engine):
     first = next(s for s in await record.mobility.stays_for_subject(subject_id=record.people[0])
                  if s.started_ts == _T0)
     crossed = [first, *(replace(first, started_ts=at) for at in starts[1:9_000])]
-    await SqlAggregateCrossings(engine).publish_crossings(build, crossed)
+    await SqlAggregateCrossings(engine).publish_crossings(
+        build, ((record.unit, stay) for stay in crossed))
     [stay] = await _rows(record, PRESENCE_STAYS, PRESENCE_STAYS.c.started_ts == _T0)
     assert [s.graph_id for s in await SqlGraphStimuli(engine).read(record.unit)
             if s.kind == "aggregate_crossing"] == [stay["graph_id"]]

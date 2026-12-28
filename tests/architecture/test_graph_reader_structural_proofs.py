@@ -23,14 +23,10 @@ from tests.architecture.test_graph_restore_copy_boundary import (
 )
 
 _REPLY_COLUMNS = {"id", "unit", "pass", "act_id", "act_kind", "verdict", "fulfils"}
-REVIEWED_PROJECTIONS = {
+DELIVERY_PROJECTIONS = {
     Site("nora.memory.adapters.proactive_claims", "_reply_recorded", key): _REPLY_COLUMNS
     for key in ("b0a8f0f9306decc1daa2", "af434516e1acc4f41902")
 } | {
-    # Whose copy of a person is read: only the unit leaves, the times order the copies.
-    Site("nora.infra.sql.mobility", "SqlMobilityStore._build_scope", "96f1171861daeb59c087"): {
-        "unit", "build_id", "subject_id", "state", "started_ts", "last_seen_ts",
-    },
     Site("nora.memory.adapters.delivery_arbitration", "_acts", "005dcf0eecfca9beb270"): {
         "id", "unit", "act_id", "act_kind", "verdict", "authority_intention", "destination",
         "asserted_at", "fulfils",
@@ -501,7 +497,7 @@ def require_mobility_overlap_proof(load: Callable[[str], str | None]) -> None:
     # requested bounds, and the scoped placement probe remains part of the read.
     for module, symbol, fingerprint in (
         ("nora.infra.sql.aggregate_revocations", "held_mobility_overlap", "78164d12341301dced9e"),
-        ("nora.infra.sql.mobility", "SqlMobilityStore._build_scope", "d94914825c431eb09bf5"),
+        ("nora.infra.sql.mobility", "SqlMobilityStore._build_scope", "96225ab839c17a3a98c4"),
         ("nora.location.adapters.tools.been", "_location_query__been_through._been_through",
          "670cc52e25c8ef362054"),
         ("nora.location.adapters.tools.routine_read", "_routine_read__withhold_unavailable",

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from itertools import product
 from typing import Any
 
 import sqlalchemy as sa
@@ -13,7 +14,6 @@ from nora.domain.presence_events import episode_events
 from nora.domain.rollup import FoldState, lineage_json, presence_lineage, stay_to_json
 from nora.infra.sql.aggregate_revocations import require_build_current
 from nora.infra.sql.aggregate_writes import AggregateWrites
-from nora.infra.sql.cognitive_graph_store import RowData
 from nora.infra.sql.presence_events import cite_episode_events, record_presence_events
 from nora.infra.sql.schema import (
     PRESENCE_CORRIDORS,
@@ -39,6 +39,8 @@ class MobilityWrites:
     _aggregates: AggregateWrites
     _presence_gap_ms: int
     _raise_stimuli: bool
+    _derives: bool
+    _audience_unit: str | None
 
     def _bound(self) -> int:
         if self._build_id is None:
@@ -47,6 +49,11 @@ class MobilityWrites:
             )
         return self._build_id
 
+    def _unit(self) -> str | None:
+        """The unit whose rows this writer changes, None for those of no unit."""
+        if not self._derives and self._aggregates.registration is not None:
+            raise RuntimeError("what is worked out needs a unit: use `for_each_unit`")
+        return self._audience_unit
 
     async def commit_fold(
         self,
@@ -56,50 +63,43 @@ class MobilityWrites:
         trips: list[Trip],
         state: FoldState,
     ) -> None:
-        """The fold's output and where it now stands, in ONE transaction: a
-        run that dies before this commits nothing, and the next one folds the
-        same events again from the same state, so no row is written twice."""
+        """The fold's output and where it now stands, in ONE transaction, so that a run that dies
+        before the end is folded again and writes no row twice. Raises, too, while nobody can say
+        which units the person is in."""
         build = self._bound()
         lineage = _lineage(subject_id)
+        units = await self._aggregates.written_units(subject_id)
         async with self._engine.begin() as conn:
-            for stay in stays:
-                await self._aggregates.store_presence(
-                    conn,
-                    PRESENCE_STAYS,
-                    {
-                        "subject_id": stay.subject_id,
-                        "person_id": stay.person_id,
-                        "circle_id": stay.circle_id,
-                        "started_ts": stay.started_ts,
-                        "ended_ts": stay.ended_ts,
-                        "lat": stay.lat,
-                        "lng": stay.lng,
-                        "radius_m": stay.radius_m,
-                        "fix_count": stay.fix_count,
-                        "address": stay.address,
-                        "build_id": build,
-                        "build_lineage": lineage,
-                    },
-                )
-            for trip in trips:
-                await self._aggregates.store_presence(
-                    conn,
-                    PRESENCE_TRIPS,
-                    {
-                        "subject_id": trip.subject_id,
-                        "person_id": trip.person_id,
-                        "circle_id": trip.circle_id,
-                        "started_ts": trip.started_ts,
-                        "ended_ts": trip.ended_ts,
-                        "distance_m": trip.distance_m,
-                        "avg_speed_kmh": trip.avg_speed_kmh,
-                        "fix_count": trip.fix_count,
-                        "sequence": list(trip.corridor),
-                        "corridor_id": trip.corridor_id,
-                        "build_id": build,
-                        "build_lineage": lineage,
-                    },
-                )
+            for unit, stay in product(units, stays):
+                await self._aggregates.store_presence(conn, PRESENCE_STAYS, {
+                    "subject_id": stay.subject_id,
+                    "person_id": stay.person_id,
+                    "circle_id": stay.circle_id,
+                    "started_ts": stay.started_ts,
+                    "ended_ts": stay.ended_ts,
+                    "lat": stay.lat,
+                    "lng": stay.lng,
+                    "radius_m": stay.radius_m,
+                    "fix_count": stay.fix_count,
+                    "address": stay.address,
+                    "build_id": build,
+                    "build_lineage": lineage,
+                }, unit=unit)
+            for unit, trip in product(units, trips):
+                await self._aggregates.store_presence(conn, PRESENCE_TRIPS, {
+                    "subject_id": trip.subject_id,
+                    "person_id": trip.person_id,
+                    "circle_id": trip.circle_id,
+                    "started_ts": trip.started_ts,
+                    "ended_ts": trip.ended_ts,
+                    "distance_m": trip.distance_m,
+                    "avg_speed_kmh": trip.avg_speed_kmh,
+                    "fix_count": trip.fix_count,
+                    "sequence": list(trip.corridor),
+                    "corridor_id": trip.corridor_id,
+                    "build_id": build,
+                    "build_lineage": lineage,
+                }, unit=unit)
             await self._emit_presence_events(
                 conn, build=build, subject_id=subject_id, stays=stays, trips=trips, state=state,
             )
@@ -223,36 +223,34 @@ class MobilityWrites:
                     .mappings()
                     .one()
                 )
-            picked = await self._aggregates.store_presence(conn, table, values, old=prior)
-            if picked is None:
+            if prior is not None and prior["unit"] != self._unit():
+                raise ValueError("the row is of another unit")
+            saved = await self._aggregates.store_presence(
+                conn, table, values, unit=self._unit(), old=prior)
+            if saved is None:
                 raise AssertionError("presence aggregate identity was not written")
-            # `picked` is the first unit's copy; the caller goes on with the one it named.
-            return picked if row_id is None else row_id
+            return saved
 
     async def delete_places(self, *, subject_id: str, place_ids: list[int]) -> None:
         if not place_ids:
             return
-        build = self._bound()
+        build, unit = self._bound(), self._unit()
         async with self._engine.begin() as conn:
-            ids = {
-                row["id"]
-                for place_id in place_ids
-                for row in await self._aggregates.span_copies(
-                    conn, PRESENCE_DERIVED_PLACES, place_id
-                )
-            }
             for table in (PRESENCE_OCCUPANCY, PRESENCE_PLACE_RHYTHM):
                 await self._aggregates.discard_rows(
                     conn,
                     table,
                     table.c.subject_id == subject_id,
                     table.c.build_id == build,
-                    table.c.place_id.in_(ids),
+                    table.c.unit.is_not_distinct_from(unit),
+                    table.c.place_id.in_(place_ids),
                 )
             await self._aggregates.discard_rows(
                 conn,
                 PRESENCE_DERIVED_PLACES,
-                PRESENCE_DERIVED_PLACES.c.id.in_(ids),
+                PRESENCE_DERIVED_PLACES.c.id.in_(place_ids),
+                PRESENCE_DERIVED_PLACES.c.build_id == build,
+                PRESENCE_DERIVED_PLACES.c.unit.is_not_distinct_from(unit),
             )
 
     async def _relink(
@@ -261,34 +259,22 @@ class MobilityWrites:
         subject_id: str,
         links: dict[int, int | None],
         table: sa.Table,
-        identities: sa.Table,
         link_column: str,
     ) -> None:
         if not links:
             return
-        build = self._bound()
+        build, unit = self._bound(), self._unit()
         by_identity: dict[int | None, list[int]] = {}
         for started_ts, identity in links.items():
             by_identity.setdefault(identity, []).append(started_ts)
         async with self._engine.begin() as conn:
             columns = table.c
-            mine = await self._aggregates.of_today(table, subject_id)
             for identity, started in by_identity.items():
-                target = sa.update(table).where(
-                    mine,
+                await conn.execute(sa.update(table).where(
                     columns.subject_id == subject_id, columns.build_id == build,
-                    columns.state == "live",
+                    columns.unit.is_not_distinct_from(unit), columns.state == "live",
                     columns.started_ts == sa.any_(sa.literal(started, sa.ARRAY(sa.BigInteger))),
-                )
-                copies = await self._aggregates.span_copies(
-                    conn, identities, identity,
-                ) if identity is not None else []
-                if not copies:
-                    await conn.execute(target.values(**{link_column: identity}))
-                for copy in copies:
-                    await conn.execute(target.where(
-                        columns.unit.is_not_distinct_from(copy["unit"]),
-                    ).values(**{link_column: copy["id"]}))
+                ).values(**{link_column: identity}))
 
     async def relink_stays(
         self, *, subject_id: str, links: dict[int, int | None],
@@ -296,8 +282,7 @@ class MobilityWrites:
         """Set each stay's `place_id` to exactly the reconciled value."""
         await self._relink(
             subject_id=subject_id, links=links,
-            table=PRESENCE_STAYS, identities=PRESENCE_DERIVED_PLACES,
-            link_column="place_id",
+            table=PRESENCE_STAYS, link_column="place_id",
         )
 
     async def replace_occupancy(
@@ -308,39 +293,25 @@ class MobilityWrites:
         bins: dict[int, int],
         now_ms: int,
     ) -> None:
-        """Replace the covered buckets of a place in each observing unit."""
-        build = self._bound()
+        """Replace the covered buckets of a place."""
+        build, table = self._bound(), PRESENCE_OCCUPANCY
         async with self._engine.begin() as conn:
-            copies = await self._aggregates.span_copies(conn, PRESENCE_DERIVED_PLACES, place_id)
-            for place in copies or [{"id": place_id, "unit": None}]:
-                table = PRESENCE_OCCUPANCY
-                where = (
-                    table.c.subject_id == subject_id,
-                    table.c.build_id == build,
-                    table.c.place_id == place["id"],
-                )
-                await self._aggregates.discard_rows(
-                    conn,
-                    table,
-                    *where,
-                    table.c.hour_of_week.not_in(bins),
-                )
-                for hour, dwell in sorted(bins.items()):
-                    await self._bucket(
-                        conn,
-                        table,
-                        place,
-                        {
-                            "subject_id": subject_id,
-                            "place_id": place["id"],
-                            "hour_of_week": hour,
-                            "dwell_ms": dwell,
-                            "updated_ts": now_ms,
-                            "build_id": build,
-                            "build_lineage": _lineage(subject_id),
-                        },
-                        "uq_occupancy_bin",
-                    )
+            await self._aggregates.discard_rows(
+                conn, table,
+                table.c.subject_id == subject_id, table.c.build_id == build,
+                table.c.unit.is_not_distinct_from(self._unit()),
+                table.c.place_id == place_id, table.c.hour_of_week.not_in(bins),
+            )
+            for hour, dwell in sorted(bins.items()):
+                await self._bucket(conn, table, {
+                    "subject_id": subject_id,
+                    "place_id": place_id,
+                    "hour_of_week": hour,
+                    "dwell_ms": dwell,
+                    "updated_ts": now_ms,
+                    "build_id": build,
+                    "build_lineage": _lineage(subject_id),
+                }, "uq_occupancy_bin")
 
     async def upsert_rhythm(
         self,
@@ -355,32 +326,23 @@ class MobilityWrites:
         now_ms: int,
     ) -> None:
         async with self._engine.begin() as conn:
-            copies = await self._aggregates.span_copies(conn, PRESENCE_DERIVED_PLACES, place_id)
-            for place in copies or [{"id": place_id, "unit": None}]:
-                await self._bucket(
-                    conn,
-                    PRESENCE_PLACE_RHYTHM,
-                    place,
-                    {
-                        "subject_id": subject_id,
-                        "place_id": place["id"],
-                        "mean_arrival_minute": mean_arrival_minute,
-                        "mean_departure_minute": mean_departure_minute,
-                        "duration_median_ms": duration_median_ms,
-                        "duration_mad_ms": duration_mad_ms,
-                        "sample_count": sample_count,
-                        "updated_ts": now_ms,
-                        "build_id": self._bound(),
-                        "build_lineage": _lineage(subject_id),
-                    },
-                    "presence_place_rhythm_pkey",
-                )
+            await self._bucket(conn, PRESENCE_PLACE_RHYTHM, {
+                "subject_id": subject_id,
+                "place_id": place_id,
+                "mean_arrival_minute": mean_arrival_minute,
+                "mean_departure_minute": mean_departure_minute,
+                "duration_median_ms": duration_median_ms,
+                "duration_mad_ms": duration_mad_ms,
+                "sample_count": sample_count,
+                "updated_ts": now_ms,
+                "build_id": self._bound(),
+                "build_lineage": _lineage(subject_id),
+            }, "presence_place_rhythm_pkey")
 
     async def _bucket(
         self,
         conn: AsyncConnection,
         table: sa.Table,
-        place: RowData,
         values: dict[str, Any],
         conflict: str,
     ) -> None:
@@ -391,7 +353,7 @@ class MobilityWrites:
                     conn,
                     table,
                     values,
-                    unit=place["unit"],
+                    unit=self._unit(),
                 )
             )
         if table is PRESENCE_OCCUPANCY:
@@ -439,13 +401,13 @@ class MobilityWrites:
             return
         async with self._engine.begin() as conn:
             table = PRESENCE_CORRIDORS
-            selected = sa.select(table.c.sequence).where(table.c.id.in_(corridor_ids))
             await self._aggregates.discard_rows(
                 conn,
                 table,
                 table.c.subject_id == subject_id,
                 table.c.build_id == self._bound(),
-                table.c.sequence.in_(selected),
+                table.c.unit.is_not_distinct_from(self._unit()),
+                table.c.id.in_(corridor_ids),
             )
 
     async def relink_trips(
@@ -455,6 +417,5 @@ class MobilityWrites:
         the given value, the corridor twin of `relink_stays`."""
         await self._relink(
             subject_id=subject_id, links=links,
-            table=PRESENCE_TRIPS, identities=PRESENCE_CORRIDORS,
-            link_column="corridor_id",
+            table=PRESENCE_TRIPS, link_column="corridor_id",
         )

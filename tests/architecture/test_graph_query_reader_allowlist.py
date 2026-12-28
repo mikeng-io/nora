@@ -63,10 +63,10 @@ from tests.architecture.test_graph_blob_custody import (
     require_blob_custody_boundary,
 )
 from tests.architecture.test_graph_reader_structural_proofs import (
+    DELIVERY_PROJECTIONS,
     HELD_BUILD_IMAGE,
     MOBILITY_COVERAGE,
     PORTAL_DELETE_SITES,
-    REVIEWED_PROJECTIONS,
     computed_registration_writes,
     keyed_write_bases,
     reader_classification,
@@ -129,7 +129,7 @@ _NARROWED_PROJECTIONS = {
         {"conversation_id", "is_nora"},
     Site("nora.infra.sql.act_item_planes", "executor_item_planes", "0eb41d02214f817ed50c"):
         _STRUCTURAL_READ_COLUMNS | _PROVENANCE_COLUMNS | {"executor"},
-    **REVIEWED_PROJECTIONS,
+    **DELIVERY_PROJECTIONS,
     Site("nora.memory.adapters.stored_aggregate_planes", "AggregatePlanes._platform_head",
          "2fbfbfa13d8482a32061"):
         _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage"},

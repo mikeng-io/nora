@@ -204,13 +204,15 @@ async def _seed_mobility(mobility, label):
     subject = "grant_carver"
     stays = [replace(stay, circle_id=CIRCLE_ID) for stay in _history(6)]
     await writer.commit_fold(subject_id=subject, stays=stays, trips=[], state=FoldState())
-    place = await writer.save_place(
-        subject_id=subject, circle_id=CIRCLE_ID, place_id=None,
-        lat=1.0, lng=2.0, radius_m=100.0, kind="home", confidence=1.0,
-        label=label, saved_place_id="generated-place", first_seen_ts=stays[0].started_ts,
-        last_seen_ts=stays[-1].ended_ts,
-    )
-    await writer.relink_stays(subject_id=subject, links={stay.started_ts: place for stay in stays})
+    for _, own in await writer.for_each_unit(subject_id=subject):
+        place = await own.save_place(
+            subject_id=subject, circle_id=CIRCLE_ID, place_id=None,
+            lat=1.0, lng=2.0, radius_m=100.0, kind="home", confidence=1.0,
+            label=label, saved_place_id="generated-place", first_seen_ts=stays[0].started_ts,
+            last_seen_ts=stays[-1].ended_ts,
+        )
+        await own.relink_stays(
+            subject_id=subject, links={stay.started_ts: place for stay in stays})
 
 
 async def _assert_mobility_withheld(tools, *place_names):
