@@ -1,0 +1,6 @@
+/* read in two halves */
+.cp-halves { columns: 2 400px; column-gap: 64px; }
+.cp-halves > section { break-inside: avoid; padding-bottom: 40px; }
+@media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
+  .cp-halves > section { padding-bottom: 22px; } .cp-part ~ .cp-halves { columns: auto; }
+}
