@@ -4,6 +4,7 @@ looping, even when the read lands on a moment it is `running`."""
 from __future__ import annotations
 
 import importlib.util
+import json
 from pathlib import Path
 
 import pytest
@@ -60,6 +61,23 @@ def test_digest_readback_keeps_missing_and_stale_services_in_denominator(monkeyp
     assert vd.service_errors(actual, expected) == [
         'analytics: expected exactly one container, found 0',
         'presence: image differs from release']
+
+
+def test_a_command_run_once_is_no_second_container_of_its_service(monkeypatch):
+    """A killed `compose run nora …` stays made, and would fail every release after it."""
+    vd = _load()
+
+    def made(name, running, oneoff):
+        return {'Id': name, 'Name': f'/{name}', 'Image': 'sha256:new', 'RestartCount': 0,
+                'State': {'Running': running}, 'Config': {'Labels': {
+                    'com.docker.compose.project': 'nora', 'com.docker.compose.service': 'nora',
+                    'com.docker.compose.oneoff': oneoff}}}
+    rows = [made('nora', True, 'False'), made('nora-nora-run-1', False, 'True')]
+    monkeypatch.setattr(vd, '_docker', lambda *a: json.dumps(rows) if a[0] == 'container'
+                        else 'nora\nnora-nora-run-1')
+    actual = vd.containers_for_services('nora', {'nora'})
+    assert [row['container_id'] for row in actual] == ['nora']
+    assert vd.service_errors(actual, {'nora': 'sha256:new'}) == []
 
 
 @pytest.mark.parametrize(('container_id', 'restarts', 'accepted'), [

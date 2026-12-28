@@ -40,6 +40,29 @@ test('owned lifecycle logs declare severity and retain the artifact version', as
   await tracer.shutdown();
 });
 
+test('a line and a span say which agent of the host they are of, and nothing where there is one', async () => {
+  const written = (env) => {
+    const lines = [];
+    const [original, before] = [console.log, process.env.OTEL_RESOURCE_ATTRIBUTES];
+    console.log = (line) => lines.push(JSON.parse(line));
+    if (env) process.env.OTEL_RESOURCE_ATTRIBUTES = env; else delete process.env.OTEL_RESOURCE_ATTRIBUTES;
+    try { jlog('capture.replay'); } finally {
+      console.log = original;
+      if (before === undefined) delete process.env.OTEL_RESOURCE_ATTRIBUTES;
+      else process.env.OTEL_RESOURCE_ATTRIBUTES = before;
+    }
+    return lines[0]['service.namespace'];
+  };
+  assert.equal(written('service.namespace=tim'), 'tim');
+  assert.equal(written(''), undefined);
+  const exporter = new InMemorySpanExporter();
+  const tracer = initTracing({ exporter, env: { OTEL_RESOURCE_ATTRIBUTES: 'a=b,service.namespace=tim' } });
+  tracer.startSpan('synthetic').end();
+  await tracer.flush();
+  assert.equal(exporter.getFinishedSpans()[0].resource.attributes['service.namespace'], 'tim');
+  await tracer.shutdown();
+});
+
 const EVENT = {
   type: 'message', id: '3EB0F1', chat_jid: '152099@g.us', is_group: true,
   from_me: false, sender_jid: '85290000100@s.whatsapp.net',

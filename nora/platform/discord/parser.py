@@ -24,6 +24,7 @@ from ...domain.observations import (
     RoomPayload,
     SourceScope,
 )
+from .self_id import is_bot
 from .snowflake import timestamp_ms as _timestamp_ms
 
 log = logging.getLogger("nora.discord.parser")
@@ -206,7 +207,7 @@ def parse_discord_message(
             # discord.py's own flag, true for @everyone and @here and only when the sender may
             # use them; the text alone never counts.
             tags_everyone=getattr(message, "mention_everyone", False) is True,
-            quote=_quoted(message.reference),
+            by_bot=is_bot(message.author), quote=_quoted(message.reference),
             media=refs,
             thread="" if parent_id is None else str(message.channel.id),
             # The snowflake, which is the ONLY way Discord's reaction endpoint
@@ -268,6 +269,7 @@ def parse_discord_reaction(
                  "removed": removed},
             touch=Touch(kind="reaction", target=EditTarget(message_id=message_id),
                         emoji=emoji, removed=removed),
+            by_bot=is_bot(getattr(payload, "member", None)),  # absent where one is taken back
         )
     except Exception:
         log.exception("unparseable discord reaction, skipping")
@@ -304,8 +306,6 @@ def parse_discord_delete(
     except Exception:
         log.exception("unparseable discord delete, skipping")
         return None
-
-
 
 
 def _message_scope(message: Any, account_key: str) -> SourceScope:
@@ -366,7 +366,7 @@ def parse_discord_poll_definition(
             anonymous=False, state="open", close_ms=close_ms,
             parent_ref=f"msg:{message.id}"),
         target=EditTarget(message_id=str(message.id)),
-        actor_id=str(message.author.id), actor_status="known",
+        actor_id=str(message.author.id), actor_status="known", by_bot=is_bot(message.author),
         occurred_ms=_timestamp_ms(message.id), time_quality="upstream")
 
 
@@ -550,7 +550,7 @@ def parse_discord_message_metadata(
         object_ref=f"msg:{message.id}", operation="create",
         payload=MessageMetadataPayload(forward_origin=origin),
         target=EditTarget(message_id=str(message.id)),
-        actor_id=str(message.author.id), actor_status="known",
+        actor_id=str(message.author.id), actor_status="known", by_bot=is_bot(message.author),
         occurred_ms=_timestamp_ms(message.id), time_quality="upstream")
 
 

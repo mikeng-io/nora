@@ -9,7 +9,7 @@ from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
 revision = "0238_activity_reasons"
-down_revision = "0236_unnamed_on_lists"
+down_revision = "0237_history_kept_from_processes"
 branch_labels = None
 depends_on = None
 
