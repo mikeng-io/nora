@@ -13,7 +13,7 @@ vi.mock("./Usage", async () => {
   const { DataTable } = await import("./DataTable");
   type File = { id: string; size: number };
   const files = Array.from({ length: 60 }, (_, i): File => ({ id: `f${i + 1}`, size: i }));
-  return { UsagePage: () => <><h1>Files</h1><DataTable<File> label="Files" rows={files} columns={[{ id: "name", name: "File", cell: (f) => f.id }, { id: "size", name: "KB", cell: (f) => f.size, number: true, by: (f) => f.size }]} id={(f) => f.id} to={(f) => `/panel/usage/${f.id}`} short={(f) => ({ value: f.size })} /></> };
+  return { UsagePage: () => <><h1>Files</h1><DataTable<File> label="Files" rows={files} columns={[{ id: "name", name: "File", cell: (f) => f.id }, { id: "size", name: "KB", cell: (f) => f.size, number: true, by: (f) => f.size }]} id={(f) => f.id} to={(f) => `/panel/prices/${f.id}`} short={(f) => ({ value: f.size })} /></> };
 });
 
 let box: HTMLElement, root: Root;
@@ -64,9 +64,9 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
   onPhone.set(phone);
   await go("/panel/usage?sort=-size&page=2");
   await sees(() => expect(first()).toBe("f35"));
-  expect(main().querySelector(link)!.getAttribute("href")).toBe("/panel/usage/f35");
+  expect(main().querySelector(link)!.getAttribute("href")).toBe("/panel/prices/f35");
   await press(phone ? main().querySelector(link) : main().querySelector("tbody td"));
-  await sees(() => expect(here()).toBe("/panel/usage/f35"));
+  await sees(() => expect(here()).toBe("/panel/prices/f35"));
   if (phone) {
     const way = () => box.querySelector(".cp-bar a");
     await sees(() => expect(way()?.getAttribute("href")).toBe("/panel/usage?sort=-size&page=2"));
