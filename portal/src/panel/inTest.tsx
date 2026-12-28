@@ -51,10 +51,10 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   return { client };
 }
 /** Waits until something is there. It is not done by `act`, within which React holds back what it draws until all of it has ended: so what is there for a while alone is seen as well. */
-export async function sees(is: () => void) {
+export async function sees(is: () => void, timeout = 4_000) {
   const world = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   world.IS_REACT_ACT_ENVIRONMENT = false;
-  try { await vi.waitFor(is, { timeout: 4_000 }); }
+  try { await vi.waitFor(is, { timeout }); }
   finally { world.IS_REACT_ACT_ENVIRONMENT = true; }
 }
 export const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });

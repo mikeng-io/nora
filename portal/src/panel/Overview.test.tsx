@@ -307,6 +307,19 @@ test("every chart can be read as a table, and no drawing is read out", async () 
   expect(main().querySelector(".cp-chart [tabindex='0']")).toBeNull();
 });
 
+test("while the page tells the time again its charts stand as they were drawn", async () => {
+  const own = Element.prototype.getBoundingClientRect;
+  Element.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 600, 280);
+  onTestFinished(() => { Element.prototype.getBoundingClientRect = own; });
+  await open("overview");
+  const ages = () => [...card("Connections").querySelectorAll(".small")].map((x) => x.textContent).join(), drawn = () => [...main().querySelectorAll(".recharts-bar-rectangles > *, .recharts-area > *")];
+  await sees(() => expect(drawn().length).toBeGreaterThan(4));
+  const before = ages(), bars = drawn();
+  // A minute of the sample passes, which takes some seconds.
+  await sees(() => expect(ages()).not.toBe(before), 15_000);
+  expect(bars.filter((b) => !b.isConnected)).toEqual([]);
+});
+
 test("a part that can't be read says so for itself, and the others stand", async () => {
   await answering(() => ({ counts: () => { throw new TypeError("no line"); } }));
   await open("overview");
