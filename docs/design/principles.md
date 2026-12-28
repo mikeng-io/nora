@@ -65,10 +65,17 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     shares theirs there. Where it was itself is always its own to hear there. What Nora concluded
     from where people were follows the same rule.
 
+## What is held of somebody who was not there
+
+13. **What was held about somebody before they joined is closed to them.** What the others said of an
+    [acquaintance](cognition/acquaintances.md) is used neither in a room that person is now among the people of
+    nor in their own private chat. The others keep it in theirs. A plan they are only part of stays open. An
+    account Nora cannot place closes it in that room when she believes that it is theirs.
+
 ## One check
 
 Every record's **sources** can be told from it: the room it was written in, every room it was made
-from, or the unit it was given to. It also says whose location or play it rests on. Every search, call, note, page and message asks one question
+from, or the unit it was given to. It also says whose location or play it rests on, and which acquaintance it tells something of. Every search, call, note, page and message asks one question
 before anything is shown:
 
 > Is everybody here among the people of each source?
@@ -76,7 +83,7 @@ before anything is shown:
 - Yes: it may be used. No: it reads as a record that does not exist. When it could not be decided,
   because a list could not be read, Nora could not look there, and that is never *nothing*. It closes
   only what depends on that list.
-- In the one room it came from, a record may always be used, whoever is there. What it also takes from
+- In the one room it came from, a record may be used whoever is there, but for 13. What it also takes from
   the unit, such as where somebody was, follows 10 and 12 in that room too. The people of the
   unit are those its rooms allow by name to look, never whoever an open room lets in. A record without a source is used nowhere.
 - When nobody is here, as when she thinks over what came in, she may use the rooms of one unit
@@ -85,7 +92,7 @@ before anything is shown:
 - It is asked before a search picks its results, so that nothing is counted, hinted at or pushed
   out by what may not be shown.
 - It is asked with the people of today. Whoever leaves a room loses what came from it, in their
-  private chat too. Whoever joins gains it.
+  private chat too. Whoever joins gains it, but for what was held about themselves (13).
 - It is code, never an instruction to Nora to keep something to herself.
 - No feature answers this question for itself: everything asks **Clearance**, on the one
   [read path](system/read-path.md). A part may be stricter, with its reason and a test, such as what a
@@ -107,3 +114,4 @@ Anna, Ben and Carl are in the unit. All three are in *Friends*; only Anna and Be
 | a place saved for the unit | yes | yes | yes | yes |
 | an evening of Anna and Ben, known from where they were; location is on in *Friends* alone | yes | no | yes | yes |
 | the same, while a guest is in *Friends* | no | no | yes | yes |
+| what was said in *Friends* about Carl before he joined, as far as a note holds it | no | yes | yes | no |

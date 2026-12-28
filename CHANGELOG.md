@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.66](https://github.com/mikeng-io/nora/compare/v8.0.65...v8.0.66) (2026-12-28)
+
+
+### Features
+
+* **registry:** name groups, servers and rooms by an id nobody chose ([1805c8a](https://github.com/mikeng-io/nora/commit/1805c8abb7cd39d714b4dbfcfd8629d01f3b054b))
+
+
+### Bug Fixes
+
+* **instance:** ask the object store without waiting for the end of an input ([50313d3](https://github.com/mikeng-io/nora/commit/50313d3bedf386b7bf4581ae0109b1ec0ffca16f))
+* **portal:** cure what no part of the web app's work took ([25b8c99](https://github.com/mikeng-io/nora/commit/25b8c994690c16fb0e855f3588718c9590c1f3bd))
+* **portal:** make button names hold the words on the button ([1c5a1aa](https://github.com/mikeng-io/nora/commit/1c5a1aa381a3d8b26658cbdeb00ce4048cdf2250))
+* **portal:** name the panel menu as a landmark and skip no heading level ([df2ca7f](https://github.com/mikeng-io/nora/commit/df2ca7fa73e3b2e5e80aeb7e61b59a8135e83799))
+* **registry:** keep one id through a copy, and ask for PostgreSQL 18 ([3886387](https://github.com/mikeng-io/nora/commit/38863877f8ab8f3f8d7df466c1184ef783b7f773))
+
 ## [8.0.65](https://github.com/mikeng-io/nora/compare/v8.0.64...v8.0.65) (2026-12-28)
 
 
