@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.81](https://github.com/mikeng-io/nora/compare/v8.0.80...v8.0.81) (2026-12-28)
+
+
+### Bug Fixes
+
+* **memory:** keep what a search found beside a note changed too often to follow ([49ad95c](https://github.com/mikeng-io/nora/commit/49ad95c61977fbb5d97776a3d68a29f445c0786b))
+
 ## [8.0.80](https://github.com/mikeng-io/nora/compare/v8.0.79...v8.0.80) (2026-12-28)
 
 
