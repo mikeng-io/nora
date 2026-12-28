@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
 import hashlib
 import html
 import time
@@ -36,7 +37,8 @@ class TelegramOidc:
 
     changes: dict[str, Any] = field(default_factory=dict)
     signs: str = "RS256"
-    away: str = ""  # a path that answers 502, or `silent`
+    away: str = ""  # a path that answers 502, or `silent`: nothing until it `speaks`, then 502
+    speaks: asyncio.Event = field(default_factory=asyncio.Event)
     used_codes_still_count: bool = False
     asked: list[str] = field(default_factory=list)
     people: dict[str, int] = field(default_factory=dict)  # whom the page offers, by name
@@ -72,7 +74,9 @@ class TelegramOidc:
     async def _down(self, request: web.Request) -> bool:
         self.asked.append(request.path)
         if self.away == "silent":
-            await asyncio.sleep(30)
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.speaks.wait(), 30)
+            return True
         return self.away == request.path
 
     async def _token(self, request: web.Request) -> web.Response:

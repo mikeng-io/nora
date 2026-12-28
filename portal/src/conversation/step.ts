@@ -1,5 +1,6 @@
 import { useRouter } from "@tanstack/react-router";
 import { useEffect } from "react";
+import { keptTalk } from "../shell/newer";
 import { beside, talk } from "./state";
 
 declare module "@tanstack/react-router" {
@@ -13,6 +14,8 @@ export function useStep() {
   useEffect(() => {
     const stepped = () => !!history.location.state.talk, over = () => !beside.get();
     let at = history.location.pathname;
+    const kept = keptTalk();
+    if (kept && over() && stepped()) talk.open.set(true);
     // A step that a reload left behind has nothing to close.
     if (stepped() && !talk.open.get()) history.back();
     const off = [
@@ -32,6 +35,7 @@ export function useStep() {
         talk.open.set(stepped());
       }),
     ];
+    if (kept && over() && !stepped()) talk.open.set(true);
     return () => off.forEach((stop) => stop());
   }, [history]);
 }

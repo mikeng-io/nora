@@ -11,12 +11,11 @@ from types import MappingProxyType
 from typing import Any, Literal
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import split_room
 from nora.infra.sql.cognitive_graph_schema import (
-    CLAIM,
-    INTENTION,
     NORA_ACT,
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
@@ -63,13 +62,37 @@ class ActDone:
     did: Deed | None = None
 
 
+ToolError = Literal["timeout", "refused", "not_found", "error"]
+#: How a use ended, by the status its result gave. One that is not here, as an outside tool may
+#: give, says nothing that can be relied on.
+_ENDED: Mapping[str, tuple[Verdict, ToolError | None]] = MappingProxyType({
+    **dict.fromkeys(("ok", "success", "partial", "nothing_found", "ambiguous", "admitted",
+                     "queued", "started", "held_for_review"), ("done", None)),
+    **dict.fromkeys(("refused", "denied"), ("failed", "refused")),
+    "not_found": ("failed", "not_found"), "timeout": ("failed", "timeout"),
+    **dict.fromkeys(("error", "failed", "unavailable", "bad_arguments", "conflict", "expired"),
+                    ("failed", "error")),
+})
+
+
+@dataclass(frozen=True, slots=True)
+class ToolUse:
+    """`seconds` and `size`, the bytes of the result, are None where they were not measured."""
+
+    at: datetime
+    tool: str
+    state: Verdict
+    error: ToolError | None
+    found_nothing: bool
+    seconds: float | None
+    size: int | None
+
+
 @dataclass(frozen=True, slots=True)
 class PassSteps:
     calls: tuple[CallMade, ...]
-    uses: tuple[tuple[datetime, str], ...]
+    uses: tuple[ToolUse, ...]
     acts: tuple[ActDone, ...]
-    claims: int
-    intentions: int
 
 
 def verdict_of() -> sa.ColumnElement[str]:
@@ -92,7 +115,13 @@ async def pass_steps(conn: AsyncConnection, unit: str, id_: str) -> PassSteps:
         _C.at, _C.job, _C.model, _C.served_model, _C.duration_ms, _C.outcome, _C.input_tokens,
         _C.cached_tokens, _C.output_tokens,
     ).where(_C.pass_id == id_, _C.unit_key == unit).order_by(_C.at, _C.id))).all()
-    uses = (await conn.execute(sa.select(_OUT.asserted_at, tool_of().label("tool")).where(
+    text = _OUT.content[0].astext
+    record = sa.case((sa.func.pg_input_is_valid(text, "jsonb"), sa.cast(text, pg.JSONB)))
+    uses = (await conn.execute(sa.select(
+        _OUT.asserted_at, tool_of().label("tool"),
+        *(sa.func.jsonb_extract_path_text(record, name).label(name)
+          for name in ("status", "seconds", "bytes")),
+    ).where(
         _OUT.unit == unit, _OUT["pass"] == id_, _OUT.output_kind == "tool_call",
         _OUT.state == "live", graph_visible(NORA_PASS_OUTPUT),
     ).order_by(_OUT.asserted_at, _OUT.id))).all()
@@ -101,17 +130,22 @@ async def pass_steps(conn: AsyncConnection, unit: str, id_: str) -> PassSteps:
         sa.case((_ACT.destination == _ACT.origin_room, _ACT.destination)).label("here"),
     ).where(_ACT.unit == unit, _ACT["pass"] == id_, _ACT.state == "live",
             graph_visible(NORA_ACT)).order_by(_ACT.asserted_at, _ACT.id))).all()
-    kept = (await conn.execute(sa.select(
-        _kept(CLAIM, unit, id_).label("claims"), _kept(INTENTION, unit, id_).label("intentions"),
-    ))).one()
     return PassSteps(
         tuple(CallMade(*row) for row in calls),
-        tuple((row.asserted_at, row.tool) for row in uses if row.tool is not None),
-        tuple(_done(row) for row in acts if row.act_kind == "delivery" or row.executor in DID),
-        kept.claims, kept.intentions)
+        tuple(_use(row) for row in uses if row.tool is not None),
+        tuple(_done(row) for row in acts if row.act_kind == "delivery" or row.executor in DID))
 
 
-def _kept(table: sa.Table, unit: str, id_: str) -> sa.ScalarSelect[int]:
+def _use(row: Any) -> ToolUse:
+    state, error = _ENDED.get(row.status, ("uncertain", None))
+    return ToolUse(row.asserted_at, row.tool, state, error, row.status == "nothing_found",
+                   None if row.seconds is None else float(row.seconds),
+                   None if row.bytes is None else int(row.bytes))
+
+
+def kept(
+    table: sa.Table, unit: sa.ColumnElement[str], id_: sa.ColumnElement[str],
+) -> sa.ScalarSelect[int]:
     """How many it wrote. One that was forgotten since is not counted."""
     return sa.select(sa.func.count()).select_from(table).where(
         table.c.unit == unit, table.c["pass"] == id_, table.c.state != "tombstoned",

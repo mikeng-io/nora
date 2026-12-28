@@ -203,7 +203,7 @@ async def test_an_answer_counts_once_and_only_in_the_browser_that_asked(
     answer = telegram.approve(url, ASH)
     other, other_url = await _begin(door)
     theirs = {**answer, "state": parse_qs(urlsplit(other_url).query)["state"][0]}
-    made_up = ceremony.replace(ceremony[:4], "0000", 1)
+    made_up = ("1" if ceremony[0] == "0" else "0") + ceremony[1:]
     for tab, brought in ((other, answer), (ceremony, theirs), (other, theirs), (made_up, answer)):
         assert await _finish(door, tab, brought) == REFUSED
     assert await _sessions(door, person) == 0
@@ -240,6 +240,10 @@ async def test_while_telegram_or_its_keys_are_away_it_is_unavailable(
 async def test_a_silent_telegram_takes_no_connection_of_orys(
     world: Beside, telegram: TelegramOidc, ory: Any,
 ) -> None:
+    # Nora waits for Telegram until the test ends its silence, however slow the machine is.
+    cfg = tomllib.loads(world.config.read_text())
+    cfg["identity"]["managed"]["timeout_seconds"] = 60.0
+    world.config.write_text(tomli_w.dumps(cfg))
     async with world.door() as door:
         orys: Any = door.process.parts.shared.ory
         # So few that some that hang would take them all, and no idle one to use past the limit.
@@ -248,11 +252,12 @@ async def test_a_silent_telegram_takes_no_connection_of_orys(
         _, _, token = await _sign_in(door, telegram, ASH)
         telegram.away, telegram.asked = "silent", []
         waiting = [asyncio.create_task(_sign_in(door, telegram, ASH)) for _ in range(4)]
-        async with asyncio.timeout(3):
+        async with asyncio.timeout(30):  # past it only if they do take one
             while len(telegram.asked) < 2:  # noqa: ASYNC110 — what reached the stand-in is polled
                 await asyncio.sleep(0.01)
             _, session = await door.process.parts.sessions.whoami(token)
         assert session is not None and not any(task.done() for task in waiting)
+        telegram.speaks.set()
         assert await asyncio.gather(*waiting) == [UNAVAILABLE] * 4
 
 
