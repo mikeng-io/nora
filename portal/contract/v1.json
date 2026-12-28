@@ -11562,6 +11562,11 @@
       "title": "Runs Known",
       "type": "boolean"
      },
+     "slug": {
+      "description": "Its short name, as an address holds it: `reasoning-effort`.",
+      "title": "Slug",
+      "type": "string"
+     },
      "standard": {
       "description": "Whether nothing is set, so that the default holds.",
       "title": "Standard",
@@ -11604,6 +11609,7 @@
     },
     "required": [
      "id",
+     "slug",
      "area",
      "words",
      "kind",
