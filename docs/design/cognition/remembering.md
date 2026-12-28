@@ -205,6 +205,36 @@ everything:
 - **The rule is one for every kind of point and every caller**, is set by measuring on past moments, and is not changed for one of them.
   Nora does not set it: what she liked to find would come nearer each time, and she would see less and less of the rest.
 
+## What comes back
+
+A walk brings back **one small piece of the graph**, in the same form for whoever asked. It is no list of hits, and no text that code
+wrote about them:
+
+| part | holds | among friends |
+|---|---|---|
+| **where it started** | the points of the present, and of her mind | the next dinner; Ben; "nobody left out" |
+| **what is hers** | promises, wants, what she meant to come back to, what she expects and guesses, each with what it touches here | promised Ana an evening with everybody |
+| **what is open** | requests, commitments of others, open matters, with who, by when and what is at stake | Ben books by Thursday; which place? |
+| **what is alike** | the happenings side by side, by their parts | two dinners |
+| **what stands out** | the same, what differs, where ways meet, a bridge, a missing link | the photo after both; Ana and Carl never together, a pizza with each |
+| **the ways** | from start to end, by the kinds of their links | next dinner, part of the Friday dinners, last dinner, what came of it |
+| **the edge of it** | what was near and left out, where it stopped, what could not be read | twelve more by way of Ben |
+
+- **Hers and what is open come first and are never left out for want of room.** What is only alike gives way before them.
+- **Each point says what it is in one line and has a handle**, so that whoever reads can open it or walk on from it. The whole of it
+  comes only when it is opened.
+- **One answer, and each reader shows of it what it needs**, by the [one renderer of each kind](context.md#presentation-blocks):
+
+| reader | is shown | goes on |
+|---|---|---|
+| **reflection** | all of it, for one gathering | as far as something new connects |
+| **a reply** | hers, what is open, what stands out | once or twice, while the answer can wait |
+| **a call** | what is hers and open, in a few lines | hardly ever |
+| **a page for people** | the points and ways, as a picture or a list | by a tap |
+
+- **It is told in the order of a thought**: where am I, what do I owe, what is open, when was it like this, what is strange about it. A
+  row of a table for what is alike, a short line for each way, and never a list of links.
+
 ## Where the ways come from
 
 A walk goes no further than the links. Where every link ends at a person or a room, the graph is a star: everything is

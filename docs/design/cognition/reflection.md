@@ -166,7 +166,8 @@ it](story.md#what-the-graph-adds). Then she answers two questions, and writes on
   the [engagement loop](loop.md#two-loops-over-one-graph).
 - Her intention says in its own words which want it is for, and rests on the beliefs that make it sensible and on a
   want that grew. Its conditions are what she expects of it, so that she can be wrong about it too.
-- No step asks for a note per change, and no count of notes is a measure of a reflection.
+- **She joins first and writes after**: what belongs to what, and only then in words [what no link can say](links.md#what-is-still-said-in-words).
+  No step asks for a note per change, and no count of notes is a measure of a reflection.
 
 ## Organising what she holds
 

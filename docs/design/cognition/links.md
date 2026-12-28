@@ -128,6 +128,23 @@ reconsideration.
   never touches the other.
 - **What is said in links is read from them.** Who owes a matter and to whom is the link; the [label](claims.md#the-label) shows it.
 
+## What is still said in words
+
+**What the points and links already say is never written again as a note.** That Ana and Ben ate at the grill on Friday is a happening
+with its links; a sentence about it adds nothing, gets old, and hides that nothing was understood. Words are for what no link can
+say, and they stand on a point as one short sentence:
+
+| in links alone | in a few words, and linked |
+|---|---|
+| who was where, when, with whom | what somebody is like, or cannot stand |
+| what a talk is about, what a picture shows | why something may be so, as a [guess](claims.md#parts-of-a-profile) |
+| what is part of what, what came of what | what Nora wants, and what she means to do |
+| who owes what to whom, by when | what was decided, and why |
+| what is asked and not answered | what a [lesson](learning.md) says |
+
+- **A sentence with no link is not finished**, and one that only repeats its links is not written.
+- **When what it says can be told by links later on, it goes.** What it rested on stays.
+
 ## Why this shape
 
 - **Links only to people and rooms** make a star: everything is one step from everybody, and no matter leads to another.
