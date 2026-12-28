@@ -247,6 +247,11 @@ class LineagePolicy:
             return self._portal(conversation_id)
         return self._by_id.get((platform, conversation_id))
 
+    def unit_of(self, platform: str, conversation_id: str) -> str | None:
+        """The unit a listed room is of, asked of the policy alone."""
+        room = self._room(platform, conversation_id)
+        return room.unit if room is not None else None
+
     def render_room(
         self, *, platform: str, conversation_id: str, live: LiveRoom | None = None,
     ) -> RenderRoom:

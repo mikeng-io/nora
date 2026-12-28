@@ -177,6 +177,7 @@ async def _read_other_transcript(deps, room, limit, before, kind, room_source_ev
         chat=(deps.room.platform, deps.bound_conversation_id),
         limit=limit,
         before=before,
+        closed_lines=deps.closed_lines,
         display_name=deps.display_name,
         media_join=deps.media_join,
         metrics=deps.metrics,
@@ -634,6 +635,7 @@ async def _other_transcript__unit(c):
             before_ts=c.before_ts,
             as_of_ms=c.as_of_ms,
             kind=c.kind,
+            closed=await c.closed_lines(),
         )
         c.rows = await _name_rows(c.persons, c.identity_room, c.rows, platform=c.target.platform,
                                   conversation_id=c.target.conversation_id)

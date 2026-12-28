@@ -8,11 +8,15 @@ from typing import Any
 
 import pytest
 
+from nora.agent.clearance import closed_lines
 from nora.agent.lineage import section_permits
+from nora.agent.room import RoomView
+from nora.agent.toolkit.transcript import _read_window
 from nora.domain.acquaintances import AcquaintanceLink, closed_to
 from nora.domain.clearance import before_in
 from nora.domain.lineage import (
     ACQUAINTANCE,
+    PORTAL,
     ROW,
     Lineage,
     LineageEntry,
@@ -21,7 +25,11 @@ from nora.domain.lineage import (
     RoomFacts,
     message,
 )
+from nora.domain.models import NormalizedMessage, PersonRef
+from nora.domain.quote_window import QuoteWindow
 from nora.memory.domain.retrieval import ReadingRoom
+from nora.obs.metrics import Metrics
+from nora.testing.fakes import FakeRecordStore
 from tests.unit.test_who_may_know_what import (
     ALL,
     ANNA,
@@ -175,3 +183,79 @@ def test_what_is_closed_is_that_of_every_link_that_fits_and_of_no_other() -> Non
     before = closed_to((IS_CARL, second, third), frozenset({CARL, ANNA}))
     assert before.acquaintances == {KNOWN, "entity:two"}
     assert before.records == {CITED, "item:two"} and before.messages == {7}
+
+
+# ---- the talk of the room itself -------------------------------------------------------------
+
+
+def _said(ts: int, body: str) -> NormalizedMessage:
+    return NormalizedMessage("signal", FRIENDS, "group", "+85200000001", "Anna", ts, body, {})
+
+
+async def _talk(*bodies: str) -> tuple[FakeRecordStore, dict[str, int]]:
+    store = FakeRecordStore()
+    return store, {body: await store.append(message=_said(ts, body))
+                   for ts, body in enumerate(bodies)}
+
+
+class _Here:
+    """Who is in Friends, and how often that was asked."""
+
+    def __init__(self, *people: str) -> None:
+        self.asked, self.people = 0, people
+
+    def __call__(self, platform: str, conversation_id: str) -> Any:
+        self.asked += 1
+        return self
+
+    async def scope(self) -> RoomView:
+        return RoomView(True, tuple(PersonRef(who, who.title()) for who in self.people), 0)
+
+
+@pytest.mark.parametrize(("links", "shown", "asked"), [
+    ((), ["first", "he is divorced", "third", "fourth"], 0),
+    ((IS_CARL,), ["zero", "first", "third", "fourth"], 1),
+], ids=["nobody is linked, so nobody is asked", "he is there"])
+async def test_the_recent_lines_leave_it_out_and_are_as_many(links, shown, asked) -> None:
+    store, ids = await _talk("zero", "first", "he is divorced", "third", "fourth")
+    links = tuple(replace(link, messages=frozenset({ids["he is divorced"]})) for link in links)
+    access, here = _access(links=links), _Here(ANNA, BEN, CARL)
+    window = QuoteWindow(audit=store, metrics=Metrics())
+    window.closed = closed_lines(access.access, access._readers.lineage, here)  # type: ignore[arg-type]
+    for read in (
+        window.recent_for_window(conversation_id=FRIENDS, context_window=4, platform="signal",
+                                 stage="fire_context"),
+        window.recent_for_quote(conversation_id=FRIENDS, context_window=4, platform="signal",
+                                stage="context", quote=None),
+    ):
+        assert [row.body for row in await read] == shown
+    assert here.asked == 2 * asked
+
+
+async def test_lines_are_left_out_wholly_when_nobody_can_tell_which_are_closed() -> None:
+    store, _ = await _talk("one", "two")
+    window = QuoteWindow(audit=store, metrics=Metrics())
+
+    async def down(platform: str, conversation_id: str) -> frozenset[int]:
+        raise OSError("down")
+
+    window.closed = down
+    assert await window.recent_for_window(
+        conversation_id=FRIENDS, context_window=4, platform="signal", stage="fire_context") == ()
+
+
+async def test_a_web_chat_and_a_room_nobody_listed_are_asked_nothing() -> None:
+    access, here = _access(links=(IS_CARL,)), _Here(CARL)
+    closed = closed_lines(access.access, access._readers.lineage, here)  # type: ignore[arg-type]
+    assert await closed(PORTAL, CARL) == await closed("signal", "unlisted") == frozenset()
+    assert not here.asked
+
+
+async def test_reading_back_leaves_it_out_and_still_says_that_there_is_more() -> None:
+    store, ids = await _talk("zero", "first", "he is divorced", "third")
+    closed = frozenset({ids["he is divorced"]})
+    for asked, shown, older in ((2, ["first", "third"], True),
+                                (3, ["zero", "first", "third"], False)):
+        rows, more = await _read_window(
+            store, conversation_id=FRIENDS, asked=asked, before_ts=None, closed=closed)
+        assert [row.body for row in rows] == shown and more is older

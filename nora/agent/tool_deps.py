@@ -395,6 +395,12 @@ class ToolDeps:
             self.room.platform, self.bound_conversation_id, live)
         return cleared
 
+    async def closed_lines(self) -> frozenset[int]:
+        """The ids of recorded messages that are closed to somebody here, whatever room they are
+        from: they were said of them before they joined."""
+        cleared = await self.clearance()
+        return frozenset() if cleared is None else cleared.before.messages
+
     async def _lineage_target(
         self, tool: str, *, always: bool = False,
     ) -> tuple[RenderRoom, RoomFacts, Any] | None:
