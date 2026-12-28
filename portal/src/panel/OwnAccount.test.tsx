@@ -184,14 +184,16 @@ test("while she is asked where to write to her the button shows it and takes no 
   const again = held();
   await press(button("Ask again"));
   await press(button("Ask again"));
-  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning") !== null, button("Go on")!.querySelector(".turning"), field()!.readOnly]).toEqual([true, true, null, true]);
+  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning") !== null, button("Go on")!.querySelector(".turning"), field()!.closest("li")!.querySelector(":scope > .sr[role=status]")!.textContent, field()!.readOnly]).toEqual([true, true, null, "", true]);
   await again();
   await sees(() => expect(button("Ask again")!.disabled).toBe(false));
   expect([asked("await_account").length, button("Ask again")!.querySelector(".turning")]).toEqual([2, null]);
   // What is on its way with a code is not where to write to her.
   const code = held();
   await brings(CODE);
-  expect([button("Ask again")!.disabled, box()!.querySelector(".turning"), told()]).toEqual([true, null, ""]);
+  const reads = () => field()!.closest("li")!.querySelector(":scope > .sr[role=status]")!.textContent;
+  expect([button("Ask again")!.disabled, button("Ask again")!.querySelector(".turning"), told()]).toEqual([true, null, ""]);
+  expect([button("Go on")!.disabled, button("Go on")!.querySelector(".turning") !== null, reads()]).toEqual([true, true, "Nora is asked whose account that code came from. That can take a moment."]);
   await code();
   await sees(() => expect(button("It's mine")).toBeDefined());
 });

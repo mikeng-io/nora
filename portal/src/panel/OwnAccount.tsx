@@ -152,18 +152,20 @@ export function OwnAccount({ may }: { may: boolean }) {
   };
   const bring = (e: FormEvent) => { e.preventDefault(); setTheirs(false); if (code.trim()) void claim(null); };
   const doubt = unsure && <div className="note" role="status"><Doubt /></div>;
+  const turning = <LoaderCircle className="turning" aria-hidden="true" />, reads = busy && !seeks;
   const only = <b id={`${id}-only`}>{p("own.3.only")}</b>, type = (
     <>
       {doubt || (theirs && <p className="note" role="status">{p("own.left")}</p>)}
       <form onSubmit={bring}>
         <label htmlFor={id} className="sr">{p("own.code")}</label>
         <Input id={id} aria-describedby={`${id}-only`} autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} maxLength={64} readOnly={busy} placeholder={p("own.code")} value={code} onChange={(e) => { setCode(e.target.value); forget(); }} />
-        <Button type="submit" disabled={busy || !code.trim()}>{p("own.bring")}</Button>
+        <Button type="submit" disabled={busy || !code.trim()}>{reads && turning}{p("own.bring")}</Button>
       </form>
+      <span className="sr" role="status">{reads && p("own.reading")}</span>
       {!seeks && says}
     </>
   );
-  const turning = <LoaderCircle className="turning" aria-hidden="true" />, turns = busy && seeks && turning, asking = <span className="sr" role="status">{busy && seeks && p("own.asking")}</span>;
+  const turns = busy && seeks && turning, asking = <span className="sr" role="status">{busy && seeks && p("own.asking")}</span>;
   // It is done, and the page has only yet to read so.
   if (is && !unsure) return null;
   return (

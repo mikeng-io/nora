@@ -1033,4 +1033,6 @@ export const hans: Said = {
   "own.asking": "正在问她可以在哪里写消息给她，可能要几秒。",
 
   "own.taking": "正在请 Nora 把这个账户当成是你的，可能要等一会。",
+
+  "own.reading": "正在问 Nora 这个代码来自谁的账户，可能要等一会。",
 };

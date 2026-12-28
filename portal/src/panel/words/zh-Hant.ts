@@ -1033,4 +1033,6 @@ export const hant: Said = {
   "own.asking": "正在問她可以在哪裏寫訊息給她，可能要幾秒。",
 
   "own.taking": "正在請 Nora 把這個帳戶當成是你的，可能要等一會。",
+
+  "own.reading": "正在問 Nora 這個代碼來自誰的帳戶，可能要等一會。",
 };

@@ -1032,4 +1032,6 @@ export const en = {
   "own.asking": "She is asked where you can write to her. That can take a few seconds.",
 
   "own.taking": "Nora is asked to take this account as yours. That can take a moment.",
+
+  "own.reading": "Nora is asked whose account that code came from. That can take a moment.",
 };
