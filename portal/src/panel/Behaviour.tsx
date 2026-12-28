@@ -7,12 +7,16 @@ import { panel, type DoctrineLayer, type Setting } from "../api/panel";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { parts, t } from "../i18n";
+import { onPhone } from "../shell/phone";
 import { withProof } from "../shell/proof";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
+import { Below } from "./Below";
 import { useConnections, type Asking } from "./connected";
 import { addressOfWay, whereKeys, type KeyAt } from "./Connections";
+import { Line } from "./Line";
+import { useOver } from "./over";
 import { Facts, Head } from "./parts";
 import { declared, SettingRow } from "./Setting";
 import { Finds } from "./sort";
@@ -42,7 +46,7 @@ export function sides(groups: Group[]): [Group[], Group[]] {
 /** How she behaves: every setting with what it does and where its value comes from, drawn from what Nora declares and changed where it stands, and the feature that is switched here. `item`: the setting whose own address was opened. `may`: whether her settings are for them to see, and `accounts`, whether her connections are. */
 export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: string | undefined; may: boolean; accounts: boolean }) {
   const { setup, error } = told, ways = useConnections(told, accounts);
-  const read = ifTheirs(may, useQuery({ ...panel.settings, enabled: may })), layers = ifTheirs(may, useQuery({ ...panel.layers, enabled: may })), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), sought = useDeferredValue(find.trim());
+  const read = ifTheirs(may, useQuery({ ...panel.settings, enabled: may })), layers = ifTheirs(may, useQuery({ ...panel.layers, enabled: may })), modelsAlone = !read.data?.payload && (!may || !!read.error || !!read.data), [{ find = "" }, show] = useView(), phone = onPhone.use(), sought = useDeferredValue(find.trim());
   const all = read.data?.payload?.items ?? [], found = sought ? all.filter((s) => meant(s, sought)) : all, waits = all.filter((s) => s.runs !== null).length, untold = all.some((s) => !s.runs_known && !s.readers.length);
   // Nora takes a provider that she has no key for, so it is said before one is chosen.
   const keyOf = (name: string): KeyOf | undefined => {
@@ -53,11 +57,11 @@ export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: 
   const area = (of: Setting["area"]): Group => {
     // What is not looked for is out of sight and stays as it is, with what was begun in it.
     const some = all.filter((s) => s.area === of), out = !some.some((s) => found.includes(s));
-    return [some.length, <section key={of} hidden={out}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} out={!found.includes(s)} sought={s.id === item} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>, out];
+    return [some.length, <section key={of} hidden={out}><h2>{p(`area.${of}`)}</h2><ul className="cp-sets">{some.map((s) => <SettingRow key={s.id} setting={s} all={all} out={!found.includes(s)} sought={s.id === item} phone={phone} keyAt={whereKeys(ways, accounts)} {...(s.id.endsWith(".provider") && { keyOf })} />)}</ul></section>, out];
   };
   const goesBy = may && (layers.data?.payload || (layers.error && !(layers.error instanceof Unserved)));
   const groups: Group[] = [
-    [setup ? setup.features.length : 1, <section key="features" hidden={!!sought}><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>, !!sought],
+    [setup ? setup.features.length : 1, <section key="features" hidden={!!sought}><h2>{p("area.features")}</h2>{setup ? setup.features.map((f) => <Feature key={f.id} feature={f} phone={phone} />) : <p className="soft" role="status">{p("feature.untold")}</p>}</section>, !!sought],
     [modelsAlone && setup?.models.length ? 1 : 0, <section key="models" hidden={!!sought}><h2>{t("manage.nora.models")}</h2><Facts all={setup?.models.map((m) => [t(`manage.nora.job.${m.job}`), m.name]) ?? []} /></section>, !!sought],
     [may && !read.error && !read.data ? 6 : 0, <Held key="read" read={read} what={p("read.settings")} many={6}>{() => null}</Held>],
     area("thinks"), area("does"), area("speaks"), area("keeps"),
@@ -69,7 +73,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: 
       {all.length > 0 && (
         <Finds label={p("find.setting")} value={find} onFind={(to) => show({ find: to || undefined })} says={sought && pn("find.found", found.length)} />
       )}
-      {waits > 0 && !sought && <p className="note" role="status"><span><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</span></p>}
+      {waits > 0 && !sought && <p className="note" role="status"><span>{/* A phone says what that means where one of them is opened. */ phone ? <b>{pn("set.waits", waits)}</b> : <><b>{pn("set.waits", waits)}.</b> {p("set.waitsNote")}</>}</span></p>}
       {untold && !sought && <p className="note" role="status">{p("set.runsUntold")}</p>}
       {all.length > 0 && !found.length && <div className="cp-empty"><p>{p("find.none")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
       <div className="cp-sides">{sides(groups).map((some, i) => <div key={i} hidden={some.every(([, , out]) => out)}>{some.map(([, is]) => is)}</div>)}</div>
@@ -92,22 +96,31 @@ function GoesBy({ read: { data, error, dataUpdatedAt } }: { read: UseQueryResult
 }
 
 /** A page that everybody's web app has or has not. Once it is switched, this one follows at once and the others when they next ask. */
-function Feature({ feature: { id, on, changed_by: by, changed_at: at } }: { feature: Setup["features"][number] }) {
-  const client = useQueryClient(), { act, busy, failure } = useActHere(), name = `feature-${id}`;
+function Feature({ feature: { id, on, changed_by: by, changed_at: at }, phone }: { feature: Setup["features"][number]; phone: boolean }) {
+  const client = useQueryClient(), { act, busy, failure } = useActHere(), name = `feature-${id}`, sheet = useOver({ only: id });
   const turn = async (to: boolean) => {
     await act((person) => withProof(() => submit("/v1/management/operations", person, { kind: to ? "turn_on_feature" : "turn_off_feature", subject: id })));
     // Whatever was answered, how it stands now is read and not taken for granted.
     await Promise.all([q.setup, q.installation].map(({ queryKey }) => client.invalidateQueries({ queryKey })));
   };
+  const called = t(`manage.nora.feature.${id}`), note = t(`manage.nora.feature.${id}.note`), since = at && parts([t(on ? "manage.nora.feature.on" : "manage.nora.feature.off", { when: clock(at) }), by?.name && t("manage.change.by", { name: by.name })]);
+  const control = (named: string) => <Switch nativeButton render={<button type="button" />} aria-labelledby={named} checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />;
+  if (phone) return (
+    <>
+      <div className="cp-sets"><Line id={name} name={called} onOpen={() => sheet.to(id)}>{control(name)}</Line></div>
+      <Below id={id} title={called} sheet={sheet}><p className="soft">{note}</p>{since && <p className="small soft">{since}</p>}</Below>
+      {failure}
+    </>
+  );
   return (
     <>
       <div className="kept">
         <div>
-          <b id={name}>{t(`manage.nora.feature.${id}`)}</b>
-          <span className="small soft">{t(`manage.nora.feature.${id}.note`)}</span>
-          {at && <span className="small soft">{parts([t(on ? "manage.nora.feature.on" : "manage.nora.feature.off", { when: clock(at) }), by?.name && t("manage.change.by", { name: by.name })])}</span>}
+          <b id={name}>{called}</b>
+          <span className="small soft">{note}</span>
+          {since && <span className="small soft">{since}</span>}
         </div>
-        <Switch nativeButton render={<button type="button" />} aria-labelledby={name} checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />
+        {control(name)}
       </div>
       {failure}
     </>

@@ -14929,6 +14929,7 @@
      "mapping": {
       "asked": "#/components/schemas/calls.to_page.Asked",
       "ended": "#/components/schemas/calls.to_page.Ended",
+      "faces": "#/components/schemas/calls.to_page.Faces",
       "in_view": "#/components/schemas/calls.to_page.InView",
       "line": "#/components/schemas/calls.to_page.Line",
       "looked": "#/components/schemas/calls.to_page.Looked",
@@ -14961,6 +14962,9 @@
      },
      {
       "$ref": "#/components/schemas/calls.to_page.InView"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.Faces"
      },
      {
       "$ref": "#/components/schemas/calls.to_page.Asked"
@@ -15031,6 +15035,152 @@
      "reason"
     ],
     "title": "Ended",
+    "type": "object"
+   },
+   "calls.to_page.FaceInView": {
+    "description": "One face of the newest picture, with what she measured of it.",
+    "properties": {
+     "box": {
+      "description": "Left, top, width and height, as shares of the picture as it was sent.",
+      "maxItems": 4,
+      "minItems": 4,
+      "prefixItems": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "title": "Box",
+      "type": "array"
+     },
+     "joined": {
+      "description": "How it was found to be the face of the picture before: it looks like it, or it is too turned to compare and is where that was.",
+      "enum": [
+       "likeness",
+       "place",
+       "new"
+      ],
+      "title": "Joined",
+      "type": "string"
+     },
+     "likeness": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How like it is to the nearest picture of the one it is named as; null without a name.",
+      "title": "Likeness"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null for somebody she does not know.",
+      "title": "Name"
+     },
+     "number": {
+      "description": "Stays with the face for as long as it is followed.",
+      "title": "Number",
+      "type": "integer"
+     },
+     "pictures": {
+      "description": "In how many pictures it was seen.",
+      "minimum": 1,
+      "title": "Pictures",
+      "type": "integer"
+     },
+     "score": {
+      "description": "How sure it is that this is a face, 0 to 1.",
+      "title": "Score",
+      "type": "number"
+     },
+     "sharpness": {
+      "title": "Sharpness",
+      "type": "number"
+     },
+     "size": {
+      "description": "Its shorter side in pixels.",
+      "title": "Size",
+      "type": "integer"
+     },
+     "steady": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How like it is to what it was, 1 at most.",
+      "title": "Steady"
+     },
+     "turn": {
+      "description": "How far it is turned: 0 facing, about 0.5 in profile.",
+      "title": "Turn",
+      "type": "number"
+     }
+    },
+    "required": [
+     "number",
+     "name",
+     "box",
+     "joined",
+     "pictures",
+     "steady",
+     "likeness",
+     "score",
+     "turn",
+     "sharpness",
+     "size"
+    ],
+    "title": "FaceInView",
+    "type": "object"
+   },
+   "calls.to_page.Faces": {
+    "description": "The faces of one picture as they are followed. The next one replaces it.",
+    "properties": {
+     "faces": {
+      "items": {
+       "$ref": "#/components/schemas/calls.to_page.FaceInView"
+      },
+      "title": "Faces",
+      "type": "array"
+     },
+     "took_seconds": {
+      "description": "How long finding and comparing them took.",
+      "title": "Took Seconds",
+      "type": "number"
+     },
+     "type": {
+      "const": "faces",
+      "default": "faces",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "faces",
+     "took_seconds"
+    ],
+    "title": "Faces",
     "type": "object"
    },
    "calls.to_page.InView": {

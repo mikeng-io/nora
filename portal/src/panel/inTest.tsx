@@ -14,15 +14,15 @@ export const at = held;
 vi.mock("@tanstack/react-router", () => ({
   Link: ({ children, to, search: _s, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
-  useNavigate: () => held.go,
+  useBlocker: () => {}, useNavigate: () => held.go, useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
 }));
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
 let root: Root | undefined;
 export let box: HTMLElement;
-type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL, request: Request) => Response | null | Promise<Response | null>; oneGroup?: boolean; /** What was read on the page before. */ read?: QueryClient };
+type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL, request: Request) => Response | null | Promise<Response | null>; oneGroup?: boolean; /** Whether it is seen on a phone. */ phone?: boolean; /** What was read on the page before. */ read?: QueryClient };
 /** One page of the panel beside its menu, over a fresh sample or, with `real`, over a Nora who answers as the sample but where that says otherwise. */
-export async function open(page: PageName, { item, search = {}, until = "h1, [data-sent]", places, real, oneGroup = false, read }: Asks = {}) {
+export async function open(page: PageName, { item, search = {}, until = "h1, [data-sent]", places, real, oneGroup = false, phone = false, read }: Asks = {}) {
   vi.restoreAllMocks();
   at.search = search;
   at.went.length = 0;
@@ -30,10 +30,11 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
     vi.stubEnv("VITE_NORA_DATA", "api");
     vi.stubGlobal("fetch", async (request: Request) => (await real(new URL(request.url), request)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
   }
-  const [{ default: PanelPage }, { default: Menu }, { addressOf }, { ProofAsked }, { session }, { demo }, { standing }, { onAnnounce }, { newCache }] = await Promise.all([
-    import("./PanelPage"), import("./Menu"), import("./pages"), import("../shell/proof"), import("../shell/session"), import("../api/demo"), import("../api/sample/manage"), import("../api/sample/state"), import("../api/cache"),
+  const [{ default: PanelPage }, { default: Menu }, { addressOf }, { ProofAsked }, { session }, { demo }, { standing }, { onAnnounce }, { newCache }, { onPhone }] = await Promise.all([
+    import("./PanelPage"), import("./Menu"), import("./pages"), import("../shell/proof"), import("../shell/session"), import("../api/demo"), import("../api/sample/manage"), import("../api/sample/state"), import("../api/cache"), import("../shell/phone"),
   ]);
   demo.oneGroup.set(oneGroup);
+  onPhone.set(phone);
   if (places) { const all = standing.places; vi.spyOn(standing, "places").mockImplementation(() => places(all())); }
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
   const client = read ?? newCache();
@@ -42,7 +43,7 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
-  await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={item ? `${addressOf(page)}/${item}` : addressOf(page)} phone={false} /></div><main><PanelPage page={page} item={item} /></main><ProofAsked /></QueryClientProvider>));
+  await act(async () => root!.render(<QueryClientProvider client={client}><div className="rail"><Menu path={item ? `${addressOf(page)}/${item}` : addressOf(page)} phone={phone} /></div><main><PanelPage page={page} item={item} /></main><ProofAsked /></QueryClientProvider>));
   await sees(() => { expect(box.querySelector(`main :is(${until})`)).not.toBeNull(); expect(client.isFetching()).toBe(0); });
   // That all of it was read is not yet that it was drawn: on a busy machine what a part says of its fault comes later than that.
   await sees(() => expect(box.querySelector("main :is([data-slot=skeleton], .tacked)")).toBeNull());
@@ -50,10 +51,10 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   return { client };
 }
 /** Waits until something is there. It is not done by `act`, within which React holds back what it draws until all of it has ended: so what is there for a while alone is seen as well. */
-export async function sees(is: () => void) {
+export async function sees(is: () => void, timeout = 4_000) {
   const world = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   world.IS_REACT_ACT_ENVIRONMENT = false;
-  try { await vi.waitFor(is, { timeout: 4_000 }); }
+  try { await vi.waitFor(is, { timeout }); }
   finally { world.IS_REACT_ACT_ENVIRONMENT = true; }
 }
 export const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });

@@ -1,5 +1,40 @@
 # Changelog
 
+## [8.0.60](https://github.com/mikeng-io/nora/compare/v8.0.59...v8.0.60) (2026-12-28)
+
+
+### Features
+
+* **calls:** follow each face through a call and mark who is who ([2168476](https://github.com/mikeng-io/nora/commit/216847609fbbcf5157da54efaf4fa892546abe95))
+* **web:** the control panel's Overview, settings and people for a phone ([03ee17b](https://github.com/mikeng-io/nora/commit/03ee17bd1ec55eb9b7ab1763bb74f5bb0a560b67))
+* **web:** the rest of the control panel for a phone ([b61d568](https://github.com/mikeng-io/nora/commit/b61d56895d0613ee944ea00be72891bc16e34e2e))
+
+
+### Bug Fixes
+
+* **calls:** give the time of a look in seconds, as the API does ([b9363fa](https://github.com/mikeng-io/nora/commit/b9363fa6326cc7a4148bbe1b50846f4700f75e46))
+* **calls:** keep a name only while the face is like its person ([2b3948a](https://github.com/mikeng-io/nora/commit/2b3948a3f6a8a6cf45978d62bc92b5c86ac7fbd7))
+* **calls:** say that somebody came back only when they had left ([6faf8a7](https://github.com/mikeng-io/nora/commit/6faf8a7324c982c76c2e921f33360283d8d0651d))
+* **web:** close what is open over a page of the panel in one way ([c2c8023](https://github.com/mikeng-io/nora/commit/c2c8023bbd523a15e4cbb4f6777b958fe0e752c1))
+* **web:** say on a phone what is missing, old or unread where it stands ([bf14c94](https://github.com/mikeng-io/nora/commit/bf14c94de1530a23856d08b44a4e74283bc69ad0))
+
+## [8.0.59](https://github.com/mikeng-io/nora/compare/v8.0.58...v8.0.59) (2026-12-28)
+
+
+### Features
+
+* **identity:** say where to write to her for a first account, on every platform ([bf86265](https://github.com/mikeng-io/nora/commit/bf86265ed5363b1b8e632785e210382d24ade28e))
+* **portal:** one's first chat account is claimed in set-up and on one's own page ([b38c3e2](https://github.com/mikeng-io/nora/commit/b38c3e2ae8363e8d2118dace1c6d4817798a6949))
+* **portal:** say where to write to her as she tells it, and that a platform can't tell right now ([210f6f4](https://github.com/mikeng-io/nora/commit/210f6f45ac07aba96ac04616816959c8a514d53f))
+
+
+### Bug Fixes
+
+* **identity:** take a bridge's word for her address only when it names exactly one ([41b8a27](https://github.com/mikeng-io/nora/commit/41b8a27a37318664d380f1d96d6adff9d608f762))
+* **portal:** a first account is confirmed by the code that was shown, and that code is kept nowhere ([6991e03](https://github.com/mikeng-io/nora/commit/6991e03201a7a700f34b45e1ac7d2fd95a6cd298))
+* **portal:** keep what isn't known of a first account when its card goes, and name whose it was ([dc4970b](https://github.com/mikeng-io/nora/commit/dc4970b5cdcf12337f11bbcd1e273c6113bdeb62))
+* **portal:** show that she is asked whose account a code came from ([1aebdb5](https://github.com/mikeng-io/nora/commit/1aebdb50b92bafd73c8c156704fc3e5c9b50dd24))
+
 ## [8.0.58](https://github.com/mikeng-io/nora/compare/v8.0.57...v8.0.58) (2026-12-28)
 
 

@@ -10,6 +10,7 @@ import { ManagePage } from "../manage/ManagePage";
 import { Named } from "../shell/Named";
 import { jump } from "../shell/Jump";
 import { NoPage } from "../shell/Lost";
+import { onPhone } from "../shell/phone";
 import { useOwnName } from "../shell/tab";
 import { Waiting } from "../shell/states";
 import { Vitals } from "../status/StatusPage";
@@ -20,6 +21,7 @@ import { AddPage } from "./AddRoom";
 import { Behaviour } from "./Behaviour";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
+import { Health } from "./Health";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
@@ -39,7 +41,7 @@ export default function PanelPage(of: Shown) { return <><Reached /><Page {...of}
 type Shown = { page: PageName | undefined; item?: string | undefined };
 function Page({ page, item }: Shown) {
   const { managed, places, told, setup, steps, holds, pages } = usePages(), of = calledOf(places);
-  const [{ who, group }, show] = useView(), within = { group, onGroup: (to: string) => show({ group: to, who: undefined, platform: undefined }) };
+  const [{ who, group }, show] = useView(), phone = onPhone.use(), within = { group, onGroup: (to: string) => show({ group: to, who: undefined, platform: undefined }) };
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
   if (managed.isSuccess && !places.length) return <Area name={page} of={of}><Nobody /></Area>;
@@ -50,17 +52,17 @@ function Page({ page, item }: Shown) {
   if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : <NoPage />;
   const draws: Record<Exclude<PageName, "set-up">, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
-    people: () => <ManagePage key="people" view="people" {...within} who={who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
+    people: () => item && !phone ? <Navigate to={addressOf("people") as never} search={((was: object) => ({ ...was, who: item })) as never} replace viewTransition={false} /> : <ManagePage key="people" view="people" {...within} who={item ?? who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
-    health: () => <Vitals title={p("page.health")} />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
+    health: () => (phone ? <Health /> : <Vitals title={p("page.health")} />), instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
-  return <Area name={page} of={of}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
+  return <Area name={page} of={of} one={!!(item ?? who)}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
 }
 
 /** All of the width, under the page's own name in the browser's tab. `of`: which instance it is about, where the menu has no room to say it. */
-function Area({ name, of, children }: { name?: PageName; of: string; children: ReactNode }) {
+function Area({ name, of, one = false, children }: { name?: PageName; of: string; /** Whether it is one thing of the page and not the page. */ one?: boolean; children: ReactNode }) {
   useOwnName(name && p(`page.${name}`));
-  return <div className="in wide cp" data-page={name}><div className="cp-of"><Named name={of} /><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
+  return <div className="in wide cp" data-page={name} data-one={one || undefined}><div className="cp-of"><Named name={of} /><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
 }
 
 function Nobody() {

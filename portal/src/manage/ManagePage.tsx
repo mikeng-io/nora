@@ -6,8 +6,11 @@ import { lazy, Suspense, useDeferredValue, useEffect, useMemo, useState } from "
 import { isHere, readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
+import { Head } from "../panel/parts";
+import { Person, Persons } from "../panel/Persons";
 import { p as say } from "../panel/words";
 import { useNames } from "../shell/people";
+import { onPhone } from "../shell/phone";
 import { Nothing, Waiting } from "../shell/states";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { Button, buttonVariants } from "@portal/ui/button";
@@ -54,15 +57,17 @@ export function ManagePage({ view, group, onGroup, ...opened }: { view: "people"
   const mine = useMemo(() => (top ? [...above(places, top), top, ...inTree(places, top.id).map(({ place }) => place)] : NONE), [places, top]);
   // What she takes no part in yet, or any more, has nobody in it.
   const here = useMemo(() => mine.filter(isHere), [mine]);
+  // On a phone somebody who was opened has the page to themselves.
+  const alone = onPhone.use() && view === "people" && !!opened.who && !!top;
   return (
     <>
-      <div className="top">
+      {!alone && <div className="top">
         <div>
           <h1>{say(`page.${view}`)}</h1>
           {top ? <KeptBy key={top.id} unit={top} places={here} /> : <p className="soft">{whole && view === "rooms" ? say("lede.rooms") : t("manage.lede")}</p>}
         </div>
         {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => { kept.set(tops.find((u) => u.id === id)!); onGroup?.(id); }} />}
-      </div>
+      </div>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
       <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? (whole ? <div className="cp-empty"><p>{say(view === "rooms" ? "rooms.noGroup" : "people.noGroup")}</p>{changes(whole) && <Link to={"/panel/rooms/new-group" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{say("rooms.addGroup")}</Link>}</div> : <Nothing>{t("manage.nothing")}</Nothing>) : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
       {!top && !whole && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
@@ -115,11 +120,15 @@ function People({ unit, places, who, onWho }: { unit: Place; places: Place[] } &
   useEffect(() => { if (empty) void client.invalidateQueries({ queryKey: q.places.queryKey }); }, [empty, client]);
   // Whoever has no proof that is strong enough changes nothing here, and the words for a room are their only way.
   const registers = unit.actions.includes("manage_members"), says = !able && places.some((p) => p.actions.includes("manage_grants"));
-  const board = ready && !nobody && (people.length > 0 || (rooms.length > 0 && !named));
+  const board = ready && !nobody && (people.length > 0 || (rooms.length > 0 && !named)), phone = onPhone.use(), one = people.find((m) => m.id === open);
+  const drawn = (who: Who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} able={able} />;
+  if (phone && open) return one || (open === "anyone" && ready) ? <Person who={open} member={one} unit={unit} places={places} stands={stands}><ReadNotice error={error} what={t("read.managed")} shownAt={shownAt} />{drawn(open)}</Person>
+    : <><Head title={say("page.people")} /><ReadNotice error={error ?? stuck} what={t("read.managed")} />{!error && !stuck && (ready && whole ? <p className="soft" role="status">{t("manage.noneFound")}</p> : <Waiting what={t("read.managed")} many={5} />)}</>;
   return (
     <>
       <section className="blk">
-        <div className="manage-legend">
+        {/* A phone says it in words, so there is no mark to explain. */}
+        {!phone && <div className="manage-legend">
           <h2>{t("manage.people")}</h2>
           {board && rooms.length > 0 && Object.values(marks).some(Boolean) && <ul>
             {marks.talk && <li><i data-given="talk" aria-hidden="true" />{t("manage.given.talk")}</li>}
@@ -132,7 +141,7 @@ function People({ unit, places, who, onWho }: { unit: Place; places: Place[] } &
             {marks.beneath && <li><i data-given="talk" data-beneath aria-hidden="true" />{t("manage.legend.beneath")}</li>}
             {marks.keeps && <li><KeyRound className="i" aria-hidden="true" />{t("manage.legend.keeps")}</li>}
           </ul>}
-        </div>
+        </div>}
         <ReadNotice error={error} what={t("read.managed")} shownAt={shownAt} />
         <ReadNotice error={unlisted} what={t("read.people")} />
         {(people.length > MANY || !whole || find || named) && (
@@ -146,9 +155,7 @@ function People({ unit, places, who, onWho }: { unit: Place; places: Place[] } &
         {!ready && !error && <Waiting what={t("read.managed")} many={5} />}
         {blind && board && <p className="small soft">{t("manage.onlyGiven")}</p>}
         {unproven && <p className="small soft">{t("manage.unproven")}</p>}
-        {board && <Board stands={stands} people={people.slice(0, Math.max(many, at + 1))} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>
-          {(who) => <Opened key={who} who={who} member={people.find((m) => m.id === who)} unit={unit} places={places} stands={stands} able={able} />}
-        </Board>}
+        {board && (phone ? <Persons stands={stands} people={people.slice(0, many)} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} /> : <Board stands={stands} people={people.slice(0, Math.max(many, at + 1))} anyone={rooms.length > 0 && !named} unit={unit} rooms={rooms} places={places} open={open} onOpen={setOpen}>{drawn}</Board>)}
         {ready && !named && !people.length && whole && !lacks && !blind && <p className="soft" role="status">{t("manage.nobodyYet")}</p>}
         {lacks && !searching && <p className="note" role="status">{t("manage.lacks")}</p>}
         {(nobody || searching) && <p className="soft" role="status">{t(nobody ? "manage.noneFound" : "manage.searching")}</p>}

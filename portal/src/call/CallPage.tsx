@@ -5,11 +5,12 @@ import { Dialog, DialogContent, DialogTitle } from "@portal/ui/dialog";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Toggle } from "@portal/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
-import { Captions, CaptionsOff, Mic, MicOff, PhoneOff, SwitchCamera, UserCheck, Video, VideoOff, Volume2, VolumeOff } from "lucide-react";
+import { Captions, CaptionsOff, Mic, MicOff, PhoneOff, ScanFace, SwitchCamera, UserCheck, Video, VideoOff, Volume2, VolumeOff } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { listed, t, tn, type MessageKey } from "../i18n";
 import { onStill, still } from "../thread/pace";
 import { call, choose, hangUp, kept, OWN, start, stay, thatsMe, turnCamera, turnMic, turnVoice, type Call, type Own, type Refusal } from "./calling";
+import { Marks, Readings, usePast } from "./Faces";
 import { Her } from "./Her";
 
 export default function CallPage({ back }: { /** What was pressed, which the keyboard goes back to. */ back: RefObject<HTMLElement | null> }) {
@@ -51,14 +52,14 @@ function Before({ now: { offer, step, refused } }: { now: Call }) {
 }
 
 function During({ now }: { now: Call }) {
-  const [own, setOwn] = useState(kept.own), [words, setWords] = useState(kept.words), foot = useRef<HTMLDivElement>(null), corner = useRef<HTMLDivElement>(null);
+  const [own, setOwn] = useState(kept.own), [words, setWords] = useState(kept.words), [nerd, setNerd] = useState(kept.nerd), foot = useRef<HTMLDivElement>(null), corner = useRef<HTMLDivElement>(null);
   const held = useSyncExternalStore(onStill, still), shown = !!now.camera && own;
   // Where she is not heard her words are how she speaks, so they cannot be hidden too.
   const read = words || !now.voice;
   return (
     <div className="calling" data-own={shown || undefined}>
       <div className="callher"><Her key={String(held)} still={held} mood={now.mood} seeking={now.seeking} foot={foot} corner={shown && shown !== "beside" ? corner : null} /></div>
-      {now.camera && <Yours ref={corner} camera={now.camera} own={own} view={now.view} />}
+      {now.camera && <Yours ref={corner} camera={now.camera} own={own} view={now.view} faces={now.faces} nerd={nerd} />}
       <div className="callfoot" ref={foot}>
         <Notices now={now} />
         <p className="callmood" data-mood={now.seeking ? "thinking" : now.mood}>{t(moodOf(now))}</p>
@@ -70,6 +71,10 @@ function During({ now }: { now: Call }) {
             <ToggleGroup value={[own]} onValueChange={([next]) => { if (next) { setOwn(next as Own); kept.setOwn(next as Own); } }} aria-label={t("call.own")}>
               {OWN.map((o) => <ToggleGroupItem key={o} value={o}>{t(`call.own.${o}`)}</ToggleGroupItem>)}
             </ToggleGroup>
+          )}
+          {now.camera && now.offer.knows_faces && (
+            // All of it needs room, so turned on it takes the large picture.
+            <Toggle variant="outline" pressed={nerd} onPressedChange={(on) => { setNerd(on); kept.setNerd(on); if (on) { setOwn("beside"); kept.setOwn("beside"); } }}><ScanFace aria-hidden="true" />{t("call.nerd")}</Toggle>
           )}
           {now.camera?.turns && <Button variant="outline" onClick={() => void turnCamera(true, !now.camera?.back)}><SwitchCamera aria-hidden="true" />{t(now.camera.back ? "call.camera.toFront" : "call.camera.toBack")}</Button>}
           {now.view?.may_be_you && <Button variant="outline" onClick={thatsMe} disabled={now.me === "looking"} focusableWhenDisabled><UserCheck aria-hidden="true" />{t("face.me")}</Button>}
@@ -109,12 +114,16 @@ function moodOf({ step, mood, seeking, mic }: Call): MessageKey {
 }
 
 /** Their own picture, as it is sent: always the same element, for a picture that is taken out of the page stops. That it is sent is said however it is shown. */
-function Yours({ ref, camera: { view, back }, own, view: seen }: { ref: RefObject<HTMLDivElement | null>; camera: NonNullable<Call["camera"]>; own: Own; view: Call["view"] }) {
-  const box = useRef<HTMLDivElement>(null);
+function Yours({ ref, camera: { view, back }, own, view: seen, faces, nerd }: { ref: RefObject<HTMLDivElement | null>; camera: NonNullable<Call["camera"]>; own: Own; view: Call["view"]; faces: Call["faces"]; nerd: boolean }) {
+  const box = useRef<HTMLDivElement>(null), past = usePast(faces);
   useEffect(() => { box.current!.append(view); void view.play().catch(() => {}); return () => view.remove(); }, [view]);
   return (
     <div className="callyours" data-own={own} data-back={back || undefined} ref={ref}>
-      <div ref={box} className="callview" role="img" aria-label={t("call.view")} aria-hidden={own === "hidden" || undefined} />
+      <div className="callview" aria-hidden={own === "hidden" || undefined}>
+        <div ref={box} role="img" aria-label={t("call.view")} />
+        {faces && own !== "hidden" && <Marks faces={faces} past={past} back={back} ratio={view.videoWidth / view.videoHeight || 4 / 3} nerd={nerd} />}
+      </div>
+      {faces && nerd && own === "beside" && <Readings faces={faces} past={past} />}
       <p className="callsends"><i aria-hidden="true" />{t("call.camera.sends")}</p>
       <p className="callseen" role="status">{seen && seenBy(seen)}</p>
     </div>

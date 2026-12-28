@@ -20,13 +20,13 @@ _FAILED = ("llm_error", "handler_error")
 
 
 class RunAgain:
-    """One turn's record of what it may have left behind. `durable`: a queue can run it again, after
-    a failure only before `last_try`. `keeps_lines`: words of hers here are settled when it does, so
-    they do not stop it. `note` keeps the record for the next run; False: this one may not go on."""
+    """One turn's record of what it may have left behind. `durable`: a queue can run it again.
+    `keeps_lines`: words of hers here are settled when it does, so they do not stop it.
+    `note` keeps the record for the next run; False: this one may not go on."""
 
     def __init__(
         self, permit: ReplyAccess, *, durable: bool, keeps_lines: bool = False,
-        note: Callable[[bool], Awaitable[bool]] | None = None, last_try: bool = False,
+        note: Callable[[bool], Awaitable[bool]] | None = None,
     ) -> None:
         self.permit = permit
         self._durable = durable
@@ -36,7 +36,7 @@ class RunAgain:
         self.cut_off = False  # by whoever stops her, and not by a deadline or a fault of the turn
         self._ended, self._slow = "", False
         self._note, self._begun, self._one = note, note is None, asyncio.Lock()
-        self._last_try, self._unrecorded = last_try, False
+        self._unrecorded = False
 
     def end(self, disposition: dict[str, str] | None, spent: float) -> None:
         """The run's outcome, and the share of its time that the model took."""
@@ -73,12 +73,6 @@ class RunAgain:
     def put_off(self) -> bool:
         """Whether the run was only interrupted, so that nothing of it is kept as an outcome."""
         return self.waits or (self.cut_off and self.left_nothing)
-
-    @property
-    def again(self) -> bool:
-        """Whether the turn runs again whole, so that its mark stays."""
-        failed = self.disposition(self._ended) in _FAILED and not self._last_try
-        return self.put_off or (failed and self.left_nothing)
 
     @property
     def owed(self) -> bool:

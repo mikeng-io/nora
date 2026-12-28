@@ -172,7 +172,8 @@ host](../identity/access.md#scoped-authority).
 
 - **People against rooms, not a list of statements.** A list leaves the reader to find what
   belongs together. Drawn in one row, what was given for a whole server and the one room that is
-  shut stand side by side.
+  shut stand side by side. On a phone there is no width for that, so it is [a list](control-panel.md#on-a-phone) that is read from
+  one person or from one room at a time, in words in place of knots.
 - **No verdict, though it is what one would like to read.** A page that is sometimes wrong for
   reasons it may not name is worse than one that says exactly what stands.
 - **One person opened at a time.** Changing somebody's access is rare and has consequences, so

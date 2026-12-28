@@ -5,11 +5,13 @@ import type { ReactNode } from "react";
 import type { Connection } from "../api/panel";
 import { Brand } from "../gate/Brand";
 import { nameOf, platformName } from "../shell/people";
+import { onPhone } from "../shell/phone";
 import { meaning, sentences } from "../status/words";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { answers, halted, useConnections } from "./connected";
-import { byNeed, Head, needs, Stands } from "./parts";
+import { Line, Lines, Wants } from "./Line";
+import { byNeed, Head, needs, Stands, well } from "./parts";
 import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
 import { useView } from "./view";
 import { p, pn, type Word } from "./words";
@@ -56,21 +58,30 @@ export function givenAs({ credential, state, way, at_host: atHost }: Connection)
 /** Every account and provider she uses, and how each stands. Each leads to where it is changed. */
 export function Connections({ told }: { told: Parameters<typeof useConnections>[0] }) {
   const read = useConnections(told), [{ find = "" }, show] = useView(), found = find.trim() ? read.items.filter((c) => named(find, nameOfWay(c), purposeOf(c))) : read.items, here = byNeed(found.filter((c) => c.state !== "not_set_up")), rest = found.filter((c) => c.state === "not_set_up");
-  const columns: By[] = [{ by: "name", name: p("ways.service") }, { by: "since", name: p("ways.since"), down: true }, { by: "wrote", name: p("ways.wrote"), down: true }, { by: "state", name: p("ways.state") }], sorts = useSorts(columns), over = (by: string) => <Over of={columns.find((c) => c.by === by)!} sorts={sorts} />;
+  const columns: By[] = [{ by: "name", name: p("ways.service") }, { by: "since", name: p("ways.since"), down: true }, { by: "wrote", name: p("ways.wrote"), down: true }, { by: "state", name: p("ways.state") }], sorts = useSorts(columns), phone = onPhone.use(), over = (by: string) => <Over of={columns.find((c) => c.by === by)!} sorts={sorts} />;
+  const inOrder = (all: Connection[]) => sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : p(`state.${c.state}`))), says = find.trim() && pn("con.found", found.length), clear = <div className="cp-empty"><p>{p("con.foundNone")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>;
+  // Those that need somebody stand first by themselves, unless another order was asked for.
+  const off = phone && !sorts.sort ? here.filter((c) => !well(c.state)) : [], ofKind = (chat: boolean) => here.filter((c) => (c.kind === "chat") === chat && !off.includes(c));
   return (
     <>
       <Head title={p("page.connections")} lede={p("lede.connections")} />
-      <Held read={read} what={p("read.connections")} many={6}>{() => (
+      <Held read={read} what={p("read.connections")} many={6}>{() => phone ? (
         <>
-          {read.items.length > MANY && <Finds label={p("con.find")} value={find} onFind={(to) => show({ find: to || undefined })} says={find.trim() && pn("con.found", found.length)}><SortBy of={columns} sorts={sorts} /></Finds>}
+          {read.items.length > MANY && <Finds label={p("con.find")} value={find} onFind={(to) => show({ find: to || undefined })} says={says}><SortBy of={columns} sorts={sorts} /></Finds>}
+          {!found.length && clear}
+          {([[pn("bar.look", off.length), off], [p("ways.chat"), ofKind(true)], [p("ways.provider"), ofKind(false)], [p("con.rest"), rest]] as const).map(([title, all]) => all.length > 0 && <Lines key={title} title={title}>{inOrder(all).map((way) => <li key={way.id}><OneWay way={way} others={read.others} /></li>)}</Lines>)}
+        </>
+      ) : (
+        <>
+          {read.items.length > MANY && <Finds label={p("con.find")} value={find} onFind={(to) => show({ find: to || undefined })} says={says}><SortBy of={columns} sorts={sorts} /></Finds>}
           {here.length > 1 && read.items.length <= MANY && <SortBy of={columns} sorts={sorts} />}
-          {!found.length && <div className="cp-empty"><p>{p("con.foundNone")}</p><Button variant="outline" onClick={() => show({ find: undefined })}>{p("find.clear")}</Button></div>}
+          {!found.length && clear}
           {([["chat", here.filter((c) => c.kind === "chat")], ["provider", here.filter((c) => c.kind !== "chat")]] as const).map(([kind, all]) => all.length > 0 && (
             <section className="blk" key={kind}>
               <h2>{p(`ways.${kind}`)}</h2>
               <ul className="cp-ways" data-kind={kind} data-short={read.short || undefined}>
                 <li className="cp-named"><span>{over("name")}</span>{!read.short && <><span aria-hidden="true">{p("ways.account")}</span><span aria-hidden="true">{p("ways.key")}</span></>}<span>{over("since")}</span>{kind === "chat" && <span>{over("wrote")}</span>}<span>{over("state")}</span></li>
-                {sorted(all, sorts.sort, (c, by) => (by === "name" ? nameOfWay(c) : by === "since" ? c.since && Date.parse(c.since) : by === "wrote" ? c.last_written_at && Date.parse(c.last_written_at) : p(`state.${c.state}`))).map((way) => <Way key={way.id} way={way} short={read.short} others={read.others} />)}
+                {inOrder(all).map((way) => <Way key={way.id} way={way} short={read.short} others={read.others} />)}
               </ul>
             </section>
           ))}
@@ -94,9 +105,18 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
   );
 }
 
+/** What is wrong with one, or what it still waits for. */
+const whyNot = (way: Connection) => whyOut(way) ?? (way.state === "yet" && p(yetOf(way)));
+/** The same as a row on a phone: how it stands, and of one that is not as it should be why. Its account, its key and since when stand at its own page. */
+function OneWay({ way, others }: { way: Connection; others: boolean }) {
+  const { id, kind, state, last_written_at: last } = way, why = whyNot(way), named = { to: addressOfWay(id), media: <MarkOf {...way} />, name: nameOfWay(way) }, stands = <Stands state={state} />;
+  if (why) return <Line {...named} says={<Wants is={stands}>{sentences([why, !others && atHost(way)])}</Wants>} />;
+  return <Line {...named} says={kind === "chat" && last ? <><span className="sr">{p("ways.wrote")}: </span>{age(last)}</> : purposeOf(way)} value={state !== "not_set_up" ? stands : way.offers.includes("connect") && <span className="cp-go">{p("con.connect")}</span>} />;
+}
+
 /** `short`: neither accounts nor keys are told. `others`: they are somebody else's to look after. */
 function Way({ way, short, others }: { way: Connection; short: boolean; others: boolean }) {
-  const { id, kind, account, state, since, last_written_at: last } = way, why = whyOut(way) ?? (state === "yet" && p(yetOf(way)));
+  const { id, kind, account, state, since, last_written_at: last } = way, why = whyNot(way);
   return (
     <li className="cp-way" data-state={state}>
       <span className="cp-who"><span className="tile"><MarkOf {...way} /></span><span><Link to={addressOfWay(id) as never} className="cp-over">{nameOfWay(way)}</Link>{kind !== "chat" && <span className="small soft">{purposeOf(way)}</span>}</span></span>

@@ -4,6 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import type { Spent, Standing } from "../api/panel";
 import { inLanguage } from "../i18n";
 import { secure } from "../shell/secure";
+import { Title } from "./title";
 import { p, type Word } from "./words";
 import { en } from "./words/en";
 
@@ -11,7 +12,7 @@ import { en } from "./words/en";
 export const Head = ({ title, lede, children }: { title: ReactNode; lede?: ReactNode; children?: ReactNode }) => (
   <div className="top">
     <div>
-      <h1>{title}</h1>
+      <Title>{title}</Title>
       {lede && <p className="soft">{lede}</p>}
     </div>
     {children}

@@ -22,6 +22,7 @@ import { answers, useConnections } from "./connected";
 import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut, yetOf } from "./Connections";
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
+import { Title } from "./title";
 import { p } from "./words";
 
 /** One connection at its own address: how it stands, and whatever can be done with it. */
@@ -42,7 +43,7 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
   return (
     <>
       <Back />
-      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><h1>{nameOfWay(way)}</h1><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
+      <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><Title>{nameOfWay(way)}</Title><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
       <div className="cp-one-way">
         <Connect way={way} all={all} {...asks} />
         {facts.some(([, is]) => is) && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && last && <p className="small soft">{p("ways.private")}</p>}</aside>}

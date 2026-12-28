@@ -227,13 +227,13 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
         recorded: dict[str, str] = {}
         app.deps.model_answers.answered()  # as the first turn to end well leaves it
         async with asyncio.timeout(120):  # only ends a hang
-            while len(recorded) < 2:
+            # A sample taken before the answer says "not_asked"; the next one corrects it.
+            while recorded != {"messages": "up", "model": "up"}:
                 async with app.deps.bridge_runtime.store._engine.connect() as conn:
                     recorded = dict((await conn.execute(sa.select(
                         SOURCE_HEALTH.c.source, SOURCE_HEALTH.c.outcome).where(
                         SOURCE_HEALTH.c.source.in_(("messages", "model"))))).tuples().all())
                 await asyncio.sleep(0.05)
-        assert recorded == {"messages": "up", "model": "up"}
         async with ClientSession() as s:
             no_auth = await s.get(
                 f"http://127.0.0.1:{port}/app/v1/bridge/queue")
