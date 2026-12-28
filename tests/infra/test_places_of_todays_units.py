@@ -1,10 +1,12 @@
 """Places, hours and habits are computed for the units a person is in now, and for no other."""
 
+import time
 from dataclasses import replace
 
 import pytest
 import sqlalchemy as sa
 
+from nora.app.ride_check import past_trips
 from nora.domain.mobility import Trip
 from nora.domain.presence import SavedPlace
 from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
@@ -16,6 +18,8 @@ from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import METADATA, PRESENCE_PLACES, ROLLUP_FOLD_STATE
+from nora.location.adapters.place_store import SqlPlaceStore
+from nora.location.app.place_ids import place_names
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.persons import Life360Membership
 from nora.policy import Conversation, Policy
@@ -76,11 +80,11 @@ async def held(engine, unit, *, tables=COMPUTED_TABLES, but=()):
     return found
 
 
-async def live(engine, unit):
+async def live(engine, unit, *tables):
     async with engine.connect() as conn:
         return {name: await conn.scalar(sa.select(sa.func.count()).where(
             table.c.unit.is_not_distinct_from(unit), table.c.state == "live"))
-            for name in STAYS for table in (METADATA.tables[name],)}
+            for name in tables or STAYS for table in (METADATA.tables[name],)}
 
 
 async def worked_out(engine, unit):
@@ -104,6 +108,16 @@ async def place_ids(engine, unit):
     async with engine.connect() as conn:
         return sorted((await conn.execute(sa.select(place.id, place.state).where(
             place.unit == unit))).tuples())
+
+
+def in_a_circle(engine, *units):
+    """The record of the person, who shares with a circle, and the store of the circle's places."""
+    made = Rollup(engine, units[0], *units)
+    made.persons = replace(made.persons, life360=(
+        Life360Membership(PERSON, "generated-member", made.circle),))
+    made.registration.scope = RegistrationScope(_policy(*units), made.persons)
+    return made, PresenceStore(engine, registration=made.registration,
+                               aggregate_graph=SqlCognitiveGraph(engine))
 
 
 async def _both(engine, stays, other):
@@ -189,14 +203,6 @@ async def test_a_new_unit_takes_nothing_from_the_one_a_person_is_in(engine, stay
 
 
 async def test_saved_places_of_a_unit_that_is_off_stay_and_are_no_ones_places_now(engine):
-    def rollup(*units):
-        made = Rollup(engine, "a-stays", *units)
-        made.persons = replace(made.persons, life360=(
-            Life360Membership(PERSON, "generated-member", made.circle),))
-        made.registration.scope = RegistrationScope(_policy(*units), made.persons)
-        return made, PresenceStore(engine, registration=made.registration,
-                                   aggregate_graph=SqlCognitiveGraph(engine))
-
     async def states(unit):
         async with engine.connect() as conn:
             return dict((await conn.execute(sa.select(
@@ -205,14 +211,77 @@ async def test_saved_places_of_a_unit_that_is_off_stay_and_are_no_ones_places_no
 
     places = [SavedPlace("generated-circle", key, "Generated", 1.0, 2.0, START, radius_m=5.0)
               for key in ("kept", "gone")]
-    _, store = rollup("a-stays", "z-other")
+    _, store = in_a_circle(engine, "a-stays", "z-other")
     await store.replace_places(circle_id="generated-circle", places=places)
-    alone, store = rollup("a-stays")
+    alone, store = in_a_circle(engine, "a-stays")
     await store.replace_places(circle_id="generated-circle", places=places[:1])
 
     assert await states("a-stays") == {"kept": "live", "gone": "tombstoned"}
     assert await states("z-other") == {"kept": "live", "gone": "live"}
     assert [place.place_id for place in await alone.mobility.tagged_places()] == ["kept"]
+
+
+@pytest.mark.parametrize(("lives", "joined"), ORDERS)
+async def test_a_home_known_in_one_unit_is_named_in_none(engine, lives, joined):
+    alone, store = in_a_circle(engine, lives)
+    await alone.days(0, 6)
+    await alone.run(6)
+    places = [SavedPlace("generated-circle", *(
+        ("lived", "Our Home") if place.kind == "home" else ("other", "Office")),
+        place.lat, place.lng, START, radius_m=100.0)
+        for place in await alone.mobility.places_for_subject(subject_id=PERSON)]
+    await store.replace_places(circle_id="generated-circle", places=places)
+    await alone.days(6, 7)
+    await alone.run(7)
+
+    async def named(unit):
+        found = await place_names(SqlPlaceStore(engine))(
+            unit, {"generated-circle": [PERSON]}, ["Our Home", "Office"])
+        return {name: place for name, (_, place) in found.items()}
+
+    withheld = {"Our Home": "", "Office": "other"}
+    assert await named(lives) == withheld
+
+    both, store = in_a_circle(engine, lives, joined)
+    await store.replace_places(circle_id="generated-circle", places=places)
+    for day in (7, 8, 9):  # It learns where they are before it can say that they live there.
+        await both.days(day, day + 1)
+        await both.run(day + 1)
+        assert (await named(lives), await named(joined)) == (withheld, withheld), day
+    has = await both.mobility.for_audience(joined).places_for_subject(subject_id=PERSON)
+    assert {place.saved_place_id for place in has} == {"lived", "other"}
+
+
+async def test_a_trip_two_units_hold_is_checked_once(engine, clean_pg_url):
+    both = Rollup(engine, "a-other", "a-other", "z-stays")
+    build = await both.mobility._seed_build_for_test(current=True)
+    at = int(time.time() * 1000) - DAY
+    await both.mobility.scoped(build)._seed_trips_for_test([Trip(
+        subject_id=PERSON, person_id=PERSON, circle_id=both.circle, started_ts=at,
+        ended_ts=at + HOUR, distance_m=5_000.0, avg_speed_kmh=30.0, fix_count=9,
+        corridor=())])
+    assert (await live(engine, "a-other", "presence_trips"),
+            await live(engine, "z-stays", "presence_trips")) == (
+        {"presence_trips": 1}, {"presence_trips": 1})
+    assert len(await past_trips(clean_pg_url, 60)) == 1
+
+
+async def test_hours_and_habits_of_a_place_are_written_only_by_its_unit(engine):
+    both = await _both(engine, "z-stays", "a-other")
+    before = await held(engine, "a-other")
+    [theirs, _] = await both.mobility.for_audience("a-other").places_for_subject(
+        subject_id=PERSON)
+    build = (await both.store.current_build()).id
+    writers = dict(await both.mobility.scoped(build).for_each_unit(subject_id=PERSON))
+    with pytest.raises(ValueError, match="no registered place"):
+        await writers["z-stays"].replace_occupancy(
+            subject_id=PERSON, place_id=theirs.id, bins={1: HOUR}, now_ms=START)
+    with pytest.raises(ValueError, match="no registered place"):
+        await writers["z-stays"].upsert_rhythm(
+            subject_id=PERSON, place_id=theirs.id, mean_arrival_minute=1.0,
+            mean_departure_minute=2.0, duration_median_ms=3, duration_mad_ms=4, sample_count=5,
+            now_ms=START)
+    assert await held(engine, "a-other") == before
 
 
 async def test_a_day_nobody_could_place_is_worked_out_as_soon_as_it_can_be(engine):

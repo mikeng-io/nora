@@ -185,6 +185,7 @@ class SqlPlaceStore:
         return {key: frozenset(people) for key, people in homes.items()}
 
     async def lived_at(self, subjects: Collection[str]) -> frozenset[str]:
+        # Without an audience: a unit just joined has yet to learn what another knows.
         return frozenset(
             place_id for place_id, _ in _homes(await self._mobility.places_for_subjects(subjects)))
 

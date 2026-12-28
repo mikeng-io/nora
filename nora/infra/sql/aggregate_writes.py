@@ -284,6 +284,7 @@ class AggregateWrites:
                         PRESENCE_DERIVED_PLACES.c.first_seen_ts,
                     ).where(
                         PRESENCE_DERIVED_PLACES.c.id == row["place_id"],
+                        unit_filter(PRESENCE_DERIVED_PLACES),
                         graph_visible(PRESENCE_DERIVED_PLACES, unit=unit),
                     )
                 )

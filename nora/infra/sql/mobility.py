@@ -167,6 +167,7 @@ class SqlMobilityStore(MobilityWrites):
     def _build_scope(
         self, build: tuple[Any, bool], table: sa.Table, *, unavailable: bool = False,
     ) -> Any:
+        """The audience's rows, or without one what every unit holds, each copy by itself."""
         build_id, legacy = build
         row = table.c
         unit = self._audience_unit
@@ -176,12 +177,14 @@ class SqlMobilityStore(MobilityWrites):
         scoped = sa.and_(row.build_id == build_id, row.state == "live", visible)
         if self._derives:
             return scoped & row.unit.is_not_distinct_from(unit)
-        if unit is not None and not legacy:
+        if unit is None:  # Nobody chooses for the caller whose copy says it.
+            return scoped
+        if not legacy:
             return scoped & (row.unit == unit)
 
         scope = table.alias("scope_copy")
         # An unavailable unit copy still displaces the subject's unplaced build.
-        owner = scope.c.state == "live" if unit is None else scope.c.unit == unit
+        owner = scope.c.unit == unit
         canonical = (
             sa.select(sa.func.min(scope.c.unit))
             .where(

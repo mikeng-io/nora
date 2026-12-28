@@ -445,12 +445,14 @@
   {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.presence_planes",
-    "fingerprint": "1752c84b17c516e0911a",
+    "fingerprint": "c7c6e2c3afd40df751f8",
     "count": 1,
     "tables": "presence_derived_places, presence_stays, presence_trips",
     "purpose": "Placement provenance for bounded presence evidence",
     "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "1752c84b17c516e0911a",
+    "replacement_reason": "The same guarded read, narrowed to a place of the unit that is written."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
