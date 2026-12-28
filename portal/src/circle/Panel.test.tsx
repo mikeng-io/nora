@@ -4,7 +4,7 @@ import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi, onTestFinished } from "vitest";
 import { people } from "../api/sample/common";
-import { onceDone, positionsIn } from "../testWait";
+import { onceDone, positionsIn, unread } from "../testWait";
 
 // The clock of the sample runs twenty times as fast as ours, so on a slow machine it would be another hour for the later tests. Here it runs as ours,
 // and what goes by its pace does not slow down once its first minutes are over.
@@ -127,11 +127,11 @@ test("an event at a place that Nora found has its flag there, and its card says 
   await says("The park pitches");
   const flags = () => [...box.querySelectorAll<HTMLElement>(".flag[aria-pressed=true]")].map((f) => f.dataset.at), ways = () => box.querySelectorAll(".panel a[target=_blank]").length;
   await vi.waitFor(() => onceDone(() => expect([flags().length, ways(), words().includes("CSDI Portal")]).toEqual([1, 0, false])));
-  const at = (places: object[]) => act(async () => void client.setQueriesData({ queryKey: ["map", "events"] }, (was: { payload: { items: { id: string; event: object }[] } } | undefined) => {
+  const at = (places: object[]) => act(async () => { await unread(client, ["map", "events"]); client.setQueriesData({ queryKey: ["map", "events"] }, (was: { payload: { items: { id: string; event: object }[] } } | undefined) => {
     const now = structuredClone(was!), it = now.payload.items.find((th) => th.id === "thread-football")!;
     it.event = { ...it.event, places };
     return now;
-  }));
+  }); });
   const hall = { id: null, name: "Cedar Hall", point: { lat: 4, lng: 3 }, words: "Cedar Hall" };
   await at([hall]);
   await says("Cedar Hall");
