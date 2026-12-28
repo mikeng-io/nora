@@ -1,4 +1,8 @@
 .cp-apart { margin-top: 20px; }
+/* What the month came to, in words, above its figures. */
+.cp .cp-said { max-width: 62ch; margin-bottom: 18px; font: 600 20px/1.45 var(--display); text-wrap: pretty; }
+/* A card hides what runs over it, and in such a box no heading of a table would stay in sight. */
+.cp-dash [data-slot=card]:has(.dt) { overflow: clip; } .cp-dash [data-slot=card] .dt [data-slot=table-header] [data-slot=table-head] { background: var(--card); }
 .cp-price { max-width: 90ch; margin-top: 12px; }
 .cp-prices { display: grid; gap: 14px; margin-top: 32px; } .cp-prices > h3 { margin-top: 8px; font-size: 14px; font-weight: 600; } .cp-prices [role=radiogroup] { gap: 0; }
 .cp-rates { display: grid; grid-template-columns: 6rem repeat(3, minmax(0, 1fr)); gap: 12px; padding-left: 28px; max-width: 640px; } .cp-rates > .cp-asks { width: auto; justify-items: stretch; align-content: start; }
@@ -6,4 +10,10 @@
 @container (max-width: 560px) { .cp-rates { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding-left: 0; } }
 @media (max-width: 639px), (max-width: 1099px) and (max-height: 580px) {
   .cp-prices .cp-way-of + .cp-way-of { border-top: 1px solid var(--p6); } .cp-prices > h3 { margin: 8px 14px -8px; font: 500 14px/1.4 var(--body); color: var(--soft); }
+}
+/* Six columns and long headings in a card: a heading breaks before the last column is cut off, and a name breaks between its words only. */
+.cp-dash .dt .cp-by { white-space: normal; text-align: inherit; } .cp-dash .dt [data-names] > div > span { overflow-wrap: break-word; }
+@container (max-width: 760px) {
+  .cp-dash .dt [data-slot=table] { font-size: 13px; } .cp-dash .dt [data-number] .soft { white-space: normal; }
+  .cp-dash .dt :is([data-slot=table-head], [data-slot=table-cell]):not(:first-child) { padding-left: 4px; } .cp-dash .dt :is([data-slot=table-head], [data-slot=table-cell]):not(:last-child) { padding-right: 4px; }
 }

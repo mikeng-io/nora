@@ -6,7 +6,8 @@ import { at, button, choose, gone, main, open, press, proven, sees, type } from 
 const over = (name: string, within: Element = main()) => [...within.querySelectorAll(".cp-by")].find((b) => b.firstChild!.textContent === name);
 const names = (of: string) => [...main().querySelectorAll(`${of} .cp-over`)].map((a) => a.textContent);
 const search = () => main().querySelector<HTMLInputElement>("input[type=search]")!;
-const column = (label: string, i: number) => [...main().querySelectorAll(`table[aria-label="${label}"] tbody tr`)].map((r) => r.children[i]!.textContent);
+const tableOf = (label: string) => [...main().querySelectorAll("table")].find((t) => t.caption?.textContent === label)!;
+const column = (label: string, i: number) => [...(tableOf(label)?.querySelectorAll("tbody tr") ?? [])].map((r) => (r.children[i]!.querySelector("a, b") ?? r.children[i]!).textContent);
 const TREE = ["Sunday hikers", "Flat 12", "Crag club", "#general", "#topos", "#lifts", "#summer-trip", "Kyoto in March", "Sunday table"];
 
 test("rooms stand by any column, the other way round, and then as they lie again, and that is in the address", async () => {
@@ -56,15 +57,15 @@ test("connections stand by since when they are, the newest first, and are found 
 
 test("a table says by which column it stands, begins with the most, and what is not known is last", async () => {
   await open("usage", { search: { split: "model" } });
-  await sees(() => expect(column("Usage", 0)).toHaveLength(4));
-  const head = (name: string) => over(name, main().querySelector('table[aria-label="Usage"]')!)!.closest("th")!;
+  await sees(() => expect(column("By model", 0)).toHaveLength(4));
+  const head = (name: string) => over(name, tableOf("By model"))!.closest("th")!;
   expect(head("Calls").getAttribute("aria-sort")).toBeNull();
   await press(over("Cost at list price"));
-  expect([column("Usage", 0).slice(0, 2), head("Cost at list price").getAttribute("aria-sort"), at.search]).toEqual([["thinker-small", "talker-large"], "descending", { split: "model", sort: "-cost" }]);
+  expect([column("By model", 0).slice(0, 2), head("Cost at list price").getAttribute("aria-sort"), at.search]).toEqual([["thinker-small", "talker-large"], "descending", { split: "model", sort: "-cost" }]);
   await press(over("Cost at list price"));
-  expect([column("Usage", 0).slice(0, 2), head("Cost at list price").getAttribute("aria-sort")]).toEqual([["talker-large", "thinker-small"], "ascending"]);
+  expect([column("By model", 0).slice(0, 2), head("Cost at list price").getAttribute("aria-sort")]).toEqual([["talker-large", "thinker-small"], "ascending"]);
   // The one beside it has an order of its own.
-  const prices = main().querySelector('table[aria-label="What each model costs"]')!;
+  const prices = tableOf("What each model costs");
   await press(over("Tokens out", prices));
   expect([column("What each model costs", 0), at.search.sort]).toEqual([["talker-large", "thinker-small", "hearer-2", "looker-1"], "cost"]);
 });
@@ -104,7 +105,7 @@ test("in the panel the box that goes anywhere goes to its pages, rooms, connecti
   await open("overview");
   const beside = await reached(), item = (name: string) => beside.get()?.items.find((i) => i.name === name);
   await sees(() => expect(["Usage", "#lifts", "Friends", "Telegram", "Effort", "talker-large"].map((name) => !!item(name))).toEqual(Array(6).fill(true)));
-  for (const [name, to] of [["Usage", "/panel/usage"], ["#lifts", "/panel/rooms/room-crag-lifts"], ["Telegram", "/panel/connections/telegram"], ["Effort", "/panel/behaviour/llm.reasoning_effort"], ["talker-large", "/panel/usage/talker-large"]] as const) {
+  for (const [name, to] of [["Usage", "/panel/usage"], ["#lifts", "/panel/rooms/room-crag-lifts"], ["Telegram", "/panel/connections/telegram"], ["Effort", "/panel/behaviour/llm.reasoning_effort"], ["talker-large", "/panel/prices/talker-large"]] as const) {
     at.went.length = 0;
     await act(async () => item(name)!.go());
     expect(at.went).toEqual([to]);

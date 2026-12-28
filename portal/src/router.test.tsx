@@ -45,6 +45,15 @@ test("an address of the portal before this one leads on, and one that never was 
   }
 }, 60_000);
 
+test("a price has an address under its own collection, is a page of Usage, and where it stood before leads on", async () => {
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
+  for (const [to, now] of [["/panel/usage/talker-large", "/panel/prices/talker-large"], ["/panel/usage/maker%2FModel-4.1", "/panel/prices/maker-model-4-1"], ["/panel/prices/talker-large", "/panel/prices/talker-large"]]) {
+    await act(async () => void (await router.navigate({ to: to as never })));
+    await vi.waitFor(() => onceDone(() => expect([location.pathname, box.querySelector(".cp-menu [aria-current]")?.textContent]).toEqual([now, "Usage"])), SLOW);
+  }
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector("main h1")?.textContent).toBe("talker-large")), SLOW);
+}, 60_000);
+
 test("a page that somebody opened takes the focus to its heading, and one that only puts its address right leaves them where they are", async () => {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   const go = (to: "/settings" | "/status" | "/you", replace = false) => act(async () => void (await router.navigate({ to, replace })));

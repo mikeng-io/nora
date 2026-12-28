@@ -327,8 +327,11 @@ test("usage is three numbers and a line for each of the rest, and what is folded
   const asked: string[] = [];
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { asked.push(of[1]); return usage(...of); } }));
   await open("usage", { ...phone, until: ".cp-fold" });
-  expect([texts(main().querySelectorAll(".cp-tile h3")), texts(main().querySelectorAll(".cp-fold h2 span:first-child"))]).toEqual([["Cost at list price", "Tokens", "Calls"], ["Each day", "By model", "By job, model, group or day", "Private rooms", "What each model costs"]]);
-  expect([new Set(asked), main().querySelector("table, ul, .cp-chart")]).toEqual([new Set(["day"]), null]);
+  expect([texts(main().querySelectorAll(".cp-tile h3")), texts(main().querySelectorAll(".cp-fold h2 span:first-child"))]).toEqual([["Cost at list price", "Tokens", "Calls"], ["Each day", "Tokens by model", "By job, model, group or day", "Private rooms", "What each model costs"]]);
+  // The sentence on top is in sight, so what it is made of is read: each day, and the jobs.
+  expect([new Set(asked), main().querySelector("table, ul, .cp-chart")]).toEqual([new Set(["day", "job"]), null]);
+  // Under the name of the page no step of its headings is left out.
+  expect([...main().querySelectorAll("h1, h2, h3")].slice(0, 3).map((h) => h.tagName)).toEqual(["H1", "H2", "H3"]);
   await press(button(main(), "Tokens"));
   await sees(() => expect(below()?.textContent).toMatch(/came from the cache.*about four letters/));
   await press(button(below()!, "Close"));
@@ -346,7 +349,7 @@ test("what a model costs is a row that leads to its own page", async () => {
   const prices = fold("What each model costs");
   await press(prices.querySelector("h2 button"));
   await sees(() => expect(lines(prices)).toContainEqual(["talker-large", expect.stringMatching(/US\$1\.10 · US\$0\.11 · US\$4\.40/), "List price"]));
-  expect(line("talker-large", prices).querySelector("a")!.getAttribute("href")).toBe("/panel/usage/talker-large");
+  expect(line("talker-large", prices).querySelector("a")!.getAttribute("href")).toBe("/panel/prices/talker-large");
 });
 
 test("health begins with what does not work and why, and reads the days before of the rest only when one is opened", async () => {
