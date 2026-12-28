@@ -15,7 +15,7 @@ from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
 from nora.app.connection_operations import connection_operations_route
-from nora.app.connections_api import Connections
+from nora.app.connections_api import Connections, manages_credentials
 from nora.app.feature_api import feature_operations_route
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
@@ -558,10 +558,12 @@ def _instance_operations(
                                manages=looks_after_primary)
     of_settings = functools.partial(read_by_management, topology=topology, authority=authority,
                                     manages=manages_settings)
+    of_credentials = functools.partial(read_by_management, topology=topology, authority=authority,
+                                       manages=manages_credentials)
     routes = []
     if relinks is not None:
         routes.append(relink_operations_route(
-            relinks, fresh_proof=fresh_proof, by_management=theirs))
+            relinks, fresh_proof=fresh_proof, by_management=of_credentials))
     if features is not None:
         routes.append(feature_operations_route(
             features, fresh_proof=fresh_proof, by_management=theirs))

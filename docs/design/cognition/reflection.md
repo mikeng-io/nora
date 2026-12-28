@@ -2,7 +2,7 @@
 class: design
 subject: "how one reflection runs the Cognitive Cycle: gather, notice, think, settle; how Nora looks around by herself"
 owns:
-  - looking around: "Nora looking at how things stand with the people and matters around her, with what she wants, at a rhythm of her own and without anything having happened"
+  - looking around: "Nora looking at how things stand with the people, places, things and matters around her, with what she wants, at a rhythm of her own and without anything having happened"
   - gathering: "one part of what came in, put together because the areas its changes land in meet; what a reflection thinks about, instead of single changes"
   - noticing: "telling, of all that landed, what deserves thought: what touches a want, contradicts a prediction, answers something open or keeps coming back with no note"
   - in mind: "Nora's own wants, what the people near what came in want, what she expects and what she wants to find out; what a change is held against to tell whether it matters"
@@ -10,6 +10,7 @@ owns:
 area: cognition
 links:
   - {to: docs/design/cognition/cycle.md, rel: uses}
+  - {to: docs/design/cognition/story.md, rel: uses}
   - {to: docs/design/cognition/loop.md, rel: uses}
   - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/cognition/execution.md, rel: uses}
@@ -28,13 +29,13 @@ the list never reaches the step that thinks.
 ```mermaid
 flowchart TB
     accTitle: How a reflection runs
-    accDescr: What came in and Nora's own looking around go to gather, done by code. A quick look notices what matters, and if nothing does the reflection ends. She then thinks and decides about one gathering at a time. Code settles each one. An intention goes to the engagement loop when its moment comes, and what comes of it is something that came in. Every step reads her mind, the graph, and thinking changes it.
+    accDescr: What came in and Nora's own looking around go to gather, done by code. A quick look notices what matters, and if nothing does the reflection ends. She then asks the graph what is related, thinks and decides, about one gathering at a time. Code settles each one. An intention goes to the engagement loop when its moment comes, and what comes of it is something that came in. Every step reads her mind, the graph, and thinking changes it.
 
     Came["What came in"] --> Gather
     Around["She looks around<br>with what she wants"] --> Gather
     Gather["1. Gather<br>code"] --> Notice["2. Notice<br>one quick look"]
     Notice -->|"nothing matters"| End(["ends"])
-    Notice --> Think["3. Think<br>understand and decide"]
+    Notice --> Think["3. Think<br>ask the graph,<br>understand, decide"]
     Think --> Settle["4. Settle<br>code"]
     Settle -->|"next one"| Think
     Settle -->|"an intention,<br>when its moment comes"| Engage["Engagement loop<br>acts, or stays silent"]
@@ -46,9 +47,9 @@ flowchart TB
 
 | step | who | is given | leaves |
 |---|---|---|---|
-| **gather** | code | what came in, and the look around when it is due | gatherings, each with its [area](cycle.md#the-area) |
-| **notice** | model, one quick look | every gathering in short: what it holds, what it is joined to; and what is **in mind** | which deserve thought, and what each touches; two that belong together become one |
-| **think** | model, one gathering at a time | that gathering in full, what it touches, [what is between the people](relations.md), her lessons, her open intentions, what she can do | what she understood, and what she will do about it |
+| **gather** | code | what came in, and the look around when it is due | the [story](story.md), and in it the gatherings that are new, each with its [area](cycle.md#the-area) |
+| **notice** | model, one quick look | the story, and what is **in mind** | which gatherings deserve thought, and what each touches; two that belong together become one |
+| **think** | model, one gathering at a time | the same story, that gathering in full, what it touches, [what is between the people](relations.md), her lessons, her open intentions, what she can do | what she understood, and what she will do about it |
 | **settle** | code | what was written for each gathering | each gathering finished, passed over, or given back |
 
 | one day | among friends | at work |
@@ -73,6 +74,7 @@ different, since she last looked and against how it used to be:
 | who has gone quiet, or come alive | Ana writes half as much | the design channel is busy again |
 | what comes back at its times, and what has not come for longer than ever before | badminton, not for three weeks | the Friday report |
 | what keeps coming and has no note | climbing, four times | the client's old system, in every call |
+| a place, a thing or a project that changed, or stopped | nobody has been at the lake house since spring | three faults in the old system in one week |
 | what is open, and nobody moves | who books the cabin | the review without a name |
 | what was shared, and nobody made anything of | forty pictures of the trip | notes from five interviews |
 | what became of what she started herself | six suggestions, two taken up, four unanswered | the same |
@@ -81,7 +83,8 @@ different, since she last looked and against how it used to be:
   them, and which notes are open and whom they are about. It is made afresh for each look and kept about nobody.
 - **She picks from it, and then the area comes.** The quick look reads the view; for what it takes up code brings back
   the area before she thinks. So "Ben" brings the late work on Fridays.
-- **Each is measured against its own past**, never against others: somebody who seldom writes has not gone quiet.
+- **Each is measured against its own past**, never against others: somebody who seldom writes has not gone quiet, and a
+  project that ships twice a year has not stopped.
 - **It says what it cannot know.** Where nobody told who was at dinner, she cannot miss anybody. She can ask.
 - **It is as large after a year as after a week**: what changed most comes first, up to a bound, and it says
   what it left out. What she has looked at and left is not shown again until something about it changes, or something in
@@ -92,6 +95,8 @@ different, since she last looked and against how it used to be:
 - In the first week there is little to see. Then she looks for whom she does not know yet.
 
 ## Gather
+
+Code composes the [story](story.md) first. A gathering is a part of it, whatever sources its events came from.
 
 | two changes share | gathered | among friends | at work |
 |---|---|---|---|
@@ -108,6 +113,10 @@ different, since she last looked and against how it used to be:
   never saw. A gathering too large to think about at once is split at its particular things.
 
 ## Notice
+
+It [orients](story.md#orientation) only to tell what may matter. **It is a first guess and never a judgement of
+relevance**: what a thing means is known only after it is understood. So what it took to be going on is not handed on, in
+doubt it lets through, and when thinking shows that something passed over belongs here, it is taken up after all.
 
 Without something to hold it against, nothing matters more than anything else. **In mind** are Nora's own wants,
 always; and, near what came in, what people want, what she [expects](expecting.md) and what she wants to
@@ -128,18 +137,20 @@ find out. A gathering deserves thought when it
 
 ## Think
 
-One gathering is before her as one picture: what is new in it, what was held, how it is joined, when it was. She
-answers six questions, and writes only what an answer changes:
+One gathering is before her in the whole [story](story.md): what is new in it, what was held, how it is joined, when it
+was. She [finds out what is going on](story.md#orientation) by herself, and [asks the graph what is related to
+it](story.md#what-the-graph-adds). Then she answers two questions, and writes only what an answer changes:
 
-1. **What belongs together here, and why?**
-2. **What is behind it?** Where two things could be, she holds both.
-3. **Where was I wrong**, and what rested on it? Where she did something and can now see how it came out: was
-   it right, and why or why not?
-4. **If this is so, what will I see next, and by when?**
-5. **What do I want here, and what could I do for it?** Do they perhaps know, or have it in hand? She may commit, change or end an
-   [intention](graph.md#intentions), or leave it. This needs no news: an idea about what she has long known
-   is reason enough.
-6. **How should what I hold here stand now?** ([below](#organising-what-she-holds))
+1. **What happened, and why?**
+   - What belongs together here, and what is behind it? Where two things could be, she holds both.
+   - Where was I wrong, and what rested on it? Where she did something and can now see how it came out: was
+     it right, and why or why not?
+2. **What should happen?**
+   - If this is so, what will I see next, and by when?
+   - What would be good here, and is it mine to do? Do they perhaps know, or have it in hand? She may commit, change
+     or end an [intention](graph.md#intentions), or leave it; often nothing is needed. This needs no news: an idea about
+     what she has long known is reason enough.
+   - How should what I hold here stand now? ([below](#organising-what-she-holds))
 
 - **Understanding and deciding are one thought.** Handed to a later step, an idea that changed nothing in the
   graph would be lost on the way.
@@ -206,8 +217,8 @@ only written down teaches nothing.
 - **A gathering is finished when it has been thought about and decided**, or passed over. Each is settled by itself:
   when a reflection is cut off, what was finished stays finished, and the others are given back and come
   first the next time.
-- **It costs what matters, not what came in.** The quick look sees everything in short and may run on another model;
-  the thinking reads one gathering's messages in full, and never those of all.
+- **It costs what matters, not what came in.** The story is composed once and stays as it is for the whole reflection;
+  what one gathering changed is told after it. The thinking opens one gathering at a time, and only those that deserve it.
 - **What was told in private stays there** ([principles](../principles.md)): it guides nothing elsewhere. A
   [direct room](../identity/direct-messages.md) has a reflection of its own.
 
@@ -215,12 +226,12 @@ only written down teaches nothing.
 
 - **One session over the whole list** was how it ran. It was told to record what changed, so it recorded, and it met
   each older thing only when a line led to it.
-- **Splitting by change, by room or by source** cuts one story apart ([loop](loop.md#passes)).
+- **Splitting by change, by room or by source** cuts one [story](story.md) apart ([loop](loop.md#passes)).
 - **Noticing apart from thinking**, because whoever has the whole picture open already works on it, and passing
   something over then feels like leaving work undone.
 - **One look for all wants**, not one for each: a year of new wants would otherwise fill every quiet day.
 - **A view of how things stand, not a counter on every belief.** Code reads no belief, so it cannot count what one
   expected; and thousands of watched beliefs would tell her less than one look at the table.
 
-**The reading that would reopen this**: one session given the same view and the same six questions understands as well,
+**The reading that would reopen this**: one session given the same story, the same view and the same two questions understands as well,
 and then the quick look goes; or what was passed over turns out, again and again, to be what was needed.
