@@ -137,12 +137,11 @@ class _DiesClosing(SqlBridgeStore):
         super().__init__(engine)
         self.reached = reached
 
-    async def finish_work(self, conn, work_id, *, generation, state, result=None) -> bool:
+    async def finish_work(self, conn, work_id, *, state, **more) -> bool:
         if state == "done":
             self.reached.set()
             await asyncio.Event().wait()
-        return await super().finish_work(
-            conn, work_id, generation=generation, state=state, result=result)
+        return await super().finish_work(conn, work_id, state=state, **more)
 
 
 async def test_a_turn_whose_process_died_before_the_model_call_is_reclaimed_and_answers(world):

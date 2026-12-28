@@ -8,11 +8,14 @@ from __future__ import annotations
 from typing import Any
 
 from nora.agent.reply_access import ACCESS_UNAVAILABLE as ACCESS_UNAVAILABLE
+from nora.agent.reply_access import TIMED_OUT as TIMED_OUT
 from nora.agent.reply_access import UNANSWERED as UNANSWERED
 from nora.agent.reply_access import ReplyAccess
 from nora.domain.lineage import PORTAL
 from nora.domain.ports import EngagementRequest
 
+#: Seconds a turn that failed by itself waits before each further try; after them it has ended.
+_PAUSES = (5.0, 15.0, 30.0, 60.0, 120.0)
 #: What an action in the ledger may be in when it had an effect.
 _BEGUN = ("started", "confirmed", "uncertain")
 
@@ -30,6 +33,17 @@ def has_acted(work: Any, ledger: list[dict[str, Any]]) -> bool:
     begun = [action for action in ledger if action["state"] in _BEGUN]
     return bool(begun) and not (
         owed_again(work) and all(action["op"] == "react" for action in begun))
+
+
+def last_try(work: Any) -> bool:
+    return bool(work.attempts >= len(_PAUSES))
+
+
+def after_failure(work: Any) -> tuple[str, float | None]:
+    """The state a failure leaves the turn in, and in how many seconds it is due again."""
+    if last_try(work):
+        return "failed_retained", None
+    return "retryable_failure", _PAUSES[work.attempts]
 
 
 async def note(runner: Any, work: Any, owed: bool) -> bool:

@@ -381,10 +381,9 @@ class WorkRunner:
                 # secrets; the bounded record answers "what kind of failure".
                 log.warning("bridge work %s (%s) faulted (%s)",
                             work.id, work.kind, type(exc).__name__)
-                state = ("failed_retained" if work.attempts >= 5
-                         else "retryable_failure")
-                await self._finish(work, state,
-                                   {"error": type(exc).__name__})
+                state, pause = turn_access.after_failure(work)
+                await self._finish(work, state, {"error": type(exc).__name__},
+                                   again_in=pause if work.kind == "turn" else None)
             finally:
                 self._attempts.pop(work.id, None)
                 for task in (phase, heartbeat):
@@ -486,12 +485,13 @@ class WorkRunner:
                      duration_ms=duration, trace=attempt[1] if attempt else None)
 
     async def _finish(self, work: Any, state: str,
-                      result: dict[str, Any] | None = None) -> bool:
+                      result: dict[str, Any] | None = None,
+                      again_in: float | None = None) -> bool:
         """Commit outcome and attempt together and report whether the ownership fence held."""
         async with self._store._engine.begin() as conn:
             ok = await self._store.finish_work(
                 conn, work.id, generation=work.generation,
-                state=state,
+                state=state, again_in=again_in,
                 result=self._attempt_patch(work, state, result))
         if not ok:
             log.warning("work %s: completion lost the fence (stale generation)",
@@ -943,19 +943,21 @@ class WorkRunner:
             request, bound_adapter=bound, persisted_admission=persisted,
             admission_sink=sink, event_id=work.event_id or "", slot_key=slot_key,
             again=again, note=lambda owed: turn_access.note(self, work, owed),
-            last_try=work.attempts >= 5)
+            last_try=turn_access.last_try(work))
         if disposition == turn_access.ACCESS_UNAVAILABLE:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
         if disposition == "vetoed" and hold is not None and hold.lost and not hold.spoke:
-            # Refused for the lost hold alone and nothing was heard, so the reply is still owed.
+            # Refused for the lost hold alone. The next claim ends it: its send was begun.
             raise HoldLost
+        pause: float | None = None
         # A vetoed turn is terminal the same way a silent one is — the guards
         # refused, and a re-run would pay a model call to refuse again.
         if disposition in ("message_send", "recovered", "silent", "vetoed"):
             state, result = "done", {"tag_id": payload["tag_id"],
                                      "disposition": disposition}
-        elif disposition == turn_access.UNANSWERED:
+        elif disposition in (turn_access.UNANSWERED, turn_access.TIMED_OUT):
+            # One that hung would hang the workers every other room waits for again.
             state, result = "failed_retained", {"disposition": disposition}
         elif disposition in ("rejected", "queue_full"):
             state, result = "intentional_skip", {"admission": disposition}
@@ -965,10 +967,9 @@ class WorkRunner:
         else:
             # llm_error/handler_error: retried while attempts remain; the fence above
             # keeps a turn whose effect may already have landed from being replayed.
-            state = ("failed_retained" if work.attempts >= 5
-                     else "retryable_failure")
+            state, pause = turn_access.after_failure(work)
             result = {"disposition": disposition}
-        ok = await self._finish(work, state, result)
+        ok = await self._finish(work, state, result, again_in=pause)
         if ok and state in WORK_TERMINAL:
             # Retry a lost acknowledgement after durable ingest handoff.
             await self._ack(work)

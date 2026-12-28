@@ -485,10 +485,11 @@ async def test_a_hold_lost_mid_turn_halts_the_turn_and_reclaims(
     assert h.sink.texts == ["recovered"]   # exactly one send, on retry
 
 
-async def test_a_reply_refused_by_a_stall_past_the_hold_is_still_owed(
+async def test_a_reply_refused_by_a_stall_past_the_hold_is_not_sent_later(
         bridge, redis_client, harness_factory, monkeypatch):
     """The process freezes between confirming its hold and the send, past the hold's end: nothing
-    leaves, and the turn is retried instead of ending as a refusal the guards chose."""
+    leaves, and the turn ends as uncertain, not as a refusal of the guards: its send had begun
+    and its act is spent."""
     h = await harness_factory(script=[ScriptedTurn(  # one attempt: no prose to recover a send from
         tool_calls=[("message_send", {"text": "hello"})], final_text="")])
     store, _, stream = bridge
@@ -517,8 +518,8 @@ async def test_a_reply_refused_by_a_stall_past_the_hold_is_still_owed(
     h.set_script(FakeAgentRunner([ScriptedTurn(
         tool_calls=[("message_send", {"text": "hello"})], final_text="hello")]))
     await runner._execute(await store.claim_next(owner="w-test", lease_seconds=30))
-    assert h.sink.texts == ["hello"]
-    assert (await _work_row(store, turn.id))["state"] == "done"
+    assert h.sink.texts == []
+    assert (await _work_row(store, turn.id))["state"] == "uncertain"
 
 
 async def test_stale_generation_attempt_fences_without_effects(

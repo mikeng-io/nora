@@ -4,6 +4,7 @@ and never a second time where more may have, on the real queue, turn, bridge cli
 from __future__ import annotations
 
 import asyncio
+import time
 from typing import Any
 
 import pytest
@@ -11,20 +12,21 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.agent.guards import Deliverer
+from nora.engagement import pipeline
 from nora.engagement.pipeline import EngagementPipeline
-from nora.engagement.slots import RoomHold
 from nora.engagement.stages import indicate
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.platform.bridge.client import BridgeAdapter
+from nora.platform.bridge.inspection import QueueInspector
 from nora.platform.bridge.service import DurableActionService
-from tests.integration.portal_world import due, process
+from tests.integration.portal_world import GROUP, due, owe_on_signal, process, turn_row
 from tests.integration.test_portal_answer_state import HEADS_UP
-from tests.integration.test_reply_access import EYES, SECOND, Scene
+from tests.integration.test_reply_access import EYES, MS, SECOND, Scene
 from tests.integration.test_reply_access import scenes as scenes
 
 pytestmark = pytest.mark.integration
 
-ANSWER = "Fixture answer"
+ANSWER, SECOND_ANSWER = "Fixture answer", "Fixture second answer"
 GAVE_UP = indicate.GAVE_UP
 
 
@@ -183,18 +185,64 @@ async def test_who_may_not_be_answered_any_more_after_the_start_gets_no_answer(s
     assert (await scene.row())["state"] == "intentional_skip"
 
 
-@pytest.mark.parametrize("fault", ["another has it", "the store is away"])
-async def test_what_cannot_be_recorded_first_is_not_sent(scenes, monkeypatch, fault):
-    async def _kept(*_: Any, **__: Any) -> bool:
-        if fault == "another has it":
-            return False
+async def test_what_cannot_be_recorded_first_is_not_done_and_is_tried_again(scenes, monkeypatch):
+    scene = await scenes("group", (ANSWER,))
+    scene.model.hold.set()
+
+    async def set_owed_again(*_: Any, **__: Any) -> bool:
         raise RuntimeError("generated")
 
+    with monkeypatch.context() as away:
+        away.setattr(SqlBridgeStore, "set_owed_again", set_owed_again)
+        await scene.look()
+    row = await scene.row()
+    assert (row["state"], row["result"]["disposition"]) == ("retryable_failure", "handler_error")
+    assert (scene.bridge.seen, _gave_up(scene)) == ([EYES], 0)
+    await scene.look_again()
+    assert (await scene.said(), (await scene.row())["state"]) == ([ANSWER], "done")
+
+
+async def test_a_run_whose_turn_another_process_has_does_nothing_that_lasts(scenes, monkeypatch):
+    scene = await scenes("group", ({"text": "Fixture relay", "room": SECOND}, ANSWER))
+    _acts(monkeypatch, scene)
+
+    async def taken_over() -> None:
+        async with scene.world.engine.begin() as conn:
+            await conn.execute(sa.text("UPDATE bridge_work SET generation = generation + 1"))
+
+    await scene.while_she_works(taken_over)
+    row = await scene.row()
+    assert (scene.relayed, await scene.said()) == ([], [])
+    assert (row["state"], row["result"]["owed_again"]) == ("running", True)  # the other's to end
+
+
+async def test_a_room_command_that_may_have_acted_is_not_carried_out_again(scenes, monkeypatch):
     scene = await scenes("group", (ANSWER,))
-    monkeypatch.setattr(SqlBridgeStore, "set_owed_again", _kept)
-    scene.model.hold.set()
-    await scene.look()
-    assert await scene.said() == []
+    async with scene.world.engine.begin() as conn:
+        await conn.execute(sa.text("UPDATE bridge_work SET payload = jsonb_set("
+                                   "payload, '{occasion}', '\"room_command\"')"))
+    done = []
+
+    async def command(self: Any, *_: Any, **__: Any) -> None:
+        done.append("generated")
+
+    monkeypatch.setattr(EngagementPipeline, "_run_room_command", command)
+    await _ended(scene, "stopped", _hang(
+        monkeypatch, EngagementPipeline, "_run_room_command", after=True))
+    await _starts_again(scene)
+    assert (done, (await scene.row())["state"]) == (["generated"], "uncertain")
+
+
+@pytest.mark.parametrize("how", ["interrupted", "failed"])
+async def test_only_a_run_that_failed_is_marked_as_failed_in_the_trace(scenes, monkeypatch, how):
+    scene, told = await scenes("group", (ANSWER,)), []
+    monkeypatch.setattr(pipeline, "failed", told.append)
+    if how == "interrupted":
+        await _ended(scene, "stopped", scene.model.entered)
+    else:
+        _breaks(scene, 1)
+        await scene.look()
+    assert told == ([] if how == "interrupted" else ["llm_error"])
 
 
 def _gave_up(scene: Scene) -> int:
@@ -222,6 +270,7 @@ async def test_a_turn_whose_model_failed_is_answered_by_the_next_try(scenes):
     _breaks(scene, 2)
     for _ in range(2):
         await scene.look_again()
+        assert await scene.nora.run_next() is None  # not before its pause is over
         assert (await scene.row())["state"] == "retryable_failure"
         assert (scene.bridge.seen, _gave_up(scene)) == ([EYES], 0)  # she is still on it
     await scene.look_again()
@@ -229,16 +278,75 @@ async def test_a_turn_whose_model_failed_is_answered_by_the_next_try(scenes):
     assert scene.bridge.seen[:3] == [EYES, ANSWER, f"-{EYES}"]
 
 
-async def test_the_tries_of_a_model_that_keeps_failing_are_counted(scenes):
+async def test_a_model_that_keeps_failing_is_tried_again_after_longer_and_longer_pauses(scenes):
     scene = await scenes("group", (ANSWER,))
     _breaks(scene, 100)
-    tries = 0
-    while (await scene.row())["state"] in ("pending", "retryable_failure"):
-        assert (await scene.row())["attempts"] == tries
+    pauses = []
+    while True:
         await scene.look_again()
-        tries += 1
-    assert (tries, (await scene.row())["state"]) == (6, "failed_retained")
+        row = await scene.row()
+        if row["state"] != "retryable_failure":
+            break
+        async with scene.world.engine.connect() as conn:
+            left = await conn.scalar(sa.text("SELECT extract(epoch FROM due_at - updated_at)"
+                                             " FROM bridge_work"))
+        pauses.append(round(left))
+    assert (pauses, row["state"]) == ([5, 15, 30, 60, 120], "failed_retained")
     assert (await scene.said(), _gave_up(scene)) == ([], 1)
+
+
+async def test_a_fault_before_the_turn_began_has_the_same_pause(scenes, monkeypatch):
+    scene = await scenes("group", (ANSWER,))
+    scene.model.hold.set()
+
+    async def owner_actions(*_: Any) -> Any:
+        raise RuntimeError("generated")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(SqlBridgeStore, "owner_actions", owner_actions)
+        await scene.look()
+    assert (await scene.row())["state"] == "retryable_failure"
+    assert await scene.nora.run_next() is None
+    await scene.look_again()
+    assert await scene.said() == [ANSWER]
+
+
+async def test_while_a_failed_turn_waits_the_rooms_next_message_is_answered_and_neither_is_lost(
+    scenes,
+):
+    scene = await scenes("group", (ANSWER,), (SECOND_ANSWER,))
+    _breaks(scene, 1)
+    await scene.look()
+    # Past the seconds in which a second tag of a room counts as the same one.
+    scene.nora.runner._engagement._debounce._clock = lambda: time.time() + 60
+    later = await owe_on_signal(scene.world, "Fixture second question", at_ms=MS + 60_000)
+    store = scene.world.bridge
+    # Nothing is overdue, and the room is looked at again for the later one at once.
+    assert (await store.next_due("signal", GROUP)) == (await turn_row(scene.world, later))["due_at"]
+    await scene.look()
+    assert await scene.said() == [ANSWER]
+    assert (await turn_row(scene.world, later))["state"] == "done"
+    first = await scene.row()
+    assert first["state"] == "retryable_failure"
+    assert await store.next_due("signal", GROUP) == first["due_at"]
+    waiting = await QueueInspector(None, engine=scene.world.engine).inspect([], platform="signal")
+    assert (waiting.deferred, waiting.oldest_due_seconds) == ({"retryable_failure": 1}, 0.0)
+
+    await scene.look_again()
+    assert await scene.said() == [ANSWER, SECOND_ANSWER]
+    assert (await scene.row())["state"] == "done"
+
+
+@pytest.mark.parametrize("room", ["group", "direct"])
+async def test_a_turn_that_hung_until_its_deadline_is_not_run_again(scenes, room):
+    scene = await scenes(room, (ANSWER,))
+    scene.nora.runner._engagement._timeout_seconds = 0.2
+    for _ in range(2):
+        await scene.look_again()
+    row = await scene.row()
+    assert (row["state"], row["result"]["disposition"]) == ("failed_retained", "timed_out")
+    assert (scene.model.invocations, await scene.said()) == (0, [])
+    assert _gave_up(scene) == (room == "group")
 
 
 def _acts(monkeypatch: Any, scene: Scene) -> Any:
@@ -306,26 +414,3 @@ async def test_a_private_chat_goes_on_after_a_first_line(scenes, monkeypatch, ho
     assert await scene.said() == [HEADS_UP["text"], ANSWER]
     assert (await scene.row())["state"] == "done"
 
-
-@pytest.mark.parametrize("acted", [False, True])
-async def test_a_turn_nobody_heard_runs_again_unless_she_did_something_else(
-    scenes, monkeypatch, acted,
-):
-    """Her hold on the room runs out between its last renewal and the send."""
-    before = ({"text": "Fixture relay", "room": SECOND},) if acted else ()
-    scene = await scenes("group", (*before, ANSWER))
-    _acts(monkeypatch, scene)
-    scene.model.hold.set()
-    confirm = RoomHold.confirm
-
-    async def then_stalls(self: Any) -> bool:
-        confirmed = await confirm(self)
-        self._valid_until = 0.0
-        return confirmed
-
-    with monkeypatch.context() as stalled:
-        stalled.setattr(RoomHold, "confirm", then_stalls)
-        await scene.look()
-    assert (await scene.said(), scene.bridge.seen) == ([], [EYES])
-    await scene.look_again()
-    assert (scene.model.invocations, len(scene.relayed)) == ((1, 1) if acted else (2, 0))

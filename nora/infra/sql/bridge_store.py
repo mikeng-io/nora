@@ -394,9 +394,11 @@ class SqlBridgeStore:
 
     async def finish_work(self, conn: AsyncConnection, work_id: int, *,
                           generation: int, state: str,
-                          result: dict[str, Any] | None = None) -> bool:
+                          result: dict[str, Any] | None = None,
+                          again_in: float | None = None) -> bool:
         """Fenced completion — a stale generation writes nothing and answers
-        False so the caller knows ownership was lost rather than completed."""
+        False so the caller knows ownership was lost rather than completed.
+        `again_in`: seconds until a retry is due."""
         # "retryable_failure" is a named non-terminal state (claimable again
         # after `due_at`), "pending" the plain re-park; both leave
         # `completed_at` unset, which is what non-terminal means on the row.
@@ -409,18 +411,21 @@ class SqlBridgeStore:
             BRIDGE_WORK.c.id == work_id,
             BRIDGE_WORK.c.generation == generation).values(
             state=state,
+            **({} if again_in is None else
+               {"due_at": sa.func.now() + sa.func.make_interval(0, 0, 0, 0, 0, 0, again_in)}),
             result=sa.func.coalesce(BRIDGE_WORK.c.result, sa.cast({}, pg.JSONB))
             .concat(sa.cast(result or {}, pg.JSONB)),
             lease_owner=None, leased_until=None,
             updated_at=sql_clock(conn, sa.func.now()),
             completed_at=sql_clock(conn, sa.func.now()) if state in WORK_TERMINAL else None)
-            .returning(BRIDGE_WORK.c.kind, BRIDGE_WORK.c.platform, BRIDGE_WORK.c.conversation_id))
+            .returning(BRIDGE_WORK.c.kind, BRIDGE_WORK.c.platform, BRIDGE_WORK.c.conversation_id,
+                       BRIDGE_WORK.c.due_at))
         ended = res.mappings().one_or_none()
         if ended is None:
             return False
         await _tell_of_turns(conn, ended)
         # A retry is due again, and an ended arrival lets the room's next one be taken.
-        _nudge_room(conn, ended)
+        _nudge_room(conn, ended if again_in is not None else {**ended, "due_at": None})
         return True
 
     async def record_admission(self, conn: AsyncConnection, work_id: int, *,

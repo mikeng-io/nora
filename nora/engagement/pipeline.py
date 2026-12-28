@@ -22,7 +22,7 @@ from nora.agent.intent_router import route_intent
 from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
-from nora.agent.reply_access import Pause, ReplyAccess
+from nora.agent.reply_access import TIMED_OUT, Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
 from nora.agent.surface import turn_reach
 from nora.agent.toolkit.results import send_message_text
@@ -421,7 +421,6 @@ class EngagementPipeline:
                 await self._run_turn(request, identity, indicator, adapter=adapter,
                                      disposition=disposition, again=again,
                                      steps=(again.calls, *step_watch.begin(adapter, self._spawn)))
-                await again.settle()
                 if disposition is not None:
                     disposition["value"] = again.disposition(
                         disposition.get("value", "handler_error"))
@@ -617,7 +616,8 @@ class EngagementPipeline:
                         trace.outcome if trace is not None and trace.outcome else "llm_error"
                     )
                     if disposition is not None:
-                        disposition["value"] = "llm_error"
+                        disposition["value"] = (
+                            TIMED_OUT if trace.outcome == "timeout" else "llm_error")
                     return
 
             # Recover an outstanding answer before counting the outcome. A budget
