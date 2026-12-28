@@ -9,6 +9,15 @@ import { attempt } from "./store";
 
 /** Which version this tab was last loaded anew for. That is done once for each, or a page that came out the same would be loaded without end. */
 const TAKEN = "nora/newer";
+/** Whether the phone conversation sheet was open when this update reload began, so step.ts reopens it once without losing Back. */
+const KEEP_TALK = "nora/newer-talk";
+
+/** Takes the one-time note that an update reload carried the phone conversation sheet across. */
+export const keptTalk = () => attempt(() => {
+  const kept = sessionStorage.getItem(KEEP_TALK);
+  if (kept) sessionStorage.removeItem(KEEP_TALK);
+  return !!kept;
+}, false);
 
 /** The newest version that is wholly on this device, where that is another than the open one: its page names files that this page does not have. */
 async function another(): Promise<string | null> {
@@ -41,6 +50,7 @@ export function takeNewer(router: Pick<AnyRouter, "subscribe" | "history">, work
   const take = (ready?: () => void) => {
     if (!newer || attempt(() => sessionStorage.getItem(TAKEN), null) === newer || !harmless()) return;
     attempt(() => sessionStorage.setItem(TAKEN, newer!), undefined);
+    if (!ready && document.querySelector(".convo[role=dialog]")) attempt(() => sessionStorage.setItem(KEEP_TALK, "1"), undefined);
     ready?.();
     again();
   };
@@ -53,8 +63,8 @@ export function takeNewer(router: Pick<AnyRouter, "subscribe" | "history">, work
     if (!document.hidden && !WAY_IN.test(location.pathname)) take();
   };
   const ask = (onReturn = false) => {
-    const visit = onReturn ? ++returning : 0;
-    void worker.update().then(() => { if (!worker.installing) void look(visit); }, () => { if (visit && visit === returning) returning = 0; });
+    const visit = onReturn ? ++returning : returning;
+    void worker.update().then(() => { if (!worker.installing) void look(visit); }, () => {});
   };
 
   const follow = () => worker.installing?.addEventListener("statechange", () => void look());
@@ -65,7 +75,7 @@ export function takeNewer(router: Pick<AnyRouter, "subscribe" | "history">, work
   ask();
   // The notices come through the server that a release puts another in the place of. So they break off with it, and when they begin again there may be a newer app.
   let begun = live.get();
-  live.subscribe(() => { if (live.get()) { if (begun) ask(); begun = true; } });
+  live.subscribe(() => { if (live.get()) { if (begun || returning) ask(); begun = true; } });
 
   api.use({
     onRequest({ request, id }) { if (request.method !== "GET") going.add(id); },
