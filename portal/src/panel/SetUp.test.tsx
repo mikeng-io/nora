@@ -1,7 +1,7 @@
 import { expect, test, vi } from "vitest";
 import type { Step } from "../api/panel";
 import type { Place } from "../api/managed";
-import { answering, button, choose, gone, main, menu, open, press, proven, sees, type } from "./inTest";
+import { answering, button, choose, clockStands, gone, main, menu, open, press, proven, sees, type } from "./inTest";
 
 const sample = async () => ({ ...(await import("../api/sample/begin")), state: (await import("../api/sample/state")).sampleState });
 /** A Nora who is new, as the page behind the set-up link leaves her. */
@@ -76,7 +76,7 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await passed("Your own chat account", "A room", "2 steps are left.");
   // It is said in the room itself, so nobody has to look for its id.
   expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends group");
-}, 30_000);
+});
 
 test("the sample says where she is written to as Nora does: once for each wait, by what opens a chat there, and of one platform not at first", async () => {
   const { awaitAccount } = await import("../api/sample/begin"), { sampleState } = await import("../api/sample/state"), { connections } = await import("../api/sample/connections"), begin = (id: string) => awaitAccount({ kind: "await_account", id });
@@ -130,11 +130,11 @@ test("while she starts anew with her first model that is said, and no more once 
 });
 
 test("while she can't be asked it is not said that nothing has to be done, and after two minutes where to look", async () => {
-  const { nowMs } = await import("../now");
+  const stands = await clockStands();
   let away = false;
   await answering(({ steps, settings }) => ({
     steps: () => { if (away) throw new Error("no line"); return { complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "model" ? "open" : "done" })) }; },
-    settings: () => { const all = settings(); return { ...all, items: all.items.map((s) => (s.id.startsWith("llm.") ? { ...s, applies: "at_once", changed_at: new Date(nowMs() - 3_000).toISOString() } : s)) }; },
+    settings: () => { const all = settings(); return { ...all, items: all.items.map((s) => (s.id.startsWith("llm.") ? { ...s, applies: "at_once", changed_at: new Date(stands - 3_000).toISOString() } : s)) }; },
   }));
   await open("set-up");
   await sees(() => expect(doing().querySelector(".cp-noted")?.textContent).toContain("nothing else has to be done"));

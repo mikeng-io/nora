@@ -321,7 +321,7 @@ test("while the page tells the time again its charts stand as they were drawn", 
   await sees(() => expect(drawn().length).toBeGreaterThan(4));
   const before = ages(), bars = drawn();
   // A minute of the sample passes, which takes some seconds.
-  await sees(() => expect(ages()).not.toBe(before), 15_000);
+  await sees(() => expect(ages()).not.toBe(before));
   expect(bars.filter((b) => !b.isConnected)).toEqual([]);
 });
 

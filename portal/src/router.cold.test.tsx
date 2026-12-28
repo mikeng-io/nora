@@ -19,5 +19,5 @@ test("opened at an old address that asks for the conversation, the app leads on 
   onTestFinished(async () => { await act(async () => root.unmount()); document.body.replaceChildren(); vi.unstubAllGlobals(); });
   router.history.push("/zh-Hant/status?talk");
   await act(async () => root.render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
-  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, talk.open.get(), box.querySelector("main h1")?.textContent]).toEqual(["/health", true, "Health"])), { timeout: 10_000 });
-}, 60_000);
+  await vi.waitFor(() => onceDone(() => expect([location.pathname + location.search, talk.open.get(), box.querySelector("main h1")?.textContent]).toEqual(["/health", true, "Health"])));
+});

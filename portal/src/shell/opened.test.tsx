@@ -66,7 +66,7 @@ test("it goes on every page outside the frame too, whichever address led there",
     const [{ router }, { RouterProvider }, { QueryClient, QueryClientProvider }] = await Promise.all([import("../router"), import("@tanstack/react-router"), import("@tanstack/react-query")]);
     const box = document.createElement("div"), root = createRoot(box);
     await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><RouterProvider router={router} /></QueryClientProvider>));
-    await vi.waitFor(async () => { await act(async () => {}); expect([to, of.opening]).toEqual([to, undefined]); }, { timeout: 4_000 });
+    await vi.waitFor(async () => { await act(async () => {}); expect([to, of.opening]).toEqual([to, undefined]); });
     await act(async () => root.unmount());
   }
 });

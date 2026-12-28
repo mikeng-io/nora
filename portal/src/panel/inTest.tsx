@@ -2,7 +2,7 @@
 import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, vi } from "vitest";
 import type { Place } from "../api/managed";
 import type { PageName } from "./names";
 
@@ -58,10 +58,10 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   return { client };
 }
 /** Waits until something is there. It is not done by `act`, within which React holds back what it draws until all of it has ended: so what is there for a while alone is seen as well. */
-export async function sees(is: () => void, timeout = 4_000) {
+export async function sees(is: () => void) {
   const world = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
   world.IS_REACT_ACT_ENVIRONMENT = false;
-  try { await vi.waitFor(is, { timeout }); }
+  try { await vi.waitFor(is); }
   finally { world.IS_REACT_ACT_ENVIRONMENT = true; }
 }
 export const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
@@ -96,6 +96,14 @@ export const rows = () => [...main().querySelectorAll(".dt tbody tr:not([data-gr
 export const said = (row: Element | undefined) => [...(row?.children ?? [])].map((cell) => cell.textContent!.trim());
 /** The sample with something else for some of its reads. */
 export async function answering(what: (sample: typeof import("../api/sample/panel")) => object) { const sample = await import("../api/sample/panel"); vi.doMock("../api/sample/panel", () => ({ ...sample, ...what(sample) })); return sample; }
+/** Makes the clock of the sample stand, and says at what. It runs twenty times as fast as ours: a minute of it is over in three seconds. */
+export async function clockStands() {
+  const clock = await import("../api/sample/clock"), at = clock.sampleNow();
+  vi.doMock("../api/sample/clock", () => ({ ...clock, sampleNow: () => at }));
+  onTestFinished(() => void vi.doUnmock("../api/sample/clock"));
+  vi.resetModules();
+  return at;
+}
 /** The connections, steps and parts of the sample, made into others. */
 export async function standing(states: Record<string, string>, { steps = "done", parts = {} }: { steps?: "done" | "unread"; parts?: Record<string, string | [state: string, reason: string]> } = {}) {
   const told = (id: string | null) => { const [state = "ok", reason = null] = [id === null ? [] : (parts[id] ?? [])].flat(); return { state, reason }; };

@@ -17,7 +17,7 @@ vi.mock("./Usage", async () => {
 });
 
 let box: HTMLElement, root: Root;
-const scrolled = vi.fn(), sees = (is: () => void) => vi.waitFor(() => onceDone(is), { timeout: 10_000 });
+const scrolled = vi.fn(), sees = (is: () => void) => vi.waitFor(() => onceDone(is));
 const press = (el: Element | null | undefined) => act(async () => (el as HTMLElement).click());
 const go = (to: string) => act(async () => void (await router.navigate({ to: to as never })));
 const back = () => act(async () => { const came = new Promise((went) => addEventListener("popstate", went, { once: true })); history.back(); await came; await new Promise((went) => setTimeout(went, 60)); });
@@ -50,7 +50,7 @@ test("a page that is turned to is a step, so the way back leads to the page befo
   await sees(() => expect([first(), here()]).toEqual(["f60", "/panel/usage?sort=-size"]));
   await back();
   expect(here()).toBe("/settings");
-}, 30_000);
+});
 
 test("a page that is turned to begins at the top of its table each time, however much stands above that, and the way back leads to where one was", async () => {
   await go("/panel/usage");
@@ -59,7 +59,7 @@ test("a page that is turned to begins at the top of its table each time, however
   expect(await at(1_800, () => turn("Next"), "f26")).toEqual(["Files"]);
   expect(await at(1_500, back, "f1")).toEqual([0, 1_800]);
   expect(await at(1_800, () => turn("Next"), "f26")).toEqual(["Files"]);
-}, 30_000);
+});
 
 test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its own, and the way back leads to the list as it was (on a phone: %s)", async (phone, link) => {
   onPhone.set(phone);
@@ -78,7 +78,7 @@ test.each([[false, "th a"], [true, ".cp-over"]])("the address of a row is its ow
     await press(way);
   }
   await sees(() => expect([first(), here()]).toEqual(["f35", "/panel/usage?sort=-size&page=2"]));
-}, 30_000);
+});
 
 test.each([["/panel/rooms?platform=telegram", "Kyoto in March"], ["/panel/connections?sort=-since", "Discord"]])("the page of a thing leads back to its list as that was chosen: %s", async (list, name) => {
   await go(list);
@@ -88,7 +88,7 @@ test.each([["/panel/rooms?platform=telegram", "Kyoto in March"], ["/panel/connec
   await sees(() => expect(here()).not.toBe(list));
   await press(main().querySelector(".cp-back-to"));
   await sees(() => expect(here()).toBe(list));
-}, 30_000);
+});
 
 test.each(["kind=change", "outcome=failed"])("one thing of the audit log has an address of its own too, and its way back keeps what was chosen (%s)", async (chosen) => {
   await go(`/panel/audit-log?${chosen}`);
@@ -98,7 +98,7 @@ test.each(["kind=change", "outcome=failed"])("one thing of the audit log has an 
   expect([location.pathname, location.search]).toEqual([expect.stringMatching(/^\/panel\/audit-log\/(pass|change)-/), ""]);
   await press(main().querySelector(".cp-back-to"));
   await sees(() => expect(here()).toBe(`/panel/audit-log?${chosen}`));
-}, 30_000);
+});
 
 test("what was kept of the old address leads on, with what was chosen there and for one thing too", async () => {
   await go("/panel/activity?outcome=failed");
@@ -106,7 +106,7 @@ test("what was kept of the old address leads on, with what was chosen there and 
   const seventh = `change-${"7".padStart(32, "0")}`;
   await go(`/panel/activity/${seventh}`);
   await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual([`/panel/audit-log/${seventh}`, "Replaced the key for Google Maps."]));
-}, 30_000);
+});
 
 test.each(["place-friends", "new-group", "new"])("the way back from what the head of the rooms leads to keeps the list as it was chosen: %s", async (to) => {
   const list = "/panel/rooms?platform=telegram", link = () => main().querySelector(`.cp-lead a[href="/panel/rooms/${to}"]`);
@@ -116,7 +116,7 @@ test.each(["place-friends", "new-group", "new"])("the way back from what the hea
   await sees(() => expect(here()).toBe(`/panel/rooms/${to}`));
   await press(main().querySelector(".cp-back-to"));
   await sees(() => expect(here()).toBe(list));
-}, 30_000);
+});
 
 
 test.each([["google_maps", "google-maps", "Google Maps"], ["models.openrouter", "openrouter", "OpenRouter"], ["google-maps", "google-maps", "Google Maps"]])("a connection's address, the old one too, leads to its page: %s", async (old, short, name) => {
@@ -125,4 +125,4 @@ test.each([["google_maps", "google-maps", "Google Maps"], ["models.openrouter", 
   // The old address is no step of its own.
   await back();
   expect(here()).toBe("/settings");
-}, 30_000);
+});

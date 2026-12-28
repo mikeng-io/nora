@@ -23,7 +23,7 @@ async function show(what: () => ReactNode) {
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router as never} /></QueryClientProvider>); });
 }
 /** What is read comes a moment later, and React draws it only when that moment is inside `act`. */
-const sees = (what: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((then) => setTimeout(then, 20)); }); what(); }, { timeout: 5_000 });
+const sees = (what: () => void) => vi.waitFor(async () => { await act(async () => { await new Promise((then) => setTimeout(then, 20)); }); what(); });
 const press = (key: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, cancelable: true })));
 const dialog = () => document.querySelector("[data-slot=dialog-content]");
 const said = () => dialog()?.querySelector("[role=status]")?.textContent;
@@ -207,7 +207,7 @@ test("where the large view cannot be loaded that is said beside the picture, and
   const { Evidence: Fresh } = await import("./Evidence");
   await show(() => <Fresh seen={[words("a", "look", three.slice(0, 1))]} />);
   await act(async () => box.querySelector<HTMLButtonElement>(".came-pic")!.click());
-  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector("[role=alert]")).not.toBeNull(); }, 5_000);
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector("[role=alert]")).not.toBeNull(); });
   expect([box.querySelector(".bub")!.textContent, box.querySelectorAll(".came-pic").length]).toEqual(["look", 1]);
   vi.doUnmock("./Large");
 });

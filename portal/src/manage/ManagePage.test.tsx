@@ -54,7 +54,7 @@ async function open(view: "people" | "rooms" = "people", { proven = true, until 
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { manage: vi.spyOn(access, "change"), access, standing, client };
 }
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const sees = (is: () => void) => act(async () => { await vi.waitFor(is); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
 const button = (within: Element, name: string) => [...within.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name);
 /** Chooses something, and does it once it was said who gets or loses what. */
@@ -1036,7 +1036,7 @@ test("more units than fit beside each other are chosen from a list", async () =>
   const more = ["Family", "Work"].map((name): Place => ({ ...TOP, id: `place-${name}`, kind: "unit", name }));
   await open("people", { places: (all) => [...all, ...more] });
   // The list is loaded by itself, and React draws it only between two looks.
-  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector(".top [role=combobox] [data-slot=select-value]")!.textContent).toBe("Friends"); }, 5_000);
+  await vi.waitFor(async () => { await act(async () => {}); expect(box.querySelector(".top [role=combobox] [data-slot=select-value]")!.textContent).toBe("Friends"); });
   await press(box.querySelector(".top [role=combobox]")!);
   // The open list is put at the end of the body.
   const options = () => [...document.querySelectorAll("[role=option]")];
