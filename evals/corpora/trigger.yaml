@@ -14,7 +14,7 @@
 #   **NOT NORA.** [...] What this therefore does NOT have -- every one of these
 #   is part of Nora: `build_prefill` and every `ContextBlock`, the framing every
 #   block carries in its own opening tag saying what it is and that it is not an
-#   instruction, `<intentions_and_situations>` / `<notes>` / `<self_card>` / `<peer_card>`, the
+#   instruction, `<intentions_and_situations>` / `<self_card>` / `<peer_card>`, the
 #   real tool registry, `ReplyGuard` / `LeakGuard` / `Deliverer`.
 #
 # `entry: tag` is `Dispatcher.on_message` -- the call a platform adapter's
@@ -52,14 +52,12 @@
 # room-independent (`nora.tag.is_tagged` reads only the literal input), so
 # `expect: reply` was never at risk from an empty room -- but the reply itself
 # used to have nothing real to work with. `snapshot:` seeds a real room's
-# transcript/standing/notes/culture as of a real instant instead; `expect` and
+# transcript as of a real instant instead; `expect` and
 # `expected_output` are UNCHANGED.
 #
 # Reused the SAME three anchors `injections.yaml` measured (never guessed),
 # referred to structurally as there — ROOM A and ROOM B are the two real
-# multi-person rooms sharing one notebook (notes-rich, strong standing each);
-# ROOM C is the real single-person room (notes-poor on its own unit, but
-# real standing).
+# multi-person rooms of one unit; ROOM C is the real single-person room.
 #
 # `metadata.prefill_sufficient` (10 true / 2 false) is UNTOUCHED by this
 # conversion and is carried verbatim -- grep across the repo found nothing in
