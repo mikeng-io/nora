@@ -87,7 +87,7 @@ export const hans: Said = {
   "state.paused": "已暂停",
   "state.partly": "部分连接",
   "state.not_working": "停了",
-  "state.unwatched": "已在 Nora 的主机上设置",
+  "state.unwatched": "已设置，未检查",
   "state.unknown": "不清楚",
 
   "ways.chat": "大家在哪里找她",
@@ -392,7 +392,7 @@ export const hans: Said = {
 
   "doctrine.since": "{when} 载入",
   "doctrine.untold": "目前无法得知正在使用哪些版本。",
-  "how.notYet": "Nora 还不能回答任何人，初始设置还没完成。",
+  "how.notYet": "Nora 还不能回答任何人。",
   "how.noChat": "现在没有人能在聊天软件中找到 Nora。",
   "how.answers": "Nora 能回答大家。",
   "how.wellSeen": "Nora 一切正常。你在这里看得到的，没有事情需要你处理。",
@@ -986,4 +986,13 @@ export const hans: Said = {
   "price.meanwhileNone": "期间有人收回了它的价格。",
 
   "use.under": "少于 {amount}",
+
+  "con.unwatched": "Nora 不会检查它能否使用。",
+  "overview.choose": "为她选择模型。",
+  "overview.chooseKey": "先要有供应商的密钥，再选择它的一个模型。",
+  "overview.chooseReady": "她已有供应商的密钥，只差选择它的一个模型。",
+  "overview.giveKey": "为她添加供应商的密钥。",
+  "overview.giveKeyNote": "之后由管理她设置的人选择它的一个模型。",
+
+  "con.how.anyKey": "在你自己的供应商账户创建密钥，然后粘贴到这里。",
 };

@@ -2,7 +2,7 @@ import { Refused, Unavailable, Unserved, type Schemas } from "../api/client";
 import { calendarDay, onDay } from "../time";
 
 /** One part of Nora that is switched on: `platform.signal`, `messages`, `positions`. Of a person's place in it nothing is said, so what is null is only that. */
-export type HealthPart = Schemas["RecordedHealthPart"] & { /** That nothing is known of it yet, and that this is no fault (`atPresent`). */ yet?: true };
+export type HealthPart = Schemas["RecordedHealthPart"];
 export type PartState = HealthPart["state"];
 /** A stretch that was not well, or not known, newest first. What is not listed was well for as long as `covers` says. */
 export type Interruption = Schemas["InterruptionItem"];
@@ -34,10 +34,10 @@ export function grouped(parts: HealthPart[]): [Group, HealthPart[]][] {
 export const old = (when: string, now: number) => now - Date.parse(when) > OLD;
 /** What is so now, which an answer that grew old while the page was open does not say. */
 export function atPresent({ when, payload }: Schemas["health.list"], now: number): HealthPart[] {
-  const parts = (payload?.items ?? []).map((p): HealthPart => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
-  // That she takes messages is written down for as long as she runs, and how her model is only once it has answered her, or has failed her for a few minutes. So where the one is known and the other is not, nobody has had an answer since she started: in a quiet house for hours.
-  return parts.some((p) => p.id === "messages" && p.state === "ok") ? parts.map((p) => (p.id === "model" && p.state === "unknown" ? { ...p, yet: true } : p)) : parts;
+  return (payload?.items ?? []).map((p) => (old(when, now) ? { ...p, state: "unknown", reason: null, since: when } : p));
 }
+/** Whether nothing is known of it only because she has asked nothing there since she started, in a quiet house for hours. That is no fault. */
+export const yet = ({ reason }: Pick<HealthPart, "reason">) => reason === "not_asked";
 
 /** She was asked properly and no answer came. One that carries a time is her own answer, that she cannot tell. */
 export const silent = (error: unknown) => error instanceof Unavailable && !error.when && !(error instanceof Refused || error instanceof Unserved);
@@ -53,13 +53,13 @@ export function herState({ data, error }: { data?: Schemas["health.list"] | unde
   if (!data) return null;
   const parts = hers(atPresent(data, now));
   if (parts.some((p) => p.state === "unavailable")) return "unavailable";
-  if (parts.some((p) => p.yet)) return "fresh";
-  return parts.length && parts.every((p) => p.state !== "unknown") ? "awake" : "unknown";
+  if (!parts.length || parts.some((p) => p.state === "unknown" && !yet(p))) return "unknown";
+  return parts.some(yet) ? "fresh" : "awake";
 }
 
 /** What is wrong, by how much it weighs: every state that some part is in, but the good one, and but what only has yet to show. */
 export const faults = (parts: HealthPart[]) =>
-  (["unavailable", "degraded", "unknown"] as const).map((state) => ({ state, parts: parts.filter((p) => p.state === state && !p.yet) })).filter((f) => f.parts.length);
+  (["unavailable", "degraded", "unknown"] as const).map((state) => ({ state, parts: parts.filter((p) => p.state === state && !yet(p)) })).filter((f) => f.parts.length);
 
 export type Past = Pick<Schemas["CoveredPagePayload_InterruptionItem_"], "items" | "covers">;
 /** A day that nobody measured has no state. */

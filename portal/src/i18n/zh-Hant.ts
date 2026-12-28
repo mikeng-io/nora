@@ -1511,7 +1511,7 @@ export const hant: Catalogue = {
   "status.reason.behind": "它正在處理積壓的內容。",
   "status.reason.refused": "它不再接受她的金鑰，需要由管理 Nora 的人更新。",
   "status.reason.no_model": "還沒有人為她選擇模型。",
-  "status.reason.not_asked": "她啟動後還未向它提問。",
+  "status.reason.turnedAway": "供應商不接受她的密鑰：密鑰已失效，或帳戶餘額不足。",
   "status.why.signed_out": "帳戶被登出",
   "status.why.reconnecting": "重新連線中",
   "status.why.not_answering": "沒有回應",

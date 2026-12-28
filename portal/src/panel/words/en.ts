@@ -86,7 +86,7 @@ export const en = {
   "state.paused": "Paused",
   "state.partly": "Partly connected",
   "state.not_working": "Down",
-  "state.unwatched": "Set up on her own machine",
+  "state.unwatched": "Set up, not checked",
   "state.unknown": "Not known",
 
   "ways.chat": "Where people reach her",
@@ -391,7 +391,7 @@ export const en = {
 
   "doctrine.since": "loaded {when}",
   "doctrine.untold": "Which versions run can't be told right now.",
-  "how.notYet": "Nora can't answer anybody yet. Her set-up isn't finished.",
+  "how.notYet": "Nora can't answer anybody yet.",
   "how.noChat": "Nobody can reach Nora in a chat right now.",
   "how.answers": "Nora answers people.",
   "how.wellSeen": "Nora is well. Nothing that you can see here needs you.",
@@ -985,4 +985,13 @@ export const en = {
   "price.meanwhileNone": "Somebody else has taken its price back meanwhile.",
 
   "use.under": "under {amount}",
+
+  "con.unwatched": "Nothing checks whether it works.",
+  "overview.choose": "Choose a model for her.",
+  "overview.chooseKey": "It takes the key of a provider, and then one of its models.",
+  "overview.chooseReady": "She has the key of a provider. What is left is to choose one of its models.",
+  "overview.giveKey": "Give her the key of a provider.",
+  "overview.giveKeyNote": "Whoever manages her settings then chooses one of its models.",
+
+  "con.how.anyKey": "Make a key in your own account at the provider, and paste it here.",
 };

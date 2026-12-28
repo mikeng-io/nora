@@ -204,7 +204,7 @@ test("her next step is told once every group of rooms was read, with the way to 
 });
 
 test("why she cannot answer stands beside it and leads to Status, and while she is well nothing does", async () => {
-  const part = (id: string, state: "ok" | "degraded" | "unavailable" | "unknown") => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null });
+  const part = (id: string, state: "ok" | "degraded" | "unavailable" | "unknown", reason: "not_asked" | null = null) => ({ id, state, reason, since: null, last_event_at: null, first_recorded_at: null });
   const why = async (...parts: ReturnType<typeof part>[]) => {
     health.of = ok(page(parts, "id"));
     client = newCache();
@@ -219,7 +219,9 @@ test("why she cannot answer stands beside it and leads to Status, and while she 
   expect(await why(part("model", "ok"), part("files", "degraded"))).toEqual(["Awake", undefined]);
   expect(await why(part("model", "unknown"), part("messages", "unknown"))).toEqual(["State unknown", "Her AI model can't be checked."]);
   // Nobody has written since she started, and that is no news.
-  expect(await why(part("model", "unknown"), part("messages", "ok"))).toEqual(["Takes messages", undefined]);
+  expect(await why(part("model", "unknown", "not_asked"), part("messages", "ok"))).toEqual(["Takes messages", undefined]);
+  // Somebody has, and it failed a moment ago.
+  expect(await why(part("model", "unknown"), part("messages", "ok"))).toEqual(["State unknown", "Her AI model can't be checked."]);
   // While she is seen to answer she is awake, and what nobody could tell of a part is no longer said.
   stirred.set("spoke");
   expect(await why(part("model", "unknown"), part("messages", "ok"))).toEqual(["Awake", undefined]);

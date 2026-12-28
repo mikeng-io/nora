@@ -98,7 +98,7 @@
 
 /* connections */
 .cp-ways { margin-top: 4px; }
-.cp-ways > li { position: relative; display: grid; grid-template-columns: minmax(170px, 1.2fr) minmax(152px, 1fr) minmax(180px, 1.4fr) minmax(86px, .7fr) minmax(110px, .8fr) 130px; gap: 0 20px; align-items: center; border-bottom: 1px solid var(--p6); }
+.cp-ways > li { position: relative; display: grid; grid-template-columns: minmax(160px, 1.2fr) minmax(110px, .8fr) minmax(160px, 1.3fr) minmax(80px, .6fr) minmax(108px, .7fr) 164px; gap: 0 16px; align-items: center; border-bottom: 1px solid var(--p6); }
 .cp-ways[data-kind=provider] > li > :nth-child(5) { grid-column: 6; }
 /* Without accounts and keys, which Nora does not tell yet. */
 .cp-ways[data-short] > li { grid-template-columns: minmax(190px, 1.4fr) minmax(110px, 1fr) minmax(110px, 1fr) 170px; }

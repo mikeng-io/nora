@@ -87,7 +87,7 @@ export const hant: Said = {
   "state.paused": "已暫停",
   "state.partly": "部分連接",
   "state.not_working": "停了",
-  "state.unwatched": "已在 Nora 的主機上設定",
+  "state.unwatched": "已設定，未檢查",
   "state.unknown": "不清楚",
 
   "ways.chat": "大家在哪裏找她",
@@ -392,7 +392,7 @@ export const hant: Said = {
 
   "doctrine.since": "{when} 載入",
   "doctrine.untold": "目前無法得知正在使用哪些版本。",
-  "how.notYet": "Nora 還不能回答任何人，初始設定還未完成。",
+  "how.notYet": "Nora 還不能回答任何人。",
   "how.noChat": "現在沒有人能在聊天程式中找到 Nora。",
   "how.answers": "Nora 能回答大家。",
   "how.wellSeen": "Nora 一切正常。你在這裏看得到的，沒有事情需要你處理。",
@@ -986,4 +986,13 @@ export const hant: Said = {
   "price.meanwhileNone": "期間有人收回了它的價格。",
 
   "use.under": "少於 {amount}",
+
+  "con.unwatched": "Nora 不會檢查它能否使用。",
+  "overview.choose": "為她選擇模型。",
+  "overview.chooseKey": "先要有供應商的密鑰，再選擇它的一個模型。",
+  "overview.chooseReady": "她已有供應商的密鑰，只差選擇它的一個模型。",
+  "overview.giveKey": "為她加入供應商的密鑰。",
+  "overview.giveKeyNote": "之後由管理她設定的人選擇它的一個模型。",
+
+  "con.how.anyKey": "在你自己的供應商帳戶建立密鑰，然後貼到這裏。",
 };

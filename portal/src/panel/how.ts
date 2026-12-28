@@ -1,7 +1,8 @@
 import type { Connection, Step } from "../api/panel";
-import type { HealthPart, HerState } from "../status/vitals";
+import { t } from "../i18n";
+import { yet, type HealthPart, type HerState } from "../status/vitals";
 import { saying, sentences } from "../status/words";
-import { toldBy, answers } from "./connected";
+import { answers } from "./connected";
 import { nameOfWay } from "./Connections";
 import { needs, well } from "./parts";
 import { p, pn } from "./words";
@@ -17,8 +18,8 @@ export type Known = {
   /** Whether some of it is older than the last try to read it. */
   old: boolean;
 };
-/** How she is. `mark` is what it weighs: that all is well, that something is wrong, slow or on its way, open or not known. The rows are all that needs somebody, and `says` counts them. It is null where nothing tells whether she can answer. */
-export type How = { mark: "ok" | "bad" | "slow" | "open" | "unknown"; says: string | null; down: HealthPart[]; out: Connection[]; left: Step[] };
+/** How she is. `mark` is what it weighs: that all is well, that something is wrong, slow or on its way, open or not known. The rows are all that needs somebody, and `says` counts them. It is null where nothing tells whether she can answer. `none`: nobody has chosen a model for her, which is in no row. */
+export type How = { mark: "ok" | "bad" | "slow" | "open" | "unknown"; says: string | null; none: boolean; down: HealthPart[]; out: Connection[]; left: Step[] };
 
 /** Whether she can answer nobody without it, though somebody may have put it aside. */
 const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && state !== "done";
@@ -26,28 +27,27 @@ const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && sta
 /** How she is in one sentence, and whatever needs somebody. What stands first here is what is said, and that nothing needs anybody only where all of it was read. */
 export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
   const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly"), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
-  // What Health has of one that is being tried is of before that, so here too it is on its way and not down.
-  const coming = (x: HealthPart) => all.some((c) => c.state === "connecting" && toldBy(x, c, all));
-  const down = (parts ?? []).filter((x) => x.state === "unavailable" && !coming(x) && !out.some((c) => toldBy(x, c, all)));
-  const how = (mark: How["mark"], says: string | null): How => ({ mark, says, down, out, left });
+  // What is told of its part while one is being tried is of before that, so here too it is on its way and not down.
+  const by = (x: HealthPart, some: Connection[]) => some.some((c) => c.health_part === x.id), tried = all.filter((c) => c.state === "connecting"), none = !!parts?.some((x) => x.reason === "no_model");
+  const down = (parts ?? []).filter((x) => x.state === "unavailable" && x.reason !== "no_model" && !by(x, tried) && !by(x, out));
+  const how = (mark: How["mark"], says: string | null): How => ({ mark, says, none, down, out, left }), still = (c: Connection) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) });
   if (her === "silent") return how("bad", p("how.silent"));
+  if (none) return how("bad", sentences([p("how.notYet"), t("status.reason.no_model")]));
   // Before that anything is down: without these there is nothing yet that could be.
-  if (left.some(lacks)) return how("open", p("how.notYet"));
+  if (left.some(lacks)) return how("open", sentences([p("how.notYet"), p("how.left")]));
   const dead = (c: Connection) => needs(c.state) || c.state === "not_working";
-  if (her === "unavailable" || out.some((c) => answers(c, all) && dead(c))) return how("bad", p("how.down"));
+  if (her === "unavailable" || out.some((c) => answers(c) && dead(c))) return how("bad", sentences([p("how.down"), ...tried.filter(answers).map(still)]));
   if (her === "unserved") return how("unknown", null);
   if (her !== "awake" && her !== "fresh") return how("unknown", p("how.unknown"));
-  // An account can be as it should while what carries it is down.
-  const carries = (id: string) => parts?.find((x) => x.id === `platform.${id}`)?.state !== "unavailable";
-  const chats = ways ? all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused").map((c) => !dead(c) && (c.state === "connecting" || carries(c.id))) : (parts ?? []).filter((x) => x.id.startsWith("platform.")).map((x) => x.state !== "unavailable");
+  const chats = ways ? all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused").map((c) => !dead(c)) : (parts ?? []).filter((x) => x.id.startsWith("platform.")).map((x) => x.state !== "unavailable");
   if (chats.length && !chats.some(Boolean)) return how("bad", p("how.noChat"));
   const count = down.length + out.length + (left.length ? 1 : 0);
   if (down.length + out.length) return how("bad", pn(her === "fresh" ? "how.freshNeeds" : "how.needs", count));
   // After a start whether she answers shows with the first message. That is no fault, and hides none.
-  const fresh = her === "fresh", first = p(fresh ? "how.fresh" : "how.answers"), shown = (parts ?? []).filter((x) => !x.yet && !coming(x));
+  const fresh = her === "fresh", first = p(fresh ? "how.fresh" : "how.answers"), shown = (parts ?? []).filter((x) => !yet(x) && !by(x, all.filter((c) => !well(c.state))));
   if (old || !parts || !steps || (theirs && !ways)) return how("unknown", sentences([first, p("how.unread")]));
   // What is slow, on its way or not known needs nobody, so it is named here and has no row.
-  const halts = [...(shown.some((x) => x.state !== "ok") ? saying(shown) : []), ...all.filter((c) => !well(c.state)).map((c) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) }))];
+  const halts = [...(shown.some((x) => x.state !== "ok") ? saying(shown) : []), ...all.filter((c) => !well(c.state)).map(still)];
   if (halts.length) {
     const unsure = shown.every((x) => x.state === "ok" || x.state === "unknown") && all.every((c) => well(c.state) || c.state === "unknown");
     return how(unsure ? "unknown" : "slow", sentences([first, ...halts]));

@@ -4,6 +4,7 @@ import { attempt } from "../../shell/store";
 import { befalls } from "../demo";
 import type { AcceptAccount, Connecting, Connection, Disconnect, GiveCredential, LeaveConnecting, LinkAccount, Offer, PauseConnection, SignInThere, Standing } from "../panel";
 import { ago, people } from "./common";
+import { healthList } from "./health";
 import { setupList, standing } from "./manage";
 import { record } from "./record";
 import { codeRows, seal } from "./relink";
@@ -20,14 +21,14 @@ const searches = (id: string) => holds("search.enabled") === true && holds("sear
 /** Those whose standing is told by how she is set up too take it from there, until they are changed here. */
 const BASE: () => Told[] = () => {
   const told = new Map((setupList().payload?.items[0]?.connections ?? []).map((c) => [c.id as string, c]));
-  const as = (id: string): Partial<Told> => { const c = told.get(id); return c ? { state: c.state === "off" ? "not_set_up" : c.state === "partly" ? "connected" : c.state === "not_working" ? "connecting" : c.state, since: c.since, last_written_at: c.last_message_at } : {}; };
+  const as = (id: string): Partial<Told> => { const c = told.get(id); return c ? { state: c.state === "off" ? "not_set_up" : c.state === "partly" ? "connected" : c.state, since: c.since, last_written_at: c.last_message_at } : {}; };
   return [
     way("telegram", "chat", "Telegram", "paste", { account: "@nora_sample_bot", bound: true, credential: given(24 * 12), ...as("telegram") }),
     way("discord", "chat", "Discord", "paste", { account: "Nora#0417", bound: true, credential: given(31), lacks: [{ what: "members", url: "https://discord.example/developers" }], ...as("discord") }),
     way("whatsapp", "chat", "WhatsApp", "scan", { account: "… 5530", bound: true, ...as("whatsapp") }), way("signal", "chat", "Signal", "scan", { account: "… 5530", bound: true, ...as("signal") }),
     way("instagram", "chat", "Instagram", "host", { at_host: true, credential: HELD, bound: true, ...as("instagram") }),
     way("models.openrouter", "models", "openrouter", "paste", { used: holds("llm.provider") === "openrouter", state: "connected", since: ago(24 * 31), credential: given(24 * 31) }), way("models.anthropic", "models", "anthropic", "paste", { used: holds("llm.provider") === "anthropic" }),
-    way("tavily", "search", "Tavily", "paste", { used: searches("tavily"), state: "unknown", credential: HELD, at_host: true }), way("exa", "search", "Exa", "paste", { used: searches("exa") }),
+    way("tavily", "search", "Tavily", "paste", { used: searches("tavily"), state: "unwatched", credential: HELD, at_host: true }), way("exa", "search", "Exa", "paste", { used: searches("exa") }),
     way("google_maps", "maps", "Google Maps", "paste", { state: "connected", since: ago(24 * 9), credential: given(24 * 9, theo) }),
     way("life360", "positions", "Life360", "sign_in", { account: "Friends", bound: true, credential: given(24 * 40), ...as("life360") }), way("threads", "posts", "Threads", "paste"),
   ];
@@ -63,10 +64,13 @@ function offered({ id, state, way: by, at_host, bound, kind, credential }: Told)
 const digest = (of: string) => [1, 2, 3, 4].map((n) => [...of].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 16_777_619), 2_166_136_261 * n).toString(16).replace("-", "").padStart(8, "0")).join("");
 /** Of the providers of models those that she uses stand first, as Nora tells them. */
 const inOrder = (told: Told[]) => { const models = told.filter((c) => c.kind === "models"), at = told.indexOf(models[0]!); return [...told.slice(0, at), ...models.sort((a, b) => Number(b.used) - Number(a.used)), ...told.slice(at + models.length)]; };
-const all = (): Connection[] => inOrder(BASE().map((c) => ({ ...c, ...changed.get(c.id) }))).map((c) => {
+/** The part of her health that tells of one: whether her model answers is told of the provider that she uses. */
+const partOf = ({ id, kind, used }: Told) => (kind === "chat" ? `platform.${id}` : kind === "positions" ? "positions" : kind === "models" && used ? "model" : null);
+const all = (): Connection[] => { const parts = healthList().payload!.items; return inOrder(BASE().map((c) => ({ ...c, ...changed.get(c.id) }))).map((c) => {
   const on = going(c.id), state = on && c.state === "not_set_up" ? (on.state === "answered" ? "waiting" : "connecting") : c.state;
-  return { ...c, state, offers: offered(c), being_tried: !!on, trying: on && (mine(on) || goesOn(on)) ? on.id : null, revision: digest(`${c.id} ${times.get(c.id) ?? 0}`) };
-});
+  const part = parts.find((x) => x.id === partOf(c)), reason = state === "needs_you" || state === "not_working" ? (part?.reason ?? null) : null;
+  return { ...c, state, reason, health_part: part?.id ?? null, offers: offered(c), being_tried: !!on, trying: on && (mine(on) || goesOn(on)) ? on.id : null, revision: digest(`${c.id} ${times.get(c.id) ?? 0}`) };
+}); };
 export const connections = () => ({ items: all(), complete: true });
 
 function make(id: string, to: Partial<Told>) {
