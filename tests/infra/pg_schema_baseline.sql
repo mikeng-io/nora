@@ -2546,7 +2546,7 @@ CONSTRAINT ck_rollup_tie_graph_state CHECK ((state = ANY (ARRAY['live'::text, 't
 CONSTRAINT ck_rollup_tie_pair_order CHECK ((person_a < person_b)),
 CONSTRAINT ck_rollup_tie_tombstone_content CHECK (((state = 'tombstoned'::text) OR ((replies_ab IS NOT NULL) AND (replies_ba IS NOT NULL) AND (mentions_ab IS NOT NULL) AND (mentions_ba IS NOT NULL) AND (reactions_ab IS NOT NULL) AND (reactions_ba IS NOT NULL) AND (colocation_ms IS NOT NULL))))
 CONSTRAINT ck_room_label CHECK ((btrim(label) <> ''::text)),
-CONSTRAINT ck_room_note CHECK (((btrim(note) <> ''::text) AND (length(note) <= 200))),
+CONSTRAINT ck_room_note CHECK (((btrim(note) <> ''::text) AND (length(note) <= 500))),
 CONSTRAINT ck_room_switches CHECK (((space_id IS NOT NULL) OR ((location IS NOT NULL) AND (ambient IS NOT NULL)))),
 CONSTRAINT ck_room_voice CHECK (((space_id IS NOT NULL) OR (NOT is_voice)))
 CONSTRAINT ck_self_tension_has_a_unit CHECK ((length(btrim(unit)) > 0)),

@@ -242,9 +242,17 @@ async def test_a_home_and_voice_room_that_leaves_an_unlisted_server_makes_room_f
     assert not caplog.records
 
 
+async def test_a_long_description_is_kept_whole_with_every_name(nora, caplog):
+    await nora.say(POLICY.replace("Who cooks tonight", "x" * 500))
+    rows = await nora.record.read()
+    assert rows == rows_from_policy(nora.reload.policy.current, OBSERVED)
+    assert "x" * 500 in {room.note for room in rows.rooms}
+    assert not caplog.records
+
+
 @pytest.mark.parametrize("change", [
     ('label = "Club server"', 'label = " "'), ('tools = ["weather"]', 'tools = [" "]'),
-    ("Who cooks tonight", "x" * 300)])
+    ("Who cooks tonight", "x" * 501)])
 async def test_what_a_table_does_not_take_costs_a_name_and_nobody_their_group(nora, caplog, change):
     await nora.say(POLICY.replace(*change))
     rooms = await nora.rooms()
