@@ -50,6 +50,7 @@ from nora.infra.sql.identity_views import (
     stored_latest_profile_operation,
     stored_standings,
 )
+from nora.infra.sql.managed_claims import SqlFirstAccounts
 from nora.infra.sql.managed_client_sign_ins import SignInsEnded, SqlClientSignIns
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.managed_publication import (
@@ -91,7 +92,7 @@ MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
 Linked = Callable[[AsyncConnection, str], Awaitable[None]]
 
 
-class SqlBindingStore(SqlClientSignIns):
+class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts):
     """PostgreSQL `BindingStore` — see the module docstring for the rules it
     enforces. `nora.testing.managed.FakeBindingStore` is the second
     implementation; `tests/contract/` is the one suite both pass."""
@@ -100,6 +101,7 @@ class SqlBindingStore(SqlClientSignIns):
         self, engine: AsyncEngine, *, membership_left: MembershipLeft | None = None,
         linked: Linked | None = None, sign_ins_ended: SignInsEnded | None = None,
         lock_engine: AsyncEngine | None = None,
+        before_change: Callable[[], Awaitable[object]] | None = None,
     ) -> None:
         self._engine, self._reads = engine, reading(engine)
         # Holds the locks while the reads and writes under them use `engine`: a store whose engine
@@ -111,6 +113,7 @@ class SqlBindingStore(SqlClientSignIns):
         self._membership_left = membership_left
         self._linked = linked
         self._sign_ins_ended = sign_ins_ended
+        self._before_change = before_change
 
     @asynccontextmanager
     async def mutation(self) -> AsyncIterator[None]:
@@ -119,6 +122,8 @@ class SqlBindingStore(SqlClientSignIns):
             await connection.execute(sa.select(sa.func.pg_advisory_xact_lock(
                 sa.func.hashtextextended(MANAGED_MUTATION_LOCK, 0),
             )))
+            if self._before_change is not None:
+                await self._before_change()
             yield
 
     @asynccontextmanager

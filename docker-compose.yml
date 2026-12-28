@@ -1790,7 +1790,7 @@ x-nora-ory:
         SELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)
           FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',
                             'managed_account', 'managed_identifier',
-                            'managed_authority_block']) AS readable(name)
+                            'managed_authority_block', 'first_account_door']) AS readable(name)
          WHERE to_regclass('public.' || name) IS NOT NULL
         \gexec
         SQL
@@ -1947,6 +1947,7 @@ x-nora-ory:
             grant_view: Identity[]
             grant_manage_members: Identity[]
             grant_manage_grants: Identity[]
+            grant_manage_rooms: Identity[]
             grant_manage_settings: Identity[]
             grant_manage_credentials: Identity[]
             grant_delegate: Identity[]
@@ -1954,6 +1955,7 @@ x-nora-ory:
             deny_view: Identity[]
             deny_manage_members: Identity[]
             deny_manage_grants: Identity[]
+            deny_manage_rooms: Identity[]
             deny_manage_settings: Identity[]
             deny_manage_credentials: Identity[]
             deny_delegate: Identity[]
@@ -1989,6 +1991,13 @@ x-nora-ory:
               !this.permits.blocked_manage_grants(ctx) &&
               this.related.grant_manage_grants.includes(ctx.subject),
 
+            blocked_manage_rooms: (ctx: Context) =>
+              this.related.deny_manage_rooms.includes(ctx.subject),
+
+            manage_rooms: (ctx: Context) =>
+              !this.permits.blocked_manage_rooms(ctx) &&
+              this.related.grant_manage_rooms.includes(ctx.subject),
+
             blocked_manage_settings: (ctx: Context) =>
               this.related.deny_manage_settings.includes(ctx.subject),
 
@@ -2020,12 +2029,14 @@ x-nora-ory:
             grant_view: Identity[]
             grant_manage_members: Identity[]
             grant_manage_grants: Identity[]
+            grant_manage_rooms: Identity[]
             grant_delegate: Identity[]
             grant_direct: Identity[]
             deny_speak: Identity[]
             deny_view: Identity[]
             deny_manage_members: Identity[]
             deny_manage_grants: Identity[]
+            deny_manage_rooms: Identity[]
             deny_delegate: Identity[]
             deny_direct: Identity[]
           }
@@ -2067,6 +2078,15 @@ x-nora-ory:
               (this.related.grant_manage_grants.includes(ctx.subject) ||
                 this.related.instance.traverse((i) => i.permits.manage_grants(ctx))),
 
+            blocked_manage_rooms: (ctx: Context) =>
+              this.related.deny_manage_rooms.includes(ctx.subject) ||
+              this.related.instance.traverse((i) => i.permits.blocked_manage_rooms(ctx)),
+
+            manage_rooms: (ctx: Context) =>
+              !this.permits.blocked_manage_rooms(ctx) &&
+              (this.related.grant_manage_rooms.includes(ctx.subject) ||
+                this.related.instance.traverse((i) => i.permits.manage_rooms(ctx))),
+
             blocked_delegate: (ctx: Context) =>
               this.related.deny_delegate.includes(ctx.subject) ||
               this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)),
@@ -2094,11 +2114,13 @@ x-nora-ory:
             grant_view: Identity[]
             grant_manage_members: Identity[]
             grant_manage_grants: Identity[]
+            grant_manage_rooms: Identity[]
             grant_delegate: Identity[]
             deny_speak: Identity[]
             deny_view: Identity[]
             deny_manage_members: Identity[]
             deny_manage_grants: Identity[]
+            deny_manage_rooms: Identity[]
             deny_delegate: Identity[]
           }
 
@@ -2139,6 +2161,15 @@ x-nora-ory:
               (this.related.grant_manage_grants.includes(ctx.subject) ||
                 this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
 
+            blocked_manage_rooms: (ctx: Context) =>
+              this.related.deny_manage_rooms.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_manage_rooms(ctx)),
+
+            manage_rooms: (ctx: Context) =>
+              !this.permits.blocked_manage_rooms(ctx) &&
+              (this.related.grant_manage_rooms.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.manage_rooms(ctx))),
+
             blocked_delegate: (ctx: Context) =>
               this.related.deny_delegate.includes(ctx.subject) ||
               this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
@@ -2159,11 +2190,13 @@ x-nora-ory:
             grant_view: Identity[]
             grant_manage_members: Identity[]
             grant_manage_grants: Identity[]
+            grant_manage_rooms: Identity[]
             grant_delegate: Identity[]
             deny_speak: Identity[]
             deny_view: Identity[]
             deny_manage_members: Identity[]
             deny_manage_grants: Identity[]
+            deny_manage_rooms: Identity[]
             deny_delegate: Identity[]
           }
 
@@ -2211,6 +2244,17 @@ x-nora-ory:
               (this.related.grant_manage_grants.includes(ctx.subject) ||
                 this.related.unit.traverse((u) => u.permits.manage_grants(ctx)) ||
                 this.related.space.traverse((s) => s.permits.manage_grants(ctx))),
+
+            blocked_manage_rooms: (ctx: Context) =>
+              this.related.deny_manage_rooms.includes(ctx.subject) ||
+              this.related.unit.traverse((u) => u.permits.blocked_manage_rooms(ctx)) ||
+              this.related.space.traverse((s) => s.permits.blocked_manage_rooms(ctx)),
+
+            manage_rooms: (ctx: Context) =>
+              !this.permits.blocked_manage_rooms(ctx) &&
+              (this.related.grant_manage_rooms.includes(ctx.subject) ||
+                this.related.unit.traverse((u) => u.permits.manage_rooms(ctx)) ||
+                this.related.space.traverse((s) => s.permits.manage_rooms(ctx))),
 
             blocked_delegate: (ctx: Context) =>
               this.related.deny_delegate.includes(ctx.subject) ||

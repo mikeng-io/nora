@@ -117,6 +117,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    RegistryOperations,
     SetUp,
     SocialChoiceOperations,
     SqlStatementReads,
@@ -515,7 +516,7 @@ def _parts(
             shared.managed, cfg=cfg, session=shared.ory, sessions=sessions, opener=opener,
             admin_key=admin_key, telegram=telegram),
         links=wires["people"].portal_links(
-            shared.managed, sessions,
+            shared.managed, sessions, engine=engine, reach=_reached_at(cfg),
             code_key=cfg.credentials.get(cfg.otp.secret_env, "").strip().encode()),
         social=wires["people"].own_choices(shared.managed),
         set_up=wires["people"].set_up(shared.managed, cfg=cfg, engine=engine, opener=opener),
@@ -554,6 +555,13 @@ def _parts(
         calls=wires["calls"].door(cfg, may_write=_may_send, session=shared.session),
         owned=tuple(owned), thread_graph=thread_graph,
     )
+
+
+def _reached_at(cfg: Config) -> list[tuple[str, str]]:
+    """Each platform where a private message reaches Nora, and her account if it is set."""
+    # One without a bridge drops every private message.
+    return [(name, getattr(platform, "account", "")) for name, platform in cfg.platforms
+            if platform.enabled and platform.mode == "bridge"]
 
 
 def _key(cfg: Config, name: str) -> str | None:
@@ -629,6 +637,8 @@ def public_door(parts: DoorParts) -> web.Application:
         transcript=parts.transcript, screen=parts.screen, music=parts.music,
         recognition=parts.recognition, people=parts.people, notifications=parts.notifications,
         links=parts.links, grants=GrantOperations(services=managed, sessions=parts.sessions),
+        # policy.toml holds the rooms, so each of these is refused with that word.
+        registry=RegistryOperations(services=managed, sessions=parts.sessions),
         social=parts.social, proofs=parts.proofs, places=parts.places,
         issuer=parts.issuer,
         sent_files=parts.uploads and parts.uploads.sent,

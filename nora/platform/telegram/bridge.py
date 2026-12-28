@@ -45,6 +45,7 @@ from nora.platform.bridge.service import (
     DurableActionService,
     JournalCaptureSink,
     JournalPublisher,
+    admits_command,
     admitted,
 )
 from nora.platform.bridge.serving import JOURNAL_BROKEN, bridge_part, health_parts
@@ -308,7 +309,8 @@ class TelegramBridge:
         msg = parsed.message
         proj = await self._admission()
         if not admitted(proj, conversation_id=msg.conversation_id, sender_id=msg.sender_id,
-                        conversation_type=msg.conversation_type):
+                        conversation_type=msg.conversation_type) and not admits_command(
+                            proj, self._admission_list.first_account, msg):
             self._count("denied", "admission")
             return
         with bt.producer_span(PLATFORM, kind="message") as carrier:

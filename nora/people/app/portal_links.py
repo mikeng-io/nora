@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable, Collection, Mapping
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from types import MappingProxyType
@@ -41,19 +41,23 @@ from nora.people.app.authentication import (
     list_own_sessions,
     session_account,
 )
+from nora.people.app.first_account import UnreadError, Wait
 from nora.people.app.fresh_proof import proved_again
 from nora.people.app.holder_link import HolderLinkService, HolderProof
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.session_operations import (
     LINK,
+    REASONS,
     ManagementOperation,
     ManagementRejection,
+    ReachedAt,
     answer,
     final_record,
     from_record,
     journal_id,
     link_id,
 )
+from nora.people.domain.first_account import ClaimedFrom
 from nora.people.domain.links import (
     ROLE_OF,
     SIDE_OF,
@@ -72,7 +76,10 @@ LINK_CODE = "link_code"
 APPROVE_LINK = "approve_link"
 REFUSE_LINK = "refuse_link"
 UNLINK = "unlink"
-LINK_KINDS = frozenset({LINK_CODE, LINK, APPROVE_LINK, REFUSE_LINK, UNLINK})
+AWAIT_ACCOUNT = "await_account"
+CLAIM_ACCOUNT = "claim_account"
+LINK_KINDS = frozenset({
+    LINK_CODE, LINK, APPROVE_LINK, REFUSE_LINK, UNLINK, AWAIT_ACCOUNT, CLAIM_ACCOUNT})
 
 _STEP = "link"
 _OPEN = frozenset({LinkState.PENDING, LinkState.COMMITTING, LinkState.COMMITTED})
@@ -97,16 +104,19 @@ class LinkCommand:
     """One link operation as the caller sent it."""
 
     kind: str
-    subject: str
+    subject: str = ""
     code: str = field(default="", repr=False)
     revision: str = ""
+    #: Of a claim: whether the person saw whose account it is and confirmed it. No part of what
+    #: is recorded, for only a confirmed one is.
+    confirmed: bool = False
 
 
 def _snapshot(actor: str, operation_id: UUID, command: LinkCommand) -> dict[str, str]:
     """What the operation is, as recorded: the code is told apart by its hash alone."""
     said = {"code": code_digest(command.code) if command.code else "",
-            "revision": command.revision}
-    return {"actor": actor, "id": str(operation_id), "subject": command.subject,
+            "subject": command.subject, "revision": command.revision}
+    return {"actor": actor, "id": str(operation_id),
             **{name: value for name, value in said.items() if value}}
 
 
@@ -127,12 +137,16 @@ class _Standing:
 
 @dataclass(frozen=True)
 class _Ended:
-    """How one operation ended; `code` and `until` are in no record of it."""
+    """How one operation ended; all but its outcome and detail are in no record of it."""
 
     outcome: OperationOutcome
     detail: str = ""
     code: str | None = field(default=None, repr=False)
     until: datetime | None = None
+    account: ClaimedFrom | None = None
+
+    def shown_on(self, found: ManagementOperation) -> ManagementOperation:
+        return replace(found, code=self.code, until=self.until, account=self.account)
 
 
 def _holding(
@@ -150,6 +164,10 @@ _REFUSALS: dict[str, ManagementRejection] = {
     "no-such-code": "no_such_code", "own-code": "own_code", "not-a-party": "no_such_link",
     "unknown-request": "no_such_link", "second-factor-needed": "second_factor_needed",
     "codes-not-set-up": "linking_not_set_up", "account-brought-in": "account_brought_in",
+    "not-waiting": "not_waiting", "account-taken": "account_taken", "account-held": "account_held",
+    "account-restricted": "account_restricted", "account-unconfirmed": "account_unconfirmed",
+    "account-unproven": "account_unproven",
+    "not-allowed": "not_allowed",
 }
 
 
@@ -174,8 +192,9 @@ class PortalLinks:
     def __init__(
         self, *, bindings: BindingStore, sessions: SessionAuthority, links: LinkRequestStore,
         publication: LinkPublicationService, service: HolderLinkService,
-        clock: Callable[[], datetime] = _now_utc,
+        reach: Sequence[ReachedAt] = (), clock: Callable[[], datetime] = _now_utc,
     ) -> None:
+        self._reach = tuple(reach)
         self._bindings = bindings
         self._sessions = sessions
         self._links = links
@@ -330,9 +349,10 @@ class PortalLinks:
                 caller, actor, await self._bindings.bound_accounts((actor,)))
             if standing is None:
                 return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+            asks_whose = command.kind == CLAIM_ACCOUNT and not command.confirmed
             async with self._bindings.mutation():  # one submission of an identity is ever new
                 recorded = await self._bindings.operation(pending.operation_id)
-                if recorded is None:
+                if recorded is None and not asks_whose:
                     written = await self._bindings.record_operation(pending)
                     if written.status is not OutcomeStatus.COMPLETE:
                         return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
@@ -341,6 +361,8 @@ class PortalLinks:
             return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
         if recorded is not None:
             return await self._replay(recorded, pending, operation_id, command, observed_at)
+        if asks_whose:
+            return await self._whose(standing, pending, operation_id, command, observed_at)
         try:
             ended = await self._carry_out(standing, pending.operation_id, command)
         except Exception as exc:  # noqa: BLE001 — how far it came is unknown
@@ -358,6 +380,10 @@ class PortalLinks:
                 "operation_conflict"), observed_at)
         try:
             found = await self.settled(recorded.snapshot["actor"], from_record(recorded))
+            if (found.kind in (AWAIT_ACCOUNT, CLAIM_ACCOUNT)
+                    and found.outcome is OperationOutcome.COMPLETE):
+                found = await self._first_shown(
+                    recorded.snapshot["actor"], found, recorded.operation_id, command)
             if (found.kind == LINK_CODE and found.outcome is OperationOutcome.COMPLETE
                     and self._service.codes is not None):
                 made = await self._service.codes.made(asked_by=recorded.operation_id)
@@ -384,6 +410,9 @@ class PortalLinks:
     async def settled(self, actor: str, found: ManagementOperation) -> ManagementOperation:
         """What became of an operation recorded as incomplete: Nora may have finished it since,
         or the request lapsed and nobody will. Raises when that cannot be read."""
+        if (found.kind == CLAIM_ACCOUNT and found.outcome is OperationOutcome.UNCERTAIN
+                and await self._bindings.operation(f"{journal_id(actor, found.id)}:claim")):
+            return replace(found, outcome=OperationOutcome.COMPLETE)
         if found.outcome is not OperationOutcome.INCOMPLETE:
             return found
         if found.kind == APPROVE_LINK:
@@ -413,12 +442,46 @@ class PortalLinks:
             written = None
         if written is None or written.status is not OutcomeStatus.COMPLETE:
             return answer(OperationOutcome.UNCERTAIN, None, observed_at)
-        shown = replace(from_record(final), code=ended.code, until=ended.until)
+        shown = ended.shown_on(from_record(final))
+        if shown.kind == AWAIT_ACCOUNT and shown.until is not None:
+            shown = replace(shown, reach=self._reach)
         return answer(ended.outcome, shown, observed_at)
+
+    async def _whose(
+        self, standing: _Standing, pending: OperationRecord, operation_id: UUID,
+        command: LinkCommand, observed_at: datetime,
+    ) -> OperationAnswer[ManagementOperation]:
+        """Whose a code is, before it counts: never recorded, so its id is free to confirm."""
+        try:
+            ended = await self._on_first_account(standing, pending.operation_id, command)
+        except Exception as exc:  # noqa: BLE001 — nothing was changed
+            log.error("claim code not looked up: error=%s", type(exc).__name__)
+            return answer(OperationOutcome.UNAVAILABLE, None, observed_at)
+        return answer(ended.outcome, ended.shown_on(ManagementOperation(
+            operation_id, command.kind, None, ended.outcome,
+            REASONS.get(ended.detail))), observed_at)
+
+    async def _first_shown(
+        self, actor: str, found: ManagementOperation, record_id: str, command: LinkCommand,
+    ) -> ManagementOperation:
+        """What an operation that ended well showed, for whoever sends it again."""
+        first = self._service.first
+        if first is None:
+            return found
+        if found.kind == CLAIM_ACCOUNT:
+            again = await first.claim(
+                actor, command.code, operation_id=f"{record_id}:claim", confirmed=True)
+            return replace(found, account=again.account)
+        wait = await first.wait(actor, asked_by=record_id)
+        if not isinstance(wait, Wait) or wait.over(self._clock()):
+            return found
+        return replace(found, until=wait.until, reach=self._reach)
 
     async def _carry_out(
         self, standing: _Standing, record_id: str, command: LinkCommand,
     ) -> _Ended:
+        if command.kind in (AWAIT_ACCOUNT, CLAIM_ACCOUNT):
+            return await self._on_first_account(standing, record_id, command)
         if command.kind in (LINK_CODE, LINK, UNLINK):
             account = standing.own.get(command.subject)
             if account is None:
@@ -450,6 +513,27 @@ class PortalLinks:
         return _ended(await self._service.unlink_account(
             proof, operation_id=f"{record_id}:unlink", account=account,
             brought_by=may[account.account_id]))
+
+    async def _on_first_account(
+        self, standing: _Standing, record_id: str, command: LinkCommand,
+    ) -> _Ended:
+        """Wait for the caller's first account, or take the code its chat was given."""
+        first = self._service.first
+        if first is None:
+            return _rejected("linking_not_set_up")
+        if not standing.manages:
+            return _rejected("not_allowed")
+        try:  # who manages has given the door a strong proof
+            if command.kind == AWAIT_ACCOUNT:
+                wait = await first.wait(standing.person_id, asked_by=record_id)
+                return (_Ended(OperationOutcome.COMPLETE, until=wait.until)
+                        if isinstance(wait, Wait) else _ended(wait))
+            claimed = await first.claim(
+                standing.person_id, command.code, operation_id=f"{record_id}:claim",
+                confirmed=command.confirmed)
+        except UnreadError:
+            return _Ended(OperationOutcome.UNAVAILABLE)
+        return replace(_ended(claimed.outcome), account=claimed.account)
 
     async def _on_request(
         self, standing: _Standing, record_id: str, command: LinkCommand,

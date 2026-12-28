@@ -30,12 +30,20 @@ from nora.domain.access_contract import (
     Statement,
     authored,
 )
-from nora.domain.managed import OperationJournalState, unavailable
+from nora.domain.first_account import PrivateChat
+from nora.domain.identity import Identifier
+from nora.domain.managed import OperationJournalState, OutcomeStatus, unavailable
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema_managed import MANAGED_OPERATION, MANAGED_PERSON
-from tests.integration.own_proofs_world import ORIGIN, Answer, Browser, sign_in_with
+from tests.integration.own_proofs_world import (
+    ORIGIN,
+    Answer,
+    Browser,
+    prove_with,
+    sign_in_with,
+)
 from tests.integration.passkey_device import PasskeyDevice
 from tests.integration.public_door_world import door_config, ory, started, until_ready
 
@@ -123,6 +131,7 @@ async def world(
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[World]:
     cfg = door_config(example_config, tmp_path, ory, portal_origin=ORIGIN)
+    cfg._credentials = {**cfg.credentials, cfg.otp.secret_env: "synthetic-code-key"}
     engine = create_sql_engine(clean_pg_url)
     async with started(cfg) as process, aiohttp.ClientSession(
             cookie_jar=aiohttp.DummyCookieJar()) as http:
@@ -146,7 +155,8 @@ async def test_the_first_person_comes_in_with_the_link_and_looks_after_her(world
     assert await world.people() == ["Ada"]
     _, reach = await ada.browser.ask("GET", "/v1/management/resources")
     top = next(one for one in reach["payload"]["items"] if one["kind"] == "instance")
-    assert set(top["actions"]) == {action.value for action in MANAGEMENT_ACTIONS}
+    assert set(top["actions"]) == {
+        action.value for action in MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}}  # a file holds those
     [proof] = await ada.browser.proofs()
     assert (proof["kind"], proof["removable"], proof["reason"]) == ("passkey", False, "last_proof")
     # Their passkey is their way in from now on, and is fresh proof for what they manage.
@@ -169,6 +179,54 @@ async def test_the_first_person_comes_in_with_the_link_and_looks_after_her(world
     assert await ada.finishes() == OVER
     with pytest.raises(cli.CliError, match="somebody looks after this Nora already"):
         await world.prints()
+
+
+async def test_their_own_chat_comes_and_goes_and_the_passkey_of_the_link_stays(
+    world: World,
+) -> None:
+    """The set-up link's passkey goes with no account, so undoing a claim shuts nobody out."""
+    ada = await world.someone()
+    await ada.begins("Ada")
+    assert (await ada.finishes())[0] == 200
+    chat = PrivateChat("signal", "+15550104567", frozenset({
+        Identifier("signal", "phone", "+15550104567"),
+        Identifier("signal", "uuid", str(uuid.uuid4()))}), "Synthetic Newcomer")
+    service = world.process.parts.links._service
+
+    async def asks(browser: Browser, kind: str, **said: Any) -> dict[str, Any]:
+        status, body = await browser.ask("POST", "/v1/management/operations", {
+            "id": str(uuid.uuid4()), "kind": kind, **said})
+        assert status == 200, body
+        return {"outcome": body["outcome"], **body["payload"]}
+
+    async def step(browser: Browser) -> dict[str, Any]:
+        _, told = await browser.ask("GET", "/v1/management/set-up-steps")
+        return next(one for one in told["payload"]["items"] if one["id"] == "own_account")
+
+    async def claims(browser: Browser) -> None:
+        assert (await asks(browser, "await_account"))["outcome"] == "complete"
+        [offer] = await service.first.offers(chat)
+        assert offer.whose == "Ada"
+        asked = await asks(browser, "claim_account", code=offer.code)
+        assert (asked["reason"], asked["account"]["digits"]) == ("account_unconfirmed", "4567")
+        assert (await asks(browser, "claim_account", code=offer.code, confirmed=True)
+                )["outcome"] == "complete"
+
+    left = await step(ada.browser)
+    assert (left["state"], left["at_host"]) == ("open", False)
+    assert (await prove_with(ada.browser, ada.device))[0] == 200  # who they are, by the passkey
+    await claims(ada.browser)
+    assert (await step(ada.browser))["state"] == "done"
+
+    undone = await service.undo_claim(chat, asked_by="synthetic-message")
+    assert undone.status is OutcomeStatus.COMPLETE, undone
+    assert (await ada.browser.ask("GET", "/v1/management/set-up-steps"))[0] == 401
+    again = world.stranger()
+    assert (await sign_in_with(again, ada.device))[0] == 200
+    assert [proof["kind"] for proof in await again.proofs()] == ["passkey"]
+    assert (await step(again))["state"] == "open"
+    await claims(again)  # and it can be theirs once more
+    assert (await step(again))["state"] == "done"
 
 
 async def test_of_two_who_hold_the_link_at_once_one_gets_in(world: World) -> None:

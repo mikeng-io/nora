@@ -19,7 +19,7 @@ from nora.memory import ActAuthority, ActEnvelope, act_event, declare_act
 from nora.memory import Outcome as ActOutcome
 from nora.platform.bridge.envelope import canonical_digest, canonical_source_key
 
-from .parser import extract_envelope
+from .parser import extract_envelope, sender_identifiers
 from .send import SignalSender
 
 log = logging.getLogger(__name__)
@@ -80,13 +80,7 @@ def parse_link_decision(
     timestamp = env.get("timestamp")
     if type(timestamp) is not int or timestamp <= 0:
         return None
-    identifiers = frozenset(
-        Identifier("signal", kind, value)
-        for field, kind in (
-            ("sourceNumber", "phone"), ("sourceUuid", "uuid"),
-        )
-        if isinstance(value := env.get(field), str) and value.strip()
-    )
+    identifiers = sender_identifiers(env)
     if not identifiers or any(i.value == own_account for i in identifiers):
         return None
     return SignalLinkDecision(

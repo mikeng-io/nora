@@ -951,7 +951,7 @@ export const en = {
 
   "own.why.not_allowed": "Only somebody who looks after something of Nora's can do this.",
 
-  "own.why.account_unproven": "This may be an account that Nora knows by its other address, a number or a name. She takes it once a member list of a room you share shows both.",
+  "own.why.account_unproven": "This may be an account that Nora knows by its other address, a number or a name. Write to her from an account on another platform, or ask whoever runs her.",
 
   "con.modelProvider": "Model provider",
   "lede.changes": "Who changed which connection, and how it ended.",

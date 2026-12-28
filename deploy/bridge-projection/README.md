@@ -57,6 +57,13 @@ File shape (the frozen `nora-bridge-wire` contract):
 - `enabled:false` artifacts still carry the contract's deny shape; consumers
   treat the file as authoritative either way.
 
+Beside the list stands `{platform}.first-account.json`, only while somebody waits for a [first
+account](../../docs/design/identity/linking.md#the-first-account) or an account was claimed that way:
+`{"link_until_ms": 1784000900000, "unlink_senders": ["+85290000105"]}`. Until `link_until_ms` a bridge takes a
+private message that is exactly `!!!link` from anybody, and at any time one that is exactly `!!!unlink` from
+`unlink_senders`. Neither lets anything else of that sender in, and neither grants a receipt. It is no key of the
+list, because a bridge of an earlier release refuses a list with a key it does not know.
+
 The publisher writes the file only when the semantic truth changes
 (`generated_ms` is write-time provenance, not part of the comparison).
 

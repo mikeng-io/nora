@@ -50,7 +50,9 @@ from nora.domain.managed_ports import (
     TopologySource,
 )
 from nora.domain.management import LinkSide, Operation, Scope, ScopeKind
+from nora.domain.registry_rows import RegistryRecord
 from nora.domain.resource_registry import INSTANCE_SCOPE, PolicyRegistry
+from nora.people.app.recorded_tree import RecordedTree
 from nora.people.domain.grant_store import GrantStore
 from nora.people.domain.statement_record import StatementRecord
 from nora.persons import Persons
@@ -112,6 +114,25 @@ class FileBindingStore(BindingStore):
     async def bound_accounts(self, person_ids: Collection[str]) -> tuple[ManagedAccount, ...]:
         # A file's account has no id or revision to answer with, as in `record_for`.
         return ()
+
+    async def accounts_naming(
+        self, identifiers: Collection[Identifier],
+    ) -> tuple[ManagedAccount, ...]:
+        return ()
+
+    async def known_otherwise(self, account: ManagedAccount) -> bool:
+        return False
+
+    async def arrivals_of(self, person_id: str) -> tuple[OperationRecord, ...]:
+        return ()
+
+    async def claims(self) -> tuple[OperationRecord, ...]:
+        return ()
+
+    async def claim_account(
+        self, *, person_id: str, account: ManagedAccount, record: OperationRecord,
+    ) -> Outcome:
+        return denied(_OPERATOR_MAINTAINED)
 
     async def canonical_person(self, person_id: str) -> str | None:
         # `subject_id_for` folds retired ids; whether the canonical id is a
@@ -288,13 +309,22 @@ class FileBindingStore(BindingStore):
 
 
 class FileTopologySource(TopologySource):
-    """Scopes and containment read off `policy.toml`'s own declarations —
-    rooms, spaces, units, and the instance. `keeps_rooms`: this is the running Nora,
-    whose own sightings are the record of a space's rooms, also while its platform is away."""
+    """Scopes and containment as the loaded policy has them, from `policy.toml` or, with `recorded`,
+    from Nora's record. `keeps_rooms`: this is the running Nora, whose own sightings are the record
+    of a space's rooms, also while its platform is away."""
 
-    def __init__(self, policy: Policy, *, keeps_rooms: bool = False) -> None:
+    def __init__(
+        self, policy: Policy, *, keeps_rooms: bool = False, recorded: RecordedTree | None = None,
+    ) -> None:
         self._policy = policy
-        self._keeps_rooms = keeps_rooms
+        self._keeps_rooms, self._recorded = keeps_rooms, recorded
+
+    @property
+    def record(self) -> RegistryRecord | None:
+        return None if self._recorded is None else self._recorded.record
+
+    async def refresh(self, *, anew: bool = False) -> str | None:
+        return None if self._recorded is None else await self._recorded.refresh(anew=anew)
 
     async def rooms_known(self) -> bool:
         registry = self._policy.registry
@@ -354,6 +384,8 @@ class FileTopologySource(TopologySource):
             Scope(ScopeKind.SPACE, room_scope_id(platform, guild_id))
             for platform, guild_id, _ in self._policy.registry.spaces()
         }
+        out |= {Scope(ScopeKind.SPACE, room_scope_id(*server))
+                for server in self._policy.registry.given_spaces()}
         for convo in rooms:
             out |= {
                 Scope(ScopeKind.ROOM, room_scope_id(convo.platform, cid))

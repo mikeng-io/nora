@@ -35,7 +35,8 @@ OTP_CHALLENGE = sa.Table(
     _recorded_at(),
     sa.CheckConstraint("purpose IN ('sign_in', 'adopt')", name="ck_otp_challenge_purpose"),
     sa.CheckConstraint(
-        "platform IN ('signal', 'whatsapp')", name="ck_otp_challenge_platform",
+        "platform IN ('signal', 'whatsapp') OR purpose = 'adopt' "
+        "AND platform IN ('discord', 'instagram', 'telegram')", name="ck_otp_challenge_platform",
     ),
     sa.CheckConstraint("code_hash ~ '^[0-9a-f]{64}$'", name="ck_otp_challenge_code_hash"),
     sa.CheckConstraint("expires_at > issued_at", name="ck_otp_challenge_expiry"),

@@ -247,6 +247,7 @@ def managed_services(
     from nora.people.adapters.file_backend import FileTopologySource
     from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
+    from nora.people.adapters.member_lists import SqlMemberLists
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
     from nora.people.adapters.recognition_leave import LeaveUnitErasure, LinkErasure
     from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
@@ -286,7 +287,7 @@ def managed_services(
         engine=engine, membership_left=left,
         linked=LinkErasure(SqlRecognitionChoice(engine), recognition_erasers),
         sign_ins_ended=None if hydra is None else client_sign_ins_ended,
-        lock_engine=lock_engine,
+        lock_engine=lock_engine, before_change=topology.refresh,
     )
     return ManagedServices(
         bindings=bindings,
@@ -298,7 +299,7 @@ def managed_services(
                                 admin_key=key(managed.kratos_admin_key_env)),
         links=SqlLinkRequests(engine=engine),
         freshness=freshness, circle_observations=circle_observations,
-        record_circles=record_circles,
+        record_circles=record_circles, member_lists=SqlMemberLists(engine),
         client_sign_ins=None if hydra is None else ClientSignInCleanup(
             bindings, hydra, apps=apps,
             in_a_unit=functools.partial(on_any_list, bindings, topology)),
@@ -353,22 +354,33 @@ def asked_about(
 
 def portal_links(
     services: ManagedServices, sessions: SessionAuthority, *, code_key: bytes = b"",
+    engine: AsyncEngine | None = None, reach: Sequence[tuple[str, str]] = (),
 ) -> PortalLinks:
     """A signed-in person's links, over the same link service that the private chat uses. A
-    link code is made from `code_key`."""
+    link code is made from `code_key`. `reach`: the platforms Nora is written to on, each with
+    her account there or nothing where this process does not know it."""
     from nora.people.app.portal_links import PortalLinks
+    from nora.people.app.session_operations import ReachedAt
 
     return PortalLinks(
         bindings=services.bindings, sessions=sessions, links=services.links,
-        publication=services.publication, service=holder_links(services, code_key=code_key))
+        publication=services.publication, service=holder_links(
+            services, code_key=code_key, engine=engine),
+        reach=[ReachedAt(platform, account or None) for platform, account in reach])
 
 
-def link_notices(services: ManagedServices, delivery: LinkNoticeDelivery) -> LinkNotices:
+def link_notices(
+    services: ManagedServices, delivery: LinkNoticeDelivery,
+    holder: HolderLinkService | None = None,
+) -> LinkNotices:
     """What Nora owes the holders of a link in private, for the process that holds their
-    accounts' platforms."""
+    accounts' platforms; with `holder` also what a claimed first account leaves to be told."""
     from nora.people.app.link_notices import LinkNotices
 
-    return LinkNotices(services.bindings, services.links, delivery)
+    return LinkNotices(
+        services.bindings, services.links, delivery,
+        first=None if holder is None else holder.first,
+        managers=services.publication.every_manager)
 
 
 def _proof_authority(
@@ -395,10 +407,23 @@ def holder_links(
     *,
     signal_delivery: LinkChallengeDelivery | None = None,
     code_key: bytes = b"",
+    engine: AsyncEngine | None = None,
 ) -> HolderLinkService:
     """Share one managed graph for requests, private views, decisions and exact unlink. Without
-    Signal delivery, challenges remain visible only through the holder's own authenticated view."""
+    Signal delivery, challenges remain visible only through the holder's own authenticated view.
+    A first account is claimed only where `engine` tells who turned recognition off."""
+    from nora.memory import talked_privately
+    from nora.people.adapters.recognition_choice import SqlRecognitionChoice
+    from nora.people.app.first_account import FirstAccountChecks
     from nora.people.app.holder_link import HolderLinkService
+
+    async def said_no(person_id: str) -> bool:
+        ids = await services.bindings.identity_ids(person_id)
+        if not ids or engine is None:
+            raise RuntimeError("the person's ids cannot be read")
+        choices = await SqlRecognitionChoice(engine).choices(ids)
+        return any(choice.state == "off" for choice in choices) or (
+            await services.access.social_off(person_id))
 
     return HolderLinkService(
         services.bindings,
@@ -408,6 +433,8 @@ def holder_links(
         services.registration,
         signal_delivery=signal_delivery,
         code_key=code_key,
+        first_accounts=None if engine is None else FirstAccountChecks(
+            services.statements, said_no, functools.partial(talked_privately, engine)),
     )
 
 
@@ -455,7 +482,8 @@ def set_up(
     return SetUp(
         links=SqlSetUpLinks(engine), bindings=services.bindings, registry=services.registry,
         proofs=services.proofs, opener=opener, authority=services.authority,
-        portal_origin=cfg.api.public.portal_origin, name=cfg.doctrine.display_name)
+        topology=services.topology, portal_origin=cfg.api.public.portal_origin,
+        name=cfg.doctrine.display_name)
 
 
 def manage_people_routes(

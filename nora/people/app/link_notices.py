@@ -1,27 +1,31 @@
-"""What Nora owes the holders of a link in a private chat: that a code was brought, and that the
-link is done. The stored request is the debt; whoever holds an account's platform sends it, so
-the door that opened the request need not reach any platform. A notice the platform refused is
-tried again; one that went out, or may have, is never sent twice.
+"""What Nora owes in a private chat: to the holders of a link that a code was brought and that it
+is done, and after a first account was claimed to its chat and to the others who manage. The
+stored record is the debt, and whoever holds the platform sends it. A notice the platform refused
+is tried again; one that went out, or may have, is never sent twice.
 """
 
 from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from datetime import UTC, datetime, timedelta
 from types import MappingProxyType
 from typing import Protocol
 
 from nora.domain.account_linking import LinkState, PendingLink
 from nora.domain.managed import (
+    AccountState,
     ManagedAccount,
     OperationJournalState,
     OperationRecord,
     OutcomeStatus,
+    PersonLifecycle,
 )
 from nora.domain.managed_ports import BindingStore, LinkRequestStore
 from nora.domain.management import LinkSide
+from nora.people.app.first_account import FirstAccounts
+from nora.people.domain.first_account import CLAIMED_TEXT, plain_name, told_managers_text
 from nora.people.domain.links import ShownAccount, shown_account
 
 log = logging.getLogger("nora.people.link_notices")
@@ -39,12 +43,17 @@ _PLATFORM_NAMES = {"signal": "Signal", "whatsapp": "WhatsApp", "discord": "Disco
 class LinkNoticeDelivery(Protocol):
     """Private delivery of a fixed notice to one exact account."""
 
-    async def reaches(self, account: ManagedAccount) -> bool:
-        """Whether this process holds the platform of `account` and it answers now."""
+    async def reaches(self, account: ManagedAccount, conversation_id: str | None = None) -> bool:
+        """Whether this process holds the platform of `account`, it answers now, and the account
+        can be written to there: at its own address, or in the private chat named."""
         ...
 
     async def deliver(self, account: ManagedAccount, text: str) -> bool:
         """Send `text` to `account` alone; False only when it certainly did not go out."""
+        ...
+
+    async def told_in(self, account: ManagedAccount, conversation_id: str, text: str) -> bool:
+        """The same in the private chat a claimed account wrote from, whatever it may do."""
         ...
 
 
@@ -85,15 +94,21 @@ class LinkNotices:
 
     def __init__(
         self, bindings: BindingStore, links: LinkRequestStore, delivery: LinkNoticeDelivery,
-        *, clock: Callable[[], datetime] = _now_utc,
+        *, clock: Callable[[], datetime] = _now_utc, first: FirstAccounts | None = None,
+        managers: Callable[[], Awaitable[frozenset[str]]] | None = None,
     ) -> None:
+        """`first` and `managers`: the claims of first accounts, and who else is told of one."""
         self._bindings = bindings
         self._links = links
         self._delivery = delivery
+        self._first = first
+        self._managers = managers
         self._clock = clock
         self._failing = False
         #: The notices the platform refused here: when each is tried again, and the wait after.
         self._waiting: dict[str, tuple[datetime, timedelta]] = {}
+        #: What was logged as told to nobody, once for each notice.
+        self._untold: set[str] = set()
 
     async def send_forever(
         self, *, interval_seconds: float,
@@ -119,10 +134,65 @@ class LinkNotices:
                 continue
             for side in LinkSide:
                 key = f"link-notice:{link.request_id}:{side.value}:{link.state.value}"
-                held = await self._bindings.operation(key)
-                if ((held is None or held.outcome == _UNSENT)
-                        and self._waiting.get(key, (now, _FIRST_WAIT))[0] <= now):
+                if await self._is_owed(key, now):
                     await self._send(link, side, key, now)
+        if self._first is not None:
+            await self._first.end_lapsed()
+            await self._tell_of_claims(self._first, now)
+
+    async def _is_owed(self, key: str, now: datetime) -> bool:
+        held = await self._bindings.operation(key)
+        return ((held is None or held.outcome == _UNSENT)
+                and self._waiting.get(key, (now, _FIRST_WAIT))[0] <= now)
+
+    async def _tell_of_claims(self, first: FirstAccounts, now: datetime) -> None:
+        """Tell the claimed chat, and in private everybody else who manages, once each."""
+        claims = await self._bindings.claims()
+        rooms = {claim.snapshot["account_id"]: claim.snapshot["conversation"] for claim in claims}
+        for claim in claims:
+            if claim.recorded_at is None or claim.recorded_at < now - _OWED_FOR:
+                continue
+            said, key = claim.snapshot, f"first-account-notice:{claim.operation_id}"
+            account = await self._bindings.account_record(said["account_id"])
+            if (account is not None and account.state is AccountState.BOUND
+                    and account.person_id == said["person_id"] and await self._is_owed(key, now)):
+                await self._tell(account, CLAIMED_TEXT, key, now, said["conversation"])
+            if self._managers is None:
+                continue
+            who, shown = await self._bindings.person(said["person_id"]), first.shown(claim)
+            text = told_managers_text(
+                plain_name(None if who is None else who.display_name),
+                _PLATFORM_NAMES.get(shown.platform, shown.platform), shown.digits)
+            for manager in sorted(await self._managers() - {said["person_id"]}):
+                if await self._is_owed(f"{key}:{manager}", now):
+                    await self._tell_manager(manager, text, f"{key}:{manager}", now, rooms)
+
+    async def _tell_manager(
+        self, person_id: str, text: str, key: str, now: datetime, rooms: Mapping[str, str],
+    ) -> None:
+        """On the first of their accounts that can be reached now, or say that there is none."""
+        if await self._bindings.person_lifecycle(person_id) is not PersonLifecycle.ACTIVE:
+            return
+        accounts = sorted(await self._bindings.bound_accounts((person_id,)),
+                          key=lambda one: (one.platform, one.account_id))
+        chats = {one.account_id: rooms.get(one.account_id) or _own_chat(one) for one in accounts}
+        ways = [(one, None) for one in accounts] + [
+            (one, room) for one in accounts if (room := chats[one.account_id]) is not None]
+        for account, room in ways:
+            if await self._delivery.reaches(account, room):
+                await self._tell(account, text, key, now, room)
+                return
+        if key not in self._untold:
+            self._untold.add(key)
+            log.warning("somebody who manages has no chat where Nora can tell them that a first "
+                        "account was claimed")
+
+    async def _tell(
+        self, account: ManagedAccount, text: str, key: str, now: datetime, room: str | None,
+    ) -> None:
+        await self._deliver(key, now, lambda: (
+            self._delivery.deliver(account, text) if room is None
+            else self._delivery.told_in(account, room, text)))
 
     async def _send(self, link: PendingLink, side: LinkSide, key: str, now: datetime) -> None:
         other = LinkSide.RECEIVING if side is LinkSide.INITIATING else LinkSide.INITIATING
@@ -136,9 +206,16 @@ class LinkNotices:
             return  # the account changed hands: whoever holds it now is not told
         text = notice_text(
             link, side, shown_account(with_whom.platform, with_whom.label, with_whom.identifiers))
-        if text is None or not await self._begin(key):
+        if text is not None:
+            await self._deliver(key, now, lambda: self._delivery.deliver(account, text))
+
+    async def _deliver(
+        self, key: str, now: datetime, deliver: Callable[[], Awaitable[bool]],
+    ) -> None:
+        """Claim the notice, send it, and say how that ended."""
+        if not await self._begin(key):
             return
-        sent = await self._delivery.deliver(account, text)
+        sent = await deliver()
         await self._bindings.update_operation(_record(key, _SENT if sent else _UNSENT))
         if sent:
             self._waiting.pop(key, None)
@@ -159,6 +236,11 @@ class LinkNotices:
             else:
                 return False
             return written.status is OutcomeStatus.COMPLETE
+
+
+def _own_chat(account: ManagedAccount) -> str | None:
+    """The private chat with an account where its own id names it, as on Telegram."""
+    return next((one.value for one in account.identifiers if one.platform == "telegram"), None)
 
 
 def _record(key: str, outcome: str) -> OperationRecord:

@@ -1822,7 +1822,7 @@ CONSTRAINT account_relink_platform_check CHECK ((platform = 'whatsapp'::text)),
 CONSTRAINT account_relink_sealed_check CHECK (((sealed IS NULL) OR (state = 'showing'::text))),
 CONSTRAINT account_relink_state_check CHECK ((state = ANY (ARRAY['asked'::text, 'showing'::text, 'joining'::text, 'linked'::text, 'other_number'::text, 'no_number'::text, 'working'::text, 'failed'::text, 'closed'::text])))
 CONSTRAINT chat_platform_check CHECK ((VALUE = ANY (ARRAY['signal'::text, 'discord'::text, 'whatsapp'::text, 'instagram'::text, 'telegram'::text])));
-CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'manage_settings'::text, 'manage_credentials'::text, 'delegate'::text]))),
+CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'manage_rooms'::text, 'manage_settings'::text, 'manage_credentials'::text, 'delegate'::text]))),
 CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
 CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'instance'::text]))))),
 CONSTRAINT ck_access_statement_effect CHECK ((effect = ANY (ARRAY['allow'::text, 'deny'::text]))),
@@ -2240,7 +2240,7 @@ CONSTRAINT ck_notified_device_owed CHECK (((owed_line IS NULL) = (owed_at IS NUL
 CONSTRAINT ck_occupancy_how CHECK (((hour_of_week >= 0) AND (hour_of_week < 168))),
 CONSTRAINT ck_otp_challenge_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
-CONSTRAINT ck_otp_challenge_platform CHECK ((platform = ANY (ARRAY['signal'::text, 'whatsapp'::text]))),
+CONSTRAINT ck_otp_challenge_platform CHECK (((platform = ANY (ARRAY['signal'::text, 'whatsapp'::text])) OR ((purpose = 'adopt'::text) AND (platform = ANY (ARRAY['discord'::text, 'instagram'::text, 'telegram'::text]))))),
 CONSTRAINT ck_otp_challenge_purpose CHECK ((purpose = ANY (ARRAY['sign_in'::text, 'adopt'::text])))
 CONSTRAINT ck_otp_claim_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text))
 CONSTRAINT ck_person_consent_consent CHECK ((consent = 'recognition'::text)),
@@ -2382,8 +2382,9 @@ CONSTRAINT ck_reminders_state CHECK ((state = ANY (ARRAY['pending'::text, 'firin
 CONSTRAINT ck_resource_instance CHECK (((kind <> 'instance'::text) OR (state = 'active'::text))),
 CONSTRAINT ck_resource_key CHECK (((key <> ''::text) AND (key = btrim(key)))),
 CONSTRAINT ck_resource_kind CHECK ((kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
-CONSTRAINT ck_resource_state CHECK ((state = ANY (ARRAY['active'::text, 'waiting'::text, 'retired'::text]))),
-CONSTRAINT ck_resource_waiting CHECK (((state <> 'waiting'::text) OR (kind = ANY (ARRAY['space'::text, 'room'::text]))))
+CONSTRAINT ck_resource_state CHECK ((state = ANY (ARRAY['active'::text, 'waiting'::text, 'retired'::text, 'removed'::text]))),
+CONSTRAINT ck_resource_waiting CHECK (((state <> 'waiting'::text) OR (kind = ANY (ARRAY['space'::text, 'room'::text])))),
+CONSTRAINT ck_resource_waits_for CHECK ((((state = 'waiting'::text) = (waiting_since IS NOT NULL)) AND ((state = 'waiting'::text) = (waiting_for IS NOT NULL))))
 CONSTRAINT ck_rollup_build_status CHECK ((status = ANY (ARRAY['building'::text, 'current'::text, 'superseded'::text, 'abandoned'::text])))
 CONSTRAINT ck_rollup_colocation_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_rollup_colocation_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -2851,6 +2852,7 @@ CREATE INDEX idx_lesson_unit ON public.lesson USING btree (unit);
 CREATE INDEX idx_managed_identifier_account ON public.managed_identifier USING btree (account_id);
 CREATE INDEX idx_managed_link_decision_request ON public.managed_link_decision USING btree (request_id);
 CREATE INDEX idx_managed_membership_scope ON public.managed_membership USING btree (scope_kind, scope_id);
+CREATE INDEX idx_managed_operation_claims ON public.managed_operation USING btree (created_at) WHERE (kind = 'claim_first_account'::text);
 CREATE INDEX idx_managed_operation_state ON public.managed_operation USING btree (state);
 CREATE INDEX idx_media_item_digest ON public.media_item USING btree (sha256);
 CREATE INDEX idx_media_item_message ON public.media_item USING btree (message_id);
@@ -3578,6 +3580,7 @@ CREATE UNIQUE INDEX uq_stimulus_retraction_stimulus ON public.stimulus_retractio
 CREATE UNIQUE INDEX uq_stimulus_rollup_ref ON public.stimulus USING btree (unit, ref) WHERE (kind = 'rollup'::text);
 CREATE UNIQUE INDEX uq_stimulus_social_ref ON public.stimulus USING btree (unit, ref) WHERE (kind = 'social'::text);
 CREATE UNIQUE INDEX uq_stimulus_time_ref ON public.stimulus USING btree (unit, ref) WHERE (kind = 'time'::text);
+CREATE VIEW public.first_account_door AS
 CREATE VIEW public.graph_media_revocation_candidates AS
 CREATE VIEW public.resource_tree AS
 CROSS JOIN LATERAL jsonb_array_elements(
@@ -3805,6 +3808,7 @@ FOR target_id IN SELECT DISTINCT unnest(previous || next_targets) ORDER BY 1 LOO
 FOREACH col IN ARRAY TG_ARGV LOOP
 FOREACH target IN ARRAY NEW.targets LOOP
 FROM (%s) e
+FROM ((public.managed_operation said
 FROM (SELECT
 FROM (SELECT * FROM %s LIMIT 10000) r
 FROM (SELECT * FROM new_rows LIMIT 10000) n
@@ -3836,6 +3840,7 @@ FROM presence_place_rhythm a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_stays a JOIN rollup_build b ON b.id = a.build_id
 FROM presence_stays s
 FROM presence_trips a JOIN rollup_build b ON b.id = a.build_id
+FROM public.managed_operation
 FROM public.room;
 FROM public.space
 FROM rollup_colocation a JOIN rollup_build b ON b.id = a.build_id
@@ -4033,6 +4038,8 @@ JOIN message_delete d ON d.message_id = p.id
 JOIN message_edit e ON e.message_id = p.id
 JOIN message_reaction r ON r.message_id = p.id
 JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
+JOIN public.managed_account account ON ((((account.account_id)::text = (said.snapshot ->> 'account_id'::text)) AND (account.person_id = (said.snapshot ->> 'person_id'::text)) AND (account.state = 'bound'::text))))
+JOIN public.managed_identifier held ON ((held.account_id = account.account_id)))
 JOIN public.resource r ON ((r.kind = 'instance'::text)))
 LANGUAGE plpgsql
 LANGUAGE plpgsql
@@ -4246,6 +4253,8 @@ NO MINVALUE
 NO MINVALUE
 NO MINVALUE
 NO MINVALUE
+NULL::text AS platform,
+NULL::text AS value
 ON CONFLICT (graph_id, unit) DO UPDATE SET
 ON CONFLICT (graph_id, unit) DO UPDATE SET
 ON CONFLICT (graph_id, unit) DO UPDATE SET state = excluded.state, exposure = excluded.exposure, origin_room = excluded.origin_room, identities = excluded.identities, lineage = excluded.lineage, occurred_at = excluded.occurred_at, asserted_at = excluded.asserted_at, valid_from = excluded.valid_from, valid_to = excluded.valid_to;
@@ -4390,6 +4399,7 @@ SELECT '', 'rollup_build', id::text, id, p_at, false FROM rollup_build
 SELECT 'room'::text AS kind,
 SELECT 'space'::text AS kind,
 SELECT 'unit'::text AS kind,
+SELECT (managed_operation.snapshot ->> 'until'::text) AS waits_until,
 SELECT (p_item->>'id')::bigint AS id, p_item->>'platform' AS platform,
 SELECT * INTO newest FROM source_health_stretch s
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
@@ -4419,6 +4429,7 @@ SELECT FROM messages m WHERE m.unit = p_unit AND m.graph_id = p_id AND (
 SELECT NEW.unit, digest, 'forget', NEW.id::text
 SELECT NEW.unit, digest, 'hide', NEW.id::text
 SELECT NEW.unit, key, NEW.pass_id FROM jsonb_object_keys(NEW.inputs) key
+SELECT NULL::text AS waits_until,
 SELECT array_agg(graph_id) INTO members
 SELECT array_agg(member.graph_id) AS ids
 SELECT array_agg(route) INTO candidates FROM (SELECT 'claim' AS route WHERE NEW.kind = 'claim' AND EXISTS (SELECT FROM claim WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'edge' AS route WHERE NEW.kind = 'edge' AND EXISTS (SELECT FROM edge WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'entity' AS route WHERE NEW.kind = 'entity' AND EXISTS (SELECT FROM entity WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'intention' AS route WHERE NEW.kind = 'intention' AND EXISTS (SELECT FROM intention WHERE unit = NEW.unit AND id = NEW.id) UNION ALL SELECT 'messages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM messages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_edit' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_edit WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_reaction' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_reaction WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'message_delete' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM message_delete WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'fetched_pages' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM fetched_pages WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_count' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_count WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_item_state' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_item_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'social_poll' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM social_poll WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_observation' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM platform_observation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'watch_result' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM watch_result WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_act_outcome' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_act_outcome WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'nora_pass_output' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM nora_pass_output WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'computer_events' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM computer_events WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'tool_call_log' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM tool_call_log WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'forget_request' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM forget_request WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'dispute' AS route WHERE NEW.kind = 'item' AND EXISTS (SELECT FROM dispute WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_stays' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_stays WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_trips' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_trips WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_derived_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_derived_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_occupancy' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_occupancy WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_place_rhythm' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_place_rhythm WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_corridors' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_corridors WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_colocation' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_colocation WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_outing' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_outing WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_response' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_response WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_tie' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_tie WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'rollup_daybook' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM rollup_daybook WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'presence_places' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM presence_places WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'platform_object_state' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM platform_object_state WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'claim_support' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM claim_support WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'intention_verdict' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM intention_verdict WHERE unit = NEW.unit AND graph_id = NEW.id) UNION ALL SELECT 'lesson_tally' AS route WHERE NEW.kind = 'aggregate' AND EXISTS (SELECT FROM lesson_tally WHERE unit = NEW.unit AND graph_id = NEW.id)) possible;
@@ -4646,6 +4657,7 @@ THEN p_media::jsonb END AS data
 UNION
 UNION
 UNION
+UNION
 UNION ALL
 UNION ALL
 UNION ALL
@@ -4710,6 +4722,7 @@ WHEN (room.space_key IS NULL) THEN 'unit'::text
 WHEN CASE WHEN jsonb_typeof(entry) = 'array'
 WHEN p_image->>'hidden_at' IS NULL
 WHERE ((m.unit IS NOT NULL) AND ((m.hidden_at IS NOT NULL) OR (m.state = 'hidden'::text)))
+WHERE ((managed_operation.kind = 'first_account_wait'::text) AND (managed_operation.state = 'pending'::text))
 WHERE (e.unit, e.graph_id) = (p_unit, p_id) AND e.state = 'live';
 WHERE (f.state = 'live'::text);
 WHERE (graph_search.text, graph_search.table_name, graph_search.state, graph_search.exposure, graph_search.origin_room, graph_search.identities, graph_search.lineage, graph_search.occurred_at, graph_search.asserted_at, graph_search.valid_from, graph_search.valid_to) IS DISTINCT FROM
@@ -4728,6 +4741,7 @@ WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (p_unit IS NULL OR a.unit IS NULL OR a.unit = p_unit)
 WHERE (r.unit, r.id) = (p_unit, member.id)
+WHERE (said.kind = 'claim_first_account'::text);
 WHERE a.executor = 'document.write' AND a.destination = dest
 WHERE btrim(leaf #>> '{}') <> ''
 WHERE c.unit = p_unit
@@ -5743,6 +5757,8 @@ head_revision_id uuid,
 heard timestamp with time zone,
 height integer,
 height integer,
+held.platform,
+held.value
 held_until timestamp with time zone NOT NULL
 held_until timestamp with time zone NOT NULL
 hidden_at bigint,
@@ -8422,6 +8438,8 @@ visible := image IS NOT NULL
 visible boolean;
 voice_channel_id text NOT NULL,
 volume double precision NOT NULL,
+waiting_for text,
+waiting_since timestamp with time zone,
 waits integer DEFAULT 0 CONSTRAINT signal_waits_not_null NOT NULL,
 waits integer DEFAULT 0 NOT NULL,
 wake_id bigint NOT NULL,

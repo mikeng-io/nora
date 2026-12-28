@@ -71,8 +71,8 @@ _KEEPS: Mapping[StepName, tuple[Kept, ...]] = MappingProxyType({
     "room": ("group_chats",),
     "answer": (),
 })
-#: What no operation of this API does yet, so that it is done with the files of the host.
-_AT_HOST: frozenset[StepName] = frozenset({"group", "own_account", "room"})
+#: What is done with the files of the host for as long as they hold the groups and rooms.
+_AT_HOST: frozenset[StepName] = frozenset({"group", "room"})
 #: The action somebody needs for a step, where it is not one for whoever manages anything here.
 _NEEDS: Mapping[StepName, Action] = MappingProxyType({
     "model": Action.MANAGE_SETTINGS, "account": Action.MANAGE_CREDENTIALS,
@@ -163,11 +163,13 @@ class SetUpSteps:
 
     async def items(self, caller: Caller) -> tuple[SetUpStepItem, ...]:
         done, aside = await self._done(caller), await self.record.put_aside()
-        host = set(_AT_HOST)
+        host = set() if self.topology.rooms_on_record else set(_AT_HOST)
         if self.cfg.settings.source == "file":
             host.add("model")
         if not self.connections.seals:
             host.add("account")
+        if not self.cfg.credentials.get(self.cfg.otp.secret_env, "").strip():
+            host.add("own_account")  # without that key no code can be made, and it is a file's
         return tuple(SetUpStepItem(
             id=step, state="done" if step in done else "aside" if step in aside else "open",
             keeps=[] if step in done else list(_KEEPS[step]), at_host=step in host,

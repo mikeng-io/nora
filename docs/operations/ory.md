@@ -42,7 +42,9 @@ Keto's read listener and the account bindings in Postgres. It asks Nora nothing.
   to the address that the name `keto-write` has on `ory`, so on `keto-read` only the read
   listener answers. The publisher is not on `ory` and reaches neither it nor Kratos.
 - **Postgres.** It signs in as `nora_access_reader`, which may only `SELECT` from the six tables
-  of people, accounts, former ids and holds. Provisioning makes the role when
+  of people, accounts, former ids and holds, and from `first_account_door`, a view that tells it until when
+  somebody waits for a [first account](../design/identity/linking.md#the-first-account) and which accounts were
+  claimed. While that view cannot be read nobody new may claim one, and everybody else stays admitted. Provisioning makes the role when
   `NORA_ACCESS_READER_DB_PASSWORD` is set (URL-safe, like the others). It grants only on tables
   that exist, so on a fresh installation apply the release once more after Nora has first
   started, before the backend becomes `managed`.

@@ -223,6 +223,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".app.api_reads", __name__), name)
     if name in ("MemberPosts", "posts_view"):
         return getattr(import_module(".app.member_posts", __name__), name)
+    if name == "talked_privately":
+        return getattr(import_module(".adapters.query_engine", __name__), name)
     if name == "intake_operations_route":
         return getattr(import_module(".adapters.intake_api", __name__), name)
     if name == "SubjectClaimsRead":

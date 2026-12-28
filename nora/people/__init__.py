@@ -117,6 +117,8 @@ from nora.people.app.recognition import RecognitionOff as RecognitionOff
 from nora.people.app.recognition import RecognitionOperations as RecognitionOperations
 from nora.people.app.registry_compare import registry_differences as registry_differences
 from nora.people.app.registry_import import import_registry as import_registry
+from nora.people.app.registry_operations import RegistryOperations as RegistryOperations
+from nora.people.app.registry_reads import RegistryReads as RegistryReads
 from nora.people.app.replaced_sessions import ReplacedSessions as ReplacedSessions
 from nora.people.app.room_invocation import (
     Clarify as Clarify,
@@ -140,6 +142,10 @@ from nora.people.app.set_up import SetUp as SetUp
 from nora.people.app.set_up import new_set_up_secret as new_set_up_secret
 from nora.people.app.sign_in import CodeSignIn as CodeSignIn
 from nora.people.app.social_choice import SocialChoiceOperations as SocialChoiceOperations
+from nora.people.domain.first_account import NOT_UNDONE_TEXT as NOT_UNDONE_TEXT
+from nora.people.domain.first_account import UNDONE_TEXT as UNDONE_TEXT
+from nora.people.domain.first_account import OfferedCode as OfferedCode
+from nora.people.domain.first_account import offer_text as offer_text
 from nora.people.domain.grant_store import GrantStore as GrantStore
 from nora.people.domain.recognition import OPERATOR as OPERATOR
 from nora.people.domain.recognition import answered as answered
@@ -150,6 +156,7 @@ from nora.people.domain.sessions import SignInCodes as SignInCodes
 from nora.people.domain.statement_record import StatementRecord as StatementRecord
 from nora.people.wire import DoorPeople as DoorPeople
 from nora.people.wire import app_sign_in as app_sign_in
+from nora.people.wire import holder_links as holder_links
 from nora.people.wire import link_notices as link_notices
 from nora.people.wire import manage_people_routes as manage_people_routes
 from nora.people.wire import managed_services as managed_services

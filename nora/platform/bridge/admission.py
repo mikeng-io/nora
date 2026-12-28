@@ -35,6 +35,11 @@ def unknown_reason(proj: Mapping[str, Any]) -> UnknownReason | None:
     return next((r for r in UNKNOWN_REASONS if r == given), "list_unreadable")
 
 
+def first_account_file(listed: Path) -> Path:
+    """What stands beside a published list while somebody waits for a first account."""
+    return listed.with_suffix(".first-account.json")
+
+
 class AdmissionList:
     """The published list as one bridge reads it. A read that fails keeps the last good one."""
 
@@ -50,6 +55,15 @@ class AdmissionList:
         if isinstance(found, dict):
             self._last = found
         return self._last
+
+    def first_account(self) -> dict[str, Any]:
+        """Until when anybody may ask for a code, and who may undo a claim. Nothing for a file
+        that is not there or cannot be read, and never an earlier one."""
+        try:
+            found = json.loads(first_account_file(self.path).read_text())
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
 
 
 class UnknownAccessDrops:
@@ -72,3 +86,16 @@ class UnknownAccessDrops:
             log.error("%s: nobody can say which rooms are allowed (%s); what arrives is dropped "
                       "and counted", self._platform, reason)
             self._told = True
+
+
+# The projection contract's exactness bound: `revision` must stay inside
+# [0, 2^53-1] so JS/Go/Python all read the same integer out of JSON.
+_MAX_ADMISSION_REV = 9_007_199_254_740_991
+
+
+def admission_rev(proj: Mapping[str, Any]) -> int:
+    """The revision of the list something was admitted by; 0 for one that states none."""
+    rev = proj.get("revision")
+    if not isinstance(rev, int) or isinstance(rev, bool):
+        return 0
+    return max(0, min(rev, _MAX_ADMISSION_REV))

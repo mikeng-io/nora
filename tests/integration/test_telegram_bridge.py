@@ -330,6 +330,22 @@ async def test_a_denied_room_or_sender_leaves_nothing_and_is_still_confirmed(wor
     assert 'outcome="uncaptured",reason="no_content"} 1.0' in metrics
 
 
+async def test_a_stranger_is_read_for_the_one_command_of_a_first_account_while_somebody_waits(
+        world):
+    world.project()
+    (world.tmp / "proj" / "telegram.first-account.json").write_text(
+        json.dumps({"link_until_ms": 4_000_000_000_000, "unlink_senders": []}))
+    for said in ("hello", "!!!link me", "!!!unlink", "!!!link"):
+        last = world.fake.push(message=_message(STRANGER, said, STRANGER_USER))
+    bridge = world.bridge()
+    world.run(bridge.capture())
+    await _confirmed_past(world, last)
+    [taken] = world.envelopes_in_journal()
+    assert (taken["message"]["body"], taken["conversation_type"], taken["conversation_id"]) == (
+        "!!!link", "dm", str(STRANGER))
+    assert not taken.get("receipt")
+
+
 async def test_an_anonymous_admins_message_names_no_person_even_in_a_person_only_grant(world):
     """The stand-in `from` user carries a person's id here; it must not admit a DM or match."""
     world.project(rooms=[], dm_allowed_senders=[str(SENDER)])

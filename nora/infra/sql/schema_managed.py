@@ -184,6 +184,10 @@ MANAGED_OPERATION = sa.Table(
 IDX_MANAGED_OPERATION_STATE = sa.Index(
     "idx_managed_operation_state", MANAGED_OPERATION.c.state,
 )
+IDX_MANAGED_OPERATION_CLAIMS = sa.Index(
+    "idx_managed_operation_claims", MANAGED_OPERATION.c.created_at,
+    postgresql_where=MANAGED_OPERATION.c.kind == sa.literal_column("'claim_first_account'"),
+)
 
 ACCESS_STATEMENT = sa.Table(
     "access_statement", METADATA,
@@ -203,7 +207,7 @@ ACCESS_STATEMENT = sa.Table(
         postgresql_nulls_not_distinct=True,
     ),
     sa.CheckConstraint(
-        "action IN ('speak','view','direct','manage_members','manage_grants',"
+        "action IN ('speak','view','direct','manage_members','manage_grants','manage_rooms',"
         "'manage_settings','manage_credentials','delegate')",
         name="ck_access_statement_action"),
     sa.CheckConstraint(

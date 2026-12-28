@@ -7,12 +7,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import time
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import replace
 from typing import Any, Protocol
 
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import room_ref
+from nora.domain.link_commands import link_command
+from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.obs.tracing import failed
@@ -134,6 +137,24 @@ def admitted(proj: Mapping[str, Any], *, conversation_id: str,
         return True
     return (conversation_type == "dm"
             and sender_id in set(proj.get("dm_allowed_senders") or ()))
+
+
+def admits_command(
+    proj: Mapping[str, Any], first_account: Callable[[], Mapping[str, Any]],
+    message: NormalizedMessage,
+) -> bool:
+    """Whether this is one of the two private messages of a first account, from somebody who may
+    send it now. It opens nothing else: no other message of theirs, no receipt and no bytes.
+    `first_account` reads what the publisher wrote beside the list, for such a message alone."""
+    command = link_command(message) if proj.get("enabled") else None
+    if command is None:
+        return False
+    opened = first_account()
+    if command == "unlink":
+        senders = opened.get("unlink_senders")
+        return isinstance(senders, list) and message.sender_id in senders
+    until = opened.get("link_until_ms")
+    return type(until) is int and int(time.time() * 1000) < until
 
 
 def receipt_intent_ids(journal: Journal) -> frozenset[str]:
@@ -593,6 +614,7 @@ __all__ = [
     "DurableActionService",
     "JournalCaptureSink",
     "JournalPublisher",
+    "admits_command",
     "admitted",
     "receipt_intent_ids",
     "receipt_via",
