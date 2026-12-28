@@ -9955,6 +9955,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -9975,7 +9976,8 @@
         "private_chats",
         "claiming_an_account",
         "being_known_in_chats",
-        "group_chats"
+        "group_chats",
+        "keeping_what_has_to_be_checked"
        ],
        "type": "string"
       },
@@ -10888,6 +10890,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -20067,6 +20070,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -20103,6 +20107,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
