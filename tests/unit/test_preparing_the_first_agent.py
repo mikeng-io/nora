@@ -578,9 +578,9 @@ def test_a_redis_that_was_made_anew_takes_other_agents_again(host):
     _ready(host)
 
 
+@pytest.mark.parametrize("new", ["releases"], indirect=True)
 def test_on_a_release_host_the_deployment_alone_replaces_her_processes(host):
-    if not host.home.manifest:
-        pytest.skip("only a deployment does it there")
+    assert host.home.manifest
     before = {service: dict(host.boxes[service]) for service in SERVICES}
     assert prepare.prepare(host.home, RELEASE) is False
     assert {service: host.boxes[service] for service in SERVICES} == before
