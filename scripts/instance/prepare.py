@@ -8,18 +8,19 @@ on. `missing` is the only word on whether it is done, for this command and for `
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
 from . import files, model, neighbours
-from .docker import StepError, docker, inspect, labelled, named, server
+from .docker import StepError, docker, inspect, labelled, named, of_service, server
 from .objects import Objects
 from .postgres import PER_AGENT, PROCESSES, Postgres, checked_with, new_password
 from .queue import SWITCH, Queue
 from .record import Installation, RefusedError, write_private
-from .release import Release, delivery, finish, migrate, nora_at_database
+from .release import Release, clear_unstarted, delivery, migrate, nora_at_database
 
 OWNER = "nora_owner"
 _BEGIN = "# --- made by `nora instance`: the first agent's own logins ---"
@@ -74,6 +75,8 @@ def missing(home: Installation, *, more: int = 1) -> list[str]:
         left.append("her tables have no owner of their own")
     if behind := _behind(home):
         left.append(f"{', '.join(behind)} has not started on a login of its own")
+    if ill := sorted({*_not_well(home)} - {*behind}):
+        left.append(f"{', '.join(ill)} is not well, or still starting")
     if postgres.room() < more * PER_AGENT:
         left.append("PostgreSQL allows too few connections")
     if not server(home.project, "redis") or not Queue(home).shared():
@@ -134,6 +137,8 @@ def prepare(home: Installation, release: Release) -> bool:
     _open_redis(home)
     if not home.manifest and _behind(home):
         bring_up_first(home, release)
+    elif not _behind(home):
+        _wait_until_well(home)
     return not missing(home)
 
 
@@ -225,9 +230,9 @@ def _answers(postgres: Postgres) -> None:
 
 def _open_redis(home: Installation) -> None:
     """Start Redis with the part of its start that reads the others' users (docker-compose.yml)."""
-    begun = finish(home.project, ["redis"])
+    clear_unstarted(home.project, ["redis"])
     if server(home.project, "redis"):
-        if _opened(home, 10 if begun else 1):
+        if _opened(home, 1):
             return
         Queue(home).make_keeper()
     docker(*first_compose(home), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
@@ -258,11 +263,34 @@ def bring_up_first(home: Installation, release: Release) -> None:
     described = set(docker(*prefix, "config", "--services", step="read the first agent's services",
                            env=_environment(home)).split())
     described -= {part for part, _ in model.SHARED.values()}
-    finish(home.project, described)
-    if names := sorted(name for name in described if server(home.project, name)):
+    made = _take_their_places(home, described)
+    if names := sorted(name for name in described if name in made or server(home.project, name)):
         docker(*prefix, "up", "-d", "--no-deps", "--no-build", "--pull", "never", *names,
                step="start the first agent anew", log=home.control / "failed", within=600,
                env=_environment(home))
+    _wait_until_well(home)
+
+
+def _take_their_places(home: Installation, services: set[str]) -> set[str]:
+    """Which of them a killed Compose had made anew and not started, each alone in its place."""
+    # It stays, for it alone may tell that the service is meant to run. Beside the one it replaces,
+    # the next `up` may start nothing (5.5.0, 5.8.1). By itself it is started, or made again.
+    made = set()
+    for service in sorted(services):
+        ours = _containers(home, service)
+        new = named("container", "status=created", *of_service(home.project, service))
+        if not new:
+            continue
+        made.add(service)
+        for old in [one for one in ours if one != new[0]]:
+            docker("stop", old, step=f"stop the {service} that was being replaced")
+            docker("rm", old, step=f"remove the {service} that was being replaced")
+        if (own := re.sub("^[0-9a-f]{12}_", "", new[0])) != new[0]:
+            docker("rename", new[0], own, step=f"give the new {service} its name")
+    return made
+
+
+def _wait_until_well(home: Installation) -> None:
     until = time.monotonic() + _READY_SECONDS
     while ill := _not_well(home):
         if time.monotonic() > until:
@@ -271,14 +299,14 @@ def bring_up_first(home: Installation, release: Release) -> None:
 
 
 def _containers(home: Installation, service: str) -> list[str]:
-    return named("container", f"label=com.docker.compose.project={home.project}",
-                 f"label=com.docker.compose.service={service}")
+    return named("container", *of_service(home.project, service))
 
 
 def _hers(home: Installation) -> dict[str, dict[str, Any]]:
     """Every container of hers that runs, and of her processes one that was made to."""
-    rows = inspect("container", *labelled(
+    rows = [row for row in inspect("container", *labelled(
         "container", f"com.docker.compose.project={home.project}"))
+        if row["Config"]["Labels"].get("com.docker.compose.oneoff") != "True"]
     # One that was made and not started is to take the place of the one beside it. A job that runs
     # once is left like that on purpose.
     rows.sort(key=lambda row: row["State"]["Status"] == "created")

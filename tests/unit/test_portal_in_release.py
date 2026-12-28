@@ -66,6 +66,7 @@ class Host:
         self.given: dict[str, dict[str, str] | None] = {}
         self.unwell: dict[str, Any] = {}
         self.unstarted: list[str] = []
+        self.refuses_to_remove = False
         self._run = wrapper.run
         shutil.copy(ROOT / "scripts/verify-deploy.py", self.control)
         monkeypatch.setattr(wrapper, "__file__", str(self.control / "komodo_deploy.py"))
@@ -118,7 +119,9 @@ class Host:
             return "\n".join(self.unstarted)
         if command[1] == "ps":
             return "\n".join(started)
-        if command[1] in ("stop", "rm", "rename", "start"):
+        if command[1] == "rm":
+            if self.refuses_to_remove:
+                raise self.wrapper.CommandError("readback", 1, None)
             return ""
         return json.dumps([{
             "Id": name, "Image": self.models[-1]["services"][name.split("_")[-1]]["image"],

@@ -188,11 +188,18 @@ def test_the_first_agents_door_can_tell_who_is_here_once_it_is_prepared(host, pr
 
 
 @DOCKER_CLI
-def test_what_a_killed_deployment_made_and_did_not_start_takes_its_place_first(host):
-    """Compose's next `up` may start nothing of it (seen on 5.5.0 and 5.8.1)."""
-    host.unstarted = ["0123456789ab_nora"]
+@pytest.mark.parametrize("refused", [False, True])
+def test_what_a_killed_deployment_made_and_did_not_start_goes_first_and_fails_no_release(
+    host, refused,
+):
+    """Beside it Compose's next `up` may start nothing (seen on 5.5.0 and 5.8.1). What runs is
+    left to `up`, a job that is made on purpose stays, and so does the container of a command."""
+    host.unstarted = ["0123456789ab_nora nora", "ory-provision ory-provision"]
+    host.refuses_to_remove = refused
     komodo_deploy.main()
     done = [command[1:] for stage, command in host.calls
-            if stage == "recreate" or command[1] in ("rename", "start")]
-    assert done[:2] == [["rename", "0123456789ab_nora", "nora"], ["start", "nora"]]
-    assert "up" in done[2]
+            if stage == "recreate" or command[1] in ("stop", "rm", "rename", "start")]
+    assert done[0] == ["rm", "0123456789ab_nora"] and "up" in done[1]
+    [asked] = [command for _, command in host.calls if "status=created" in command]
+    assert "label=com.docker.compose.oneoff=False" in asked
+    assert (host.control / "release-deploy.json").exists()

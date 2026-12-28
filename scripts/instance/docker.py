@@ -51,11 +51,17 @@ def _kept(log: Path | None, step: str, words: str) -> str:
     return f"; what it said is in {path}"
 
 
+def of_service(project: str, service: str) -> tuple[str, ...]:
+    """What finds a service's own containers, and none that `compose run` made for one command."""
+    return (f"label=com.docker.compose.project={project}",
+            f"label=com.docker.compose.service={service}", "label=com.docker.compose.oneoff=False")
+
+
 def server(project: str, service: str) -> str | None:
     """The running container of one of the installation's services, or None."""
-    found = docker("ps", "-q", "--no-trunc", "--filter",
-                   f"label=com.docker.compose.project={project}", "--filter",
-                   f"label=com.docker.compose.service={service}", step=f"find {service}").split()
+    found = docker("ps", "-q", "--no-trunc", *(word for one in of_service(project, service)
+                                               for word in ("--filter", one)),
+                   step=f"find {service}").split()
     if len(found) > 1:
         raise StepError(f"more than one container is {service} of {project}")
     return found[0] if found else None

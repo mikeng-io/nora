@@ -80,6 +80,7 @@ read any other agent. `nora instance prepare` changes it. Do it days before the 
   keep a server's own password.
 - **What stops:** PostgreSQL and Redis start anew, for some seconds each, then her own processes. With Compose alone the command
   starts those too. On a release host it ends with a request: run `DeployStack`, then the same command once more.
+  Do it soon. `.env` has the new lines by then, so the next release that comes by itself switches her processes.
 - **What stays:** names, networks, volumes, data and addresses. One marked block in `.env` is new, the server allows 360
   connections, enough for three agents, and Redis reads the other agents' users as it starts.
 - Logins that you [made yourself](configuration.md#a-database-login-for-each-process) are used and stay.
@@ -93,6 +94,8 @@ read any other agent. `nora instance prepare` changes it. Do it days before the 
 | `.env` has the block, PostgreSQL or Redis was starting anew | runs; the server may be down | run it again |
 | her processes were being replaced, Compose alone | **some or all may be down** | run it again |
 | her processes were being replaced by a deployment | **some or all may be down** | [settle the attempt](../../deploy/komodo/README.md#failure-and-recovery), `DeployStack`, run it again |
+| `.env` has the block, on a release host | runs on the old ones **until the next deployment, also one that comes by itself** | `DeployStack`, run it again |
+| it names one of her processes as not well | runs on the new ones, but for that one | mend it, run it again |
 | it says that everything is ready | runs on the new ones | `nora instance add` |
 
 Run it again too when `add` says that something is missing, such as connections for a fourth agent. That starts PostgreSQL

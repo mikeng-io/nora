@@ -44,7 +44,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import subprocess
 import sys
 import time
@@ -193,27 +192,20 @@ def containers_for_services(project: str, services: set[str]) -> list[dict]:
     return rows
 
 
-def finish(project: str, services: set[str]) -> list[str]:
-    """Start what Compose had made and not started when it was killed, in the place of the old one.
-    Its own next `up` may start nothing and say so to nobody, and leaves the new one another name
-    (5.5.0, 5.8.1). Until it runs, it alone tells that the service was meant to."""
-    begun = []
-    ours = ("ps", "-a", "--format", "{{.Names}}", "--filter",
-            f"label=com.docker.compose.project={project}", "--filter")
-    for name in _docker(*ours, "status=created").split():
-        [made] = json.loads(_docker("container", "inspect", name))
-        service = made["Config"]["Labels"].get("com.docker.compose.service")
-        if service not in services:
-            continue
-        for old in _docker(*ours, f"label=com.docker.compose.service={service}").split():
-            if old != name:
-                _docker("stop", old)
-                _docker("rm", old)
-        if (own := re.sub("^[0-9a-f]{12}_", "", name)) != name:
-            _docker("rename", name, own)
-        _docker("start", own)
-        begun.append(service)
-    return begun
+def clear_unstarted(project: str, services: set[str]) -> None:
+    """Remove what a killed Compose had made and not started: beside one, its next `up` may start
+    nothing or fail, and the service stays down (5.5.0, 5.8.1). One that never ran holds nothing,
+    and what runs is not touched. It fails no release: `up` and the read-back decide."""
+    try:
+        made = _docker("ps", "-a", "--filter", "status=created",
+                       "--filter", f"label=com.docker.compose.project={project}",
+                       "--filter", "label=com.docker.compose.oneoff=False",
+                       "--format", '{{.Names}} {{.Label "com.docker.compose.service"}}')
+        if names := [name for name, service in map(str.split, made.splitlines())
+                     if service in services]:
+            _docker("rm", *names)
+    except (SystemExit, RuntimeError) as why:
+        print(f"what a killed attempt left could not be removed: {why}", file=sys.stderr)
 
 
 def service_errors(rows: list[dict], expected: dict[str, str],

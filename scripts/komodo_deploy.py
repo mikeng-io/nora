@@ -717,7 +717,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     temporary.chmod(0o600)
     temporary.replace(marker)
     print('RECONCILE: owned services; explicit config reload if requested', flush=True)
-    verifier.finish(project, set(images))  # what a killed attempt left made and not started
+    verifier.clear_unstarted(project, set(images))
     reconcile_services(prefix, images, reload)
     print('READBACK: exact service membership, image IDs, health and version', flush=True)
     verifier.verify_services(project, images, baseline=baseline)

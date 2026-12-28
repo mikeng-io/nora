@@ -88,7 +88,7 @@ def bring_up(agent: Agent, release: Release) -> None:
     write_private(made / "failed.json", json.dumps({"release": release.called}))
     _migrate(agent, prefix, release, log)
     running = model.services(agent)
-    finish(agent.project, running)
+    clear_unstarted(agent.project, running)
     docker(*prefix, "up", "-d", "--no-build", "--pull", "never", "--remove-orphans", "--wait",
            "--wait-timeout", str(_READY_SECONDS), *running, step="start", log=log,
            within=_READY_SECONDS + 120)
@@ -160,9 +160,9 @@ def nora_at_database(image: str, address: str, *words: str, network: str, config
                           options=("--network", network, "-v", f"{config}:/app/config.toml:ro"))
 
 
-def finish(project: str, services: Iterable[str]) -> list[str]:
-    """Start what a killed run of Compose had made and not started."""
-    return _verifier().finish(project, set(services))
+def clear_unstarted(project: str, services: Iterable[str]) -> None:
+    """Remove what a killed run of Compose had made and not started."""
+    _verifier().clear_unstarted(project, set(services))
 
 
 def _verifier() -> Any:

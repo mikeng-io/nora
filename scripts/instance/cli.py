@@ -98,8 +98,8 @@ def prepare_first(home: Installation, args: argparse.Namespace) -> int:
         if not (left := prepare.missing(home)):
             print("Everything is ready for another agent.")
             return 0
-        print(f"Still to do: {'; '.join(left)}. PostgreSQL, Redis or what is named here starts "
-              "anew for it.", flush=True)
+        print(f"Still to do: {'; '.join(left)}. PostgreSQL, Redis or what is named here may "
+              "start anew for it.", flush=True)
     else:
         prepare.refuse(home, release)
         print(prepare.plan(home), end="", flush=True)
@@ -115,7 +115,8 @@ def prepare_first(home: Installation, args: argparse.Namespace) -> int:
         return 0
     if not home.manifest:
         raise StepError(f"not done yet: {'; '.join(prepare.missing(home))}")
-    print("Now deploy the release once, by `DeployStack`, and then run this command again. A "
+    print("Now deploy the release once, by `DeployStack`, and then run this command again. Do it "
+          "soon: if you leave it, the next release that comes by itself switches her processes. A "
           "deployment that was cut short is settled first (deploy/komodo/README.md, «Failure and "
           "recovery»).")
     return 0

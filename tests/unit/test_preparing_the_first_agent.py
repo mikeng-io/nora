@@ -1,9 +1,7 @@
 """`nora instance prepare`, killed at every place it can be: the same command goes on, to its end.
 
-`Host` is the outside of `scripts/instance/prepare.py`: the servers' books, the containers and the
-files. At each call it looks whether everything that runs can still log in. Its Compose does what
-the real one was seen to do when killed while it replaces a container (5.5.0 and 5.8.1): the old one
-is stopped, the new one is made and not started, and the next `up` starts nothing."""
+`Host` is the outside of `prepare.py`: the servers' books, the containers and the files. At each
+call it looks whether everything that runs can still log in. Its Compose does what the real one did."""
 
 from __future__ import annotations
 
@@ -50,12 +48,17 @@ class Host:
         self.owner, self.users = "nora", {"root": ROOTS["RUSTFS_ROOT_PASSWORD"]}
         self.buckets = {"nora-media"} if media else set()
         self.configured, self.connections, self.keeper = "100", "100", False
-        self.told = False
-        self.boxes = {name: {"service": name, "status": "running", "ill": False,
-                             "env": self.given_to(name)} for name in (*SERVICES, *SERVERS)}
-        # One that a deployment made to run once: it is never started, and holds the password.
-        self.boxes["ory-provision"] = {"service": "ory-provision", "status": "created",
-                                       "ill": False, "env": ROOTS}
+        self.told, self.now = False, 0.0
+        #: Whose definition cannot start, and who is unwell as soon as it is started anew.
+        self.broken: set[str] = set()
+        self.turns_ill: set[str] = set()
+        self.boxes = {name: {**self.made_of(name), "status": "running"}
+                      for name in (*SERVICES, *SERVERS)}
+        # One that a deployment made to run once: it is never started, and holds the password. And
+        # one of `compose run nora …` that was killed: it is called nora, and is no part of her.
+        self.aside = {"ory-provision": self.made_of("ory-provision"),
+                      "nora-nora-run-1": self.made_of("nora", oneoff=True)}
+        self.boxes |= self.aside
         self.more: dict[str, Any] = {}
         self.calls: list[str] = []
         self.kill_at, self.fail, self.dead, self.made = 0, "", False, 0
@@ -74,6 +77,11 @@ class Host:
                      "RUSTFS_ROOT_PASSWORD": given.get("NORA_FILES_PASSWORD")
                      or ROOTS["RUSTFS_ROOT_PASSWORD"]}
         return made
+
+    def made_of(self, service: str, *, oneoff: bool = False) -> dict[str, Any]:
+        return {"service": service, "status": "created", "oneoff": oneoff,
+                "ill": service in self.turns_ill, "broken": service in self.broken,
+                "env": self.given_to(service)}
 
     def runs(self, service: str) -> dict[str, Any] | None:
         return next((box for box in self.boxes.values() if box["service"] == service
@@ -106,31 +114,40 @@ class Host:
 
     # --- Docker ---
 
+    # As seen on 5.5.0 and 5.8.1. Killed while it replaces a container, Compose leaves the new one
+    # made beside the old, and its next `up` starts nothing. One that cannot start stays made too,
+    # by itself, and the next `up` starts it, or makes it again where its definition is another.
     def up(self, services: list[str], *, force: bool) -> None:
         behind = []
         for service in services:
-            if any(box["service"] == service and box["status"] == "created"
-                   for box in self.boxes.values()):
+            ours = [box for box in self.boxes.values()
+                    if box["service"] == service and not box["oneoff"]]
+            if len(ours) > 1:
                 continue  # as seen: it says that all is well and starts nothing
-            box = self.runs(service)
-            if box is None or force or box["env"] != self.given_to(service):
+            if not ours or force or (ours[0]["env"], ours[0]["broken"]) != (
+                    self.given_to(service), service in self.broken):
                 behind.append(service)
+            elif ours[0]["status"] != "running":
+                self.start(service)
         for service in behind:
-            self.boxes[f"0123456789ab_{service}"] = {
-                "service": service, "status": "created", "ill": False,
-                "env": self.given_to(service)}
+            self.boxes[f"0123456789ab_{service}"] = self.made_of(service)
             self.call(f"stop {service}")
             if service in self.boxes:
                 self.boxes[service]["status"] = "exited"
             self.call(f"remove {service}")
             self.boxes[service] = self.boxes.pop(f"0123456789ab_{service}")
         for service in behind:
-            self.call(f"start {service}")
-            self.boxes[service]["status"] = "running"
+            self.start(service)
+
+    def start(self, name: str) -> None:
+        self.call(f"start {name}")
+        if self.boxes[name]["broken"]:
+            raise StepError(f"{name} cannot start")
+        self.boxes[name]["status"] = "running"
 
     def deploy(self) -> None:
-        """What the release wrapper does for the first agent, by the same `finish`."""
-        release_module.finish("nora", SERVICES)
+        """What the release wrapper does for the first agent, with the same first step."""
+        release_module.clear_unstarted("nora", SERVICES)
         self.up(list(SERVICES), force=False)
         self.told = True
 
@@ -147,27 +164,33 @@ class Host:
                     force="--force-recreate" in words)
         elif words[0] == "ps":
             asked = [word.split("=", 1) for word in words if "=" in word]
-            return "\n".join(name for name, box in self.boxes.items() if all(
+            beside = "com.docker.compose.service" in words[-1]
+            return "\n".join(f"{name} {box['service']}" if beside else name
+                             for name, box in self.boxes.items() if all(
                 (kind == "label" and value in ("com.docker.compose.project=nora",
-                                              f"com.docker.compose.service={box['service']}"))
+                                              f"com.docker.compose.service={box['service']}",
+                                              f"com.docker.compose.oneoff={box['oneoff']}"))
                 or (kind, value) == ("status", box["status"]) for kind, value in asked))
-        elif words[:2] == ("container", "inspect"):
-            return json.dumps(self.inspect("container", *words[2:]))
+        elif words[0] == "rm":
+            self.call(" ".join(words))
+            for name in words[1:]:
+                assert self.boxes.pop(name)["status"] != "running"
+        elif words[0] == "start":
+            self.start(words[1])
         else:
             [name] = [word for word in words if word in self.boxes]
             self.call(f"{words[0]} {name}")
             if words[0] == "rename":
                 self.boxes[words[2]] = self.boxes.pop(name)
-            elif words[0] == "rm":
-                assert self.boxes.pop(name)["status"] == "exited"
             elif words[0] == "restart":
                 self.boxes[name]["status"] = "exited"
                 self.call(f"started again {name}")
             if words[0] == "stop":
                 self.boxes[name]["status"] = "exited"
-            elif words[0] in ("start", "restart"):
+            elif words[0] == "restart":
                 self.boxes[name]["status"] = "running"
-                self.connections = self.configured
+        if words[0] in ("start", "restart"):
+            self.connections = self.configured
         return ""
 
     def _resolved(self, env: dict[str, str]) -> str:
@@ -191,6 +214,7 @@ class Host:
                  "NetworkSettings": {"Networks": {"nora": {"IPAddress": name}}},
                  "Config": {"Image": "redis", "Labels": {
                      "com.docker.compose.service": box["service"],
+                     "com.docker.compose.oneoff": str(box["oneoff"]),
                      "com.docker.compose.project.config_files": str(self.home.compose)},
                      "Env": [f"{key}={value}" for key, value in box["env"].items()]}}
                 for name in names for box in [self.boxes[name]]]
@@ -266,7 +290,12 @@ class Host:
         monkeypatch.setattr(prepare, "nora_at_database", self.make_logins)
         monkeypatch.setattr(prepare, "new_password", lambda: f"made-{self.made + 1}")
         monkeypatch.setattr(prepare, "checked_with", lambda password: password)
-        monkeypatch.setattr(prepare.time, "sleep", lambda _seconds: None)
+
+        def sleep(seconds: float) -> None:
+            self.now += seconds
+        monkeypatch.setattr(prepare.time, "sleep", sleep)
+        monkeypatch.setattr(prepare.time, "monotonic", lambda: self.now)
+
         def step(path: Path, target: Path) -> Any:
             self.call(f"replace {target.name}")
             return _REPLACE(path, target)
@@ -336,11 +365,10 @@ def _ready(host: Host) -> None:
     host.look()
     assert prepare.missing(host.home) == []
     assert host.owner == "nora_owner" and host.connections == "360"
-    assert host.boxes.pop("ory-provision")["status"] == "created"
-    assert sorted(host.boxes) == sorted([*SERVICES, *SERVERS]), "one has a name of Compose's own"
-    assert all(box["status"] == "running" for box in host.boxes.values())
-    host.boxes["ory-provision"] = {"service": "ory-provision", "status": "created", "ill": False,
-                                   "env": ROOTS}
+    assert all(host.boxes[name]["status"] == "created" for name in host.aside)
+    hers = {name: box for name, box in host.boxes.items() if name not in host.aside}
+    assert sorted(hers) == sorted([*SERVICES, *SERVERS]), "one has a name of Compose's own"
+    assert all(box["status"] == "running" for box in hers.values())
     text = json.dumps([host.boxes[service] for service in SERVICES])
     assert not [root for root in ROOTS.values() if root in text]
     assert host.env.read_text().startswith("MINE='kept as it is'\n")
@@ -401,6 +429,42 @@ def test_before_its_lines_stand_nothing_of_hers_has_changed(new):
     assert at > 5
 
 
+def test_one_that_cannot_start_is_told_and_stops_no_later_run_once_it_is_mended(host):
+    """What Compose tried and could not start stays made, and by itself can never be started."""
+    host.broken = {"discord-bridge"}
+    for _ in range(2):
+        with pytest.raises(StepError, match="discord-bridge cannot start"):
+            _ready(host)
+        assert host.boxes["discord-bridge"]["status"] == "created"
+    host.broken = set()
+    _ready(host)
+
+
+def test_one_that_turns_unwell_by_the_change_is_named_until_it_is_well(host, monkeypatch):
+    monkeypatch.setattr(cli, "Release", lambda _home: RELEASE)
+    asked = cli.parser().parse_args(["instance", "add", "tim", "--address", "https://tim.example"])
+    host.turns_ill = {"discord-bridge"}
+    for _ in range(2):  # the second run finds everything done, and must not say so
+        with pytest.raises(StepError, match="discord-bridge of the first agent is not well"):
+            _ready(host)
+    assert prepare.missing(host.home) == ["discord-bridge is not well, or still starting"]
+    with pytest.raises(RefusedError, match="discord-bridge is not well"):
+        cli.add(host.home, asked)
+    host.boxes["discord-bridge"]["ill"] = False
+    _ready(host)
+
+
+def test_whoever_stops_before_the_deployment_is_told_that_the_next_one_switches_her(
+    host, monkeypatch, capsys,
+):
+    monkeypatch.setattr(cli, "Release", lambda _home: RELEASE)
+    asked = cli.parser().parse_args(["instance", "prepare", "--yes"])
+    assert cli.prepare_first(host.home, asked) == 0
+    said = capsys.readouterr().out
+    assert ("the next release that comes by itself switches her" in said) is bool(
+        host.home.manifest)
+
+
 @pytest.mark.parametrize("ill", ["discord-bridge", "nora"])
 def test_one_that_is_not_well_beforehand_is_named_and_nothing_is_changed(host, ill):
     host.boxes[ill]["ill"] = True
@@ -411,7 +475,7 @@ def test_one_that_is_not_well_beforehand_is_named_and_nothing_is_changed(host, i
 
 
 def test_a_process_that_would_keep_a_servers_password_is_named_before_anything_changes(host):
-    host.boxes["exporter"] = {"service": "exporter", "status": "running", "ill": False, "env": {
+    host.boxes["exporter"] = {**host.made_of("exporter"), "status": "running", "env": {
         "DATABASE_URL": f"postgresql://nora:{ROOTS['POSTGRES_PASSWORD']}@db"}}
     with pytest.raises(RefusedError, match="exporter holds a server's own password"):
         _command(host)
