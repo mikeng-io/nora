@@ -254,6 +254,9 @@ async def test_an_account_name_goes_before_a_part_of_a_name(persons):
 def test_two_known_by_one_name_each_are_told_apart_by_it():
     both = (_VALE, _PIKE)
     assert tell_apart(both, both, by_id=False) == ["Rowan Vale", "Rowan Pike"]
+    nameless = PersonRef("id-1", "id-1", aliases=("Rowan",))
+    assert tell_apart((nameless,), (nameless, _LEE), by_id=False) == ["Rowan"]
+    assert tell_apart((nameless,), (nameless, PersonRef("g", "Rowan")), by_id=False) == [None]
 
 
 async def test_an_empty_name_matches_nobody(persons):

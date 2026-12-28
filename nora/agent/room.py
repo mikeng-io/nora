@@ -71,7 +71,8 @@ def tell_apart(
     for p in matches:
         full = " ".join(n for n in (p.first_name, p.last_name) if n)
         label = next(
-            (c for c in (full, p.name, *p.aliases) if c and find_by_name(among, c) == (p,)),
+            (c for c in (full, p.name, *p.aliases)
+             if c and c != p.person_id and find_by_name(among, c) == (p,)),
             p.person_id if by_id else None,
         )
         out.append(label)
