@@ -20,7 +20,7 @@ from nora.infra.sql.schema import FACE_REFERENCE, SOCIAL_ITEM
 from nora.media.adapters.held_items import SqlHeldItems
 from nora.media.adapters.learning_lock import LearningLock
 from nora.media.adapters.learning_process import LearnApart, LearningFailedError
-from nora.media.app.face_learning_run import RunLimits
+from nora.media.app.face_learning_run import LearningRun, RunLimits
 from nora.media.app.face_naming import Named
 from nora.media.app.recognition_loop import GIVE_UP_AFTER, SECOND_LOOKS, RecognitionLoop
 from nora.memory import wire
@@ -180,6 +180,48 @@ async def test_leaving_deletes_a_persons_references_and_hides_their_sightings_th
     assert "ada" not in await world.held(FRIENDS)
     assert (await world.held(FAMILY))["ada"] == 14
     assert await world.sighted("both", FRIENDS) == ["bea"]
+    assert await world.sighted("both", FAMILY) == ["ada"]
+
+
+async def test_a_unit_that_is_off_keeps_what_was_learned_and_loses_only_a_post_taken_back(
+    world: World,
+) -> None:
+    await world.learned("ada", units=(FRIENDS, FAMILY))
+    await world.post("both", "ada", world.picture("ada"))
+    await world.perception().tick()
+    world.finder.down = True
+    await world.post("missed", "ada", world.picture("ada"))
+    await world.perception().tick()
+    world.finder.down = False
+    policy = policy_of({FRIENDS: ("ada", "bea", "cy")})
+    scope = world.engine.get_execution_options()["item_registration"].scope
+    with_family, scope._policy = scope._policy, policy
+    everyone = world.access
+    world.access = type(everyone)(file_persons=world.persons, file_policy=policy)
+    assert (await world.items.units(), await world.items.current_units()) == (
+        (FAMILY, FRIENDS), (FRIENDS,))
+    runs: list[str] = []
+
+    class Counted(LearningRun):
+        async def run(self, unit: str) -> Any:
+            runs.append(unit)
+
+    learning = world.learning()
+    learning.__class__ = Counted
+    await wire.memory_intake(world.engine).forget(
+        unit=FAMILY, author="ada", targets=(await world.graph_id("old-ada-3", FAMILY),),
+        at=await world.clock())
+    world.now += timedelta(days=2)
+    await _loop(world, learning).tick()
+
+    assert runs == [FRIENDS]
+    assert await world.held(FAMILY) == {"ada": 13}, "only the one from the post taken back"
+    assert await world.sighted("missed") == ["ada"]
+    assert await world.sighted("missed", FAMILY) == []
+
+    scope._policy, world.access = with_family, everyone
+    await _loop(world).tick()
+    assert "ada" in await world.held(FAMILY)
     assert await world.sighted("both", FAMILY) == ["ada"]
 
 

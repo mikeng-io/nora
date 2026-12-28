@@ -1,6 +1,6 @@
 """Read due graph schedules and persist their occurrences in Postgres."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from contextlib import suppress
 from datetime import UTC, datetime
 
@@ -135,6 +135,22 @@ async def next_clock_publication(conn: AsyncConnection, unit: str) -> datetime |
     return _publication(min(times))
 
 
+async def scheduled_intentions(
+    conn: AsyncConnection, boundary: datetime, unit: str | None,
+) -> Sequence[RowData]:
+    """The open intentions, held, of which a time may have come by `boundary`."""
+    stmt = sa.select(INTENTION).where(
+        *((_I.unit == unit,) if unit is not None else ()),
+        _I.state == "open",
+        ~sa.func.nora_graph_revoked(_I.unit, _I.id),
+        sa.or_(
+            _I.review_time <= boundary, _I.deadline <= boundary,
+            _I.drop_when_form == "deadline", _I.delivery_mode == "choose_moment",
+        ),
+    ).order_by(_I.unit, _I.id).with_for_update(read=True)
+    return (await conn.execute(stmt)).mappings().all()
+
+
 class SqlDueSchedules:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
@@ -152,16 +168,7 @@ class SqlDueSchedules:
     async def _intentions(
         self, conn: AsyncConnection, tick: int, boundary: datetime, unit: str | None,
     ) -> None:
-        stmt = sa.select(INTENTION).where(
-            *((_I.unit == unit,) if unit is not None else ()),
-            _I.state == "open",
-            ~sa.func.nora_graph_revoked(_I.unit, _I.id),
-            sa.or_(
-                _I.review_time <= boundary, _I.deadline <= boundary,
-                _I.drop_when_form == "deadline", _I.delivery_mode == "choose_moment",
-            ),
-        ).order_by(_I.unit, _I.id).with_for_update(read=True)
-        for row in (await conn.execute(stmt)).mappings():
+        for row in await scheduled_intentions(conn, boundary, unit):
             if row["review_time"] is not None and row["review_time"] <= boundary:
                 await _publish(conn, row, "review_time", row["review_time"])
             for at in sorted(at for at in _deadlines(row) if at <= boundary):

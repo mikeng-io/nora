@@ -72,13 +72,15 @@ class RecognitionLoop:
         async with self._lock() as held:
             if not held:
                 return
-            units = await self._items.units()
+            units, on = await self._items.units(), await self._items.current_units()
             # Erasing comes first, so that it waits for nothing that cannot be read elsewhere.
-            erased = [unit for unit in units
-                      if await self._apart(self._learning.forget(unit)) is not False]
+            erased = [unit for unit in units if await self._apart(
+                self._learning.forget(unit) if unit in on
+                else self._learning.forget_withdrawn(unit)) is not False]
             await self._apart(self._look_again())
             for unit in erased:
-                await self._apart(self._learn(unit))
+                if unit in on:
+                    await self._apart(self._learn(unit))
 
     async def _apart(self, work: Awaitable[Any]) -> Any:
         """What `work` gives, or False when it failed, which stops nothing after it."""

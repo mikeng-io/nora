@@ -18,6 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.usage import cut_off, taken_up
 from nora.memory.adapters.act_store import (
     HoldRoom,
@@ -179,9 +180,10 @@ class SqlProactiveClaims:
             rows = await conn.execute(_available(now).order_by(
                 S.eligible_at, S.unit, S.graph_id, S.occurrence,
             ))
-            waiting = await held_intentions(conn)
+            waiting, on = await held_intentions(conn), units_on(self._engine)
             return tuple(DueIntention(*row) for row in rows
-                         if (row.unit, row.graph_id) not in waiting)
+                         if (row.unit, row.graph_id) not in waiting
+                         and (on is None or row.unit in on))
 
     async def next_free(self, unit: str, now: datetime, bound: timedelta) -> datetime | None:
         """When the first of `unit`'s occurrences that cannot be tried now can be: one that

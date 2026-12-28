@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT_OUTCOME,
     NORA_PASS_OUTPUT,
 )
+from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.room_holds import work_held
 from nora.infra.sql.usage import cut_off, taken_up
 from nora.infra.sql.work_nudges import nudge_after_commit
@@ -364,7 +365,8 @@ class SqlWakeClaims:
             ])
             for row in rows
         }
-        rows = [row for row in rows if remaining[row] > 0]
+        on = units_on(self._engine)
+        rows = [row for row in rows if remaining[row] > 0 and (on is None or row.unit in on)]
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}

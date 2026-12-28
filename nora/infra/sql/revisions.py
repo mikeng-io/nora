@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import socket
+import tomllib
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from pathlib import Path
@@ -16,6 +17,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
+from nora.domain.resource_registry import Conversation
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.schema import (
     CONFIG_REVISION,
@@ -38,6 +40,17 @@ def tree_sha256(files: Mapping[str, str]) -> str:
     """One digest for a set of files: over the sorted `path -> sha256` map,
     so the same tree hashes the same whatever order it was read in."""
     return content_sha256(json.dumps(dict(sorted(files.items())), separators=(",", ":")))
+
+
+def _units_named(content: str) -> frozenset[str] | None:
+    """The units a policy file names, or None where it cannot be read."""
+    try:
+        policy = tomllib.loads(content)
+        rooms = {str(room.get("unit", Conversation.unit)) for room in policy.get(
+            "conversations", ())}
+        return frozenset(rooms | set(policy.get("units", {})))
+    except (ValueError, AttributeError, TypeError):
+        return None
 
 
 def _newest(file: str) -> sa.Select[Any]:
@@ -114,6 +127,28 @@ class SqlRevisionStore:
         async with self._engine.connect() as conn:
             return list((await conn.scalars(sa.select(b.content).where(b.sha256.in_(
                 sa.select(c.content_sha256).where(c.file == file))))).all())
+
+    async def units_since(self) -> dict[str, datetime]:
+        """Since when each unit is on again that an earlier `policy.toml` had and a later one did
+        not name, or that came anew: the load that named it after the last one that did not."""
+        c, b = CONFIG_REVISION.c, REVISION_BLOB.c
+        loads = sa.select(c.content_sha256, c.loaded_at).where(
+            c.file == "policy.toml").order_by(c.loaded_at, c.id)
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(loads)).all()
+            named = {row.sha256: _units_named(row.content) for row in await conn.execute(
+                sa.select(b.sha256, b.content).where(
+                    b.sha256.in_({row.content_sha256 for row in rows})))}
+        since: dict[str, datetime] = {}
+        before: frozenset[str] | None = None
+        for row in rows:
+            units = named.get(row.content_sha256)
+            if units is None:
+                continue  # Not to be read, which says nothing of any unit.
+            if before is not None:
+                since.update(dict.fromkeys(units - before, row.loaded_at))
+            before = units
+        return since
 
     async def record_reload(self, file: str, path: Path, content: str) -> None:
         """A policy/identity reload about to go live (`ReloadFiles.record_with`),

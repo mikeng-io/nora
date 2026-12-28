@@ -148,6 +148,11 @@ class Policy:
         """The units used by the file's rooms or spaces."""
         return self.registry.units()
 
+    def named_units(self) -> frozenset[str]:
+        """Every unit named here, with a room or without. Any other one is off."""
+        return frozenset({room.unit for room in self.conversations if room.unit}
+                         | (self.declared_units or frozenset()))
+
     def voice_room(self, platform: str, guild_id: str) -> Conversation | None:
         """None refuses voice routing because no room explicitly accepts the guild's speech."""
         return self.registry.voice_room(platform, guild_id)

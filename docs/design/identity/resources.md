@@ -74,6 +74,10 @@ platform adapter   transport for a network: receives, sends, reports health.
   and everybody's `direct` move with it. It is never removed. Another unit is removed only once no room and no
   server is left in it.
 
+- **A unit that is off** is one no setting names while what Nora holds of it is kept: she works on nothing of it
+  and tells nobody of it, what people take back is still forgotten, and once it is named again it goes on with what it had,
+  except that a plan whose time passed meanwhile has ended without a word.
+
 ## Added and discovered
 
 Units, spaces and rooms are **added** by somebody who manages rooms there: in the [control

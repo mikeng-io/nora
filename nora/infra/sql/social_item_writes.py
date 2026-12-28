@@ -321,7 +321,8 @@ class SocialItemWrites:
                 .where(i.c.network == network, i.c.item_id.in_(sorted(carried))),
             )).all()
             written: set[str] = set()
-            for unit in {r.unit for r in observed}:
+            on = self._registration.scope.units_on() if self._registration else None
+            for unit in {r.unit for r in observed if on is None or r.unit in on}:
                 members = {r.item_id: r.person for r in observed if r.unit == unit}
                 latest = await latest_counts(conn, [(network, key) for key in members], unit=unit)
                 for item, counts in sorted(carried.items()):

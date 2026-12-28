@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.social_consent import SocialOff, known_off, who_is_off, withheld
 from nora.infra.sql.held_media import held_media, readable
+from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.schema import FACE_WEIGHED, SOCIAL_ITEM, SOCIAL_PERCEPTION
 from nora.media.domain.recognition import HeldItem, HeldMedium, LookResult
 
@@ -178,3 +179,7 @@ class SqlHeldItems:
         async with self._engine.connect() as conn:
             return tuple(sorted(filter(None, await conn.scalars(
                 sa.select(_I.unit).distinct().where(_I.unit.is_not(None))))))
+
+    async def current_units(self) -> tuple[str, ...]:
+        on = units_on(self._engine)
+        return tuple(unit for unit in await self.units() if on is None or unit in on)

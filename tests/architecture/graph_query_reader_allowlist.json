@@ -3530,7 +3530,7 @@
       "to": "excused",
       "reason": "The exact native social item key resolves only unit and person for recording counts.",
       "proof_kind": "structural-columns",
-      "owner": "c9db5a8342c18fec2c5a"
+      "owner": "07857f34af12aea2ce82"
     }
   },
   {
@@ -4666,16 +4666,14 @@
   },
   {
     "module": "nora.memory.adapters.graph_clock",
-    "symbol": "SqlDueSchedules._intentions",
+    "symbol": "scheduled_intentions",
     "fingerprint": "6a822bee0d818509b0cb",
     "count": 1,
     "tables": "intention",
     "purpose": "Cross-unit schedule evidence and lock-before-publish. **Cross-unit workflow.** For each configured unit, page its schedules and publish only that unit’s occurrences.",
     "guard": "guarded",
     "reachable_from": null,
-    "proof": "Reachable or conservatively retained through composed E6 call targets.",
-    "replaces": "649956a16be861f7fd5d",
-    "replacement_reason": "Adds the optional unit filter a backfill run passes; the live caller passes none. Same tables and guard."
+    "proof": "Reachable or conservatively retained through composed E6 call targets."
   },
   {
     "module": "nora.memory.adapters.graph_clock",

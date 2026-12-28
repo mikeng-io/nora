@@ -20,7 +20,9 @@ _BY_DEADLINE = ("leaked", "unknown")
 async def record_intention_verdicts(
     conn: AsyncConnection, graph: SqlCognitiveGraph, clock: Callable[[], datetime],
     *, unit: str | None = None, cover: Callable[[RowData], Awaitable[CoverageReference]],
+    quiet: bool = False,
 ) -> None:
+    """`quiet`: the verdict is kept, and no pass is woken to look at it."""
     i, v = INTENTION.c, INTENTION_VERDICT.c
     stmt = sa.select(INTENTION).where(
         *((i.unit == unit,) if unit is not None else ()),
@@ -28,12 +30,13 @@ async def record_intention_verdicts(
         ~sa.exists().where(v.unit == i.unit, v.intention_id == i.id),
     ).order_by(i.unit, i.id).with_for_update(skip_locked=True)
     for row in (await conn.execute(stmt)).mappings():
-        await _record(conn, graph, row, clock, cover)
+        await _record(conn, graph, row, clock, cover, quiet=quiet)
 
 
 async def _record(
     conn: AsyncConnection, graph: SqlCognitiveGraph, intention: RowData,
     clock: Callable[[], datetime], cover: Callable[[RowData], Awaitable[CoverageReference]],
+    *, quiet: bool,
 ) -> None:
     e = EDGE.c
     unit, id_ = intention["unit"], intention["id"]
@@ -66,7 +69,7 @@ async def _record(
     if graph_id is None:
         return
     at = clock()
-    if planes["exposure"] != "operator":
+    if planes["exposure"] != "operator" and not quiet:
         await SqlGraphStimuli.append_in(conn, GraphStimulus(
             unit, "verdict", graph_id, at, "verify",
             intention["origin_room"], intention["owed_to"],

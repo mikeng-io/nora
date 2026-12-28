@@ -309,7 +309,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # attributed.
         "current",
         # Registration protocols share resolver names with the implementations.
-        "conversation", "person_id", "platform", "rooms", "subject_id_for",
+        "conversation", "named_units", "person_id", "platform", "rooms", "subject_id_for",
         # The registration protocol's `unit` shares the name with
         # `SqlGraphRead.unit` (nora/memory/adapters/query_engine_session.py).
         "unit",

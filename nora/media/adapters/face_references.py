@@ -390,6 +390,16 @@ class SqlFaceReferences:
             conn, ids, picture_sha256, said=frozenset(said) - await self._refused_on(conn, ids))
         return bool(gone.rowcount)
 
+    async def discard(self, unit: str, references: Collection[FaceReference]) -> None:
+        """Delete these of the unit's references, and hide the sightings that rest on them."""
+        for ref in references:
+            ids = await self._identity_ids(ref.person_id) or (ref.person_id,)
+            async with self._engine.begin() as conn:
+                await lock_people(conn, ids)
+                await conn.execute(sa.delete(FACE_REFERENCE).where(_R.id == ref.id))
+                await self._sightings.erase_resting(conn, ids, unit, ref.face.picture_sha256)
+                await publish(conn, references_changed(ids[0]))
+
     async def delete_person(self, person_id: str, *, unit: str | None = None) -> None:
         """Delete a person's references and hide their sightings in `unit`, or in every unit when
         None, also of a person identity no longer knows."""
