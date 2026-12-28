@@ -395,7 +395,7 @@ async def ranked_matches(
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
         return (), True
-    s, whole = GRAPH_SEARCH.c, None
+    s, complete = GRAPH_SEARCH.c, True
     query = _indexed(read, request)
     ceiling = read._time.event_ceiling
     clock = None if ceiling is None else clock_search(read.unit, ceiling)
@@ -408,8 +408,8 @@ async def ranked_matches(
         ).order_by(distance, s.graph_id)
     else:
         scope = read._audience.scope if read._audience is not None else None
-        keys = newest_scope(query, scope)
-        whole = sa.select(keys.c.size <= LEXICAL_SCOPE_ROWS)
+        async with _scan(read, "ranked_scan"):
+            keys, complete = await newest_scope(read._conn, query, scope)
         found = lexical_ranks(
             read.unit, read._time, scope, request.query, scope=keys, clock=clock, titles=titles,
         ).rows
@@ -420,7 +420,6 @@ async def ranked_matches(
             s.graph_id)
     async with _scan(read, "ranked_scan"):
         told = await _told(read, query, min(limit, read._budget.candidates))
-        complete = whole is None or bool(await read._conn.scalar(whole))
     return tuple(told.rows[:limit]), complete
 
 

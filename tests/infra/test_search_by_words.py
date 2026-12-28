@@ -12,6 +12,7 @@ from nora.domain.lineage import ROW, Lineage, LineageEntry, message
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.infra.sql.graph_words import words_of
 from nora.memory.domain.retrieval import RetrievalAnchors
+from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import (
     AT,
@@ -20,6 +21,7 @@ from tests.infra.test_retrieval_scope import (
     READ,
     ROOM,
     SPOKEN,
+    UNIT,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -163,3 +165,25 @@ async def test_a_question_in_another_language_keeps_its_place_beside_many_words(
         READ, RetrievalAnchors(query="who fixed the bicycle"), BOUNDS)
     keys = [row.graph_id for row in found.rows]
     assert len(keys) == BOUNDS.rows and "claim:meant" in keys
+
+
+@pytest.mark.parametrize("talks", (4, 40))
+async def test_the_order_is_the_one_worked_out_apart_from_the_search(scenario, talks):
+    said = ("the kayak repair is done", "the kayak keys are lost again near the gate",
+            "a repair came late", "tea with May")
+    for turn in range(talks):
+        await scenario.exchange(f"talk:{turn}", f"{said[turn % 4]} {turn}",
+                                at=AT - timedelta(hours=1 + turn))
+    s = GRAPH_SEARCH.c
+    async with scenario.engine.begin() as conn:
+        for turn in range(talks):
+            near = [1.0, (turn * 7 % talks) * 0.01, *([0.0] * 2046)]
+            await conn.execute(sa.update(GRAPH_SEARCH).where(s.graph_id == f"talk:{turn}").values(
+                embedding=near, embedding_model=MODEL))
+    asked = RetrievalAnchors(graph_ids=("talk:3",), query="when is the kayak repair")
+
+    async def gather():
+        await scenario.service(model=MODEL).retrieve(READ, asked, BOUNDS, now=AT)
+
+    _, full = await check_seed_walk_budget(scenario.engine, gather, UNIT, MODEL)
+    assert full == (talks == 40)

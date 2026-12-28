@@ -176,11 +176,19 @@ def _lexical_key_count(
     return _counted(stream)
 
 
-def newest_scope(stream: sa.Select[Any], audience: RetrievalScope | None) -> sa.CTE:
-    """The newest keys of `stream`, a selection of `graph_search`, up to one more than a search
-    by words ranks, and how many they are."""
+async def newest_scope(
+    conn: AsyncConnection, stream: sa.Select[Any], audience: RetrievalScope | None,
+) -> tuple[sa.CTE, bool]:
+    """The newest keys of `stream`, a selection of `graph_search`, as many as a search by words
+    ranks, and whether these are all of them."""
     keys = stream.add_columns(_event_time().label("event_time"))
-    return _counted(_newest(keys, audience, LEXICAL_SCOPE_ROWS + 1, "ranked_room_streams"))
+    size, ids = (await conn.execute(sa.select(
+        _counted(_newest(keys, audience, LEXICAL_SCOPE_ROWS + 1, "ranked_room_streams"))))).one()
+    # Given on as they were read, so that the search does not look for them again.
+    return sa.select(
+        sa.literal(size).label("size"),
+        sa.literal(ids or [], ARRAY(sa.Text)).label("sample_ids"),
+    ).cte("lexical_scope_read"), size <= LEXICAL_SCOPE_ROWS
 
 
 def _newest(
@@ -227,7 +235,7 @@ def _talks(
         said = sa.func.jsonb_build_array(sa.func.jsonb_build_array("message", None, s.lineage_room))
         lines_open = audience.clearance is not None and not audience.clearance.before.lines_unread
         stream = stream.where(
-            sa.true() if lines_open else sa.false(),
+            sa.true() if lines_open else sa.false(), s.lineage_room != "",
             sa.or_(s.lineage == said, s.lineage == sa.func.jsonb_build_object("row", said)))
     return _newest(stream, audience, LEXICAL_SCOPE_ROWS, "talk_room_streams")
 
