@@ -73,7 +73,7 @@ export const en = {
   "dash.moreGroups.other": "{count} more groups",
   "dash.idle": "She did nothing in this time.",
   "dash.unwritten": "No message yet",
-  "overview.not_working": "{name} is not working.",
+  "overview.not_working": "{name} is down.",
   "overview.partly": "Only part of {name} is connected.",
   "overview.connecting": "{name} is still connecting.",
   "overview.unknown": "How {name} stands isn't known.",
@@ -85,7 +85,7 @@ export const en = {
   "state.needs_you": "Needs you",
   "state.paused": "Paused",
   "state.partly": "Partly connected",
-  "state.not_working": "Not working",
+  "state.not_working": "Down",
   "state.unknown": "Not known",
 
   "ways.chat": "Where people reach her",
@@ -423,7 +423,7 @@ export const en = {
   "con.bound": "Known to Nora, not by name",
   "con.token": "Token",
   "con.secret": "What it asks for",
-  "con.heldAtHost": "It works with what stands in the file on Nora's own machine, and is changed there.",
+  "con.heldAtHost": "What it works with stands in the file on Nora's own machine, and is changed there.",
   "con.doneAtHost": "This Nora can't change it from here. It is done on her own machine.",
   "con.everyAction": "Her first account here is chosen by somebody who may manage everything of this Nora.",
   "con.give": "Connect {name}",
@@ -972,6 +972,12 @@ export const en = {
 
 
   "price.willNone": "What was set here is gone, for past calls as well. It has no price then, and what its calls cost is not known.",
+
+  "state.yet": "Not known yet",
+  "how.fresh": "Nora takes messages. Whether she can answer shows with the first one since she started.",
+  "how.freshNeeds.one": "Nora takes messages. {count} thing needs you.",
+  "how.freshNeeds.other": "Nora takes messages. {count} things need you.",
+  "con.againAtHost": "It is connected again on her own machine.",
 
   "price.toNone": "No price",
   "price.toNoneNote": "This release has no list price for it, so its calls are in no sum.",

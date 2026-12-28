@@ -12,7 +12,7 @@ const ways = (states: Record<string, Standing>) => Object.entries({ signal: "con
 const parts = (states: Record<string, HealthPart["state"]>) => Object.entries({ messages: "ok", model: "ok", positions: "ok", files: "ok", computer: "ok", "platform.signal": "ok", ...states }).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })) as unknown as HealthPart[];
 const steps = (states: Partial<Record<Step["id"], Step["state"]>>) => Object.entries({ model: "done", group: "done", ...states }).map(([id, state]) => ({ id, state })) as Step[];
 type Case = { her?: HerState | "unserved"; w?: Record<string, Standing> | null; h?: Record<string, HealthPart["state"]> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
-const ANSWERS = "Nora answers people.";
+const ANSWERS = "Nora answers people.", FRESH = "Nora takes messages. Whether she can answer shows with the first one since she started.";
 test.each<[what: string, is: Case, says: string | null, mark: string, rows: number]>([
   ["all is well", {}, "Nora is well. Nothing needs you.", "ok", 0],
   ["what was paused or never set up is as somebody wants it", { w: { signal: "paused", maps: "not_set_up" } }, "Nora is well. Nothing needs you.", "ok", 0],
@@ -23,6 +23,10 @@ test.each<[what: string, is: Case, says: string | null, mark: string, rows: numb
   ["her work on messages is down", { her: "unavailable", h: { messages: "unavailable" } }, "Nora can't answer anybody right now.", "bad", 1],
   ["the key of her models is refused, though her model was well when it was last looked at", { w: { models: "needs_you" } }, "Nora can't answer anybody right now.", "bad", 1],
   ["nobody can say whether she can answer", { her: "unknown", h: null }, "Whether Nora can answer people can't be told right now.", "unknown", 0],
+  ["nobody has had an answer yet since she started", { her: "fresh", h: { model: "unknown" }, w: { models: "yet" } }, FRESH, "open", 0],
+  ["nobody has had one yet, and a step is left", { her: "fresh", w: { models: "yet" }, s: { own_account: "open" } }, FRESH, "open", 1],
+  ["nobody has had one yet, and a key is missing", { her: "fresh", w: { models: "yet", maps: "no_key" } }, "Nora takes messages. 1 thing needs you.", "bad", 1],
+  ["nobody has had one yet, and nobody can write to her", { her: "fresh", w: { signal: "needs_you", telegram: "paused" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
   ["every chat account was signed out", { w: { signal: "needs_you", telegram: "not_working" } }, "Nobody can reach Nora in a chat right now.", "bad", 2],
   ["all but one that somebody paused were signed out", { w: { signal: "needs_you", telegram: "paused" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
   ["every chat is down though its account is as it should be", { w: { telegram: "paused" }, h: { "platform.signal": "unavailable" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
@@ -99,7 +103,7 @@ test("that nothing needs somebody is said only when her parts, every connection 
   await gone();
   await standing({ google_maps: "not_working", signal: "partly", discord: "unknown" });
   await open("overview");
-  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "Google Maps is not working."]]);
+  expect([how(), needs()]).toEqual([["Nora answers people. 2 things need you.", "bad"], ["Only part of Signal is connected.", "Google Maps is down."]]);
 });
 
 test("while message handling is down it is said that she answers nobody, and never that nothing needs somebody", async () => {
@@ -108,13 +112,29 @@ test("while message handling is down it is said that she answers nobody, and nev
   expect([how(), needs()]).toEqual([["Nora can't answer anybody right now.", "bad"], ["Message handling is down."]]);
   expect(main().querySelector(".cp-needs a")!.getAttribute("href")).toBe("/panel/health");
   await gone();
-  await standing({}, { parts: { model: "unknown" } });
+  await standing({}, { parts: { model: "unknown", messages: "unknown" } });
   await open("overview");
   expect(how()).toEqual(["Whether Nora can answer people can't be told right now.", "soft"]);
   await gone();
   await standing({}, { parts: { files: "degraded" } });
   await open("overview");
   expect([how(), needs()]).toEqual([["Nora answers people. File storage is slow.", "soft"], []]);
+});
+
+test("after a start in a quiet house nothing is said to be wrong, and nothing to work that has not shown it", async () => {
+  await standing({ "models.openrouter": "unknown" }, { parts: { model: "unknown" } });
+  await open("overview");
+  expect([how(), needs()]).toEqual([[FRESH, "soft"], []]);
+  const way = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("openrouter"))!;
+  expect([way.querySelector(".st")!.textContent, way.querySelector(".st")!.className]).toEqual(["Not known yet", "st soft"]);
+  // It is said there, and not once more beside it.
+  expect(card("Health").textContent).not.toContain("AI model");
+});
+
+test("what is down is down in both, with what that means, and is one row", async () => {
+  await standing({ life360: "connecting" }, { parts: { positions: "unavailable" } });
+  await open("overview");
+  expect([how(), needs(), main().querySelector(".cp-needs .small")!.textContent, card("Health").textContent!.includes("Location")]).toEqual([["Nora answers people. 1 thing needs you.", "bad"], ["Life360 is down."], "She doesn't know where anybody is now.", false]);
 });
 
 test("an account that was signed out is down, whatever the part says that watches its process, on both pages", async () => {

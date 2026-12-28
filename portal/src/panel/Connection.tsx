@@ -8,7 +8,7 @@ import { begin, lookAt, type Begins } from "../api/change";
 import { SignedOut } from "../api/client";
 import { VALUE, type Connecting, type Connection as Way, type Lack } from "../api/panel";
 import { leaving } from "../gate/Provider";
-import { parts } from "../i18n";
+import { parts, t } from "../i18n";
 import { Code, LinkAgain } from "../manage/LinkAgain";
 import { makeKey, openCode } from "../manage/sealed";
 import { useOnlyHere } from "../shell/onlyHere";
@@ -19,9 +19,8 @@ import { Held } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { settle, useActHere } from "../you/keyboard";
 import { useChange } from "./change";
-import { useConnections } from "./connected";
+import { answers, useConnections } from "./connected";
 import { givenAs, MarkOf, nameOfWay, purposeOf, whyOut } from "./Connections";
-import { answers } from "./how";
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { p } from "./words";
@@ -47,7 +46,7 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
       <div className="cp-top"><span className="tile"><MarkOf {...way} /></span><div><h1>{nameOfWay(way)}</h1><p className="soft">{purposeOf(way)}</p></div><Stands state={state} /></div>
       <div className="cp-one-way">
         <Connect way={way} all={all} {...asks} />
-        {(facts.some(([, is]) => is) || kind === "chat") && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && <p className="small soft">{p("ways.private")}</p>}</aside>}
+        {facts.some(([, is]) => is) && <aside><h2>{p("con.now")}</h2><Facts all={facts} />{kind === "chat" && last && <p className="small soft">{p("ways.private")}</p>}</aside>}
       </div>
     </>
   );
@@ -70,7 +69,8 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
   return (
     <div ref={main} tabIndex={-1}>
       {said && <Ended how={said} way={way} />}
-      {needs(state) && state !== "waiting" && !trying && !said && <p className="note bad"><span>{whyOut(way)}</span></p>}
+      {(needs(state) || way.part) && state !== "waiting" && !trying && !said && <p className="note bad"><span>{whyOut(way)}</span></p>}
+      {state === "yet" && !trying && <p className="note"><span>{t("status.means.yet")}</span></p>}
       {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
       {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}

@@ -70,7 +70,7 @@ function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undef
     <>
       {on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />}
       <span className="says"><b>{nameOf(part)}</b>{means && <span className="small soft">{means}</span>}</span>
-      <span className="how small">{since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) })}</span>
+      <span className="how small">{part.yet ? t("status.is.yet") : since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) })}</span>
     </>
   );
 }

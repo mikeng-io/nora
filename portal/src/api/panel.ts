@@ -30,14 +30,14 @@ export type SettingChanged = Partial<Pick<Schemas["SettingOperationItem"], "reas
 
 /** One outside service as Nora tells it. Of what she is known by there it is told that there is something, since when and by whom, and never a part of it. */
 type Served = Schemas["OutsideConnection"];
-/** How one stands. `partly` and `not_working` are told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last two are the page's own, by `used` (panel/connected.ts): her settings use one that she has no key for, and nothing uses one yet that she has a key for, of which it is only known that it was not turned away. */
-export type Standing = Served["state"] | "partly" | "not_working" | "no_key" | "unused";
+/** How one stands. `partly` and `not_working` are told by *setups* alone, which is asked where a Nora has no read of the connections yet. The last three are the page's own (panel/connected.ts). By `used`: her settings use one that she has no key for, and nothing uses one yet that she has a key for, of which it is only known that it was not turned away. By what Health says: nothing has shown yet since she started how it is. So is `not_working` of one that Health calls down, for of that one Nora says `connecting` here. */
+export type Standing = Served["state"] | "partly" | "not_working" | "no_key" | "unused" | "yet";
 /** What can be done with one now. */
 export type Offer = Served["offers"][number];
 /** PROPOSED: what a service must still allow, which only a person at the service can: `invite`, she is in no server or group yet; `messages`, she may not read what is written; `members`, she may not see who is there. */
 export type Lack = { what: "invite" | "messages" | "members"; /** Where that is done, at the service's own address. */ url: string | null };
 /** One of them as its pages take it. PROPOSED: `posts`, for docs/design/social/threads.md, and `lacks`. */
-export type Connection = Omit<Served, "kind" | "state"> & { kind: Served["kind"] | "posts"; state: Standing; lacks?: Lack[] };
+export type Connection = Omit<Served, "kind" | "state"> & { kind: Served["kind"] | "posts"; state: Standing; lacks?: Lack[]; /** What Health says of it, where it is down. */ part?: Schemas["RecordedHealthPart"] };
 
 /** Gives what the service asks for, for the first time or in place of what is there, which works on until the new one worked. `values` are the credentials by the names in `asks`: they are in no answer, no record and no log. */
 export type GiveCredential = Omit<Schemas["connection_operations.give_credential"], "id">;

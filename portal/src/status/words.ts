@@ -15,6 +15,7 @@ export const nameOf = ({ id }: HealthPart) => { const on = platformOf(id); retur
 export function meaning(part: HealthPart): string {
   const { id, state } = part, name = nameOf(part);
   if (state === "ok") return "";
+  if (part.yet) return t("status.means.yet");
   if (state === "unknown") return t("status.means.unknown");
   const says = platformOf(id) ? t(`status.means.platform.${state}`, { name }) : state === "degraded" ? t("status.means.slow") : t(known(id) ? `status.means.${id}` : "status.means.other");
   return sentences([says, part.reason && t(`status.reason.${part.reason}`)]);
@@ -23,8 +24,8 @@ export function meaning(part: HealthPart): string {
 export const sentences = (all: (string | number | null | false | undefined)[]) => all.filter(Boolean).join(t("join.sentences"));
 /** Several parts in one sentence. After the first, one that is no platform is no name and begins small. */
 const named = (all: HealthPart[]) => list().format(all.map((p, i) => (i && !platformOf(p.id) ? nameOf(p).replace(/^\p{Lu}(?=\p{Ll})/u, (c) => c.toLowerCase()) : nameOf(p))));
-/** What is wrong, one sentence for each kind of trouble, the worst first; or that nothing is. */
+/** What is wrong, one sentence for each kind of trouble, the worst first; or that nothing is. What has yet to show comes after it, for it is no trouble. */
 export function saying(parts: HealthPart[]): [first: string, ...string[]] {
-  const [first, ...more] = faults(parts).map((f) => (f.parts.length === parts.length && parts.length > 1 ? t(`status.head.all.${f.state}`) : tn(`status.head.${f.state}`, f.parts.length, { names: named(f.parts) })));
-  return first === undefined ? [t("status.head.ok")] : [first, ...more];
+  const yet = parts.some((p) => p.yet) ? [t("status.yet")] : [], [first, ...more] = faults(parts).map((f) => (f.parts.length === parts.length && parts.length > 1 ? t(`status.head.all.${f.state}`) : tn(`status.head.${f.state}`, f.parts.length, { names: named(f.parts) })));
+  return first === undefined ? [t(yet.length ? "status.head.yet" : "status.head.ok"), ...yet] : [first, ...more, ...yet];
 }

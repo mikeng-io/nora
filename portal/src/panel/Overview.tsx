@@ -10,19 +10,19 @@ import { listed, parts, t } from "../i18n";
 import { useNow } from "../now";
 import { OneOf } from "../shell/OneOf";
 import { grouped, herState, type HealthPart, type PartState } from "../status/vitals";
-import { meaning, nameOf, saying } from "../status/words";
+import { meaning, nameOf, saying, sentences } from "../status/words";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
 import { addressOfDeed, ChangeLine, Ended, whoOf } from "./Activity";
 import type { Row, Series } from "./charts";
-import { useConnections } from "./connected";
-import { addressOfWay, MarkOf, nameOfWay, whyOut } from "./Connections";
+import { toldBy, useConnections } from "./connected";
+import { addressOfWay, atHost, MarkOf, nameOfWay, whyOut } from "./Connections";
 import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
-import { howSheIs, toldBy, type How as Said } from "./how";
+import { howSheIs, type How as Said } from "./how";
 import type { PageName } from "./names";
 import { addressOf, whoseChanges, type usePages, type useSetup } from "./pages";
-import { byNeed, counted, few, Head, Is, jobName, money, needs, Stands, tokensOf, took, well, type Mood } from "./parts";
+import { byNeed, counted, few, Head, Is, jobName, money, Stands, tokensOf, took, well, type Mood } from "./parts";
 import { useSteady } from "./steady";
 import { together, useDays, type Used } from "./used";
 import { standing } from "./vitals";
@@ -48,7 +48,7 @@ export function Overview({ places, told, pages, steps }: { places: Place[]; told
       <div ref={room}>
         {waits ? <Shown read={{ data: undefined, error: null, dataUpdatedAt: 0 }} what={p("page.overview")} high={620}>{() => null}</Shown> : (
           <>
-            <How every={every?.length ?? 0} how={howSheIs({ her: unserved(health.error) ? "unserved" : herState(health, now), parts: health.data ? standing(health.data, ways.items, now) : null, ways: ways.data ? ways.items : null, theirs: telling, steps: every, old: [health.error, telling && ways.error, steps.error].some((e) => e && !unserved(e)) })} />
+            <How every={every?.length ?? 0} others={ways.others} how={howSheIs({ her: unserved(health.error) ? "unserved" : herState(health, now), parts: health.data ? standing(health.data, ways.items, now) : null, ways: ways.data ? ways.items : null, theirs: telling, steps: every, old: [health.error, telling && ways.error, steps.error].some((e) => e && !unserved(e)) })} />
             {!unserved(steps.error) && <ReadNotice error={steps.error} what={p("read.steps")} />}
             {!setup && !has("connections") && <ReadNotice error={told.error} what={t("read.setup")} />}
             <div className="cp-dash" data-wide={wide || undefined}>
@@ -79,14 +79,14 @@ function useWide(room: RefObject<HTMLElement | null>) {
 
 const MARKS: Record<Said["mark"], [Mood, typeof Check]> = { ok: ["ok", Check], bad: ["bad", TriangleAlert], slow: ["soft", Timer], open: ["soft", CircleDashed], unknown: ["soft", CircleQuestionMark] };
 /** One sentence on how she is, and below it a row for each thing that needs somebody. */
-function How({ how: { mark, says, down, out, left }, every }: { how: Said; every: number }) {
+function How({ how: { mark, says, down, out, left }, every, others }: { how: Said; every: number; others: boolean }) {
   const [mood, Mark] = MARKS[mark];
   return (
     <>
       {says && <p className="cp-how" data-mood={mood} role="status"><Mark className="i" aria-hidden="true" />{says}</p>}
       {down.length + out.length + left.length > 0 && <ul className="cp-needs">
         {down.map((x) => <Need key={x.id} page="health" to={p("overview.toHealth")} says={meaning(x)}>{saying([x])[0]}</Need>)}
-        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={needs(c.state) ? whyOut(c) : undefined}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key"}`, { name: nameOfWay(c) })}</Need>)}
+        {out.map((c) => <Need key={c.id} at={addressOfWay(c.id)} to={p("overview.toConnections")} says={sentences([whyOut(c), !others && atHost(c)])}>{p(c.state === "needs_you" && c.kind !== "chat" ? "overview.refused" : c.state === "needs_you" || c.state === "waiting" ? "overview.needs" : `overview.${c.state as "not_working" | "no_key"}`, { name: nameOfWay(c) })}</Need>)}
         {left.length > 0 && <Need page="set-up" to={p("overview.toSetUp")} quiet says={p("overview.done", { done: every - left.length, all: every })}>{p("overview.missing", { steps: listed(left.map((s) => p(`step.${s.id}`))) })}</Need>}
       </ul>}
     </>
@@ -123,8 +123,8 @@ const BAD: PartState[] = ["unavailable", "degraded", "unknown"];
 function Health({ read, ways, now }: { read: { data?: Parameters<typeof standing>[0] | undefined; error: unknown; dataUpdatedAt: number }; ways: Connection[]; now: number }) {
   return (
     <Box size={6} title={p("page.health")} page="health"><Shown read={read} what={t("read.health")} high={260} none={t("status.nothing")}>{() => {
-      const all = standing(read.data!, ways, now), parts = all.filter((x) => !ways.some((c) => c.state !== "not_set_up" && toldBy(x, c, ways) && (x.state === "ok" || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
-      const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={mark}>{part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
+      const all = standing(read.data!, ways, now), parts = all.filter((x) => !ways.some((c) => c.state !== "not_set_up" && toldBy(x, c, ways) && (x.state === "ok" || x.yet || !well(c.state)))), bad = BAD.flatMap((state) => parts.filter((x) => x.state === state));
+      const row = (id: string, name: string, is: PartState, part?: HealthPart) => { const [mood, mark] = MOODS[is]; return <li key={id}><span>{name}</span><Is mood={mood} mark={part?.yet ? CircleDashed : mark}>{part?.yet ? t("status.is.yet") : part?.reason === "signed_out" ? p("dash.signedOut") : t(`status.is.${is}`)}</Is></li>; };
       return (
         <>
           <p className="small soft">{p(parts.length < all.length ? "dash.worksBeside" : "dash.works", { count: parts.length - bad.length, all: parts.length })}</p>

@@ -29,7 +29,7 @@ export function Is({ mood, mark: Mark = mood === "ok" ? Check : mood === "bad" ?
   return <span className={mood === "ok" ? "st sent" : mood === "bad" ? "st refused" : "st soft"}><Mark aria-hidden="true" />{children}</span>;
 }
 const STANDS: Record<Standing, [Mood, LucideIcon?]> = {
-  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound],
+  connected: ["ok"], needs_you: ["bad"], waiting: ["bad"], not_working: ["bad", X], partly: ["soft", TriangleAlert], connecting: ["soft", LoaderCircle], paused: ["soft", CirclePause], unknown: ["soft", CircleQuestionMark], not_set_up: ["soft"], no_key: ["bad"], unused: ["soft", KeyRound], yet: ["soft"],
 };
 export function Stands({ state }: { state: Standing }) {
   const [mood, mark] = STANDS[state];
@@ -40,7 +40,7 @@ export const well = (state: Standing) => state === "connected" || state === "pau
 /** Whether somebody has to do something there. */
 export const needs = (state: Standing) => state === "needs_you" || state === "waiting" || state === "no_key";
 
-const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
+const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0 : state === "connected" || state === "yet" ? 2 : state === "not_set_up" || state === "unused" ? 3 : 1);
 /** Those that need somebody first, then what else is not as it should be, and what is not there last. */
 export const byNeed = <T extends { state: Standing }>(all: T[]) => [...all].sort((a, b) => weight(a.state) - weight(b.state));
 

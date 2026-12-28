@@ -136,7 +136,8 @@ the model.
   first failure no answer has come. It works again at the first answer. When nobody else asks, one
   person's message that failed is enough for everyone to see that she is down.
 - **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
-  was. Only after a start nothing is known until she asks for the first time, however long that takes.
+  was. Only after a start nothing is known until she asks for the first time, however long that takes. While she
+  takes messages that is no fault and has no mark: it is said that the first message will show whether it answers.
 - **When it began is told in whole minutes**, for at that moment somebody was waiting for an answer.
   It does not say who, or where. Somebody who keeps watching can tell about when a message went
   unanswered and when one was answered again, never whose or where.
@@ -159,8 +160,9 @@ hour she reads her own account in each way she reads theirs, and only that is re
 ## How she is
 
 Beside her name, in the menu and on her page, stands how she is as a whole, told from these two
-parts and nothing else: that she is awake, that she cannot answer right now because one of them is
-down, that nobody can say, or that she does not answer the page. Where the page sees her at work or
+parts and nothing else: that she is awake, that she takes messages and has yet to answer the first since
+she started, that she cannot answer right now because one of them is down, that nobody can say, or that
+she does not answer the page. Where the page sees her at work or
 answering, that counts for more than what was last recorded.
 
 ## The days before

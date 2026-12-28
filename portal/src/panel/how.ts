@@ -1,6 +1,7 @@
 import type { Connection, Step } from "../api/panel";
 import type { HealthPart, HerState } from "../status/vitals";
 import { saying, sentences } from "../status/words";
+import { toldBy, answers } from "./connected";
 import { nameOfWay } from "./Connections";
 import { needs, well } from "./parts";
 import { p, pn } from "./words";
@@ -19,11 +20,6 @@ export type Known = {
 /** How she is. `mark` is what it weighs: that all is well, that something is wrong, slow or on its way, open or not known. The rows are all that needs somebody, and `says` counts them. It is null where nothing tells whether she can answer. */
 export type How = { mark: "ok" | "bad" | "slow" | "open" | "unknown"; says: string | null; down: HealthPart[]; out: Connection[]; left: Step[] };
 
-/** Whether she can't answer anybody without it: of the providers of models the first is the one that answers people. */
-export const answers = (one: Connection, all: Connection[]) => all.find((c) => c.kind === "models")?.id === one.id;
-/** Whether a connection says already how a part of hers is. */
-export const toldBy = (part: HealthPart, one: Connection, all: Connection[]) => part.id === `platform.${one.id}` || (part.id === "positions" && one.kind === "positions") || (part.id === "model" && answers(one, all));
-
 /** Whether she can answer nobody without it, though somebody may have put it aside. */
 const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && state !== "done";
 
@@ -38,13 +34,15 @@ export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
   const dead = (c: Connection) => needs(c.state) || c.state === "not_working";
   if (her === "unavailable" || out.some((c) => answers(c, all) && dead(c))) return how("bad", p("how.down"));
   if (her === "unserved") return how("unknown", null);
-  if (her !== "awake") return how("unknown", p("how.unknown"));
+  if (her !== "awake" && her !== "fresh") return how("unknown", p("how.unknown"));
   // An account can be as it should while what carries it is down.
   const carries = (id: string) => parts?.find((x) => x.id === `platform.${id}`)?.state !== "unavailable";
   const chats = ways ? all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused").map((c) => !dead(c) && carries(c.id)) : (parts ?? []).filter((x) => x.id.startsWith("platform.")).map((x) => x.state !== "unavailable");
   if (chats.length && !chats.some(Boolean)) return how("bad", p("how.noChat"));
   const count = down.length + out.length + (left.length ? 1 : 0);
-  if (down.length + out.length) return how("bad", pn("how.needs", count));
+  if (down.length + out.length) return how("bad", pn(her === "fresh" ? "how.freshNeeds" : "how.needs", count));
+  // Whether she answers shows with the first message, and nothing is wrong by that. It says no more than it knows, so what could not be read needs no word of its own.
+  if (her === "fresh") return how("open", p("how.fresh"));
   if (old || !parts || !steps || (theirs && !ways)) return how("unknown", p("how.unread"));
   // What is slow, on its way or not known needs nobody, so it is named here and has no row.
   const halts = [...(parts.some((x) => x.state !== "ok") ? saying(parts) : []), ...all.filter((c) => !well(c.state)).map((c) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) }))];

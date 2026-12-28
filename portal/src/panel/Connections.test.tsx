@@ -296,7 +296,7 @@ test("without fresh proof nothing is tried, and it goes on by itself once somebo
 
 test("one that the host's file holds has no control and says where it is changed", async () => {
   await one("tavily");
-  expect([controls(), main().textContent!.includes("It works with what stands in the file on Nora's own machine, and is changed there."), facts().Key]).toEqual([[], true, "In the file on Nora's own machine"]);
+  expect([controls(), main().textContent!.includes("What it works with stands in the file on Nora's own machine, and is changed there."), facts().Key]).toEqual([[], true, "In the file on Nora's own machine"]);
 });
 
 test("a control stands only for what Nora offers, and her first account needs somebody who may manage everything", async () => {
@@ -413,6 +413,59 @@ test("what Nora serves stands with whose it is, how it is held and since when", 
   ]);
   expect([...main().querySelectorAll(".cp-rest a")].map((a) => a.textContent)).toEqual(["Instagram", "Exa"]);
   expect(main().querySelector(".unserved, .note.bad")).toBeNull();
+});
+
+/** These beside what Health says of her parts. */
+const beside = (items: Outside[], parts: Record<string, string>) => (url: URL) => (url.pathname !== "/v1/system/health" ? serves([], items)(url)
+  : new Response(JSON.stringify({ outcome: "ok", when: new Date().toISOString(), payload: { items: Object.entries(parts).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })), order: "id", complete: true, next_cursor: null } })));
+const stands = () => Object.fromEntries([...main().querySelectorAll(".cp-way")].map((w) => [w.querySelector("a")!.textContent, [w.querySelector(".st")!.textContent, w.querySelector(".cp-do")?.textContent]]));
+
+test("one is down where Health says so, and connecting only while it is on its way", async () => {
+  const given = (minutes: number) => ({ since: new Date(Date.now() - minutes * 60_000).toISOString(), by: null }), down = { ...plain, state: "connecting" as const, since: "2026-12-28T05:00:00Z" };
+  const items: Outside[] = [
+    { ...down, ...HELD, id: "life360", kind: "positions", name: "Life360", way: "sign_in" }, { ...down, id: "telegram", name: "Telegram", credential: given(10) }, { ...down, id: "discord", name: "Discord", credential: given(1) },
+    { ...down, id: "signal", name: "Signal", being_tried: true }, { ...down, id: "whatsapp", name: "WhatsApp" },
+  ];
+  await open("connections", { real: beside(items, { positions: "unavailable", "platform.telegram": "unavailable", "platform.discord": "unavailable", "platform.signal": "unavailable", "platform.whatsapp": "ok" }) });
+  const reaches = "What is written on Telegram doesn't reach her, and she can't answer there.", LOST = "She doesn't know where anybody is now.";
+  expect(stands()).toEqual({ Life360: ["Down", LOST], Telegram: ["Down", reaches], Discord: ["Connecting", undefined], Signal: ["Connecting", undefined], WhatsApp: ["Connecting", undefined] });
+  await gone();
+  await one("life360", { real: beside(items, { positions: "unavailable" }) });
+  expect([main().querySelector(".cp-top .st")!.textContent, main().querySelector(".note.bad")!.textContent, facts().Since]).toEqual(["Down", LOST, expect.stringMatching(/./)]);
+});
+
+test("a provider that answered nobody yet since she started is no fault, and what is known of none is not said to be that", async () => {
+  const items: Outside[] = [{ ...plain, ...HELD, id: "models", kind: "models", name: "models" }, { ...plain, ...HELD, id: "models.other", kind: "models", name: "other" }];
+  await open("connections", { real: beside([{ ...plain, ...HELD, id: "tavily", kind: "search", name: "Tavily", state: "connected" }, ...items], { model: "unknown", messages: "ok" }) });
+  // Nor does it stand before one that works, as what needs somebody does.
+  expect(Object.keys(stands())).toEqual(["other", "Tavily", "Model provider"]);
+  // Only the first of them answers people.
+  expect(stands()).toEqual({ "Model provider": ["Not known yet", undefined], other: ["Not known", undefined], Tavily: ["Connected", undefined] });
+  await gone();
+  await one("models", { real: beside(items, { model: "unknown", messages: "ok" }) });
+  expect([main().querySelector(".note")!.textContent, main().querySelector(".note.bad")]).toEqual(["The first message since she started shows whether it works.", null]);
+  await gone();
+  await open("connections", { real: beside(items, { model: "unknown", messages: "unknown" }) });
+  expect(stands()["Model provider"]).toEqual(["Not known", undefined]);
+});
+
+test("where Nora takes nothing from here the list says so, and leads nobody to a page for it", async () => {
+  const maps: Outside = { ...plain, id: "google_maps", kind: "maps", name: "Google Maps", asks: ["key"], state: "not_set_up" }, lacks = "Her settings use it, but she has no key for it. So she gets no answer there.";
+  const items = (offers: Outside["offers"]): Outside[] => [{ ...maps, offers }, { ...plain, ...HELD, id: "discord", name: "Discord", state: "needs_you" }];
+  await open("connections", { real: serves([], items([])) });
+  expect(stands()).toEqual({ "Google Maps": ["No key", `${lacks} The key is given on her own machine.`], Discord: ["Needs you", "The service no longer lets her in, so nobody there can reach her. It is connected again on her own machine."] });
+  expect(main().querySelector(".cp-do .cp-go")).toBeNull();
+  await gone();
+  await open("connections", { real: serves([], items(["connect"])) });
+  expect(stands()["Google Maps"]).toEqual(["No key", `${lacks} Give a key`]);
+  await gone();
+  await open("overview", { real: serves([], items([])) });
+  expect([...main().querySelectorAll(".cp-needs .small")].map((s) => s.textContent)).toContain(`${lacks} The key is given on her own machine.`);
+});
+
+test("of one that is not set up nothing stands beside it, not even what a last message would be", async () => {
+  await one("telegram", { real: serves([], [{ ...plain, id: "telegram", name: "Telegram", asks: ["token"], state: "not_set_up", used: false }]) });
+  expect([main().querySelector("aside"), main().textContent!.includes("It is done on her own machine.")]).toEqual([null, true]);
 });
 
 test("a phone that is linked at her own machine is linked again here where there is a route for it, and is said to be done there where not", async () => {

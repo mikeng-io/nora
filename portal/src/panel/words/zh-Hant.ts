@@ -74,7 +74,7 @@ export const hant: Said = {
   "dash.moreGroups.other": "另外 {count} 個群組",
   "dash.idle": "這段時間她沒有做過甚麼。",
   "dash.unwritten": "暫時沒有訊息",
-  "overview.not_working": "{name} 未能運作。",
+  "overview.not_working": "{name} 停了。",
   "overview.partly": "{name} 只連接了一部分。",
   "overview.connecting": "{name} 仍在連接。",
   "overview.unknown": "不清楚 {name} 的狀況。",
@@ -86,7 +86,7 @@ export const hant: Said = {
   "state.needs_you": "需要你處理",
   "state.paused": "已暫停",
   "state.partly": "部分連接",
-  "state.not_working": "未能運作",
+  "state.not_working": "停了",
   "state.unknown": "不清楚",
 
   "ways.chat": "大家在哪裏找她",
@@ -424,7 +424,7 @@ export const hant: Said = {
   "con.bound": "Nora 認得，但沒有名稱",
   "con.token": "Token",
   "con.secret": "所需資料",
-  "con.heldAtHost": "它使用 Nora 主機上檔案內的資料，要在那裏更改。",
+  "con.heldAtHost": "它用的資料在 Nora 主機上的檔案內，要在那裏更改。",
   "con.doneAtHost": "這個 Nora 不能在這裏更改這項，要在她的主機上進行。",
   "con.everyAction": "她在這裏的第一個帳戶，要由可以管理這個 Nora 所有事項的人選擇。",
   "con.give": "連接 {name}",
@@ -973,6 +973,12 @@ export const hant: Said = {
 
 
   "price.willNone": "在此設定的價格會被移除，過往的調用也一樣。之後它沒有價格，所以不知道調用的費用。",
+
+  "state.yet": "尚未知道",
+  "how.fresh": "Nora 可接收訊息。她啟動後收到第一個訊息，就會知道她能否回答。",
+  "how.freshNeeds.one": "Nora 可接收訊息。有 {count} 件事需要你處理。",
+  "how.freshNeeds.other": "Nora 可接收訊息。有 {count} 件事需要你處理。",
+  "con.againAtHost": "要在她的主機上重新連接。",
 
   "price.toNone": "沒有價格",
   "price.toNoneNote": "這個版本沒有它的公開定價，所以它的調用不計入任何總數。",

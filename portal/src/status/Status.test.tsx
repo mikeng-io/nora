@@ -71,13 +71,25 @@ test("it says first what is wrong, all of it, and that all is well only of what 
   expect(head()).toEqual(["Nothing can be checked.", ""]);
 });
 
+test("until the first message after a start it is no fault that nothing is known of her model, and it is not said to work", async () => {
+  const model = part("model", { state: "unknown", since: ago(90) }), first = "Whether her AI model answers shows with the first message since she started.";
+  await show([model, part("messages"), part("platform.signal")]);
+  expect([head(), [...box.querySelectorAll('[data-part="model"] :is(.says, .how)')].map((s) => s.textContent)]).toEqual([["Nothing here is wrong.", `${first} The other 2 parts work.`], ["Her AI modelThe first message since she started shows whether it works.", "Not known yet"]]);
+  expect(box.querySelector("header h2 button")).toBeNull();
+  // Beside a fault it comes last, and is not counted as one.
+  await show([model, part("messages"), part("files", { state: "unavailable" })]);
+  expect(head()).toEqual(["File storage is down.", "Pictures and documents can't be opened or kept.", `${first} The other part works.`]);
+});
+
 test("how she is comes from her model and her work on messages, whichever are there, and is not guessed", () => {
   const her = (parts: HealthPart[], more: Partial<Parameters<typeof herState>[0]> = {}, when = ago(0)) => herState({ data: ok(page(parts, "id"), when), error: null, ...more }, nowMs());
   const down = { state: "unavailable" } as const, unasked = { state: "unknown" } as const;
   expect([her([part("model"), part("messages")]), her([part("messages")]), her([part("model", { state: "degraded" }), part("files", down)])]).toEqual(["awake", "awake", "awake"]);
   expect([her([part("model", down), part("messages")]), her([part("model", unasked), part("messages", down)])]).toEqual(["unavailable", "unavailable"]);
-  // Neither part, one that nobody can tell of, and an answer that grew old.
-  expect([her([part("files")]), her([part("model", unasked), part("messages")]), her([part("model")], {}, ago(12))]).toEqual(["unknown", "unknown", "unknown"]);
+  // She runs and takes messages, and since she started nobody has had an answer yet.
+  expect(her([part("model", unasked), part("messages")])).toBe("fresh");
+  // Neither part, one that nobody can tell of, none that says she runs, and an answer that grew old.
+  expect([her([part("files")]), her([part("model", unasked)]), her([part("model", unasked), part("messages", unasked)]), her([part("model", unasked), part("messages")], {}, ago(12)), her([part("model")], {}, ago(12))]).toEqual(["unknown", "unknown", "unknown", "unknown", "unknown"]);
   const none = { data: undefined };
   expect([her([part("model")], { error: new Unavailable() }), her([], { ...none, error: new Unavailable() })]).toEqual(["silent", "silent"]);
   // That she cannot tell is an answer.
@@ -100,6 +112,7 @@ test("beside other pages a mark says what is wrong, and there is none while all 
   expect([await lamp([]), await lamp([part("model")])]).toEqual([null, null]);
   // That nothing at all can be told is no news of any part, however it comes about.
   expect([await lamp([part("model", { state: "unknown" }), part("files", { state: "unknown" })]), await lamp([part("model", { state: "unavailable" })], ago(12))]).toEqual([null, null]);
+  expect(await lamp([part("model", { state: "unknown" }), part("messages")])).toBeNull();
   expect(await lamp([part("model"), part("files", { state: "degraded" })])).toEqual(["degraded", "File storage is slow."]);
   expect(await lamp([part("model"), part("files", { state: "unknown" })])).toEqual(["unknown", "File storage can't be checked."]);
   expect(await lamp([part("model"), part("files", { state: "degraded" }), part("messages", { state: "unavailable" })])).toEqual(["unavailable", "Message handling is down."]);
