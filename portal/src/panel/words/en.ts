@@ -1030,4 +1030,6 @@ export const en = {
   "own.again.silent": "She didn't answer in time. If no code comes either, ask again in a moment.",
   "own.again.still": "It still can't be told.",
   "own.asking": "She is asked where you can write to her. That can take a few seconds.",
+
+  "own.taking": "Nora is asked to take this account as yours. That can take a moment.",
 };

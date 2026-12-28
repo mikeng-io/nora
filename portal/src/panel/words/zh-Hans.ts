@@ -1031,4 +1031,6 @@ export const hans: Said = {
   "own.again.silent": "她没能及时回应。如果也收不到代码，请稍后再试。",
   "own.again.still": "仍然无法得知。",
   "own.asking": "正在问她可以在哪里写消息给她，可能要几秒。",
+
+  "own.taking": "正在请 Nora 把这个账户当成是你的，可能要等一会。",
 };

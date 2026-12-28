@@ -1031,4 +1031,6 @@ export const hant: Said = {
   "own.again.silent": "她未能及時回應。如果也收不到代碼，請稍後再試。",
   "own.again.still": "仍然無法得知。",
   "own.asking": "正在問她可以在哪裏寫訊息給她，可能要幾秒。",
+
+  "own.taking": "正在請 Nora 把這個帳戶當成是你的，可能要等一會。",
 };
