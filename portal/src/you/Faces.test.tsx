@@ -20,17 +20,18 @@ vi.mock("glisse", () => ({
 
 /** What waits for an answer on a page, or says there what happened. */
 const BESIDE = ["undone", "drafts", "renewed", "leave", "forgets"];
-let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean; everywhere?: boolean; group_pictures?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>, inView: boolean, seenWatch: ((visible: boolean) => void)[];
+let box: HTMLElement, root: Root | undefined, recognition: { state: string; since: null; told?: boolean; everywhere?: boolean; group_pictures?: boolean } | null, sent: string[], refuses: boolean, fails: boolean, unread: boolean, client: ReturnType<typeof newCache>, inView: boolean, seenWatch: ((visible: boolean, ratio?: number) => void)[], observed: Element[];
 /** The pages under the question: a full one, and what a first day shows.
  * By default `q.recognition` has answered before the page shows (as on a second page); `late` simulates an answer arriving after the page already stands. */
 async function open(at = "/", { late = false, visible = true }: { late?: boolean; visible?: boolean } = {}) {
   inView = visible;
   seenWatch = [];
+  observed = [];
   client = newCache();
   if (!late) await client.prefetchQuery({ ...q.recognition, networkMode: "always" });
-  const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><Outlet /><FacesAsked /></main><ProofAsked /></> });
+  const top = createRootRoute({ staticData: { called: "Nora" }, component: () => <><main><div className="off" /><Outlet /><FacesAsked /></main><ProofAsked /></> });
   const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
-  const router = createRouter({ routeTree: top.addChildren([page("/", <><h1>Home</h1><a href="/x">A full page</a></>), page("/next", <><h1>Next</h1><a href="/x">Another page</a></>), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <div hidden><div className="faceq" /></div>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), page("/window", <><a href="/x">A page</a><dialog open>A picture</dialog></>), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
+  const router = createRouter({ routeTree: top.addChildren([page("/", <><h1>Home</h1><a href="/x">A full page</a></>), page("/next", <><h1>Next</h1><a href="/x">Another page</a></>), page("/empty", null), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <><h1>You</h1><div hidden><div className="faceq" /></div></>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), page("/window", <><a href="/x">A page</a><dialog open>A picture</dialog></>), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
   await vi.waitFor(() => onceDone(() => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
   await rest();
@@ -47,16 +48,17 @@ beforeAll(() => import("../gate/PhoneField"), 30_000);
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("IntersectionObserver", class {
-    private readonly cb: (entries: { isIntersecting: boolean }[]) => void;
-    constructor(cb: (entries: { isIntersecting: boolean }[]) => void) { this.cb = cb; }
-    observe() {
-      const tell = (visible: boolean) => this.cb([{ isIntersecting: visible }]);
+    private readonly cb: (entries: { isIntersecting: boolean; intersectionRatio: number }[]) => void;
+    constructor(cb: (entries: { isIntersecting: boolean; intersectionRatio: number }[]) => void) { this.cb = cb; }
+    observe(el: Element) {
+      observed.push(el);
+      const tell = (visible: boolean, ratio = visible ? 1 : 0) => this.cb([{ isIntersecting: visible, intersectionRatio: ratio }]);
       seenWatch.push(tell);
-      if (inView) tell(true);
+      if (inView) tell(true, 1);
     }
     disconnect() {}
   });
-  recognition = { state: "unanswered", since: null }; sent = []; refuses = fails = unread = false; inView = true; seenWatch = [];
+  recognition = { state: "unanswered", since: null }; sent = []; refuses = fails = unread = false; inView = true; seenWatch = []; observed = [];
   signedOut(); askAgain();
   present({ person: people.you, operator: false });
   // All but the person themselves and their answers comes from the sample.
@@ -200,7 +202,7 @@ test("it never stands beside what a first day shows, nor before the page is ther
   await go("/loading");
   expect(card()).toBeNull();
   await go("/");
-  expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id]);
+  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])), 2_000);
   await go("/first");
   expect(card()).toBeNull();
 });
@@ -209,18 +211,45 @@ test("it never comes into a page that stands already: a late answer waits for th
   const go = await open("/", { late: true });
   expect([card(), localStorage.getItem("nora/faces-asked")]).toEqual([null, null]);
   await go("/next");
-  expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id]);
+  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])), 2_000);
 });
 
-test("it counts as asked only once it has been in view", async () => {
+test("it waits while a page has no content of its own yet, then appears after the page arrives", async () => {
+  await open("/empty");
+  expect([card(), localStorage.getItem("nora/faces-asked")]).toEqual([null, null]);
+  // The lazy page arrives in <main>.
+  await act(async () => {
+    const page = document.createElement("div");
+    page.className = "in";
+    page.innerHTML = "<h1>Nora's API</h1><p>Endpoints</p>";
+    box.querySelector("main")!.appendChild(page);
+    await new Promise((go) => setTimeout(go, 20));
+  });
+  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])), 2_000);
+});
+
+test("it counts as asked only once the row with Yes and No is in view, not when 2 px peek in", async () => {
   await open("/", { visible: false });
-  expect([!!card(), localStorage.getItem("nora/faces-asked")]).toEqual([true, null]);
+  expect([!!card(), observed.at(-1)?.className, localStorage.getItem("nora/faces-asked")]).toEqual([true, "yesno", null]);
+  // 2 px peeking into view does not count as asked.
+  await act(async () => { seenWatch.forEach((tell) => tell(true, 0.05)); await new Promise((go) => setTimeout(go, 350)); });
+  expect(localStorage.getItem("nora/faces-asked")).toBeNull();
   // Without coming into view, reloading does not think they were already asked.
   await leave();
   await open("/", { visible: false });
   expect([!!card(), localStorage.getItem("nora/faces-asked")]).toEqual([true, null]);
-  await act(async () => { seenWatch.forEach((tell) => tell(true)); });
-  expect(localStorage.getItem("nora/faces-asked")?.split(" ")[0]).toBe(people.you.id);
+  await act(async () => { seenWatch.forEach((tell) => tell(true, 1)); });
+  await vi.waitFor(() => onceDone(() => expect(localStorage.getItem("nora/faces-asked")?.split(" ")[0]).toBe(people.you.id)), 2_000);
+});
+
+test("closing at the foot does not send focus to an off-screen link at the top", async () => {
+  await open("/");
+  const topLink = box.querySelector<HTMLElement>("main a")!;
+  vi.spyOn(topLink, "getBoundingClientRect").mockReturnValue({ top: -200, bottom: -160, left: 0, right: 100, width: 100, height: 40, x: 0, y: -200, toJSON: () => ({}) });
+  await press(t("faces.close"));
+  await act(async () => { await new Promise((go) => requestAnimationFrame(() => go(undefined))); });
+  expect(document.activeElement).not.toBe(topLink);
+  expect(document.activeElement).toBe(box.querySelector("main"));
 });
 
 test("under an open window it is not put, waits for the next page, and goes when another opens", async () => {

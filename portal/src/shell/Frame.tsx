@@ -218,9 +218,8 @@ function Inside({ away }: { away: boolean }) {
           <Button ref={opener} className="talk" icon={<MessageCircle aria-hidden="true" />} onClick={toTalk}><span>Nora</span><Wrote /></Button>
         )}
         <Undone />
-        {me ? <Suspense><Outlet /><Opened /></Suspense> : <><Away /><Opened /></>}
-        {/* What is asked of somebody as a person does not come between their work as an administrator, and follows the page heading. */}
-        {me && page !== "panel" && <FacesAsked />}
+        {/* What is asked of somebody as a person does not come between their work as an administrator, follows the page heading, and waits inside Suspense with lazy pages. */}
+        {me ? <Suspense><Outlet /><Opened />{page !== "panel" && <FacesAsked />}</Suspense> : <><Away /><Opened /></>}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
