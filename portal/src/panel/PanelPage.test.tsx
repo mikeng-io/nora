@@ -3,7 +3,7 @@ import { expect, test } from "vitest";
 import type { Place } from "../api/managed";
 import { answering, box, button, gone, main, menu, open, press, sees } from "./inTest";
 
-const EVERY = ["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Audit log", "Usage", "Health", "This instance", "Set up"];
+const EVERY = ["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Audit log", "Usage", "Health", "This Nora", "Set up"];
 test("whoever holds everything finds every page, and the menu says which one is open", async () => {
   await open("usage");
   expect(menu()).toEqual(EVERY);
@@ -28,7 +28,7 @@ test("whoever looks after one group finds People, Groups and rooms and Health, a
 test("each of the two actions on the instance opens its own pages", async () => {
   const only = (action: string) => ({ places: (all: Place[]) => all.filter((p) => p.kind === "instance").map((p) => ({ ...p, actions: [action] as never })), real: (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "nothing_found", when: "2026-12-28T08:00:00Z", payload: null })) : null) });
   await open("overview", only("manage_credentials"));
-  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Audit log", "Health", "This instance", "Set up"]);
+  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Audit log", "Health", "This Nora", "Set up"]);
   // The last changes are there by that right too, and nothing of how busy she was or what it took.
   expect([...main().querySelectorAll("[role=region] h2")].map((h) => h.textContent)).toEqual(["Connections", "Health", "Last changes"]);
   expect([...main().querySelectorAll(".cp-lately li a")].map((a) => a.textContent)).toEqual(["Replaced the key for Google Maps.", "Couldn't replace the key for Google Maps."]);
@@ -39,7 +39,7 @@ test("each of the two actions on the instance opens its own pages", async () => 
   expect([main().querySelector("h1")!.textContent, asked.filter((path) => /settings|doctrine-layers/.test(path))]).toEqual(["Behaviour", []]);
   await gone();
   await open("overview", only("manage_settings"));
-  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Audit log", "Usage", "Health", "This instance", "Set up"]);
+  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Audit log", "Usage", "Health", "This Nora", "Set up"]);
 });
 
 test("once somebody may manage her credentials no more, what was read of her connections by that is kept nowhere, though their page stays", async () => {
@@ -55,6 +55,12 @@ test("once somebody may manage her credentials no more, what was read of her con
 test("whoever looks after nothing is told so and led to their own page", async () => {
   await open("overview", { places: () => [] });
   expect([menu(), main().textContent, main().querySelector("a")!.getAttribute("href")]).toEqual([[], "NoraControl panelYou look after nothing here.Go to your own page", "/you"]);
+});
+
+test("the menu calls the web app and this Nora as every other page does, in each language", async () => {
+  const { language } = await import("../i18n"), { p } = await import("./words"), said: Record<string, string[]> = {};
+  for (const lang of ["en", "zh-Hant-HK", "zh-Hans"] as const) { language.set(lang); said[lang] = [p("back"), p("page.instance")]; }
+  expect(said).toEqual({ en: ["Back to the web app", "This Nora"], "zh-Hant-HK": ["返回網頁版", "這個 Nora"], "zh-Hans": ["返回网页版", "这个 Nora"] });
 });
 
 const FAULT = JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null });
@@ -80,7 +86,7 @@ test("a Nora without the two actions who can't say how she is set up has Connect
   for (const page of ["overview", "connections", "behaviour"] as const) {
     if (box?.isConnected) await gone();
     await open(page, { places: today, real: noSetup });
-    expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Health", "This instance", "Set up"]);
+    expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Behaviour", "Health", "This Nora", "Set up"]);
     expect([page, main().querySelector(".note.bad")?.textContent]).toEqual([page, expect.stringMatching(/can't be read right now/)]);
     expect(main().textContent).not.toContain("Nothing needs you");
     expect([page, main().textContent!.includes("Her accounts and keys can't be shown here yet")]).toEqual([page, false]);
@@ -151,7 +157,7 @@ test("where Nora has no route for a part yet the page says so in one quiet line,
 
 test("a fault in how she is set up hides no page, and is said", async () => {
   await open("instance", { oneGroup: false, places: (all) => all.filter((p) => p.kind !== "instance"), real: (url) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null) });
-  expect(menu()).toContain("This instance");
+  expect(menu()).toContain("This Nora");
   expect(main().textContent).toContain("How Nora is set up can't be read right now.");
   await gone();
   // Of a page that is switched it is then said that it can't be told, and never that it is off.

@@ -5,7 +5,7 @@ export const shared = inEach({
   en: {
     "panel": "Control panel",
     "menu": "Pages of the control panel",
-    "back": "Back to the portal",
+    "back": "Back to the web app",
     "nothing": "You look after nothing here.",
 
     "page.overview": "Overview",
@@ -16,7 +16,7 @@ export const shared = inEach({
     "page.audit-log": "Audit log",
     "page.usage": "Usage",
     "page.health": "Health",
-    "page.instance": "This instance",
+    "page.instance": "This Nora",
     "page.set-up": "Set up",
 
     "lede.connections": "The accounts and providers she uses, and how each stands.",
@@ -126,7 +126,7 @@ export const shared = inEach({
   hant: {
     "panel": "控制台",
     "menu": "控制台的頁面",
-    "back": "返回主頁",
+    "back": "返回網頁版",
     "nothing": "你沒有需要打理的地方。",
 
     "page.overview": "概覽",
@@ -247,7 +247,7 @@ export const shared = inEach({
   hans: {
     "panel": "控制台",
     "menu": "控制台的页面",
-    "back": "返回主页",
+    "back": "返回网页版",
     "nothing": "你没有需要打理的地方。",
 
     "page.overview": "概览",

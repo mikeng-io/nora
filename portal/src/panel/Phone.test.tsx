@@ -20,7 +20,7 @@ test("the foot says which page of which Nora is open, and holds the search and t
   await press(button(foot(), "Go to a page, setting, room or connection"));
   expect((await import("../shell/Jump")).jump.get()).toBe(true);
   await press(foot().querySelector("[aria-haspopup=menu]"));
-  expect(texts(foot().querySelectorAll("[role=menuitem]"))).toEqual(["Back to the portal", "Overview", "People", "Groups and rooms", "Connections", "Behaviour (open now)", "Audit log", "Usage", expect.stringMatching(/^Health/), "This instance", "Set up", expect.stringMatching(/^Fern/), "Nora"]);
+  expect(texts(foot().querySelectorAll("[role=menuitem]"))).toEqual(["Back to the web app", "Overview", "People", "Groups and rooms", "Connections", "Behaviour (open now)", "Audit log", "Usage", expect.stringMatching(/^Health/), "This Nora", "Set up", expect.stringMatching(/^Fern/), "Nora"]);
 });
 
 test("on one thing of a page the foot has its name, and all of that is the way back to the page", async () => {
