@@ -1,8 +1,8 @@
 // What the panel is on a phone (docs/design/web/control-panel.md#on-a-phone). Everywhere else it is as the other files here have it.
-import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act } from "react";
 import { expect, test, vi } from "vitest";
+import { sheet } from "../testSheet";
 import { answering, at, box, button, choose, gone, main, open, press, proven, sees, type } from "./inTest";
 
 const texts = (all: Iterable<Element>) => [...all].map((e) => e.textContent);
@@ -30,7 +30,7 @@ test("on one thing of a page the foot has its name, and all of that is the way b
 });
 
 test("nothing of a page ends under the foot, and none of it is as low as a finger can't hit", () => {
-  const css = readFileSync(join(import.meta.dirname, "panel.css"), "utf8"), px = (of: RegExp) => Number(of.exec(css)![1]);
+  const css = sheet(join(import.meta.dirname, "panel.css")), px = (of: RegExp) => Number(of.exec(css)![1]);
   const high = px(/\.cp-bar \{[^}]*height: calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)/);
   expect(px(/\.frame\.solo \.main > \.in\.cp, \.in\.cp \{[^}]*calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)/)).toBeGreaterThan(high);
   // What the keyboard comes to is scrolled clear of it too.
