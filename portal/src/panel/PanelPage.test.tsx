@@ -28,7 +28,15 @@ test("whoever looks after one group finds People, Groups and rooms and Health, a
 test("each of the two actions on the instance opens its own pages", async () => {
   const only = (action: string) => ({ places: (all: Place[]) => all.filter((p) => p.kind === "instance").map((p) => ({ ...p, actions: [action] as never })), real: (url: URL) => (url.pathname === "/v1/system/setups" ? new Response(JSON.stringify({ outcome: "nothing_found", when: "2026-12-28T08:00:00Z", payload: null })) : null) });
   await open("overview", only("manage_credentials"));
-  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Health", "This instance", "Set up"]);
+  expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Activity", "Health", "This instance", "Set up"]);
+  // The last changes are there by that right too, and nothing of how busy she was or what it took.
+  expect([...main().querySelectorAll("[role=region] h2")].map((h) => h.textContent)).toEqual(["Connections", "Health", "Last changes"]);
+  expect([...main().querySelectorAll(".cp-lately li a")].map((a) => a.textContent)).toEqual(["Replaced a key: Google Maps", "Replaced a key: Google Maps"]);
+  await gone();
+  // Of how she behaves how she is set up tells a part, and her settings are not asked for.
+  const asked: string[] = [];
+  await open("behaviour", { places: (all) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x)), real: (url) => { asked.push(url.pathname); return null; } });
+  expect([main().querySelector("h1")!.textContent, asked.filter((path) => /settings|doctrine-layers/.test(path))]).toEqual(["Behaviour", []]);
   await gone();
   await open("overview", only("manage_settings"));
   expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"]);
@@ -50,7 +58,7 @@ test.each(["overview", "connections", "behaviour", "instance", "activity", "usag
   const kept = () => client.getQueryCache().getAll().filter((x) => x.state.data !== undefined).map((x) => x.queryKey.slice(0, 3).join(" ")).filter((key) => key === "managed setup" || key.startsWith("managed panel"));
   expect(kept()).toContain("managed setup");
   // One of a list, which has an address of its own.
-  if (page === "activity") { const { panel } = await import("../api/panel"); await client.prefetchQuery(panel.pass("0-0")); await client.prefetchQuery(panel.change("c1")); expect(kept()).toEqual(expect.arrayContaining(["managed panel pass", "managed panel change"])); }
+  if (page === "activity") { const { panel } = await import("../api/panel"); await client.prefetchQuery(panel.pass("0-0")); await client.prefetchQuery(panel.change("both", "c1")); expect(kept()).toEqual(expect.arrayContaining(["managed panel pass", "managed panel change"])); }
   all = false;
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect(menu()).toEqual(["People", "Groups and rooms", "Health"]));
@@ -118,6 +126,7 @@ const older = without("settings", "connections", "doctrine-layers", "configurati
 test("where Nora has no route for a part yet the page says so in one quiet line, and shows the rest", async () => {
   await open("behaviour", { real: older });
   expect(main().textContent).toContain("Her settings can't be shown here yet.");
+  expect(main().textContent).not.toContain("What she goes by");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
   for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", ["What the models cost"], without("prices")], ["connections", ["Her accounts and keys"], older]] as const) {

@@ -453,3 +453,15 @@ test("linking WhatsApp again asks who it is first, and nothing is asked of Whats
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   expect(sampleState.relink).toBeNull();
 });
+
+test("the provider of models without a name of its own is called by what it is wherever a service is named", async () => {
+  const items = SERVED.map((x) => (x.id === "models.openrouter" ? { ...x, id: "models", name: "models", state: "needs_you" as const } : x)), called = (within: string) => [...main().querySelectorAll(within)].map((x) => x.textContent);
+  await open("connections", { real: serves([], items) });
+  expect(called(".cp-ways[data-kind=provider] .cp-over")).toContain("Model provider");
+  await gone();
+  await open("connections", { item: "models", real: serves([], items) });
+  expect(called("h1")).toEqual(["Model provider"]);
+  await gone();
+  await open("overview", { real: serves([], items) });
+  expect([called(".cp-needs b").join(), called(".cp-list .cp-who")]).toEqual([expect.stringContaining("Model provider"), expect.arrayContaining(["Model provider"])]);
+});

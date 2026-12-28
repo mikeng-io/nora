@@ -3,21 +3,21 @@ import { Link } from "@tanstack/react-router";
 import { ArrowLeft, ArrowRight, AudioLines, BrainCircuit, CircleQuestionMark, FileText, Monitor, Music, Plug, Send, Share2, Users, Vote, Wrench, type LucideIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import type { Place } from "../api/managed";
-import { panel, toPass, type Changed, type Pass, type PassItem, type PassWhole } from "../api/panel";
+import { panel, toPass, type Changed, type Pass, type PassItem, type PassWhole, type Whose } from "../api/panel";
 import { listed, parts, t } from "../i18n";
 import { platformName } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, clock, dayHeading, hourMinute, onDay } from "../time";
 import { called, ChangeLine, Ended, isRates, useFromTo, whoOf } from "./Activity";
-import { addressOfWay } from "./Connections";
+import { addressOfWay, nameOfService } from "./Connections";
 import type { PageName } from "./names";
+import { onIt, whoseChanges } from "./pages";
 import { Cost, Facts, few, Head, Is, jobName, took } from "./parts";
 import { addressOfPrice } from "./Price";
 import { addressOfPlace } from "./registry";
 import { spentOn } from "./used";
 import { p, pn, type Word } from "./words";
-import { en } from "./words/en";
 
 /** The day and the minute, however long ago it is. */
 const when = (at: string) => [dayHeading(onDay(calendarDay(Date.parse(at)))), hourMinute(Date.parse(at))];
@@ -26,19 +26,19 @@ const Back = () => <Link to={"/panel/activity" as never} search={true as never} 
 /** One thing of the list, with all that may be told of it. */
 export function DeedPage({ item, places, pages }: { item: string; places: Place[]; pages: PageName[] }) {
   const what = item.startsWith("change-") ? "change" : item.startsWith("pass-") ? "pass" : null, id = item.slice(item.indexOf("-") + 1);
-  return <><Back />{what === "pass" ? <OnePass key={id} id={id} /> : what === "change" ? <OneChange key={id} id={id} places={places} pages={pages} /> : <><Head title={p("page.activity")} /><p className="soft">{p("deed.unknown")}</p></>}</>;
+  return <><Back />{what === "pass" && onIt(places, "manage_settings") ? <OnePass key={id} id={id} /> : what === "change" ? <OneChange key={id} id={id} places={places} pages={pages} /> : <><Head title={p("page.activity")} /><p className="soft">{p("deed.unknown")}</p></>}</>;
 }
 
 type Alone = { data?: unknown; error: unknown };
 /** One as the list has it that led here, until all of it is read. */
-const useKept = <T extends { id: string }>(list: "passes" | "changed", id: string) => useQueryClient().getQueriesData<InfiniteData<{ payload: { items: T[] } | null }>>({ queryKey: ["managed", "panel", list] }).flatMap(([, all]) => all?.pages ?? []).flatMap((page) => page.payload?.items ?? []).find((x) => x.id === id);
+const useKept = <T extends { id: string }>(list: ["passes"] | ["changed", Whose | null], id: string) => useQueryClient().getQueriesData<InfiniteData<{ payload: { items: T[] } | null }>>({ queryKey: ["managed", "panel", ...list] }).flatMap(([, all]) => all?.pages ?? []).flatMap((page) => page.payload?.items ?? []).find((x) => x.id === id);
 /** While it is read, and where it can't be. */
 const Lacks = ({ read, what }: { read: Alone; what: string }) => (
   <><Head title={p("page.activity")} />{read.error ? <ReadNotice error={read.error} what={what} /> : read.data ? <p className="soft">{p("deed.unknown")}</p> : <Waiting what={what} many={5} />}</>
 );
 
 function OnePass({ id }: { id: string }) {
-  const read = useQuery(panel.pass(id)), kept = useKept<Pass>("passes", id), whole = read.data?.payload ?? null, of: PassItem | undefined = whole ?? kept?.of;
+  const read = useQuery(panel.pass(id)), kept = useKept<Pass>(["passes"], id), whole = read.data?.payload ?? null, of: PassItem | undefined = whole ?? kept?.of;
   if (!of) return <Lacks read={read} what={p("read.deeds")} />;
   const row = toPass(of), spent = whole && spentOn(whole);
   return (
@@ -100,13 +100,19 @@ function placeOf({ change, subject }: Changed, places: Place[], pages: PageName[
   return may("connections", addressOfWay(subject));
 }
 
+/** Why one failed, as it is said once that is over: what to do about it stands with the connection. */
+const WHY: Record<NonNullable<Changed["reason"]>, Word> = {
+  turned_away: "con.why.turned_away", other_account: "con.why.other_account", left: "con.why.left", not_allowed: "con.why.not_allowed", at_host: "con.why.at_host", not_offered: "con.why.not_offered",
+  no_answer: "deed.why.no_answer", waiting: "deed.why.waiting", lapsed: "deed.why.lapsed", failed: "deed.why.failed", stale_revision: "deed.why.stale_revision", not_connected: "deed.why.not_connected", no_such_attempt: "deed.why.no_such_attempt",
+};
+
 function OneChange({ id, places, pages }: { id: string; places: Place[]; pages: PageName[] }) {
-  const read = useQuery(panel.change(id)), kept = useKept<Changed>("changed", id), of = read.data?.payload ?? kept;
+  const whose = whoseChanges(places), read = useQuery(panel.change(whose, id)), kept = useKept<Changed>(["changed", whose], id), of = read.data?.payload ?? kept;
   if (!of) return <Lacks read={read} what={p("read.changed")} />;
   return <OfChange of={of} to={placeOf(of, places, pages)} known={read.error} />;
 }
 function OfChange({ of, to, known }: { of: Changed; to: string | null; known: unknown }) {
-  const moved = useFromTo(of), why = of.reason && (`con.why.${of.reason}` in en ? p(`con.why.${of.reason}` as Word, { name: of.name ?? platformName(of.subject), account: "" }) : p("deed.failed"));
+  const moved = useFromTo(of), why = of.reason && p(WHY[of.reason] ?? "deed.why.failed", { name: nameOfService(of.subject, of.name) });
   const [path, who] = to?.split("?who=") ?? [];
   return (
     <>

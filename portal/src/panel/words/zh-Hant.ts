@@ -856,7 +856,6 @@ export const hant: Said = {
   "deed.nothing": "沒有記錄到調用、工具或訊息。",
   "deed.call.failed": "失敗",
   "deed.call.timeout": "逾時沒有回應",
-  "deed.failed": "沒有成功，沒有更改任何東西。",
   "deed.moved": "更改內容",
   "deed.field": "更改的部分",
   "deed.now": "查看現在的狀況",
@@ -954,4 +953,15 @@ export const hant: Said = {
   "own.why.not_allowed": "只有打理 Nora 的人才能這樣做。",
 
   "own.why.account_unproven": "這可能是 Nora 已用另一個地址（號碼或名稱）認得的帳戶。等到你們同在的聊天室的成員名單顯示兩者，她才會接受。",
+
+  "con.modelProvider": "模型供應商",
+  "lede.changes": "誰更改過哪項連接，結果如何。",
+  "did.noChange": "還未有人更改過連接。之後的更改會自動在這裏出現。",
+  "deed.why.failed": "沒有成功，沒有更改任何東西。",
+  "deed.why.no_answer": "{name} 沒有回應，所以沒有任何改變。",
+  "deed.why.waiting": "當時正在試用另一個，所以沒有任何改變。",
+  "deed.why.lapsed": "十分鐘內沒有人繼續，所以已經移除。",
+  "deed.why.stale_revision": "期間有其他人更改了這項連接，所以沒有任何改變。",
+  "deed.why.not_connected": "當時它已經沒有連接，所以沒有任何改變。",
+  "deed.why.no_such_attempt": "當時這次嘗試已經結束，所以沒有任何改變。",
 };

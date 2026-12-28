@@ -16,8 +16,9 @@ import { p, pn, type Word } from "./words";
 
 /** What she uses one for, by the page's own words. A chat platform has its own mark in place of one of these. */
 const FOR: Record<Connection["kind"], [Word, LucideIcon]> = { chat: ["con.for.chat", Cable], models: ["ways.models", BrainCircuit], search: ["ways.search", Search], maps: ["ways.maps", MapIcon], positions: ["ways.positions", MapPin], posts: ["con.for.posts", AtSign] };
-/** What the service is called. */
-export const nameOfWay = ({ id, kind, name }: Pick<Connection, "id" | "kind" | "name">) => (kind === "chat" ? platformName(id) : name);
+/** What a service is called, by its id and by what Nora says. The provider of models without a name in her settings has none that a page could show, and one that her settings don't have any more is called as they called it. */
+export const nameOfService = (id: string, said: string | null) => (id === "models" ? p("con.modelProvider") : (said ?? platformName(id.replace(/^models\./, ""))));
+export const nameOfWay = ({ id, kind, name }: Pick<Connection, "id" | "kind" | "name">) => nameOfService(id, kind === "chat" ? null : name);
 export const purposeOf = ({ kind }: Pick<Connection, "kind">) => p(FOR[kind][0]);
 /** Where one is by itself. */
 export const addressOfWay = (id: string) => `/panel/connections/${id}`;

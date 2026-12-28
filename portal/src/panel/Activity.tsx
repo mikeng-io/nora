@@ -7,14 +7,16 @@ import { Toggle } from "@portal/ui/toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
 import { Unserved } from "../api/client";
 import { isHere, type Place } from "../api/managed";
-import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type SetRates } from "../api/panel";
+import { panel, type Act, type Changed, type Deed, type Narrowed, type Pass, type PassItem, type SetRates, type Whose } from "../api/panel";
 import { listed, parts, t } from "../i18n";
 import { nowMs } from "../now";
-import { nameOf, platformName } from "../shell/people";
+import { nameOf } from "../shell/people";
 import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay } from "../time";
+import { nameOfService } from "./Connections";
 import { NotYet } from "./NotYet";
+import { whoseChanges } from "./pages";
 import { declared, valued } from "./Setting";
 import { Choice, Facts, few, Head, Is, tokensOf, took } from "./parts";
 import { inShort } from "./Price";
@@ -30,50 +32,51 @@ type Filter = "kind" | "group" | "outcome" | "day" | "by";
 /** What an address asks for, where that is one of those there are. */
 const one = <T extends string>(of: readonly T[], asked: string | undefined) => of.find((x) => x === asked);
 
-/** Everything she did and everything that was changed, as one list, newest first. By what it is narrowed stands in its address. */
+/** Everything she did and everything that was changed, as one list, newest first. By what it is narrowed stands in its address. Whoever may manage her connections alone is told of those, and by nothing that there is more. */
 export function ActivityPage({ places }: { places: Place[] }) {
-  const [view, show] = useView(), kind = one(KINDS, view.kind), outcome = one(OUTCOMES, view.outcome), { group, day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
+  const whose = whoseChanges(places), hers = whose !== "connections", ends = OUTCOMES.filter((o) => hers || o !== "silent");
+  const [view, show] = useView(), kind = hers ? one(KINDS, view.kind) : undefined, group = hers ? view.group : undefined, outcome = one(ends, view.outcome), { day, by } = view, narrowed = !!(kind || outcome || group || day || by), chosen = [kind, group, outcome, day, by].filter(Boolean).length, [more, setMore] = useState(false), rest = useId();
   const some = { ...(group && { unit: group }), ...(outcome && { outcome }), ...(day && { date: day }) } satisfies Narrowed;
   // Who changed something is asked of changes alone, and of her own doings there is nobody to name.
-  const does = kind !== "change" && !by, changes = !kind || kind === "change";
+  const does = hers && kind !== "change" && !by, changes = !kind || kind === "change";
   const of = { ...some, ...(kind && kind !== "change" && { kind }) }, acting = does && (!kind || kind === "act"), passing = does && kind !== "act";
-  const passes = useInfiniteQuery({ ...panel.passes(of), enabled: passing }), acts = useInfiniteQuery({ ...panel.acts(of), enabled: acting }), changed = useInfiniteQuery({ ...panel.changed({ ...some, ...(by && { by }) }), enabled: changes });
+  const passes = useInfiniteQuery({ ...panel.passes(of), enabled: passing }), acts = useInfiniteQuery({ ...panel.acts(of), enabled: acting }), changed = useInfiniteQuery({ ...panel.changed(whose, { ...some, ...(by && { by }) }), enabled: changes });
   const reads = [...(passing ? [passes] : []), ...(acting ? [acts] : []), ...(changes ? [changed] : [])];
   // The lists are read apart. Below the last of one that goes on something of it may still be missing, so nothing older is shown before that is read.
-  const ends = Math.max(0, ...reads.filter((r) => r.hasNextPage).map((r) => { const last = r.data!.pages.flatMap((page): (Deed | Changed)[] => page.payload?.items ?? []).at(-1); return last ? Date.parse(last.at) : Infinity; }));
+  const upTo = Math.max(0, ...reads.filter((r) => r.hasNextPage).map((r) => { const last = r.data!.pages.flatMap((page): (Deed | Changed)[] => page.payload?.items ?? []).at(-1); return last ? Date.parse(last.at) : Infinity; }));
   // A page may be empty and the list go on all the same. Then the next one is read without being asked for, for there is nothing to look at yet.
   const on = reads.find((r) => r.hasNextPage && !r.isFetching && !r.isError && !r.data!.pages.at(-1)!.payload?.items.length)?.fetchNextPage;
   useEffect(() => void on?.());
-  const rows = reads.flatMap((r): (Deed | Changed)[] => (r.data?.pages ?? []).flatMap((page): (Deed | Changed)[] => page.payload?.items ?? [])).filter((r) => Date.parse(r.at) >= ends).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-  const waits = reads.some((r) => r.isPending) || !!on || ends === Infinity, today = calendarDay(nowMs()), [whom, readOn] = useWhom();
+  const rows = reads.flatMap((r): (Deed | Changed)[] => (r.data?.pages ?? []).flatMap((page): (Deed | Changed)[] => page.payload?.items ?? [])).filter((r) => Date.parse(r.at) >= upTo).sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const waits = reads.some((r) => r.isPending) || !!on || upTo === Infinity, today = calendarDay(nowMs()), [whom, readOn] = useWhom(whose);
   // What no route serves has been answered with that, and is nothing to narrow the list to.
-  const answered = reads.every((r) => r.data || r.error instanceof Unserved), noActs = useInfiniteQuery(panel.acts({})).error instanceof Unserved, kinds = KINDS.filter((k) => k !== "act" || !noActs || kind === "act");
+  const answered = reads.every((r) => r.data || r.error instanceof Unserved), noActs = useInfiniteQuery({ ...panel.acts({}), enabled: hers }).error instanceof Unserved, kinds = KINDS.filter((k) => k !== "act" || !noActs || kind === "act");
   const all = (word: string, items: { value: string; label: string }[]) => [{ value: ALL, label: word }, ...items];
   const filter = (of: Filter, value: string | undefined, word: Word, items: { value: string; label: string }[], onOpen?: () => void) => <Choice named {...(onOpen && { onOpen })} label={p(`did.${of}`)} value={value ?? ALL} onChoose={(to) => show({ [of]: to === ALL ? undefined : to })} items={all(p(word), items)} />;
   const clear = <Button variant="ghost" onClick={() => show({ kind: undefined, group: undefined, outcome: undefined, day: undefined, by: undefined })}>{p("did.clear")}</Button>;
   return (
     <>
-      <Head title={p("page.activity")} lede={p("lede.activity")} />
+      <Head title={p("page.activity")} lede={p(hers ? "lede.activity" : "lede.changes")} />
       <div className="cp-filters">
         <Toggle variant="outline" pressed={outcome === "failed"} onPressedChange={(on) => show({ outcome: on ? "failed" : undefined })}><TriangleAlert aria-hidden="true" />{p("did.failedOnly")}</Toggle>
         {/* Seen where there is no room for all of them. */}
         <Button variant="outline" className="cp-more" aria-expanded={more} aria-controls={rest} onClick={() => setMore(!more)}><SlidersHorizontal aria-hidden="true" />{chosen ? p("did.filtersOn", { count: chosen }) : p("did.filters")}</Button>
         <div id={rest} data-open={more || undefined}>
-          {filter("kind", kind, "did.kind.all", kinds.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
-          {filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit" && isHere(x)).map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
-          {filter("outcome", outcome, "did.outcome.all", OUTCOMES.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
+          {hers && filter("kind", kind, "did.kind.all", kinds.map((k) => ({ value: k, label: p(`did.kind.${k}`) })))}
+          {hers && filter("group", group, "did.group.all", places.filter((x) => x.kind === "unit" && isHere(x)).map((u) => ({ value: u.id, label: u.name ?? t("room.unnamed") })))}
+          {filter("outcome", outcome, "did.outcome.all", ends.map((o) => ({ value: o, label: p(`did.outcome.${o}`) })))}
           {filter("day", day, "did.day.all", Array.from({ length: BACK }, (_, i) => ({ value: dateOfDay(today - i), label: dayHeading(onDay(today - i)) })))}
           {filter("by", by, "did.by.all", by && !whom.some((w) => w.value === by) ? [...whom, { value: by, label: t("graph.somebody") }] : whom, readOn)}
           {narrowed && clear}
         </div>
       </div>
-      {by && kind !== "change" && <p className="note" role="status">{p("did.changesOnly")}</p>}
+      {hers && by && kind !== "change" && <p className="note" role="status">{p("did.changesOnly")}</p>}
       {passing && <ReadNotice error={passes.error} what={p("read.deeds")} shownAt={passes.data && passes.dataUpdatedAt} />}
       {acting && <ReadNotice error={acts.error} what={p("read.acts")} shownAt={acts.data && acts.dataUpdatedAt} />}
       {changes && <ReadNotice error={changed.error} what={p("read.changed")} shownAt={changed.data && changed.dataUpdatedAt} />}
-      {waits && !rows.length ? <Waiting what={p("read.deeds")} many={6} /> : !rows.length && answered && (narrowed ? <div className="cp-empty"><p>{p("did.none")}</p>{clear}</div> : <NotYet>{p("did.nothing")}</NotYet>)}
-      <div className="cp-did" aria-busy={reads.some((r) => r.isPlaceholderData)}>
-        {rows.length > 0 && <div className="cp-row cp-heads" aria-hidden="true"><span>{p("did.when")}</span><span /><span>{p("did.what")}</span><span>{p("did.group")}</span><span>{p("did.byHead")}</span><span className="cp-num">{p("did.took")}</span><span className="cp-num">{p("use.tokens")}</span><span>{p("did.outcome")}</span><span /></div>}
+      {waits && !rows.length ? <Waiting what={p(hers ? "read.deeds" : "read.changed")} many={6} /> : !rows.length && answered && (narrowed ? <div className="cp-empty"><p>{p("did.none")}</p>{clear}</div> : <NotYet>{p(hers ? "did.nothing" : "did.noChange")}</NotYet>)}
+      <div className="cp-did" data-short={!hers || undefined} aria-busy={reads.some((r) => r.isPlaceholderData)}>
+        {rows.length > 0 && <div className="cp-row cp-heads" aria-hidden="true"><span>{p("did.when")}</span><span /><span>{p("did.what")}</span><span>{hers && p("did.group")}</span><span>{p("did.byHead")}</span><span className="cp-num">{hers && p("did.took")}</span><span className="cp-num">{hers && p("use.tokens")}</span><span>{p("did.outcome")}</span><span /></div>}
         {rows.map((row, i) => {
           const on = calendarDay(Date.parse(row.at)), fresh = i === 0 || calendarDay(Date.parse(rows[i - 1]!.at)) !== on;
           return <Fragment key={`${row.what} ${row.id}`}>{fresh && <h2>{dayHeading(onDay(on))}</h2>}<Row row={row} /></Fragment>;
@@ -85,8 +88,8 @@ export function ActivityPage({ places }: { places: Place[] }) {
 }
 
 /** Whoever changed something. The newest changes name them, and the rest is read once somebody wants to choose. */
-function useWhom(): [{ value: string; label: string }[], () => void] {
-  const { data, hasNextPage, isFetching, isError, fetchNextPage } = useInfiniteQuery(panel.changed({})), [all, setAll] = useState(false);
+function useWhom(whose: Whose | null): [{ value: string; label: string }[], () => void] {
+  const { data, hasNextPage, isFetching, isError, fetchNextPage } = useInfiniteQuery(panel.changed(whose, {})), [all, setAll] = useState(false);
   useEffect(() => { if (all && hasNextPage && !isFetching && !isError) void fetchNextPage(); });
   const who = new Map((data?.pages ?? []).flatMap((page) => page.payload?.items ?? []).flatMap(({ by }) => (by ? [[by.id, nameOf(by)] as const] : [])));
   return [[...who].map(([value, label]) => ({ value, label })), () => setAll(true)];
@@ -107,7 +110,7 @@ export function ChangeLine({ of: { change, subject, group, name: said, after }, 
   if (change === "version") return <>{p("change.version")}</>;
   if (change === "price" && after === null) return <>{p("change.priceBack", { what: said ?? subject })}</>;
   const way = ["connected", "disconnected", "paused", "resumed"].includes(change) || change.startsWith("credential");
-  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? (said ?? platformName(subject)) : (said ?? subject);
+  const what = change === "setting" ? (one ? declared(one).name : subject) : change === "feature" && subject === "gallery" ? t("manage.nora.feature.gallery") : way ? nameOfService(subject, said) : (said ?? subject);
   return <>{p(`change.${change}`, { what: what || name, where: group ? (group.name ?? t("room.unnamed")) : name })}</>;
 }
 /** Of a price all of what was set is told, and of the rest a value. */

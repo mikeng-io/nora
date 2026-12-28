@@ -1,4 +1,6 @@
+import { act } from "react";
 import { expect, test, vi } from "vitest";
+import type { Place } from "../api/managed";
 import { at, button, choose, gone, main, open, press, rows, sees } from "./inTest";
 
 test("an empty page of a list that goes on is passed over", async () => {
@@ -109,4 +111,50 @@ test("everybody who changed something can be chosen, also who is named further b
   await press(main().querySelector('[role=combobox][aria-label="Changed by"]'));
   await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["anybody", "Ines", "Theo"]));
   expect(asked).toEqual([null, "two", "four"]);
+});
+
+/** Whoever holds these on the instance, and nothing else anywhere. */
+const only = (...actions: string[]) => (all: Place[]) => all.map((x) => ({ ...x, actions: (x.kind === "instance" ? actions : []) as never }));
+const said = () => rows().map((r) => r.querySelector(".cp-what")!.textContent);
+
+test("whoever may manage her connections alone is told what was changed of those, and by nothing that there is more", async () => {
+  const asked: string[] = [], real = (url: URL) => { asked.push(url.pathname.split("/").at(-1)!); return null; };
+  // An address that somebody with more was sent narrows by nothing that this one can't see.
+  const { client } = await open("activity", { real, places: only("manage_credentials"), search: { kind: "answer", group: "place-books" } });
+  expect(said()).toEqual(["Replaced a key: Google Maps", "Replaced a key: Google Maps"]);
+  expect(asked.filter((path) => ["passes", "acts", "usage", "pass-counts", "settings", "prices", "doctrine-layers"].includes(path))).toEqual([]);
+  // For her acts there is no address yet, so what was asked is seen by what is kept.
+  expect(client.getQueryCache().getAll().filter((x) => ["passes", "acts"].includes(String(x.queryKey[2])) && x.state.status !== "pending")).toEqual([]);
+  expect(main().querySelector(".top p")!.textContent).toBe("Who changed which connection, and how it ended.");
+  expect([...main().querySelectorAll("[role=combobox]")].map((c) => c.getAttribute("aria-label"))).toEqual(["Result", "Day", "Changed by"]);
+  expect([...main().querySelectorAll(".cp-heads span")].map((c) => c.textContent).filter(Boolean)).toEqual(["When", "What", "By", "Result"]);
+  expect([main().querySelector(".unserved, .note"), main().querySelector(".cp-did")!.hasAttribute("data-short")]).toEqual([null, true]);
+  // She never chooses to say nothing where something is changed.
+  await press(main().querySelector("[role=combobox][aria-label=Result]"));
+  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["any", "Done", "Failed"]));
+  await gone();
+  await open("activity", { real, places: only("manage_credentials"), search: { by: "person-theo" } });
+  expect([said().length, main().querySelector(".note")]).toEqual([2, null]);
+  await gone();
+  await open("activity", { real: (url) => (url.pathname.endsWith("configuration-changes") ? page([], null) : null), places: only("manage_credentials") });
+  expect(main().querySelector(".cp-empty p")!.textContent).toBe("Nobody has changed a connection yet. What is changed appears here by itself.");
+});
+
+test("whoever may manage her settings alone is told of no connection that was changed", async () => {
+  await open("activity", { places: only("manage_settings"), search: { kind: "change" } });
+  expect([said().length, said().filter((x) => x!.includes("key"))]).toEqual([6, []]);
+});
+
+test("once one of the two rights is gone the page stays, and what was read by that one is gone from it at once", async () => {
+  let holds = ["manage_settings", "manage_credentials"];
+  const { client } = await open("activity", { search: { kind: "change" }, places: (all) => only(...holds)(all) });
+  expect(said()).toHaveLength(8);
+  // Every answer takes its time now, so that what stands meanwhile is seen.
+  (await import("../api/demo")).demo.answers.set("late");
+  holds = ["manage_credentials"];
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect(main().querySelector(".top p")!.textContent).toBe("Who changed which connection, and how it ended."));
+  expect(said()).toEqual([]);
+  await sees(() => expect(said()).toEqual(["Replaced a key: Google Maps", "Replaced a key: Google Maps"]));
+  expect(client.getQueryCache().getAll().filter((x) => x.queryKey[2] === "changed").map((x) => x.queryKey[3])).toEqual(["connections"]);
 });

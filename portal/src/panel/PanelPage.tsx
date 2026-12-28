@@ -23,7 +23,7 @@ import { Connections } from "./Connections";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
-import { addressOf, calledOf, usePages } from "./pages";
+import { addressOf, calledOf, onIt, usePages } from "./pages";
 import { Head } from "./parts";
 import { RoomPage } from "./Room";
 import { SetUp } from "./SetUp";
@@ -52,7 +52,7 @@ function Page({ page, item }: Shown) {
   const draws: Record<Exclude<PageName, "set-up">, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" {...within} who={who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
-    connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), /* What she did and how she is set is told by the same right. */ behaviour: () => <Behaviour told={told} item={item} may={pages.includes("activity")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
+    connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
     health: () => <Health told={told} accounts={pages.includes("connections")} />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
   return <Area name={page} of={of}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;

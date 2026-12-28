@@ -1,6 +1,6 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import type { Schemas } from "../client";
-import type { Split } from "../panel";
+import type { Changed, Split } from "../panel";
 import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
@@ -37,11 +37,13 @@ const told = async () => { await new Promise((go) => setTimeout(go, 60)); return
 
 /** What the first release had no route for. */
 const unserved = () => json({ error: "not_found" }, 404);
-const may = (by: string) => resourceList().payload?.items.some((p) => (by === "any" ? p.kind === "instance" && p.actions.length > 0 : (p.actions as string[]).includes(by))) ?? false;
+const may = (by: string): boolean => (by === "changes" ? tells("setting") || tells("connected") : resourceList().payload?.items.some((p) => (by === "any" ? p.kind === "instance" && p.actions.length > 0 : (p.actions as string[]).includes(by))) ?? false);
+/** Whether a change is told to them: one of a connection to whoever may manage credentials, and any other to whoever may manage settings. */
+const OF_CONNECTIONS: Changed["change"][] = ["credential_given", "credential_replaced", "connected", "paused", "resumed", "disconnected"], tells = (change: Changed["change"]) => may(OF_CONNECTIONS.includes(change) ? "manage_credentials" : "manage_settings");
 /** One thing of what she did or how she was set, by the same right as the list of them. */
-async function one(give: () => Promise<object | null>) { const got = may("manage_settings") ? await give() : null; return json(got ? ok(got) : nothing()); }
+async function one(give: () => Promise<object | null>, by = "manage_settings") { const got = may(by) ? await give() : null; return json(got ? ok(got) : nothing()); }
 /** What she is set to and what she did is for whoever may manage settings, what she is connected to for whoever may manage credentials, and the steps of her set-up for whoever manages anything of the whole of her. Anybody else is answered as if there were none, and so is everybody by a Nora who holds nothing of it. */
-async function hers<T>(give: () => Promise<T | null>, order: string, by: "manage_settings" | "manage_credentials" | "any" = "manage_settings") {
+async function hers<T>(give: () => Promise<T | null>, order: string, by: "manage_settings" | "manage_credentials" | "any" | "changes" = "manage_settings") {
   if (!may(by)) return json(nothing());
   const got = await give();
   return json(got ? ok({ order, complete: true, next_cursor: null, ...(Array.isArray(got) ? { items: got } : got) }) : nothing());
@@ -172,8 +174,8 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/connections$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).connections(), "declared", "manage_credentials"))],
   ["GET", /^\/v1\/management\/set-up-steps$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).steps(), "set-up", "any"))],
   ["GET", /^\/v1\/management\/doctrine-layers$/, () => hers(async () => (await import("./panel")).layers(), "authority")],
-  ["GET", /^\/v1\/management\/configuration-changes$/, (_m, _r, url) => hers(async () => (await import("./panel")).changed(url.searchParams.get("cursor")), "at desc")],
-  ["GET", /^\/v1\/management\/configuration-changes\/([^/]+)$/, (m) => (demo.first.get() ? unserved() : one(async () => (await import("./panel")).change(decodeURIComponent(m[1]!))))],
+  ["GET", /^\/v1\/management\/configuration-changes$/, (_m, _r, url) => hers(async () => (await import("./panel")).changed(url.searchParams.get("cursor"), tells), "at desc", "changes")],
+  ["GET", /^\/v1\/management\/configuration-changes\/([^/]+)$/, (m) => (demo.first.get() ? unserved() : one(async () => (await import("./panel")).change(decodeURIComponent(m[1]!), tells), "changes"))],
   ["GET", /^\/v1\/management\/prices$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).prices(), "id"))],
   ["GET", /^\/v1\/management\/passes\/([^/]+)$/, (m) => (demo.first.get() ? unserved() : one(async () => (await import("./panel")).pass(decodeURIComponent(m[1]!))))],
   ["GET", /^\/v1\/management\/passes$/, (_m, _r, url) => hers(async () => (await import("./panel")).passes(narrowedBy(url), url.searchParams.get("cursor")), "began_at desc")],

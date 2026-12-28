@@ -1,7 +1,7 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Changed, type Counts, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { prices as allPrices, rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
@@ -69,9 +69,10 @@ export function pass(id: string): PassWhole | null {
     costs: rate && known.length ? [{ currency: rate.price.currency, amount: String(known.reduce((a, b) => a + b, 0)), list_price: rate.listed }] : [], calls_without_price: calls.filter((c) => !rateOn(c.model, day)).length, calls_without_tokens: calls.filter((c) => c.input_tokens === null).length,
   };
 }
-export const change = (id: string) => changesMade().find((c) => c.id === id) ?? null;
+export const change = (id: string, told: Tells = () => true) => changesMade().find((c) => c.id === id && told(c.change)) ?? null;
+type Tells = (change: Changed["change"]) => boolean;
 /** Nora takes no filter for these. */
-export const changed = (cursor: string | null) => narrow(changesMade(), {}, cursor);
+export const changed = (cursor: string | null, told: Tells = () => true) => narrow(changesMade().filter((c) => told(c.change)), {}, cursor);
 
 /* what it took */
 

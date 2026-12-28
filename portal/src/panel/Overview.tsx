@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check, CircleDashed, CircleQuestionMark, Timer, TriangleAlert, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isHere, type Place } from "../api/managed";
-import { DID, LENGTHS, panel, type Connection, type Counts, type Length, type PassCounts, type UsageItem } from "../api/panel";
+import { DID, LENGTHS, panel, type Connection, type Counts, type Length, type PassCounts, type UsageItem, type Whose } from "../api/panel";
 import { Unserved } from "../api/client";
 import { q } from "../api/queries";
 import { listed, parts, t } from "../i18n";
@@ -21,7 +21,7 @@ import { Bars, Box, Figure, Shares, Shown, type Change } from "./dash";
 import { DaysTaken, evenly, named } from "./DaysTaken";
 import { howSheIs, toldBy, type How as Said } from "./how";
 import type { PageName } from "./names";
-import { addressOf, type usePages, type useSetup } from "./pages";
+import { addressOf, whoseChanges, type usePages, type useSetup } from "./pages";
 import { byNeed, counted, few, Head, Is, jobName, money, needs, Stands, tokensOf, took, well, type Mood } from "./parts";
 import { useSteady } from "./steady";
 import { together, useDays, type Used } from "./used";
@@ -35,7 +35,7 @@ type Ways = ReturnType<typeof useConnections>;
 /** How she is, in one sentence and with whatever needs somebody; then how each connection and part stands, how busy she was, what it took, and the last changes. Each part is for whoever may open its page. */
 export function Overview({ places, told, pages, steps }: { places: Place[]; told: Told; pages: PageName[]; steps: Steps }) {
   const { setup } = told, has = (page: PageName) => pages.includes(page), there = places.filter((x) => !x.retired && isHere(x)), groups = pn("overview.groups", there.filter((x) => x.kind === "unit").length), rooms = pn("overview.rooms", there.filter((x) => x.kind === "room").length);
-  const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), changes = useChanges(has("activity")), now = useNow(), room = useRef<HTMLDivElement>(null), wide = useWide(room);
+  const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), changes = useChanges(whoseChanges(places)), now = useNow(), room = useRef<HTMLDivElement>(null), wide = useWide(room);
   // Until all of them have answered once nothing is said, and what lies below waits with it: it would be pushed down by what comes.
   const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || (has("activity") && !changes.isFetched) || !steps.isFetched;
   // The last changes stand beside how she is where there is room for three, and else come last: read, heard and walked through in that same order.
@@ -279,7 +279,7 @@ function Groups({ length }: Of) {
 
 /** How many of the last changes stand here. */
 const LAST = 6;
-const useChanges = (may: boolean) => useSteady(useInfiniteQuery({ ...panel.changed({}), enabled: may }));
+const useChanges = (whose: Whose | null) => useSteady(useInfiniteQuery({ ...panel.changed(whose, {}), enabled: !!whose }));
 function Lately({ read }: { read: ReturnType<typeof useChanges> }) {
   const first = read.data?.pages[0];
   return (

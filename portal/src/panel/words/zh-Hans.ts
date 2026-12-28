@@ -856,7 +856,6 @@ export const hans: Said = {
   "deed.nothing": "没有记录到调用、工具或消息。",
   "deed.call.failed": "失败",
   "deed.call.timeout": "超时没有响应",
-  "deed.failed": "没有成功，没有更改任何东西。",
   "deed.moved": "更改内容",
   "deed.field": "更改的部分",
   "deed.now": "查看现在的情况",
@@ -954,4 +953,15 @@ export const hans: Said = {
   "own.why.not_allowed": "只有打理 Nora 的人才能这样做。",
 
   "own.why.account_unproven": "这可能是 Nora 已用另一个地址（号码或名称）认识的账户。等到你们同在的聊天室的成员名单显示两者，她才会接受。",
+
+  "con.modelProvider": "模型供应商",
+  "lede.changes": "谁更改过哪项连接，结果如何。",
+  "did.noChange": "还没有人更改过连接。之后的更改会自动在这里出现。",
+  "deed.why.failed": "没有成功，没有更改任何东西。",
+  "deed.why.no_answer": "{name} 没有回应，所以没有任何改变。",
+  "deed.why.waiting": "当时正在试用另一个，所以没有任何改变。",
+  "deed.why.lapsed": "十分钟内没有人继续，所以已经移除。",
+  "deed.why.stale_revision": "期间有其他人更改了这项连接，所以没有任何改变。",
+  "deed.why.not_connected": "当时它已经没有连接，所以没有任何改变。",
+  "deed.why.no_such_attempt": "当时这次尝试已经结束，所以没有任何改变。",
 };

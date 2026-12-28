@@ -1,4 +1,5 @@
 import { expect, test, vi } from "vitest";
+import type { Place } from "../api/managed";
 import { answering, gone, main, open, press, rows, sees } from "./inTest";
 
 const steps = () => [...main().querySelectorAll(".cp-order > li")].map((li) => [...li.children].map((c) => c.textContent).filter(Boolean));
@@ -105,4 +106,42 @@ test("what she did and what was changed are asked for one at a time by their own
   const { sampleFetch } = await import("../api/sample/fetch"), { standing } = await import("../api/sample/manage"), all = standing.places();
   vi.spyOn(standing, "places").mockImplementation(() => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_settings") })));
   for (const path of ["passes/0-0", "configuration-changes/c1", "prices"]) expect([path, (await (await sampleFetch(new Request(`http://nora.test/v1/management/${path}`))).json() as { outcome: string }).outcome]).toEqual([path, "nothing_found"]);
+});
+
+/** One change of a connection, as Nora tells it. */
+const ofConnection = (more: object) => (url: URL) => (url.pathname.endsWith("/configuration-changes/x") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { id: "x", change: "credential_given", subject: "telegram", name: "Telegram", before: null, after: null, at: "2026-12-20T08:00:00Z", by: { id: "person-theo", name: "Theo" }, outcome: "done", reason: null, ...more } })) : null);
+
+test("a change of a connection says what was done with which, how it ended and why, and leads to it", async () => {
+  for (const [more, says] of [
+    [{}, ["Gave a key: Telegram", "Done", undefined]], [{ change: "credential_replaced", outcome: "running" }, ["Replaced a key: Telegram", "Under way", undefined]], [{ change: "connected" }, ["Connected: Telegram", "Done", undefined]],
+    [{ change: "paused" }, ["Paused: Telegram", "Done", undefined]], [{ change: "resumed" }, ["Went on with: Telegram", "Done", undefined]], [{ change: "disconnected" }, ["Disconnected: Telegram", "Done", undefined]],
+    [{ outcome: "failed", reason: "no_answer" }, ["Gave a key: Telegram", "Failed", "Telegram didn't answer, so nothing was changed."]],
+    // What to do about it now is said with the connection, for this was some time ago.
+    [{ outcome: "failed", reason: "stale_revision" }, ["Gave a key: Telegram", "Failed", "Somebody else had changed this connection meanwhile, so nothing was changed."]],
+    [{ outcome: "failed", reason: "a_later_word" }, ["Gave a key: Telegram", "Failed", "It didn't work out, and nothing was changed."]],
+  ] as const) {
+    await open("activity", { item: "change-x", real: ofConnection(more) });
+    expect([head()[0], head()[2], main().querySelector(".note")?.textContent, now(), facts()]).toEqual([...says, "/panel/connections/telegram", {}]);
+    await gone();
+  }
+});
+
+test("a provider without a name of its own is called by what it is, and one that her settings have no more by its name in them", async () => {
+  await open("activity", { item: "change-x", real: ofConnection({ subject: "models", name: "models", outcome: "failed", reason: "turned_away" }) });
+  expect([head()[0], main().querySelector(".note")!.textContent]).toEqual(["Gave a key: Model provider", "Model provider doesn't take it. It was removed."]);
+  await gone();
+  await open("activity", { item: "change-x", real: ofConnection({ subject: "models.older", name: null }) });
+  expect(head()[0]).toBe("Gave a key: older");
+});
+
+test("the address of something she did is on no record for whoever may manage her connections alone, and is not asked for", async () => {
+  const asked: string[] = [], keys = (all: Place[]) => all.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x));
+  await open("activity", { item: "pass-0-0", places: keys, real: (url) => { asked.push(url.pathname); return null; } });
+  expect([main().textContent!.includes("There is no such record."), asked.filter((path) => path.includes("passes"))]).toEqual([true, []]);
+  await gone();
+  await open("activity", { item: "change-c1", places: keys });
+  expect(main().textContent).toContain("There is no such record.");
+  await gone();
+  await open("activity", { item: "change-c7", places: keys });
+  expect(head()[0]).toBe("Replaced a key: Google Maps");
 });

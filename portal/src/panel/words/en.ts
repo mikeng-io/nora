@@ -855,7 +855,6 @@ export const en = {
   "deed.nothing": "No call, tool or message is on record for it.",
   "deed.call.failed": "Failed",
   "deed.call.timeout": "No answer in time",
-  "deed.failed": "It didn't work out, and nothing was changed.",
   "deed.moved": "From and to",
   "deed.field": "What of it",
   "deed.now": "See it as it is now",
@@ -953,4 +952,15 @@ export const en = {
   "own.why.not_allowed": "Only somebody who looks after something of Nora's can do this.",
 
   "own.why.account_unproven": "This may be an account that Nora knows by its other address, a number or a name. She takes it once a member list of a room you share shows both.",
+
+  "con.modelProvider": "Model provider",
+  "lede.changes": "Who changed which connection, and how it ended.",
+  "did.noChange": "Nobody has changed a connection yet. What is changed appears here by itself.",
+  "deed.why.failed": "It didn't work out, and nothing was changed.",
+  "deed.why.no_answer": "{name} didn't answer, so nothing was changed.",
+  "deed.why.waiting": "Another one was being tried at that time, so nothing was changed.",
+  "deed.why.lapsed": "Nobody went on for ten minutes, so it was removed.",
+  "deed.why.stale_revision": "Somebody else had changed this connection meanwhile, so nothing was changed.",
+  "deed.why.not_connected": "It wasn't connected any more, so nothing was changed.",
+  "deed.why.no_such_attempt": "That try was over by then, so nothing was changed.",
 };

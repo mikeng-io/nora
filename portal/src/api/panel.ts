@@ -174,6 +174,9 @@ export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "chan
 /** The same as the list of what she did has it. A setting belongs to no group, and one that was refused changed nothing and has no row. */
 export type Changed = Required<ConfigurationChange> & { what: "change"; kind: "change" };
 export const toChanged = (of: ConfigurationChange): Changed => ({ what: "change", kind: "change", group: null, process: null, field: null, ...of });
+/** Which changes somebody is told: those they could make themselves, so of settings and prices, of connections, or both. Nora goes by their rights alone. Here each has lists of its own, so that nothing read by a right that is gone is shown by the one that is left. */
+export const WHOSE = ["both", "settings", "connections"] as const;
+export type Whose = (typeof WHOSE)[number];
 /** By what the lists are narrowed, by the names Nora takes. A page of one that is narrowed may be empty and the list go on all the same. `by` is asked of changes alone. */
 export type Narrowed = { unit?: string; kind?: NonNullable<Deed["kind"]>; outcome?: Outcome; date?: string; by?: string };
 type Page<T> = { items: T[]; complete: boolean; next_cursor: string | null };
@@ -228,12 +231,13 @@ async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
 }
 
 type Listed<T> = { payload: Page<T> | null };
-const listed = <T, R extends Listed<T>>(what: string, narrowed: Narrowed, ask: (cursor: string | null) => Promise<R>) => infiniteQueryOptions({
-  queryKey: ["managed", "panel", what, narrowed],
+/** `what`: which list it is, and whose. While it is narrowed otherwise what it had is still shown, and never what another had. */
+const listed = <T, R extends Listed<T>>(what: string[], narrowed: Narrowed, ask: (cursor: string | null) => Promise<R>) => infiniteQueryOptions({
+  queryKey: ["managed", "panel", ...what, narrowed],
   queryFn: ({ pageParam }) => ask(pageParam),
   initialPageParam: null as string | null,
   getNextPageParam: (last) => last.payload?.next_cursor ?? null,
-  placeholderData: keepPreviousData,
+  placeholderData: (was, of) => (of?.queryKey.slice(2, -1).join() === what.join() ? was : undefined),
 });
 const after = (cursor: string | null) => (cursor === null ? {} : { cursor });
 
@@ -261,11 +265,11 @@ export const panel = {
   settings: queryOptions({ queryKey: ["managed", "panel", "settings"], queryFn: () => read(api.GET("/v1/management/settings")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
   steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => read(api.GET("/v1/management/set-up-steps")) }),
-  passes: (narrowed: Narrowed) => listed("passes", narrowed, (cursor) => passes(narrowed, cursor)),
+  passes: (narrowed: Narrowed) => listed(["passes"], narrowed, (cursor) => passes(narrowed, cursor)),
   pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => read(api.GET("/v1/management/passes/{id}", { params: { path: { id } } })) }),
-  change: (id: string) => queryOptions({ queryKey: ["managed", "panel", "change", id], queryFn: () => read(api.GET("/v1/management/configuration-changes/{id}", { params: { path: { id } } })).then(({ payload, ...told }) => ({ ...told, payload: payload && toChanged(payload) })) }),
-  acts: (narrowed: Narrowed) => listed("acts", narrowed, (cursor) => ask((s) => s.acts(narrowed, cursor))),
-  changed: (narrowed: Narrowed) => listed("changed", narrowed, (cursor) => changed(narrowed, cursor)),
+  change: (whose: Whose | null, id: string) => queryOptions({ queryKey: ["managed", "panel", "change", whose, id], queryFn: () => read(api.GET("/v1/management/configuration-changes/{id}", { params: { path: { id } } })).then(({ payload, ...told }) => ({ ...told, payload: payload && toChanged(payload) })) }),
+  acts: (narrowed: Narrowed) => listed(["acts"], narrowed, (cursor) => ask((s) => s.acts(narrowed, cursor))),
+  changed: (whose: Whose | null, narrowed: Narrowed) => listed(["changed", `${whose}`], narrowed, (cursor) => changed(narrowed, cursor)),
   usage: (of: Span, grouping: Split) => queryOptions({
     queryKey: ["managed", "panel", "usage", of, grouping],
     queryFn: () => read(api.GET("/v1/management/usage", { params: { query: { grouping, ...(typeof of === "string" ? { month: of } : { days: of }) } } })),
