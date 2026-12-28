@@ -559,9 +559,9 @@ def eval_host_lock_is_this_test_s(
 
 @pytest.fixture(autouse=True)
 def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
-    """A run that ends by a failure can leave its environment open. Whoever retires it, a later
-    test or the garbage collector, writes this test's variables back in the middle of another.
-    So it is retired here, before `monkeypatch` puts the variables back."""
+    """A run that ends by a failure can leave its environment open. The next test to open one
+    retires it, and writes this test's variables back in the middle of its own. So it is retired
+    here, before `monkeypatch` puts the variables back."""
     yield
     left = getattr(socket.socket.connect, "_nora_eval_environment", None)
     if left is not None and left._released():
