@@ -21,7 +21,7 @@ _SHOWN = 20
 _MOST_CHARS = 4096  # Discord refuses a longer description.
 #: A hosted machine, or one service on it, stands still about this long now and then.
 _STILL_SECONDS = 3.0
-_BETWEEN_SECONDS = (2.0, 7.0)
+_BETWEEN_SECONDS = (0.3, 1.2)
 
 
 def under_load(command: list[str]) -> int:
@@ -76,7 +76,8 @@ def _stand_still(tests: int, over: threading.Event) -> None:
         kinds = [[name for name in parts if name == "the tests"],
                  [name for name in parts if "pgvector" in name],
                  [name for name in parts if name != "the tests" and "pgvector" not in name]]
-        name = random.choice(random.choice([kind for kind in kinds if kind]))  # noqa: S311
+        weights = [weight if kind else 0 for weight, kind in zip((2, 2, 1), kinds, strict=True)]
+        name = random.choice(random.choices(kinds, weights)[0])  # noqa: S311 - no secret
         print(f"{time.strftime('%H:%M:%S')} {name} stands still", flush=True)
         _signal("STOP", parts[name])
         try:
