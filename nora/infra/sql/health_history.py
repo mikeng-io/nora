@@ -13,9 +13,11 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import distinct_on
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.domain.platform_state import NOT_SET_UP
 from nora.domain.source_health import (
     OUTCOME_REASONS,
     OUTCOME_STATES,
+    STATUS_SCOPE,
     FaultReason,
     HealthTrack,
     PartNow,
@@ -45,6 +47,22 @@ def _of(s: Any, track: HealthTrack, now_ms: int) -> sa.ColumnElement[bool]:
                    s.outcome != "cleared")
 
 
+def _absent(part: RecordedPart, *, now_ms: int) -> sa.ColumnElement[bool]:
+    """The newest reading of its account, kept for Status alone, says it was never given one."""
+    if not part.needs_account:
+        return sa.false()
+    s = SOURCE_HEALTH_STRETCH.c
+    source = part.tracks[0].source
+
+    def newest(scope: str, column: Any) -> Any:
+        return sa.select(column).where(_of(s, HealthTrack(source, scope), now_ms)).order_by(
+            s.from_ms.desc(), s.id.desc()).limit(1).scalar_subquery()
+
+    return sa.and_(
+        newest(STATUS_SCOPE, s.outcome) == NOT_SET_UP,
+        sa.func.coalesce(newest("", s.until_ms), 0) <= newest(STATUS_SCOPE, s.until_ms))
+
+
 def _begun(
     parts: Sequence[RecordedPart], *, now_ms: int, state_only: Collection[str] = (),
 ) -> Any:
@@ -55,9 +73,12 @@ def _begun(
         sa.cast(sa.null(), sa.BigInteger).label("at_ms") if part.id in state_only
         else sa.select(s.from_ms).where(_of(s, track, now_ms)).order_by(s.from_ms).limit(1)
         .scalar_subquery().label("at_ms"),
+        _absent(part, now_ms=now_ms).label("absent"),
     ) for part in parts for track in part.tracks)).subquery().c
-    return sa.select(firsts.part, sa.func.min(firsts.at_ms).label("first_ms")).group_by(
-        firsts.part).subquery()
+    return sa.select(
+        firsts.part, sa.func.min(firsts.at_ms).label("first_ms"),
+        sa.func.bool_or(firsts.absent).label("absent"),
+    ).group_by(firsts.part).subquery()
 
 
 def _readings(
@@ -198,7 +219,7 @@ class SqlHealthHistory:
         async with self._engine.connect() as conn:
             rows = {row.part: row for row in (await conn.execute(told)).all()}
         told_now = {part.id: _now(rows.get(part.id), start) for part in parts}
-        return {part: PartNow(now.state) if part in state_only else now
+        return {part: PartNow(now.state, absent=now.absent) if part in state_only else now
                 for part, now in told_now.items()}
 
     async def past(
@@ -212,25 +233,29 @@ class SqlHealthHistory:
         newest = sa.select(found).where(found.c.rank != _OK).order_by(
             found.c.at_ms.desc()).limit(limit + 1).subquery()
         known = _begun((part,), now_ms=now_ms)
-        told = sa.select(known.c.first_ms, newest).select_from(
+        told = sa.select(known.c.first_ms, known.c.absent, newest).select_from(
             known.outerjoin(newest, sa.true())).order_by(newest.c.at_ms.desc())
         async with self._engine.connect() as conn:
             rows = (await conn.execute(told)).all()
+        absent = bool(rows[0].absent)
         if rows[0].first_ms is None:
-            return PartPast((), now_ms, now_ms)
+            return PartPast((), now_ms, now_ms, absent)
         start = max(start, rows[0].first_ms)
         stretches = tuple(
             Stretch(_STATES[r.rank], _reason(r.reason), r.at_ms, r.until_ms)
             for r in rows[:limit] if r.rank is not None)
         if len(rows) > limit:
             start = stretches[-1].from_ms
-        return PartPast(stretches, start, now_ms)
+        return PartPast(stretches, start, now_ms, absent)
 
 
 def _now(row: Any, start_ms: int) -> PartNow:
     """A state that was already there at `start_ms` began at a time nobody looked for."""
-    if row is None or row.rank is None:
-        return PartNow(recorded_since_ms=row.first_ms if row is not None else None)
+    if row is None:
+        return PartNow()
+    if row.rank is None:
+        return PartNow(recorded_since_ms=row.first_ms, absent=bool(row.absent))
     state = _STATES[row.rank]
     dated = state != "ok" and row.at_ms > start_ms
-    return PartNow(state, _reason(row.reason), row.at_ms if dated else None, row.first_ms)
+    return PartNow(state, _reason(row.reason), row.at_ms if dated else None, row.first_ms,
+                   bool(row.absent))

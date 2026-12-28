@@ -217,6 +217,23 @@ def _degraded(entry: dict) -> bool:
     return entry.get("state") == "degraded" or bool(entry.get("degraded"))
 
 
+def _platform_warning(name: str, entry: dict) -> str | None:
+    """One platform's line, None when nothing is to be said of it."""
+    if entry.get("state") == "not_set_up":
+        return (f"WARNING: platform {name} is not set up: it has never had an account, so it waits"
+                " — nothing to mend unless it should have one")
+    if entry.get("detail") in ("account_lost", "account_unread"):
+        lost = ("HAS LOST ITS ACCOUNT" if entry["detail"] == "account_lost"
+                else "has no account, and her record could not say whether it had one")
+        return (f"WARNING: platform {name} {lost}: it hears and sends nothing and does not come"
+                " back by itself — connect it again")
+    if not (_degraded(entry) or entry.get("connected") is False):
+        return None
+    return (f"WARNING: platform {name} is {'degraded' if _degraded(entry) else 'not connected'}"
+            f" ({entry.get('detail') or 'no reason given'})"
+            " — Nora is healthy and serving the other platforms; it rejoins by itself")
+
+
 def platform_warnings(rows: list[dict]) -> list[str]:
     """WARNING lines for every platform Nora's `/health` tells as away. Never a failure: she serves
     the others, and the release did not cause it (docs/design/platform/liveness.md «Gaps and
@@ -241,13 +258,8 @@ def platform_warnings(rows: list[dict]) -> list[str]:
         " — Nora is healthy; every scope reads as unavailable until it is fixed"
     ]
     return warnings + [
-        f"WARNING: platform {name} is "
-        f"{'degraded' if _degraded(entry) else 'not connected'}"
-        f" ({entry.get('detail') or 'no reason given'})"
-        " — Nora is healthy and serving the other platforms; it rejoins by itself"
-        for name, entry in sorted(platforms.items())
-        if isinstance(entry, dict)
-        and (_degraded(entry) or entry.get("connected") is False)
+        line for name, entry in sorted(platforms.items())
+        if isinstance(entry, dict) and (line := _platform_warning(name, entry))
     ]
 
 

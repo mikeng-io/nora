@@ -73,6 +73,7 @@ from nora.platform.bridge.serving import (
     bridge_part,
     end_serving,
     health_parts,
+    serve_not_set_up,
     services_from_env,
 )
 from nora.platform.signal.bridge_reads import SignalReads
@@ -650,6 +651,12 @@ def _bootstrap_secrets() -> list[str]:
 
 
 async def supervise() -> None:
+    if not os.environ.get("SIGNAL_ACCOUNT"):
+        # No account: it waits, and signal-cli is not started.
+        await serve_not_set_up(
+            PLATFORM, services=services_from_env(os.environ),
+            port=int(os.environ.get("NORA_BRIDGE_PORT", "18090")))
+        return
     await run(BridgeConfig.from_env())
     sys.exit(1)  # it ended by itself
 

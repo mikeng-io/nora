@@ -14,6 +14,13 @@ and policy reload every three seconds after validation. Config and secrets requi
 recreation. They are not hot reloaded. See the
 [contract amendment](../adr/0033-private-secrets-and-model-endpoints.md) (DEC-325).
 
+A `policy.toml` that lists no conversation is a first set-up only, where nothing was ever
+allowed. A reload to it is refused while the running policy has conversations. With a
+platform on, Nora does not start on it where an earlier file listed rooms, so what waits
+for her keeps waiting; a restarting publisher keeps the last confirmed rooms for a day,
+then withholds the list, and is unready throughout. To stop listening somewhere, switch
+that platform off.
+
 Doctrine, dreamer content, runtime skills and every other application file come from the image;
 the deploy refuses a bind mount of doctrine or dreamer content. OAuth refresh state and platform
 registrations are persistent data and survive image replacement.

@@ -102,7 +102,7 @@ persons = ["miles"]
 # literal is present so a template drift fails the test, not silently passes.
 _SIGNAL_ENABLED_LINE = (
     "enabled = true                   "
-    "# false with no other platform enabled refuses to start"
+    "# without SIGNAL_ACCOUNT its bridge waits, not set up"
 )
 
 _POLICY_GUILD = f"""\
@@ -632,10 +632,8 @@ async def test_write_is_temp_fsync_rename_dirsync(example_config_path: Path, mon
 
     await pub.tick()
 
-    assert [Path(dst) for _, dst in replaces] == [
-        pub.target.with_suffix(".room-units.json"), pub.target,
-        pub.target.with_suffix(".last-good.json"),
-    ]
+    assert [Path(dst) for _, dst in replaces] == [pub.target.with_suffix(end) for end in (
+        ".had-rooms", ".room-units.json", ".json", ".last-good.json")]
     assert all(Path(tmp).parent == pub.out_dir for tmp, _ in replaces) and len(fsyncs) >= 6
     # no temp litter, and the landed file parses to the contract shape
     assert not [p for p in pub.out_dir.iterdir() if p.suffix == ".tmp"]

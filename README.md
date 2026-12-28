@@ -126,7 +126,7 @@ process and store and how they connect.
 - **Circles stay apart.** Rooms are grouped into circles, such as family and
   work, and nothing she learns in one is read in another.
 - **Each room decides.** Policy sets who she listens to, what may be said where
-  and whether she may speak unasked. She refuses to start if it allows nothing.
+  and whether she may speak unasked. Where it allows nothing, she answers nobody.
 
 [Trust and privacy](docs/guide/trust-and-privacy.md) says what is guaranteed by
 code and what is not.

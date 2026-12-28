@@ -58,12 +58,12 @@ def test_the_overlay_runs_one_unpublished_bridge_on_the_private_network():
     bridge = overlay["services"]["telegram-bridge"]
     assert "ports" not in bridge and bridge["networks"] == ["nora"]
     env = dict(e.split("=", 1) for e in bridge["environment"])
-    assert env["NORA_BRIDGE_ACCOUNT_KEY"].startswith("${TELEGRAM_BRIDGE_ACCOUNT_KEY:?")
-    assert env["TELEGRAM_BOT_TOKEN"].startswith("${TELEGRAM_BOT_TOKEN:?")
+    # Neither is demanded: without a token the bridge waits, and with one it demands the leg.
+    assert env["NORA_BRIDGE_ACCOUNT_KEY"] == "${TELEGRAM_BRIDGE_ACCOUNT_KEY:-}"
+    assert env["TELEGRAM_BOT_TOKEN"] == "${TELEGRAM_BOT_TOKEN:-}"  # noqa: S105 — no secret
     projection = dict(e.split("=", 1) for e in overlay["services"]["bridge-projection"]
                       ["environment"])
-    assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"].startswith(
-        "${TELEGRAM_BRIDGE_ACCOUNT_KEY:?")
+    assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"] == "${TELEGRAM_BRIDGE_ACCOUNT_KEY:-default}"
     assert overlay["services"]["nora"]["environment"] == [
         "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}"]
 

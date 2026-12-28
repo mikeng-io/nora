@@ -14,6 +14,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nora.domain.model_answers import ModelAnswers
+from nora.domain.platform_state import NOT_SET_UP
 from nora.domain.ports import AdapterHealth, SourceHealthLog
 from nora.domain.source_health import STATUS_SCOPE
 
@@ -75,7 +76,12 @@ class AdapterHealthRecorder:
         self, health: AdapterHealth, *, scope: str = "", since: float | None = None,
     ) -> None:
         """Record a state change, or a steady state when its reading is due. A change known to have
-        begun at `since` is dated at the full minute after it, once that is over."""
+        begun at `since` is dated at the full minute after it, once that is over. A platform that
+        was never set up has no health: only Status is told that it is not."""
+        if health.detail == NOT_SET_UP:
+            # Under the status scope, which is no evidence for memory or for having been up.
+            await self._transition(health.platform, STATUS_SCOPE, NOT_SET_UP, "")
+            return
         await self._transition(
             health.platform, scope, state_of(health, stale_after=self._stale_after), health.detail,
             since=since,
