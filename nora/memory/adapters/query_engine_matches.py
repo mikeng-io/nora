@@ -6,7 +6,6 @@ from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from operator import attrgetter
 from time import monotonic
 from typing import Any
 
@@ -289,7 +288,8 @@ async def time_matches(
         # One more than the places tells that there are others.
         told = await _told(read, _of_time(read, request), limit + 1, by_source=True)
     # The sources of a kind take turns, and then the kinds do.
-    chosen = _by_turns(_by_turns(told.rows, attrgetter("source")), attrgetter("kind"))[:limit]
+    by_source = _by_turns(told.rows, lambda row: row.source)
+    chosen = _by_turns(by_source, lambda row: row.kind)[:limit]
     return tuple(chosen), len(told.rows), told.whole, told.unavailable
 
 
