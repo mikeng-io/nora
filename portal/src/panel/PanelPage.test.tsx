@@ -74,7 +74,7 @@ test.each(["overview", "connections", "behaviour", "instance", "audit-log", "usa
   const kept = () => client.getQueryCache().getAll().filter((x) => x.state.data !== undefined).map((x) => x.queryKey.slice(0, 3).join(" ")).filter((key) => key === "managed setup" || key.startsWith("managed panel"));
   expect(kept()).toContain("managed setup");
   // One of a list, which has an address of its own.
-  if (page === "audit-log") { const { panel } = await import("../api/panel"); await client.prefetchQuery(panel.pass("0-0")); await client.prefetchQuery(panel.change("both", "c1")); expect(kept()).toEqual(expect.arrayContaining(["managed panel pass", "managed panel change"])); }
+  if (page === "audit-log") { const { panel } = await import("../api/panel"); await client.prefetchQuery(panel.pass(`wake:${"1".padStart(64, "0")}`)); await client.prefetchQuery(panel.change("both", "1".padStart(32, "0"))); expect(kept()).toEqual(expect.arrayContaining(["managed panel pass", "managed panel change"])); }
   all = false;
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect(menu()).toEqual(["People", "Groups and rooms", "Health"]));

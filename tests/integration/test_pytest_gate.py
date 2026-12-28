@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import signal
 import subprocess
@@ -293,15 +294,26 @@ def test_failed_run_keeps_a_cost_receipt_without_double_counting_workers(tmp_pat
 
 def test_a_test_that_ends_its_worker_is_named_and_the_run_ends(tmp_path):
     root = _project(tmp_path)
+    # The two files with the most tests are given out first, one to each worker.
+    more = "\ndef test_second(): ...\ndef test_third(): ...\n"
     (root / "test_a_crash.py").write_text(
-        "import os, signal\n\ndef test_crash():\n    os.kill(os.getpid(), signal.SIGKILL)\n"
+        "import os, pathlib, signal, time\n\ndef test_crash():\n"
+        "    while not pathlib.Path('began').exists():\n        time.sleep(0.01)\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n" + more
     )
     for name in "bcdefg":  # work that still waits when the worker is lost
         shutil.copy(root / "test_generated.py", root / f"test_{name}.py")
+    (root / "test_a_long.py").write_text(
+        "import pathlib, time\ndef test_long():\n"
+        "    pathlib.Path('began').touch()\n    time.sleep(5)\n" + more)
     command, = gate.phases([str(root)], 2)
-    result = _pytest(root, *command[4:])
+    result = _pytest(root, *command[4:], "-o", "still_running_seconds=1")
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "crashed while running 'test_a_crash.py::test_crash'" in result.stdout
+    _, crash, after = result.stdout.partition("crashed while running 'test_a_crash.py::test_crash'")
+    assert crash, result.stdout
+    running = r"still running after \d+ s: (\S+)"
+    assert "test_a_long.py::test_long" in re.findall(running, result.stdout)
+    assert "test_a_crash.py::test_crash" not in re.findall(running, after)
     assert "1 failed" in result.stdout
 
 
@@ -321,7 +333,7 @@ def test_a_worker_lost_before_it_has_a_test_leaves_no_green_run(tmp_path, lost):
 
 def test_a_test_that_goes_on_is_named_while_it_runs(tmp_path):
     root = _project(tmp_path)
-    (root / "test_long.py").write_text("import time\ndef test_long():\n    time.sleep(1.5)\n")
+    (root / "test_long.py").write_text("import time\ndef test_long():\n    time.sleep(5)\n")
     result = _pytest(root, "-n", "2", "-o", "still_running_seconds=0.5")
     assert result.returncode == 0, result.stdout + result.stderr
     assert "s: test_long.py::test_long" in result.stdout.partition("3 passed")[0]

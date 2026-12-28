@@ -9,6 +9,7 @@ const NOW: [RegExp, string][] = [
   [/^\/login$/, "/sign-in"],
   [/^\/status$/, "/health"],
   [/^\/panel\/activity(\/.*)?$/, "/panel/audit-log$1"],
+  [/^(\/panel\/set-up\/(?:own|second))_(account|model)$/, "$1-$2"],
   [/^(\/documents\/[^/]+)\/history$/, "$1"],
   [/^(\/documents\/[^/]+)\/revisions\/(\d+)$/, "$1?version=$2"],
 ];

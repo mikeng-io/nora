@@ -52,7 +52,13 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
   [540, "friends", "liked"],
 ];
 const DAYS = 9;
-const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter(([, , told], i) => day === 0 || ((i * 7 + day * 3) % 5 !== 0 && (typeof told === "string" || told.reason !== "restarted"))).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+// Stable across pagination and detail reads. Wake.id and review_pass use different lengths.
+const sampleId = (day: number, i: number, told: Told | Act["act"]) => {
+  const hex = (day * DAY.length + i + 1).toString(16);
+  if (typeof told === "string") return hex.padStart(32, "a");
+  return told.occasion === "review" ? `review:${hex.padStart(32, "0")}` : `wake:${hex.padStart(64, "0")}`;
+};
+const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter(([, , told], i) => day === 0 || ((i * 7 + day * 3) % 5 !== 0 && (typeof told === "string" || told.reason !== "restarted"))).map(([minutes, group, told], i) => ({ id: sampleId(day, i, told), at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 /** What some tools were used for, counted by what they are about. */
 const about = (uses: string[]) => { const n = new Map<PassItem["looks"][number]["kind"], number>(); for (const tool of uses) { const [kind, does] = TOOLS[tool]!; if (does === "looks") n.set(kind, (n.get(kind) ?? 0) + 1); } return [...n].map(([kind, count]) => ({ kind, count })); };
 const usesOf = new Map<string, string[]>();
@@ -60,7 +66,7 @@ const passed = () => did().flatMap(({ id, at, group, told }, i, all): PassItem[]
   if (typeof told === "string") return [];
   const { uses, ...of } = told, later = all.slice(0, i).findLast((x) => typeof x.told !== "string" && x.group === group && x.told.occasion === "wake");
   usesOf.set(id, uses);
-  return [{ ...of, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21", tools: [...new Set(uses)], looks: about(uses), taken_up_again: told.reason === "restarted" && later ? { id: later.id, began_at: later.at } : null }];
+  return [{ ...of, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: id.slice(-32), tools: [...new Set(uses)], looks: about(uses), taken_up_again: told.reason === "restarted" && later ? { id: later.id, began_at: later.at } : null }];
 });
 const acted = () => did().flatMap(({ id, at, group, told }): Act[] => (typeof told === "string" ? [{ id, what: "act", at, kind: "act", group, outcome: "done", act: told }] : []));
 const LONG = 25;
@@ -101,7 +107,7 @@ export const changed = (cursor: string | null, told: Tells = () => true) => narr
 const TAKES: [job: string, model: string, group: keyof typeof GROUPS, calls: number, input: number, cached: number, output: number, untold: number][] = [
   ["talking", "talker-large", "friends", 61, 254, 213, 7.2, 0], ["talking", "talker-large", "books", 26, 96, 79, 2.6, 1],
   ["remembering", "thinker-small", "friends", 118, 1_640, 1_190, 41, 0], ["remembering", "thinker-small", "books", 54, 760, 540, 18, 0],
-  ["looking", "looker-1", "friends", 13, 25, 0, 3.1, 0], ["listening", "hearer-2", "friends", 4, 0, 0, 0, 4],
+  ["looking", "looker-1", "friends", 13, 25, 0, 3.1, 0], ["listening", "hearer/2", "friends", 4, 0, 0, 0, 4],
 ];
 /** How busy a day was beside a usual one: more at the end of a week, and never two alike. */
 const busy = (day: number) => 0.62 + ((day * 37) % 11) / 18 + ([5, 6].includes(new Date(day * 86_400_000).getUTCDay()) ? 0.45 : 0);
@@ -121,7 +127,7 @@ export function usage(of: Span, grouping: Split): Whole<UsageItem> {
     const sum = (what: Exclude<keyof ReturnType<typeof took>, "cost">) => some.reduce((n, s) => n + s[what], 0), costs = new Map<string, UsageItem["costs"][number] & { sum: number }>();
     for (const { cost } of some) if (cost) { const kind = `${cost.currency}/${cost.list_price}`, sum = (costs.get(kind)?.sum ?? 0) + cost.amount; costs.set(kind, { ...cost, sum, amount: String(sum) }); }
     return {
-      id: value === null ? `${month}/no-unit` : `${month ?? `last-${of}-days`}/${grouping}/${value}`, month, days: month ? null : (of as Length), grouping, value, name: grouping === "unit" ? (Object.values(GROUPS).find((g) => g.id === value)?.name ?? null) : null,
+      id: value === null ? `${month}/no-unit` : `${month ?? of}/${grouping}/${value}`, month, days: month ? null : (of as Length), grouping, value, name: grouping === "unit" ? (Object.values(GROUPS).find((g) => g.id === value)?.name ?? null) : null,
       calls: sum("calls"), failed_calls: sum("failed_calls"), input_tokens: sum("input_tokens"), cached_tokens: sum("cached_tokens"), output_tokens: sum("output_tokens"), calls_without_tokens: sum("calls_without_tokens"), calls_without_price: sum("calls_without_price"),
       costs: [...costs.values()].map(({ sum: _, ...cost }) => cost), calls_without_served_model: 0,
     };
@@ -146,7 +152,7 @@ export function counts(length: Length): PassCounts {
   let share = 0;
   const hours = CLOCK.map((beat, hour) => { share += beat; return { hour, ...(Object.fromEntries(DID.map((did) => { const upTo = Math.round((whole[did] * share) / beats), here = upTo - gone[did]; gone[did] = upTo; return [did, here]; })) as Counts) }; });
   return {
-    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map((one) => of(one, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
+    id: String(length), days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map((one) => of(one, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
     units: (sampleState.anew ? [] : USUAL).map((one) => ({ unit: GROUPS[one[0]].id, unit_name: GROUPS[one[0]].name, ...sum(asked.map((day) => of(one, day))) })),
     ...(sampleState.anew ? { middle_seconds: null, middle_seconds_before: null, uncounted: 0 } : { middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2 }), uncounted_before: 0,
   };

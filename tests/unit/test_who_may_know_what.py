@@ -326,6 +326,11 @@ async def test_who_may_look_at_a_room_without_being_in_it_says_nothing_there(unn
         assert clearance.locates({ANNA}) and not clearance.locates({DORA})
 
 
+async def test_a_private_chat_hears_nothing_of_a_group_its_holder_is_not_in() -> None:
+    where = {"lineage": _whereabouts(BEN), "on": {GAMES}, "circles": SHARING}
+    assert await _asks(ANNA, **where) and not await _asks(CARL, **where)
+
+
 async def test_a_saved_place_is_named_to_a_stranger_only_where_somebody_there_shares() -> None:
     for circles, told in ((SHARING, True), ((frozenset({DORA}),), False), ((), False)):
         assert await _asks(FRIENDS, live=WITH_STRANGER, source="presence_places", on={FRIENDS},
@@ -333,8 +338,11 @@ async def test_a_saved_place_is_named_to_a_stranger_only_where_somebody_there_sh
 
 
 async def test_a_position_that_names_nobody_is_told_to_nobody() -> None:
-    raw = [["presence", "", None]]
-    assert await _open_to(lineage=raw, on={FRIENDS}, circles=SHARING) == set()
+    _, unit, _ = await _access().authority(
+        ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), frozenset(), None)
+    for raw in ([["presence", "", None]], [["presence", None, None]]):
+        assert await _open_to(lineage=raw, on={FRIENDS}, circles=SHARING) == set()
+        assert not unit.clearance.permits(raw, origin=None, source="claim")
 
 
 async def test_what_is_about_two_people_needs_one_group_that_may_hear_of_both() -> None:

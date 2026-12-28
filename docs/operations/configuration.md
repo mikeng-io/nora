@@ -238,6 +238,9 @@ service refuses to start (`managed presence requires explicit circle selection`)
 
 ## The database connection
 
+Nora needs **PostgreSQL 18 or newer**; Compose brings it. On an older server she does not start, changes nothing and
+says so, and the release before still runs with that database.
+
 An installation that says nothing migrates at every start, keeps connections in a
 pool and does not check who the server is. Three settings change that.
 
