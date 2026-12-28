@@ -17,13 +17,14 @@ from pydantic import ValidationError
 
 from nora.agent.live_looks import unmade
 from nora.calls.adapters.requests import CallRequests
-from nora.calls.app.page_stream import FaceInView, Faces, InView
+from nora.calls.app.page_stream import FaceInView, Faces, InView, NameRefused
 from nora.calls.app.pass_stream import (
     FROM_HOST,
     FROM_PASS,
     MAX_HOST_BYTES,
     PASSES_PATH,
     DropLook,
+    FaceNamed,
     FromPass,
     HeardSoFar,
     LineEnded,
@@ -74,6 +75,10 @@ class Watching(Protocol):
 
     def claim(self) -> None:
         """The caller says that the one unknown face in view is theirs."""
+        ...
+
+    async def name(self, number: int, name: str) -> bool:
+        """The caller says who the face with this number is. False when a member is called so."""
         ...
 
     async def run(
@@ -232,6 +237,8 @@ class _Conversation:
                 self._watching.off()
             case OwnFace() if self._watching is not None:
                 self._watching.claim()
+            case FaceNamed() if self._watching is not None:
+                self._start(self._named(self._watching, told), NameRefused(reason="unavailable"))
 
     async def _said(self, told: Said) -> None:
         number = self._numbers.get(told.line)
@@ -275,6 +282,12 @@ class _Conversation:
                 await self._tell(RequestState(id=asked.id, state=state, text=text))
                 return
 
+    async def _named(self, watching: Watching, told: FaceNamed) -> None:
+        if self._call.refuses(told.name) is not None:
+            await self._tell(NameRefused(reason="unavailable"))
+        elif not await watching.name(told.number, told.name):
+            await self._tell(NameRefused(reason="member"))
+
     async def _in_view(self, who: WhoIsInView) -> None:
         await self._tell(_people(who))
 
@@ -282,7 +295,8 @@ class _Conversation:
         await self._tell(PictureFaces(number=picture.picture, faces=Faces(
             took_seconds=picture.took_seconds,
             faces=[FaceInView(
-                number=face.number, name=face.name, box=face.box, joined=face.joined,
+                number=face.number, name=face.name, by_caller=face.by_caller, box=face.box,
+                joined=face.joined,
                 pictures=face.pictures, steady=face.steady, likeness=face.likeness,
                 score=face.score, turn=face.turn, sharpness=face.sharpness, size=face.size)
                 for face in picture.faces])))
@@ -338,7 +352,10 @@ def _in_words(who: WhoIsInView) -> str:
 
 def _person(one: PersonInView) -> str:
     """By the number the picture is marked with, for a name may be one that cannot be drawn."""
-    return "one person you do not know" if one.name is None else f"{one.name} (marked {one.number})"
+    if one.name is None:
+        return "one person you do not know"
+    said = "; the person you are talking with told you who it is" if one.by_caller else ""
+    return f"{one.name} (marked {one.number}{said})"
 
 
 def _listed(names: tuple[str, ...]) -> str:

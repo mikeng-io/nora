@@ -29,6 +29,8 @@ from nora.calls.app.page_stream import (
     Line,
     Looked,
     Looking,
+    NameFace,
+    NameRefused,
     Opened,
     Picture,
     Quiet,
@@ -41,6 +43,7 @@ from nora.calls.app.page_stream import (
 from nora.calls.app.pass_stream import (
     CALL_REQUEST,
     DropLook,
+    FaceNamed,
     FromHost,
     FromPass,
     HeardSoFar,
@@ -249,6 +252,9 @@ class HostCall:
                 case ThatsMe() if self._knows_faces:
                     self._last = self._clock()
                     await self._held.tell(OwnFace())
+                case NameFace() if self._knows_faces:
+                    self._last = self._clock()
+                    await self._held.tell(FaceNamed(number=told.number, name=told.name))
                 case Heard():
                     line = self._lines.get(told.line)
                     if line is not None and (line.cut or line.whole):
@@ -334,6 +340,8 @@ class HostCall:
                     await self._between()
                 case PictureFaces():
                     await self._faces(told)
+                case NameRefused():
+                    await self._page.say(told)
                 case PassEnded():
                     return told.reason
         return "unavailable"

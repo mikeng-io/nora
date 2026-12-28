@@ -18,6 +18,10 @@ MAX_TEXT_BYTES = MAX_PICTURE_CHARS + 1024
 
 LineId = Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9-]{1,64}$")]
 Word = Annotated[str, StringConstraints(max_length=48)]
+#: A name and nothing that the line of who is in view is built with, or it could say more than one.
+FaceName = Annotated[str, StringConstraints(
+    strip_whitespace=True, min_length=1, max_length=40,
+    pattern="^[\\w '\u2019.\u00b7-]*[^\\W\\d_][\\w '\u2019.\u00b7-]*$")]
 
 
 class _FromPage(BaseModel):
@@ -45,6 +49,14 @@ class ThatsMe(_FromPage):
     type: Literal["thats_me"]
 
 
+class NameFace(_FromPage):
+    """The person says who one in view is whom she does not know. It holds for this call."""
+
+    type: Literal["name_face"]
+    number: Annotated[int, Field(ge=1, description="The face's number in `faces`.")]
+    name: FaceName
+
+
 class Heard(_FromPage):
     """How much of one of her lines came out of the device, told when it ends or is cut off."""
 
@@ -66,7 +78,8 @@ class HangUp(_FromPage):
 
 
 FromPage = Annotated[
-    Picture | CameraOff | ThatsMe | Heard | Stay | HangUp, Field(discriminator="type")]
+    Picture | CameraOff | ThatsMe | NameFace | Heard | Stay | HangUp,
+    Field(discriminator="type")]
 FROM_PAGE: TypeAdapter[FromPage] = TypeAdapter(FromPage)
 
 
@@ -134,6 +147,8 @@ class FaceInView(BaseModel):
 
     number: int = Field(description="Stays with the face for as long as it is followed.")
     name: str | None = Field(description="Null for somebody she does not know.")
+    by_caller: bool = Field(
+        description="Whether the name is only what `name_face` said, which can be said anew.")
     box: tuple[float, float, float, float] = Field(
         description="Left, top, width and height, as shares of the picture as it was sent.")
     joined: Literal["likeness", "place", "new"] = Field(
@@ -156,6 +171,15 @@ class Faces(BaseModel):
     type: Literal["faces"] = "faces"
     faces: list[FaceInView]
     took_seconds: float = Field(description="How long finding and comparing them took.")
+
+
+class NameRefused(BaseModel):
+    """What `name_face` said is not taken."""
+
+    type: Literal["name_refused"] = "name_refused"
+    reason: Literal["member", "unavailable"] = Field(
+        description="`member`: somebody of the unit is called so, and only their own consent has "
+                    "her know them by face.")
 
 
 class Asked(BaseModel):
@@ -183,6 +207,7 @@ class Ended(BaseModel):
 
 
 ToPage = Annotated[
-    Opened | Speaking | Line | Stop | Looking | Looked | InView | Faces | Asked | Quiet | Ended,
+    Opened | Speaking | Line | Stop | Looking | Looked | InView | Faces | NameRefused | Asked
+    | Quiet | Ended,
     Field(discriminator="type")]
 TO_PAGE: TypeAdapter[ToPage] = TypeAdapter(ToPage)

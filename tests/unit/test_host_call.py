@@ -19,6 +19,7 @@ from nora.calls.app.page_stream import (
     HangUp,
     Heard,
     InView,
+    NameFace,
     Picture,
     Stay,
     ThatsMe,
@@ -123,7 +124,7 @@ class _Call:
     async def looked_at(self, number: int, *names: str) -> None:
         """The pass says who is in the picture that came with this number."""
         self.held.come.put_nowait(PictureFaces(number=number, faces=Faces(
-            took_seconds=0.03, faces=[FaceInView(
+            took_seconds=0.03, faces=[FaceInView(by_caller=False,
                 number=1, name=name, box=(0.1, 0.1, 0.2, 0.2), joined="new", pictures=2,
                 steady=None, likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
                 for name in names])))
@@ -416,12 +417,13 @@ async def test_a_picture_goes_to_the_model_and_to_the_pass_only_where_faces_are_
         await call.settle()
         call.page.come.put_nowait(Picture(type="picture", jpeg="/9j/4AAQ"))
         call.page.come.put_nowait(ThatsMe(type="thats_me"))
+        call.page.come.put_nowait(NameFace(type="name_face", number=3, name="Paul"))
         call.page.come.put_nowait(CameraOff(type="camera_off"))
         await call.settle()
         # With the camera off, one that still waited for its marks is not given at all.
         assert call.pictures() == ([] if knows else [b"\xff\xd8\xff\xe0\x00\x10"])
         assert [m.type for m in call.held.told] == (
-            ["seen", "own_face", "unseen"] if knows else [])
+            ["seen", "own_face", "face_named", "unseen"] if knows else [])
         call.running.cancel()
 
 

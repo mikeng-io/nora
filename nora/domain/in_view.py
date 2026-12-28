@@ -3,6 +3,8 @@ the picture»): each picture's faces as they are followed, and who is there once
 
 from __future__ import annotations
 
+import re
+import unicodedata
 from dataclasses import dataclass
 from typing import Literal
 
@@ -15,7 +17,8 @@ Joined = Literal["likeness", "place", "new"]
 @dataclass(frozen=True, slots=True)
 class FaceInPicture:
     """One face of one picture. `number` is that of the followed face and stays with it. What is
-    measured is told of everybody, `likeness` to a person's references only of whom is named."""
+    measured is told of everybody, `likeness` to a person's references only of whom is named.
+    `by_caller`: the name is what the caller said in this call, and of nobody she knows."""
 
     number: int
     name: str | None
@@ -28,6 +31,7 @@ class FaceInPicture:
     turn: float
     sharpness: float
     size: int
+    by_caller: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -46,6 +50,7 @@ class PersonInView:
     number: int
     name: str | None
     came_back: bool = False
+    by_caller: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,3 +62,16 @@ class WhoIsInView:
     people: tuple[PersonInView, ...] = ()
     left: tuple[str, ...] = ()
     may_be_caller: bool = False
+
+
+def may_mean(said: str, called: str) -> bool:
+    """Whether a name that is said may be that of somebody `called` so: every word of it is one of
+    theirs, or, where names are written without spaces, it is a part of theirs."""
+    one, other = _words(said), _words(called)
+    return bool(one) and (
+        set(one) <= set(other) or "".join(one) == "".join(other)
+        or (not said.isascii() and "".join(one) in "".join(other)))
+
+
+def _words(name: str) -> list[str]:
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", name).casefold())
