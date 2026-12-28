@@ -7,9 +7,11 @@ import sqlalchemy as sa
 
 from nora.domain.mobility import Trip
 from nora.domain.presence import SavedPlace
+from nora.infra.sql.aggregate_crossings import SqlAggregateCrossings
 from nora.infra.sql.aggregate_writes import COMPUTED_TABLES
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope
 from nora.infra.sql.mobility import SqlMobilityStore
 from nora.infra.sql.presence import PresenceStore
@@ -326,6 +328,18 @@ async def test_what_is_taken_back_in_one_unit_costs_no_unit_its_places(engine, s
     assert (await live(engine, stays))["presence_derived_places"] == 2
     assert (await live(engine, stays))["presence_occupancy"] >= 12
     assert await worked_out(engine, added) == had
+
+
+async def test_an_unusual_stay_is_told_only_where_it_is_unusual(engine):
+    both = Rollup(engine, "a-stays", "a-stays", "z-other")
+    await both.days(0, 1)
+    await both.run(1)
+    [stay, *_] = await both.mobility.stays_for_subject(subject_id=PERSON)
+    build = (await both.store.current_build()).id
+    await SqlAggregateCrossings(engine).publish_crossings(build, [("z-other", stay)])
+    told = {unit: [one.kind for one in await SqlGraphStimuli(engine).read(unit)
+                   if one.kind == "aggregate_crossing"] for unit in ("a-stays", "z-other")}
+    assert told == {"a-stays": [], "z-other": ["aggregate_crossing"]}
 
 
 async def test_what_is_of_no_unit_is_not_carried_over_when_no_unit_is_on(engine):

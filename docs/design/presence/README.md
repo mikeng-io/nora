@@ -110,7 +110,7 @@ agree.
   either reaches the other.
 - Each unit a person is in has a copy of its own of their stays and trips, and of the places,
   hours and routes computed over them. Each is computed for the units the person is in now, from the
-  stays that unit itself holds: nothing in it changes for what another unit holds or lacks. So a unit
+  stays that unit itself holds: nothing in it is lost for what another unit holds or lacks. So a unit
   somebody has just joined learns their places from then on, until a rebuild gives it all of them.
   What a [unit that is off](../identity/resources.md) holds stays as it is, through a rebuild too.
 - Each presence event references [source coverage](../cognition/observation.md#source-coverage)
