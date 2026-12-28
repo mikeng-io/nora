@@ -18,6 +18,7 @@ from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.gallery_notices import holds_any, tell_media, text_array
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.old_index import drop_message_copy, drop_social_copy
 from nora.infra.sql.schema import MESSAGES, METADATA, SOCIAL_ITEM, SOURCE_HEALTH
 from nora.infra.sql.schema_source_health import SOURCE_HEALTH_STRETCH
 from nora.infra.sql.source_coverage import epoch_millis
@@ -82,6 +83,7 @@ async def hide_message_in(
     ).values(hidden_at=now_ms).returning(c.id))
     if hidden is None:
         return False
+    await drop_message_copy(conn, message_id)
     if exchanges is not None:
         await exchanges.refresh_message(conn, message_id)
     if on_evidence_revoked is not None and scope is not None:
@@ -220,6 +222,10 @@ async def tombstone_items(
             async with conn.begin_nested():
                 items = [(table, row), *await _cascade_items(conn, table, [row])]
                 await _mark_expired(conn, items)
+                if table is MESSAGES:
+                    await drop_message_copy(conn, row["id"])
+                elif table is SOCIAL_ITEM:
+                    await drop_social_copy(conn, row["network"], row["item_id"])
                 await conn.execute(sa.delete(table).where(_key_match(primary_key, [row])))
         except sa.exc.IntegrityError as exc:
             if not skip_blocked or getattr(exc.orig, "sqlstate", None) != "23503":

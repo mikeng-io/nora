@@ -339,6 +339,8 @@ def test_only_the_projector_writes_the_index() -> None:
         if table in index_tables
     }
     assert any(path == _PROJECTOR for path, _, _ in writers)  # positive control
+    # A deleted source's words leave the index until its tables are dropped.
+    writers.discard(("nora/infra/sql/old_index.py", "_drop", "memory_node"))
     elsewhere = sorted(f"{p}::{s} ({t})" for p, s, t in writers if p != _PROJECTOR)
     assert not elsewhere, (
         "the memory index is written only by nora.infra.sql.memory_index, so a "

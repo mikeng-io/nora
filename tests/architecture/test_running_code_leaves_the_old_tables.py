@@ -36,6 +36,8 @@ LISTS = frozenset({
     "nora/memory/domain/registration.py", "nora/domain/memory_graph.py",
     "nora/domain/memory_index.py", "nora/obs/metric_specs.py",
 })
+#: What takes the words of a deleted source out of the old index, until the tables go.
+DELETES = "nora/infra/sql/old_index.py"
 #: Evals run Nora and are no part of it.
 _NOT_RUNNING = ("nora/infra/sql/migrations/", "nora/subject/", "nora/testing/")
 
@@ -108,7 +110,7 @@ def _running() -> Iterator[tuple[str, ast.Module]]:
 def test_nothing_that_runs_reaches_a_table_from_before_the_graph() -> None:
     reached = []
     for name, tree in _running():
-        if name not in LISTS:
+        if name not in LISTS and name != DELETES:
             reached += [f"{name}:{line} names the table {table}" for line, table in _named(tree)]
         reached += [f"{name}:{line} imports {module}"
                     for line, module in _imported(tree, tuple(name.split("/")[:-1]))
@@ -147,5 +149,6 @@ def test_an_import_is_seen_wherever_it_stands() -> None:
 
 
 def test_the_two_lists_name_files_that_are_there() -> None:
-    gone = sorted(name for name in GOES_WITH_THEM | LISTS if not (ROOT / name).is_file())
+    named = GOES_WITH_THEM | LISTS | {DELETES}
+    gone = sorted(name for name in named if not (ROOT / name).is_file())
     assert not gone, f"{gone} went; take them out of the list"
