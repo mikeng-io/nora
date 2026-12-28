@@ -262,6 +262,18 @@ async def test_a_newer_list_that_may_be_of_this_room_does_not_open_it(world):
     assert await rooms_with_unnamed(world.bindings, world.topology, asked) == set(asked)
 
 
+async def test_a_newer_list_that_names_no_platform_opens_no_room_by_its_id(world):
+    """An empty list says nothing of the platform it was read on."""
+    await _on_the_server(world, "anna", scope=UNIT)
+    (mark,) = [m for m in world.bindings.marks.values() if m.scope == UNIT]
+    for platform, opens in ((None, False), ("signal", False), ("discord", True)):
+        world.bindings.marks = {
+            "closes": replace(mark, unnamed=1),
+            "empty": replace(mark, scope=_scope(FRIENDS), observed_ms=mark.observed_ms + 1,
+                             unnamed=0, platform=platform)}
+        assert await world.known(LOUNGE) is opens, platform
+
+
 async def test_what_another_scope_was_told_since_holds_until_the_next_list_is_in_force(world):
     await _on_the_server(world, "anna", "eve", scope=SERVER)
     await _on_the_server(world, "anna", "eve", scope=UNIT)

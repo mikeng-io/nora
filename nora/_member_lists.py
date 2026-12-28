@@ -60,8 +60,8 @@ async def _lists(
     topology: TopologySource, mark: SourceObservation, room: Scope, *, unplaced: bool,
 ) -> bool:
     platform, _, chat = room.id.partition("/")
-    if (mark.platform in (None, platform)
-            and mark.collection in (chat, chat.partition("/")[0])):
+    here = unplaced if mark.platform is None else mark.platform == platform
+    if here and mark.collection in (chat, chat.partition("/")[0]):
         return True  # It was read of this room or of its server, wherever it lets people in.
     if mark.scope.kind is ScopeKind.SPACE:
         return room.id.startswith(f"{mark.scope.id}/")
