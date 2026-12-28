@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Drawer, DrawerClose, DrawerContent, DrawerHeader, DrawerTitle } from "@portal/ui/drawer";
 import type { Sheet } from "./over";
-import { p } from "./words";
+import { p } from "./words/common";
 
 /** One thing by itself on a phone, from below and over the page, where the thumb is. It is pulled down, closed, or left by pressing beside it or by the way back, which is all the same (./over.ts). */
 export function Below({ id, title, sheet: { open, held, close }, children }: { /** Its name in the address. */ id: string; title: ReactNode; sheet: Sheet; children: ReactNode }) {

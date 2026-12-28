@@ -13,7 +13,7 @@ import { addressOfWay, MarkOf, nameOfWay, purposeOf } from "./Connections";
 import { addressOf, ICONS, usePages } from "./pages";
 import { addressOfPrice } from "./Price";
 import { addressOfPlace } from "./registry";
-import { declared } from "./Setting";
+import { addressOfSetting, declared } from "./Setting";
 import { ifTheirs } from "./steady";
 import { p } from "./words";
 
@@ -27,7 +27,7 @@ export function Reached() {
       ...(pages ?? []).map((page): Item => ({ id: `page-${page}`, name: p(`page.${page}`), note: p("panel"), mark: ICONS[page], go: to(addressOf(page)) })),
       ...places.filter((x: Place) => x.kind !== "instance" && !x.removed).map((x): Item => ({ id: x.id, name: nameOf(x), note: x.kind === "unit" ? p("rooms.kind.unit") : p(x.kind === "space" ? "rooms.kind.space" : "rooms.kind.room", { platform: platformName(x.platform ?? "") }), mark: x.kind === "unit" ? <UsersRound className="i" aria-hidden="true" /> : <Brand of={x.platform ?? ""} />, go: to(addressOfPlace(x.id)) })),
       ...ways.map((way): Item => ({ id: `way-${way.id}`, name: nameOfWay(way), note: purposeOf(way), mark: <MarkOf {...way} />, go: to(addressOfWay(way.id)) })),
-      ...(settings ?? []).map((of): Item => ({ id: `set-${of.id}`, name: declared(of).name, note: of.id, mark: <SlidersHorizontal className="i" aria-hidden="true" />, go: to(`/panel/behaviour/${of.id}`) })),
+      ...(settings ?? []).map((of): Item => ({ id: `set-${of.id}`, name: declared(of).name, note: of.id, mark: <SlidersHorizontal className="i" aria-hidden="true" />, go: to(addressOfSetting(of)) })),
       ...(prices ?? []).map((of): Item => ({ id: `price-${of.id}`, name: of.id, note: p("price.source"), mark: <ChartNoAxesColumn className="i" aria-hidden="true" />, go: to(addressOfPrice(of.id)) })),
     ];
   }, [pages, places, ways, settings, prices, navigate]);

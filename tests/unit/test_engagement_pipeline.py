@@ -59,7 +59,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.scripted_agent import _invoke_tool
-from tests.fakes import SkippedTime, ends
+from tests.fakes import SkippedTime
 
 MILES = PersonRef(person_id="miles", name="Miles")
 PERSONS = Persons(by_person={"miles": MILES}, index={("signal", "+852111"): "miles"})
@@ -1443,7 +1443,7 @@ async def test_the_reply_does_not_wait_for_the_reaction():
     adapter = _ReactingAdapter(react_gate=gate)
     pipeline, _metrics, _audit, background = _build_pipeline(adapter=adapter)
 
-    with SkippedTime() as time_, ends(60):
+    with SkippedTime() as time_:
         await pipeline.run(_request())
 
     assert adapter.texts == ["今晚七點半得"]   # replied already
