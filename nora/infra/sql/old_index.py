@@ -19,6 +19,9 @@ async def drop_social_copy(conn: AsyncConnection, network: str, item_id: str) ->
 
 async def _drop(conn: AsyncConnection, kinds: tuple[str, ...], carried: str, key: str) -> None:
     """The source's own nodes, and those of the media it carries."""
+    # A release that drops the tables migrates while the processes of this one still serve.
+    if await conn.scalar(sa.select(sa.func.to_regclass("memory_node"))) is None:
+        return
     node, edge = MEMORY_NODE.c, MEMORY_EDGE.c
     media = sa.select(edge.src_id).where(
         edge.rel == "attached_to", edge.dst_kind == kinds[0], edge.dst_id == key)
