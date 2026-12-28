@@ -338,6 +338,13 @@ async def test_location_query_answers_the_room_when_no_name_is_given(persons):
     assert ("places", "grant_carver") in empty.calls
 
 
+async def test_the_room_is_told_nothing_of_who_in_it_does_not_share(persons):
+    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
+    tool = _location_query(persons, mobility, members=(MILES, GRANT, STRANGER))
+    assert len((await tool("places"))["people"]) == 2
+    assert ("places", "outsider") not in mobility.calls
+
+
 async def test_location_query_unwired_is_unavailable_not_nothing_found(persons):
     """mobility=None is the honest not-wired state (offline/eval
     compositions): «I could not check», never «no derived pattern» (R-5)."""

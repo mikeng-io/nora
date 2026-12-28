@@ -270,7 +270,7 @@ def _make_place_list(deps):
         """
         circles = await reader_for(deps).read()
         saved = await unit_places_here(deps)
-        if not saved and (presence_source is None or not circles):
+        if saved == () and (presence_source is None or not circles):
             _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",

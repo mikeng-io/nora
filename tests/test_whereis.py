@@ -7,6 +7,7 @@ the real `PresenceStore`: somebody outside the circle hears nothing of who is no
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
@@ -14,7 +15,7 @@ import pytest
 from nora.agent.clearance import Readers
 from nora.agent.room import Room
 from nora.agent.whereis import Circle, Whereis
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import PORTAL, LiveRoom
 from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
@@ -980,6 +981,26 @@ async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
     out = await whereis.locate("Grant", now_ms=NOW)
 
     assert out["status"] == status and ("lat" in out) is (status == "ok")
+
+
+async def test_everybody_may_ask_in_their_own_chat_where_they_were_themselves(persons, store):
+    """No group tells it here: Miles hears of himself and his own places, and nothing of Grant."""
+    for person in CIRCLE.person_ids:
+        await _record(store, person=person, ts=NOW)
+    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
+    circle = replace(CIRCLE, people=tuple(persons.by_person[p] for p in sorted(CIRCLE.person_ids)))
+    lineage = room_lineage(persons, GROUP, circles=(circle,), location=False)
+    mine = (await Readers(lineage._access, lineage).clearance_for(
+        PORTAL, "miles_novak", LiveRoom(frozenset({"miles_novak"}))))[1]
+    whereis = Whereis(room=_room(persons, members=(MILES, NORA)), circle=circle, presence=store,
+                      unit=PLACE_UNIT, clearance=mine)
+    assert (await whereis.locate("Miles", now_ms=NOW))["place"] == "Home"
+    assert (await whereis.locate("Grant", now_ms=NOW))["status"] == "unavailable"
+    others = replace(circle, person_ids=frozenset({"pat_ho"}))
+    for held, named in ((circle, ["Home"]), (others, [])):
+        places = await resolvable_places(
+            clearance=mine, circles=(held,), presence=store, unit=PLACE_UNIT)
+        assert [place.name for place in places] == named
 
 
 async def test_somebody_in_the_room_but_outside_the_circle_still_resolves(

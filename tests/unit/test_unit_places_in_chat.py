@@ -62,12 +62,18 @@ def _tools(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=members),
         presence_source=_Provider(None if unread else provider or {}), presence_circles=circles,
-        lineage=room_lineage(persons, "g", circles=circles, location=location,
-                             people=("miles_novak", "grant_carver")),
+        **{"lineage": room_lineage(persons, "g", circles=circles, location=location,
+                                   people=("miles_novak", "grant_carver")), **more},
         unit_places=unit_places if wired else None, unit_for=lambda _p, _c: unit,
-        route_source=routes, clock=lambda: NOW, **more)
+        route_source=routes, clock=lambda: NOW)
     by = {spec.name: spec.call for spec in specs}
     return by["route_search"], by["place_list"], routes
+
+
+async def test_places_are_unread_where_nobody_can_say_who_is_here(persons: Any) -> None:
+    _, places, _ = _tools(persons, (_own("Gym"),), circles=(), lineage=None)
+    told = await places()
+    assert told["status"] == "unavailable" and "couldn't check" in told["note"]
 
 
 async def _found(route: Callable[..., Any], routes: _Routes, name: str) -> float | None:
