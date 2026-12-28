@@ -46,7 +46,8 @@ def _agent(home: Installation, name: str, number: int = 0) -> Agent:
 
 def _server(home: Installation, service: str, image: str, data: tuple[str, str],
             environment: dict[str, str], **more: Any) -> DockerContainer:
-    labels = {"com.docker.compose.project": home.project, "com.docker.compose.service": service}
+    labels = {"com.docker.compose.project": home.project, "com.docker.compose.service": service,
+              "com.docker.compose.oneoff": "False"}
     return (DockerContainer(image_for_ci(image)).with_kwargs(labels=labels, **more)
             .with_tmpfs_mount(*data).with_envs(**environment))
 

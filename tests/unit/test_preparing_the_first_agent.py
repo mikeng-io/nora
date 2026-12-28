@@ -1,7 +1,8 @@
 """`nora instance prepare`, killed at every place it can be: the same command goes on, to its end.
 
 `Host` is the outside of `prepare.py`: the servers' books, the containers and the files. At each
-call it looks whether everything that runs can still log in. Its Compose does what the real one did."""
+call it looks whether everything that runs can still log in. Its Compose does what the real one
+did."""
 
 from __future__ import annotations
 

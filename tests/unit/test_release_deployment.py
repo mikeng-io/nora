@@ -128,8 +128,7 @@ def test_failed_health_readback_preserves_the_previous_success_receipt(tmp_path,
     receipt = tmp_path / 'release-deploy.json'
     receipt.write_text('previous successful deployment')
     verifier = tmp_path / 'verify-deploy.py'
-    verifier.write_text('def clear_unstarted(*_): pass\n'
-                        'def containers_for_services(project, services):\n'
+    verifier.write_text('def clear_unstarted(*_): pass\ndef containers_for_services(p, services):\n'
                         '    return []\n'
                         'def verify_services(project, images, *, baseline):\n'
                         '    assert project == "nora"\n'
