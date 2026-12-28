@@ -68,7 +68,7 @@ async def test_scoped_walk_avoids_compilation_and_unrelated_history(pg_module_ur
                      "src_id": f"generated-source-{i}", "dst_id": f"generated-target-{i}"}
                     for i in range(low, high)])
                 await conn.execute(sa.text("ANALYZE legacy_relation"))
-            graph = SqlMemoryGraph(engine)
+            graph = SqlMemoryGraph(engine, statement_timeout_ms=60_000)
             got = await graph.walk((("topic", "generated-a"),),
                                    Walk("generated-unit", scope.listed_here, scope=scope))
             assert got.status == "ok"

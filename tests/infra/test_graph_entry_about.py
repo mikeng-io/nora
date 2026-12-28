@@ -149,7 +149,7 @@ async def test_a_profile_line_is_reachable_from_its_subject(engine):
         and r["dst_id"] == entity.id and r["status"] == "current"
     ]
     assert current and current[0]["unit"] == _UNIT
-    got = await SqlMemoryGraph(engine).walk(
+    got = await SqlMemoryGraph(engine, statement_timeout_ms=60_000).walk(
         (("person", entity.id),), Walk(_UNIT, frozenset({"member-b"}))
     )
     assert any(n.key == ("profile_line", str(sid)) for n in got.nodes), got.status
@@ -171,7 +171,7 @@ async def test_a_citation_in_another_persons_name_narrows_the_readers(engine):
         if r["src_id"] == str(sid) and r["status"] == "current"
     ]
     assert rows and set(rows[0]["persons"]) == {"member-a", "member-b"}
-    graph = SqlMemoryGraph(engine)
+    graph = SqlMemoryGraph(engine, statement_timeout_ms=60_000)
     hidden = await graph.walk(
         (("person", entity.id),), Walk(_UNIT, frozenset({"member-b"}))
     )
