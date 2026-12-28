@@ -56,15 +56,13 @@ def test_a_test_sees_nothing_another_committed(clean_pg_url, pg_admin, pg_templa
         psycopg.connect(pg_admin.dsn(clean_pg_url.rsplit("/", 1)[1])) as conn,
         psycopg.connect(pg_admin.dsn(pg_template)) as template,
     ):
-        for table in ("tag_debounce_state", "row_history", "memory_index_state",
-                      "alembic_version"):
+        for table in ("tag_debounce_state", "row_history", "alembic_version"):
             query = sql.SQL("SELECT to_jsonb(t)::text FROM {} t ORDER BY 1").format(
                 sql.Identifier(table))
             assert conn.execute(query).fetchall() == template.execute(query).fetchall()
         assert conn.execute("SELECT nextval('messages_id_seq')").fetchone() == (1,)
         assert conn.execute("SELECT to_regclass('generated_table')").fetchone() == (None,)
         conn.execute("CREATE TABLE generated_table (id bigint)")
-        conn.execute("UPDATE memory_index_state SET status = 'building'")
         conn.execute(
             "INSERT INTO tag_debounce_state (platform, conversation_id, last_allowed_at) "
             "VALUES ('signal', 'generated-room', 1000)")

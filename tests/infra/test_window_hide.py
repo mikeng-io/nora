@@ -1,18 +1,19 @@
-"""Infra tests proving recorded reminder deliveries are hidden from eval windows."""
+"""Infra tests proving recorded deliveries are hidden from eval windows."""
 
 from __future__ import annotations
 
 # ruff: noqa: F811 - pytest resolves imported fixture names.
+from collections.abc import Collection
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
-from uuid import uuid4
+from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from evals.case import Anchor, Case, Stimulus, Window, World
-from evals.window_stimulus import case_window_spans, hide_window_deliveries
+from evals.window_stimulus import hide_window_deliveries
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.analytics.units import PersonScope
@@ -34,7 +35,6 @@ from nora.infra.sql.schema import (
     MESSAGE_DELETE,
     MESSAGE_EDIT,
     MESSAGES,
-    REMINDERS,
     ROW_HISTORY,
 )
 from nora.memory import ReadingRoom
@@ -42,12 +42,9 @@ from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.subject import window_hide
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.trial_foreign_keys import require_no_orphans
-from nora.subject.window_hide import (
-    hide_clone_recorded_reminder_deliveries,
-    hide_recorded_reminder_deliveries,
-)
 from nora.subject.window_mark import mark_unit_window
 from tests.infra.test_item_registration import (
     _AT,
@@ -68,33 +65,6 @@ def _scope() -> tuple[UnitRooms, dict[str, PersonScope]]:
     rooms = UnitRooms(_UNIT, (("signal", _ROOM),), (_PERSON,), {("signal", _AUTHOR): _PERSON})
     people = {_PERSON: PersonScope(subject=_PERSON, circles=(_CIRCLE,))}
     return rooms, people
-
-
-def _due_tick(at: datetime) -> int:
-    ms = (at - datetime(1970, 1, 1, tzinfo=UTC)).total_seconds() * 1000
-    return int(-(-ms // 60000))
-
-
-async def _insert_reminder(
-    engine: AsyncEngine, *, fired_at: datetime | None, outcome: str | None,
-    state: str = "done", conversation_id: str = _ROOM,
-) -> None:
-    due = fired_at or _AT
-    async with engine.begin() as conn:
-        await conn.execute(sa.insert(REMINDERS).values(
-            id=uuid4(),
-            requester_person_id=_PERSON,
-            platform="signal",
-            conversation_id=conversation_id,
-            conversation_type="group",
-            text="generated reminder",
-            created_at=due - timedelta(hours=1),
-            due_at=due,
-            due_tick=_due_tick(due),
-            state=state,
-            fired_at=fired_at,
-            outcome=outcome,
-        ))
 
 
 async def _append_message(
@@ -124,68 +94,20 @@ async def _append_message(
 async def _seed_hide_scenario(
     engine: AsyncEngine, records: SqlRecordStore, writer: _Writer, since: datetime,
 ) -> dict[str, tuple[int, str]]:
-    """Seed historical, kept-reply, single-fire, shared-fire, failed and >60s messages."""
-    rows: dict[str, tuple[int, str]] = {}
-
-    # Historical reminder delivery BEFORE `since`: must stay visible.
-    hist_fire = since - timedelta(seconds=30)
-    await _insert_reminder(engine, fired_at=hist_fire, outcome="sent")
-    rows["hist"] = await _append_message(
-        records, writer, at=hist_fire + timedelta(seconds=5),
-        body="Historical reminder before window.", is_nora=True,
-    )
-
-    # Member ask + recorded Nora reply inside window (no sent reminder): both stay visible.
-    ask_at = since + timedelta(minutes=2)
-    rows["ask"] = await _append_message(
-        records, writer, at=ask_at, body="Remind me tomorrow at 8am and 10am.", is_nora=False,
-    )
-    rows["reply"] = await _append_message(
-        records, writer, at=ask_at + timedelta(seconds=4),
-        body="Sure, I will remind you at 8 and 10.", is_nora=True,
-    )
-
-    # Single sent reminder fire (delay 1.4s) followed by an ordinary Nora reply 20s later:
-    # only the FIRST Nora message after fired_at is hidden; the later reply stays.
-    fire_1 = since + timedelta(hours=1)
-    await _insert_reminder(engine, fired_at=fire_1, outcome="sent")
-    rows["deliv_1"] = await _append_message(
-        records, writer, at=fire_1 + timedelta(milliseconds=1400),
-        body="Recorded 8am reminder delivery.", is_nora=True,
-    )
-    rows["followup_reply"] = await _append_message(
-        records, writer, at=fire_1 + timedelta(seconds=20),
-        body="Ordinary reply shortly after reminder.", is_nora=True,
-    )
-
-    # Two sent reminder fires sharing ONE Nora message (delay 48.7s), sharing an exchange
-    # with a member message right after it.
-    fire_2 = since + timedelta(hours=2)
-    await _insert_reminder(engine, fired_at=fire_2, outcome="sent")
-    await _insert_reminder(engine, fired_at=fire_2, outcome="sent")
-    rows["shared"] = await _append_message(
-        records, writer, at=fire_2 + timedelta(milliseconds=48700),
-        body="Recorded combined 10am reminder delivery.", is_nora=True,
-    )
-    rows["after_shared"] = await _append_message(
-        records, writer, at=fire_2 + timedelta(minutes=2),
-        body="Got it, brought the tool.", is_nora=False,
-    )
-
-    # Cancelled/failed reminder and >60s Nora message: must stay visible.
-    fire_3 = since + timedelta(hours=3)
-    await _insert_reminder(engine, fired_at=fire_3, outcome="failed", state="failed")
-    rows["failed_after"] = await _append_message(
-        records, writer, at=fire_3 + timedelta(seconds=5),
-        body="Message after failed reminder.", is_nora=True,
-    )
-    fire_4 = since + timedelta(hours=4)
-    await _insert_reminder(engine, fired_at=fire_4, outcome="sent")
-    rows["late_nora"] = await _append_message(
-        records, writer, at=fire_4 + timedelta(seconds=61),
-        body="Nora message more than 60s after fire.", is_nora=True,
-    )
-
+    """Two deliveries among what else the room said, one sharing an exchange with the answer."""
+    said = {
+        "before": (-timedelta(seconds=25), "Historical reminder before window.", True),
+        "ask": (timedelta(minutes=2), "Remind me tomorrow at 8am and 10am.", False),
+        "reply": (timedelta(minutes=2, seconds=4), "Sure, I will remind you at 8 and 10.", True),
+        "deliv_1": (timedelta(hours=1), "Recorded 8am reminder delivery.", True),
+        "followup_reply": (timedelta(hours=1, seconds=20), "Ordinary reply after it.", True),
+        "shared": (timedelta(hours=2), "Recorded combined 10am reminder delivery.", True),
+        "after_shared": (timedelta(hours=2, minutes=2), "Got it, brought the tool.", False),
+    }
+    rows = {
+        name: await _append_message(records, writer, at=since + offset, body=body, is_nora=is_nora)
+        for name, (offset, body, is_nora) in said.items()
+    }
     async with engine.begin() as conn:
         await SqlExchanges().rebuild_exchanges(conn, historical=True)
         await conn.execute(sa.delete(GRAPH_STIMULUS))
@@ -255,27 +177,31 @@ async def _assert_graph_and_artifacts_clean(
         await require_no_orphans(conn)
 
 
-async def test_hide_recorded_reminder_deliveries_hides_deliveries_keeps_replies_and_dedupes_shared(
-    engine: AsyncEngine,
+async def _hide(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, ids: Collection[int], *,
+    kept: Collection[int] = (), hours: float = 5,
 ) -> None:
-    """Hides sent reminder deliveries in the window, keeps replies, and handles shared fires."""
+    """Hide in this test's own database, which carries no clone's name."""
+    monkeypatch.setattr(window_hide, "is_disposable_clone", lambda _: True)
+    await window_hide.hide_clone_recorded_deliveries(
+        engine.url.render_as_string(hide_password=False),
+        [window_hide.NamedDeliveries(
+            _AT, _AT + timedelta(hours=hours), frozenset(ids), frozenset(kept))],
+        platform="signal", room=_ROOM)
+
+
+async def test_the_named_deliveries_leave_no_trace_and_the_rest_stays(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch,
+) -> None:
     since = _AT
     until = _AT + timedelta(hours=5)
     reg = _registration(clock=lambda: since)
-    writer = _Writer(engine, reg)
     records = SqlRecordStore(engine, registration=reg, self_ids=lambda _p: _SELF)
-    rows = await _seed_hide_scenario(engine, records, writer, since)
+    rows = await _seed_hide_scenario(engine, records, _Writer(engine, reg), since)
+    named = {name: rows.pop(name) for name in ("deliv_1", "shared")}
 
-    deliv_1_id, deliv_1_gid = rows["deliv_1"]
-    shared_id, shared_gid = rows["shared"]
-    _hist_id, hist_gid = rows["hist"]
+    await _hide(engine, monkeypatch, [row_id for row_id, _ in named.values()])
 
-    hidden = await hide_recorded_reminder_deliveries(engine, windows=((since, until),))
-    assert hidden.count == 2
-    assert hidden.reminder_count == 3
-    assert set(hidden.message_ids) == {deliv_1_id, shared_id}
-
-    # 1. Window marking sees kept member messages and never raises stimuli for hidden rows.
     unit_rooms, people = _scope()
     await mark_unit_window(
         engine, unit=_UNIT, since=since, until=until, registration=reg,
@@ -283,54 +209,64 @@ async def test_hide_recorded_reminder_deliveries_hides_deliveries_keeps_replies_
         unit_rooms=unit_rooms, people=people,
     )
     async with engine.connect() as conn:
-        stim_gids = set(await conn.scalars(sa.select(GRAPH_STIMULUS.c.graph_id)))
-    assert deliv_1_gid not in stim_gids
-    assert shared_gid not in stim_gids
-    assert rows["after_shared"][1] in stim_gids
-
-    # 2. Transcript reads return kept messages and never the hidden deliveries.
-    recent = await records.recent(conversation_id=_ROOM, limit=50)
-    recent_ids = {row.id for row in recent}
-    kept = ("hist", "ask", "reply", "followup_reply", "after_shared", "failed_after", "late_nora")
-    assert {rows[name][0] for name in kept}.issubset(recent_ids)
-    assert deliv_1_id not in recent_ids
-    assert shared_id not in recent_ids
-
-    # 3. Graph reads, exchanges, registry, search and artifacts hold zero trace.
+        raised = set(await conn.scalars(sa.select(GRAPH_STIMULUS.c.graph_id)))
+    assert raised.isdisjoint(graph_id for _, graph_id in named.values())
+    assert rows["after_shared"][1] in raised
+    recent = {row.id for row in await records.recent(conversation_id=_ROOM, limit=50)}
+    assert recent == {row_id for row_id, _ in rows.values()}
     await _assert_graph_and_artifacts_clean(
-        engine, [deliv_1_id, shared_id], [deliv_1_gid, shared_gid], hist_gid, until,
+        engine, [row_id for row_id, _ in named.values()],
+        [graph_id for _, graph_id in named.values()], rows["before"][1], until,
     )
 
 
-async def test_hide_clone_refuses_non_disposable_database() -> None:
-    """Fail closed if called on a database name that is not a disposable eval clone."""
-    with pytest.raises(EvidenceError, match="disposable eval clone"):
-        await hide_clone_recorded_reminder_deliveries(
-            "postgresql+asyncpg://user:pass@localhost:5432/nora_e6_ready_oct2",
-            windows=((_AT, _AT + timedelta(hours=1)),),
-        )
-
-
-async def test_hide_window_deliveries_records_evidence(
-    monkeypatch: pytest.MonkeyPatch, tmp_path,
+async def test_an_id_that_is_no_delivery_of_the_window_hides_nothing(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """`hide_window_deliveries` records `window.hidden_recorded_deliveries` with spans and count."""
-    from opentelemetry.sdk.trace import TracerProvider
+    """A member's, none, one before the window, one after it, one not sent, another unit's; and
+    the same of the one that is to stay."""
+    reg = _registration(clock=lambda: _AT)
+    records = SqlRecordStore(engine, registration=reg, self_ids=lambda _p: _SELF)
+    rows = await _seed_hide_scenario(engine, records, _Writer(engine, reg), _AT)
+    ids = {name: row_id for name, (row_id, _) in rows.items()}
+    async with engine.begin() as conn:
+        # Neither history nor the keys to a unit that is not there.
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        for name, values in (("reply", {"delivery_status": "failed"}),
+                             ("followup_reply", {"unit": "another"})):
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == ids[name]).values(values))
+    before = await _count_messages(engine)
+    for wrong in (ids["ask"], 2**31 - 1, ids["before"], ids["shared"], ids["reply"],
+                  ids["followup_reply"]):
+        for hidden, kept in (([ids["deliv_1"], wrong], ()), ([ids["deliv_1"]], [wrong])):
+            with pytest.raises(EvidenceError, match=rf"in the window, in its unit: \[{wrong}\]"):
+                await _hide(engine, monkeypatch, hidden, kept=kept, hours=1.5)
+    assert await _count_messages(engine) == before
+    await _hide(engine, monkeypatch, [], kept=[ids["deliv_1"]], hours=1.5)
+    assert await _count_messages(engine) == before
 
-    from evals import window_stimulus
-    from nora.subject.eval_evidence import RunEvidence
-    from nora.subject.sandbox import eval_live_slot
-    from nora.subject.window_hide import HiddenDeliveries
 
-    cut = _AT
-    until = _AT + timedelta(hours=17)
-    case = Case(
+async def _count_messages(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        return await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)) or 0
+
+
+async def test_hiding_refuses_a_database_that_is_no_disposable_clone() -> None:
+    with pytest.raises(EvidenceError, match="disposable eval clone"):
+        await window_hide.hide_clone_recorded_deliveries(
+            "postgresql+asyncpg://user:pass@localhost:5432/nora_e6_ready_oct2", [],
+            platform="signal", room=_ROOM)
+
+
+def _case(recorded: tuple[int, ...] | None, until: datetime) -> Case:
+    return Case(
         id="generated.window.hide",
         version=2,
-        anchor=Anchor("signal", _ROOM, int(cut.timestamp() * 1000)),
+        anchor=Anchor("signal", _ROOM, int(_AT.timestamp() * 1000)),
         requires=(),
         stimuli=(Stimulus(id="morning", window=Window(
-            until_ms=int(until.timestamp() * 1000), keep_delivery=14)),),
+            until_ms=int(until.timestamp() * 1000), recorded_deliveries=recorded,
+            keep_delivery=14)),),
         expect=(),
         counterfactual=None,
         world=World({}, {}, {}, {}),
@@ -338,46 +274,40 @@ async def test_hide_window_deliveries_records_evidence(
         facts={},
         tags=(),
     )
-    assert case_window_spans(case, cut) == ((cut, until),)
 
-    seen: list[tuple[str, tuple[tuple[datetime, datetime | None], ...] | None]] = []
 
-    async def fake_hide(url: str, *, windows=None, keep) -> HiddenDeliveries:
-        assert keep == {14}
-        seen.append((url, tuple(windows) if windows is not None else None))
-        return HiddenDeliveries(count=4, message_ids=(10, 11, 12, 13), reminder_count=5)
+async def test_a_window_hides_what_it_names_and_records_it(
+    monkeypatch: pytest.MonkeyPatch, tmp_path,
+) -> None:
+    from opentelemetry.sdk.trace import TracerProvider
 
-    monkeypatch.setattr(window_stimulus, "hide_clone_recorded_reminder_deliveries", fake_hide)
+    from evals import window_stimulus
+    from nora.subject.eval_evidence import RunEvidence
+    from nora.subject.sandbox import eval_live_slot
+
+    until = _AT + timedelta(hours=17)
+    seen: list[tuple] = []
+
+    async def fake_hide(url: str, windows: Any, *, platform: str, room: str) -> None:
+        seen.append((url, windows, platform, room))
+
+    monkeypatch.setattr(window_stimulus, "hide_clone_recorded_deliveries", fake_hide)
     with eval_live_slot() as lock_fd:
         evidence = RunEvidence(
             run_id="generated-hide-test", metadata={},
             lock_fd=lock_fd, private_root=tmp_path / "capture",
         )
         with evidence.capture(TracerProvider()):
-            count = await hide_window_deliveries("postgresql+asyncpg://x/trial", case, cut)
+            assert await hide_window_deliveries("trial", _case((10, 11), until), _AT) == 2
             events = [
                 e for e in evidence.since((0, 0))
                 if e["kind"] == "window.hidden_recorded_deliveries"
             ]
-    assert count == 4
-    assert seen == [("postgresql+asyncpg://x/trial", ((cut, until),))]
-    assert len(events) == 1
-    assert events[0]["count"] == 4
-    assert events[0]["reminders"] == 5
-    assert events[0]["windows"] == [{
-        "since_ms": int(cut.timestamp() * 1000),
-        "until_ms": int(until.timestamp() * 1000),
-    }]
-
-async def test_only_the_named_recorded_delivery_survives_hiding(engine: AsyncEngine) -> None:
-    reg = _registration(clock=lambda: _AT)
-    records = SqlRecordStore(engine, registration=reg, self_ids=lambda _p: _SELF)
-    rows = await _seed_hide_scenario(engine, records, _Writer(engine, reg), _AT)
-    kept = rows["shared"][0]
-    with pytest.raises(EvidenceError, match="requested delivery"):
-        await hide_recorded_reminder_deliveries(
-            engine, windows=((_AT, _AT + timedelta(hours=5)),), keep=frozenset({rows["ask"][0]}))
-    hidden = await hide_recorded_reminder_deliveries(
-        engine, windows=((_AT, _AT + timedelta(hours=5)),), keep=frozenset({kept}))
-    assert hidden.message_ids == (rows["deliv_1"][0],)
-    assert kept in {r.id for r in await records.recent(conversation_id=_ROOM, limit=50)}
+    assert seen == [("trial", [window_hide.NamedDeliveries(
+        _AT, until, frozenset({10, 11}), frozenset({14}))], "signal", _ROOM)]
+    [event] = events
+    assert (event["count"], event["kept_message_ids"], event["windows"]) == (2, [14], [{
+        "since_ms": int(_AT.timestamp() * 1000), "until_ms": int(until.timestamp() * 1000),
+    }])
+    with pytest.raises(EvidenceError, match="must name the recorded deliveries"):
+        await hide_window_deliveries("trial", _case(None, until), _AT)

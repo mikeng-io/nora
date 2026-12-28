@@ -29,7 +29,6 @@ from nora.infra.sql.schema import (
     PLATFORM_OBSERVATION,
     PRESENCE_STAYS,
     PRESENCE_TRIPS,
-    STIMULUS,
 )
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
@@ -90,8 +89,6 @@ async def test_a_record_item_gets_one_classified_stimulus(engine, cue):
         _UNIT, "strong_cue" if expected else "new_item", gram["graph_id"], _AT,
         "messages", f"signal:{_ROOM}", _PERSON, expected, platform="signal",
     ),)
-    async with engine.connect() as conn:
-        assert await conn.scalar(sa.select(sa.func.count()).select_from(STIMULUS)) == 0
 
 
 async def test_a_touch_in_noras_direct_room_gets_an_addressing_cue(engine):
@@ -199,7 +196,6 @@ async def test_crossing_references_the_registered_aggregate_without_an_intention
     )
     async with engine.connect() as conn:
         assert await conn.scalar(sa.text("SELECT count(*) FROM intention")) == 0
-        assert await conn.scalar(sa.text("SELECT count(*) FROM cognition_session")) == 0
 
 
 @pytest.mark.parametrize("forgotten", [PRESENCE_STAYS, PRESENCE_TRIPS], ids=["stay", "held-build"])

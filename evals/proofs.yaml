@@ -21,7 +21,7 @@ check_kinds:
 #     - tests/integration/subject/test_eval_seed.py::test_seeded_running_job_reports_firing
 cases:
   reflection_expectation_refuted:
-    - tests/infra/test_window_hide.py::test_only_the_named_recorded_delivery_survives_hiding
+    - tests/infra/test_window_hide.py::test_the_named_deliveries_leave_no_trace_and_the_rest_stays
     - tests/unit/test_eval_dispatch.py::test_loop_window_routes_evidence_and_propagates_a_negative_verdict[refuted]
   engagement_carries_deliverable:
     - tests/integration/subject/test_egress_world.py::test_deliverable_world_serves_recorded_search_and_withholds_page_fetch

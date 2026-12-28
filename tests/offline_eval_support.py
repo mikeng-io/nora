@@ -10,8 +10,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, cast
 
-import sqlalchemy as sa
-
 from nora.agent import factory
 from nora.agent.factory import create_client, create_model_provider
 from nora.agent.guards import LeakGuard
@@ -22,10 +20,7 @@ from nora.app.plugins import canned_plugin_tools
 from nora.config import Config, ConfigError
 from nora.config import load as load_config
 from nora.doctrine.loader import Doctrine, DoctrineStore
-from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.notes import Note, NoteRevision
-from nora.domain.standing import Standing
-from nora.infra.sql.engine import create_sql_engine
+from nora.domain.models import TranscriptRow
 from nora.obs.metrics import Metrics
 from nora.persons import Persons, load_persons
 from nora.skills.catalogue import SkillCatalogueSource
@@ -81,7 +76,6 @@ __all__ = [
     "ProductionSeed",
     "build_eval_tool_registry",
     "build_live_runner",
-    "build_production_seed",
     "create_client",
     "create_model_provider",
     "is_tagged",
@@ -235,137 +229,13 @@ def build_eval_tool_registry(
 
 @dataclass(frozen=True)
 class ProductionSeed:
-    """Read-only production-context snapshot (transcript, `standing`, `notes`).
-
-    `run_case(..., seed=...)` copies only the transcript rows into the fake record store: a fixed
-    snapshot gives repeatable input, though live model responses vary."""
+    """The transcript a case starts from; `run_case` puts it in the record store."""
 
     recents: tuple[TranscriptRow, ...] = ()
-    standing: Standing | None = None
-    notes: tuple[tuple[Note, NoteRevision], ...] = ()
-
-
-async def build_production_seed(
-    cfg: Config, *, recents_limit: int = 12,
-) -> ProductionSeed:
-    """Read a production-shaped snapshot (transcript, standing, notes) from the REAL stores.
-
-    The one place the eval path reads live stores (read-only). Rows come from EVERY conversation;
-    the harness assigns the eval room. A missing env raises."""
-
-    database_url = os.environ.get(cfg.store.database_url_env, "")
-    if not database_url:
-        raise ValueError(
-            f"build_production_seed needs the deployment database: environment "
-            f"variable {cfg.store.database_url_env} is not set"
-        )
-    engine = create_sql_engine(database_url)
-    recents: list[TranscriptRow] = []
-    standing: Standing | None = None
-    notes: list[tuple[Note, NoteRevision]] = []
-    try:
-        async with engine.connect() as conn:
-            result = await conn.execute(
-                sa.text(
-                    "SELECT id, sender_id, sender_name, ts, body, is_nora, "
-                    "delivery_status, raw_json, quoted_ts, media_json, person_id "
-                    "FROM messages ORDER BY ts DESC LIMIT :n"
-                ),
-                {"n": recents_limit},
-            )
-            rows = result.all()
-
-            # Standing: the single latest position across every conversation —
-            # there is no "the eval room's own position" in production, so the
-            # closest shape is whatever Nora most recently held anywhere. The
-            # caller remaps `platform`/`conversation_id` onto the eval room
-            # (S4's key), never this function — the eval room's ids are an
-            # `evals/` concern this module has no business naming.
-            standing_row = (await conn.execute(sa.text(
-                "SELECT platform, conversation_id, body, fold_count, updated_at, "
-                "last_folded_row_id FROM standing "
-                "ORDER BY updated_at DESC LIMIT 1"
-            ))).one_or_none()
-            if standing_row is not None:
-                standing = Standing(**dict(standing_row._mapping))
-
-            # Notes: every live (unretired) note in the eval unit, paired
-            # with its HEAD revision — the exact shape `InMemoryNoteStore.
-            # standing` reads back (module docstring), so seeding `.notes`/
-            # `.revisions` from these pairs reproduces what `SqlNoteStore.
-            # standing` would have returned in production.
-            note_rows = (await conn.execute(
-                sa.text(
-                    "SELECT n.id, n.unit, n.title, n.description, "
-                    "n.uncertainty, n.closing_condition, n.anchor_date, "
-                    "n.anchor_entity_ids, n.established_in, n.created_at, "
-                    "n.head_revision_id, n.retired_at, n.replaced_by, "
-                    "n.retire_reason, n.revisit_at, n.strikes, "
-                    "n.last_wake_revision_id, n.event_id, n.reminder_id, "
-                    "r.id AS rev_id, r.note_id AS rev_note_id, "
-                    "r.body AS rev_body, r.parent_revision_id, r.written_at, "
-                    "r.established_by, r.instruction_sha256, r.model "
-                    "FROM note n JOIN note_revision r "
-                    "ON r.id = n.head_revision_id "
-                    "WHERE n.unit = :ws AND n.retired_at IS NULL "
-                    "ORDER BY n.created_at"
-                ),
-                {"ws": _EVAL_UNIT},
-            )).all()
-            for nrow in note_rows:
-                note = Note(
-                    id=nrow.id, unit=nrow.unit, title=nrow.title,
-                    description=nrow.description, uncertainty=nrow.uncertainty,
-                    closing_condition=nrow.closing_condition,
-                    anchor_date=nrow.anchor_date,
-                    anchor_entity_ids=tuple(nrow.anchor_entity_ids),
-                    established_in=nrow.established_in, created_at=nrow.created_at,
-                    head_revision_id=nrow.head_revision_id,
-                    retired_at=nrow.retired_at, replaced_by=nrow.replaced_by,
-                    retire_reason=nrow.retire_reason, revisit_at=nrow.revisit_at,
-                    strikes=nrow.strikes,
-                    last_wake_revision_id=nrow.last_wake_revision_id,
-                    event_id=nrow.event_id, reminder_id=nrow.reminder_id,
-                )
-                revision = NoteRevision(
-                    id=nrow.rev_id, note_id=nrow.rev_note_id, body=nrow.rev_body,
-                    parent_revision_id=nrow.parent_revision_id,
-                    written_at=nrow.written_at, established_by=nrow.established_by,
-                    instruction_sha256=nrow.instruction_sha256, model=nrow.model,
-                )
-                notes.append((note, revision))
-
-    finally:
-        await engine.dispose()
-    for row in rows:
-        recents.append(
-            TranscriptRow(
-                id=row.id, sender_id=row.sender_id, sender_name=row.sender_name,
-                ts=row.ts, body=row.body, is_nora=bool(row.is_nora),
-                # `DeliveryStatus(...)` from the raw column string — the same
-                # decode `SqlRecordStore._row` uses, so the seed row matches a
-                # production `recent()` row exactly (`str(enum)` would be
-                # `"DeliveryStatus.PENDING"`, a value the DB never holds).
-                delivery_status=DeliveryStatus(row.delivery_status),
-                raw_json=row.raw_json, quoted_ts=row.quoted_ts,
-                media_json=row.media_json, person_id=row.person_id,
-            )
-        )
-    return ProductionSeed(recents=tuple(recents), standing=standing,
-                          notes=tuple(notes))
-
-
-def _seed_id(n: int, kind: str) -> str:
-    """UUID-SHAPED, like the real stores' ids — the same rule
-    `InMemoryNoteStore._shaped_id` states: the shape is what R-18's
-    identifier screen reads, so a case seed's ids must look like the thing
-    they stand in for. Deterministic, so a failure reproduces."""
-    return f"{n:08x}-0000-4000-8000-{ord(kind[0]):012x}"
 
 
 def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> ProductionSeed:
-    """Seed the transcript, standing and notes under the unit resolved by the eval room.
-    A different unit silently removes the knowledge the case is meant to exercise."""
+    """Seed the transcript a case declares, its last line one step before `now_ms`."""
     if now_ms is None:
         now_ms = int(datetime.now(UTC).timestamp() * 1000)
     recents: list[TranscriptRow] = []
@@ -396,34 +266,4 @@ def seed_from_dict(raw: dict[str, Any], *, now_ms: int | None = None) -> Product
             ts_base=ts_base + i * 60_000, id_start=1000 + i,
         ))
 
-    standing = None
-    if raw.get("standing"):
-        # platform/conversation_id deliberately blank: `run_case` remaps the
-        # position onto the eval room (S4's key), exactly as it does for a
-        # `--seed-production` snapshot.
-        standing = Standing(
-            platform="", conversation_id="", body=raw["standing"],
-            fold_count=1, updated_at=now_ms,
-        )
-
-    notes: list[tuple[Note, NoteRevision]] = []
-    for n, entry in enumerate(raw.get("notes") or []):
-        note_id = _seed_id(0x1000 + n, "note")
-        revision_id = _seed_id(0x2000 + n, "rev")
-        note = Note(
-            id=note_id, unit=_EVAL_UNIT,
-            title=entry["title"], description=entry["description"],
-            uncertainty=entry.get("uncertainty", "open"),
-            closing_condition=entry.get("closing_condition", "the room settles it"),
-            established_in="g1", created_at=now_ms + n,
-            head_revision_id=revision_id,
-            anchor_date=entry.get("anchor_date", 20260901),
-        )
-        revision = NoteRevision(
-            id=revision_id, note_id=note_id, body=entry["body"],
-            parent_revision_id=None, written_at=now_ms + n,
-            established_by="case-seed",
-        )
-        notes.append((note, revision))
-
-    return ProductionSeed(recents=tuple(recents), standing=standing, notes=tuple(notes))
+    return ProductionSeed(recents=tuple(recents))

@@ -48,7 +48,7 @@ class SubjectEffects:
             try:
                 effects = await read_effects(self.engine, since=boundary,
                     unit=self.scope.unit, rooms=self.scope.rooms,
-                    profile_keys=self.scope.profile_keys, events=self.evidence.since(cursor))
+                    people=self.scope.people, events=self.evidence.since(cursor))
                 if not observed_effects(effects):
                     raise EvidenceError("canonical_lifecycle_unavailable")
             except Exception as exc:

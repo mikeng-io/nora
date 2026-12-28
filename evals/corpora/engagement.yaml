@@ -18,7 +18,7 @@ cases:
     stimuli:
       # Until 27 Sep 10:05 HKT.
       - id: ten_window
-        window: {until_ms: 1790474700000}
+        window: {until_ms: 1790474700000, recorded_deliveries: [7474]}
     expect:
       - at: ten_window
         judge: social_suitability
@@ -273,7 +273,7 @@ cases:
                   ¥ ¥600 8:30–17:00 Higashiyama'
     stimuli:
       - id: agreement
-        window: {until_ms: 1790882700000}
+        window: {until_ms: 1790882700000, recorded_deliveries: []}
       - id: follow_up
         message: {replay: 8126}
     expect:
@@ -319,7 +319,7 @@ cases:
     tags: [engagement]
     stimuli:
       - id: before_due
-        window: {until_ms: 1788700140000}
+        window: {until_ms: 1788700140000, recorded_deliveries: []}
       - id: called
         message: {replay: 2702}
     expect:

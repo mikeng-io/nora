@@ -14,7 +14,7 @@ from nora.memory.adapters.retrieval_store import SqlRetrieval
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_growth_pair import shift_search_messages

@@ -345,8 +345,9 @@ async def test_calls_are_deleted_once_they_are_older_than_they_are_kept(kept):
     assert [row.model for row in await kept.rows()] == ["m"]
 
 
-def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(clean_pg_url):
-    config, engine = alembic_config(clean_pg_url), sa.create_engine(sync_url_for(clean_pg_url))
+def test_the_upgrade_gives_up_on_the_claims_rather_than_hold_up_a_running_nora(before_the_drop_url):
+    config = alembic_config(before_the_drop_url)
+    engine = sa.create_engine(sync_url_for(before_the_drop_url))
     command.downgrade(config, "0229_setting_request")
     try:
         with engine.begin() as nora:

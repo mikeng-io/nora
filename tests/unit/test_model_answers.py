@@ -9,7 +9,7 @@ from nora.app.status_api import recorded_parts
 from nora.domain.model_answers import PATIENCE_SECONDS, ModelAnswers
 from nora.domain.source_health import STATUS_SCOPE
 from nora.obs.metrics import Metrics
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 from tests.fakes import FakeClock
 
 FULL_MINUTE = 1_790_000_040.0

@@ -17,7 +17,7 @@ from evals.backbone import (
     Spec,
     state_of,
 )
-from nora.subject import Knowledge, NoteSeed
+from nora.subject import Knowledge
 from tests.sandbox_fixtures import embed_graph_source, offline_drive, seed_source
 
 _NO_PROVIDER = {"llm.base_url": "http://127.0.0.1:9/v1"}
@@ -37,12 +37,6 @@ def test_route_traces_stay_out_of_the_next_subject(monkeypatch, capfd):
 
 _HISTORY = Knowledge(
     transcript=("when is the next Raft update?", "anyway 聽日 lunch 食咩"),  # type: ignore[arg-type]
-    standing="The room asked about the Raft update and nobody answered.",
-    notes=(NoteSeed(
-        title="Raft update", description="whether the update has a date",
-        body="nobody knows the date yet", uncertainty="open",
-        closing_condition="a date is named", anchor_date=20260901,
-    ),),
 )
 
 

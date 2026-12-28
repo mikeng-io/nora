@@ -30,17 +30,15 @@ from evals.backbone import (
 )
 from evals.cli import BUDGET_MINUTES, eval_parser, run_budget_for
 from evals.grading_contract import GradingContract
-from evals.journey_cohort import bound_selection, grading_selection, validate_routing_selection
 from evals.measurement import PROTOCOL, Measurement
 from evals.reading import base_name, read, sample_read
 from evals.rebuilt.grading import DEFAULT_SAMPLES, Judge
+from evals.routing_selection import bind_measurement, grading_selection, validate_routing_selection
 from evals.scenarios import (
     CORPUS_ENTRY,
-    JOURNEY_CORPORA,
     JUDGE_REQUIRED,
     JUDGED_CORPORA,
     census,
-    corpus_entry,
     enabled_plugins,
     experiment_for,
     selected_cases,
@@ -145,12 +143,9 @@ def over_budget(est: Estimate, *, allow_long: bool) -> str | None:
 
 
 def _list_corpora() -> None:
-    for name in sorted([*CORPUS_ENTRY, *JOURNEY_CORPORA]):
-        judged = ("journey; --journey-cohort + --services worlds; --run-budget"
-                  " required; --measure behavioral else behavior UNMEASURED"
-                  if name in JOURNEY_CORPORA else
-                  "judged" if name in JUDGED_CORPORA else "structural")
-        print(f"{name:24} entry={corpus_entry(name):14} "
+    for name in sorted(CORPUS_ENTRY):
+        judged = "judged" if name in JUDGED_CORPORA else "structural"
+        print(f"{name:24} entry={CORPUS_ENTRY[name]:14} "
               f"{CORPUS_CLASS.get(name, '?'):3} {judged}")
 
 
@@ -162,7 +157,7 @@ def _corpora_for(args: argparse.Namespace) -> list[str]:
     selected = set(args.corpus or [])
     for cls in args.cls or []:
         selected |= {name for name, c in CORPUS_CLASS.items() if c == cls}
-    unknown = selected - set(CORPUS_ENTRY) - JOURNEY_CORPORA
+    unknown = selected - set(CORPUS_ENTRY)
     if unknown:
         print(f"unknown corpus/class selection: {sorted(unknown)}", file=sys.stderr)
         raise SystemExit(2)
@@ -219,7 +214,7 @@ def _run_one(
     only: frozenset[str] | None = None, all_reasons: bool = False,
     subject_overrides: dict[str, Any] | None = None,
     contract: GradingContract | None = None, services: dict[str, Any] | None = None,
-    cohort: Any = None, measurement: Measurement = PROTOCOL,
+    measurement: Measurement = PROTOCOL,
     revocation_authority_url: str | None = None,
     plugins: tuple[str, ...] | None = None,
 ) -> bool:
@@ -227,7 +222,7 @@ def _run_one(
         name, source_url=source_url, judge=judge, sample=sample, only=only,
         overrides=subject_overrides,
         contract=contract, services=services,
-        cohort=cohort, measurement=measurement,
+        measurement=measurement,
         revocation_authority_url=revocation_authority_url,
         plugins=plugins,
     )
@@ -242,7 +237,7 @@ def _run_one(
         evidence.check()
         evidence.record("corpus_report", **retained)
     scope = f" [{len(experiment.cases)} selected]" if only else ""
-    print(f"--- {name}: {census(name, cohort=cohort, plugins=plugins)}{scope} ---")
+    print(f"--- {name}: {census(name, plugins=plugins)}{scope} ---")
     print(f"mode: {measurement.phrase}; model behavior: {outcome['behavior']['status']}")
     describe_outcome(coverage, outcome)
     _print_spend()
@@ -341,10 +336,8 @@ def _main(*, lock_fd: int = -1) -> int:
         return 2
     try:
         args.service_inputs = load_services(args.services) if args.services else None
-        # THE JOURNEY SELECTION binds and refuses here, before anything
-        # composes or a model is called: cohort, per-case worlds, judges,
-        # budget, and the measurement claim agreeing with every world.
-        args.bound_cohort = bound_selection(args, names, only)
+        # Refused here, before anything composes or a model is called.
+        bind_measurement(args, names, only)
     except (OSError, ValueError, TypeError) as exc:
         print(f"refusing to run: {exc}", file=sys.stderr)
         return 2
@@ -360,8 +353,7 @@ def _main(*, lock_fd: int = -1) -> int:
     from evals.grading_contract import contract_for
     args.bound_contract = contract_for(
         args, entrypoint="eval",
-        judges=((args.judge,) if args.judge else ()) + (
-            args.bound_cohort.judges if args.bound_cohort else ()),
+        judges=(args.judge,) if args.judge else (),
         selection=grading_selection(args, names, only),
     )
     from opentelemetry import trace
@@ -407,8 +399,6 @@ def _main(*, lock_fd: int = -1) -> int:
     try:
         with evidence.capture(trace.get_tracer_provider(), export=export):
             args.bound_contract.record()
-            if args.bound_cohort is not None:
-                args.bound_cohort.record(evidence)
             trace_id = trace.get_current_span().get_span_context().trace_id
             print(f"eval trace: {trace_id:032x}")
             rc = _execute(args, names, only, subject_overrides=subject_overrides)
@@ -544,10 +534,9 @@ def _execute_on_source(args: argparse.Namespace, names: list[str], only: frozens
             # THE BUDGET, before any draw (and before the graph surface's
             # checks): the size of what this run would draw, and a refusal over
             # `BUDGET_MINUTES` unless the operator asked for it.
-            cohort = getattr(args, "bound_cohort", None)
             try:
                 est = estimate([
-                    (len(selected_cases(n, only=only, cohort=cohort, plugins=plugins)),
+                    (len(selected_cases(n, only=only, plugins=plugins)),
                      bool(args.judge) and n in JUDGED_CORPORA)
                     for n in names
                 ], args.sample, args.judge_samples)
@@ -560,7 +549,7 @@ def _execute_on_source(args: argparse.Namespace, names: list[str], only: frozens
                 return 2
             if contract := getattr(args, "bound_contract", None):
                 contract.verify_cases({f"{n}:{c.name}": c for n in names
-                    for c in selected_cases(n, only=only, cohort=cohort, plugins=plugins)})
+                    for c in selected_cases(n, only=only, plugins=plugins)})
             if measurement.behavioral and names == ["tool_selection"]:
                 validate_routing_selection(args, Path(generated), subject_overrides or {}, only)
             judge = _eval_judge(args) if args.judge else None
@@ -572,7 +561,6 @@ def _execute_on_source(args: argparse.Namespace, names: list[str], only: frozens
                     contract=getattr(args, "bound_contract", None),
                     services=(args.service_inputs.corpora.get(name)
                               if args.service_inputs else None),
-                    cohort=getattr(args, "bound_cohort", None),
                     measurement=measurement,
                     revocation_authority_url=args.revocation_authority_url, plugins=plugins) and ok
             return 0 if ok else 1

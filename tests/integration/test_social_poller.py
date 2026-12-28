@@ -69,7 +69,7 @@ from nora.testing import (
     FakeSocialSource,
     FakeSocialSubjectIndex,
 )
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 from tests.infra.rollup_fixtures import insert_rollup_row
 
 ADA, BEA = "10000001", "10000002"

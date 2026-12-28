@@ -1,7 +1,8 @@
-"""Read a frozen clone through a server-enforced read-only connection, never production. Disposable
-case databases retain real room IDs and policy. Freeze time to preserve displayed ages. Four-tier
-extraction flattens quotes, reopens notes and omits media because synthetic digests would
-disagree with handles. Use full restores for all restorable rows and IDs."""
+"""Read a frozen clone through a server-enforced read-only connection, never production.
+
+A case's own database keeps the real room ids and policy, and time stands still so that ages
+stay as shown. A seeded transcript flattens quotes and shows a picture as its bare handle,
+such as `[image a3f2c1]`; a full restore keeps every restorable row and id."""
 
 from __future__ import annotations
 
@@ -21,12 +22,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.prefill import render_transcript
 from nora.documents.check import check_document
-from nora.domain.culture import CultureRevision
 from nora.domain.documents import RevisionIn
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import TranscriptRow
-from nora.domain.notes import Note, NoteRevision
-from nora.domain.reminders import Reminder, ReminderState
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, history
 from nora.infra.sql.engine import create_sync_engine
 from nora.infra.sql.migrations_runner import (
@@ -36,12 +34,12 @@ from nora.infra.sql.migrations_runner import (
     revision_is_known,
     run_migrations,
 )
+from nora.infra.sql.record_store import transcript_row, transcript_select
 from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
-from nora.infra.sql.snapshot import Snapshot, snapshot
 from nora.persons import Persons
 
-from .knowledge import AccountSeed, Knowledge, Message, NoteSeed, ReminderSeed, know
+from .knowledge import Knowledge, Message, know
 from .obtain import Subject
 from .run_id import new_run_id
 from .sandbox_lock import (
@@ -81,7 +79,8 @@ __all__ = [
     "sweep_stale_private_blank_templates",
 ]
 
-_HOUR_MS = 3_600_000
+#: Both PostgreSQL drivers report a missing column or table this way.
+_MISSING_SCHEMA_SQLSTATES = frozenset({"42703", "42P01"})
 
 # Cache migrated URLs because even a no-op migration opens sessions that prevent Postgres template
 # cloning.
@@ -330,14 +329,14 @@ def assert_shared_databases_unchanged(
 # tables and preflight failures use the same type.
 def refuse_if_source_diverges_from_head(source_url: str) -> None:
     """Reject absent or unknown revisions. A linear chain makes known older revisions safe to try
-    because many changes leave reads intact. Snapshot raises the same error with both revisions
-    on missing tables or columns."""
+    because many changes leave reads intact. The transcript read raises the same error with both
+    revisions on missing tables or columns."""
     source_rev = current_revision(source_url)
     local_head = head_revision()
     if source_rev == local_head:
         return
     if source_rev is not None and revision_is_known(source_rev):
-        return  # BEHIND head — allowed; `snapshot()` covers the rest
+        return  # BEHIND head — allowed; `_transcript_at` covers the rest
     raise SourceRevisionMismatchError(
         f"source at {source_rev!r}, branch at {local_head!r}: the source is "
         "ahead of this checkout's migration head (or carries no revision "
@@ -406,42 +405,8 @@ async def sandbox_database(
             await admin.dispose()
 
 
-def _collapse_duplicate_proactive_notes(
-    reminders: Sequence[Reminder],
-) -> tuple[Reminder, ...]:
-    """Resolve duplicate open proactive notes before seeding to satisfy uniqueness."""
-    def note_id(reminder: Reminder) -> str | None:
-        if reminder.kind != "proactive":
-            return None
-        payload = reminder.payload or {}
-        note_id_value = payload.get("note_id") if isinstance(payload, dict) else None
-        return str(note_id_value) if note_id_value else None
-
-    grouped: dict[str, list[Reminder]] = {}
-    for reminder in reminders:
-        nid = note_id(reminder)
-        if nid is not None:
-            grouped.setdefault(nid, []).append(reminder)
-
-    # Match migration 0064 even though snapshots normalize to pending. Prefer pending over firing,
-    # then earliest due time, creation time and ID.
-    def sort_key(reminder: Reminder) -> tuple[bool, datetime, datetime, object]:
-        return (
-            reminder.state == ReminderState.FIRING, reminder.due_at,
-            reminder.created_at, reminder.id,
-        )
-
-    # Filter in input order so unrelated reminders and rows without note IDs keep their positions.
-    winners = {nid: min(rows, key=sort_key) for nid, rows in grouped.items()}
-    return tuple(
-        reminder for reminder in reminders
-        if note_id(reminder) is None or reminder is winners[note_id(reminder)]  # type: ignore[index]
-    )
-
-
-def as_knowledge(shot: Snapshot) -> Knowledge:
-    """Reconstruct without database access. Preserve timestamps and derive standing age from the cut
-    so seeding at that instant restores the original update time."""
+def as_knowledge(transcript: Sequence[TranscriptRow]) -> Knowledge:
+    """The seed that reproduces a transcript, without database access and with its timestamps."""
     return Knowledge(
         # Never copy source accounts. Known people use loaded roster IDs for name projection. Others
         # and Nora use minted IDs.
@@ -460,76 +425,36 @@ def as_knowledge(shot: Snapshot) -> Knowledge:
                 at_ms=row.ts,
                 is_nora=row.is_nora,
             )
-            for row in shot.transcript
-        ),
-        standing=None if shot.standing is None else shot.standing.body,
-        standing_age_hours=(
-            None if shot.standing is None
-            else (shot.before_ms - shot.standing.updated_at) / _HOUR_MS
-        ),
-        culture=None if shot.culture is None else shot.culture.body,
-        # THE CHARACTER BLOCKS: the unit's account and each listed person's,
-        # each with the age it had, so `<unit_culture>` and `<character>`
-        # render as the recorded turn rendered them.
-        unit_culture=(
-            None if shot.unit_culture is None
-            else _account_seed(shot.unit_culture, before_ms=shot.before_ms)
-        ),
-        nora_account=(
-            None if shot.nora_account is None
-            else _account_seed(shot.nora_account, before_ms=shot.before_ms)
-        ),
-        characters={
-            person_id: _account_seed(account, before_ms=shot.before_ms)
-            for person_id, account in shot.characters
-        },
-        # `<lessons>` as the unit held them at the instant (L5).
-        lessons=shot.lessons,
-        notes=tuple(_note_seed(note, revision) for note, revision in shot.notes),
-        # Measure offsets at the cut to preserve exact overdue seconds. Collapse duplicate open
-        # proactive notes first because history can violate current uniqueness.
-        reminders=tuple(
-            _reminder_seed(r, before_ms=shot.before_ms)
-            for r in _collapse_duplicate_proactive_notes(shot.reminders)
+            for row in transcript
         ),
     )
 
 
-def _account_seed(account: CultureRevision, *, before_ms: int) -> AccountSeed:
-    """One account as the seed that reproduces it, at the age it had."""
-    return AccountSeed(
-        body=account.body, age_hours=(before_ms - account.written_at) / _HOUR_MS,
-    )
-
-
-def _reminder_seed(reminder: Reminder, *, before_ms: int) -> ReminderSeed:
-    """Seed only outstanding reminders, whose state, firing time and outcome are fixed."""
-    instant = datetime.fromtimestamp(before_ms / 1000, tz=UTC)
-    return ReminderSeed(
-        text=reminder.text,
-        due_in_seconds=(reminder.due_at - instant).total_seconds(),
-        created_seconds_ago=(instant - reminder.created_at).total_seconds(),
-        # Preserve the requester identity handle because proactive work uses it to attribute the
-        # request.
-        requester_person_id=reminder.requester_person_id,
-        kind=reminder.kind,
-        payload=reminder.payload,
-    )
-
-
-def _note_seed(note: Note, revision: NoteRevision) -> NoteSeed:
-    """Keep the source note ID because reminder payloads still refer to it."""
-    return NoteSeed(
-        id=note.id,
-        title=note.title,
-        description=note.description,
-        body=revision.body,
-        uncertainty=note.uncertainty,
-        closing_condition=note.closing_condition,
-        # Carry both anchor forms so notes with only entity IDs remain valid.
-        anchor_date=note.anchor_date,
-        anchor_entity_ids=tuple(note.anchor_entity_ids),
-    )
+async def _transcript_at(
+    engine: AsyncEngine, *, platform: str, conversation_id: str, before_ms: int,
+) -> tuple[TranscriptRow, ...]:
+    """The room's whole transcript as it stood at the instant, oldest first."""
+    # A message or edit sent or received later had not reached the room yet.
+    stmt = transcript_select(edits_before=before_ms, known_before=before_ms).where(
+        # Networks can reuse conversation ids.
+        MESSAGES.c.platform == platform,
+        MESSAGES.c.conversation_id == conversation_id,
+        MESSAGES.c.ts <= before_ms,
+    ).order_by(MESSAGES.c.ts, MESSAGES.c.id)
+    try:
+        async with engine.connect() as conn:
+            rows = (await conn.execute(stmt)).all()
+    except sa.exc.DBAPIError as exc:
+        sqlstate = getattr(exc.orig, "sqlstate", None)
+        if sqlstate not in _MISSING_SCHEMA_SQLSTATES:
+            raise
+        source_rev = current_revision(engine.url.render_as_string(hide_password=False))
+        raise SourceRevisionMismatchError(
+            f"source at {source_rev!r}, branch at {head_revision()!r}: a read hit a missing column "
+            f"or table (SQLSTATE {sqlstate}), so the source predates a migration this checkout "
+            "has. Refresh the source (`make eval-source`) or run on a branch at the source's head."
+        ) from exc
+    return tuple(transcript_row(row) for row in rows)
 
 
 @dataclass(frozen=True, slots=True)
@@ -603,24 +528,12 @@ async def sandbox_from_snapshot(
     revocations = await require_renumberable_cut(authority, subject.unit)
     engine = create_readonly_sql_engine(source_url)
     try:
-        shot = await snapshot(
-            engine,
-            platform=platform,
-            conversation_id=conversation_id,
-            culture_key=subject.culture_key,
-            unit=subject.unit,
-            before_ms=before_ms,
-            # The persons the room LISTS, which is exactly whose accounts
-            # `<character>` renders in it (`Persons.room_members`).
-            person_ids=[
-                ref.person_id for ref in
-                subject.deps.persons.room_members(subject.listed_persons)
-            ],
-        )
+        transcript = await _transcript_at(
+            engine, platform=platform, conversation_id=conversation_id, before_ms=before_ms)
         await _copy_rosters(engine, subject.database_url, subject.deps.clock())
     finally:
         await engine.dispose()
-    if not shot.transcript:
+    if not transcript:
         raise ValueError(
             f"the source holds no row for {platform}/{conversation_id} at or "
             f"before {before_ms}; a moment before the room's first line is "
@@ -628,7 +541,7 @@ async def sandbox_from_snapshot(
         )
     await bind_renumbered_cut(authority, subject.database_url, revocations)
     written = await know(
-        subject, as_knowledge(shot), now_ms=before_ms,
+        subject, as_knowledge(transcript), now_ms=before_ms,
         leave_room_for_arrival=leave_room_for_arrival,
     )
     # Read the seeded rows and join their media as the turn does, so the
@@ -636,7 +549,7 @@ async def sandbox_from_snapshot(
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
         await subject.deps.record_store.recent(
-            conversation_id=conversation_id, limit=len(shot.transcript),
+            conversation_id=conversation_id, limit=len(transcript),
         ),
         path="judge_source",
     )

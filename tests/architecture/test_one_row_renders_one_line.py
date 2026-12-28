@@ -83,20 +83,6 @@ _NOT_A_LINE = {
         "serializer receives the assembled body."
     ),
     (
-        "nora/language/note_render.py", "open_note_parts", "escape(text)",
-    ): (
-        "`<open_note>`: one note's body, whole, inside its own element — a "
-        "body is prose that runs to paragraphs, and `merged_body` depends on "
-        "its blank lines. Nothing line-oriented sits beside it for a newline "
-        "to forge a row of."
-    ),
-    (
-        "nora/language/note_render.py", "open_note_parts", "escape(text[:excerpt])",
-    ): (
-        "The same body cut to its first `excerpt` characters, for the same "
-        "reason as the whole one above."
-    ),
-    (
         "nora/engagement/portal_records.py", "with_card", "render_file_links(row.body)",
     ): (
         "Builds the body of a row, not a line of a prompt: what her card said is put "

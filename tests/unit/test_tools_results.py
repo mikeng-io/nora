@@ -6,7 +6,6 @@ from nora.agent.catalog.groups import (
 from nora.agent.guards import Deliverer
 from nora.agent.tools import build_tool_specs, build_tools
 from nora.domain.media import MediaObject
-from nora.domain.notes import note_handle
 from nora.domain.ports import ImageResult, SendResult
 from nora.obs.metrics import Metrics
 from nora.testing import (
@@ -584,11 +583,6 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
     assert (await _call(tools["message_send"], text="second"))["status"] == "refused"
     assert capped.held_count == 0
 
-def test_the_handle_still_ignores_case_and_surrounding_space():
-    """The properties that hold alongside it — a
-    model that types the line back with a trailing space, or in another case,
-    has not named a different note."""
-    assert note_handle("  Dinner & Drinks  ") == note_handle("dinner & drinks")
 
 def test_a_quote_finds_the_platform_id_under_EITHER_spelling():
     """Quote lookup reads either platform id spelling, preferring id."""

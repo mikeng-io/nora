@@ -285,7 +285,7 @@ async def test_saved_database_runs_window_stimulus_end_to_end(
         model = _CognitionModel()
         window_stim = Stimulus(
             id="win",
-            window=Window(duration=timedelta(minutes=30), item=msg_id),
+            window=Window(duration=timedelta(minutes=30), item=msg_id, recorded_deliveries=()),
             capture={"fact_ref": "claim"},
         )
         item = case((window_stim,), (), name="saved-window")
@@ -332,7 +332,7 @@ async def test_saved_database_runs_window_stimulus_end_to_end(
         monkeypatch.setattr(JourneyGraph, "_capture_ids", looked)
         miss_window = Stimulus(
             id="win_miss",
-            window=Window(duration=timedelta(minutes=30), item=msg_id),
+            window=Window(duration=timedelta(minutes=30), item=msg_id, recorded_deliveries=()),
             capture={"reminder": "intention"},
         )
         miss_case = case((miss_window,), (), name="saved-window-capture-miss")
@@ -356,7 +356,8 @@ async def test_window_without_saved_database_is_refused_and_early_errors_keep_no
 
     from evals.receipt import RecordedTrial, _trial_row
 
-    window_case = case((Stimulus(id="win", window=Window(duration=timedelta(minutes=5))),), ())
+    window_case = case((Stimulus(id="win", window=Window(
+        duration=timedelta(minutes=5), recorded_deliveries=())),), ())
 
     # CLI refuses a plan with any window stimulus and no --saved-database before templates.
     class _StubOffline(OfflineRun):
@@ -533,7 +534,8 @@ async def test_saved_database_window_before_presence_collection_runs_on_and_reco
 
         model = _CognitionModel()
         item = case(
-            (Stimulus(id="win", window=Window(duration=timedelta(minutes=20))),),
+            (Stimulus(id="win", window=Window(
+                duration=timedelta(minutes=20), recorded_deliveries=())),),
             (),
             name="saved-window-pre-presence",
         )
@@ -629,7 +631,8 @@ async def test_saved_database_window_keeps_presence_not_replayed_on_later_circle
 
         model = _CognitionModel()
         item = case(
-            (Stimulus(id="win", window=Window(duration=timedelta(minutes=20))),),
+            (Stimulus(id="win", window=Window(
+                duration=timedelta(minutes=20), recorded_deliveries=())),),
             (),
             name="saved-window-mid-error",
         )
@@ -684,7 +687,8 @@ async def test_called_follow_up_uses_bridge_without_racing_the_window(
             clean_pg_url, make_url(saved).database, GeneratedModel(), tmp_path,
             overrides={**_WAKES, "heartbeat.enabled": True},
         )
-        window = Stimulus("agreement", window=Window(duration=timedelta(seconds=30)))
+        window = Stimulus("agreement", window=Window(
+            duration=timedelta(seconds=30), recorded_deliveries=()))
         item = case((window, say("follow_up")),
                     (check("follow_up", "outcome", **{"is": "delivered"}),))
         with evidence_run(tmp_path):

@@ -12,7 +12,6 @@ must agree.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import UTC, datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -26,18 +25,14 @@ from nora.domain.mobility import TaggedPlace
 from nora.domain.models import mentions_json
 from nora.domain.ports import PlaceArea
 from nora.domain.rollup import Citation, episode_key
-from nora.infra.sql import memory_index
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.geocode_cache import SqlGeocodeCacheStore
-from nora.infra.sql.rollups import UnitRooms
+from nora.infra.sql.mobility import SqlMobilityStore
+from nora.infra.sql.rollups import SqlRollupStore, UnitRooms
 from nora.infra.sql.schema import (
-    MEMORY_EDGE,
-    MEMORY_NODE,
-    MEMORY_PROJECTION_QUEUE,
     MESSAGE_EDIT,
     MESSAGE_REACTION,
     MESSAGES,
-    PRESENCE_STAYS,
     ROLLUP_BUILD,
     ROLLUP_COLOCATION,
     ROLLUP_DAYBOOK,
@@ -45,10 +40,6 @@ from nora.infra.sql.schema import (
     ROLLUP_RESPONSE,
     ROLLUP_TIE,
     SOURCE_HEALTH,
-)
-from tests.fixtures.legacy_projection import (
-    ProjectingMobilityStore,
-    ProjectingRollupStore,
 )
 
 _HKT = ZoneInfo("Asia/Hong_Kong")
@@ -176,9 +167,9 @@ async def _seed(engine, mobility, *, polls_fail_at: int | None = None) -> None:
 
 
 def _runner(engine, areas=None, *, units=(UNIT,)) -> RollupRunner:
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
     return RollupRunner(
-        mobility=ProjectingMobilityStore(engine), rollups=rollups, config=CFG,
+        mobility=SqlMobilityStore(engine), rollups=rollups, config=CFG,
         unit_rollups=UnitRollups(
             store=rollups, config=UNITS, units=units, people=PEOPLE,
             areas=areas,
@@ -209,10 +200,10 @@ async def _presence_rows(engine, build_id: int) -> dict:
 
 async def test_every_rollup_recomputes_identically_from_the_record(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
     a = await rollups.create_build(code_version=CODE_VERSION, params_sha256=runner.params)
     ticks = [*range(_START + 6 * _H, _WATERMARK, 47 * _MIN), _WATERMARK]
     for through in ticks:
@@ -309,7 +300,7 @@ async def test_unquoted_answers_are_counted_as_follows_on_the_right_send(clean_p
         await message(9500, person="b", body="hi", mentions={"nora"})   # 500 s, her account
         await message(4 * 3600, person="b", body="later")               # the Record's clock
 
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
     unit_rollups = UnitRollups(
         store=rollups, config=UNITS, units=(UNIT,), people=PEOPLE,
     )
@@ -354,10 +345,10 @@ async def test_a_forgotten_persons_message_is_no_longer_a_reply_target_in_the_ti
     message person "a" sent, and rebuild fresh: the replies that quoted them
     must be GONE from the tie rollup, not merely relabelled."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
 
     before = await rollups.create_build(code_version=CODE_VERSION, params_sha256=runner.params)
     await runner.run(build_id=before, through_ms=_WATERMARK)
@@ -386,10 +377,10 @@ async def test_a_forgotten_persons_message_is_no_longer_a_reply_target_in_the_ti
 
 async def test_a_citation_resolves_by_overlap_after_a_rebuild_switches_the_pointer(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
     first = await runner.rebuild(through_ms=_t(1, 12))
     assert (await rollups.current_build()).id == first
     outing = Citation("outing", "friends|a,b", _t(0, 20), _t(0, 20))
@@ -415,10 +406,10 @@ async def test_a_citation_resolves_by_overlap_after_a_rebuild_switches_the_point
 
 async def test_ensure_build_rebuilds_a_build_of_other_code_and_keeps_its_own(clean_pg_url):
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
     # A build the previous code made (on a deployment, migration 0071's
     # `legacy` build holding the wall-clock rows).
     await mobility._seed_build_for_test(current=True)
@@ -440,10 +431,10 @@ async def test_a_run_with_nothing_new_rewrites_no_settled_row(clean_pg_url):
     row's `as_of_ms` is its own newest evidence, so a later run whose Record
     adds only polls changes nothing that has settled."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
+    rollups = SqlRollupStore(engine)
     build = await runner.rebuild(through_ms=_WATERMARK)
     count = (
         "SELECT count(*) FROM row_history WHERE table_name IN ("
@@ -483,23 +474,6 @@ async def test_a_run_with_nothing_new_rewrites_no_settled_row(clean_pg_url):
 _SAVED_NAME = "Hidden Den"  # a saved place's name: its existence is the secret (R-35)
 
 
-async def _episode_nodes(engine, kind: str) -> dict[str, dict]:
-    async with engine.connect() as conn:
-        rows = (await conn.execute(
-            sa.select(MEMORY_NODE).where(MEMORY_NODE.c.kind == kind)
-        )).mappings().all()
-    return {r["source_id"]: dict(r) for r in rows}
-
-
-async def _edges(engine, **where) -> set[tuple]:
-    async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(
-            MEMORY_EDGE.c.src_kind, MEMORY_EDGE.c.src_id, MEMORY_EDGE.c.rel,
-            MEMORY_EDGE.c.dst_kind, MEMORY_EDGE.c.dst_id,
-        ).where(*(getattr(MEMORY_EDGE.c, k) == v for k, v in where.items())))).all()
-    return {tuple(r) for r in rows}
-
-
 def _outing_keys(rows) -> set[str]:
     return {
         episode_key(f"{r['unit']}|{','.join(r['persons'])}", r["valid_from_ms"], r["valid_to_ms"])
@@ -524,189 +498,11 @@ async def _seed_with_outing_talk(engine, mobility) -> int:
     return int(talk)
 
 
-async def test_a_switch_replaces_the_episode_nodes(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
-    talk = await _seed_with_outing_talk(engine, mobility)
-    runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
-    first = await runner.rebuild(through_ms=_t(1, 12))
-
-    outings = await _episode_nodes(engine, "outing")
-    first_rows = await rollups.rows(table=ROLLUP_OUTING, build_id=first)
-    assert set(outings) == _outing_keys(first_rows) and len(outings) == 1
-    [(key, node)] = outings.items()
-    # The narrowest scope the row supports: its unit AND both its people, with
-    # the presence lineage a reader must pass (R-31).
-    assert (node["unit"], node["origin_room"], node["persons"]) == ("friends", None, ["a", "b"])
-    assert node["lineage"] == [["presence", "a", None], ["presence", "b", None]]
-    # Positive control: the row does name the saved place, so the text could leak it.
-    assert first_rows[0]["place_label"] == _SAVED_NAME and first_rows[0]["saved_place_id"]
-    texts = [
-        n["text"] for kind in ("outing", "stay", "trip")
-        for n in (await _episode_nodes(engine, kind)).values()
-    ]
-    assert texts
-    for text in texts:
-        assert _SAVED_NAME not in text and "Street" not in text and "Road" not in text
-        assert str(PUB[0]) not in text and str(HOME["a"][0]) not in text
-    # Nor in a key: a node's source_id and an edge's ends are read as text too.
-    async with engine.connect() as conn:
-        ids = [*(await conn.execute(sa.select(MEMORY_NODE.c.source_id))).scalars(),
-               *(await conn.execute(sa.select(MEMORY_EDGE.c.src_id))).scalars(),
-               *(await conn.execute(sa.select(MEMORY_EDGE.c.dst_id))).scalars()]
-    assert ids
-    for ident in ids:
-        assert _SAVED_NAME not in ident and "Street" not in ident and "Road" not in ident
-        assert str(PUB[0]) not in ident and str(HOME["a"][0]) not in ident
-    assert await _edges(engine, rel="during") == {("message", str(talk), "during", "outing", key)}
-    assert await _edges(engine, src_kind="outing") == {
-        ("outing", key, "about", "person", "a"), ("outing", key, "about", "person", "b"),
-    }
-
-    stays = await _episode_nodes(engine, "stay")
-    assert stays and all(
-        (n["unit"], n["origin_room"], n["persons"], n["lineage"])
-        == (None, None, [k.split("|")[0]], [["presence", k.split("|")[0], None]])
-        for k, n in stays.items()
-    ), "a stay is its person's alone: no unit, no room"
-    assert await _episode_nodes(engine, "trip")
-
-    second = await runner.rebuild(through_ms=_WATERMARK)
-    second_rows = await rollups.rows(table=ROLLUP_OUTING, build_id=second)
-    assert set(await _episode_nodes(engine, "outing")) == _outing_keys(second_rows)
-    assert len(second_rows) == 2
-    async with engine.connect() as conn:
-        stays_now = (await conn.execute(sa.select(sa.func.count()).select_from(
-            sa.table("presence_stays", sa.column("build_id"))
-        ).where(sa.column("build_id") == second))).scalar_one()
-    assert len(await _episode_nodes(engine, "stay")) == stays_now
-    # The same happening recomputed keeps its key.
-    assert key in await _episode_nodes(engine, "outing")
-    await engine.dispose()
-
-
-async def test_a_build_still_building_has_no_episode_nodes(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
-    await _seed(engine, mobility)
-    runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
-    building = await rollups.create_build(code_version=CODE_VERSION, params_sha256=runner.params)
-    await runner.run(build_id=building, through_ms=_WATERMARK)
-    assert await rollups.rows(table=ROLLUP_OUTING, build_id=building)  # positive control
-    for kind in ("outing", "stay", "trip"):
-        assert await _episode_nodes(engine, kind) == {}, kind
-    await rollups.switch_build(build_id=building)
-    for kind in ("outing", "stay", "trip"):
-        assert await _episode_nodes(engine, kind), f"{kind}: the switch projects the build"
-    await engine.dispose()
-
-
-async def test_the_delete_half_of_the_diff_drops_the_outing_node(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
-    await _seed_with_outing_talk(engine, mobility)
-    runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
-    build = await runner.rebuild(through_ms=_WATERMARK)
-    assert len(await _episode_nodes(engine, "outing")) == 2
-    assert await _edges(engine, rel="during")
-    await rollups.apply(
-        build_id=build, unit="friends", colocations=[], outings=[], daybooks=[],
-        ties=[], responses=[],
-    )
-    assert await _episode_nodes(engine, "outing") == {}
-    assert await _edges(engine, rel="during") == set()
-    assert await _episode_nodes(engine, "stay")  # the person-scoped kinds are not the unit's
-    await engine.dispose()
-
-
-async def test_a_tick_on_the_current_build_projects_what_it_folds(clean_pg_url):
-    """An explicit legacy index receives fold writes and retains queued work."""
-    engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
-    await _seed(engine, mobility)
-    runner = _runner(engine)
-    rollups = ProjectingRollupStore(engine)
-    build = await runner.rebuild(through_ms=_t(1, 12))
-    before = {k: set(await _episode_nodes(engine, k)) for k in ("outing", "stay", "trip")}
-    async with engine.begin() as conn:  # a projection some process queued
-        await conn.execute(sa.insert(MEMORY_PROJECTION_QUEUE).values(
-            kind="stay", source_id="a|gone", last_error="RuntimeError",
-        ))
-    await runner.run(build_id=build, through_ms=_WATERMARK)
-    async with engine.connect() as conn:
-        assert (await conn.execute(
-            sa.select(sa.func.count()).select_from(MEMORY_PROJECTION_QUEUE)
-        )).scalar_one() == 1, "analytics must leave legacy queued work for explicit recovery"
-    async with engine.connect() as conn:
-        held = {
-            kind: {
-                episode_key(r.subject_id, r.started_ts, r.ended_ts)
-                for r in await conn.execute(sa.text(
-                    f"SELECT subject_id, started_ts, ended_ts FROM {table} "  # noqa: S608 — test constants
-                    "WHERE build_id = :b"
-                ), {"b": build})
-            }
-            for kind, table in (("stay", "presence_stays"), ("trip", "presence_trips"))
-        }
-    for kind in ("stay", "trip"):
-        now = set(await _episode_nodes(engine, kind))
-        assert now == held[kind] and now > before[kind], kind
-    outings = set(await _episode_nodes(engine, "outing"))
-    assert outings == _outing_keys(await rollups.rows(table=ROLLUP_OUTING, build_id=build))
-    assert len(outings) == 2 and len(before["outing"]) == 1
-    await engine.dispose()
-
-
-async def test_a_drain_waiting_on_a_switch_keeps_the_new_builds_episode(clean_pg_url):
-    """A concurrent drain reads the new current build after its switch commits."""
-    engine = create_sql_engine(clean_pg_url)
-    key = episode_key("a", _t(0, 19), _t(0, 20))
-    async with engine.begin() as conn:
-        old = (await conn.execute(sa.insert(ROLLUP_BUILD).values(
-            code_version="t", params_sha256="", status="current",
-        ).returning(ROLLUP_BUILD.c.id))).scalar_one()
-        new = (await conn.execute(sa.insert(ROLLUP_BUILD).values(
-            code_version="t", params_sha256="", status="building",
-        ).returning(ROLLUP_BUILD.c.id))).scalar_one()
-        await conn.execute(sa.insert(PRESENCE_STAYS).values(
-            subject_id="a", person_id="a", circle_id="c1", started_ts=_t(0, 19),
-            ended_ts=_t(0, 20), lat=0.0, lng=0.0, radius_m=10.0, fix_count=3,
-            build_id=new, build_lineage=[],
-        ))
-        await conn.execute(sa.insert(MEMORY_PROJECTION_QUEUE).values(
-            kind="stay", source_id=key, last_error="RuntimeError",
-        ))
-    switching = await engine.connect()
-    tx = await switching.begin()
-    await switching.execute(
-        sa.update(ROLLUP_BUILD).where(ROLLUP_BUILD.c.id == old).values(status="superseded")
-    )
-    await switching.execute(
-        sa.update(ROLLUP_BUILD).where(ROLLUP_BUILD.c.id == new).values(status="current")
-    )
-    await memory_index.reproject_episodes(switching)
-
-    async def drain_legacy_queue():
-        async with engine.begin() as conn:
-            return await memory_index.drain_queue(conn)
-    drain = asyncio.create_task(drain_legacy_queue())
-    await asyncio.sleep(1.0)
-    assert not drain.done(), "the drain waits on the build row the switch holds"
-    await tx.commit()
-    await switching.close()
-    await drain
-    assert key in await _episode_nodes(engine, "stay")
-    await engine.dispose()
-
-
 async def test_a_switch_that_fails_abandons_the_build(clean_pg_url, monkeypatch):
     """A rebuild whose switch raises leaves no build `building` forever: the
     switch rolled back whole, and the build is abandoned."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     runner = _runner(engine)
 
@@ -722,10 +518,6 @@ async def test_a_switch_that_fails_abandons_the_build(clean_pg_url, monkeypatch)
     await engine.dispose()
 
 
-_MK = "district:旺角 / Mong Kok"
-_KLN = "city:九龍 / Kowloon"
-
-
 async def _cache_an_area_at_the_pub(engine) -> SqlGeocodeCacheStore:
     cache = SqlGeocodeCacheStore(engine)
     await cache.put(
@@ -737,33 +529,16 @@ async def _cache_an_area_at_the_pub(engine) -> SqlGeocodeCacheStore:
 
 async def test_an_outing_is_located_in_the_cached_area_of_its_place(clean_pg_url):
     """Step 3a: an outing at no saved place takes the district and city of
-    the nearest cached geocode, the cache its place labels come from, and the
-    index places it there: outing -> district -> city. The area is a public
-    name and never a street (the cached address is not copied)."""
+    the nearest cached geocode, the cache its place labels come from. The area is a
+    public name and never a street (the cached address is not copied)."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed(engine, mobility)
     cache = await _cache_an_area_at_the_pub(engine)
     build = await _runner(engine, areas=cache).rebuild(through_ms=_WATERMARK)
-    rows = await ProjectingRollupStore(engine).rows(table=ROLLUP_OUTING, build_id=build)
+    rows = await SqlRollupStore(engine).rows(table=ROLLUP_OUTING, build_id=build)
     assert rows and all(r["saved_place_id"] is None for r in rows)
     assert {(r["district"], r["city"]) for r in rows} == {("旺角 / Mong Kok", "九龍 / Kowloon")}
-    keys = _outing_keys(rows)
-    assert await _edges(engine, rel="located_in") == {
-        *(("outing", k, "located_in", "place", _MK) for k in keys),
-        ("place", _MK, "located_in", "place", _KLN),
-    }
-    async with engine.connect() as conn:
-        texts = set((await conn.execute(
-            sa.select(MEMORY_NODE.c.text).where(MEMORY_NODE.c.kind == "place")
-        )).scalars())
-    assert texts == {"旺角 / Mong Kok", "九龍 / Kowloon"}
-    live = await _edges(engine, rel="located_in")
-    async with engine.begin() as conn:
-        await conn.execute(sa.delete(MEMORY_EDGE))
-        await conn.execute(sa.delete(MEMORY_NODE))
-    await memory_index.rebuild(engine)
-    assert await _edges(engine, rel="located_in") == live
     await engine.dispose()
 
 
@@ -772,14 +547,12 @@ async def test_an_outing_at_a_saved_place_has_no_area_even_where_one_is_cached(c
     never placed, though the cache holds an area within reach (the positive
     control) and the same outing elsewhere would be."""
     engine = create_sql_engine(clean_pg_url)
-    mobility = ProjectingMobilityStore(engine)
+    mobility = SqlMobilityStore(engine)
     await _seed_with_outing_talk(engine, mobility)
     cache = await _cache_an_area_at_the_pub(engine)
     assert await cache.area_within(lat=PUB[0], lng=PUB[1], radius_m=UNITS.colocation_radius_m)
     build = await _runner(engine, areas=cache).rebuild(through_ms=_WATERMARK)
-    rows = await ProjectingRollupStore(engine).rows(table=ROLLUP_OUTING, build_id=build)
+    rows = await SqlRollupStore(engine).rows(table=ROLLUP_OUTING, build_id=build)
     assert rows and all(r["saved_place_id"] for r in rows)
     assert {(r["district"], r["city"]) for r in rows} == {(None, None)}
-    assert await _edges(engine, rel="located_in") == set()
-    assert await _episode_nodes(engine, "outing")
     await engine.dispose()

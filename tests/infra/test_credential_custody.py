@@ -403,6 +403,7 @@ async def test_a_rotation_that_cannot_finish_changes_nothing(
     assert await world.used("discord") == "one"
 
 
+@pytest.mark.before_the_drop
 async def test_going_back_and_up_again_gives_the_roles_their_rights(
     world: World, clean_pg_url: str,
 ) -> None:

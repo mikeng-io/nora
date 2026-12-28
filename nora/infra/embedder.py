@@ -88,7 +88,7 @@ class EmbedInputRejectedError(EmbedderRejectedError):
 
 
 def fingerprint(model_id: str) -> str:
-    """What `memory_node.embedding_model` records: the configured model id
+    """What `graph_search.embedding_model` records: the configured model id
     (`<gguf file name>@<sha256 prefix>`) plus the formatter's version. A
     vector whose fingerprint is not the current one is another model's."""
     return f"{model_id}+fmt{FORMAT_VERSION}"

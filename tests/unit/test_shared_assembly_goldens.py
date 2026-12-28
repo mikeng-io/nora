@@ -1,14 +1,11 @@
-"""The shared assembly builders render byte-identical to what each occasion built for itself.
+"""The shared assembly renders the exact text that is kept in the reference file.
 
-The goldens in the context-assembly step-1 fixture were captured BEFORE the refactor, over synthetic
-fixtures, and are the criterion: the whole rendered text each occasion sends, for `assemble`
-(default and `sep=` against each Dreamer adaptor's hand join), the one-line `<today>` block and the
-row-id window. Changing a capture is a model-visible change, never an automatic regeneration."""
+A changed reference is a change the model sees, so it is never written anew on its own.
+"""
 
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 
 from nora.domain.blocks import (
@@ -18,7 +15,6 @@ from nora.domain.blocks import (
     row_speaker,
 )
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.language.note_render import today_block
 from nora.testing.context_blocks import compose_fixture
 
 GOLDEN: dict[str, str] = json.loads(
@@ -32,8 +28,8 @@ def _blocks() -> list[ContextBlock]:
     characters a renderer must leave alone (`assemble` renders; it never
     escapes)."""
     return [
-        ContextBlock(name="notes", body=compose_fixture("n body"), order=20),
-        ContextBlock(name="today", body=compose_fixture("2026-10-01 Thu"), order=10),
+        ContextBlock(name="skill_to_check", body=compose_fixture("n body"), order=20),
+        ContextBlock(name="lesson_to_check", body=compose_fixture("2026-10-01 Thu"), order=10),
         ContextBlock(name="transcript", body=compose_fixture(""), order=15),
         ContextBlock(name="message_to_consider",
                      body=compose_fixture("a & b <c>\nline2"), order=40),
@@ -74,25 +70,14 @@ def test_a_separator_joins_and_does_not_terminate():
 def test_ordering_by_order_holds_with_a_separator():
     blocks = _blocks()
     rendered = assemble(blocks, sep="\n\n")
-    positions = [rendered.index(f"<{name} ") for name in ("today", "notes", "message_to_consider")]
+    names = ("lesson_to_check", "skill_to_check", "message_to_consider")
+    positions = [rendered.index(f"<{name} ") for name in names]
     assert positions == sorted(positions)
     assert "<transcript" not in rendered
     assert assemble(list(reversed(blocks)), sep="\n\n") == rendered
 
 
-# --- (b) the one-line <today> block -----------------------------------------
-
-
-def test_the_shared_today_builder_renders_what_the_three_prompts_carry():
-    day = date(2026, 10, 1)
-    assert today_block(day).render() == GOLDEN["curator-now-20261001"]
-    assert today_block("20261345").render() == GOLDEN["curator-now-20261345"]
-    # order and key are the caller's own, and are the only things that vary.
-    stamped = today_block(day)
-    assert (stamped.order, stamped.key) == (0, "turn")
-
-
-# --- (c) the row-id window ---------------------------------------------------
+# --- (b) the row-id window ---------------------------------------------------
 
 
 _NOW_MS = 1_755_000_000_000

@@ -189,17 +189,6 @@ RULE_TESTS = {
     "R-35": "test_the_circles_places_are_named_where_its_people_may_be_located",
     # The heartbeat makes a reminder eligible at its due tick.
     "R-36": "test_the_graph_clock_does_not_publish_a_future_delivery",
-    # R-37: a row fires ONCE, ever. Taking a row is a compare-and-set on
-    # `state = 'pending'` inside the statement, not a read-then-write: `due()` is
-    # a query rather than a claim, and the tick awaits a turn per group before it
-    # reaches the later rows, so a cancel landing in that window must win.
-    "R-37": "test_claim_is_a_compare_and_set_from_pending",
-    # R-37b: the same rule across a CRASH, where it is a decision rather than a
-    # mechanism. A row left FIRING resolves to FAILED and is never
-    # re-queued: nothing links a row to the message it may already have
-    # delivered, so re-queueing double-sends anything that died after egress.
-    # At-most-once — losing one reminder visibly beats saying it twice.
-    "R-37b": "test_sweep_resolves_firing_rows_to_failed",
     # R-44 and R-45 are retired; the numbers are not reused.
     # R-46: a reply leaves on the platform its tag arrived on; an unroutable
     # platform refuses rather than falling back.
@@ -557,14 +546,6 @@ def test_r86_social_reads_are_read_only_at_three_layers():
     # Layer 3: the declaration the Dreamer's ceiling is derived from.
     for tool in vocabulary:
         assert NATIVE_TOOLS[tool].read_only is True, tool
-
-
-async def write_prior(store) -> None:
-    from nora.domain.standing import Standing
-
-    await store.write(standing=Standing(
-        platform="signal", conversation_id="g1", body="the carried position",
-        fold_count=3, updated_at=100, last_folded_row_id=10))
 
 
 async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_reading():

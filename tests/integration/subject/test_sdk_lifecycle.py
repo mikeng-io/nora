@@ -15,8 +15,7 @@ from evals.rebuilt.domain import Outcome
 from evals.rebuilt.entry import ENTRY_POINTS, EntryPoint
 from evals.rebuilt.grading import Judge
 from nora.app.fire import SENT
-from nora.infra.sql import create_sql_engine
-from nora.infra.sql.notes import SqlNoteStore
+from nora.subject import Message, know
 from nora.subject import effect_capture as effects_mod
 from nora.subject.effect_capture import subject_effects
 from nora.subject.eval_evidence import read_events
@@ -32,25 +31,11 @@ from tests.integration.subject.test_sdk_recorded_caller import (
 from tests.sandbox_fixtures import Knowledge, OfflineSubjectServices, seed_source
 
 
-async def _write_note(subject, marker: str, now_ms: int) -> str:
+async def _write_message(subject, marker: str, now_ms: int) -> str:
     """One scoped SQL effect the lifecycle read must attribute to this drive."""
-    engine = create_sql_engine(subject.database_url)
-    try:
-        note = await SqlNoteStore(engine).create(
-            unit=subject.unit,
-            title=f"Generated lifecycle {marker}",
-            description=f"Generated description {marker}",
-            uncertainty=f"Generated uncertainty {marker}",
-            closing_condition=f"Generated closing condition {marker}",
-            established_in=subject.room[1],
-            body=f"Generated lifecycle body {marker}",
-            established_by="generated-sdk-control",
-            now_ms=now_ms,
-            anchor_date=20330518,
-        )
-        return note.id
-    finally:
-        await engine.dispose()
+    body = f"Generated lifecycle body {marker}"
+    await know(subject, Knowledge((Message(body, at_ms=now_ms),)), now_ms=now_ms)
+    return body
 
 
 class _LifecyclePort:
@@ -61,7 +46,7 @@ class _LifecyclePort:
 
     async def drive(self, subject, case, *, now_ms: int) -> Outcome:
         self.count += 1
-        self.last_note_id = await _write_note(subject, str(self.count), now_ms)
+        self.last_body = await _write_message(subject, str(self.count), now_ms)
         return Outcome(admitted=True, said=("Generated lifecycle reply",), outcome_token=SENT)
 
 
@@ -99,18 +84,18 @@ async def test_repeat_drives_use_independent_sql_boundaries(
         ))
         try:
             port = _LifecyclePort()
-            first_id = second_id = None
+            first_body = second_body = None
             with sdk_evidence.case("repeat-boundaries", input="generated", metadata={}):
                 async with subject_effects(subject) as capture:
                     await capture.drive(port, _lifecycle_case("repeat-boundaries"), now_ms=NOW)
-                    first_id = port.last_note_id
+                    first_body = port.last_body
                     await capture.drive(port, _lifecycle_case("repeat-boundaries"), now_ms=NOW + 1)
-                    second_id = port.last_note_id
+                    second_body = port.last_body
             first, second = capture.receipt()["drives"]
-            assert first_id in json.dumps(first)
-            assert first_id not in json.dumps(second)
-            assert second_id in json.dumps(second)
-            assert second_id not in json.dumps(first)
+            assert first_body in json.dumps(first)
+            assert first_body not in json.dumps(second)
+            assert second_body in json.dumps(second)
+            assert second_body not in json.dumps(first)
         finally:
             await subject.aclose()
 
@@ -172,7 +157,7 @@ async def test_native_sdk_report_and_error_result_retain_lifecycle_custody(
     assert error is None
     assert report.detailed_results[0][0].label == "PASS"
     assert effects["status"] == "observed"
-    assert port.last_note_id in json.dumps(effects)
+    assert port.last_body in json.dumps(effects)
 
 
 async def test_the_judge_input_retains_the_exact_lifecycle_block(
@@ -180,7 +165,7 @@ async def test_the_judge_input_retains_the_exact_lifecycle_block(
 ):
     effects = {
         "status": "observed",
-        "items": [{"kind": "note", "marker": "canonical-lifecycle-marker"}],
+        "items": [{"kind": "record", "marker": "canonical-lifecycle-marker"}],
         "tools": [],
     }
     judge = Judge(

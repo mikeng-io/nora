@@ -20,7 +20,6 @@ from pathlib import Path
 
 import pytest
 
-from nora.domain.culture import Citable
 from nora.domain.doctrine_check import (
     SKILL_RULES,
     CheckVerdict,
@@ -37,8 +36,6 @@ RULES = (
     LawRule(file="rooms/conduct.md", line=20, text="Never claim a lookup worked when it failed."),
 )
 UNIT = "friends"
-CITABLE = Citable(messages=frozenset({100, 110, 120}), nora=frozenset({100, 110, 120}),
-                  episodes=frozenset({100, 110, 120}), echo_rule=True, min_episodes=3)
 CITES = ("response:100", "response:110", "response:120")
 LESSON = "when someone asks where to eat, name one place and why, not a list"
 
@@ -186,20 +183,6 @@ class _Tensions:
     async def record(self, tension: Tension) -> str:
         self.rows.append(tension)
         return "t1"
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 def test_no_model_surface_reads_a_tension_row():

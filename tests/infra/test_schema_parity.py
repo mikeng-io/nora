@@ -77,18 +77,6 @@ EXPECTED_DESC_INDEXES = {
     # presence_trips: the alembic-check-blind `(subject_id, started_ts DESC)`
     # index.
     "idx_presence_trips_subject_started": {"subject_id": False, "started_ts": True},
-    # standing_revision: `(platform, conversation_id, updated_at DESC,
-    # id DESC)` — the backwards scan the as-of read makes. Two DESC columns
-    # rather than one, so this is also the row that proves the `indoption` bit
-    # check reads PER COLUMN rather than taking the index's first answer for
-    # all of them.
-    "idx_standing_revision_room_updated": {
-        "platform": False, "conversation_id": False,
-        "updated_at": True, "id": True,
-    },
-    # memory_node: the embedding worker's pick, fewest failures and
-    # then newest, `(embed_attempts, id DESC)`, the order `embed_pick` asks.
-    "idx_memory_node_unembedded": {"embed_attempts": False, "id": True},
 }
 
 
@@ -102,12 +90,6 @@ EXPECTED_EXPRESSION_INDEXES = {
         "CREATE INDEX idx_q_history_graph_at ON public.row_history USING btree "
         "(table_name, ((image ->> 'unit'::text)), "
         "COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at)"
-    ),
-    # memory_node vectors: HNSW over the leading 256 of the 2048 dimensions,
-    # cosine.
-    "idx_memory_node_embedding_256": (
-        "CREATE INDEX idx_memory_node_embedding_256 ON public.memory_node USING hnsw "
-        "(((subvector(embedding, 1, 256))::halfvec(256)) halfvec_cosine_ops)"
     ),
 }
 
@@ -471,11 +453,11 @@ def test_the_check_constraint_comparison_reports_drift_in_both_directions(migrat
             #    a names-only comparison would wave through.
             narrowed = _check_constraint_problems(
                 conn,
-                "room_lexeme",
-                [c for c in _declared_checks("room_lexeme")
-                 if c.name != "room_lexeme_model_check"]
-                + [sa.CheckConstraint("model IS NULL OR length(model) > 2",
-                                      name="room_lexeme_model_check")],
+                "rollup_tie",
+                [c for c in _declared_checks("rollup_tie")
+                 if c.name != "ck_rollup_tie_pair_order"]
+                + [sa.CheckConstraint("person_a <= person_b",
+                                      name="ck_rollup_tie_pair_order")],
             )
             assert len(narrowed) == 1, narrowed
             assert "means something different in each place" in narrowed[0], narrowed

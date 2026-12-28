@@ -102,15 +102,6 @@ def _bullets() -> str:
     return render_bullets([f"shared the budget {URL}"])
 
 
-def _record_item(text: str):
-    from nora.domain.cognition_ground import RecordItem, Room
-
-    return RecordItem(
-        ref="messages:1", kind="message", message_id=1, room=Room("signal", "g1"),
-        author="A", at_ms=1_000, text=text,
-    )
-
-
 def _affected_target() -> str:
     from nora.domain.observations import target_context
 
@@ -249,7 +240,6 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     "nora/engagement/context.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",
-    "nora/infra/sql/snapshot.py": "blocks: the snapshot's rows reach the eval subject's renderers",
     "nora/infra/sql/graph_exchanges.py": "blocks: exchange rows go through render_graph_row",
 }
 
@@ -292,16 +282,6 @@ _INPUT_EXEMPT = {
         "a NormalizedMessage for the trigger gate, which reads no model",
     ("nora/subject/knowledge.py", "know", "message"):
         "a NormalizedMessage the eval seeds into the record",
-    ("nora/infra/sql/memory_index.py", "_project_note", "text"):
-        "an index node's searchable text (60 §2), stored, never a model input",
-    ("nora/infra/sql/memory_index.py", "_project_memo", "text"):
-        "an index node's searchable text (60 §2), stored, never a model input",
-    ("nora/infra/sql/memory_index.py", "_project_lesson", "text"):
-        "an index node's searchable text (60 §2), stored, never a model input",
-    ("nora/infra/sql/memory_index.py", "_project_event", "text"):
-        "an index node's searchable text (60 §2), stored, never a model input",
-    ("nora/infra/sql/memory_index.py", "_project_character", "text"):
-        "an index node's searchable text (60 §2), stored, never a model input",
     ("nora/conversation/adapters/drafts_store.py", "_draft", "text"):
         "a draft read from its table, for its asker and the send they approve",
 }
@@ -339,9 +319,7 @@ _FSTRING_EXEMPT = {
     ("nora/domain/blocks.py", "render"): "ContextBlock's own body, already rendered",
     ("nora/engagement/portal_records.py", "as_heard"):
         "words said aloud in a call: a reading of sound, which holds no file link",
-    ("nora/domain/notes.py", "__post_init__"): "a length in an error message",
     ("nora/domain/standing.py", "__post_init__"): "a length in an error message",
-    ("nora/testing/standing_store.py", "write"): "a length in an error message",
 }
 
 

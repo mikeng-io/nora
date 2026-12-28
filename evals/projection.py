@@ -772,7 +772,7 @@ async def project(
     async with frozen_reads(engine) as reads:
         effects = await read_effects(
             reads, since=boundary, unit=effect_scope.unit, events=events,
-            rooms=effect_scope.rooms, profile_keys=effect_scope.profile_keys,
+            rooms=effect_scope.rooms, people=effect_scope.people,
         )
     seeded = tuple(_seed_item(row, sources) for row in window if row["kind"] == SEED_WRITTEN)
     happened = seeded + tuple(_effect_item(row, sources) for row in effects["items"]) + boundaries

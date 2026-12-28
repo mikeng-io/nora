@@ -27,7 +27,7 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import graph_query_engine
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fixtures.graph_query_axis1 import axis1_requests_from_template
 from tests.fixtures.graph_query_cases import (
     request_cases,

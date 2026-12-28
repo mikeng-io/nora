@@ -38,7 +38,7 @@ from strands_evals.types.evaluation import (
 from evals import pseudonyms
 from evals.case import substitute_trigger
 from evals.measurement import PROTOCOL, Measurement
-from evals.outcome import ERROR, FAIL, PASS, REVIEW
+from evals.outcome import ERROR, FAIL, PASS
 from evals.recall import recall_facts
 from evals.services import outcome_with_budget_error, recording_for
 from evals.situation import (
@@ -52,11 +52,9 @@ from evals.terminal import safe_print as print
 from nora.domain.block_types import BLOCK_TYPES
 from nora.domain.blocks import graph_result_status
 from nora.subject import (
-    SNAPSHOT_KEYS,
     IndexCache,
     SubjectSpec,
     index_sandbox,
-    journey_initial_state,
     new_run_id,
     obtain,
     restored_room,
@@ -70,6 +68,9 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import RoomNotInPolicyError, surface_tool_names
 from nora.subject.recorded_services import RecordedServices
 from nora.subject.transport import held_states
+
+#: The keys a case's `snapshot:` states, and nothing else: the room and the instant.
+SNAPSHOT_KEYS = frozenset({"platform", "conversation_id", "before_ms"})
 
 #: Names carried on `environment_state`. A reader must key on these, never on
 #: `test_pass`, which is a `bool` and cannot hold the third answer.
@@ -148,11 +149,6 @@ NORA_SHOWN_WHERE = "nora.shown_where"
 NORA_TRANSPORT = "nora.transport_held"
 NORA_MODE = "nora.mode"
 NORA_BEHAVIOR = "nora.behavior"
-#: The autonomous-journey entry's retained canonical verdict (`report.json`'s
-#: own `status`, never re-derived) and the same run's private output
-#: directory, where `report.json`/`report.html` and frozen `wake-*` live.
-NORA_JOURNEY = "nora.journey_status"
-NORA_JOURNEY_REPORT = "nora.journey_report"
 NORA_JUDGED = "nora.judged"
 NORA_JUDGED_WHY = "nora.judged_why"
 
@@ -971,11 +967,6 @@ def _read_deployment(name: str) -> str:
         ) from exc
 
 
-#: A staged candidate whose body reached the notebook (`nora.domain.notes.
-#: CANDIDATE_CREATED`: a new note or a revision appended to one).
-_WRITTEN = "created"
-
-
 @contextlib.asynccontextmanager
 async def _sandbox_for(spec: Spec, now: datetime) -> AsyncIterator[str]:
     """The case's own database: empty and migrated (`sandbox_database`, the
@@ -999,7 +990,7 @@ def _measured_result(result: dict[str, Any], measurement: Measurement) -> dict[s
     stamped = [EnvironmentState(name=NORA_MODE, state=measurement.mode),
                EnvironmentState(name=NORA_BEHAVIOR, state=measurement.per_draw(
                    error=states.get(NORA_ERROR),
-                   judged=states.get(NORA_JOURNEY) or states.get(NORA_JUDGED)))]
+                   judged=states.get(NORA_JUDGED)))]
     return {**result, "environment_state": [*result.get("environment_state", []), *stamped]}
 
 
@@ -1066,8 +1057,6 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
 
     port = ENTRY_POINTS[spec.entry]
     md = case.metadata or {}
-    if port.live_clock:
-        return await _drive_journey(case, spec, recording=recording)
     shot = dict(md.get("snapshot") or {})
     if not shot:
         raise ValueError(
@@ -1355,85 +1344,6 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
         shutil.rmtree(workdir, ignore_errors=True)
 
 
-async def _drive_journey(case: Case, spec: Spec, *, recording: Any) -> dict[str, Any]:
-    """The live-clock path: the case's services plan opens its world, the
-    case's own `SubjectSpec` composes the deployment subject against it,
-    and the drive runs the `App`'s own loop — `journey_initial_state`
-    restores a declared `snapshot:`'s store before the world opens."""
-    from evals.rebuilt.entry import ENTRY_POINTS
-    from nora.subject.eval_evidence import read_events
-
-    port = ENTRY_POINTS[spec.entry]
-    now = datetime.now(tz=UTC)
-    workdir = Path(tempfile.mkdtemp(prefix="nora-journey-"))
-    subject = None
-    try:
-        async with (journey_initial_state(
-                        (case.metadata or {}).get("snapshot"),
-                        case_name=case.name or "unnamed",
-                        source_url=spec.source_url, template=spec.template,
-                        full_restore=spec.full_restore, now=now,
-                        revocation_authority_url=spec.revocation_authority_url) as initial,
-                    recording.open(initial.database_url, redis=True) as environment):
-            plan = getattr(environment, "world", None)
-            if plan is None or getattr(plan, "subject_spec", None) is None:
-                raise EvidenceError(
-                    f"services for case {case.name or 'unnamed'!r} are not a "
-                    "generated journey world: the live-clock entry requires "
-                    "a request-aware services plan carrying `subject_spec`")
-            start = (initial.anchor.at + timedelta(seconds=1)
-                     if initial.anchor is not None else None)
-            journey_spec = plan.subject_spec(
-                initial.database_url, environment, workdir=workdir, start=start)
-            subject = await obtain(journey_spec)
-            await initial.verify(subject)
-            from nora.subject.eval_evidence import current, fingerprint
-
-            if evidence := current():
-                evidence.record("subject_ready", files={
-                    name: await asyncio.to_thread(fingerprint, workdir / name)
-                    for name in ("config.toml", "identity.toml", "policy.toml")
-                }, computer_enabled=subject.cfg.computer.enabled,
-                    browse_enabled=subject.cfg.computer.browse.enabled,
-                    defer_tools=subject.cfg.llm.defer_tools)
-            outcome = await port.drive(
-                subject,
-                _as_nora_case(case, spec, trigger=subject.cfg.engagement.trigger.text),
-                now_ms=int(now.timestamp() * 1000),
-            )
-            environment.check()
-            report_ref = None
-            if evidence is not None:
-                for event in reversed(read_events(evidence.path)):
-                    if event.get("kind") == "journey_report":
-                        report_ref = event.get("ref")
-                        break
-            return {
-                "output": outcome.response,
-                "environment_state": [
-                    EnvironmentState(name=NORA_ERROR, state=outcome.error),
-                    EnvironmentState(name=NORA_TOKEN, state=outcome.outcome_token),
-                    EnvironmentState(name=NORA_SAID, state=len(outcome.said)),
-                    EnvironmentState(name=NORA_ADMITTED, state=outcome.admitted),
-                    EnvironmentState(name=NORA_JUDGED, state=outcome.judged),
-                    EnvironmentState(name=NORA_JOURNEY,
-                                     state=outcome.judged or None),
-                    EnvironmentState(name=NORA_JOURNEY_REPORT, state=report_ref),
-                ],
-            }
-    except RoomNotInPolicyError as exc:
-        if pseudonyms.active():
-            raise RoomNotInPolicyError(
-                "the case's room is not in the journey policy even through the "
-                "pseudonym map (room withheld)"
-            ) from exc
-        raise
-    finally:
-        if subject is not None:
-            await _close(subject)
-        shutil.rmtree(workdir, ignore_errors=True)
-
-
 def _as_nora_case(case: Case, spec: Spec, *, trigger: str) -> Any:
     from evals.rebuilt.domain import Case as NoraCase
 
@@ -1483,40 +1393,6 @@ def nora_task(spec: Spec):
             return _measured_result(task_error(exc, spec.source_url), spec.measurement)
 
     return task
-
-
-class JourneyGrader(Evaluator):
-    """The retained canonical verdict, including unresolved REVIEW judgments.
-
-    A task error or missing/unknown verdict is ERROR. Protocol completion
-    remains UNMEASURED as a production-behavior claim.
-    """
-
-    def evaluate(self, data: EvaluationData) -> list[EvaluationOutput]:
-        error = state_of(data, NORA_ERROR)
-        if error:
-            return [EvaluationOutput(
-                score=0.0, test_pass=False, reason=f"the case did not run: {error}",
-                label=ERROR,
-            )]
-        status = state_of(data, NORA_JOURNEY)
-        if not status:
-            return [EvaluationOutput(
-                score=0.0, test_pass=False,
-                reason="no retained journey verdict was carried back",
-                label=ERROR,
-            )]
-        report = state_of(data, NORA_JOURNEY_REPORT)
-        return [EvaluationOutput(
-            score=1.0 if status == PASS else 0.0,
-            test_pass=status == PASS,
-            reason=f"retained journey verdict {status}"
-                   + (f" ({report})" if report else ""),
-            label=status if status in (PASS, FAIL, REVIEW, ERROR) else ERROR,
-        )]
-
-    async def evaluate_async(self, data: EvaluationData) -> list[EvaluationOutput]:
-        return self.evaluate(data)
 
 
 class MeetsGrader(Evaluator):

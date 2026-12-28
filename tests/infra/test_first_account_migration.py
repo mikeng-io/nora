@@ -21,8 +21,8 @@ _CODE = sa.text(
     "now() + interval '5 minutes')")
 
 
-def test_it_goes_back_over_a_used_code_and_forward_again(clean_pg_url: str) -> None:
-    engine = create_sync_engine(clean_pg_url)
+def test_it_goes_back_over_a_used_code_and_forward_again(before_the_drop_url: str) -> None:
+    engine = create_sync_engine(before_the_drop_url)
     platforms = sa.text("SELECT platform FROM otp_challenge ORDER BY 1")
     door = sa.text("SELECT to_regclass('first_account_door') IS NOT NULL")
     with engine.begin() as conn:
@@ -31,13 +31,13 @@ def test_it_goes_back_over_a_used_code_and_forward_again(clean_pg_url: str) -> N
     with pytest.raises(IntegrityError), engine.begin() as conn:  # sign-in codes stay where they are
         conn.execute(_CODE, {"purpose": "sign_in", "platform": "telegram"})
 
-    command.downgrade(alembic_config(clean_pg_url), _BEFORE)
+    command.downgrade(alembic_config(before_the_drop_url), _BEFORE)
     with engine.connect() as conn:
         assert (conn.scalars(platforms).all(), conn.scalar(door)) == (["signal"], False)
     with pytest.raises(IntegrityError), engine.begin() as conn:
         conn.execute(_CODE, {"purpose": "adopt", "platform": "telegram"})
 
-    run_migrations(clean_pg_url)
+    run_migrations(before_the_drop_url)
     with engine.connect() as conn:
         assert (conn.scalars(platforms).all(), conn.scalar(door)) == (["signal"], True)
     engine.dispose()
