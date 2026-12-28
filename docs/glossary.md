@@ -183,6 +183,7 @@
 | gathering | one part of what came in, put together because the areas its changes land in meet; what a reflection thinks about, instead of single changes |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | golden principle | a rule between identities, rooms and units that every part of Nora obeys; where another document disagrees with one, the principle holds |  | [design/principles.md](design/principles.md) |
 | grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
+| graph engine | the two sides of the one way to the graph: the query engine reads it and the write engine changes it, over one schema, one boundary and one set of rules for forgetting |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
 | group music | the one list of songs a group plays together from the portal: what sounds now, what comes next and what was played |  | [design/web/music.md](design/web/music.md) |
@@ -228,6 +229,7 @@
 | leftovers | what an engagement pass leaves besides its reply's promises and the intention it delivered: a finding it did not give, a result it did not use, a promise left unresolved, an open intention it bears on; its deed carries them to the reflection loop in one stimulus, urgent only when a pass nobody called ended on something it could not hold |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | lesson | a claim about how to act in a unit, induced from several verdicts or one correction and graded by its later consequences |  | [design/cognition/learning.md](design/cognition/learning.md) |
 | lineage | the source restrictions a derived row inherits from what it cites, deciding which rooms may be shown it and checked when context is assembled |  | [design/cognition/graph.md](design/cognition/graph.md) |
+| link | an edge between two points that says how they belong together, on what it rests, since when and until when, and who may know it |  | [design/cognition/links.md](design/cognition/links.md) |
 | link code | a short-lived, single-use code a person carries from one of their accounts to another, which brings the two into one link request and approves nothing |  | [design/identity/linking.md](design/identity/linking.md) |
 | link handle | the short code that stands in a message for a file link and holds nothing of the file |  | [design/computer/external-files.md](design/computer/external-files.md) |
 | link owner | the network reader that alone recognises, and is redirected to for, one family of page shapes |  | [design/social/README.md](design/social/README.md) |
@@ -310,6 +312,7 @@
 | platform state | the live, degraded or disabled state of each platform |  | [design/platform/liveness.md](design/platform/liveness.md) |
 | playing device | the one device a group's music sounds on; every other device is a remote |  | [design/web/music.md](design/web/music.md) |
 | plugin | an operator-installed package that contributes tools, with their source adapters, configuration, authored skills and evaluation cases, to the one registry |  | [design/agent/plugins.md](design/agent/plugins.md) |
+| point | anything the graph can join: a person, a group, a place, a thing, a matter, a happening, a talk, a belief, a want, a promise |  | [design/cognition/links.md](design/cognition/links.md) |
 | portal | the signed-in web place where a person talks with Nora, sees the matters they share with her and others, and acts only for themselves |  | [design/web/README.md](design/web/README.md) |
 | portal pages are laid out by code | Nora composes only inside her messages and documents; no model runs to draw a page |  | [design/web/README.md](design/web/README.md) |
 | portal room | an identity's direct room for its conversation with Nora on her own surface, keyed on the identity and that surface, kept apart from its account room |  | [design/identity/direct-messages.md](design/identity/direct-messages.md) |
@@ -435,6 +438,7 @@
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |
 | terminal verb | a delivery tool that ends the pass, such as the reply tool; a pass allowed to stay silent may end without calling one, and silence is recorded as an outcome |  | [design/agent/tools.md](design/agent/tools.md) |
 | the parts and connections of identity, resources, access and rooms |  |  | [design/identity/README.md](design/identity/README.md) |
+| thing | an entity that is no person, room or unit: a place, a game, a song, a page, a product, a project; code makes it where a source names it for certain, and Nora where people do |  | [design/cognition/links.md](design/cognition/links.md) |
 | thread | one matter between people that still wants something or is still to come, or one thing Nora owes or follows, presented from the rows connected to it, which nothing writes |  | [design/web/threads.md](design/web/threads.md) |
 | Thread Rule | copper means something will happen: an action you can take or something Nora will do, never decoration |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | threads surface | Threads as a public summons surface served through its own bridge, with a read-only reader beside it |  | [design/social/threads.md](design/social/threads.md) |
@@ -484,4 +488,6 @@
 | world | a shared 3D place visited in the portal whose fixed base is built by hand and whose contents are a presentation of the unit's graph |  | [design/web/world.md](design/web/world.md) |
 | world placement | Nora's act of making a claim or intention real as an object in her unit's world, with a short spec of how it looks |  | [design/web/world.md](design/web/world.md) |
 | world response | a non-model external response returned inside a trial's isolated dependency boundary |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| write context | who writes, on whose authority, in which unit and place, and what they were shown; minted by code and never widened by the writer |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
+| write engine | the one component every change of the graph goes through, whoever makes it; it checks, writes and tells who has to know, and judges no meaning |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | x reader | the read-only reader that serves X posts, profiles and an account's recent posts |  | [design/social/x.md](design/social/x.md) |

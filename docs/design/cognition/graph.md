@@ -64,33 +64,11 @@ its reasons reconsiderable.
 
 **Edges take a basis by the same rule.** An edge recorded with an item
 (authored by, replied to) is observed; an edge code derives (co-located with,
-closed by) is computed; an edge Nora judges (likes, knows) is inferred; an
+closed by) is computed; an edge Nora judges (came of, part of) is inferred; an
 edge from her own decision (rests on, serves) is committed.
 
-Three edge families never stand in for each other:
-
-| edge | from → to | is evidence |
-|---|---|---|
-| **cites** | a row → the observed or computed rows it rests on | yes, the only evidence |
-| **about** | a row → the entities it concerns | no: an index for retrieval |
-| **draws on** | a claim or intention → another claim or intention | no: context or premise |
-
-An `about` edge is a retrieval index. It is computed with the row it indexes
-when code derives it from that row's identity pointers, and inferred when the
-model declares a subject: with a new row, or later in orient's link from an
-existing item or exchange to an entity that already exists. Each stage's basis
-rule governs the row and its evidential and premise edges (`cites`, `draws on`,
-`rests on`, `serves`).
-
-**Support and dependency stay apart.** `cites` is evidential support: it gives
-a claim its strength and must trace to observed or computed rows. `draws on` is
-inferential dependency: claim B built on claim A's premise. It is recorded so
-revision can follow the chain, and it adds no strength. When a row is revised,
-retired or contradicted, every claim that draws on it and every intention that
-rests on it is due for reconsideration.
-
-The edge vocabulary is closed and reviewed: each type names its legal
-endpoint kinds. A new meaning is a reviewed edge type, never a new store.
+**Which edges there are, what each says and what it carries is told in [points and links](links.md)**; `cites` alone is
+evidence.
 
 ## Scope
 

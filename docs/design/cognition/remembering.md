@@ -63,9 +63,10 @@ A **happening** is one point with its parts, and not one line for each thing tha
 | **after it** | "who has the photo?" | "where are the notes?" |
 
 - **Any kind of thing that goes on is one**: a dinner, a trip, a game night, a release, a repair, a talk.
-- **Each part is a point too**, joined by a link: the noodle place has other evenings, the draft other readers.
-- **It is read from the events and [aggregates](observation.md#aggregates) and kept nowhere.** One that keeps
-  coming back gets a [name](reflection.md#organising-what-she-holds), and then has a note like anything Nora knows.
+- **Each part is a point too**, joined by a [link](links.md): the noodle place has other evenings, the draft other readers.
+- **Code makes the point where events bound it**, and rebuilds it from them; what people only told of is a
+  [situation](claims.md#situations) ([links](links.md#what-can-be-a-point)). Its parts are read through its links. What keeps
+  coming back gets a [name](reflection.md#organising-what-she-holds), and each time is part of it.
 - **A part nobody recorded says so.** Who shares no place may have been there.
 
 ## Side by side
@@ -169,7 +170,7 @@ happenings, things, places and matters. [Reflection](reflection.md) makes them, 
 
 | | what she does | among friends | at work |
 |---|---|---|---|
-| **joins a talk to what it is about** | to any [entity](graph.md#rows-edges-and-two-axes), and not only to who spoke | the talk about the photo to the dinner | the question about the notes to the release |
+| **joins a talk to what it is about** | to [any point](links.md#what-can-be-a-point), and not only to who spoke | the talk about the photo to the dinner | the question about the notes to the release |
 | **looks back** | when something comes again, she asks what came before it each time, and gives that a name | after our dinners the photo is missing | after our releases the notes are missing |
 
 What she learned in this way is there at the start of the next one, before anybody has to ask.

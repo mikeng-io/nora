@@ -90,7 +90,7 @@ They are joined, and the joins make it a mind:
 |---|---|---|
 | **Cognitive Graph** | the state: beliefs, desires, intentions and the events under them, as rows and edges, each with a basis, a scope and provenance | [graph](graph.md), [claims](claims.md), [storage](storage.md) |
 | **Cognitive Cycle** | how the state moves: what happens lands among what is held, is understood, leads to an act, and returns | [Cognitive Cycle](cycle.md) |
-| **loops** | the process that runs the cycle: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [query engine](query-engine.md), [retrieval](retrieval.md), [surface](surface.md) |
+| **loops** | the process that runs the cycle: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [query engine](query-engine.md), [write engine](write-engine.md), [retrieval](retrieval.md), [surface](surface.md) |
 | **executors** | the runtimes that run passes and actions | [execution](execution.md) |
 | **doctrine** | authored law, seed and practice, outside the graph | [boundaries](boundaries.md) |
 
@@ -111,6 +111,8 @@ part is [emergence](emergence.md).
 | [remembering](remembering.md) | how she gets from now to what is related: happenings side by side; direct, indirect and related; from the world and from her own mind; where ways meet, and where one is missing |
 | [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, settle; looking around by herself; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
+| [points and links](links.md) | what can be joined, the kinds of links, what each says and carries |
+| [write engine](write-engine.md) | the one way every change takes: who may write what, five actions, the checks, Clearance on the way in |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |
 | [context](context.md) | the four context layers and the presentation blocks for both loops |

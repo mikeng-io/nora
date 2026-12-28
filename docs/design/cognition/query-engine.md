@@ -27,7 +27,7 @@ A read is one engine session whose operations share one snapshot.
 | part | holds |
 |---|---|
 | **read context** | the authority, the scope it allows, the time domain and the work budget |
-| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
+| **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; [walk](remembering.md#the-walk) from several points at once and lay side by side what it reached; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
 | **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), partial (naming the operation and bound that stopped it) or unavailable |
 
 Each operation runs on its own indexed path ([storage](storage.md#access)).
@@ -177,7 +177,7 @@ they only narrow what the audience at τ admits.
 
 ## Boundaries
 
-- The engine is read-only. Writes go through admission and the source stores;
+- The engine is read-only. Writes go through the [write engine](write-engine.md);
   their in-transaction row locks and base checks are write-side concurrency
   control, never a read surface. A mechanical worker may run engine operations
   inside its own write transaction.

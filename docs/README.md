@@ -36,6 +36,7 @@
 | design | [design/cognition/expecting.md](design/cognition/expecting.md) | what Nora expects, and how she finds out by herself that she was wrong |
 | design | [design/cognition/graph.md](design/cognition/graph.md) | basis and scope, the planes, the five kinds, intentions, edges and presentations |
 | design | [design/cognition/learning.md](design/cognition/learning.md) | verdicts, track records, and lessons and learned skills graded by consequences |
+| design | [design/cognition/links.md](design/cognition/links.md) | what the points of the graph are joined by: the kinds of links, what each says, who may make it and what it carries |
 | design | [design/cognition/loop.md](design/cognition/loop.md) | the OODAS stages, the engagement and reflection loops, passes and what a pass leaves |
 | design | [design/cognition/observation.md](design/cognition/observation.md) | sources, aggregates and stimuli |
 | design | [design/cognition/query-engine.md](design/cognition/query-engine.md) | the query engine every graph read goes through, and what every read may cost |
@@ -47,6 +48,7 @@
 | design | [design/cognition/story.md](design/cognition/story.md) | the story both loops are given: everything that happened, from every source, composed into one account, and what Nora makes of it |
 | design | [design/cognition/surface.md](design/cognition/surface.md) | the instruction, the tools per pass, and admission |
 | design | [design/cognition/wake-policy.md](design/cognition/wake-policy.md) | canonical intake emission and per-source wake policy for reflection passes |
+| design | [design/cognition/write-engine.md](design/cognition/write-engine.md) | the write engine every change of the graph goes through: who may write what, the actions, the checks, and what one write does |
 | design | [design/computer/README.md](design/computer/README.md) | the computer, Nora's untrusted place for commands, files and a browser, owned by a scope |
 | design | [design/computer/browser.md](design/computer/browser.md) | the scoped anonymous browser, its tasks, capture and security |
 | design | [design/computer/external-files.md](design/computer/external-files.md) | a shared provider file is a handle, opened only on request and never kept |
