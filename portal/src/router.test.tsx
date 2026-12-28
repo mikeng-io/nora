@@ -108,7 +108,7 @@ test("the control panel has a menu of its own, opens with the conversation close
   await vi.waitFor(() => onceDone(() => expect(rail()).toContain("Threads")), SLOW);
   await act(async () => talk.open.set(true));
   await go("/panel/usage");
-  await vi.waitFor(() => onceDone(() => expect([document.activeElement?.tagName, document.activeElement?.textContent, document.title, talk.open.get(), rail().includes("Threads"), rail().includes("Back to the portal")]).toEqual(["H1", "Usage", "Usage · Nora", false, false, true])), SLOW);
+  await vi.waitFor(() => onceDone(() => expect([document.activeElement?.tagName, document.activeElement?.textContent, document.title, talk.open.get(), rail().includes("Threads"), rail().includes("Back to the web app")]).toEqual(["H1", "Usage", "Usage · Nora", false, false, true])), SLOW);
   await go("/settings");
   await vi.waitFor(() => onceDone(() => expect(rail()).toContain("Threads")), SLOW);
 }, 60_000);

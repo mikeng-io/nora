@@ -15,4 +15,8 @@ export function Choice<T extends string>({ label, value, items, onChoose, onOpen
 /** Whether there is anything to show. A zero is something. */
 export const has = (it: ReactNode) => it !== null && it !== undefined && it !== false && it !== "";
 /** What is known, by its name; what is not is left out. */
-export const Facts = ({ all }: { all: [string, ReactNode][] }) => <dl className="told">{all.map(([name, value]) => has(value) && <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+export function Facts({ all }: { all: [string, ReactNode][] }) {
+  // Without anything in it, its frame would stand there as a line.
+  const said = all.filter(([, value]) => has(value));
+  return said.length > 0 && <dl className="told">{said.map(([name, value]) => <div key={name}><dt>{name}</dt><dd>{value}</dd></div>)}</dl>;
+}
