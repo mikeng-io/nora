@@ -14,6 +14,8 @@ export const Past = createContext(false);
 export const Inside = createContext(false);
 /** How deep the next heading is. */
 export const Level = createContext(2);
+/** Whether a document is only shown as a small preview card, so its own headings stay out of the page outline. */
+export const Preview = createContext(false);
 
 const MARK = { note: Info, good: Check, care: TriangleAlert, late: Clock, risk: CircleAlert };
 /** A mark is told apart by its shape and its name, never by its colour alone. */
@@ -40,13 +42,18 @@ const MARKDOWN = {
   pre: Code,
   h1: "h3", h2: "h3", h3: "h4", h4: "h5", h5: "h6",
 } as const;
+const MARKDOWN_PREVIEW = {
+  ...MARKDOWN,
+  h1: "p", h2: "p", h3: "p", h4: "p", h5: "p", h6: "p",
+} as const;
 type Tree = { children: { type: string; properties?: Record<string, unknown> }[] };
 /** Each paragraph, heading or list is read from the side its own script begins at. */
 const sides = () => (tree: Tree) => tree.children.forEach((c) => { if (c.type === "element") c.properties = { ...c.properties, dir: "auto" }; });
 /** Prose. Its markup is never HTML, and its links open outside. */
-export const Words = ({ text }: { text: string }) => (
-  <div className="words"><ReactMarkdown rehypePlugins={[sides]} urlTransform={(url, key) => (key === "href" && WEB.test(url) ? url : "")} components={MARKDOWN}>{text}</ReactMarkdown></div>
-);
+export function Words({ text }: { text: string }) {
+  const preview = use(Preview);
+  return <div className="words"><ReactMarkdown rehypePlugins={[sides]} urlTransform={(url, key) => (key === "href" && WEB.test(url) ? url : "")} components={preview ? MARKDOWN_PREVIEW : MARKDOWN}>{text}</ReactMarkdown></div>;
+}
 
 /** A picture out of custody, or in its place that it is not there. One that did not arrive may still be there, so it is asked for again once there is a network. */
 export function Photo({ of: { media, alt }, near = false }: { of: { media: string; alt: string }; near?: boolean }) {

@@ -1,7 +1,7 @@
 // The sample's Nora as the control panel tells of her: invented models, numbers and changes, and no words of anybody (see ../panel.ts).
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
-import { DID, toPass, type Act, type Changed, type Counts, type Instance, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Span, type Split, type UsageItem } from "../panel";
+import { DID, toPass, type Act, type Changed, type Counts, type Instance, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Use, type Span, type Split, type UsageItem } from "../panel";
 import type { Whole } from "../proposed";
 import { prices as allPrices, rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
@@ -18,31 +18,50 @@ const HOUR = 3_600_000, MINUTE = 60_000;
 
 /* what she did and who changed what */
 
-type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind">;
+/** Her tools by the names that they have in her code, with what each is about and whether it looks something up or changes something. */
+const TOOLS: Record<string, [kind: NonNullable<Use["kind"]>, does: Use["does"]]> = {
+  graph_search: ["memory", "looks"], graph_read: ["memory", "looks"], place_read: ["places", "looks"], web_fetch: ["web", "looks"], route_search: ["places", "looks"],
+  web_search: ["web", "looks"], document_read: ["documents", "looks"], document_revise: ["documents", "changes"], music_read: ["music", "looks"], message_send: ["chat", "changes"],
+};
+/** What one pass was: its tools are told in the order in which they were used, each as often as it was. */
+type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind" | "tools" | "looks"> & { uses: string[] };
 const KIND = { called: "answer", proactive: "own", wake: "reflection", review: "reflection" } as const;
-const answer = (seconds: number, input: number, tools: string[], more: Partial<Told> = {}): Told => ({
-  occasion: "called", rule: null, outcome: "done", reason: null, took_up: [{ kind: "message", count: 1 }], looks: tools.length ? [{ kind: "other", count: tools.length }] : [], kept: { claims: 0, intentions: 0 }, taken_up_again: null, seconds, tools, sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
+const answer = (seconds: number, input: number, uses: string[], more: Partial<Told> = {}): Told => ({
+  occasion: "called", rule: null, outcome: "done", seconds, uses: [...uses, "message_send"], sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: uses.length + 1, input_tokens: input, output_tokens: 90 + uses.length * 130 }],
+  took_up: [{ kind: "message", count: 1 }], kept: { claims: 0, intentions: 0 }, reason: null, taken_up_again: null, ...more,
 });
 const reflects = (seconds: number, input: number, more: Partial<Told> = {}): Told => ({
-  occasion: "wake", rule: "quiet", outcome: "done", reason: null, took_up: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], looks: [{ kind: "memory", count: 4 }], kept: { claims: 6, intentions: 1 }, taken_up_again: null, seconds, tools: [], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
+  occasion: "wake", rule: "quiet", outcome: "done", seconds, uses: ["graph_search", "graph_read", "graph_read"], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }],
+  took_up: [{ kind: "message", count: 14 }, { kind: "file", count: 2 }], kept: { claims: 6, intentions: 1 }, reason: null, taken_up_again: null, ...more,
 });
 /** What one day of hers looks like: how many minutes before the end of it, in which group, and what. */
 const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
-  [18, "friends", answer(6.2, 14_100, ["Places"])],
+  [18, "friends", answer(6.2, 14_100, ["place_read"])],
   [30, "friends", reflects(48, 188_000)],
   [94, "books", answer(3.8, 9_400, [])],
   [131, "friends", "document_revised"],
-  [133, "friends", answer(21, 38_600, ["Documents", "Transport"], { sent: "partly" })],
-  [172, "friends", answer(2.1, 9_800, [], { outcome: "silent", sent: null })],
-  [240, "books", reflects(39, 121_000, { occasion: "review", rule: null })],
-  [305, "friends", { ...answer(7.4, 12_900, ["Weather"]), occasion: "proactive" }],
-  [410, "books", answer(20, 11_200, ["Web search"], { outcome: "failed", reason: "provider_timeout", sent: null, models: [{ name: "talker-large", served_model: null, calls: 1, input_tokens: null, output_tokens: null }] })],
-  [466, "friends", answer(5.1, 16_700, ["Music"], { sent: "uncertain" })],
+  [133, "friends", answer(21, 38_600, ["document_revise", "route_search"], { sent: "partly", took_up: [{ kind: "message", count: 3 }] })],
+  [172, "friends", answer(2.1, 9_800, [], { outcome: "silent", sent: null, uses: [] })],
+  [196, "friends", reflects(31, 74_000, { uses: ["graph_search", "graph_read"], took_up: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], kept: { claims: 3, intentions: 0 } })],
+  // A release replaced her container while the third call was under way. What had come in was taken up by the one after it.
+  [204, "friends", reflects(41, 61_000, { outcome: "failed", reason: "restarted", uses: ["graph_read", "graph_read", "graph_read", "graph_read"], took_up: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], kept: { claims: 0, intentions: 0 }, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 3, input_tokens: null, output_tokens: null }] })],
+  [240, "books", reflects(39, 121_000, { occasion: "review", rule: null, took_up: [{ kind: "due", count: 9 }], kept: { claims: 0, intentions: 0 } })],
+  [305, "friends", { ...answer(7.4, 12_900, ["web_fetch"], { took_up: [{ kind: "due", count: 1 }] }), occasion: "proactive" }],
+  [410, "books", answer(20, 11_200, ["web_search"], { outcome: "failed", reason: "provider_timeout", uses: ["web_search"], sent: null, models: [{ name: "talker-large", served_model: null, calls: 2, input_tokens: null, output_tokens: null }] })],
+  [466, "friends", answer(5.1, 16_700, ["music_read"], { sent: "uncertain" })],
   [540, "friends", "liked"],
 ];
 const DAYS = 9;
-const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter((_, i) => day === 0 || (i * 7 + day * 3) % 5 !== 0).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
-const passed = () => did().flatMap(({ id, at, group, told }): PassItem[] => (typeof told === "string" ? [] : [{ ...told, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21" }]));
+const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter(([, , told], i) => day === 0 || ((i * 7 + day * 3) % 5 !== 0 && (typeof told === "string" || told.reason !== "restarted"))).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+/** What some tools were used for, counted by what they are about. */
+const about = (uses: string[]) => { const n = new Map<PassItem["looks"][number]["kind"], number>(); for (const tool of uses) { const [kind, does] = TOOLS[tool]!; if (does === "looks") n.set(kind, (n.get(kind) ?? 0) + 1); } return [...n].map(([kind, count]) => ({ kind, count })); };
+const usesOf = new Map<string, string[]>();
+const passed = () => did().flatMap(({ id, at, group, told }, i, all): PassItem[] => {
+  if (typeof told === "string") return [];
+  const { uses, ...of } = told, later = all.slice(0, i).findLast((x) => typeof x.told !== "string" && x.group === group && x.told.occasion === "wake");
+  usesOf.set(id, uses);
+  return [{ ...of, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21", tools: [...new Set(uses)], looks: about(uses), taken_up_again: told.reason === "restarted" && later ? { id: later.id, began_at: later.at } : null }];
+});
 const acted = () => did().flatMap(({ id, at, group, told }): Act[] => (typeof told === "string" ? [{ id, what: "act", at, kind: "act", group, outcome: "done", act: told }] : []));
 const LONG = 25;
 /** One page of what is left of a list, newest first. */
@@ -57,17 +76,17 @@ export const acts = (narrowed: Narrowed, cursor: string | null) => narrow(acted(
 export function pass(id: string): PassWhole | null {
   const of = passed().find((x) => x.id === id);
   if (!of) return null;
-  const began = Date.parse(of.began_at), at = (share: number) => new Date(began + of.seconds * 1_000 * share).toISOString(), day = calendarDay(began), job = of.kind === "reflection" ? "remembering" : "talking", all = of.models.reduce((n, m) => n + m.calls, 0);
+  const began = Date.parse(of.began_at), at = (share: number) => new Date(began + of.seconds * 1_000 * share).toISOString(), day = calendarDay(began), job = of.kind === "reflection" ? "remembering" : "talking", all = of.models.reduce((n, m) => n + m.calls, 0), used = usesOf.get(id)!;
   const calls = of.models.flatMap((m) => Array.from({ length: m.calls }, (_, i): PassWhole["calls"][number] => {
     // The first of them reads the most, and each later one finds what was read before in the cache.
     const part = (whole: number | null, first: number) => (whole === null ? null : i === 0 ? whole - Math.floor((whole * (1 - first)) / Math.max(1, m.calls - 1)) * (m.calls - 1) : Math.floor((whole * (1 - first)) / (m.calls - 1))), input = part(m.input_tokens, 1 / m.calls + 0.04);
-    return { at: at(i / all), job, model: m.name, served_model: m.served_model, seconds: Math.round((of.seconds / all) * 8) / 10, outcome: of.outcome === "failed" && i === m.calls - 1 ? "timeout" : "ok", input_tokens: input, cached_tokens: input === null ? null : i ? Math.round(input * 0.8) : 0, output_tokens: part(m.output_tokens, 1 / m.calls) };
+    return { at: at(i / all), job, model: m.name, served_model: m.served_model, seconds: Math.round((of.seconds / all) * 8) / 10, outcome: of.outcome !== "failed" || i < m.calls - 1 ? "ok" : of.reason === "provider_timeout" ? "timeout" : "failed", input_tokens: input, cached_tokens: input === null ? null : i ? Math.round(input * 0.8) : 0, output_tokens: part(m.output_tokens, 1 / m.calls) };
   }));
   const costs = calls.map((c) => { const rate = rateOn(c.model, day); return rate && c.input_tokens !== null ? ((c.input_tokens - c.cached_tokens!) * Number(rate.price.input) + c.cached_tokens! * Number(rate.price.cached) + c.output_tokens! * Number(rate.price.output)) / 1_000_000 : null; }), known = costs.filter((c) => c !== null), rate = calls[0] && rateOn(calls[0].model, day);
   const sent = of.sent === null ? [] : of.sent === "partly" ? ["arrived", "not_arrived"] as const : [of.sent];
   return {
-    ...of, calls, uses: of.tools.map((tool, i) => ({ at: at((i + 0.85) / all), tool, kind: "other", does: "looks", state: "done", seconds: 0.4, result_size: { unit: "bytes", amount: 2_100 }, error: null })), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: i ? null : "telegram", verdict })),
-    acts: of.tools.includes("Documents") ? [{ at: at(0.9), act: "document", state: "done" }] : [],
+    ...of, calls, uses: used.map((tool, i) => { const [kind, does] = TOOLS[tool]!; return { at: at((0.85 + (i * Math.max(1, all - 1)) / Math.max(1, used.length)) / all), tool, kind, does, state: "done", seconds: ((i * 7) % 5) / 4 + 0.3, result_size: does === "looks" ? { unit: "things", amount: ((i * 5) % 9) + 2 } : null, error: null }; }), sendings: sent.map((verdict, i) => ({ at: at(0.97 + i / 50), platform: i ? null : "telegram", verdict })),
+    acts: of.tools.includes("document_revise") ? [{ at: at(0.9), act: "document", state: "done" }] : [],
     costs: rate && known.length ? [{ currency: rate.price.currency, amount: String(known.reduce((a, b) => a + b, 0)), list_price: rate.listed }] : [], calls_without_price: calls.filter((c) => !rateOn(c.model, day)).length, calls_without_tokens: calls.filter((c) => c.input_tokens === null).length,
   };
 }
@@ -117,14 +136,18 @@ const USUAL: [keyof typeof GROUPS, Counts][] = [["friends", { answered: 19, refl
 export function counts(length: Length): PassCounts {
   const today = calendarDay(nowMs()), days = Array.from({ length: 2 * length }, (_, i) => today - 2 * length + 1 + i), asked = days.slice(length);
   const on = (usual: Counts, day: number) => Object.fromEntries(DID.map((did, i) => [did, sampleState.anew ? 0 : Math.round(usual[did] * much(day) * (did === "answered" && day < asked[0]! ? 0.86 : 1) + ((day * 7 + i * 5) % 9) / 10 - 0.4)])) as Counts;
-  const sum = (all: Counts[]) => Object.fromEntries(DID.map((did) => [did, all.reduce((n, c) => n + c[did], 0)])) as Counts, whole = sum(asked.flatMap((day) => USUAL.map(([, usual]) => on(usual, day)))), beats = CLOCK.reduce((a, b) => a + b, 0);
+  // Today is counted from the very rows that the list has, and the days before are as usual.
+  const rows = passed().filter((x) => calendarDay(Date.parse(x.began_at)) === today), ended = { answer: "answered", reflection: "reflected", own: "own" } as const;
+  const inRows = (unit: string) => rows.filter((x) => x.unit === unit).reduce<Counts>((n, { kind, outcome }) => { const did = outcome === "failed" || outcome === "silent" ? outcome : outcome === "done" && kind ? ended[kind] : null; return did ? { ...n, [did]: n[did] + 1 } : n; }, { answered: 0, reflected: 0, own: 0, silent: 0, failed: 0 });
+  const of = ([group, usual]: (typeof USUAL)[number], day: number) => (day === today ? inRows(GROUPS[group].id) : on(usual, day));
+  const sum = (all: Counts[]) => Object.fromEntries(DID.map((did) => [did, all.reduce((n, c) => n + c[did], 0)])) as Counts, whole = sum(asked.flatMap((day) => USUAL.map((one) => of(one, day)))), beats = CLOCK.reduce((a, b) => a + b, 0);
   // Each of them is given its hour one after the other, so that the hours together are the days together.
   const gone: Counts = { answered: 0, reflected: 0, own: 0, silent: 0, failed: 0 };
   let share = 0;
   const hours = CLOCK.map((beat, hour) => { share += beat; return { hour, ...(Object.fromEntries(DID.map((did) => { const upTo = Math.round((whole[did] * share) / beats), here = upTo - gone[did]; gone[did] = upTo; return [did, here]; })) as Counts) }; });
   return {
-    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map(([, usual]) => on(usual, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
-    units: (sampleState.anew ? [] : USUAL).map(([group, usual]) => ({ unit: GROUPS[group].id, unit_name: GROUPS[group].name, ...sum(asked.map((day) => on(usual, day))) })),
+    id: "pass-counts", days: days.map((day) => ({ date: dateOfDay(day), ...sum(USUAL.map((one) => of(one, day))), middle_seconds: sampleState.anew ? null : 5.2 + ((day * 13) % 17) / 6 })), hours,
+    units: (sampleState.anew ? [] : USUAL).map((one) => ({ unit: GROUPS[one[0]].id, unit_name: GROUPS[one[0]].name, ...sum(asked.map((day) => of(one, day))) })),
     ...(sampleState.anew ? { middle_seconds: null, middle_seconds_before: null, uncounted: 0 } : { middle_seconds: 6.3, middle_seconds_before: 7.1, uncounted: 2 }), uncounted_before: 0,
   };
 }

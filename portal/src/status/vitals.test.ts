@@ -1,6 +1,7 @@
 import { expect, onTestFinished, test, vi } from "vitest";
 import { ok, page } from "../api/sample/common";
-import { atPresent, days, DAYS, faults, grouped, type HealthPart, type Interruption } from "./vitals";
+import { days, DAYS, type Interruption } from "./before";
+import { atPresent, faults, grouped, standOf, type HealthPart } from "./vitals";
 import { zone } from "../zone";
 
 const NOW = new Date(2026, 5, 20, 18).getTime(), HOUR = 3_600_000;
@@ -65,6 +66,14 @@ test("an answer that has grown old says nothing of now", () => {
   expect(atPresent(read(6), NOW)).toEqual([part({ state: "unknown", since: iso(0.1) }), part({ id: "model", state: "unknown", since: iso(0.1) })]);
 });
 
+test("a state that this page does not know yet is not checked, and never down, whatever is said beside it", () => {
+  const later = { state: "resting" as never, since: iso(1) };
+  expect([standOf({ ...later, reason: null }), standOf({ ...later, reason: "signed_out" }), standOf({ state: "unavailable", reason: "tired" as never })]).toEqual(["unchecked", "unchecked", "down"]);
+  // For all that asks about it, it is as one that nobody can tell of.
+  const [now] = atPresent(ok(page([part({ ...later, reason: "refused" })]), iso(0)), NOW);
+  expect([now!.state, now!.reason, now!.since]).toEqual(["unknown", null, null]);
+});
+
 test("parts stand in the order people think of them, with one this page does not know at the end", () => {
   const all = ["sign_in", "tomorrow", "reflection", "messages", "platform.whatsapp", "voice", "social", "model", "platform.discord", "activity", "positions"].map((id) => part({ id }));
   expect(grouped(all).map(([group, parts]) => [group, ...parts.map((p) => p.id)])).toEqual([
@@ -74,6 +83,6 @@ test("parts stand in the order people think of them, with one this page does not
 
 test("every kind of trouble is named, the worst first", () => {
   const all = [part({ id: "a", state: "unknown" }), part({ id: "b", state: "degraded" }), part({ id: "c" }), part({ id: "d", state: "unavailable" }), part({ id: "e", state: "degraded" })];
-  expect(faults(all).map((f) => [f.state, ...f.parts.map((p) => p.id)])).toEqual([["unavailable", "d"], ["degraded", "b", "e"], ["unknown", "a"]]);
+  expect(faults(all).map((f) => [f.stand, ...f.parts.map((p) => p.id)])).toEqual([["down", "d"], ["slow", "b", "e"], ["unchecked", "a"]]);
   expect(faults([part()])).toEqual([]);
 });

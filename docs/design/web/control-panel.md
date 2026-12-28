@@ -48,8 +48,8 @@ has as well. So neither can do what the other cannot.
 | **Behaviour** | which models she uses, what she may do and when she speaks unasked | manage settings |
 | **Audit log** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
 | **Usage** | what it took, by model, job, group and day | manage settings |
-| **Health** | [Status](status.md), as whoever may manage sees it | any management action |
-| **This instance** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
+| **Health** | whether each part of her works: the [page that everybody has](status.md), as whoever may manage sees it | any management action |
+| **This Nora** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
 | **Set up** | the [first steps](../system/connections.md#set-up-from-nothing), until each is done or put aside | whoever may do the step |
 
 Somebody who looks after one group finds People and Groups and rooms for it, and Health.
@@ -165,7 +165,7 @@ hand. Pages, addresses and what each holds are the same. What is not in sight st
 | **Audit log** | the days, newest first, and what failed by itself | the other filters, and one pass |
 | **Usage** | the month and what it came to | each day, model, job and group, and the prices |
 | **Health** | what does not work, with why, then the rest | the days before of each |
-| **This instance** | who looks after all of her, and which version runs since when | what somebody looks after |
+| **This Nora** | who looks after all of her, and which version runs since when | what somebody looks after |
 | **Set up** | the steps, with the one that is next opened in its place | what each of the others is for |
 
 ## What it never shows

@@ -13,10 +13,13 @@ const INKS: Record<"day" | "night", Inks> = {
 
 /** Where the page wants the ribbon now. */
 function wanted(path: string): Pose {
-  const knot = path === "/sign-in" && document.querySelector(".story li:last-child")?.getBoundingClientRect();
+  const knot = (path === "/sign-in" || path === "/set-up") && document.querySelector(".story li:last-child")?.getBoundingClientRect();
   if (knot && knot.height) return poseFromCord([knot.left + 8, knot.top + 12], innerWidth, innerHeight);
-  const said = document.querySelector(".gate > .box, .prose")?.lastElementChild?.getBoundingClientRect();
-  if (said) return poseUnder(said.bottom + scrollY, innerWidth, innerHeight);
+  const lowest = [...document.querySelectorAll(".gate > .box > :last-child, .gate > .story > :last-child, .prose > :last-child")]
+    .map((el) => el.getBoundingClientRect())
+    .filter((r) => r.height)
+    .reduce<number | null>((low, r) => (low === null ? r.bottom : Math.max(low, r.bottom)), null);
+  if (lowest !== null) return poseUnder(lowest + scrollY, innerWidth, innerHeight);
   const main = document.querySelector(".main")?.getBoundingClientRect();
   const box = { left: main?.left ?? 0, top: 0, width: main?.width ?? innerWidth, height: innerHeight };
   const flower = path === "/nora" ? document.querySelector(".hail .rosette img") : null, clasp = flower?.getBoundingClientRect();
@@ -53,7 +56,7 @@ export function Weave() {
     if (!first) return;
     let weave = first, gone = false;
     // On the sign-in page the story is told first, and the thread leaves its last knot.
-    let frame = 0, last = 0, time = 40, drawn = at.current === "/sign-in" ? -0.7 : 0, beat = 0;
+    let frame = 0, last = 0, time = 40, drawn = at.current === "/sign-in" || at.current === "/set-up" ? -0.7 : 0, beat = 0;
     let now: Pose | null = null, to: Pose | null = null;
     let ease: Ease = 0;
     /** Whether something on the page may lie elsewhere by now. To look costs the page its layout, so that is done only then. */

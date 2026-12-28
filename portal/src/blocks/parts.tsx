@@ -7,27 +7,30 @@ import { Digits } from "../shell/Digits";
 import { calendar, writtenDay } from "../time";
 import { zone } from "../zone";
 import type { Props } from "./blocks";
-import { Inside, Level, Marked, Photo, Words } from "./shared";
+import { Inside, Level, Marked, Photo, Preview, Words } from "./shared";
 
 type Held<N extends "Page" | "Section" | "Grid"> = { props: Props<N>; children?: ReactNode };
 
-export const Page = ({ props: { title, subtitle, cover }, children }: Held<"Page">) => (
-  <article className="doc">
-    <header className={cover ? "bk-head covered" : "bk-head"}>
-      {cover && <Photo of={cover} near />}
-      <h1 dir="auto">{title}</h1>
-      {subtitle && <p dir="auto">{subtitle}</p>}
-    </header>
-    {children}
-  </article>
-);
+export function Page({ props: { title, subtitle, cover }, children }: Held<"Page">) {
+  const preview = use(Preview);
+  return (
+    <article className="doc">
+      <header className={cover ? "bk-head covered" : "bk-head"}>
+        {cover && <Photo of={cover} near />}
+        {preview ? <div className="bk-title" dir="auto">{title}</div> : <h1 dir="auto">{title}</h1>}
+        {subtitle && <p dir="auto">{subtitle}</p>}
+      </header>
+      {children}
+    </article>
+  );
+}
 
 export function Section({ props: { title, number, text }, children }: Held<"Section">) {
-  const level = use(Level);
-  const Heading = `h${Math.min(level, 6)}` as "h2";
+  const level = use(Level), preview = use(Preview);
+  const Heading = preview ? "div" : (`h${Math.min(level, 6)}` as "h2");
   return (
     <section className="bk-section">
-      {(title || number) && <Heading tabIndex={-1} dir="auto">{number && <span className="soft">{number}. </span>}{title}</Heading>}
+      {(title || number) && <Heading className={preview ? "bk-heading" : undefined} data-level={preview ? Math.min(level, 6) : undefined} tabIndex={preview ? undefined : -1} dir="auto">{number && <span className="soft">{number}. </span>}{title}</Heading>}
       {text && <p className="soft" dir="auto">{text}</p>}
       <Level value={level + 1}>{children}</Level>
     </section>
