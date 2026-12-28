@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.57](https://github.com/mikeng-io/nora/compare/v8.0.56...v8.0.57) (2026-12-28)
+
+
+### Features
+
+* **bridges:** take the one command of a first account from anybody while somebody waits ([fb53edb](https://github.com/mikeng-io/nora/commit/fb53edb45f190959ef23f0a98c6981b81cdfeab4))
+* **identity:** answer a first account's steps in its private chat and tell who manages ([4066fa6](https://github.com/mikeng-io/nora/commit/4066fa676bf6cd90ab4726ab85a9667857bb60a7))
+* **identity:** claim a first account with a code from a private chat ([eca8e19](https://github.com/mikeng-io/nora/commit/eca8e191fd0a337da30b2f8a60e054a6b03a1ea5))
+
+
+### Bug Fixes
+
+* **identity:** ask the query engine whether a chat holds private words ([5466951](https://github.com/mikeng-io/nora/commit/54669518f9366fed3c102ee00a7ef2db1b90e335))
+* **identity:** repair what the reviews of a first account found ([a008b39](https://github.com/mikeng-io/nora/commit/a008b398f2ca4acd7695277ad0e30169204a9547))
+* **identity:** take the change of the member list out of a first account ([10ce3cd](https://github.com/mikeng-io/nora/commit/10ce3cdf64319380bf804a3ecf0c824a40ba33c5))
+
 ## [8.0.56](https://github.com/mikeng-io/nora/compare/v8.0.55...v8.0.56) (2026-12-28)
 
 
