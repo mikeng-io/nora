@@ -99,6 +99,10 @@ its pages, `Menu.tsx` the menu it has in place of the portal's, `pages.tsx` says
 Status under another name. What Nora has no route for yet is typed and read in `src/api/panel.ts`, as in `proposed.ts`. In Settings the sample can be
 switched to somebody who looks after one group alone.
 
+On a phone (`src/shell/phone.ts`) it is [told in rows that open](../docs/design/web/control-panel.md#on-a-phone): `Bar.tsx` is its foot, `Line.tsx` a row,
+`Below.tsx` what opens from below, and `InShort` in `dash.tsx` folds the cards of the Overview. What of the shadcn/ui set only the panel uses is named in
+`set.css` and left out in `src/ui/ui.css`, or the first page of the portal would carry its styles.
+
 ## Glass
 
 The menu, the conversation, what lies on the map and the phone's button are Glisse's glass
