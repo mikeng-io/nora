@@ -3,7 +3,7 @@
  * there are says `plan`: `envelope`, `enqueued`, `receipted`, `ambiguous` and `probe`. */
 import {
   closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, renameSync, rmSync,
-  statSync, statfsSync, writeSync,
+  statfsSync, writeSync,
 } from 'node:fs';
 import { open, readFile } from 'node:fs/promises';
 import path from 'node:path';
@@ -196,27 +196,23 @@ export class Journal {
       try {
         await file.writeFile(Buffer.concat(kept));
         await file.sync();
+        // Nothing else runs from here until the copy is the journal and its end is known.
+        const was = openSync(this.path, 'r');
+        try {
+          if (this.#end < upto || fstatSync(was).size !== this.#end) return false;
+          writeAll(file.fd, readFileSync(was).subarray(upto));
+        } finally {
+          closeSync(was);
+        }
+        fsyncSync(file.fd);
+        renameSync(tmp, this.path);
+        this.#end = fstatSync(file.fd).size;
       } finally {
         await file.close();
       }
-      const was = openSync(this.path, 'r');
-      try {
-        if (this.#end < upto || fstatSync(was).size !== this.#end) return false;
-        const fd = openSync(tmp, 'a');
-        try {
-          writeAll(fd, readFileSync(was).subarray(upto));
-          fsyncSync(fd);
-        } finally {
-          closeSync(fd);
-        }
-      } finally {
-        closeSync(was);
-      }
-      renameSync(tmp, this.path);
     } finally {
       this.dropLeftover(); // it may fill the disk; where it became the journal there is none
     }
-    this.#end = statSync(this.path).size;
     try {
       const dir = openSync(path.dirname(this.path), 'r');
       try { fsyncSync(dir); } finally { closeSync(dir); }
