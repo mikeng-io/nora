@@ -141,7 +141,7 @@ test("the other agents that run here stand last among the rows, each in a tab of
   await act(async () => row("Fern opens in a new tab").click());
   expect(opens.mock.calls).toEqual([["https://fern.example/", "_blank", "noopener"]]);
   // What is kept of them is shown to nobody else.
-  await act(async () => { client.setQueryData(q.places.queryKey, { ...all, payload: { ...all.payload!, items: all.payload!.items.filter((x) => x.kind !== "instance") } } as never); });
+  await act(async () => { client.setQueryData(q.places.queryKey, { ...all, payload: { ...all.payload!, items: all.payload!.items.filter((x) => x.kind !== "instance") } } as never); await new Promise((r) => setTimeout(r)); });  // Drawn anew a moment later.
   await act(async () => button().click());
   expect(named()).toEqual(["Status", "Settings", "Nora"]);
   client.clear();
