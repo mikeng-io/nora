@@ -634,7 +634,7 @@ test("a code stays to its end though she is let in meanwhile, and how WhatsApp s
   const before = asked.length;
   sampleState.relink!.looks = 12;
   await sees(() => expect([box.querySelector(".again"), asked.length > before]).toEqual([null, true]));
-}, 12_000);
+});
 
 test("linking WhatsApp again asks who it is first, and nothing is asked of WhatsApp when that is left", async () => {
   await one("whatsapp", { real, until: ".again" });

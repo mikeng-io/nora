@@ -579,9 +579,9 @@ async def test_graph_search_finds_a_restored_row(clean_pg_url, pg_template, tmp_
                for msg in body["messages"] if msg["role"] == "tool"]
     assert any(result.startswith('<graph_search status="ok"') and "Exchange" in result
                and BODY in result for result in results), results
-    # Only prefetch embeds a query. The restored exchange answers the tool lexically.
+    # Prefetch embeds the question, and the search does. No restored row is embedded again.
     assert [(hit["method"], hit["path"]) for hit in row.world.http.request_log] == [
-        ("GET", "/props"), ("POST", "/embedding"),
+        ("GET", "/props"), ("POST", "/embedding"), ("POST", "/embedding"),
     ]
     summary, = [event["summary"] for event in events if event["kind"] == "index.restored"]
     assert summary.startswith("graph search index: 5 with a vector, 0 owed")
