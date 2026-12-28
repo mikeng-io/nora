@@ -16,12 +16,8 @@ from nora.domain.graph_stimuli import SOURCE_BRAKES
 from nora.domain.graph_stimuli import STIMULUS_KINDS as GRAPH_STIMULUS_KINDS
 from nora.domain.media import MEDIA_FETCH_CALLERS
 from nora.domain.media_join import JOIN_PATHS
-from nora.domain.memory_admission import GRAPH_PROJECTION_OUTCOMES
 from nora.domain.memory_index import (
     EMBED_OUTCOMES,
-    EMBEDDED_KINDS,
-    NODE_KINDS,
-    PROJECTION_OUTCOMES,
 )
 from nora.domain.platform_state import PLATFORM_STATES
 from nora.domain.reasoning_strip import (
@@ -89,12 +85,6 @@ class _HistogramSpec(NamedTuple):
 
 # Separate platforms so a healthy transport cannot mask a stalled one.
 _COUNTERS: tuple[_CounterSpec, ...] = (
-    _CounterSpec(
-        "nora_memory_graph_projection_total",
-        "Graph projection skips: " + "/".join(GRAPH_PROJECTION_OUTCOMES),
-        ("outcome",),
-    ),
-
     # Alert on timestamp gauges because a rare counter can disappear after restart.
     _CounterSpec(
         "nora_oauth_refresh_failures_total",
@@ -998,17 +988,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "(the sign-in is revoked or expired: run scripts/google_auth.py again).",
         (),
     ),
-    # A queued projection is recoverable. Losing the queue write leaves no automatic
-    # retry. ok is counted too, so a queued rate has a denominator.
-    _CounterSpec(
-        "nora_memory_projection_total",
-        "Memory index projections made by store writes, by node kind ("
-        + " / ".join(NODE_KINDS) + ") and outcome ("
-        + " / ".join(PROJECTION_OUTCOMES) + "). queued = failed in the "
-        "store's transaction and put on memory_projection_queue, the store "
-        "write kept; lost = the queue write failed too.",
-        ("kind", "outcome"),
-    ),
     # The memory index's embedding worker (`nora.infra.sql.memory_embed`): one
     # per node it tried. `ok` is counted, so a failure rate has a denominator.
     _CounterSpec(
@@ -1025,12 +1004,11 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         ("outcome",),
     ),
     # The embedding worker's texts cut to fit the embedder's micro-batch:
-    # counted in addition to `ok`, by node kind, so a rise says which kind needs
-    # chunking. Bounded: the embedded kinds only.
+    # counted in addition to `ok`, by kind, so a rise says which kind needs chunking.
     _CounterSpec(
         "nora_memory_embed_truncated_total",
         "Memory index texts embedded from their head only, cut to fit the "
-        "embedder's micro-batch, by node kind (" + " / ".join(EMBEDDED_KINDS) + "). "
+        "embedder's micro-batch, by the kind of row. "
         "Counted in addition to nora_memory_embed_total{outcome=ok}; the "
         "trigger for chunking long nodes.",
         ("kind",),
@@ -1394,11 +1372,6 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
         "Wall-clock duration of one scoped Cognitive Graph retrieval.",
         (0.05, 0.1, 0.25, 0.5, 1, 2, 5, 12),
     ),
-    _HistogramSpec("nora_memory_graph_walk_seconds", "Graph walk duration including failed reads."),
-    _HistogramSpec("nora_memory_graph_walk_nodes", "Nodes returned by a graph walk.",
-                   (0, 1, 5, 10, 20, 50, 100, 200)),
-    _HistogramSpec("nora_memory_graph_walk_depth", "Depth reached by a graph walk.",
-                   (0, 1, 2, 3, 4)),
     _HistogramSpec(
         "nora_tag_latency_seconds", "End-to-end tag latency, including the model call.",
     ),

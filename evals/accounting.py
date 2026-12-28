@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import json
 from collections import Counter
-from typing import Any, Literal
+from typing import Any
 
 from evals.backbone import ERROR, FAIL, NORA_ERROR, PASS
 from evals.measurement import PROTOCOL, Measurement

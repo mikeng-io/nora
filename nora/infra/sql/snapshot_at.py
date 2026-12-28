@@ -49,7 +49,6 @@ from nora.infra.sql.schema import (
     REVISION_BLOB,
     ROW_HISTORY,
 )
-from nora.memory import BEFORE_THE_GRAPH
 
 __all__ = [
     "BACKFILLED",
@@ -72,7 +71,7 @@ __all__ = [
 EXCEPTED: tuple[str, ...] = (
     "the Rollup before migration 0071 (step 2): its history starts there, so a "
     "T before it holds no Rollup rows",
-    "the memory before the graph: its tables stay empty, and a backup alone holds them",
+    "the memory before the graph: its tables are gone, and a backup alone holds them",
 )
 
 CONFIG_FILES: tuple[str, ...] = ("config.toml", "policy.toml", "identity.toml")
@@ -86,7 +85,7 @@ class SnapshotRefusedError(RuntimeError):
 
 def copied_tables() -> tuple[str, ...]:
     """Every table a restore fills, in foreign-key order (parents first)."""
-    wanted = (set(HISTORY_TABLES) | set(APPEND_ONLY)) - BEFORE_THE_GRAPH
+    wanted = set(HISTORY_TABLES) | set(APPEND_ONLY)
     return tuple(t.name for t in METADATA.sorted_tables if t.name in wanted)
 
 
@@ -189,11 +188,6 @@ async def _require_history(conn: AsyncConnection) -> None:
         raise SnapshotRefusedError(FROM_BEFORE_THE_GRAPH)
 
 
-def _copied_history(at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
-    """The versions held at `at`, without those of the tables that a copy leaves empty."""
-    return (ROW_HISTORY.c.recorded_at <= at, ROW_HISTORY.c.table_name.not_in(BEFORE_THE_GRAPH))
-
-
 async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:
     """Count what a snapshot at `at` would copy, and read what was in force.
     Writes nothing anywhere."""
@@ -219,7 +213,8 @@ async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:
                     f'SELECT count(*) FROM "{table}" WHERE "{column}" <= :at'  # noqa: S608 — table and column names are module constants, never input
                 ), {"at": at})).scalar_one())
         history_rows = int((await conn.execute(
-            sa.select(sa.func.count()).select_from(ROW_HISTORY).where(*_copied_history(at))
+            sa.select(sa.func.count()).select_from(ROW_HISTORY)
+            .where(ROW_HISTORY.c.recorded_at <= at)
         )).scalar_one())
         return SnapshotPlan(
             at=at,
@@ -657,7 +652,7 @@ async def _copy_history(
             ROW_HISTORY.c.op, ROW_HISTORY.c.image, ROW_HISTORY.c.recorded_at,
             cleared.label("superseded_at"), cleared_by.label("superseded_by"),
         )
-        .where(*_copied_history(at))
+        .where(ROW_HISTORY.c.recorded_at <= at)
         .order_by(ROW_HISTORY.c.id)
     )
     total = 0

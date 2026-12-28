@@ -40,6 +40,7 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.sandbox_trial import is_disposable_clone
 
+
 async def _collect_child_keys(
     conn: AsyncConnection, msg_ids: list[int],
 ) -> tuple[set[tuple[str, str]], dict[str, list[Any]]]:

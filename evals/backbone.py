@@ -38,7 +38,7 @@ from strands_evals.types.evaluation import (
 from evals import pseudonyms
 from evals.case import substitute_trigger
 from evals.measurement import PROTOCOL, Measurement
-from evals.outcome import ERROR, FAIL, PASS, REVIEW
+from evals.outcome import ERROR, FAIL, PASS
 from evals.recall import recall_facts
 from evals.services import outcome_with_budget_error, recording_for
 from evals.situation import (

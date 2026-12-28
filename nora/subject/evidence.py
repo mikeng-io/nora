@@ -6,7 +6,6 @@ unknown speakers' own profile names, never account IDs."""
 from __future__ import annotations
 
 import json
-import re
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime

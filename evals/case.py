@@ -98,7 +98,7 @@ class Window:
     until_ms: int | None = None
     duration: timedelta | None = None
     item: int | None = None
-    #: Nora's recorded reminder messages in the span, hidden before the replay, so that the candidate
+    #: Recorded reminder messages in the span, hidden before the replay so that the candidate
     #: sends its own. None: nobody has looked, and the case can't run.
     recorded_deliveries: tuple[int, ...] | None = None
 
