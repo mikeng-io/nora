@@ -193,8 +193,8 @@ def test_what_a_killed_deployment_made_and_did_not_start_goes_first_and_fails_no
     host, refused,
 ):
     """Beside it Compose's next `up` may start nothing (seen on 5.5.0 and 5.8.1). What runs is
-    left to `up`, a job that is made on purpose stays, and so does the container of a command."""
-    host.unstarted = ["0123456789ab_nora nora", "ory-provision ory-provision"]
+    left to `up`, a job that is made on purpose stays, and so does one by hand or of a command."""
+    host.unstarted = ["0123456789ab_nora nora", "ory-provision ory-provision", "by-hand "]
     host.refuses_to_remove = refused
     komodo_deploy.main()
     done = [command[1:] for stage, command in host.calls

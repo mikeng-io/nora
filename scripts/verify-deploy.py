@@ -201,8 +201,8 @@ def clear_unstarted(project: str, services: set[str]) -> None:
                        "--filter", f"label=com.docker.compose.project={project}",
                        "--filter", "label=com.docker.compose.oneoff=False",
                        "--format", '{{.Names}} {{.Label "com.docker.compose.service"}}')
-        if names := [name for name, service in map(str.split, made.splitlines())
-                     if service in services]:
+        rows = [row.partition(" ") for row in made.splitlines()]
+        if names := [name for name, _, service in rows if service in services]:
             _docker("rm", *names)
     except (SystemExit, RuntimeError) as why:
         print(f"what a killed attempt left could not be removed: {why}", file=sys.stderr)
