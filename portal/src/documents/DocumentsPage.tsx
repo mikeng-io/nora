@@ -38,8 +38,8 @@ export default function DocumentsPage({ tab, room }: { tab: Tab; room?: string |
         <RoomChoice tab={tab} room={room} name={r?.name} />
       </div>
       <nav className="tabs" aria-label={t("documents.title")}>
-        <Link to="/documents" search={at("documents", room)} activeOptions={{ exact: true }} aria-current={tab === "archived" ? "page" : undefined}>{t("documents.tab")}</Link>
-        <Link to="/documents" search={at("files", room)} activeOptions={{ exact: true }}>{t("files.tab")}</Link>
+        <Link to="/documents" search={at("documents", room)} activeOptions={{ exact: true }} aria-current={tab !== "files" ? "page" : undefined}>{t("documents.tab")}</Link>
+        <Link to="/documents" search={at("files", room)} activeOptions={{ exact: true }} aria-current={tab === "files" ? "page" : undefined}>{t("files.tab")}</Link>
       </nav>
       {one.data?.outcome === "nothing_found" ? <NotThere>{t("room.notThere")}</NotThere>
         : tab !== "files" ? <Documents state={tab === "archived" ? "archived" : "active"} room={room} />

@@ -170,11 +170,12 @@ const documents = createRoute({
   staticData: { called: "nav.documents" },
   loaderDeps: ({ search: { tab, room } }) => ({ tab, room }),
   loader: ({ deps }) => { toDocuments(deps.tab, deps.room); return DocumentsPage.preload?.(); },
-  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string; sort?: string; page?: number } => ({
+  validateSearch: (s: Record<string, unknown>): { tab?: "files" | "archived"; room?: string; sort?: string; page?: number; over?: string } => ({
     tab: s.tab === "files" || s.tab === "archived" ? s.tab : undefined,
     room: typeof s.room === "string" && s.room ? s.room : undefined,
     sort: typeof s.sort === "string" && s.sort ? s.sort : undefined,
     page: Number(s.page) > 1 ? Number(s.page) : undefined,
+    over: typeof s.over === "string" && s.over ? s.over : undefined,
   }),
   component: function Documents() {
     const { tab = "documents", room } = documents.useSearch();

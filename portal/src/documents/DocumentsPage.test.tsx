@@ -203,6 +203,39 @@ test("a file that is gone says so with a heading, and one that cannot be read is
   expect([box.querySelector("h1")?.textContent, box.textContent!.includes(t("file.notThere"))]).toEqual([t("read.file"), false]);
 });
 
+test("the active tab stays marked when sort, page or over stand in the address", async () => {
+  for (const address of ["/documents?tab=files&sort=-size", "/documents?tab=files&page=2", "/documents?tab=files&over=filters"]) {
+    await open(address);
+    await shows(() => expect(box.querySelector("table")).not.toBeNull());
+    expect([...box.querySelectorAll(".tabs [aria-current=page]")].map((a) => a.textContent)).toEqual(["Files"]);
+    await act(async () => root.unmount());
+  }
+  root = createRoot(box);
+});
+
+test("the way back from a file keeps the list's order, page and room, also when the file is gone", async () => {
+  await open("/documents?tab=files");
+  await shows(() => expect(box.querySelector("table")).not.toBeNull());
+  await act(async () => [...box.querySelectorAll<HTMLButtonElement>("thead th button")].find((b) => b.textContent === "Size")!.click());
+  await shows(() => expect(box.querySelector("tbody th[scope=row]")?.textContent).toContain("every-photograph-of-the-flat"));
+  await act(async () => [...box.querySelectorAll<HTMLAnchorElement>("tbody th[scope=row] a")].find((a) => a.getAttribute("href") === "/files/file-view")!.click());
+  await shows(() => expect(box.querySelector(".back")).not.toBeNull());
+  const backUrl = new URL(box.querySelector<HTMLAnchorElement>(".back")!.getAttribute("href")!, location.origin);
+  expect([backUrl.pathname, backUrl.searchParams.get("tab"), backUrl.searchParams.get("sort")]).toEqual(["/documents", "files", "-size"]);
+  // Also on the missing/unreadable branch (line 42), room, order and page are kept from where the reader came.
+  await act(async () => root.unmount());
+  const top = createRootRoute({ staticData: { called: "lost.title" }, component: Outlet });
+  const list = createRoute({ getParentRoute: () => top, path: "/documents", staticData: { called: "nav.documents" }, component: () => "list" });
+  const file = createRoute({ getParentRoute: () => top, path: "/files/$id", staticData: { called: "files.tab" }, component: () => <FilePage id={(file.useParams() as { id: string }).id} /> });
+  const router = createRouter({ routeTree: top.addChildren([list, file]), history: createMemoryHistory({ initialEntries: ["/documents?tab=files&room=room-hikers&sort=-size&page=2"] }) });
+  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
+  await act(async () => { await router.navigate({ to: "/files/$id", params: { id: "abc123def456" }, state: { from: { path: "/documents", view: { tab: "files", room: "room-hikers", sort: "-size", page: 2 } } } as never }); });
+  await shows(() => expect(box.querySelector("h1")?.textContent).toBe(t("file.notThere")));
+  const goneBack = new URL(box.querySelector<HTMLAnchorElement>(".back")!.getAttribute("href")!, location.origin);
+  expect([goneBack.pathname, goneBack.searchParams.get("tab"), goneBack.searchParams.get("room"), goneBack.searchParams.get("sort"), goneBack.searchParams.get("page")]).toEqual(["/documents", "files", "room-hikers", "-size", "2"]);
+});
+
 test("a file is not called unreadable while the second of its two reads is still under way", async () => {
   const real = api.GET.bind(api) as (...a: unknown[]) => Promise<unknown>;
   let finish!: (value: unknown) => void;
