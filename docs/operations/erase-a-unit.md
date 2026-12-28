@@ -26,13 +26,17 @@ that belongs to their other units. Only the host can do it; no page, tool or cha
 2. **Start Nora again**, so that nothing she still holds in memory writes for the unit.
 3. **[Make a backup](backup-and-upgrade.md#take-a-backup).** It is the only way back, and a restore brings back
    everything of that moment, not this unit alone.
-4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. Write a new password
-   (`openssl rand -hex 32`) into `.env` as `NORA_REDIS_ERASER_PASSWORD`. No release creates Redis anew, so do it by hand,
-   with the Compose files of the release. Redis keeps what it holds, and the bridges what arrives in those seconds:
+4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. No release creates Redis
+   anew, so this is done by hand. Where [Redis still lacks its loading rights](bridge-operations.md#before-redis-first-starts-with-its-loading-rights),
+   do that step first: without it what waits is lost, or comes back later. Its last command then takes the login up as
+   well. Write a new password (`openssl rand -hex 32`) into the `.env` beside `docker-compose.yml` as
+   `NORA_REDIS_ERASER_PASSWORD`, with that file from the release that runs, and in the shell that step describes:
 
    ```bash
-   docker compose up -d --no-deps redis
+   grep -q "user nq-eraser" docker-compose.yml && docker compose up -d --no-deps redis
    ```
+
+   Redis keeps what it holds, and the bridges what arrives in those seconds.
 
 ## Erase it
 

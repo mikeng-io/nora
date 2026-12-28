@@ -90,6 +90,7 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("face_reference", "quality"): "how clear the face was, in numbers",
     ("face_refusal", "picture_sha256"): "keeps a picture out of learning without holding it",
     ("small_copy", "original_sha256"): "says what it was made from; the item keeps the original",
+    ("model_call", "woken_by"): "how many things of which kind a pass took up",
     ("graph_media_revocation", "sha256"): "denial digest records revocation without holding bytes",
     ("graph_replay_receipt", "inputs"): "graph identifiers and content digests",
     ("graph_replay_ready_state", "unavailable_inputs"): "counts of unprovable inputs by source",

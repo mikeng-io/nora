@@ -93,6 +93,7 @@ from nora.memory.adapters.tools import build as _build
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.adapters.tools.wake import REVIEW_TOOLS as REVIEW_TOOLS
 from nora.memory.adapters.tools.wake import WAKE_TOOLS as WAKE_TOOLS
+from nora.memory.adapters.tools.wake import WAKE_VERB_NAMES as WAKE_VERB_NAMES
 from nora.memory.adapters.tools.wake import WakeToolSurface as WakeToolSurface
 from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.wake_claims import SqlWakeClaims
@@ -363,8 +364,10 @@ def pass_assembler(
     )
 
 
-def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
-    return SqlProactiveClaims(engine)
+def proactive_claims(
+    engine: AsyncEngine, *, hold_room: HoldRoom | None = None,
+) -> SqlProactiveClaims:
+    return SqlProactiveClaims(engine, hold_room=hold_room)
 
 
 def wake_claims(

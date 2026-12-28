@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from datetime import datetime
@@ -12,7 +13,7 @@ from nora.agent.pass_tools import PassToolRecorder
 from nora.agent.surface import deferred_surface
 from nora.app.cognition_agent_runner import CognitionAgentRunner
 from nora.domain.blocks import BlockDeclaration, ContextBlock, assemble
-from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.graph_stimuli import GraphStimulus, wake_kind
 from nora.domain.lineage import room_key
 from nora.domain.managed import AccessUnreadError
 from nora.domain.stimuli import LIMIT_STOP_REASONS
@@ -33,6 +34,7 @@ from nora.memory import (
     act_pass,
     seed_pass_shown,
     settle_pass,
+    wake_lane,
 )
 from nora.obs.tracing import current_trace_id
 
@@ -57,10 +59,6 @@ _ORDER = {block.name: block.order for block in _BLOCKS} | {
     "profiles": 4, "open_matters": 5, "intentions_and_situations": 5, "lessons": 6,
     "connected_records": 10,
 }
-
-
-def wake_lane(unit: str) -> str:
-    return f"wake:{unit}"
 
 
 def _access_unread(exc: BaseException) -> bool:
@@ -189,6 +187,7 @@ class WakePassRunner:
                     return failed if not unreadable else WakeClosed(
                         left_out=left_out, unreadable=unreadable,
                         access_unread=assembled.access_unread)
+                active.woken_by = Counter(map(wake_kind, assembled.agenda_stimuli))
                 seed_pass_shown(assembled.shown)
                 tools = as_strands_tools(self._surface.bind(scope, now, room_busy))
                 lookups = await self._lookups.bind(scope, now) if self._lookups is not None else ()

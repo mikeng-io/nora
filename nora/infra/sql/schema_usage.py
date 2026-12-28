@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql as pg
 
 from nora.infra.sql.metadata import METADATA
 
@@ -27,6 +28,13 @@ MODEL_CALL = sa.Table(
     # What woke her for that pass.
     sa.Column("occasion", sa.Text),
     sa.Column("trace_id", sa.Text),
+    # Why it failed. A call that went well has one only where its process ended right after it and
+    # so cut off the pass.
+    sa.Column("error_type", sa.Text),
+    # What new things its pass took up: how many of each kind.
+    sa.Column("woken_by", pg.JSONB(none_as_null=True)),
+    # The later pass that took up what this one had left undone.
+    sa.Column("taken_up_by", sa.Text),
     sa.CheckConstraint("input_tokens >= 0", name="ck_model_call_input"),
     sa.CheckConstraint("cached_tokens >= 0 AND cached_tokens <= input_tokens",
                        name="ck_model_call_cached"),
@@ -37,9 +45,13 @@ MODEL_CALL = sa.Table(
     sa.CheckConstraint("unit_key IS NOT NULL OR (pass_id IS NULL AND trace_id IS NULL "
                        "AND occasion IS NULL)",
                        name="ck_model_call_private"),
+    sa.CheckConstraint("pass_id IS NOT NULL OR (woken_by IS NULL AND taken_up_by IS NULL)",
+                       name="ck_model_call_of_a_pass"),
     sa.Index("model_call_at", "at"),
     sa.Index("model_call_pass", "pass_id", "at", "id",
              postgresql_where=sa.text("pass_id IS NOT NULL")),
+    sa.Index("model_call_taken_up_by", "taken_up_by",
+             postgresql_where=sa.text("taken_up_by IS NOT NULL")),
 )
 
 MODEL_PRICE = sa.Table(

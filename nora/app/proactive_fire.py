@@ -386,7 +386,8 @@ class ProactiveFire:
                 self._still_shown, target, destination_room, destination_room.asked, scope, live,
             ),
         )
-        with act_pass(authority, self._acts):
+        with act_pass(authority, self._acts) as active:
+            active.woken_by = {"due": 1}
             try:
                 handle = deliver.build(
                     store=room.records, adapter=adapter, target=target, doctrine=doctrine,
