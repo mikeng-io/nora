@@ -37,7 +37,6 @@ from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
 from nora.domain.lineage import PORTAL
 from nora.domain.observations import SourceScope
-from nora.domain.ports import EngagementRequest
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
 from nora.domain.work_nudges import WorkKind
 from nora.infra.sql.bridge_store import WORK_TERMINAL, BridgeWork, SqlBridgeStore
@@ -382,6 +381,8 @@ class WorkRunner:
                 log.warning("bridge work %s (%s) faulted (%s)",
                             work.id, work.kind, type(exc).__name__)
                 state, pause = turn_access.after_failure(work)
+                if work.kind == "turn" and pause is None:
+                    await turn_access.end_mark(self, work)
                 await self._finish(work, state, {"error": type(exc).__name__},
                                    again_in=pause if work.kind == "turn" else None)
             finally:
@@ -907,6 +908,7 @@ class WorkRunner:
         prior = await self._store.owner_actions("work", f"w-{work.id}")
         again = turn_access.owed_again(work)
         if turn_access.has_acted(work, prior):
+            await turn_access.end_mark(self, work)
             if await self._finish(
                     work, "uncertain",
                     {"reason": "prior attempt started an action"}):
@@ -915,14 +917,7 @@ class WorkRunner:
         # A portal turn is owed: every recorded message has one, so nothing debounces or drops it.
         persisted = (work.result or {}).get("admission") or (
             {"verdict": "RUN_NOW"} if work.platform == PORTAL else None)
-        request = EngagementRequest(
-            message=message_from_dict(payload["message"]),
-            decision=_decision_from_dict(payload["decision"]),
-            tag_id=payload["tag_id"],
-            # Older work rows default to an ordinary tag.
-            occasion=payload.get("occasion", "tag"),
-            message_row_id=payload.get("message_row_id"),
-        )
+        request = turn_access.request_of(work)
         adapter = self._adapters.get(work.platform)
         bound = (adapter.bind_owner(owner)
                  if adapter is not None and hasattr(adapter, "bind_owner")
@@ -942,8 +937,7 @@ class WorkRunner:
         disposition = await self._engagement.run_durable(
             request, bound_adapter=bound, persisted_admission=persisted,
             admission_sink=sink, event_id=work.event_id or "", slot_key=slot_key,
-            again=again, note=lambda owed: turn_access.note(self, work, owed),
-            last_try=turn_access.last_try(work))
+            again=again, note=lambda owed: turn_access.note(self, work, owed))
         if disposition == turn_access.ACCESS_UNAVAILABLE:
             return await turn_access.put_back(self, work)
         hold = CURRENT_HOLD.get()
@@ -968,6 +962,8 @@ class WorkRunner:
             # keeps a turn whose effect may already have landed from being replayed.
             state, pause = turn_access.after_failure(work)
             result = {"disposition": disposition}
+        if state in WORK_TERMINAL and disposition not in ("message_send", "recovered"):
+            await turn_access.end_mark(self, work)
         ok = await self._finish(work, state, result, again_in=pause)
         if ok and state in WORK_TERMINAL:
             # Retry a lost acknowledgement after durable ingest handoff.

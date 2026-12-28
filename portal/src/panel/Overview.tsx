@@ -1,7 +1,7 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check, CircleDashed, CircleQuestionMark, Timer, TriangleAlert, X } from "lucide-react";
-import { useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { memo, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { isHere, type Place } from "../api/managed";
 import { DID, LENGTHS, panel, type Connection, type Counts, type Length, type PassCounts, type UsageItem, type Whose } from "../api/panel";
 import { Unserved } from "../api/client";
@@ -13,7 +13,7 @@ import { onPhone } from "../shell/phone";
 import { atPresent, grouped, herState, yet, type HealthPart, type PartState } from "../status/vitals";
 import { meaning, nameOf, saying, sentences } from "../status/words";
 import { ReadNotice } from "../threads/ReadNotice";
-import { age, clock } from "../time";
+import { age, calendarDay, clock } from "../time";
 import { addressOfDeed, ChangeLine, Ended, whoOf } from "./Activity";
 import type { Row, Series } from "./charts";
 import { answers, halted, useConnections } from "./connected";
@@ -35,7 +35,7 @@ type Ways = ReturnType<typeof useConnections>;
 /** How she is, in one sentence and with whatever needs somebody; then how each connection and part stands, how busy she was, what it took, and the last changes. Each part is for whoever may open its page. */
 export function Overview({ places, told, pages, steps }: { places: Place[]; told: Told; pages: PageName[]; steps: Steps }) {
   const { setup } = told, has = (page: PageName) => pages.includes(page), there = places.filter((x) => !x.retired && isHere(x)), groups = pn("overview.groups", there.filter((x) => x.kind === "unit").length), rooms = pn("overview.rooms", there.filter((x) => x.kind === "room").length);
-  const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), changes = useChanges(whoseChanges(places)), now = useNow(), room = useRef<HTMLDivElement>(null), wide = useWide(room), phone = onPhone.use();
+  const ways = useConnections(told, has("connections")), health = useSteady(useQuery({ ...q.health, enabled: has("health") })), changes = useChanges(whoseChanges(places)), now = useNow(), today = calendarDay(now), room = useRef<HTMLDivElement>(null), wide = useWide(room), phone = onPhone.use();
   // Until all of them have answered once nothing is said, and what lies below waits with it: it would be pushed down by what comes.
   const waits = (has("connections") && !ways.isFetched) || (has("health") && !health.isFetched) || (has("activity") && !changes.isFetched) || !steps.isFetched;
   // The last changes stand beside how she is where there is room for three, and else come last: read, heard and walked through in that same order.
@@ -53,11 +53,11 @@ export function Overview({ places, told, pages, steps }: { places: Place[]; told
             {!setup && !has("connections") && <ReadNotice error={told.error} what={t("read.setup")} />}
             {phone ? (
               <InShort value={true}>
-                {has("usage") && <Numbers />}
+                {has("usage") && <Numbers today={today} />}
                 <div className="cp-folds">
                   {has("connections") && <Ways read={ways} />}
                   {has("health") && <Health read={health} ways={ways.items} now={now} />}
-                  {has("usage") && <Charts />}
+                  {has("usage") && <Charts today={today} />}
                   {lately}
                 </div>
               </InShort>
@@ -65,7 +65,7 @@ export function Overview({ places, told, pages, steps }: { places: Place[]; told
               {has("connections") && <Ways read={ways} />}
               {has("health") && <Health read={health} ways={ways.items} now={now} />}
               {wide && lately}
-              {has("usage") && <Busy />}
+              {has("usage") && <Busy today={today} />}
               {!wide && lately}
             </div>}
           </>
@@ -169,10 +169,12 @@ type Of = { length: Length };
 
 /** Over how many days it is told how busy she was. */
 const useLength = (): [Length, ReturnType<typeof useView>[1]] => { const [view, show] = useView(); return [LENGTHS.find((n) => String(n) === view.days) ?? LENGTHS[0], show]; };
+/** Drawn again with a new answer or a new day, and not each time the page tells the time: a chart takes long to draw. */
+type OfDay = { today: number };
 /** How busy she was and what that took, over the days that are chosen here for all of it. */
-const Busy = () => <><Numbers /><Charts /></>;
+const Busy = ({ today }: OfDay) => <><Numbers today={today} /><Charts today={today} /></>;
 /** What it comes to, below the days that are chosen. */
-function Numbers() {
+const Numbers = memo(function Numbers(_: OfDay) {
   const [length, show] = useLength();
   return (
     <>
@@ -183,12 +185,12 @@ function Numbers() {
       <Figures length={length} />
     </>
   );
-}
+});
 /** How it went, day by day and by what it was for. */
-function Charts() {
+const Charts = memo(function Charts(_: OfDay) {
   const [length] = useLength();
   return <><Does length={length} /><Hours length={length} /><Went length={length} /><Groups length={length} /></>;
-}
+});
 
 /** The full days of those asked for, as many as there are, and those before them: today is not over, so it is in neither. */
 const full = <T,>(days: T[], length: Length) => days.slice(-length, -1);
