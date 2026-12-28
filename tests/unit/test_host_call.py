@@ -258,6 +258,7 @@ async def test_how_long_she_was_waited_for_and_every_hole_in_her_voice_are_count
 
 async def test_a_line_that_never_sounded_says_nothing_of_how_far_the_page_is(call):
     await call.says(NoraSaid("Well."), TurnOver())
+    assert call.shown("line")[-1].text == "Well."  # read, so shown, with or without a sound
     call.page.come.put_nowait(Heard(type="heard", line=call.written("said")[-1].line, ms=0))
     await call.settle()
     assert [m.heard for m in call.written("line_ended")] == [False]

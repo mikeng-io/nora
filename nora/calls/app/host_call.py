@@ -314,7 +314,7 @@ class HostCall:
                 case Read():
                     if (line := self._lines.get(told.line)) is not None:
                         line.was_read()
-                        if not line.cut and line.first_played_at is not None:
+                        if not line.cut:
                             await self._show(line)
                             await self._let_play(line)
                 case StopLine():
