@@ -1,15 +1,22 @@
 """Who the readers of an answer are, and the clearance they are given.
-What they may know is decided in `nora.domain.clearance`; here only the lists it needs are read."""
+What they may know is decided in `nora.domain.clearance`; here only the lists it needs are read.
+Somebody's web chat is the one private chat with Nora that is held in a unit: every other private
+message is refused before it is recorded, and a listed room that is one is no group here."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import replace
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.clearance import Clearance, for_oneself, for_room
 from nora.domain.lineage import PORTAL, LiveRoom, RenderRoom, RoomFacts
+from nora.persons import names_private_chat
+
+
+def is_private(room: RoomFacts) -> bool:
+    """Whether a room is somebody's private chat, which its address alone says."""
+    return any(names_private_chat(room.platform, address) for address in room.ids)
 
 
 class Readers:
@@ -19,66 +26,37 @@ class Readers:
         self._access = access
         self.lineage = replace(lineage, mode="on", _access=access)
 
-    async def clear(
+    async def clearance_for(
         self, platform: str, conversation_id: str, live: LiveRoom | None,
     ) -> tuple[RenderRoom, Clearance]:
-        """The place with its unit's rooms, a private chat with its holder's own, and what who is
-        there may be shown."""
+        """The place with its unit's rooms, and what who is there may be shown."""
         target = await self.lineage.read_room(
             platform=platform, conversation_id=conversation_id, live=live)
-        here = target.room
-        if here is None:
+        target = replace(target, rooms=tuple(r for r in target.rooms if not is_private(r)))
+        if target.room is None or target.room.platform != PORTAL:
             return target, for_room(target)
-        rooms = tuple(r for r in target.rooms if r.unit == here.unit and r.platform != PORTAL)
-        direct = await self._access.direct_addresses_on({r.platform for r in rooms})
-        # Its holder, or nobody while they may not use it: it is no less private then.
-        chats = {
-            r: held if r.ids & direct[r.platform] else None for r in rooms
-            if (held := await self._access.direct_owner(r.platform, r.primary_id)) is not None}
-        private = frozenset(ref for r in chats for ref in r.references)
-        if here.platform != PORTAL and not here.references & private:
-            return target, for_room(target, private)
-        return await self._held(target, here, chats, private)
+        return await self._own(target, target.room)
 
-    async def _held(
-        self, target: RenderRoom, here: RoomFacts, holders: Mapping[RoomFacts, str | None],
-        private: frozenset[str],
-    ) -> tuple[RenderRoom, Clearance]:
-        """A private chat, with who holds each one: its member list may name nobody."""
-        if here.platform != PORTAL:
-            holder = next((who for r, who in holders.items() if r.references & here.references),
-                          None)
-        else:  # Without anybody its holder may not use it now.
-            holder = (await self._access.canonical_person(here.primary_id)
-                      if here.persons else None)
-        rooms = tuple(
-            replace(r, persons=frozenset({who} if (who := holders[r]) is not None else ()))
-            if r in holders else r for r in target.rooms if r.platform != PORTAL)
-        own = [r for r, who in holders.items() if who == holder]
+    async def _own(self, target: RenderRoom, here: RoomFacts) -> tuple[RenderRoom, Clearance]:
+        """A web chat, which is its holder's under every id they had."""
+        # Nobody holds it while they may not use it.
+        holder = (await self._access.direct_holder(PORTAL, here.primary_id)
+                  if here.persons else None)
         if holder is None:
-            here = replace(here, persons=None)
-            return (target := replace(target, room=here, rooms=rooms)), for_room(target, private)
-        portal = self.lineage.portal_room(holder)
-        if portal is not None and portal.unit == here.unit:
-            portal = replace(
-                portal, ids=portal.ids | frozenset(self._access.former_ids_for(holder)),
-                persons=frozenset({holder}))
-            own.append(portal)
-            rooms, private = (*rooms, portal), private | portal.references
-            if here.platform == PORTAL:
-                here = replace(here, ids=here.ids | portal.ids)
-        here = replace(here, persons=frozenset({holder}))
-        target = replace(target, room=here, rooms=rooms)
+            target = replace(target, room=replace(here, persons=None))
+            return target, for_room(target)
+        chat = self.lineage.portal_room(holder) or here
+        chat = replace(chat, persons=frozenset({holder}),
+                       ids=here.ids | chat.ids | frozenset(self._access.former_ids_for(holder)))
+        here = replace(here, ids=chat.ids, persons=chat.persons)
+        target = replace(target, room=here, rooms=(*target.rooms, chat))
         if _joined(target.live, holder):
-            return target, for_room(target, private)
-        return target, for_oneself(
-            target, holder, here.references.union(*(r.references for r in own)), private)
+            return target, for_room(target)
+        return target, for_oneself(target, holder, here.references)
 
 
 def _joined(live: LiveRoom | None, holder: str) -> bool:
-    """Whether somebody beside its holder is in a private chat."""
-    # Its platform's list may not name the holder, or be unread: whose chat it is comes from its
-    # address and never from there.
+    """Whether somebody beside its holder is in a private chat, whose list may leave them out."""
     if live is None:
         return False
     return bool(live.person_ids - {holder}) or live.unnamed > (holder not in live.person_ids)

@@ -9,7 +9,7 @@ from typing import Any
 from sqlalchemy.exc import SQLAlchemyError
 
 from nora.access import IdentityAccess, SocialPreferenceUnavailableError
-from nora.agent.clearance import Readers
+from nora.agent.clearance import Readers, is_private
 from nora.agent.lineage import LineagePolicy
 from nora.domain.clearance import for_nobody
 from nora.domain.lineage import (
@@ -52,17 +52,15 @@ class RetrievalAccess:
     async def unit_room_index(
         self, unit: str,
     ) -> tuple[tuple[RoomFacts, ...], dict[str, str], frozenset[str]]:
+        """A unit's rooms, each reference with its room's key, and those of private chats."""
         rooms = tuple(r for r in self._lineage.rooms if r.unit == unit and r.primary_id)
-        addresses = await self.access.direct_addresses_on({r.platform for r in rooms})
         refs: dict[str, set[str]] = defaultdict(set)
         direct: set[str] = set()
         for room in rooms:
             key = room_key(room.platform, room.primary_id)
             for alias in room.references:
                 refs[alias].add(key)
-            # One whose holder is suspended is no active address, and is private all the same.
-            if room.ids & addresses[room.platform] or await self.access.direct_holder(
-                    room.platform, room.primary_id) is not None:
+            if is_private(room):
                 direct.add(key)
         portals = await self._lineage.portal_rooms(unit)
         for room in portals:
@@ -157,11 +155,11 @@ class RetrievalAccess:
                     for r in rooms))
                 scope = RetrievalScope(
                     unit, "", False, frozenset(), frozenset(), as_of, keys,
-                    clearance=for_nobody(frozenset(keys), dm_rooms, play_audience),
+                    clearance=for_nobody(frozenset(keys) - dm_rooms, play_audience),
                     whole_unit=True, document_rooms=documents - dm_rooms, unsettled=unsettled,
                 )
                 return target, scope, dm_rooms
-            rendered, clearance = await self._readers.clear(
+            rendered, clearance = await self._readers.clearance_for(
                 room.platform, room.conversation_id, room.live)
             here = rendered.room
             if (
@@ -171,17 +169,17 @@ class RetrievalAccess:
                     and (rendered.live is None or not rendered.live.available))
             ):
                 raise RetrievalUnavailableError("reading_room_unavailable")
-            rooms = tuple(r for r in rendered.rooms if r.unit == here.unit)
-            dm_rooms = clearance.private
+            rooms = tuple(r for r in (here, *rendered.rooms) if r.unit == here.unit)
+            private = is_private(here)
+            dm_rooms = here.references if private else frozenset()
             key = room_key(here.platform, here.primary_id or room.conversation_id)
             room_keys = {
                 alias: room_key(r.platform, r.primary_id)
                 for r in rooms if r.primary_id for alias in r.references
             }
             scope = RetrievalScope(
-                here.unit, key, here.platform == PORTAL or bool(here.references & dm_rooms),
-                self._audience(rendered, concerns), frozenset(), as_of, room_keys,
-                clearance=clearance, document_rooms=self._document_rooms((here,)),
+                here.unit, key, private, self._audience(rendered, concerns), frozenset(), as_of,
+                room_keys, clearance=clearance, document_rooms=self._document_rooms((here,)),
                 unsettled=self._lineage.unsettled(here.unit),
             )
             return rendered, scope, dm_rooms

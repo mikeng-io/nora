@@ -124,10 +124,11 @@ class SqlGraphRead:
         return self._unit
 
     def shows_origin(self, origin: str | None) -> bool:
-        """A row grounded in a direct room shows only in its holder's direct rooms."""
-        a = self._audience
-        return a is not None and (
-            origin not in a.dm_rooms or origin in (a.scope.search_rooms or a.aliases))
+        """A row grounded in a private chat shows only in its holder's own ones."""
+        if self._audience is None:
+            return False
+        clearance = self._audience.scope.clearance
+        return clearance is None or clearance.names(origin)
 
     def close(self) -> None:
         self._closed = True

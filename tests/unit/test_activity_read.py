@@ -212,7 +212,7 @@ def test_unit_permits_requires_play_participants_in_shared_unit_audience():
     scope = RetrievalScope(
         "unit", "", False, frozenset(), frozenset(), None, {},
         clearance=for_nobody(
-            frozenset({"signal:room"}), frozenset(), frozenset({"a", "b"})),
+            frozenset({"signal:room"}), frozenset({"a", "b"})),
         whole_unit=True,
     )
     shared = Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json()

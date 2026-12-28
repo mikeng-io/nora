@@ -435,10 +435,10 @@ class _Faulty(_ManagedOutage):
         super().__init__(file_persons=scenario.persons, file_policy=scenario.policy)
         self.down, self.read = False, read
 
-    async def direct_addresses_on(self, platforms):
+    async def person_refs(self):
         if self.read == "rights":
             raise RuntimeError("fixture fault")
-        return await super().direct_addresses_on(platforms)
+        return await super().person_refs()
 
     async def lineage_snapshot(self, scopes):
         if self.read == "members":
@@ -449,6 +449,7 @@ class _Faulty(_ManagedOutage):
 @pytest.mark.parametrize("read", ["rights", "members"])
 async def test_a_fault_in_the_access_layer_is_counted_like_any_other(scenario, read):
     await scenario.item("said")
+    scenario.policy = replace(scenario.policy, _primary=UNIT)  # whose people have private chats
     wake = WakeClaim(GROUP, (observation("said"),), await scenario.now(), "settled")
     outcome = await runner(scenario, WakeModel([]), access=_Faulty(scenario, read)).run(wake)
     assert outcome == WakeFailed("error")
