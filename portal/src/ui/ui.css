@@ -8,7 +8,7 @@
 @import "./shadcn.css";
 @source "./*.tsx";
 /* These come with the control panel, which few people ever open (../panel/set.css). */
-@source not "./{drawer,item,separator}.tsx";
+@source not "./{drawer,item,separator,tooltip}.tsx";
 @source "../manage/*.tsx";
 
 @custom-variant dark {
