@@ -60,7 +60,8 @@ search. It works inside the search all the same: it hands over conditions, and t
 
 - All of it stays inside one unit.
 - What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
-  no clearance that has them among its readers. Whoever asks for a clearance hands over the links this needs.
+  no clearance that has them among its readers. Which acquaintance is whom is read where the lists of people are
+  read, once for every caller: code reads the ids of those links alone, before there is a clearance, and shows them to nobody.
 - What rests on where somebody was, on what they played or on a saved place follows the last two columns, also in the room
   it was written in.
 - What Nora makes while thinking alone shows nobody anything by itself. It keeps its sources, and they decide later.

@@ -68,9 +68,9 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 ## What is held of somebody who was not there
 
 13. **What was held about somebody before they joined is closed to them.** What the others said of an
-    [acquaintance](cognition/acquaintances.md) is used neither where that person is now present nor in their own
-    private chat. The others keep it in theirs. A plan they are part of stays open. An account Nora cannot
-    place may be that person, and closes it in that room too.
+    [acquaintance](cognition/acquaintances.md) is used neither in a room that person is now among the people of
+    nor in their own private chat. The others keep it in theirs. A plan they are only part of stays open. An
+    account Nora cannot place closes it in that room when she believes that it is theirs.
 
 ## One check
 

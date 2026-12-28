@@ -3,7 +3,7 @@ class: design
 subject: "people Nora knows of who are not registered: how one is held, who may know it, and what happens when they join"
 owns:
   - acquaintance: "a person Nora knows of only from what others told her: an entity of one unit with no account, never an identity"
-  - acquaintance link: "the belief that an acquaintance is a registered identity; it joins what is held of both without making them one"
+  - acquaintance link: "the belief that an acquaintance is a registered identity, or an account nobody registered yet; it joins what is held of both without making them one"
 area: cognition
 links:
   - {to: docs/design/principles.md, rel: uses}
@@ -57,27 +57,35 @@ Whoever joins a room gains what came from it. For what was held *about themselve
 said to people who did not expect them to hear it. The [principle](../principles.md#what-is-held-of-somebody-who-was-not-there)
 closes it to them, and [Clearance](../system/read-path.md) decides it like everything else.
 
-| from before Paul joined *Friends* | in *Friends*, Paul there | Paul's private chat and pages | Anna's private chat |
+| from before Paul joined *Friends* | in *Friends*, Paul among its people | Paul's private chat and pages | Anna's private chat |
 |---|---|---|---|
-| a fact, trait, guess or relation about him, or a situation of his | no | no | yes |
-| the messages these cite, and what was made from them | no | no | yes |
-| a plan he is part of | yes | yes | yes |
-| another message that speaks of him | **yes** | **yes** | yes |
+| that he was known of, and by what names | no | no | yes |
+| a note that tells something of him, also one about somebody else (*Anna worries about Paul*) | no | no | yes |
+| the messages such a note cites | no | no | yes |
+| what was made from such a note | no | no | yes |
+| a plan he is only part of | yes | yes | yes |
+| any other message, or a summary of the talk, that speaks of him | **yes** | **yes** | yes |
 | what Anna told in her private chat | no | no | yes |
 
-- **It needs no date.** What was held before he joined is about the acquaintance, and what came after is about the
-  identity. A record says which among its sources, so what is made from it is limited too.
+- **The record says it.** A note that *tells something of* an acquaintance carries that among its sources, so what is made
+  from the note is limited too. It needs no date: what is learned after he joined is about his identity.
+- **A plan is no exception, it tells nothing of him.** That he comes to dinner on Saturday is the plan; that he is
+  newly divorced is a note of its own. It stays open because it is often why he was brought in.
+- **A cited message is closed by itself and passes nothing on.** A plan from the same message stays open.
 - **A link closes as soon as she thinks it likely**, and whoever it was learned from: a closed record reads as one that
   does not exist, so closing tells nothing. To *speak* of the link takes readers who may know its sources.
-- **An account she cannot place may be he**, so while one is in the room this is closed there as well.
-- **When links cannot be read**, what is held about acquaintances is unavailable, never *nothing*.
-- **A plan stays open**, because it is often why he was brought in. One that rests on something closed is closed with it.
+- **He may be there before he is registered.** A link can therefore point at an account nobody registered yet. It
+  closes what is held of that one acquaintance, and an account she connects with nobody closes nothing here.
+- **When links cannot be read**, what tells of acquaintances is unavailable, never *nothing*, and all else still answers.
 - **What he asks her to forget about himself** reaches the linked notes of the rooms he is in. The answer never says whether
   there were any.
 
-**Two limits, known and accepted.** Nobody can say surely of an old message whom it means: a nickname is missed and a
-namesake is hit. So a message that no closed note cites can still be found with him there. And code cannot tell a
-surprise planned for him from a dinner he is invited to.
+**Limits, known and accepted**
+
+- Nobody can say surely of an old message whom it means: a nickname is missed and a namesake is hit. So a message that no
+  closed note cites, and a summary of the talk it was in, can still be used with him there.
+- Until she connects a newcomer with the acquaintance, nothing is closed to them.
+- She cannot tell a surprise planned for him from a dinner he is invited to.
 
 ## In a live call
 
