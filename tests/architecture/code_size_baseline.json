@@ -537,9 +537,6 @@
   "file_lines": 1051,
   "internal_docstrings": 1
  },
- "tests/contract/test_roster_source_contract.py": {
-  "internal_docstrings": 1
- },
  "tests/contract/test_search_provider_contract.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1

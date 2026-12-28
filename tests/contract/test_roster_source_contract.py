@@ -9,10 +9,17 @@ from __future__ import annotations
 import pytest
 from aiohttp import web
 
-from nora.platform.discord.roster import DiscordRoster
+from nora.platform.discord.listener import DiscordListener
+from nora.platform.discord.roster import HeldRoster
 from nora.platform.signal.roster import SignalRoster
 from nora.platform.telegram.roster import TelegramRoster
 from nora.testing import FakeRosterSource
+from tests.fakes import (
+    FakeDiscordChannel,
+    FakeDiscordClient,
+    FakeDiscordGuild,
+    FakeDiscordMember,
+)
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 OTHER = "someOtherGroupId="
@@ -59,24 +66,23 @@ DISCORD_ROOM = "100000000000000203/100000000000000204"
 DISCORD_OTHER = "9999999999999999999/100000000000000204"
 
 
-async def _discord(aiohttp_server, *, members: list[dict], status: int = 200):
-    """A `DiscordRoster` pointed at a stand-in for `GET /guilds/{id}/members`.
+async def _discord(*, ids: tuple[str, ...], connected: bool = True) -> HeldRoster:
+    """The app's own gateway client, holding one server with one channel."""
+    guild_id, channel_id = DISCORD_ROOM.split("/")
+    guild = FakeDiscordGuild(int(guild_id))
+    guild.channels.append(FakeDiscordChannel(int(channel_id), "general", guild, 0))
+    for one in ids:
+        guild.add_member(FakeDiscordMember(int(one)))
+    client = FakeDiscordClient([guild])
+    listener = DiscordListener(client, "tok")
 
-    Routed on the GUILD in the path, so asking about a guild the bot is not in
-    genuinely 404s — the `wrong_group` case has to be reachable the way it
-    really is, not simulated by handing back an empty list.
-    """
-    async def handler(request: web.Request) -> web.Response:
-        if request.match_info["guild"] != DISCORD_ROOM.split("/")[0]:
-            return web.json_response({"message": "Unknown Guild"}, status=404)
-        if status != 200:
-            return web.json_response({"message": "boom"}, status=status)
-        return web.json_response(members)
+    async def on_message(_message):
+        pass
 
-    app = web.Application()
-    app.router.add_get("/guilds/{guild}/members", handler)
-    server = await aiohttp_server(app)
-    return DiscordRoster("tok", base_url=str(server.make_url("")).rstrip("/"))
+    await listener.listen(on_message)
+    if not connected:
+        await client._handlers["on_disconnect"]()
+    return HeldRoster(lambda: client, lambda: listener)
 
 
 TELEGRAM_PRIVATE = "5000000101"
@@ -111,10 +117,7 @@ async def sources(request, aiohttp_server):
             "wrong_group": await _signal(aiohttp_server, groups=[_live_group(OTHER)]),
         }
     if request.param == "discord":
-        member_rows = [
-            {"user": {"id": "100000000000000001"}},
-            {"user": {"id": "100000000000000002"}},
-        ]
+        ids = ("100000000000000001", "100000000000000002")
         return {
             "platform": "discord",
             "conversation": DISCORD_ROOM,
@@ -123,9 +126,9 @@ async def sources(request, aiohttp_server):
                 frozenset({"100000000000000002"}),
             ),
             "ids_per_account": 1,
-            "healthy": await _discord(aiohttp_server, members=member_rows),
-            "unreadable": await _discord(aiohttp_server, members=[], status=500),
-            "wrong_group": await _discord(aiohttp_server, members=member_rows),
+            "healthy": await _discord(ids=ids),
+            "unreadable": await _discord(ids=ids, connected=False),
+            "wrong_group": await _discord(ids=ids),
         }
     if request.param == "telegram":
         # A bot cannot list a group's members: only a private chat is readable, and it is

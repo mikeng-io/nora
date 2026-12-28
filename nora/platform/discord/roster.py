@@ -1,17 +1,20 @@
-"""Read guild members through REST. Report API failure as unavailable because an empty list would
-claim nobody is present. The guild can be larger than the channel. For a circle subset check that
-can cause an extra refusal but cannot authorize disclosure to a wider audience. Needs the
-GUILD_MEMBERS privileged intent; without it the read answers 403 and degrades to unavailable."""
+"""Who is in a server, and who of them may read a channel. A failed read is unavailable, because an
+empty list would claim nobody is present. The server's list is no list of a channel: whoever may
+not read it is not there, and is told nothing and located nowhere in it. Both reads need the
+GUILD_MEMBERS privileged intent; without it REST answers 403."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
 import aiohttp
+import discord
 
 from ...domain.ports import Roster
+from .channels import placement_of
 from .mention_resolve import member_names
 
 if TYPE_CHECKING:
@@ -100,28 +103,54 @@ def held_member_rows(
     ]
 
 
-def held_roster(client: Any, listener: DiscordListener | None, conversation_id: str) -> Roster:
-    """`RosterSource.roster` over the held list: the guild of `conversation_id`."""
-    guild_id = _guild_half(conversation_id)
-    rows = None if guild_id is None else held_member_rows(client, listener, guild_id)
-    if rows is None or guild_id is None:
-        return Roster(available=False)
-    guild = client.get_guild(int(guild_id))
-    channel_id = conversation_id.partition("/")[2]
-    channel = guild.get_channel(int(channel_id)) if guild and channel_id.isdecimal() else None
-    return Roster(
-        available=True,
-        members=tuple(frozenset({row["user"]["id"]}) for row in rows),
-        member_names={row["user"]["id"]: member_names(row) for row in rows},
-        room_name=str(getattr(channel, "name", "") or ""),
-        server_name=str(getattr(guild, "name", "") or ""),
-    )
+def channel_readers(client: Any, room: str) -> frozenset[str] | None:
+    """The ids of who may read the channel of `"<guild_id>/<channel_id>"` by its permissions; None
+    where the client does not hold the channel, or it is a private thread."""
+    guild_id, _, channel_id = room.partition("/")
+    held = channel_id.isascii() and channel_id.isdecimal() and client is not None
+    channel = client.get_channel(int(channel_id)) if held else None
+    placed = placement_of(channel)
+    if (channel is None or placed is None or placed.refused is not None
+            or str(channel.guild.id) != guild_id):
+        return None
+    try:
+        return frozenset(str(member.id) for member in channel.guild.members
+                         if channel.permissions_for(member).view_channel)
+    except discord.ClientException:  # a thread whose channel is not held
+        return None
+
+
+class HeldRoster:
+    """`RosterSource` over what the app's own gateway client holds."""
+
+    platform = "discord"
+
+    def __init__(
+        self, client: Callable[[], Any], listener: Callable[[], DiscordListener | None],
+    ) -> None:
+        self._client, self._listener = client, listener
+
+    async def roster(self, *, conversation_id: str) -> Roster:
+        client = self._client()
+        guild_id = _guild_half(conversation_id)
+        rows = None if guild_id is None else held_member_rows(client, self._listener(), guild_id)
+        readers = None if rows is None else channel_readers(client, conversation_id)
+        if rows is None or readers is None:
+            return Roster(available=False)
+        channel = client.get_channel(int(conversation_id.partition("/")[2]))
+        ids = [row["user"]["id"] for row in rows]
+        return Roster(
+            available=True,
+            members=tuple(frozenset({one}) for one in ids),
+            member_names={row["user"]["id"]: member_names(row) for row in rows},
+            outside=frozenset(ids) - readers,
+            room_name=str(getattr(channel, "name", "") or ""),
+            server_name=str(getattr(channel.guild, "name", "") or ""),
+        )
 
 
 class DiscordRoster:
-    """Satisfies `nora.domain.ports.RosterSource` for Discord."""
-
-    platform = "discord"
+    """A server's whole member list through REST."""
 
     def __init__(
         self,
@@ -133,21 +162,6 @@ class DiscordRoster:
         self._token = token
         self._base_url = base_url.rstrip("/")
         self._timeout = aiohttp.ClientTimeout(total=timeout_seconds)
-
-    async def roster(self, *, conversation_id: str) -> Roster:
-        """Use the guild portion of the room key because the member list has no channel endpoint."""
-        guild_id = _guild_half(conversation_id)
-        if guild_id is None:
-            return Roster(available=False)
-
-        rows = await self.guild_members(guild_id)
-        if rows is None:
-            return Roster(available=False)
-        return Roster(
-            available=True,
-            members=tuple(frozenset({row["user"]["id"]}) for row in rows),
-            member_names={row["user"]["id"]: member_names(row) for row in rows},
-        )
 
     async def guild_members(self, guild_id: str) -> list[dict] | None:
         """Return guild member fields or None on any read failure because partial pages cannot

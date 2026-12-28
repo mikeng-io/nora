@@ -314,9 +314,10 @@ def policies(
             # The app holds no Discord client for a live answer.
             rosters["discord"] = BridgeRoster("discord", bridge_endpoint(cfg, "discord"))
         else:
-            from nora.platform.discord.roster import DiscordRoster
+            from nora.platform.discord.roster import HeldRoster
 
-            rosters["discord"] = DiscordRoster(discord_token)
+            own = registry.adapters["discord"]
+            rosters["discord"] = HeldRoster(own.current_client, own.current_listener)
     if "instagram" in registry:
         rosters["instagram"] = BridgeRoster("instagram", bridge_endpoint(cfg, "instagram"))
     if "telegram" in registry:
