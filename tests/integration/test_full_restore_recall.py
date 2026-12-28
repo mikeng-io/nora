@@ -69,7 +69,7 @@ async def _seed(
     clean_pg_url: str, pg_template: str, engine: Any, tmp_path: Any,
     extra: Callable[[Any, dict[str, Any]], Awaitable[dict[str, Any]]] | None = None,
 ) -> dict[str, Any]:
-    """A room with a described photo and three outings, then the instant off the database's clock."""
+    """A room with a described photo and three outings; then the instant, by the database clock."""
     seeded_until = int(time.time() * 1000) - 5 * MINUTE
     await seed_source(
         clean_pg_url, tmp_path, Knowledge(
