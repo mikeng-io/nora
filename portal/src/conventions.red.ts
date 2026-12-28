@@ -5,7 +5,7 @@ export const RED: Record<string, string[]> = {
     "/panel/activity | A5 the heading is not \"Audit log\"", "/panel/activity | A5 the menu does not say \"Audit log\"", "/panel/activity | T2 a heading that is not heard",
     "/panel/activity | T2 a table that is no table", "/panel/activity/pass-* | W1 \"graph_read\"", "catalogue | en did.woken.review W2 \"her regular look back\"",
     "catalogue | en job.reviewing W2 \"her regular look back\"", "catalogue | hans job.reviewing W2 \"定期回顾\"", "catalogue | hant job.reviewing W2 \"定期回顧\"",
-    "links | A2 /panel/activity/*", "links | A4 /panel/activity/*?", "routes | A1 /panel/activity", "routes | A5 /panel/activity does not lead to /panel/audit-log",
+    "links | A2 /panel/activity/*", "routes | A1 /panel/activity", "routes | A5 /panel/activity does not lead to /panel/audit-log",
     "tools | W1 en a tool shows its code name", "tools | W1 en a tool without a name is not called so", "tools | W1 en a tool without a name shows its code",
     "tools | W1 zh-Hans a tool shows its code name", "tools | W1 zh-Hans a tool without a name shows its code", "tools | W1 zh-Hant-HK a tool shows its code name",
     "tools | W1 zh-Hant-HK a tool without a name shows its code",
@@ -37,12 +37,11 @@ export const RED: Record<string, string[]> = {
     "catalogue | hans use.priceNote W2 \"运营者\"", "catalogue | hant use.priceNote W2 \"營運者\"", "links | A1 /panel/usage/*", "links | A2 /panel/usage/*",
   ],
   "part 6: people and behaviour": [
-    "/panel/people | T2 a column without its heading", "/panel/people | T2 a table without a caption", "/panel/people/(not there) | A3 the address does not stay",
-    "/panel/people/(not there) | T2 a column without its heading", "/panel/people/(not there) | T2 a table without a caption",
-    "/panel/people/person-theo | A3 the address does not stay", "/panel/people/person-theo | T2 a column without its heading", "/panel/people/person-theo | T2 a row without its name",
+    "/panel/people | T2 a column without its heading", "/panel/people | T2 a table without a caption",
+    "/panel/people/(not there) | T2 a column without its heading", "/panel/people/(not there) | T2 a table without a caption", "/panel/people/person-theo | T2 a column without its heading", "/panel/people/person-theo | T2 a row without its name",
     "/panel/people/person-theo | T2 a table without a caption", "/panel/people/person-theo | W2 \"portal\"", "/panel/people/person-theo | axe heading-order",
     "catalogue | en manage.nora.job.remembering W2 is not \"Reflection\"", "catalogue | hans manage.nora.job.remembering W2 is not \"反思\"",
-    "catalogue | hant manage.nora.job.remembering W2 is not \"反思\"", "links | A2 /panel/behaviour/*", "links | A4 /panel/people?who=",
+    "catalogue | hant manage.nora.job.remembering W2 is not \"反思\"", "links | A2 /panel/behaviour/*",
   ],
   "part 7: pages for everybody, without Files": [
     "/api | S7 more than one h1", "/api | S7 more than one main", "/api | W2 \"portal\"", "/api | axe heading-order", "/api | axe landmark-main-is-top-level",
@@ -103,14 +102,4 @@ export const KEPT: { why: string; faults: string[] }[] = [
 ];
 
 /** What only a browser sees, kept by conventions.browser.ts in the same way. */
-export const IN_BROWSER: Record<string, string[]> = {
-  "part 6: people and behaviour": [
-    "/panel/behaviour | axe color-contrast #af5321 on #ede9e1 (light)", "/panel/behaviour/llm.reasoning_effort | axe color-contrast #af5321 on #ede9e1 (light)",
-  ],
-  "part 7: pages for everybody, without Files": [
-    "/music | axe label-content-name-mismatch", "conversation | axe label-content-name-mismatch",
-  ],
-  "no part yet": [
-    "panel menu | axe label-content-name-mismatch",
-  ],
-};
+export const IN_BROWSER: Record<string, string[]> = {};

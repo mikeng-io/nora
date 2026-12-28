@@ -18,7 +18,7 @@ export const PAGES: [path: string, shows: string, address?: string][] = [
   ["/you", "What Nora believes"], ["/you?view=control", "What Nora believes", "/you"], ["/settings", "Light or dark"], ["/api", "Nora API"], ["/status", "WhatsApp"], ["/nowhere", "There is no page here"],
   ["/panel", "WhatsApp"], ["/panel/people", "Theo"], ["/panel/rooms", "Sunday hikers"], ["/panel/connections", "Telegram"], ["/panel/behaviour", "Effort"], [LOG, "Reflection"], [`${LOG}?outcome=failed`, "Failed", LOG],
   ["/panel/usage", "Tokens"], ["/panel/health", "WhatsApp"], ["/panel/instance", "Theo"], ["/panel/set-up", "Your own chat account"], ["/panel/rooms/new", "Add a room"], ["/panel/rooms/new-group", "Add a group"],
-  ["/panel/people/person-theo", "Theo"], ["/panel/rooms/place-friends", "Sunday hikers"], ["/panel/rooms/room-hikers", "Signal"], ["/panel/connections/telegram", "Telegram"], ["/panel/behaviour/llm.reasoning_effort", "Effort"],
+  ["/panel/people/person-theo", "Theo"], ["/panel/rooms/place-friends", "Sunday hikers"], ["/panel/rooms/room-hikers", "Signal"], ["/panel/connections/telegram", "Telegram"], ["/panel/behaviour/reasoning-effort", "Effort"],
   ["/panel/usage/hearer%2F2", "hearer/2"], ["/panel/set-up/own_account", "Your own chat account"], [PASS, "talker-large", `${LOG}/pass-*`], [CHANGE, "Medium", `${LOG}/change-*`],
 ];
 /** What is not there says so as a page of its own. */

@@ -215,8 +215,6 @@ export const en = {
   "offer.pickedClosed": "You picked {option}.",
   "offer.take": "Take this",
   "offer.yours": "Your pick",
-  "offer.takeOne": "Take {option}",
-  "offer.mine": "{option}, your pick",
   "offer.closed": "This question is closed.",
   "offer.pickedOpen": "You picked {option}. You can change it while this is open.",
   "offer.question": "Which one?",
@@ -984,7 +982,7 @@ export const en = {
   "music.remove": "Remove {title}",
   "music.removeShort": "Remove",
   "music.before": "Played",
-  "music.again": "Add {title} again",
+  "music.again": "Add again",
   "music.againShort": "Play again",
 
   "documents.title": "Documents",

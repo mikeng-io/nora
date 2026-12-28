@@ -211,8 +211,6 @@ export const hant: Catalogue = {
   "offer.pickedClosed": "你選了{option}。",
   "offer.take": "選這個",
   "offer.yours": "你的選擇",
-  "offer.takeOne": "選{option}",
-  "offer.mine": "{option}，你的選擇",
   "offer.closed": "這項提問已截止。",
   "offer.pickedOpen": "你選了{option}，截止前都可以更改。",
   "offer.question": "選哪一個？",
@@ -966,7 +964,7 @@ export const hant: Catalogue = {
   "music.remove": "移除{title}",
   "music.removeShort": "移除",
   "music.before": "播放過",
-  "music.again": "再加入{title}",
+  "music.again": "再加入",
   "music.againShort": "再播一次",
 
   "documents.title": "文件",

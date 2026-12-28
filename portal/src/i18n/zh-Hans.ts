@@ -211,8 +211,6 @@ export const hans: Catalogue = {
   "offer.pickedClosed": "你选了{option}。",
   "offer.take": "选这个",
   "offer.yours": "你的选择",
-  "offer.takeOne": "选{option}",
-  "offer.mine": "{option}，你的选择",
   "offer.closed": "这个提问已截止。",
   "offer.pickedOpen": "你选了{option}，截止前都可以更改。",
   "offer.question": "选哪一个？",
@@ -966,7 +964,7 @@ export const hans: Catalogue = {
   "music.remove": "移除{title}",
   "music.removeShort": "移除",
   "music.before": "播放过",
-  "music.again": "再加入{title}",
+  "music.again": "再加入",
   "music.againShort": "再播一次",
 
   "documents.title": "文档",

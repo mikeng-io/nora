@@ -229,10 +229,11 @@ export function Played({ unit, revision, add, adding, failure }: PlayedProps) {
       <ul className="shelf">
         {songs.map((s) => (
           <li key={s.id}>
-            <button aria-busy={adding?.(s.id)} onClick={(e) => { if (!adding?.(s.id)) carry(e.currentTarget.querySelector(".cloth")!, document.getElementById(NEXT)); void add(s.id); }} aria-label={t("music.again", { title: s.title })} aria-describedby={`played-${s.id}`}>
+            <button aria-busy={adding?.(s.id)} onClick={(e) => { if (!adding?.(s.id)) carry(e.currentTarget.querySelector(".cloth")!, document.getElementById(NEXT)); void add(s.id); }}>
+              <span className="sr">{t("music.again")}</span>
               <Cover song={s}><Plus className="i" aria-hidden="true" /></Cover>
               <b>{s.title}</b>
-              <span id={`played-${s.id}`} className="small soft">{s.artist && <span>{s.artist}</span>}<span>{length(s.seconds)} · <By song={s} /></span></span>
+              <span className="small soft">{s.artist && <span>{s.artist}</span>}<span>{length(s.seconds)} · <By song={s} /></span></span>
             </button>
           </li>
         ))}
