@@ -140,9 +140,11 @@ async def test_public_route_does_not_retain_an_unrelated_private_circle_dependen
     assert _origin(routing) == _waypoint(0)
 
 
+@pytest.mark.parametrize(("switched_on", "step"), [(False, 21), (True, 0)], ids=["off", "on"])
 async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
-    case, location, routing,
+    case, location, routing, switched_on, step,
 ):
+    """The room's switch decides, and an unknown account in it changes nothing."""
     from nora.agent.room import Room
     from nora.testing import FakeRosterSource
 
@@ -150,10 +152,14 @@ async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
         access=location.access,
         roster_source=FakeRosterSource(groups={"generated-location-room": (
             frozenset({"+85290000140"}), frozenset({"generated-unmapped-sender"}))}))
+    lineage = routing.deps.lineage
+    rooms = tuple(replace(facts, location=switched_on) for facts in lineage.rooms)
+    lineage = replace(lineage, rooms=rooms, _by_id={
+        (facts.platform, facts.primary_id): facts for facts in rooms})
     tools = {tool.name: tool.call for tool in build(
-        replace(routing.deps, room=room, location_trusted=False))}
+        replace(routing.deps, room=room, lineage=lineage, location_trusted=switched_on))}
     result = await tools["route_search"](HOME, DEST)
     assert result["status"] == "ok", result
-    assert _origin(routing) == _waypoint(21)
+    assert _origin(routing) == _waypoint(step)
     assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
     assert _origin(routing) == _waypoint(0)
