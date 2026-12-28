@@ -90,8 +90,9 @@ def test_only_the_owner_writes_without_leaving_history(clean_pg_url, logins) -> 
             conn.execute("INSERT INTO analytics_watermark (deriver_name, subject_id) "
                          "VALUES ('generated', %s)", (subject,))
             conn.execute("DELETE FROM analytics_watermark WHERE subject_id = %s", (subject,))
-        return _rows(clean_pg_url, "SELECT op FROM row_history WHERE table_name = "
-                     f"'analytics_watermark' AND row_key->>'subject_id' = '{subject}' ORDER BY id")
+        rows = _rows(clean_pg_url, "SELECT row_key->>'subject_id', op FROM row_history "
+                                   "WHERE table_name = 'analytics_watermark' ORDER BY id")
+        return [(op,) for whose, op in rows if whose == subject]
 
     assert kept(clean_pg_url, "of-the-owner") == []
     for process in ("main", "door", "analytics"):

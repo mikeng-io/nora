@@ -1,4 +1,4 @@
-"""`management` `instances`: the installation's other agents, told to whoever looks after this one."""
+"""`management` `instances`: the host's other agents, told to whoever looks after this one."""
 
 from types import SimpleNamespace
 
