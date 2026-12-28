@@ -47,20 +47,14 @@ export const RED: Record<string, string[]> = {
   "part 7: pages for everybody, without Files": [
     "/api | S7 more than one h1", "/api | S7 more than one main", "/api | W2 \"portal\"", "/api | axe heading-order", "/api | axe landmark-main-is-top-level",
     "/api | axe landmark-no-duplicate-main", "/api | axe landmark-unique", "/api | axe select-name", "/approve | S7 no main", "/approve | axe region",
-    "/documents | S7 more than one h1", "/documents | T2 a row without its name", "/documents | T2 a table without a caption", "/documents/(not there) | S7 no h1",
-    "/documents/doc-boiler | S7 no h1", "/documents/doc-boiler | T2 a row without its name", "/documents/doc-boiler | T2 a table without a caption", "/people/(not there) | S7 no h1",
-    "/people/person-theo | S7 no h1", "/privacy | W2 \"operator\"", "/privacy | W2 \"portal\"", "/privacy | W2 \"this app\"", "/rooms/(not there) | S7 no h1",
-    "/rooms/room-hikers | S7 no h1", "/settings | W2 \"on status\"", "/settings | W2 \"portal\"", "/sign-in/issuer/login | S7 no h1", "/terms | W2 \"operator\"",
-    "/threads/(not there) | S7 no h1", "/threads/thread-dinner | S7 no h1", "catalogue | en api.lede W2 \"portal\"", "catalogue | en platform.portal W2 \"portal\"",
-    "catalogue | en privacy.facesText W2 \"operator\"", "catalogue | en privacy.heldText W2 \"operator\"", "catalogue | en privacy.keepsText W2 \"this app\"",
-    "catalogue | en privacy.leavesText W2 \"operator\"", "catalogue | en privacy.leavesText W2 \"portal\"", "catalogue | en privacy.leavesText W2 \"this app\"",
-    "catalogue | en privacy.whoText W2 \"operator\"", "catalogue | en sample.managesNote W2 \"on status\"", "catalogue | en settings.languageNote W2 \"portal\"",
-    "catalogue | en settings.lede W2 \"portal\"", "catalogue | en talk.voiceDenied W2 \"portal\"", "catalogue | en talk.where W2 \"portal\"", "catalogue | en terms.p1 W2 \"operator\"",
-    "catalogue | en terms.p3 W2 \"operator\"", "catalogue | en who.away W2 \"portal\"", "catalogue | hans api.lede W2 \"这个网站\"", "catalogue | hans platform.portal W2 \"这个网站\"",
-    "catalogue | hans privacy.keepsText W2 \"这个网站\"", "catalogue | hans privacy.leavesText W2 \"这个网站\"", "catalogue | hans sample.managesNote W2 \"“状态”\"",
+    "/documents | S7 more than one h1", "/documents/(not there) | S7 no h1",
+    "/documents/doc-boiler | S7 no h1", "/people/(not there) | S7 no h1",
+    "/people/person-theo | S7 no h1", "/rooms/(not there) | S7 no h1",
+    "/rooms/room-hikers | S7 no h1", "/settings | W2 \"on status\"", "/settings | W2 \"portal\"", "/sign-in/issuer/login | S7 no h1",
+    "/threads/(not there) | S7 no h1", "/threads/thread-dinner | S7 no h1", "catalogue | en api.lede W2 \"portal\"", "catalogue | en platform.portal W2 \"portal\"", "catalogue | en sample.managesNote W2 \"on status\"", "catalogue | en settings.languageNote W2 \"portal\"",
+    "catalogue | en settings.lede W2 \"portal\"", "catalogue | en talk.voiceDenied W2 \"portal\"", "catalogue | en talk.where W2 \"portal\"", "catalogue | en who.away W2 \"portal\"", "catalogue | hans api.lede W2 \"这个网站\"", "catalogue | hans platform.portal W2 \"这个网站\"", "catalogue | hans sample.managesNote W2 \"“状态”\"",
     "catalogue | hans settings.languageNote W2 \"这个网站\"", "catalogue | hans settings.lede W2 \"这个网站\"", "catalogue | hans settings.notifyRefused W2 \"这个网站\"",
-    "catalogue | hans talk.where W2 \"这个网站\"", "catalogue | hant api.lede W2 \"這個網站\"", "catalogue | hant platform.portal W2 \"這個網站\"",
-    "catalogue | hant privacy.keepsText W2 \"這個網站\"", "catalogue | hant privacy.leavesText W2 \"這個網站\"", "catalogue | hant sample.managesNote W2 \"「狀態」\"",
+    "catalogue | hans talk.where W2 \"这个网站\"", "catalogue | hant api.lede W2 \"這個網站\"", "catalogue | hant platform.portal W2 \"這個網站\"", "catalogue | hant sample.managesNote W2 \"「狀態」\"",
     "catalogue | hant settings.languageNote W2 \"這個網站\"", "catalogue | hant settings.lede W2 \"這個網站\"", "catalogue | hant settings.notifyRefused W2 \"這個網站\"",
     "catalogue | hant talk.where W2 \"這個網站\"", "conversation | W2 \"portal\"",
   ],
@@ -70,5 +64,53 @@ export const RED: Record<string, string[]> = {
     "catalogue | en page.instance W1 \"instance\"", "catalogue | en page.instance W2 is not \"This Nora\"", "catalogue | hans back W2 \"主页\"", "catalogue | hant back W2 \"主頁\"",
     "conversation | axe heading-order", "links | A2 /panel/set-up/*", "panel menu | W1 \"instance\"", "panel menu | W2 \"portal\"", "panel menu | axe region",
     "routes | A1 /artifacts/$id", "routes | A5 /artifacts/file-trail does not lead to /files/file-trail",
+  ],
+};
+
+/** What is not waiting for a repair, and why it stays. An entry that no longer applies fails here too. */
+export const KEPT: { why: string; faults: string[] }[] = [
+  {
+    why: "A table inside a document that somebody wrote is that person's words.",
+    faults: [
+      "/documents | T2 a row without its name",
+      "/documents | T2 a table without a caption",
+      "/documents/doc-boiler | T2 a row without its name",
+      "/documents/doc-boiler | T2 a table without a caption",
+    ],
+  },
+  {
+    why: "The privacy and terms texts change only with their next real change of text.",
+    faults: [
+      "/privacy | W2 \"operator\"",
+      "/privacy | W2 \"portal\"",
+      "/privacy | W2 \"this app\"",
+      "/terms | W2 \"operator\"",
+      "catalogue | en privacy.facesText W2 \"operator\"",
+      "catalogue | en privacy.heldText W2 \"operator\"",
+      "catalogue | en privacy.keepsText W2 \"this app\"",
+      "catalogue | en privacy.leavesText W2 \"operator\"",
+      "catalogue | en privacy.leavesText W2 \"portal\"",
+      "catalogue | en privacy.leavesText W2 \"this app\"",
+      "catalogue | en privacy.whoText W2 \"operator\"",
+      "catalogue | en terms.p1 W2 \"operator\"",
+      "catalogue | en terms.p3 W2 \"operator\"",
+      "catalogue | hans privacy.keepsText W2 \"这个网站\"",
+      "catalogue | hans privacy.leavesText W2 \"这个网站\"",
+      "catalogue | hant privacy.keepsText W2 \"這個網站\"",
+      "catalogue | hant privacy.leavesText W2 \"這個網站\"",
+    ],
+  },
+];
+
+/** What only a browser sees, kept by conventions.browser.ts in the same way. */
+export const IN_BROWSER: Record<string, string[]> = {
+  "part 6: people and behaviour": [
+    "/panel/behaviour | axe color-contrast #af5321 on #ede9e1 (light)", "/panel/behaviour/llm.reasoning_effort | axe color-contrast #af5321 on #ede9e1 (light)",
+  ],
+  "part 7: pages for everybody, without Files": [
+    "/music | axe label-content-name-mismatch", "conversation | axe label-content-name-mismatch",
+  ],
+  "no part yet": [
+    "panel menu | axe label-content-name-mismatch",
   ],
 };

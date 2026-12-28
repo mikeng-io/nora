@@ -8,9 +8,9 @@ import { join } from "node:path";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, test, vi } from "vitest";
-import { RED } from "./conventions.red";
+import { DESKTOP, LOG, MISSING, PAGES, PASS, PHONE, UNREAD } from "./conventions.pages";
+import { KEPT, RED } from "./conventions.red";
 
-const DESKTOP = 1440, PHONE = 390;
 /** A screen of a given width, as far as the app asks about one. */
 const screen = vi.hoisted(() => {
   const at = { width: 1440 };
@@ -58,7 +58,9 @@ const refused = (words: Refused, text: string) => [...new Set(words.flatMap(([ru
 
 /* the red list */
 
-const listed = new Set(Object.values(RED).flat());
+/** What is waiting for its repair, and what stays as it is, each with its reason. */
+const entries = [...Object.values(RED), ...KEPT.map((one) => one.faults)].flat();
+const listed = new Set(entries);
 const seen = new Set<string>();
 /** Holds what was found against the list: nothing that is not on it. */
 function judge(faults: string[]) {
@@ -123,6 +125,10 @@ const where = (el: Element | null, address: string) => (el?.closest(".rail") ? (
 
 /** One thing has one page, so an address of one thing. */
 const ITEM = /^\/(?:(?:threads|people|rooms|documents|files|artifacts)|panel\/[\w-]+)\/[^/]+$/;
+// A model is named outside Nora, so the address of its price may keep that name's dots and underscores, with a short sum
+// of the whole name after `~` where the name is not plain: no two names come to one address, and no list is needed.
+const OUTSIDE = /^\/panel\/prices\/(?!\.+$)(?:[a-z0-9._-]+|[a-z0-9._-]*~[0-9a-f]{8})$/;
+const short = (pathname: string) => OUTSIDE.test(pathname) || (/^[a-z0-9/-]+$/.test(pathname) && !/\/(?:pass|change|wake|review)-|[0-9a-f]{40}/.test(pathname));
 /** What the addresses on a page break. */
 function links(): string[] {
   return all("a[href^='/']").flatMap((a) => {
@@ -132,7 +138,7 @@ function links(): string[] {
     if (pathname.startsWith("/panel/") && searchParams.has("who")) return [`links | A4 ${pathname}?who=`];
     if (!ITEM.test(pathname) || /^\/panel\/rooms\/new(-group)?$/.test(pathname)) return [];
     return [
-      ...(!/^[a-z0-9/-]+$/.test(pathname) || /\/(?:pass|change|wake|review)-|[0-9a-f]{40}/.test(pathname) ? [`links | A2 ${kind}`] : []),
+      ...(short(pathname) ? [] : [`links | A2 ${kind}`]),
       ...(pathname.startsWith("/panel/usage/") ? [`links | A1 ${kind}`] : []),
       ...(searchParams.size ? [`links | A4 ${kind}?`] : []),
     ];
@@ -182,34 +188,6 @@ const NAMED: Record<string, [name: string, api: string | null]> = {
   "/panel/usage": ["Usage", "management/usage"], "/panel/health": ["Health", "system/health"], "/panel/instance": ["This Nora", null],
   "/panel/set-up": ["Set up", "management/set-up-steps"], "/status": ["Health", "system/health"],
 };
-/** Where the Audit log is. It was called Activity. */
-const LOG = read("panel/names.ts").includes('"audit-log"') ? "/panel/audit-log" : "/panel/activity";
-const PASS = `${LOG}/pass-wake%3A${"1".padStart(64, "0")}`, CHANGE = `${LOG}/change-${"1".padStart(32, "0")}`;
-
-/** Each page with something of the sample's that only the drawn page shows. */
-const PAGES: [path: string, shows: string, address?: string][] = [
-  ["/sign-in", "Someone in the group"], ["/sign-in/issuer/login", "Begin again"], ["/approve", "command line"], ["/set-up", "Make a passkey"], ["/privacy", "What Nora keeps"], ["/terms", "Last changed"],
-  ["/", "Ask Theo"], ["/threads/thread-dinner", "Sunday hikers"], ["/circle", "Football"], ["/graph", "Football"], ["/people/person-theo", "Print night"], ["/rooms/room-hikers", "On Signal"], ["/pictures", "From posts"],
-  ["/nora", "Talk with her"], ["/music", "Paper Boats"], ["/documents", "Boiler repair"], ["/documents?tab=files", "peak-trail", "/documents"], ["/documents/doc-boiler", "Print"], ["/artifacts/file-trail", "182 kB"], ["/files/came-0", "96 kB"],
-  ["/you", "What Nora believes"], ["/you?view=control", "What Nora believes", "/you"], ["/settings", "Light or dark"], ["/api", "Nora API"], ["/status", "WhatsApp"], ["/nowhere", "There is no page here"],
-  ["/panel", "WhatsApp"], ["/panel/people", "Theo"], ["/panel/rooms", "Sunday hikers"], ["/panel/connections", "Telegram"], ["/panel/behaviour", "Effort"], [LOG, "Reflection"], [`${LOG}?outcome=failed`, "Failed", LOG],
-  ["/panel/usage", "Tokens"], ["/panel/health", "WhatsApp"], ["/panel/instance", "Theo"], ["/panel/set-up", "Your own chat account"], ["/panel/rooms/new", "Add a room"], ["/panel/rooms/new-group", "Add a group"],
-  ["/panel/people/person-theo", "Theo"], ["/panel/rooms/place-friends", "Sunday hikers"], ["/panel/rooms/room-hikers", "Signal"], ["/panel/connections/telegram", "Telegram"], ["/panel/behaviour/llm.reasoning_effort", "Effort"],
-  ["/panel/usage/hearer%2F2", "hearer/2"], ["/panel/set-up/own_account", "Your own chat account"], [PASS, "talker-large", `${LOG}/pass-*`], [CHANGE, "Medium", `${LOG}/change-*`],
-];
-/** What is not there says so as a page of its own. */
-const MISSING: typeof PAGES = [
-  ["/threads/nowhere", "not there", "/threads/(not there)"], ["/people/nowhere", "not there", "/people/(not there)"], ["/rooms/nowhere", "not there", "/rooms/(not there)"],
-  ["/documents/nowhere", "not there", "/documents/(not there)"], ["/files/nowhere", "not there", "/files/(not there)"], ["/panel/people/nowhere", "Who was given what", "/panel/people/(not there)"],
-  ["/panel/rooms/nowhere", "no group or room", "/panel/rooms/(not there)"], [`${LOG}/nowhere`, "no such record", `${LOG}/(not there)`],
-];
-/** And what can't be read. Each of these shows the same as ever, having nothing to read or keeping what it has; every other says that it can't. */
-const AS_EVER: Record<string, string> = { "/circle": "Can't check now", "/pictures": "There is no page here", "/documents": "All rooms", "/documents?tab=files": "All rooms", "/settings": "Light or dark", "/api": "another program" };
-const UNREAD: typeof PAGES = [...PAGES, ...MISSING].map(([path, shows, address]) => {
-  const open = !path.startsWith("/panel") && /^\/(sign-in|approve|set-up|privacy|terms|you|nowhere)\b/.test(path);
-  return [path, AS_EVER[path] ?? (open ? shows : "can't be read"), address];
-});
-
 /** How many of the walk's tests ran: with fewer than all, an entry that nothing showed says nothing. */
 let walked = 0;
 const as = (how: string, pages: typeof PAGES) => pages.map(([path, shows, address = path]): [string, string, string, string] => [how, path, shows, address]);
@@ -316,7 +294,6 @@ test("the sample writes its values as Nora does", async () => {
 /* the list itself */
 
 test("every entry of the red list still applies, and stands there once", ({ skip }) => {
-  const entries = Object.values(RED).flat();
   expect(entries.filter((entry, i) => entries.indexOf(entry) !== i)).toEqual([]);
   // Asked for alone or with a filter, most of the pages were not looked at.
   if (walked < WALK.length) skip();
