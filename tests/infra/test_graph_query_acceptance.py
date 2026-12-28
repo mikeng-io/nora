@@ -132,7 +132,7 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
     async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         room_keys = _permitted_room_keys(read._audience.scope)
     for reading in work.values():
-        plan, = (plan for plan in reading["plans"] if "lexical_scope_count" in plan["statement"])
+        plan, = (plan for plan in reading["plans"] if "lexical_keys" in plan)
         count, score = _lexical_read_parts(plan)
         assert count <= min(searchable, LEXICAL_SCOPE_ROWS) + len(room_keys) + 1, plan
         assert score <= min(searchable, LEXICAL_SCOPE_ROWS), plan

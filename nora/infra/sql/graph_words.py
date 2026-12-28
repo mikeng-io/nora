@@ -20,6 +20,8 @@ _CALLED = """nora_graph_word_keys(unit, nora_graph_lineage_room(lineage), nora_g
     COALESCE(value, ''), true))"""
 _KEYS = ARRAY(sa.BigInteger)
 TEXT_WORDS: sa.ColumnElement[Any] = sa.literal_column(_TEXT, _KEYS)
+#: The claims whose names are held; a search says so in the same words.
+CLAIM_IS_SHOWN = sa.text("state NOT IN ('hidden', 'tombstoned')")
 CALLED_WORDS: sa.ColumnElement[Any] = sa.literal_column(_CALLED, _KEYS)
 
 
@@ -30,7 +32,7 @@ def index_words(search: sa.Table, claim: sa.Table) -> None:
         postgresql_with={"fastupdate": "off"}))
     claim.append_constraint(sa.Index(
         "idx_claim_called_words", sa.text(_CALLED), postgresql_using="gin",
-        postgresql_with={"fastupdate": "off"}))
+        postgresql_with={"fastupdate": "off"}, postgresql_where=CLAIM_IS_SHOWN))
 
 
 def words_of(text: Any, *, singles: bool) -> sa.ColumnElement[Any]:

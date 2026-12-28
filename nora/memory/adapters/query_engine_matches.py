@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any
 
+import asyncpg  # type: ignore[import-untyped]  # asyncpg ships no type stubs
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
@@ -27,9 +28,8 @@ from nora.memory.adapters.query_engine_clock import clock_search, join_held_epis
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import _search_scope, asked_rooms, called_by
+from nora.memory.adapters.query_engine_search import _search_scope, lexical_ranks, newest_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
-from nora.memory.adapters.query_engine_words import word_ranks
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import (
@@ -157,7 +157,8 @@ async def _scan(read: SqlGraphRead, name: str) -> AsyncIterator[None]:
     try:
         async with scan:
             yield
-    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+    # A fault while the rows stream in comes as the driver's own.
+    except (sa.exc.SQLAlchemyError, asyncpg.PostgresError, TimeoutError) as exc:
         cause = statement_failure(name, exc, started, expired=scan.expired())
         raise RetrievalUnavailableError(cause) from exc
 
@@ -386,15 +387,15 @@ async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
     *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
     besides: tuple[str, ...] = (),
-) -> tuple[GraphRow, ...]:
-    """The rows nearest to the query, by its words or by `embedding`, without those of `besides`.
-    With `titles`, a claim is also matched on what it is called and the value it states, and one
-    matched so ranks before one whose note mentions the words."""
+) -> tuple[tuple[GraphRow, ...], bool]:
+    """The rows nearest to the query, by its words or by `embedding`, without `besides`, and whether
+    the words were looked for in all rows, not in the newest alone. With `titles`, a claim also
+    matches by what it is called and the value it states, and then ranks before a mere mention."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
-        return ()
-    s = GRAPH_SEARCH.c
+        return (), True
+    s, whole = GRAPH_SEARCH.c, None
     query = _indexed(read, request)
     ceiling = read._time.event_ceiling
     clock = None if ceiling is None else clock_search(read.unit, ceiling)
@@ -407,9 +408,11 @@ async def ranked_matches(
         ).order_by(distance, s.graph_id)
     else:
         scope = read._audience.scope if read._audience is not None else None
-        rows = query if clock is None else query.select_from(clock.joined())
-        found = word_ranks(read.unit, request.query, asked_rooms(scope), rows, scope, clock=clock,
-                           called=called_by(ceiling) if titles else None).rows
+        keys = newest_scope(query, scope)
+        whole = sa.select(keys.c.size <= LEXICAL_SCOPE_ROWS)
+        found = lexical_ranks(
+            read.unit, read._time, scope, request.query, scope=keys, clock=clock, titles=titles,
+        ).rows
         # What was worked out comes before the records it rests on.
         query = sa.select(s.graph_id).join(found, found.c.graph_id == s.graph_id).where(
             s.unit == read.unit).order_by(
@@ -417,7 +420,8 @@ async def ranked_matches(
             s.graph_id)
     async with _scan(read, "ranked_scan"):
         told = await _told(read, query, min(limit, read._budget.candidates))
-    return tuple(told.rows[:limit])
+        complete = whole is None or bool(await read._conn.scalar(whole))
+    return tuple(told.rows[:limit]), complete
 
 
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:

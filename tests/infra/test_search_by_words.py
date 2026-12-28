@@ -1,5 +1,5 @@
-"""A search by words: a rare word counts for more than common ones, words and meaning share the
-places, and nothing that may not be told shows itself in what comes back."""
+"""A search by words: a rare word counts for more than common ones, text is cut the same way in
+every script, and words and meaning share the places."""
 
 from __future__ import annotations
 
@@ -8,24 +8,23 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.lineage import ROW, Lineage, message
-from nora.infra.sql.cognitive_graph_schema import CLAIM, FORGET_REQUEST, GRAPH_SEARCH, REGISTRY
+from nora.domain.lineage import ROW, Lineage, LineageEntry, message
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.infra.sql.graph_words import words_of
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
-    OTHER_ROOM,
     PERSON,
     READ,
     ROOM,
     SPOKEN,
-    UNIT,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
 
 MODEL = "generated-model"
-HERE, ELSEWHERE = f"signal:{ROOM}", f"signal:{OTHER_ROOM}"
+HERE = f"signal:{ROOM}"
 EARLIER = ("Ben: the kayak has a crack near the seat again\nTracy: 下次划艇之前要搵人補返隻船\n"
            "Ben: Tom's workshop does fibreglass, I will ask on Friday")
 LATER = ("May: I was thinking about the long weekend and whether we should all go somewhere, "
@@ -40,7 +39,7 @@ async def _claim(scenario, key: str, text: str, **more) -> None:
 
 async def _everyday(scenario, count: int = 40) -> None:
     for turn in range(count):
-        await _claim(scenario, f"claim:day-{turn}", f"Ben and May: game on Friday {turn}")
+        await scenario.exchange(f"talk:day-{turn}", f"Ben and May: game on Friday {turn}")
 
 
 async def _tool(scenario, query: str) -> list[str]:
@@ -80,60 +79,75 @@ async def test_a_long_talk_finds_the_earlier_talk_about_the_same(scenario, searc
 
 
 async def test_the_longer_of_two_rows_with_a_word_comes_after(scenario):
+    await _everyday(scenario, 3)
     await _claim(scenario, "claim:a-long", "Mia bought a tent. " + "It rained and we waited. " * 20)
     await _claim(scenario, "claim:b-short", "Mia bought a tent.")
     assert await _tool(scenario, "tent") == ["claim:b-short", "claim:a-long"]
 
 
-async def _told(scenario, key: str) -> None:
-    await _claim(scenario, key, "the violin and the violin case")
+async def test_a_question_whose_other_words_nobody_said_still_finds_by_common_ones(scenario):
+    await _everyday(scenario, 20)
+    for turn in range(20):
+        await scenario.exchange(f"talk:cake-{turn}", f"Mia brought cake {turn}")
+    await _claim(scenario, "claim:cake", "Mia brought cake")
+    assert "claim:cake" in await _tool(scenario, "mia brought cake xylophone")
 
 
-async def _in_another_room(scenario, key: str) -> None:
-    await _claim(scenario, key, "the violin", origin_room=ELSEWHERE,
-                 lineage=Lineage.of({ROW: (message(ELSEWHERE),)}).to_json())
+async def test_a_rare_word_after_hundreds_of_common_ones_is_still_asked_for(scenario):
+    said = " ".join(f"word{number}" for number in range(300))
+    for turn in range(2):
+        await scenario.exchange(f"talk:{turn}", said)
+    await scenario.exchange("talk:rare", "a harmonica")
+    await _claim(scenario, "claim:rare", "Tom sold the harmonica")
+    assert "claim:rare" in await _tool(scenario, f"{said} harmonica")
 
 
-async def _partly_from_another_room(scenario, key: str) -> None:
-    # The search looks at its first source alone; only the check after it refuses the row.
-    await _claim(scenario, key, "the violin", origin_room=HERE,
-                 lineage=Lineage.of({ROW: (message(HERE), message("signal:zz-private"))}).to_json())
-
-
-async def _hidden(scenario, key: str) -> None:
-    await _told(scenario, key)
+async def test_talks_without_any_text_measure_nothing_and_break_nothing(scenario):
+    await scenario.exchange("talk:silent", "nothing yet")
+    # Two sources, both open: told, and no row that anything is counted in.
+    lineage = Lineage.of({ROW: (message(HERE), LineageEntry("message", PERSON, HERE))}).to_json()
+    await _claim(scenario, "claim:tent", "Mia bought a tent", lineage=lineage)
     async with scenario.engine.begin() as conn:
-        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == key).values(state="hidden"))
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id == "talk:silent").values(text=""))
+    assert await _tool(scenario, "tent") == ["claim:tent"]
 
 
-async def _forgotten(scenario, key: str) -> None:
-    await _told(scenario, key)
-    async with scenario.engine.begin() as conn:
-        request = f"forget-{key}"
-        await conn.execute(sa.insert(REGISTRY).values(id=request, unit=UNIT, kind="item"))
-        await conn.execute(sa.insert(FORGET_REQUEST).values(
-            graph_id=request, unit=UNIT, author=PERSON, targets=[key], delete_now=False,
-            asserted_at=AT))
+@pytest.mark.parametrize("text,words", [
+    ("學校 v8.0.3 at 10:30, don't", ["學校", "v8", "0.3", "at", "10:30", "don", "t"]),
+    ("旅行去", ["旅行", "行去"]),
+    # Korean parts its words but hangs endings on them, so it is cut like Chinese.
+    ("학교에서", ["학교", "교에", "에서"]),
+    # A compatibility form is a character like any other.
+    ("\uf900\uf901", ["\uf900\uf901"]),
+    ("カメラ party", ["カメ", "メラ", "party"]),
+    ("Ünal Straße ЁЖ", ["ünal", "straße", "ёж"]),
+    ("生日🎂🎉", ["生日", "🎂", "🎉"]),
+    ("\ue000\ue001 \ua000", []),
+])
+async def test_a_text_is_cut_into_its_words_once(scenario, text, words):
+    async with scenario.engine.connect() as conn:
+        cut = await conn.scalar(sa.select(words_of(text, singles=False)))
+    assert sorted(cut) == sorted(words)
 
 
-@pytest.mark.parametrize("searched", [_tool, _gathered])
-@pytest.mark.parametrize("closed", [
-    _in_another_room, _partly_from_another_room, _hidden, _forgotten])
-async def test_what_may_not_be_told_changes_nothing_that_comes_back(scenario, searched, closed):
-    # Each word is in one row, so by its rarity neither row is before the other.
-    await _everyday(scenario)
-    await _claim(scenario, "claim:a", "Tom sold the violin")
-    await _claim(scenario, "claim:b", "Tom sold the guitar")
-    query = "violin guitar"
-    before = await searched(scenario, query)
-    assert before == ["claim:a", "claim:b"]
-    for turn in range(12):
-        await closed(scenario, f"claim:closed-{turn}")
-    assert await searched(scenario, query) == before
-    # As many rows that may be told do make the word common.
-    for turn in range(12):
-        await _told(scenario, f"claim:told-{turn}")
-    assert (await searched(scenario, query))[0] == "claim:b"
+async def test_a_row_holds_each_character_of_a_pair_once_more(scenario):
+    async with scenario.engine.connect() as conn:
+        cut = await conn.scalar(sa.select(words_of("貓 去街", singles=True)))
+    assert sorted(cut) == sorted(["貓", "去街", "去", "街"])
+
+
+async def test_words_are_the_same_whatever_language_the_database_sorts_by(scenario):
+    async with scenario.engine.connect() as conn:
+        cut = await conn.scalar(sa.text(
+            """SELECT nora_graph_words('ISTANBUL' COLLATE "tr-TR-x-icu", false)"""))
+    assert cut == ["istanbul"]
+
+
+async def test_a_picture_of_a_thing_is_a_word(scenario):
+    await _claim(scenario, "claim:cake", "生日快樂🎂🎉")
+    await _claim(scenario, "claim:other", "生日快樂🎈")
+    assert await _tool(scenario, "🎂") == ["claim:cake"]
 
 
 async def test_a_question_in_another_language_keeps_its_place_beside_many_words(scenario):

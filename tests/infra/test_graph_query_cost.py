@@ -149,6 +149,8 @@ async def test_due_discovery_work_ignores_future_guesses(scenario, record_proper
 
 
 async def test_common_term_search_work_is_bounded(scenario, record_property):
+    # Without a talk there is nothing to weigh words in, and a plan may leave that work out.
+    await scenario.exchange("talk", COMMON_REVIEW_TERM)
     ranks = lexical_ranks(UNIT, GraphReadTime(REVIEW_PROBE_NOW), None, COMMON_REVIEW_TERM)
     statement = sa.select(ranks.rows.c.graph_id)
     async with scenario.engine.begin() as conn:
@@ -156,7 +158,7 @@ async def test_common_term_search_work_is_bounded(scenario, record_property):
         for first, last in [(1, 300), (301, 3000)]:
             unit = UNIT if first == 1 else "other-lexical-unit"
             await seed_review_probe(conn, unit, first, last)
-            assert len((await conn.scalars(statement)).all()) == 300
+            assert len((await conn.scalars(statement)).all()) == 301
             reading = await _measure(conn, _sql(statement))
             # Of the table alone: how often a plan passes over a few words it holds is its choice.
             reading["rows"] = sum(rows for _, _, rows in reading["relation_scans"])
@@ -197,6 +199,7 @@ async def test_audience_common_term_search_work_is_bounded(scenario, record_prop
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
     )
     budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    await scenario.exchange("talk", COMMON_REVIEW_TERM)
     readings = []
     for first, last in ((1, 300), (301, 3000)):
         unit = UNIT if first == 1 else "other-lexical-unit"

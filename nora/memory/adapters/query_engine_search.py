@@ -9,7 +9,8 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
+from nora.infra.sql.graph_revocations import withdrawn_messages
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
 from nora.memory.adapters.query_engine_clock import ClockSearch, clock_search
 from nora.memory.adapters.query_engine_rows import GraphReadError
@@ -172,6 +173,25 @@ def _lexical_key_count(
         stream = _lexical_range(unit, seed_time, (s.graph_id, event_time)).order_by(
             s.lineage_room, event_time.desc(), s.graph_id,
         ).limit(limit)
+    return _counted(stream)
+
+
+def newest_scope(stream: sa.Select[Any], audience: RetrievalScope | None) -> sa.CTE:
+    """The newest keys of `stream`, a selection of `graph_search`, up to one more than a search
+    by words ranks, and how many they are."""
+    keys = stream.add_columns(_event_time().label("event_time"))
+    return _counted(_newest(keys, audience, LEXICAL_SCOPE_ROWS + 1, "ranked_room_streams"))
+
+
+def _newest(
+    stream: sa.Select[Any], audience: RetrievalScope | None, limit: int, name: str,
+) -> sa.Select[Any]:
+    if audience is not None and audience.search_rooms is not None:
+        return _merge_room_keys((stream,), _permitted_room_keys(audience), limit, name)
+    return stream.order_by(_event_time().desc(), GRAPH_SEARCH.c.graph_id).limit(limit)
+
+
+def _counted(stream: sa.Select[Any]) -> sa.CTE:
     keys = stream.subquery("lexical_keys")
     sample = sa.type_coerce(sa.func.array_agg(aggregate_order_by(
         keys.c.graph_id, keys.c.event_time.desc(), keys.c.graph_id,
@@ -179,6 +199,37 @@ def _lexical_key_count(
     return sa.select(sa.func.count().label("size"), sample.label("sample_ids")).cte(
         "lexical_scope_count",
     ).prefix_with("MATERIALIZED", dialect="postgresql")
+
+
+def _talks(
+    unit: str, time: GraphReadTime, audience: RetrievalScope | None, clock: ClockSearch | None,
+) -> sa.Select[Any]:
+    """The newest talks that these readers are surely told, in which words are weighed."""
+    # Each was said in one room that is open to them, rests on nothing else and holds no message
+    # that was withdrawn since. The time that is searched does not matter to how rare a word is.
+    s = GRAPH_SEARCH.c
+    # From the few withdrawn messages to the talks they were said in, once for every room.
+    withdrawn = sa.select(EDGE.c.src_id).where(
+        EDGE.c.unit == unit, EDGE.c.type == "cites", EDGE.c.state == "live",
+        EDGE.c.dst_id.in_(withdrawn_messages(unit)),
+    ).cte("withdrawn_talks").prefix_with("MATERIALIZED", dialect="postgresql")
+    stream = sa.select(
+        s.graph_id, s.lineage_room, sa.func.octet_length(s.text).label("size"),
+        _event_time().label("event_time"),
+    ).where(
+        *_search_scope(unit, GraphReadTime(time.clock, time.event_ceiling), audience),
+        s.table_name == "graph_exchange", s.state == "live",
+        s.graph_id.not_in(sa.select(withdrawn.c.src_id)),
+    )
+    if clock is not None:
+        stream = stream.where(s.graph_id.not_in(sa.select(clock.rows.c.graph_id)))
+    if audience is not None:
+        said = sa.func.jsonb_build_array(sa.func.jsonb_build_array("message", None, s.lineage_room))
+        lines_open = audience.clearance is not None and not audience.clearance.before.lines_unread
+        stream = stream.where(
+            sa.true() if lines_open else sa.false(),
+            sa.or_(s.lineage == said, s.lineage == sa.func.jsonb_build_object("row", said)))
+    return _newest(stream, audience, LEXICAL_SCOPE_ROWS, "talk_room_streams")
 
 
 def called_by(ceiling: datetime | None) -> sa.ColumnElement[bool]:
@@ -211,19 +262,9 @@ def lexical_ranks(
     ids = sa.cast(sample.scalar_subquery(), ARRAY(sa.Text))
     rows = sa.select(s.graph_id).select_from(
         GRAPH_SEARCH if clock is None else clock.joined(),
-    ).where(
-        s.unit == unit, s.graph_id == sa.any_(ids),
-        sa.case((sa.and_(*_search_scope(unit, time, audience)), sa.true()), else_=sa.false()),
-    )
-    return word_ranks(unit, query, asked_rooms(audience), rows, audience, clock=clock,
+    ).where(s.graph_id == sa.any_(ids), *_search_scope(unit, time, audience))
+    return word_ranks(unit, query, rows, _talks(unit, time, audience, clock), clock=clock,
                       called=called_by(time.event_ceiling) if titles else None)
-
-
-def asked_rooms(audience: RetrievalScope | None) -> tuple[str, ...] | None:
-    """The lineage rooms a search may look in, None for all."""
-    if audience is None or audience.search_rooms is None:
-        return None
-    return _permitted_room_keys(audience)
 
 
 def _lexical_range(unit: str, time: GraphReadTime, columns: tuple[Any, ...]) -> sa.Select[Any]:

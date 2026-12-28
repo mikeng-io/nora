@@ -243,7 +243,7 @@ class RetrievalService:
             coverage = "complete" if matches.exact_complete else "partial"
         cause = ("aggregate_input_revoked" if matches.unavailable_inputs else
                  edge_cause(rows) or (fresh.cause if fresh else None) or left_out
-                 or matches.near_cause)
+                 or matches.cause)
         partial = (
             coverage == "partial" or matches.filtered_overflow or cause is not None
             or bool(walk.limits) or bool(fresh and fresh.outside_window)

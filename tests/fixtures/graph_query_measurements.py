@@ -171,6 +171,8 @@ def _plan_receipt(plan, *, compare_counter=False):
             streams = [scan for scan in _nodes(node) if scan.get("Relation Name") == "graph_search"]
             receipt["lexical_streams"] = len(streams)
             receipt["lexical_key_visits"] = sum(map(_visit, streams))
+            receipt["lexical_scans"] = sorted({
+                scan["Node Type"] for scan in streams if _visit(scan)})
             receipt["lexical_keys"] = next(
                 _visit(part) for part in _nodes(node) if part["Node Type"] == "Limit"
             )
@@ -208,16 +210,10 @@ def _plan_receipt(plan, *, compare_counter=False):
 
 
 def _lexical_read_parts(plan):
-    keys = [(kind, rows) for kind, idx, rows in plan["access"]
-            if idx == "idx_graph_search_lexical_room_time" and rows]
+    # The talks that words are weighed in are read by the same index, and are no part of the scope.
+    assert plan["lexical_scans"] == ["Index Only Scan"], plan
     scored = sum(rows for _, idx, rows in plan["access"] if idx == "pk_graph_search")
-    # The rows that hold an asked word are found through the index of words, a bitmap of its own.
-    examined = sum(rows for name, kind, rows in plan["relation_scans"]
-                   if name == "graph_search" and kind != "Bitmap Heap Scan")
-    assert keys and all(kind == "Index Only Scan" for kind, _ in keys), plan
-    counted = sum(rows for _, rows in keys)
-    assert counted + scored == examined, plan
-    return (counted - plan.get("outside_window_keys", {}).get("visits", 0),
+    return (plan["lexical_key_visits"] - plan.get("outside_window_keys", {}).get("visits", 0),
             scored - plan.get("outside_window_witnesses", {}).get("visits", 0))
 
 

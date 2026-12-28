@@ -103,7 +103,8 @@ EXPECTED_EXPRESSION_INDEXES = {
         "(nora_graph_word_keys(unit, nora_graph_lineage_room(lineage), nora_graph_words("
         "((((COALESCE(title, ''::text) || ' '::text) || "
         "COALESCE(NULLIF(attribute, 'other'::text), ''::text)) || ' '::text) || "
-        "COALESCE(value, ''::text)), true))) WITH (fastupdate=off)"
+        "COALESCE(value, ''::text)), true))) WITH (fastupdate=off) "
+        "WHERE (state <> ALL (ARRAY['hidden'::text, 'tombstoned'::text]))"
     ),
 }
 

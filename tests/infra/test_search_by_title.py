@@ -24,6 +24,9 @@ RELEASE = "We built all of it; the client has yet to agree to the cover."
 
 
 async def _claims(scenario) -> None:
+    # Talks tell which words are common ones.
+    for turn in range(10):
+        await scenario.exchange(f"talk:{turn}", "when and where is it for the two, or does it end")
     await scenario.claim("a-lift", content={"text": LIFT}, title="Lift inspection")
     await scenario.claim("boiler", content={"text": BOILER}, title="Boiler repair")
     await scenario.claim("release", content={"text": RELEASE}, title="Release 8.0.3",

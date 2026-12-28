@@ -135,10 +135,12 @@ class _EngineRetrieval:
                 )
             ranked: tuple[GraphRow, ...] = ()
             near: tuple[GraphRow, ...] = ()
-            near_cause = None
+            cause = None
             if request.query and complete:
-                ranked = await ranked_matches(self._read, request, limit, titles=self._titles)
-                near, near_cause = await self._near(request, vector, (*exact, *ranked))
+                ranked, whole = await ranked_matches(
+                    self._read, request, limit, titles=self._titles)
+                near, cause = await self._near(request, vector, (*exact, *ranked))
+                cause = cause or (None if whole else "lexical_breadth")
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
@@ -166,7 +168,7 @@ class _EngineRetrieval:
             bool(raw) and not derived,
             filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,
-            near=tuple(row.graph_id for row in near), near_cause=near_cause,
+            near=tuple(row.graph_id for row in near), cause=cause,
         )
 
     async def _near(
@@ -185,9 +187,10 @@ class _EngineRetrieval:
             return (), "query_embedding_failed"
         try:
             async with self._read._conn.begin_nested():
-                return await ranked_matches(
+                near, _ = await ranked_matches(
                     self._read, request, NEAR_ROWS, model=self._model, embedding=embedding,
-                    besides=tuple(row.graph_id for row in found)), None
+                    besides=tuple(row.graph_id for row in found))
+                return near, None
         except RetrievalUnavailableError as exc:
             if not found:
                 raise
