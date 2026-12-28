@@ -113,8 +113,8 @@ async def held_of_rooms(
 async def forget_rooms(
     client: aioredis.Redis, streams: Iterable[str], rooms: Collection[str],
 ) -> int:
-    """Delete them. That each arrived stays known by its id alone, so that a bridge which sends its
-    journal again brings none of them back."""
+    """Delete them. The key that says each arrived stays, with the platform's ids and no text, so
+    that a bridge which sends its journal again brings none of them back."""
     gone = 0
     async for stream, found in _entries_of(client, streams, frozenset(rooms)):
         if found:

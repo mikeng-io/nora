@@ -49,7 +49,7 @@ hour is kept that long, so repeat the command later when it says so.
 500,000 rows with 800,000 earlier versions took three minutes on a laptop, and no single step longer than about two
 seconds.
 
-## What stays in the database
+## What stays in the database and the queue
 
 | what | why |
 |---|---|
@@ -57,6 +57,7 @@ seconds.
 | what a person is by themselves: name, accounts, look, consent, faces they refused | it is no unit's |
 | that calls of models were made, when and what they cost, without the unit | the sums of the installation |
 | who changed what kind of thing and when, without what and where | it stays known that something was changed |
+| in the queue, that each of its messages arrived: a key of the platform's own ids of room, message and sometimes sender, and no text | so that a bridge that sends its journal again brings none of it back |
 | one entry that this key was erased, when and how many rows | so that somebody can know it later |
 
 What another unit learned by itself stays there, also when it was said in this one too; the count tells how many
