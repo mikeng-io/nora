@@ -245,11 +245,13 @@ async def test_exact_revision(query_backend, scenario):
         held = await read.resolve_rows(("predecessor", "head"))
         assert held.status == "ok"
         assert [(row.graph_id, row.state) for row in held.values] == [("predecessor", "live")]
+    await _put(scenario, query_backend, "beside")
     budget = replace(_BUDGET, revision_hops=1)
     async with query_backend.open_audience(READ, frozenset(), GraphReadTime(cut), budget) as read:
-        incomplete = await read.resolve_rows(("predecessor",))
+        incomplete = await read.resolve_rows(("predecessor", "beside"))
         assert incomplete.status == "partial"
         assert incomplete.stop == GraphStop("revisions", "revision_hops")
+        assert [row.graph_id for row in incomplete.values] == ["beside"], "only its own row is cut"
 
 
 async def _put_item(scenario, backend, key, *, person=PERSON, room=ROOM, at=None, text=""):
