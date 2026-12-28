@@ -39,7 +39,22 @@ jobs:
     steps:
       # This privileged metadata job NEVER checks out or executes PR source.
       # All title/body data is read through JSON/API, never interpolated in shell.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        id: checkout
+        timeout-minutes: 1
+        continue-on-error: true
+        with:
+          ref: master
+          persist-credentials: false
+      - &end_stopped
+        name: End the fetch that a stopped checkout leaves running
+        if: steps.checkout.outcome != 'success'
+        run: pkill -9 '^git' || true
+      - &checkout_again
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.checkout.outcome != 'success'
+        timeout-minutes: 2
         with:
           ref: master
           persist-credentials: false
@@ -74,10 +89,9 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: master
-          persist-credentials: false
+      - *checkout
+      - *end_stopped
+      - *checkout_again
       - name: Update advisory issue feedback
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,5 +1,7 @@
 """The root guards also protect tests whose dependencies load after setup."""
 
+import asyncio
+import gc
 import importlib
 import os
 import sys
@@ -65,3 +67,11 @@ def test_template_is_generated_without_requesting_evaluation_config(tmp_path_fac
     assert target.name == "config.evaluation.toml"
     config = tomllib.loads(target.read_text(encoding="utf-8"))
     assert config["llm"]["base_url"] == "http://llm.generated:11434/v1"
+
+
+async def test_a_client_nobody_closed_starts_nothing_when_it_is_collected() -> None:
+    """Otherwise the log of whichever test runs then has its error."""
+    openai = importlib.import_module("openai")
+    openai.AsyncOpenAI(api_key="generated", base_url="http://127.0.0.1:1")
+    gc.collect()
+    assert asyncio.all_tasks() == {asyncio.current_task()}

@@ -32,5 +32,6 @@ async def _drop(conn: AsyncConnection, kinds: tuple[str, ...], carried: str, key
             # Two statements: joined by an OR, PostgreSQL reads the media of every source there is.
             for kind, ids in ((node.kind.in_(kinds), [key]), (node.kind == carried, media)):
                 await conn.execute(sa.delete(MEMORY_NODE).where(kind, node.source_id.in_(ids)))
-    except Exception:
-        log.warning("the old index keeps the words of a source that was taken away", exc_info=True)
+    except Exception as exc:  # noqa: BLE001 -- the hiding goes on whatever fails here
+        log.warning("the old index keeps the words of a source that was taken away: %s",
+                    type(exc).__name__)

@@ -103,8 +103,8 @@ test.each([["it was signed in again", ANSWER, null], ["they turned back", `${BAC
   await sees(() => expect([location.pathname, note()]).toEqual(["/settings", "What you wanted to do was not done. Press it again if you still want it."]));
   expect([document.activeElement?.textContent, asked.filter((a) => a.path.endsWith("/operations"))]).toEqual([note(), []]);
   const { router } = await import("../router");
-  await act(async () => void (await router.navigate({ to: "/status" })));
-  await sees(() => expect([location.pathname, note()]).toEqual(["/status", undefined]));
+  await act(async () => void (await router.navigate({ to: "/health" })));
+  await sees(() => expect([location.pathname, note()]).toEqual(["/health", undefined]));
 });
 
 test("the answer is out of the address before anything is fetched or drawn, is sent once, and leads to where they were going", async () => {

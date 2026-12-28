@@ -1,5 +1,22 @@
 # Changelog
 
+## [8.0.63](https://github.com/mikeng-io/nora/compare/v8.0.62...v8.0.63) (2026-12-28)
+
+
+### Features
+
+* **portal:** give the panel one table for all of its lists of columns ([b1fa003](https://github.com/mikeng-io/nora/commit/b1fa003cea030b8cc6e76a060491e78ea916f291))
+* **portal:** let the panel's table stand in a card, in a narrow window and outside the panel ([0ff69a3](https://github.com/mikeng-io/nora/commit/0ff69a350303b519943a6db738fee4b07fa426da))
+* **settings:** give each declared setting a short name for its address ([ce6a4a9](https://github.com/mikeng-io/nora/commit/ce6a4a91ed9789b4dacc4ff92953a5f4bf919f59))
+
+
+### Bug Fixes
+
+* **portal:** keep how Activity was narrowed on the way back from one entry ([954ff53](https://github.com/mikeng-io/nora/commit/954ff53737fba3a9ce0ebcc09c1b24b2ac5c5702))
+* **portal:** keep the panel's table right about zeros, addresses and the way back ([fad1571](https://github.com/mikeng-io/nora/commit/fad1571747772821dfbda252e8636abdea907db9))
+* **portal:** say People in words and give each person one address ([fe83d13](https://github.com/mikeng-io/nora/commit/fe83d134efe9ee94b413064f0499814e683bf143))
+* **portal:** say on Behaviour what a setting goes back to and how long a time is ([3cceb2e](https://github.com/mikeng-io/nora/commit/3cceb2e1da255a90f48d047d3f29d4f13fecb66e))
+
 ## [8.0.62](https://github.com/mikeng-io/nora/compare/v8.0.61...v8.0.62) (2026-12-28)
 
 

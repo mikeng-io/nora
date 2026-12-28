@@ -47,7 +47,7 @@ has as well. So neither can do what the other cannot.
 | **Behaviour** | which models she uses, what she may do and when she speaks unasked | manage settings |
 | **Activity** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
 | **Usage** | what it took, by model, job, group and day | manage settings |
-| **Health** | [Status](status.md), as whoever may manage sees it | any management action |
+| **Health** | whether each part of her works: the [page that everybody has](status.md), as whoever may manage sees it | any management action |
 | **This instance** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
 | **Set up** | the [first steps](../system/connections.md#set-up-from-nothing), until each is done or put aside | whoever may do the step |
 
@@ -89,10 +89,13 @@ A **feature** is a setting that shows or hides a part of everybody's web app. Th
 record](../obs/README.md#her-record-and-her-telemetry). It is narrowed by group, kind, person who changed something, outcome and
 day.
 
-- **Of a pass** it tells when, what woke her, in which group, how it ended, how long it took, which models with how many
-  tokens, which tools by name, and whether what she sent arrived.
-- **One pass by itself** also tells each of these things in its order, what it did besides sending, such as a document or a
-  song, and how many claims and intentions it left. Where something was sent is told only of the room she was in, as it can
+- **Of a pass** it tells when, what woke her, which kinds of new things it took up and of things it looked at and how many, in
+  which group, how it ended, how long it took, which models with how many tokens, which tools by name, whether what she sent
+  arrived, and how many claims and intentions it left.
+- **Of one that failed** it tells why, as far as something proves it and never from what is likely, and which later pass took
+  up what it left undone.
+- **One pass by itself** also tells each of these things in its order, how each use of a tool ended, how long it took and how
+  much it gave, and what it did besides sending, such as a document or a song. Where something was sent is told only of the room she was in, as it can
   otherwise be a private one.
 - **Never what was said**, looked up, believed or sent, nor who said it.
 - **Of a change**, in the list and by itself, it tells what was changed, by whom or by which process, and how it ended. A credential's is told

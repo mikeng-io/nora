@@ -36,3 +36,22 @@ export const together = (days: Used[]): Spent => (days.length ? days.map((d) => 
   cost: [...new Set([...a.cost, ...b.cost].map((c) => c.currency))].map((currency) => ({ currency, amount: [...a.cost, ...b.cost].reduce((n, c) => n + (c.currency === currency ? c.amount : 0), 0) })),
 }));
 function plus(a: number | null, b: number | null) { return a === null || b === null ? (a ?? b) : a + b; }
+
+/** Whether what is shown of a sum leaves something out: calls of which the provider told nothing, or that have no price. Where nothing of it is known, that is said in its place. */
+export const incomplete = ({ calls, untold, unpriced, cost }: Spent) => (untold > 0 && untold < calls) || (cost.length > 0 && unpriced + untold > 0);
+/** What it cost as one amount, where it was one currency. */
+export const amountOf = ({ cost }: Spent) => (cost.length === 1 ? cost[0]! : null);
+/** Whether so many calls are left out of a cost, a tenth or more, that it is only the least that was spent. */
+export const muchMissing = ({ calls, untold, unpriced }: Spent) => (unpriced + untold) * 10 >= calls;
+const lengthOf = (date: string) => new Date(Date.UTC(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0)).getUTCDate();
+/** How much more a month cost than the one before it, as a part of that: of two whole months by what a day of each cost, or of the days of each before the day `upTo` of its month. Null where the two can't be held against each other, and then nothing is said of it. */
+export function against(mine: UsageItem[], before: UsageItem[], upTo: number | null): number | null {
+  const on = (i: UsageItem) => Number(i.value!.slice(8)), cut = (items: UsageItem[]) => spent(upTo === null ? items : items.filter((i) => on(i) < upTo));
+  // ponytail: a month recorded from its third day on only, or with a tenth of its calls left out of the cost, is not compared.
+  if (!mine.length || !before.length || Math.min(...before.map(on)) > 2) return null;
+  // Days that the earlier month never had are held against nothing.
+  if (upTo !== null && upTo - 1 > lengthOf(before[0]!.value!)) return null;
+  const sums = [cut(mine), cut(before)], [a, b] = sums.map(amountOf);
+  const perDay = upTo === null ? lengthOf(before[0]!.value!) / lengthOf(mine[0]!.value!) : 1;
+  return !a || !b || a.currency !== b.currency || !b.amount || sums.some(muchMissing) ? null : (a.amount / b.amount) * perDay - 1;
+}

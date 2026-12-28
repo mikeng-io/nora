@@ -192,4 +192,4 @@ def test_the_lists_name_files_that_are_there_and_only_shrink() -> None:
     named = GOES_WITH_THEM | LISTS | set(DELETES)
     gone = sorted(name for name in named if not (ROOT / name).is_file())
     assert not gone, f"{gone} went; take them out of the list"
-    assert (len(GOES_WITH_THEM), len(LISTS), len(DELETES)) == (23, 6, 1)
+    assert (len(GOES_WITH_THEM), len(LISTS), len(DELETES), len(_NOT_RUNNING)) == (23, 6, 1, 4)
