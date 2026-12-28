@@ -17,7 +17,7 @@ import pytest
 
 from nora.app.instances_api import _others
 from nora.config import load
-from scripts.instance import cli, files, model, neighbours, prepare
+from scripts.instance import cli, files, model, neighbours, objects, prepare
 from scripts.instance import postgres as postgres_module
 from scripts.instance import release as release_module
 from scripts.instance.docker import StepError
@@ -465,3 +465,30 @@ def test_two_installations_on_one_docker_each_touch_only_their_own_agent(home, m
     for one in (_agent(home), _agent(other)):
         release_module.stop(one)
     assert set(asked) == {"io.nora.instance=nora-tim", "io.nora.instance=second-tim"}
+
+
+def test_the_object_store_is_asked_without_waiting_for_the_end_of_an_input(
+    home: Installation, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+) -> None:
+    """A `docker exec -i` whose end nobody told: once it kept a removal waiting without end."""
+    curl = tmp_path / "curl"
+    curl.write_text('#!/bin/sh\nfor word; do case "$word" in\n  @-) cat;; @*) cat "${word#@}";;\n'
+                    "esac; done\nprintf 200\n")
+    curl.chmod(0o700)
+    never, kept_open = os.pipe()
+
+    def docker(*words: str, env: dict[str, str], **_: Any) -> str:
+        return subprocess.run(  # noqa: S603
+            words[words.index("store") + 1:], check=True, capture_output=True, text=True,
+            timeout=10, env={**env, "PATH": f"{tmp_path}:{os.environ['PATH']}"},
+            stdin=never if "-i" in words else subprocess.DEVNULL).stdout
+
+    monkeypatch.setattr(objects, "server", lambda *_: "store")
+    monkeypatch.setattr(objects, "docker", docker)
+    store = objects.Objects(home)
+    try:
+        assert store._ask("DELETE", "/gone") == "200"
+        assert store._ask("PUT", "/kept", '{"a": "$b `c` \\\\"}') == '{"a": "$b `c` \\\\"}\n200'
+    finally:
+        os.close(never)
+        os.close(kept_open)
