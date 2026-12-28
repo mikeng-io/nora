@@ -71,7 +71,8 @@ closes it to them, and [Clearance](../system/read-path.md) decides it like every
   from the note is limited too. It needs no date: what is learned after he joined is about his identity.
 - **A plan is no exception, it tells nothing of him.** That he comes to dinner on Saturday is the plan; that he is
   newly divorced is a note of its own. It stays open because it is often why he was brought in.
-- **A cited message is closed by itself and passes nothing on.** A plan from the same message stays open.
+- **A cited message is closed by itself and passes nothing on.** A message says only which room it is from, so it is closed by
+  its id, which is read [together with the links](../system/read-path.md#four-clearances). A plan from the same message stays open.
 - **A link closes as soon as she thinks it likely**, and whoever it was learned from: a closed record reads as one that
   does not exist, so closing tells nothing. To *speak* of the link takes readers who may know its sources.
 - **He may be there before he is registered.** A link can therefore point at an account nobody registered yet. It

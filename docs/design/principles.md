@@ -75,7 +75,7 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 ## One check
 
 Every record's **sources** can be told from it: the room it was written in, every room it was made
-from, or the unit it was given to. It also says whose location or play it rests on. Every search, call, note, page and message asks one question
+from, or the unit it was given to. It also says whose location or play it rests on, and which acquaintance it tells something of. Every search, call, note, page and message asks one question
 before anything is shown:
 
 > Is everybody here among the people of each source?

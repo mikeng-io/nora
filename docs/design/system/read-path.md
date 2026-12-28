@@ -60,13 +60,15 @@ search. It works inside the search all the same: it hands over conditions, and t
 
 - All of it stays inside one unit.
 - What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
-  no clearance that has them among its readers. Which acquaintance is whom is read where the lists of people are
-  read, once for every caller: code reads the ids of those links alone, before there is a clearance, and shows them to nobody.
+  no clearance that has them among its readers. Which acquaintance is whom, and which messages
+  the closed notes cite, is read where the lists of people are read, once for every caller: code reads those ids alone, before
+  there is a clearance, and shows them to nobody. They are part of the clearance, so the search and the guard both decide by them.
 - What rests on where somebody was, on what they played or on a saved place follows the last two columns, also in the room
   it was written in.
 - What Nora makes while thinking alone shows nobody anything by itself. It keeps its sources, and they decide later.
 - A clearance for sending is asked for just before it leaves, for people come and go.
-- What depends on a list of people that could not be read is *unavailable*, never *nothing*. The place's own records still answer.
+- What depends on a list of people that could not be read is *unavailable*, never *nothing*. The place's own records still answer,
+  except what tells of an acquaintance who is linked to somebody: who is there decides that.
 
 ## The guard
 

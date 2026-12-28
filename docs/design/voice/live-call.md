@@ -150,8 +150,9 @@ with the marks of an earlier one, and a plain picture says nothing of who is the
   call ends. It is their word and proves nothing, it is never set on a face that may be somebody
   else's she knows, and only their own call hears of it.
 - **The caller may say who somebody is that she does not know**, by a press on that face and a name. It holds until the
-  call ends, for that followed face and its like. It names an [acquaintance](../cognition/acquaintances.md) and never a
-  member, whom only [consent](../media/consent.md) lets her recognise. Said aloud it names no face, for a voice can be anybody's.
+  call ends, for that followed face and its like. The name is an [acquaintance](../cognition/acquaintances.md)'s: a member's is
+  refused, for only [consent](../media/consent.md) lets her recognise one, and it is never set on a face that may be somebody
+  else's she knows. Said aloud it names no face, for a voice can be anybody's.
 - **Nothing of it is learned or kept**: no reference, no sighting, no mark. What was measured of a face
   is held in memory while the face is followed and goes with it, or with the call where the caller
   said whose it was. A name she says stands in her line like any other word.
