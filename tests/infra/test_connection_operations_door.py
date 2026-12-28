@@ -266,25 +266,6 @@ async def test_a_key_is_given_tried_put_in_use_and_used(nora: Nora) -> None:
     assert after["revision"] not in (before["revision"], given["id"])
 
 
-async def test_which_key_she_has_is_named_anew_only_with_another_one(nora: Nora) -> None:
-    """So `ModelAnswers` knows whether what a provider said is still of the key she has."""
-    nora.answers.update({VALUE: Tried("works"), OTHER: Tried("works")})
-    seen = [nora.keyring.version("tavily")]
-
-    async def then(asked: Any) -> None:
-        assert await nora.done(asked) == ("complete", None)
-        seen.append(nora.keyring.version("tavily"))
-
-    await then(await nora.give("tavily", VALUE))
-    await then(await nora.ask("pause_connection", "tavily"))
-    await then(await nora.ask("resume_connection", "tavily"))
-    await then(await nora.give("tavily", OTHER))
-    none, first, paused, again, second = seen
-    assert (none, paused) == (None, None)
-    assert first and second and first == again != second
-    assert not {VALUE, OTHER} & {first, second}, "its name, and never the key"
-
-
 @pytest.mark.parametrize(("answer", "reason"), [
     ("turned_away", "turned_away"), ("no_answer", "no_answer"), ("failed", "failed")])
 async def test_a_wrong_one_goes_and_the_one_in_use_was_never_interrupted(

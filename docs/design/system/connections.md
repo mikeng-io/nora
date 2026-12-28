@@ -44,7 +44,8 @@ connected to nothing. Each is made, paused and ended while she runs, from the
   was tried by nobody here, and nobody asks only to find out. So it is not said to work, and nobody is needed for it.
 - **It names the part of Status that tells of it.** Whether her model answers is told of the provider that answers people. That no
   model is chosen yet is said of her, and not of a provider whose key works. That a provider turned her key away, or has no
-  money left for it, is found out by her own calls after it was given, and the connection then **needs you**.
+  money left for it, is found out by her own calls after it was given, and the connection then **needs you**. What was said of one
+  key ends when another is given: it is connecting again, though nobody has written yet.
 - **Pausing keeps the session or the token. Disconnecting removes it**, and asks first, because making it anew can
   need the phone it came from. Neither touches what Nora remembers, her rooms or anybody's access.
 - **One account for each service, and a chat platform's stays the one it was.** People's [sign-in

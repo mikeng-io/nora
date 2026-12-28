@@ -13,7 +13,7 @@ CENSUS = {
     # Which model a key that was given is tried with; no subject has a custody.
     "app/known_services.py": {"tried_model": 1},
     "app/composition_bridge.py": {"runtime": 1},  # only whether there is one
-    "app/composition_runtime.py": {"tasks": 1},  # the same, for what Status is told
+    "app/composition_runtime.py": {"_model_answers": 1},  # the same, for what Status is told
     "app/composition_agent.py": {"backend": 1},
     "app/composition_dreamer.py": {"_dreamer_runtime": 1},
     "app/composition_lesson_check.py": {"independent_judge_model": 2},
