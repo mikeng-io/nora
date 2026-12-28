@@ -973,4 +973,5 @@ export const en = {
 
   "others": "Also running here",
   "others.note": "Each has a sign-in of its own.",
+  "price.willNone": "What was set here is gone, and it has no price then. What its calls cost is not known.",
 };

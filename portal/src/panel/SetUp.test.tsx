@@ -338,3 +338,12 @@ test("where she takes no words said in a room the step leads to adding it by its
   vi.doUnmock("../api/sample/registry");
   expect([doing().querySelector(".cp-say"), doing().textContent, doing().querySelector("a")!.getAttribute("href")]).toEqual([null, expect.stringContaining("Then tell Nora which room it is."), "/panel/rooms/new"]);
 });
+
+test("of several services the step opens the one that is being tried, whoever tries it", async () => {
+  const { forgetConnections, beginConnecting, connections } = await import("../api/sample/connections");
+  forgetConnections();
+  await answering(({ steps }) => ({ steps: () => ({ complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "account" ? "open" : "done" })) }) }));
+  beginConnecting({ id: crypto.randomUUID(), kind: "give_credential", subject: "discord", values: { token: "a-token-1" }, revision: connections().items.find((c) => c.id === "discord")!.revision }, "person-theo");
+  await open("set-up", { item: "account" });
+  await sees(() => expect(doing().querySelector(".cp-give h2")?.textContent).toMatch(/^Connecting Discord$|^Whose account is it\?$/));
+});

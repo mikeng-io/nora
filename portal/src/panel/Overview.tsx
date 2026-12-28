@@ -13,7 +13,7 @@ import { grouped, herState, type HealthPart, type PartState } from "../status/vi
 import { meaning, nameOf, saying } from "../status/words";
 import { ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
-import { addressOfDeed, ChangeLine, whoOf } from "./Activity";
+import { addressOfDeed, ChangeLine, Ended, whoOf } from "./Activity";
 import type { Row, Series } from "./charts";
 import { useConnections } from "./connected";
 import { addressOfWay, MarkOf, nameOfWay, whyOut } from "./Connections";
@@ -284,7 +284,7 @@ function Lately({ read }: { read: ReturnType<typeof useChanges> }) {
   const first = read.data?.pages[0];
   return (
     <Box size={6} title={p("overview.changes")} page="activity" lately><Shown read={{ ...read, data: first }} what={p("read.changed")} high={260}>{({ items }) => (
-      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><Link to={addressOfDeed(c) as never} className="cp-over"><ChangeLine of={c} /></Link><span className="small soft">{clock(c.at)} · {whoOf(c)}</span></li>)}</ol>
+      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><Link to={addressOfDeed(c) as never} className="cp-over"><ChangeLine of={c} /></Link><span className="small soft">{clock(c.at)} · {whoOf(c)}</span>{/* By its name alone each would be taken for done. */ c.outcome !== "done" && <Ended row={c} />}</li>)}</ol>
     )}</Shown></Box>
   );
 }

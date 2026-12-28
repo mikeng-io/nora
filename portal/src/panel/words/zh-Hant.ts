@@ -974,4 +974,5 @@ export const hant: Said = {
 
   "others": "這裏還有",
   "others.note": "各有自己的登入。",
+  "price.willNone": "在此設定的價格會被移除，之後它沒有價格，所以不知道調用的費用。",
 };

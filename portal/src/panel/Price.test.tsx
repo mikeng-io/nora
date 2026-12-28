@@ -274,8 +274,27 @@ test("a price that counts only later is taken back also while the list price hol
   await proven();
   const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
   expect([chosen(), says(), main().querySelector(".cp-prices .note")!.textContent]).toEqual([["The maker's list price"], undefined, "Another price is set for later. Take it back"]);
+  button(main(), "Take it back")!.focus();
   await press(button(main(), "Take it back"));
   expect([says(), document.activeElement, button(main(), "Take it back")]).toEqual(["The list price counts for all of its calls, past ones as well. What was set here is gone.", radio("The maker's list price"), undefined]);
   await save();
   await sees(() => expect(post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: object }).body)).toEqual([expect.objectContaining({ kind: "unset_price", subject: "talker-large" })]));
+});
+
+test("a later price is taken back also of a model that has no price now, and it has none then", async () => {
+  const { nowMs } = await import("../now"), since = new Date(nowMs() + 30 * 86_400_000).toISOString();
+  let gone = false;
+  await answering(({ prices }) => ({ prices: () => { const all = prices(); return { ...all, items: all.items.map((x) => (x.id === "looker-1" ? { ...x, own: gone ? [] : [{ price: usd("9", "9", "9"), since, set_at: null, set_by: null }], revision: gone ? "after" : "before" } : x)) }; } }));
+  await open("usage", { item: "looker-1" });
+  await proven();
+  const { api } = await import("../api/client"), sends = api.POST as never as (path: string, init: object) => Promise<unknown>, sent: object[] = [];
+  // She does it, and her answer gets lost.
+  vi.spyOn(api, "POST").mockImplementation((async (path: string, init: { body: object }) => { if (path !== "/v1/management/operations") return sends(path, init); sent.push(init.body); gone = true; throw new TypeError("no line"); }) as never);
+  const back = button(main(), "Take it back")!;
+  back.focus();
+  await press(back);
+  expect([says(), document.activeElement]).toEqual(["What was set here is gone, and it has no price then. What its calls cost is not known.", button(main(), "Leave it as it is")]);
+  await save();
+  await sees(() => expect([says(), chosen(), main().querySelector("aside li"), button(main(), "Take it back")]).toEqual([undefined, [], null, undefined]));
+  expect(sent).toEqual([expect.objectContaining({ kind: "unset_price", subject: "looker-1", revision: "before" })]);
 });

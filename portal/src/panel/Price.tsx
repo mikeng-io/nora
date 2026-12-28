@@ -92,10 +92,14 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
   const { ask, busy, noted, says, forget } = useChange(({ reason }) => (reason === "stale_revision" ? null : undefined), true);
   useOnlyHere(!!meant);
   // What was pressed is gone once it is saved or left, so the keyboard goes back to what is chosen.
-  const open = useRef<Which | null>(null);
-  useEffect(() => { if (open.current && !meant) settle(form.current?.querySelectorAll<HTMLElement>("[role=radio]")[WAYS.indexOf((!saved && held.which) || open.current)]); open.current = meant?.which ?? null; }, [meant, saved, held.which]);
+  const open = useRef<Which | null>(null), took = useRef(false);
+  useEffect(() => { if (open.current && !meant) settle(form.current?.querySelectorAll<HTMLElement>("[role=radio]")[WAYS.indexOf((!saved && held.which) || open.current)]);
+    // So is what took a later price back. What that chose can't be pressed where there is no list price, and then it goes on beside it.
+    else if (meant && took.current) settle(form.current?.querySelector<HTMLElement>("[role=radio][aria-checked=true]:not([data-disabled])") ?? form.current?.querySelector<HTMLElement>(".cp-ask button[type=button]"));
+    took.current = false;
+    open.current = meant?.which ?? null; }, [meant, saved, held.which]);
   /** The very same price, by what stands in the fields or, `sent`, by what of it is sent: "1.50" is 1.5 then. */
-  const same = (it: Meant, sent = false) => it.which === held.which && (it.which !== "own" || (sent ? it.currency.trim().toUpperCase() === held.currency && PARTS.every((k) => NUMBER.test(amountOf(it, k)) && Number(amountOf(it, k)) === Number(held[k])) : (["currency", ...PARTS] as const).every((k) => it[k] === held[k])));
+  const same = (it: Meant, sent = false) => (it.which === "listed" && !of.listed ? null : it.which) === held.which && (it.which !== "own" || (sent ? it.currency.trim().toUpperCase() === held.currency && PARTS.every((k) => NUMBER.test(amountOf(it, k)) && Number(amountOf(it, k)) === Number(held[k])) : (["currency", ...PARTS] as const).every((k) => it[k] === held[k])));
   // While one is set that counts later there is always something to save, for that is taken back with it.
   const holds = (it: Meant, sent = false) => !later && same(it, sent) && (it.which === "listed" || it.when === held.when), meanwhile = !!meant && meant.seen !== of.revision;
   // Somebody else did just that, or an answer that never came was a yes: there is nothing left to save. It is looked at once for what was read, and not while somebody types on.
@@ -130,7 +134,7 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
       <Ways labelled={`${id}-what`} held={busy} value={which} onChoose={(to) => put({ which: to })} all={[
         ["listed", p("price.toListed"), p(of.listed ? "price.toListedNote" : "price.notListed"), !of.listed], ["flat", p("price.toFlat"), p("price.toFlatNote")], ["own", p("price.toOwn"), p("price.toOwnNote")],
       ]} />
-      {later && !meant && held.which && <p className="note"><span>{p("price.laterThere")} <Button type="button" variant="link" size="sm" onClick={() => { put({}); form.current?.querySelector<HTMLElement>("[role=radio][aria-checked=true]")?.focus(); }}>{p("price.takeLater")}</Button></span></p>}
+      {later && !meant && <p className="note"><span>{p("price.laterThere")} <Button type="button" variant="link" size="sm" onClick={() => { took.current = true; put(held.which ? {} : { which: "listed" }); }}>{p("price.takeLater")}</Button></span></p>}
       {which === "own" && <div className="cp-rates">
         {field("currency", p("price.currency"), { maxLength: 3, autoCapitalize: "characters", spellCheck: false })}
         {field("input", p("price.input"), { inputMode: "decimal", maxLength: 22 })}
@@ -142,7 +146,7 @@ function Set({ of, later }: { of: Price; /** Whether one is set that counts only
         <div className="cp-ask swap">
           <p role="status">
             {meanwhile && <b>{p(of.list_price === false ? "price.meanwhile" : "price.meanwhileBack", { now: of.price ? inShort(of.price) : "" })} </b>}
-            {which === "listed" ? p("price.willList") : which === "flat" ? p(when === "all" ? "price.willFlatAll" : "price.willFlat") : faulty ? p("price.fill") : p(when === "all" ? "price.willOwnAll" : "price.willOwn", { input: rate(to.input, to.currency), cached: rate(to.cached, to.currency), output: rate(to.output, to.currency) })}{later && when === "now" && which !== "listed" && !faulty && <> {p("price.takesLater")}</>}
+            {which === "listed" ? p(of.listed ? "price.willList" : "price.willNone") : which === "flat" ? p(when === "all" ? "price.willFlatAll" : "price.willFlat") : faulty ? p("price.fill") : p(when === "all" ? "price.willOwnAll" : "price.willOwn", { input: rate(to.input, to.currency), cached: rate(to.cached, to.currency), output: rate(to.output, to.currency) })}{later && when === "now" && which !== "listed" && !faulty && <> {p("price.takesLater")}</>}
           </p>
           {says}
           {!noted && <div><Button type="submit" size="sm" disabled={busy}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button><Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button></div>}

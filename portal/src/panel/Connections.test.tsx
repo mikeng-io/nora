@@ -169,8 +169,11 @@ test("one is tried at a time, and whoever else comes sees how it stands and can 
   await theirs("exa", "a-key-123");
   await sees(() => expect(main().querySelector(".cp-give h2")?.textContent).toBe("Connecting Exa"));
   expect(field()).toBeNull();
+  // The keyboard goes on where that stood, and is not lost with what was pressed.
+  button(main(), "Stop")!.focus();
   await press(button(main(), "Stop"));
   await sees(() => expect([said(), !!field()]).toEqual(["It was stopped. Nothing was changed.", true]));
+  await sees(() => expect(main().querySelector(".cp-one-way > div")!.contains(document.activeElement)).toBe(true));
 }, 15_000);
 
 test("how one ended that somebody else tried is told to them alone, so the page is read again and says nothing of its own", async () => {

@@ -42,6 +42,16 @@ test("each of the two actions on the instance opens its own pages", async () => 
   expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Behaviour", "Activity", "Usage", "Health", "This instance", "Set up"]);
 });
 
+test("once somebody may manage her credentials no more, what was read of her connections by that is kept nowhere, though their page stays", async () => {
+  let holds = ["manage_settings", "manage_credentials"];
+  const { client } = await open("overview", { places: (all) => all.map((x) => (x.kind === "instance" ? { ...x, actions: holds as never } : x)) }), read = () => client.getQueryCache().getAll().some((x) => x.queryKey[2] === "connections" && x.state.data !== undefined);
+  expect([menu().includes("Connections"), read()]).toEqual([true, true]);
+  holds = ["manage_settings"];
+  await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
+  await sees(() => expect(read()).toBe(false));
+  expect([menu().includes("Connections"), menu().includes("Usage")]).toEqual([true, true]);
+});
+
 test("whoever looks after nothing is told so and led to their own page", async () => {
   await open("overview", { places: () => [] });
   expect([menu(), main().textContent, main().querySelector("a")!.getAttribute("href")]).toEqual([[], "NoraControl panelYou look after nothing here.Go to your own page", "/you"]);

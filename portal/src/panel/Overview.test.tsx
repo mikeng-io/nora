@@ -279,3 +279,12 @@ test("of a Nora who is new no group is drawn, for there is none", async () => {
   await open("overview");
   expect([card("Groups").querySelector("[role=img], svg.recharts-surface, table"), card("Groups").textContent!.includes("Friends")]).toEqual([null, false]);
 });
+
+test("a change that failed or is not over is not told as done among the last ones", async () => {
+  const one = (id: string, more: object) => ({ id, change: "credential_replaced", subject: "telegram", name: "Telegram", before: null, after: null, at: "2026-12-28T07:00:00Z", by: { id: "person-theo", name: "Theo" }, outcome: "done", reason: null, ...more });
+  const items = [one("1", { outcome: "failed", reason: "turned_away" }), one("2", { outcome: "running" }), one("3", {}), one("4", { change: "disconnected", outcome: "failed", reason: "no_answer" })];
+  await open("overview", { real: (url) => (url.pathname.endsWith("/configuration-changes") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items, order: "at desc", complete: true, next_cursor: null } })) : null) });
+  expect([...main().querySelectorAll(".cp-lately li")].map((li) => [li.querySelector("a")!.textContent, li.querySelector(".st")?.textContent])).toEqual([
+    ["Replaced a key: Telegram", "Failed"], ["Replaced a key: Telegram", "Under way"], ["Replaced a key: Telegram", undefined], ["Disconnected: Telegram", "Failed"],
+  ]);
+});
