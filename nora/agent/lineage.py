@@ -258,7 +258,8 @@ class LineagePolicy:
         result = RenderRoom(room, rooms=selected, circles=snapshot.circles,
                             aliases=snapshot.aliases,
                             mode=self.mode, content_checks=self.content_checks,
-                            unknown_members=snapshot.unknown)
+                            unknown_members=snapshot.unknown,
+                            circles_unread=snapshot.circles_unread)
         return result.with_live(live)
 
 

@@ -6,6 +6,7 @@ store is a FAKE: the decision is room-side and the store tests own the SELECT sh
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -205,17 +206,20 @@ class _FakeFixes:
 def _location_query(
     persons, mobility, *, members, fail=False, content_checks=True,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
-    location=True, people=None, elsewhere=(),
+    location=True, people=None, elsewhere=(), sharing=None,
 ):
     """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
+    circle = _circle(persons, with_pat=with_pat)
+    if sharing is not None:
+        circle = replace(circle, person_ids=frozenset(sharing))
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         supplied_unit=supplied_unit,
-        presence_circles=(_circle(persons, with_pat=with_pat),),
-        lineage=room_lineage(persons, GROUP, circles=(_circle(persons, with_pat=with_pat),),
+        presence_circles=(circle,),
+        lineage=room_lineage(persons, GROUP, circles=(circle,),
                              location=location, people=people, elsewhere=elsewhere),
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
         presence_source=fixes, content_checks=content_checks,
@@ -336,6 +340,18 @@ async def test_location_query_answers_the_room_when_no_name_is_given(persons):
     assert out["status"] == "nothing_found"
     assert ("places", "miles_novak") in empty.calls
     assert ("places", "grant_carver") in empty.calls
+
+
+async def test_a_stay_at_a_place_of_the_unit_is_told_without_its_name_to_who_may_not_hear_it(
+    persons,
+):
+    """Grant is no member of the unit and the only one here who shares."""
+    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
+    alone = {"sharing": ("grant_carver",), "members": (MILES, GRANT)}
+    for people, named in ((("miles_novak",), "a home of theirs"),
+                          (("miles_novak", "grant_carver"), "Home")):
+        out = await _location_query(persons, mobility, people=people, **alone)("places", name="Chi")
+        assert out["people"][0]["places"][0]["name"] == named
 
 
 async def test_the_room_is_told_nothing_of_who_in_it_does_not_share(persons):

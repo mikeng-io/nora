@@ -163,3 +163,34 @@ async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
     assert _origin(routing) == _waypoint(step)
     assert (await routing.tools["route_search"](HOME, DEST))["status"] == "ok"
     assert _origin(routing) == _waypoint(0)
+
+
+@pytest.mark.parametrize("fault", ["access", "circles"])
+async def test_an_outage_is_told_as_one_and_never_as_location_being_off(
+    case, location, routing, monkeypatch, fault,
+):
+    """The circles are read twice: by the tool, and for who may hear. Here only the second fails.
+    A saved place is the unit's, so it needs no circle."""
+    accounts = location.access._presence_accounts
+    if fault == "access":
+        monkeypatch.setattr(location.services.authority._grants, "down", True)
+    else:
+        async def failed():
+            raise RuntimeError("generated outage")
+
+        monkeypatch.setattr(accounts, "current_circles", failed)
+    for tool, asked in (("location_read", {"person": "Generated"}),
+                        ("location_query", {"what": "day"}), ("place_list", {})):
+        told = await routing.tools[tool](**asked)
+        needed = fault == "access" or tool != "place_list"
+        assert told["status"] == ("unavailable" if needed else "ok"), (tool, told)
+        assert "location is off" not in told["note"]
+
+
+async def test_an_installation_without_circles_has_none_and_no_outage(case, location, monkeypatch):
+    accounts = location.access._presence_accounts
+    scope = location.room_scope
+    assert (await location.access.lineage_snapshot((scope,))).circles_unread is False
+    monkeypatch.setattr(accounts, "_observations", None)
+    snapshot = await location.access.lineage_snapshot((scope,))
+    assert snapshot.circles == () and snapshot.circles_unread is False

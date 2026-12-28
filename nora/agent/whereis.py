@@ -15,7 +15,7 @@ from ..domain.clearance import Clearance
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
 from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m, within_place
-from .room import Room, RoomView, find_by_name
+from .room import Room, find_by_name
 
 log = logging.getLogger("nora.agent.whereis")
 
@@ -121,19 +121,25 @@ async def resolvable_places(
     places, or who may hear of them, could not be read."""
     if clearance is None:
         return None
-    # They were given to the unit, by people who say where they are only where location is on.
-    named = clearance.located != () and clearance.permits(
-        None, origin=None, source="presence_places")
     try:
         out: list[SavedPlace] = []
         for circle in circles:
-            if not named and clearance.oneself not in circle.person_ids:
+            if not names_places(clearance, circle):
+                if clearance.unread:
+                    return None
                 continue
             out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
         return tuple(out)
     except Exception:
         log.exception("resolvable_places failed — cannot say whether names exist")
         return None
+
+
+def names_places(clearance: Clearance, circle: Circle) -> bool:
+    """Whether the places that `circle` saved may be named. They were given to the unit, by people
+    who say where they are only where location is on; one's own are always one's own to hear."""
+    return clearance.oneself in circle.person_ids or (
+        clearance.located != () and clearance.permits(None, origin=None, source="presence_places"))
 
 
 def circles_from_persons(persons: Any) -> tuple[Circle, ...]:
@@ -162,15 +168,11 @@ def may_locate(clearance: Clearance) -> bool:
     return clearance.located is None or any(clearance.located) or clearance.oneself is not None
 
 
-def presence_refusal(
-    view: RoomView, clearance: Clearance | None,
-) -> Literal["unread", "off"] | None:
+def presence_refusal(clearance: Clearance | None) -> Literal["unread", "off"] | None:
     """Why nobody may be located in front of these readers, or None where somebody may be."""
-    if clearance is None:
-        return "unread"
-    if may_locate(clearance):
+    if clearance is not None and may_locate(clearance):
         return None
-    return "unread" if not view.available or view.degraded else "off"
+    return "unread" if clearance is None or clearance.unread else "off"
 
 
 def count_refusal(metrics: Any, tool: str, reason: str | None) -> None:
@@ -246,7 +248,7 @@ class Whereis:
         view = await self._room.scope()
         clearance = self._clearance
         # Who may hear comes before any name.
-        refusal = presence_refusal(view, clearance)
+        refusal = presence_refusal(clearance)
         if clearance is None or refusal is not None:
             count_refusal(self._metrics, "location_read", refusal)
             return self._unavailable(
@@ -302,7 +304,7 @@ class Whereis:
         try:
             places = await self._presence.places_for(
                 circle_id=self._circle.circle_id, unit=self._unit,
-            )
+            ) if names_places(clearance, self._circle) else []
             for saved in places:
                 if within_place(fix.lat, fix.lng, saved):
                     place_name = saved.name

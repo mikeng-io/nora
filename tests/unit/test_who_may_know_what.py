@@ -285,6 +285,23 @@ async def test_a_room_open_to_anyone_is_told_by_its_switch() -> None:
             _whereabouts(ANNA).to_json(), origin=None, source="claim") is told
 
 
+@pytest.mark.parametrize(("fault", "unread"), [
+    ({}, False), ({"unknown_members": True}, True), ({"circles_unread": True}, True),
+    ({"live": None}, True), ({"live": LiveRoom(frozenset({ANNA}), available=False)}, True),
+    ({"live": LiveRoom(frozenset({ANNA}), degraded=True)}, True),
+    ({"live": LiveRoom(frozenset())}, True), ({"live": LiveRoom(frozenset(), unnamed=2)}, False),
+], ids=["all read", "a room's people", "who shares", "not asked", "the list", "the sender alone",
+        "an empty list", "strangers alone"])
+def test_a_clearance_says_that_a_list_it_rests_on_was_not_read(fault, unread) -> None:
+    here = RoomFacts("signal", frozenset({FRIENDS}), UNIT, frozenset({ANNA, BEN}),
+                     primary_id=FRIENDS, location=True, present=frozenset({ANNA, BEN}))
+    target = RenderRoom(here, rooms=(here,), live=LiveRoom(frozenset({ANNA, BEN})))
+    target = replace(target, **fault)
+    assert for_room(target).unread is unread
+    assert for_oneself(target, ANNA, frozenset()).unread is (unread and "live" not in fault)
+    assert target.with_live(target.live).circles_unread is target.circles_unread
+
+
 async def test_only_who_shares_it_and_is_there_is_located() -> None:
     """Whom somebody shares with elsewhere says nothing of who may hear it here."""
     on = {"on": {FRIENDS}, "circles": SHARING}

@@ -351,8 +351,8 @@ class PresencePreflightWiring:
 
 
 def presence_preflight(
-    allowlist: Any, background: Any, content_checks: Any, metrics: Any,
-    persons: Any, presence_circles: Any, presence_store: Any, registry: Any,
+    allowlist: Any, background: Any, content_checks: Any,
+    persons: Any, presence_store: Any, registry: Any,
     rosters: Any, access: Any = None,
 ) -> PresencePreflightWiring:
     if presence_store is not None and content_checks:

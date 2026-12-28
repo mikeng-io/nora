@@ -53,6 +53,9 @@ class Clearance:
     players: frozenset[str] | None = None
     #: The one reader, whose own whereabouts and play are always its own to hear.
     oneself: str | None = None
+    #: Whether a list it rests on could not be read: what is closed may be open, so a refusal
+    #: says that nobody could look, and never that there is nothing.
+    unread: bool = False
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def _person(self, person: str) -> str:
@@ -136,6 +139,10 @@ def _told(target: RenderRoom, rooms: Iterable[RoomFacts]) -> tuple[frozenset[str
         for room in rooms if room.location)
 
 
+def _unread(target: RenderRoom) -> bool:
+    return target.unknown_members or target.circles_unread
+
+
 def _counted(target: RenderRoom, here: RoomFacts) -> bool:
     """Whether it could be read who is in a room, known to Nora or not."""
     live = target.live
@@ -164,7 +171,9 @@ def for_room(target: RenderRoom) -> Clearance:
         located[0] & _known(room, target) for room in groups)
     return Clearance(
         here.references, _references(open_), unit=unit, groups=_references(groups),
-        located=located, told_here=told_here, aliases=target.aliases)
+        located=located, told_here=told_here, aliases=target.aliases,
+        unread=_unread(target) or live is None or not live.available or live.degraded
+        or not (live.person_ids or live.unnamed))
 
 
 def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clearance:
@@ -174,7 +183,7 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
     mine = tuple(room for room in groups if identity in _known(room, target))
     return Clearance(own, own | _references(mine), unit=bool(mine), located=_told(target, mine),
                      groups=_references(groups if mine else ()), oneself=identity,
-                     aliases=target.aliases)
+                     unread=_unread(target), aliases=target.aliases)
 
 
 def for_nobody(groups: frozenset[str], players: frozenset[str] | None = None) -> Clearance:

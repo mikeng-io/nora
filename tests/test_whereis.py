@@ -598,6 +598,21 @@ async def test_whereis_names_the_saved_place_the_fix_sits_inside(persons, store)
     assert "`place`" in out["note"]      # ADR 0015 §3: prefer the household's name
 
 
+async def test_a_place_of_the_unit_is_not_named_where_only_a_guest_says_where_they_are(
+    persons, store,
+):
+    """Grant is a guest here and shares; nobody of the unit does, so its places are not told."""
+    await _record(store, person="grant_carver", ts=NOW)
+    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
+    circle = Circle(CIRCLE_ID, frozenset({"grant_carver"}))
+    room = {"members": (MILES, GRANT, NORA), "circle": circle}
+    out = await _whereis(persons, store, people=("miles_novak",), **room).locate(
+        "Grant", now_ms=NOW)
+    assert out["status"] == "ok" and "place" not in out and "towards" not in out
+    of_unit = await _whereis(persons, store, **room).locate("Grant", now_ms=NOW)
+    assert of_unit["place"] == "Home"
+
+
 async def test_whereis_outside_every_geofence_answers_without_a_place(persons, store):
     """~1.1 km from the saved place with a 300 m radius: no place name, address
     only. A place with no radius cannot contain."""
@@ -636,7 +651,7 @@ async def test_the_circles_places_are_named_where_its_people_may_be_located(pers
     alone = Circle(CIRCLE_ID, frozenset({"miles_novak"}))
     assert await _places(persons, unshared, store, circles=(alone,)) == ()
     unread = _room(persons, members=(MILES, NORA), fail=True)
-    assert await _places(persons, unread, store) == ()
+    assert await _places(persons, unread, store) is None
 
 
 class _ThrowingPresence:

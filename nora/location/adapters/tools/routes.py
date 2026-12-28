@@ -14,7 +14,7 @@ from nora.agent.whereis import (
 )
 from nora.domain.presence_circles import CircleUnavailableError
 from nora.location.adapters.tools.shared import _MAPS_TRAVELMODE, _PLACE_READ_UNAVAILABLE
-from nora.location.adapters.tools.unit_places import unit_places_here
+from nora.location.adapters.tools.unit_places import UnitPlaces, unit_places_here
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
 from nora.location.domain.saved_places import name_key
@@ -179,10 +179,10 @@ def _make__place_by_name(deps):
 
     async def by_name(name: str) -> dict:
         saved = await unit_places_here(deps)
-        if saved is None:
+        if saved is None or name_key(name) in saved.unread:
             _record(metrics, "place_read", "unavailable")
             return {"status": "unavailable", "note": _PLACE_READ_UNAVAILABLE}
-        own = next((p for p in saved if name_key(p.name) == name_key(name)), None)
+        own = next((p for p in saved.named if name_key(p.name) == name_key(name)), None)
         if own is not None:  # A name people saved never goes to a public search.
             _record(metrics, "place_read", "ok")
             return {"status": "ok", "name": own.name, "note": (
@@ -270,7 +270,7 @@ def _make_place_list(deps):
         """
         circles = await reader_for(deps).read()
         saved = await unit_places_here(deps)
-        if saved == () and (presence_source is None or not circles):
+        if saved == UnitPlaces() and (presence_source is None or not circles):
             _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",
@@ -284,7 +284,7 @@ def _make_place_list(deps):
             unit=deps.read_unit(),
         )
         # None means a failed read. An empty success would falsely imply no saved places.
-        if places is None or saved is None:
+        if places is None or saved is None or saved.unread:
             _record(metrics, "place_list", "unavailable")
             return {
                 "status": "unavailable",
@@ -298,7 +298,7 @@ def _make_place_list(deps):
         # (SavedPlace.address). Never a coordinate; address only.
         addresses = {p.name: p.address for p in places if p.address}
         held = {name_key(name) for name in names}
-        by_people = sorted(p.name for p in saved if name_key(p.name) not in held)
+        by_people = sorted(p.name for p in saved.named if name_key(p.name) not in held)
         _record(metrics, "place_list", "ok", count=len(names) + len(by_people))
         # Attach guidance for the fields actually returned.
         if names or by_people:
@@ -468,10 +468,12 @@ async def _route__unit_places(c) -> bool:
     if places is None:
         return False
     open_names = {name_key(str(place)) for place in (c.origin, c.destination)} - {*c.ref_places}
+    if open_names & places.unread:
+        return False
     own = {
         name_key(p.name): c.Place(
             place_id=f"saved:{p.id}", name=p.name, address=p.name, lat=p.lat, lng=p.lng)
-        for p in places if name_key(p.name) in open_names
+        for p in places.named if name_key(p.name) in open_names
     }
     if own:
         c.local_places = {**own, **(c.local_places or {})}

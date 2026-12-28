@@ -4,11 +4,13 @@ stands in for a name of the household's. Driven through her own tools."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
@@ -50,7 +52,8 @@ def _tools(
     persons: Any, own: tuple[UnitPlace, ...] | None = (), *,
     provider: dict[str, tuple[str, ...]] | None = None, unread: bool = False,
     members: tuple[Any, ...] = (MILES, GRANT, NORA), circles: tuple[Circle, ...] = (FIRST, SECOND),
-    unit: str | None = UNIT, wired: bool = True, location: bool = True, **more: Any,
+    unit: str | None = UNIT, wired: bool = True, location: bool = True, fail: bool = False,
+    **more: Any,
 ) -> tuple[Callable[..., Any], Callable[..., Any], _Routes]:
     async def unit_places(asked: str) -> tuple[UnitPlace, ...]:
         if own is None:
@@ -60,7 +63,7 @@ def _tools(
     routes = _Routes()
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=None, metrics=Metrics(), room=_room(persons, members=members),
+        deliverer=None, metrics=Metrics(), room=_room(persons, members=members, fail=fail),
         presence_source=_Provider(None if unread else provider or {}), presence_circles=circles,
         **{"lineage": room_lineage(persons, "g", circles=circles, location=location,
                                    people=("miles_novak", "grant_carver")), **more},
@@ -68,6 +71,31 @@ def _tools(
         route_source=routes, clock=lambda: NOW)
     by = {spec.name: spec.call for spec in specs}
     return by["route_search"], by["place_list"], routes
+
+
+@pytest.mark.parametrize("fault", ["the room's list", "a room's people", "who shares"])
+async def test_a_saved_name_that_could_not_be_checked_is_told_and_looked_up_nowhere(
+    persons: Any, monkeypatch: pytest.MonkeyPatch, fault: str,
+) -> None:
+    """Any other name is looked up as ever, so a room whose list is never told loses nothing."""
+    flaw = {"a room's people": "unknown_members", "who shares": "circles_unread"}.get(fault)
+    read = LineagePolicy.read_room
+
+    async def flawed(self: Any, **asked: Any) -> Any:
+        target = await read(self, **asked)
+        # Nobody of the unit is known to be here until the list is read.
+        return replace(target, room=replace(target.room, persons=None), **{flaw: True})
+
+    if flaw:
+        monkeypatch.setattr(LineagePolicy, "read_room", flawed)
+    route, places, routes = _tools(
+        persons, (_own("Secret gym"),), provider={"c-1": ("Home",)}, fail=flaw is None,
+        location=False)
+    told = await places()
+    assert told["status"] == "unavailable" and "couldn't check" in told["note"]
+    out = await route(origin="secret GYM", destination=PUBLIC)
+    assert out["status"] == "unavailable" and routes.calls == []
+    assert await _found(route, routes, "Library") is None
 
 
 async def test_places_are_unread_where_nobody_can_say_who_is_here(persons: Any) -> None:
@@ -180,6 +208,14 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
     assert (told["status"], told["name"], routes.calls) == ("ok", "Climbing hall", [])
     assert "1.0" not in str(told)
     await read(name=PUBLIC)
+    assert len(routes.calls) == 1
+    unread = build_tool_specs(
+        store=None, conversation_id="g", conversation_type="group", persons=persons,
+        deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES,), fail=True),
+        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
+        lineage=room_lineage(persons, "g", circles=(FIRST,)), clock=lambda: NOW)
+    read = next(spec.call for spec in unread if spec.name == "place_read")
+    assert (await read(name="climbing HALL"))["status"] == "unavailable"
     assert len(routes.calls) == 1
 
 

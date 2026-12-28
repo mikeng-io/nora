@@ -1,16 +1,7 @@
-"""`social_read` and `SqlSocialStreamStore.items_of`, against Postgres.
-
-The read (docs/design/cognition/loop.md, docs/design/cognition/loop.md 's
-`social_items`): one person's recorded stories, posts and reels in an
-interval, newest first. An item is shown only in a room that lists its author
-(the `social` lineage predicate); a person who opted out (`social = false`)
-and an item gone or hidden are never read; the location is shown only where
-the room may place the author (the `presence` predicate: the room's
-`location` flag AND the live DisclosureGuard); the answer is bounded and says
-when it was cut; every item says what it is and how old it is.
-
-Rooms, people, places and words are placeholders.
-"""
+"""`social_read` and `SqlSocialStreamStore.items_of`, against Postgres: one person's items in an
+interval, newest first, only in a room that lists its author. What was opted out, deleted or
+hidden is never read, the location is shown only where the room may place the author, and a cut
+answer says so."""
 
 from __future__ import annotations
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime
+from types import SimpleNamespace
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -10,6 +11,7 @@ from nora.agent.whereis import (
     Whereis,
     _dedupe,
     count_refusal,
+    names_places,
     presence_refusal,
 )
 from nora.location.app.circles import reader_for
@@ -104,11 +106,21 @@ def _make__been_iso(deps):
     return _been_iso
 
 
+async def telling_places(deps: Any) -> Any:
+    """`deps` as these readers may hear of a place: under its saved name only where they may."""
+    clearance = await deps.clearance()
+    if clearance is not None and any(
+            names_places(clearance, circle) for circle in await reader_for(deps).read()):
+        return deps
+    words = deps._place_words
+    return SimpleNamespace(**{**vars(deps), "_place_words": lambda label, kind, saved: words(
+        None if saved else label, kind, False)})
+
+
 def _make__resolve_bound_place(deps):
+    metrics = deps.metrics
     mobility = deps.mobility
     persons = deps.persons
-    _place_words = deps._place_words
-    _presence_audience = _make__presence_audience(deps)
 
     async def _resolve_bound_place(place_id: int) -> tuple[Any, str | None]:
         """Resolve a derived route place only for an eligible room."""
@@ -134,18 +146,15 @@ def _make__resolve_bound_place(deps):
                 pid == subject for pid in circle.person_ids
             ):
                 continue
-            _, refusal = await _presence_audience(
-                circle,
-                None,
-                tool="route_search",
-                anyone="where anyone's places are",
-                people_phrase="people's places",
-            )
             clearance = await deps.clearance()
-            if refusal is None and clearance is not None and clearance.locates((subject,)):
+            refusal = presence_refusal(clearance)
+            if refusal is not None:
+                count_refusal(metrics, "route_search", refusal)
+            elif clearance.locates((subject,)):  # `circles` are the ones read just now
                 from nora.infra.routes.places import Place
 
-                name = _place_words(place.label, place.kind, place.saved_place_id is not None)
+                name = (await telling_places(deps))._place_words(
+                    place.label, place.kind, place.saved_place_id is not None)
                 return Place(
                     place_id=f"derived:{place.id}",
                     name=name,
@@ -174,7 +183,7 @@ def _make__presence_audience(deps):
         """Resolve the audience for derived presence or explain the refusal."""
         view = await room.scope()
         clearance = await deps.clearance()
-        refusal = presence_refusal(view, clearance)
+        refusal = presence_refusal(clearance)
         if clearance is None or refusal is not None:
             count_refusal(metrics, tool, refusal)
             return (), {

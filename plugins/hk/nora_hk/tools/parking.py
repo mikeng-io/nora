@@ -257,7 +257,7 @@ async def _parking_search__audience(c):
             },
         )
     c.view, c.cleared = await c.room.scope(), await c.clearance()
-    if presence_refusal(c.view, c.cleared) == "unread":
+    if presence_refusal(c.cleared) == "unread":
         _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
