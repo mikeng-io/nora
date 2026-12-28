@@ -4,15 +4,16 @@ import { CirclePage } from "./circle/CirclePage";
 import { Approve } from "./gate/Approve";
 import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
+import { forgetSecret } from "./gate/returned";
 import { wanted } from "./gate/way";
 import { readingOf } from "./documents/address";
 import { choosingOf, useGallery } from "./pictures/data";
-import { VIEWS, type View } from "./manage/views";
+import { PAGES, VIEWS } from "./panel/names";
 import { t } from "./i18n";
 import { NoraPage } from "./nora/NoraPage";
 import { PersonPage } from "./people/PersonPage";
 import { RoomPage } from "./rooms/RoomPage";
-import { toCircle, toDocument, toDocuments, toFile, toManage, toMusic, toNora, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
+import { toCircle, toDocument, toDocuments, toFile, toMusic, toNora, toPanel, toPerson, toRoom, toStatus, toThread, toThreads, toYou } from "./shell/ahead";
 import { Frame } from "./shell/Frame";
 import { arrive } from "./shell/arrive";
 import { Broken, NoPage } from "./shell/Lost";
@@ -28,7 +29,9 @@ import { Weave } from "./thread/Weave";
 /** Drawing documents takes a good part of the code, so it comes when one is opened: before the page changes, so there is never an empty one. */
 const SignIn = lazyRouteComponent(() => import("./gate/SignIn"), "SignIn");
 const DocumentsPage = lazyRouteComponent(() => import("./documents/DocumentsPage"));
-const ManagePage = lazyRouteComponent(() => import("./manage/ManagePage"), "ManagePage");
+const PanelPage = lazyRouteComponent(() => import("./panel/PanelPage"));
+/** The page behind the link that a new Nora is set up by. */
+const Begin = lazyRouteComponent(() => import("./panel/Begin"));
 const SettingsPage = lazyRouteComponent(() => import("./settings/SettingsPage"), "SettingsPage");
 const YouPage = lazyRouteComponent(() => import("./you/YouPage"), "YouPage");
 const PicturesPage = lazyRouteComponent(() => import("./pictures/PicturesPage"));
@@ -68,6 +71,8 @@ const handOn = createRoute({
 });
 /** What it asks for is invented, so outside the sample there is no such page. */
 const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: () => <><Opened /><Approve /></> });
+/** However it is left, the secret of its link does not outlast it. */
+const setUp = createRoute({ getParentRoute: () => root, path: "/set-up", staticData: { called: "signin.go" }, onLeave: forgetSecret, loader: () => Begin.preload?.(), component: () => <><Opened /><Begin /></> });
 const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <><Opened /><Legal page="privacy" /></> });
 const terms = createRoute({ getParentRoute: () => root, path: "/terms", staticData: { called: "legal.terms" }, component: () => <><Opened /><Legal page="terms" /></> });
 
@@ -219,16 +224,15 @@ const you = createRoute({
 });
 const settings = createRoute({ getParentRoute: () => frame, path: "/settings", staticData: { called: "nav.settings" }, loader: () => SettingsPage.preload?.(), component: () => <SettingsPage /> });
 const reference = createRoute({ getParentRoute: () => frame, path: "/api", staticData: { called: "api.title" }, component: () => <ApiPage /> });
-const manage = createRoute({
-  getParentRoute: () => frame,
-  path: "/manage",
-  staticData: { called: "nav.manage" },
-  loader: () => { toManage(); return ManagePage.preload?.(); },
-  validateSearch: (s: Record<string, unknown>): { view?: View } => ({ view: VIEWS.find((v) => v === s.view && v !== "people") }),
-  component: function Manage() {
-    return <ManagePage view={manage.useSearch().view ?? "people"} />;
-  },
-});
+/** The control panel: its first page, and each other one below that. */
+const ofPanel = { getParentRoute: () => frame, staticData: { called: "nav.panel" }, loader: () => { toPanel(); return PanelPage.preload?.(); } } as const;
+/** What of a page is shown stands in its address as words, whatever they look like. */
+const viewed = { validateSearch: (s: Record<string, unknown>) => Object.fromEntries(VIEWS.map((k) => [k, s[k] === undefined || s[k] === "" || typeof s[k] === "object" ? undefined : String(s[k])])) } as const;
+const panel = createRoute({ ...ofPanel, ...viewed, path: "/panel", component: () => <PanelPage page="overview" /> });
+const PageOfPanel = ({ page, item }: { page: string; item?: string }) => <PanelPage key={page} page={PAGES.find((p) => p === page && p !== "overview")} item={item} />;
+const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", component: () => <PageOfPanel {...panelPage.useParams()} /> });
+/** One thing of a page, such as a connection or something she did. */
+const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", component: () => <PageOfPanel {...panelItem.useParams()} /> });
 const status = createRoute({ getParentRoute: () => frame, path: "/status", staticData: { called: "nav.status" }, loader: () => { toStatus(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
 /** Every other address: where an old one leads now, and else that there is no such page, inside the frame like any other. */
@@ -244,8 +248,8 @@ const other = createRoute({
 });
 
 const routeTree = root.addChildren([
-  signIn, handOn, approve, privacy, terms,
-  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, manage, status, other]),
+  signIn, handOn, approve, setUp, privacy, terms,
+  frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, sent, you, settings, reference, panel, panelPage, panelItem, status, other]),
 ]);
 
 export const router = createRouter({

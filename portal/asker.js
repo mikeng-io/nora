@@ -1,7 +1,7 @@
 // Asks Nora who is signed in while the app is on its way, and beside it for the opened page's content (nothing where nobody has to be signed in).
 // src/api/early.ts takes the answers in place of the app's own first questions, which have the same addresses.
 // The change notices are opened first, so that a change after a read is told; src/api/changes.ts goes on with them.
-if (!/^\/(sign-in|approve|privacy|terms|self-service)(\/|$)/.test(location.pathname)) try {
+if (!/^\/(sign-in|set-up|approve|privacy|terms|self-service)(\/|$)/.test(location.pathname)) try {
   const who = localStorage.getItem("nora/last"), units = who ? (localStorage.getItem(`nora/${who}/units`) ?? "").split(" ").filter(Boolean) : [];
   const [, place, given] = location.pathname.split("/"), id = given && encodeURIComponent(decodeURIComponent(given));
   const threads = (more) => units.map((unit) => `/v1/graph/threads?unit=${encodeURIComponent(unit)}${more}`), few = "limit=50";

@@ -46,6 +46,7 @@
     "react-dom": "19.3.1",
     "react-loading-skeleton": "3.5.0",
     "react-markdown": "10.1.0",
+    "recharts": "3.8.0",
     "simple-icons": "16.41.0",
     "swagger-ui-dist": "5.36.0",
     "zod": "4.6.7"

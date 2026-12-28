@@ -43,7 +43,7 @@ afterEach(() => { ends.abort(); vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 /** The app of the older version, opened from the device at an address, on a device whose worker may find another. `again` stands for loading it anew. */
 async function open(at = "/", worker = new Worker()) {
   history.replaceState(null, "", at);
-  const root = createRootRoute({ staticData: { called: "Nora" } }), routes = ["/", "/you", "/sign-in"].map((path) => createRoute({ getParentRoute: () => root, path, staticData: { called: "Nora" }, validateSearch: (s: Record<string, unknown>) => s }));
+  const root = createRootRoute({ staticData: { called: "Nora" } }), routes = ["/", "/you", "/sign-in", "/set-up"].map((path) => createRoute({ getParentRoute: () => root, path, staticData: { called: "Nora" }, validateSearch: (s: Record<string, unknown>) => s }));
   const router = createRouter({ routeTree: root.addChildren(routes), history: createBrowserHistory() });
   const again = vi.fn();
   ends.signal.addEventListener("abort", () => router.history.destroy());
@@ -179,11 +179,11 @@ test("a version that is still coming when the app opens is left alone until all 
   expect(again).toHaveBeenCalledTimes(1);
 });
 
-test("nobody on the way in begins again", async () => {
-  const { again, go, release } = await open("/sign-in");
+test.each(["/sign-in", "/set-up"])("nobody on the way in at %s begins again", async (way) => {
+  const { again, go, release } = await open(way);
   await go("/you");
   await release();
-  await go("/sign-in");
+  await go(way);
   back();
   await go("/");
   expect(again).not.toHaveBeenCalled();

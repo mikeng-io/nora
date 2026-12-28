@@ -30,6 +30,13 @@ test("the same asked again after no answer is the same operation, and after an a
   expect(sent[0]).toMatchObject({ to: "/v1/management/operations", as: "ines", kind: "end_session", subject: "a" });
 });
 
+test("where Nora wrote down that it was not attempted it is known how it ended, so the same asked again is a new operation", async () => {
+  const undone: Reply = { status: 503, body: { outcome: "unavailable", payload: { outcome: "unavailable" } } };
+  replies = ["lost", undone, undone, done];
+  for (let i = 0; i < 4; i++) await end("e");
+  expect(same()).toEqual([0, 0, 2, 3]);
+});
+
 test("only the very same is: another thing, another person and two pressed at once are operations of their own", async () => {
   replies = ["lost", "lost", "lost", done, done];
   await end("b");

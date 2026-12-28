@@ -40,7 +40,7 @@ has as well. So neither can do what the other cannot.
 
 | page | answers | opened by |
 |---|---|---|
-| **Overview** | does anything need me: connections that do, what is still missing, the last changes, what today took; each part for whoever may open its page | any action on the instance |
+| **Overview** | how she is, in one sentence made of her health, her connections and her set-up, and what needs me; then how busy she was, what it took and the last changes; each part for whoever may open its page | any action on the instance |
 | **People** | who may do what, and where ([manage](manage.md)) | any management action, for what lies below it |
 | **Groups and rooms** | which groups, servers and rooms there are, who is there, how each is set ([manage](manage.md)) | the same; changing needs manage rooms |
 | **Connections** | which accounts and providers she uses and how each stands | manage credentials |

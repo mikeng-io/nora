@@ -7,10 +7,10 @@ const text = new TextEncoder(), P256 = { name: "ECDH", namedCurve: "P-256" };
 const inUrl = (raw: Uint8Array) => btoa(String.fromCharCode(...raw)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 const ofUrl = (word: string) => Uint8Array.from(atob(word.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
 /** Squares that no app reads. */
-const rows = (turn: number) => Array.from({ length: 57 }, (_, y) => Array.from({ length: 57 }, (_, x) => ((x * 7919 + y * 104_729 + ((x * y + turn) % 13) * 31) % 7 < 3 ? "1" : "0")).join(""));
+export const codeRows = (turn: number) => Array.from({ length: 57 }, (_, y) => Array.from({ length: 57 }, (_, x) => ((x * 7919 + y * 104_729 + ((x * y + turn) % 13) * 31) % 7 < 3 ? "1" : "0")).join(""));
 
 /** Closes a code for one browser, as Nora does. */
-async function seal(code: string[], { id, key }: { id: string; key: string }) {
+export async function seal(code: string[], { id, key }: { id: string; key: string }) {
   const theirs = await crypto.subtle.importKey("raw", ofUrl(key), P256, false, []), ours = await crypto.subtle.generateKey(P256, true, ["deriveBits"]);
   const shared = await crypto.subtle.importKey("raw", await crypto.subtle.deriveBits({ name: "ECDH", public: theirs }, ours.privateKey, 256), "HKDF", false, ["deriveKey"]);
   const lock = await crypto.subtle.deriveKey({ name: "HKDF", hash: "SHA-256", salt: new Uint8Array(), info: text.encode(id) }, shared, { name: "AES-GCM", length: 256 }, false, ["encrypt"]);
@@ -32,7 +32,7 @@ export async function lookRelink(id: string) {
   const { looks, ends } = on;
   on.looks += 1;
   if (looks < 1) return ok(told(id, "pending", { state: "asked" }));
-  if (looks < 11) return ok(told(id, "pending", { state: "showing", sealed: await seal(rows(looks >> 2), on) }));
+  if (looks < 11) return ok(told(id, "pending", { state: "showing", sealed: await seal(codeRows(looks >> 2), on) }));
   if (looks < 12) return ok(told(id, "pending", { state: "joining" }));
   if (ends === "linked" && !sampleState.linkedAgain) { sampleState.linkedAgain = true; announce("manage"); }
   return ok(ends === "linked" ? told(id, "complete") : told(id, "rejected", { reason: ends as Item["reason"] }));

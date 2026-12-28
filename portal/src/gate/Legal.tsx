@@ -37,7 +37,8 @@ export function Legal({ page }: { page: "privacy" | "terms" }) {
   );
 }
 
-/** The ways to both texts, at the foot of a page. */
-export function LegalLinks() {
-  return <p className="small soft legal"><Link to="/privacy">{t("legal.privacy")}</Link> · <Link to="/terms">{t("legal.terms")}</Link></p>;
+/** The ways to both texts, at the foot of a page. `apart`: each in a tab of its own, for a page that would lose what was begun there. */
+export function LegalLinks({ apart = false }: { apart?: boolean }) {
+  const way = (page: "privacy" | "terms") => <Link to={`/${page}`} {...(apart && { target: "_blank", rel: "noopener" })}>{t(`legal.${page}`)}{apart && <span className="sr">{`, ${t("nav.newTab")}`}</span>}</Link>;
+  return <p className="small soft legal">{way("privacy")} · {way("terms")}</p>;
 }

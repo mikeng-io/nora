@@ -75,7 +75,7 @@ test("a notice says the same fixed words whatever came with it, in the language 
 
 test("a notice that is pressed leads to the conversation, in the page that is open or in a new one", async () => {
   const at = (path: string) => ({ url: `https://nora.example${path}`, postMessage: vi.fn(), focus: vi.fn() });
-  const [file, page] = [at("/v1/files/blobs/a"), at("/threads/a")], there = device({ open: [file, at("/sign-in"), page] }), none = device(), notification = { close: vi.fn() };
+  const [file, page] = [at("/v1/files/blobs/a"), at("/threads/a")], there = device({ open: [file, at("/sign-in"), at("/set-up"), page] }), none = device(), notification = { close: vi.fn() };
   await there.tell("notificationclick", { notification });
   expect([page.postMessage.mock.calls, page.focus.mock.calls.length, there.clients.openWindow.mock.calls.length, notification.close.mock.calls.length]).toEqual([[["talk"]], 1, 0, 1]);
   expect(file.postMessage).not.toHaveBeenCalled();

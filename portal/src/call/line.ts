@@ -1,5 +1,4 @@
 // The open line of a call. The sample plays one of its own in its place (./sample.ts).
-import { sampled } from "../api/demo";
 import { parsed, type FromPage, type ToPage } from "./messages";
 
 export type Line = {
@@ -11,8 +10,11 @@ export type Line = {
 /** What comes on it. `lost`: it broke, or never came about; nothing follows. */
 export type Listener = { message: (message: ToPage) => void; sound: (sound: ArrayBuffer) => void; lost: () => void };
 
+/** Left out of a build that asks Nora, as in api/panel.ts. */
+const sample = import.meta.env.VITE_NORA_DATA === "api" ? null : () => import("./sample");
+
 export async function openLine(to: Listener): Promise<Line> {
-  if (sampled) return (await import("./sample")).sampleLine(to);
+  if (sample) return (await sample()).sampleLine(to);
   const socket = new WebSocket(`${location.origin.replace(/^http/, "ws")}/v1/voice/calls`);
   socket.binaryType = "arraybuffer";
   socket.onmessage = ({ data }: MessageEvent<string | ArrayBuffer>) => {

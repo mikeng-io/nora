@@ -21,6 +21,6 @@ test("each page that is asked for so is a file that the router loads by itself a
   for (const [at, page] of Object.entries(PAGES)) {
     expect([page, existsSync(join(import.meta.dirname, `${page}.tsx`))]).toEqual([page, true]);
     expect(router).toContain(`import("./${page}")`);
-    expect(router).toContain(`path: "${at}"`);
+    expect(router).toContain(`path: "${at.replace(/^\/panel\/.+/, "/panel/$page")}"`);
   }
 });

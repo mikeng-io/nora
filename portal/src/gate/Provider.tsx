@@ -1,8 +1,8 @@
 import { useEffect, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { api } from "../api/client";
-import { sampled } from "../api/demo";
 import { t, type MessageKey } from "../i18n";
+import { secure } from "../shell/secure";
 import { Brand } from "./Brand";
 import { useGone } from "./Passkey";
 import { begin, PROVIDERS, type ProviderName } from "./returned";
@@ -12,7 +12,6 @@ export const providersOf = (named: string[] = []) => PROVIDERS.filter((p) => nam
 
 /** Leaves the app. The sample comes back at once, to its own page. */
 export const leaving = { to: (url: string) => location.assign(url) };
-const safe = (url: string) => URL.canParse(url) && (new URL(url).protocol === "https:" || (sampled && new URL(url).origin === location.origin));
 
 /** Goes to the platform's own sign-in page. What fits its answer stays in this tab alone. */
 export function Provider({ of, go, next, inside, again, small = false, about }: { of: ProviderName; go: MessageKey; next?: string; inside?: boolean; again?: boolean; /** One of several small ones in a row. */ small?: boolean; about?: string }) {
@@ -32,7 +31,7 @@ export function Provider({ of, go, next, inside, again, small = false, about }: 
     const { data } = await api.POST("/v1/sign-in/provider", { body: { provider: of } }).catch(() => ({ data: undefined }));
     // They went on another way meanwhile, or somebody else is here.
     if (gone.aborted) return;
-    if (data && safe(data.url)) {
+    if (data && secure(data.url)) {
       begin({ provider: of, ceremony: data.ceremony, next, ...(inside && { inside }), ...(again && { again }) });
       return leaving.to(data.url);
     }

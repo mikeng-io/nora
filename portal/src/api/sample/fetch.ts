@@ -1,5 +1,6 @@
 // Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
 import type { Schemas } from "../client";
+import type { Changed, Split } from "../panel";
 import { answered, demo } from "../demo";
 import * as circle from "./circle";
 import { nothing, ok, page, people } from "./common";
@@ -10,6 +11,8 @@ import { attachmentItem, attachmentList, fileItem, files, takeFile } from "./fil
 import { healthList, interruptionList } from "./health";
 import { skillList, toolList } from "./herself";
 import { askRelink, lookRelink } from "./relink";
+import { lookConnecting } from "./connections";
+import { lookOperation, ofPanel, operate } from "./operate";
 import { access, changeList, holderList, peopleList, resourceList, setupList, statementList } from "./manage";
 import * as merged from "./merged";
 import { sampleMusic } from "./music";
@@ -31,6 +34,22 @@ const paged = (answer: unknown) => (answer ? json(answer) : json({ error: "inval
 
 /** What Nora holds is much, so it is told only when somebody asks for it. */
 const told = async () => { await new Promise((go) => setTimeout(go, 60)); return import("./graph"); };
+
+/** What the first release had no route for. */
+const unserved = () => json({ error: "not_found" }, 404);
+const may = (by: string): boolean => (by === "changes" ? tells("setting") || tells("connected") : resourceList().payload?.items.some((p) => (by === "any" ? p.kind === "instance" && p.actions.length > 0 : (p.actions as string[]).includes(by))) ?? false);
+/** Whether a change is told to them: one of a connection to whoever may manage credentials, and any other to whoever may manage settings. */
+const OF_CONNECTIONS: Changed["change"][] = ["credential_given", "credential_replaced", "connected", "paused", "resumed", "disconnected"], tells = (change: Changed["change"]) => may(OF_CONNECTIONS.includes(change) ? "manage_credentials" : "manage_settings");
+/** One thing of what she did or how she was set, by the same right as the list of them. */
+async function one(give: () => Promise<object | null>, by = "manage_settings") { const got = may(by) ? await give() : null; return json(got ? ok(got) : nothing()); }
+/** What she is set to and what she did is for whoever may manage settings, what she is connected to for whoever may manage credentials, and the steps of her set-up for whoever manages anything of the whole of her. Anybody else is answered as if there were none, and so is everybody by a Nora who holds nothing of it. */
+async function hers<T>(give: () => Promise<T | null>, order: string, by: "manage_settings" | "manage_credentials" | "any" | "changes" = "manage_settings") {
+  if (!may(by)) return json(nothing());
+  const got = await give();
+  return json(got ? ok({ order, complete: true, next_cursor: null, ...(Array.isArray(got) ? { items: got } : got) }) : nothing());
+}
+/** By what a list is to be narrowed, from its address. */
+const narrowedBy = (url: URL) => Object.fromEntries(["unit", "kind", "outcome", "date"].flatMap((key) => { const value = url.searchParams.get(key); return value ? [[key, value]] : []; }));
 
 /** What a thing somebody asks about is called now, as Nora reads it back. */
 async function named({ kind, id }: components["schemas"]["About"]): Promise<string | null> {
@@ -151,6 +170,17 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/system\/installations$/, () => json(ok(page([{ id: "installation", timezone: new Intl.DateTimeFormat().resolvedOptions().timeZone, map_seconds: 30 * 86_400, notification_key: "sample", uploads: { size: 100 * 1024 * 1024, count: 10, media_types: null, voice_seconds: null }, apps: [{ name: "Lantern Hall", url: `${location.origin}/` }], features: sampleState.gallery.on ? ["gallery"] : [] }], "id")))],
   ["GET", /^\/v1\/management\/people$/, (_m, _r, url) => paged(peopleList(url.searchParams.get("within")!, { cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
   ["GET", /^\/v1\/management\/changes$/, (_m, _r, url) => paged(changeList(url.searchParams.get("within")!, { person: url.searchParams.get("person")!, cursor: url.searchParams.get("cursor"), limit: Number(url.searchParams.get("limit")) }))],
+  ["GET", /^\/v1\/management\/settings$/, () => hers(async () => (await import("./panel")).settings(), "declared")],
+  ["GET", /^\/v1\/management\/connections$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).connections(), "declared", "manage_credentials"))],
+  ["GET", /^\/v1\/management\/set-up-steps$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).steps(), "set-up", "any"))],
+  ["GET", /^\/v1\/management\/doctrine-layers$/, () => hers(async () => (await import("./panel")).layers(), "authority")],
+  ["GET", /^\/v1\/management\/configuration-changes$/, (_m, _r, url) => hers(async () => (await import("./panel")).changed(url.searchParams.get("cursor"), tells), "at desc", "changes")],
+  ["GET", /^\/v1\/management\/configuration-changes\/([^/]+)$/, (m) => (demo.first.get() ? unserved() : one(async () => (await import("./panel")).change(decodeURIComponent(m[1]!), tells), "changes"))],
+  ["GET", /^\/v1\/management\/prices$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).prices(), "id"))],
+  ["GET", /^\/v1\/management\/passes\/([^/]+)$/, (m) => (demo.first.get() ? unserved() : one(async () => (await import("./panel")).pass(decodeURIComponent(m[1]!))))],
+  ["GET", /^\/v1\/management\/passes$/, (_m, _r, url) => hers(async () => (await import("./panel")).passes(narrowedBy(url), url.searchParams.get("cursor")), "began_at desc")],
+  ["GET", /^\/v1\/management\/pass-counts$/, (_m, _r, url) => hers(async () => [(await import("./panel")).counts(Number(url.searchParams.get("days") ?? 14) as 14 | 30)], "id")],
+  ["GET", /^\/v1\/management\/usage$/, (_m, _r, url) => hers(async () => (await import("./panel")).usage(url.searchParams.get("month") ?? (Number(url.searchParams.get("days")) as 14 | 30), url.searchParams.get("grouping") as Split), "value")],
   ["GET", /^\/v1\/system\/setups$/, () => json(setupList())],
   ["GET", /^\/v1\/system\/health$/, () => json(healthList())],
   ["GET", /^\/v1\/system\/health\/([^/]+)\/interruptions$/, (m) => json(interruptionList(decodeURIComponent(m[1]!)))],
@@ -199,6 +229,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["PUT", /^\/v1\/files\/blobs\/([^/]+)$/, async (m, r) => json(takeFile(m[1]!, await r.arrayBuffer()))],
   ["POST", /^\/v1\/management\/operations$/, async (_m, r) => {
     const op = (await r.json()) as Managed | S["management_operations.grant"] | S["management_operations.retract"] | S["relink_operations.relink"] | S["feature_operations.turn_on_feature"] | S["feature_operations.turn_off_feature"] | Parameters<typeof circle.wear>[0] | Parameters<typeof merged.changeDevice>[0];
+    if (ofPanel(op)) return sampleState.signedInAgain ? json(await operate(op)) : unproven(true);
     if (op.kind === "profile") return json(circle.wear(op));
     if (op.kind === "add_notified_device" && !sampleState.signedInAgain) return unproven();
     if (op.kind === "add_notified_device" || op.kind === "renew_notified_device" || op.kind === "remove_notified_device") return json(merged.changeDevice(op));
@@ -215,7 +246,7 @@ export const routes: [string, RegExp, Handler][] = [
     if (said === "unproven") return unproven(true);
     return json({ ...ok({ id: op.id, kind: op.kind, subject: op.subject, recorded_at: new Date().toISOString(), ...said }), outcome: said.outcome }, said.outcome === "unavailable" || said.outcome === "uncertain" ? 503 : 200);
   }],
-  ["GET", /^\/v1\/management\/operations\/([^/]+)$/, async (m) => json((await lookRelink(m[1]!)) ?? nothing())],
+  ["GET", /^\/v1\/management\/operations\/([^/]+)$/, async (m) => { const under = await lookConnecting(m[1]!); return json(under ? ok(under) : ((await lookOperation(m[1]!)) ?? (await lookRelink(m[1]!)) ?? nothing())); }],
   ["GET", /^\/v1\/graph\/messages$/, (_m, _r, url) => json(ok(sampleLines(url.searchParams.get("cursor"))))],
   ["POST", /^\/v1\/intake\/operations$/, async (_m, r) => {
     const all = (await r.json()) as S["own_face_operations.name_own_face"] | S["own_face_operations.refuse_name"] | S["own_face_operations.remove_reference"] | S["message_operations.message"] | { id: string; kind: "dispute" | "forget" | "stop"; unit: string; subject: string } | { id: string; kind: "approval" | "pick"; subject: string; option: string };
@@ -283,9 +314,13 @@ export const routes: [string, RegExp, Handler][] = [
     const shown = (await r.json()) as S["sign_in.proof.request"];
     if (shown.kind !== "passkey" && shown.code !== CODE) return json({ error: "refused" }, 403);
     sampleState.signedInAgain = true;
-    // Manage keeps its own proof until its operations have a route.
+    // What is given and taken back keeps its own proof until its operations have a route.
     await access.prove();
     return json({ until: new Date(Date.now() + 5 * 60_000).toISOString() });
+  }],
+  ["POST", /^\/v1\/sign-in\/set-up(-passkey|-session)?$/, async (m, r) => {
+    const at = await import("./begin"), body = await r.json(), { status, body: said } = m[1] === "-passkey" ? at.askPasskey(body, makes()) : m[1] ? at.beginSession(body) : at.openLink(body);
+    return json(said, status);
   }],
   ["POST", /^\/v1\/sign-in\/new-proof$/, async (_m, r) => {
     if (!demo.signedIn.get()) return json({ error: "unauthorized" }, 401);
