@@ -257,4 +257,4 @@ def test_memory_graph_fake_is_bound_to_the_port_and_contract() -> None:
     assert ("FakeMemoryGraph", "MemoryGraph") in seen
     contract = (ROOT / "tests/contract/test_memory_graph_contract.py").read_text()
     assert "yield FakeMemoryGraph()" in contract
-    assert "yield SqlMemoryGraph(engine)" in contract
+    assert "yield SqlMemoryGraph(engine, " in contract
