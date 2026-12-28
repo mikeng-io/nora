@@ -46,6 +46,12 @@ test("a read is tried on the page and answered by Nora, and a change is only des
   expect(box.querySelector("#operations-files-submit_document_operations .try-out__btn")).toBeNull();
   // The session goes along by itself, and a second way in beside it would be refused.
   expect(box.querySelectorAll(".authorization__btn, .authorize")).toHaveLength(0);
+  // The reader puts its operations in a section, never a nested main, and titles internal group names.
+  expect([box.querySelectorAll("main").length, !!box.querySelector("section#operations")]).toEqual([0, true]);
+  expect([box.querySelectorAll("h1").length, box.querySelector("h2.title") !== null, box.querySelector("select#servers")?.getAttribute("aria-label")]).toEqual([1, true, "Server"]);
+  const tags = [...box.querySelectorAll(".opblock-tag a span")].map((el) => el.textContent);
+  expect(tags).toEqual(expect.arrayContaining(["Graph", "Actions and messages", "Contract and live updates"]));
+  expect(tags.some((name) => name === "door" || name === "intake")).toBe(false);
 }, 60_000);
 
 test("the reader is dark when the page is, and leaves nothing of it behind", async () => {

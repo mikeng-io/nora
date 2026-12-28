@@ -9,11 +9,21 @@ serves the built files.
 npm ci
 npm run dev      # sample data, at http://127.0.0.1:5173
 npm run check    # types from the contract, type check, tests
+npm run check:browser  # contrast and names over the built sample, in Chromium
 npm run build    # static files in dist/
 ```
 
 It runs in Chrome 116, Safari 17.4, Firefox 128 and newer, over https or on this machine:
 one page at a time sends what a person wrote, which needs the browser's locks.
+
+## Conventions
+
+Every page follows the [web app's conventions](../docs/design/web/conventions.md). `src/conventions.test.ts` opens each page of
+the sample from the real router, at a desk, on a phone and unreadable, and holds it to them. `npm run check:browser` builds the
+sample and judges contrast and accessible names in Chromium, in the three colour schemes; CI runs it in its `browser` job, and on
+another machine `NORA_TEST_CHROME` names the Chrome to use. `src/conventions.red.ts` lists what is broken today, and only gets
+shorter, beside the few things that stay and why. A new page is added to `src/conventions.pages.ts` with a word of the sample's
+that only the drawn page shows.
 
 ## Types from the contract
 

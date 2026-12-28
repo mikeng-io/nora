@@ -37,12 +37,12 @@ _VALUES: dict[str, dict[str, object]] = {
     "graph_deed": {"kind": "aggregate", "basis": "computed"},
     "room_roster": {"status": "ok", "members": [["probe"]]},
     "setting": {"text_value": "probe"},
-    "resource": {"kind": "unit"},
+    "resource": {"kind": "unit", "slug": ""},
     "tool_permit": {"audience": "private"},
     "space": {"platform": "discord"},
     "room": {"platform": "discord", "location": False, "ambient": False},
     # Its space is taken from the parent.
-    "platform_address": {"platform": "discord", "use": "excluded", "space_key": ""},
+    "platform_address": {"platform": "discord", "use": "excluded", "space_id": ""},
 }
 
 # Tables with domain contracts the generic fixture cannot construct.
@@ -129,6 +129,8 @@ def _values(table: sa.Table, parents: dict[str, dict], serial: int, at: datetime
     values.update(_VALUES.get(table.name, {}))
     if table.name == "managed_authority_block":
         values["subject_id"] = str(serial)
+    if table.name == "resource":
+        values["slug"] = str(serial)
     for fk in table.foreign_key_constraints:
         if any(e.parent.nullable and values.get(e.parent.name) is None for e in fk.elements):
             continue
@@ -173,7 +175,7 @@ async def seed_catalog_cut(
                             await conn.execute(sa.insert(registry).values(exchange))
                             parents = {**refs, "registry": exchange}
                         if table.name in ("space", "room"):
-                            place = {"kind": table.name, "key": str(serial),
+                            place = {"id": UUID(int=serial), "kind": table.name,
                                      "operation_id": refs["resource"]["operation_id"]}
                             await conn.execute(sa.insert(metadata.tables["resource"]).values(place))
                             parents = {**refs, "resource": place}

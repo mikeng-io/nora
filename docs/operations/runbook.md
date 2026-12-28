@@ -655,6 +655,7 @@ publisher died — `generated_ms` is the write-time check.
 | Stale `/health` | `stale: true` + per-file detail in `/health` | read `files`/`self_stale`/`directory.stale`/`key_mismatch` in the JSON — each names its cause |
 | Leg mismatch | `key_mismatch` + `enabled:false` for one platform | align `<PLATFORM>_BRIDGE_ACCOUNT_KEY` with `platforms.<p>.account_key` |
 | Redis ACL refusal | bridge or app `NOPERM` on `nq:*` | the role passwords in `.env`/`secret.toml` must match the redis container's generated ACL — rotate together |
+| Redis left entries out when it started | its log says `sending an error to its AOF-loading-client: '-NOPERM`, once for each; its health and Nora's stay good | `default` lacks the rights to load: [the steps](bridge-operations.md#before-redis-first-starts-with-its-loading-rights) |
 | Settings do not load | the container is unhealthy; `/health` says `settings: kept` or `withheld` | read `config load refused` or `policy/identity load refused` in its log and repair the file; the next tick republishes. `kept` ends a day after the last confirmation; from then on, and at once when `withheld`, messages are dropped and counted in `nora_bridge_access_unknown_drops_total` |
 | A server allowed as a whole was never read | `/health` says `directory.stale: true`, and the log says `the bridge has not told the rooms of a server that is admitted whole`; the list on disk stays for a day after it was last confirmed, or is withheld as `server_unread` | if `/ready` names a setting, set it and recreate `bridge-projection`; otherwise see why the bridge does not answer. It asks again by itself |
 | Managed grants cannot be read | the container is unhealthy; `/health` says `grants_unreadable: true`; every list is withheld at once | read `the managed grants cannot be read` in its log for the kind of error; check Keto, then `NORA_ACCESS_READER_DB_PASSWORD` and the role's [grants](ory.md#the-bridges-access-list); it asks again by itself and republishes |
@@ -1153,6 +1154,8 @@ limits of these reach the running container only by hand, and restart nothing:
 docker update --memory 4g --memory-swap 4097m --memory-reservation 2g nora-db-1
 docker update --memory 512m --memory-swap 513m --memory-reservation 64m nora-redis
 ```
+
+To make `nora-redis` again, look first whether [its file needs a step](bridge-operations.md#before-redis-first-starts-with-its-loading-rights).
 
 `shared_buffers` needs a restart of the database, some seconds in which Nora answers nobody.
 Pick a minute when no release and no backup runs, and check that 1.5 GB is free or cache (a container made from today's Compose file has the

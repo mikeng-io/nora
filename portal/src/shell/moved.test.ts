@@ -4,7 +4,7 @@ import { moved } from "./moved";
 test("an address of the portal before this one leads to where the thing is now, with or without a language in front", () => {
   const now = {
     "/today": "/", "/map?person=a": "/circle?person=a", "/people": "/circle", "/memory": "/you", "/nora/memory": "/you", "/account": "/you", "/account/link-requests/a": "/you",
-    "/artifacts": "/documents?tab=files", "/downloads/": "/documents?tab=files", "/nora/abilities?q=a": "/nora?q=a", "/login?next=%2Fzh-Hant%2Fmap": "/sign-in?next=%2Fzh-Hant%2Fmap",
+    "/artifacts": "/documents?tab=files", "/artifacts/a1": "/files/a1", "/downloads/": "/documents?tab=files", "/nora/abilities?q=a": "/nora?q=a", "/login?next=%2Fzh-Hant%2Fmap": "/sign-in?next=%2Fzh-Hant%2Fmap",
     "/status": "/health", "/status/": "/health", "/documents/a1/history": "/documents/a1", "/documents/a1/revisions/3": "/documents/a1?version=3",
   };
   for (const [old, to] of Object.entries(now)) for (const before of ["", "/en", "/zh-Hant"]) expect([before + old, moved(before + old)]).toEqual([before + old, to]);
@@ -22,8 +22,16 @@ test("what stood under Manage leads to its page of the control panel", () => {
   expect(["/manage", "/manage?view=rooms", "/manage?view=nora", "/manage?view=x", "/en/manage"].map(moved)).toEqual(["/panel/people", "/panel/rooms", "/panel/instance", "/panel/people", "/panel/people"]);
 });
 
+test("the list of what happened leads on by its new name, with what was chosen there", () => {
+  expect(["/panel/activity", "/panel/activity?outcome=failed&page=2", "/en/panel/activity/pass-wake%3Aa1#b", "/panel/activity-of-old"].map(moved)).toEqual(["/panel/audit-log", "/panel/audit-log?outcome=failed&page=2", "/panel/audit-log/pass-wake%3Aa1#b", null]);
+});
+
+test("a set-up step leads on to its address without a low line", () => {
+  expect(["/panel/set-up/own_account", "/en/panel/set-up/second_model", "/panel/set-up/own-account"].map(moved)).toEqual(["/panel/set-up/own-account", "/panel/set-up/second-model", null]);
+});
+
 test("what still has its address only loses the language, and an address that never was one stays unknown", () => {
-  expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/artifacts/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/artifacts/a1", "/nowhere"]);
+  expect(["/en", "/zh-Hant/", "/zh-Hant/documents/a1?slide=2#b", "/en/files/a1", "/en/nowhere"].map(moved)).toEqual(["/", "/", "/documents/a1?slide=2#b", "/files/a1", "/nowhere"]);
   expect(["/en//evil.example", "/zh-Hant/\\\\evil.example/a", "/en///"].map(moved)).toEqual(["/evil.example", "/evil.example/a", "/"]);
   expect(["/nowhere", "/settings/more", "/today/more", "/english"].map(moved)).toEqual([null, null, null, null]);
 });

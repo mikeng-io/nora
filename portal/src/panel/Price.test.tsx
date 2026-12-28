@@ -21,7 +21,7 @@ const costs = () => figureOf("Cost") ?? figureOf("Cost at list price");
 test("each model stands with what it costs, the one without a price first, and leads to its own page", async () => {
   await open("usage");
   await sees(() => expect(table("What each model costs")).toEqual([
-    ["looker-1", "Doesn't apply", "Doesn't apply", "Doesn't apply", "Not priced"], ["hearer-2", "US$0.20", "US$0.20", "US$0.20", "List price"], ["talker-large", "US$1.10", "US$0.11", "US$4.40", "List price"], ["thinker-small", "US$0.30", "US$0.03", "US$1.20", "List price"],
+    ["looker-1", "Doesn't apply", "Doesn't apply", "Doesn't apply", "Not priced"], ["hearer/2", "US$0.20", "US$0.20", "US$0.20", "List price"], ["talker-large", "US$1.10", "US$0.11", "US$4.40", "List price"], ["thinker-small", "US$0.30", "US$0.03", "US$1.20", "List price"],
   ]));
   expect(main().querySelector("a[href='/panel/prices/looker-1']")).not.toBeNull();
   // A small part of a cent is no nothing.
@@ -85,8 +85,8 @@ test("back to the list price takes back all that was set, for past calls too, an
   await saved();
   expect([(await held("talker-large")).list_price, main().querySelector("aside")]).toEqual([true, null]);
   await gone();
-  await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: talker-large");
+  await open("audit-log", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
+  expect(main().querySelector("h1")!.textContent).toBe("Removed the price set for talker-large.");
 });
 
 test("a price is taken back also where its maker lists none, and it is said that its calls have none then", async () => {
@@ -103,8 +103,8 @@ test("a price is taken back also where its maker lists none, and it is said that
   await saved();
   expect([(await held("looker-1")).price, (await held("looker-1")).own, chosen(), main().querySelector(".top .st")!.textContent]).toEqual([null, [], ["No price"], "Not priced"]);
   await gone();
-  await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: looker-1");
+  await open("audit-log", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
+  expect(main().querySelector("h1")!.textContent).toBe("Removed the price set for looker-1.");
 });
 
 test("where somebody else took back a price that no list has, that is what is said", async () => {
@@ -236,9 +236,9 @@ test("a change of a price says from what to what, and for which calls", async ()
   const { changePrice } = await sample(), { changesMade } = await import("../api/sample/record");
   changePrice({ kind: "set_price", subject: "talker-large", price: usd("2", "1", "3"), applies: "every_call", revision: (await held("talker-large")).revision });
   const { id } = changesMade()[0]!;
-  await open("activity", { item: `change-${id}` });
+  await open("audit-log", { item: `change-${id}` });
   const facts = () => Object.fromEntries([...main().querySelectorAll("dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
-  await sees(() => expect(facts()).toMatchObject({ "From and to": "none set here to US$2.00 · US$1.00 · US$3.00", "For which calls": "It counts for every call on record." }));
+  await sees(() => expect(facts()).toMatchObject({ "Old and new price": "none set here to US$2.00 · US$1.00 · US$3.00", "For which calls": "It counts for every call on record." }));
 });
 
 test("a price whose answer was lost and that was stored all the same is not said to be somebody else's, however it was written", async () => {

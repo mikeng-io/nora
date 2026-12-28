@@ -50,7 +50,7 @@ afterEach(async () => { await act(async () => root.unmount()); sampleState.picks
 
 test("an offer's options are compared by its own names and taken there, whatever the card says of them", async () => {
   await open(compared({ id: "kiln", best: true, facts: [{ label: "Seats", value: "Eight" }] }, { id: "nowhere", facts: [{ label: "Seats", value: "None" }] }));
-  await shows(() => expect(buttons()).toEqual([["Take Harbour Lane", "Take this", "false", false], ["Take Kiln Street", "Take this", "false", false]]));
+  await shows(() => expect(buttons()).toEqual([[null, "Take this Harbour Lane", "false", false], [null, "Take this Kiln Street", "false", false]]));
   expect([...box.querySelectorAll("li")].map((li) => [li.querySelector("b")?.textContent, li.hasAttribute("data-best"), li.textContent!.includes("Eight")])).toEqual([["Harbour Lane", false, false], ["Kiln Street", true, true]]);
   expect(box.textContent).not.toContain("None");
   await act(async () => box.querySelectorAll("button")[1]!.click());

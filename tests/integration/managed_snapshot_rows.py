@@ -19,21 +19,20 @@ ROWS = {
         "guild_id": f"generated-guild-{i}", "channel_id": f"generated-channel-{i}",
         "name": f"Generated Channel {i}", "retired": False, "registered": True},
     "resource": lambda i: {
-        "kind": "unit", "key": f"generated-resource-{i}", "operation_id": "generated-operation-0"},
-    "unit": lambda i: {"key": f"generated-unit-{i}", "name": f"Generated Unit {i}"},
-    "space": lambda i: {
-        "key": f"discord/generated-server-{i}", "unit_key": "generated-unit-0",
-        "platform": "discord", "native_id": f"generated-server-{i}"},
+        "id": _id("resource", i), "kind": "unit", "slug": f"generated-resource-{i}",
+        "operation_id": _id("operation", 0)},
+    "unit": lambda i: {"id": _id("unit", i), "name": f"Generated Unit {i}"},
+    "space": lambda i: {"id": _id("space", i), "unit_id": _id("unit", 0), "platform": "discord"},
     "room": lambda i: {
-        "key": f"signal/generated-room-{i}", "unit_key": "generated-unit-0", "platform": "signal",
+        "id": _id("room", i), "unit_id": _id("unit", 0), "platform": "signal",
         "label": f"Generated Room {i}", "location": False, "ambient": False},
     "platform_address": lambda i: {
-        "platform": "discord", "native_id": f"generated-server-0/generated-channel-{i}",
-        "use": "excluded", "space_key": "discord/generated-server-0"},
+        "id": _id("address", i), "platform": "discord", "use": "excluded",
+        "native_id": f"generated-server-0/generated-channel-{i}", "space_id": _id("space", 0)},
     "tool_permit": lambda i: {
-        "resource_kind": "unit", "resource_key": "generated-resource-0",
+        "resource_id": _id("resource", 0), "resource_kind": "unit",
         "audience": "private", "tool_server": f"generated-tool-{i}", "allowed": True,
-        "operation_id": "generated-operation-0"},
+        "operation_id": _id("operation", 0)},
     "managed_person": lambda i: {
         "person_id": f"generated-person-{i}", "display_name": f"Generated Identity {i}"},
     "managed_account": lambda i: {
@@ -51,7 +50,7 @@ ROWS = {
         "person_id": "generated-person-0", "scope_kind": "unit",
         "scope_id": f"generated-unit-{i}", "source": "generated"},
     "managed_operation": lambda i: {
-        "operation_id": f"generated-operation-{i}", "kind": "profile",
+        "id": _id("operation", i), "operation_id": f"generated-operation-{i}", "kind": "profile",
         "state": "pending", "detail": f"Generated pending {i}"},
     "managed_authority_block": lambda i: {
         "subject_id": f"generated-person-{i}" if i else None,

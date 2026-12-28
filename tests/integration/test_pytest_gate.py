@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import shutil
 import signal
 import subprocess
 import sys
@@ -290,15 +292,51 @@ def test_failed_run_keeps_a_cost_receipt_without_double_counting_workers(tmp_pat
     assert phase["servers"] == []
 
 
-def test_a_worker_that_crashes_is_named_and_the_other_tests_still_run(tmp_path):
+def test_a_test_that_ends_its_worker_is_named_and_the_run_ends(tmp_path):
     root = _project(tmp_path)
-    (root / "test_crash.py").write_text(
-        "import os, signal\n\ndef test_crash():\n    os.kill(os.getpid(), signal.SIGKILL)\n"
+    # The two files with the most tests are given out first, one to each worker.
+    more = "\ndef test_second(): ...\ndef test_third(): ...\n"
+    (root / "test_a_crash.py").write_text(
+        "import os, pathlib, signal, time\n\ndef test_crash():\n"
+        "    while not pathlib.Path('began').exists():\n        time.sleep(0.01)\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n" + more
     )
-    result = _pytest(root, "-n", "2")
+    for name in "bcdefg":  # work that still waits when the worker is lost
+        shutil.copy(root / "test_generated.py", root / f"test_{name}.py")
+    (root / "test_a_long.py").write_text(
+        "import pathlib, time\ndef test_long():\n"
+        "    pathlib.Path('began').touch()\n    time.sleep(5)\n" + more)
+    command, = gate.phases([str(root)], 2)
+    result = _pytest(root, *command[4:], "-o", "still_running_seconds=1")
     assert result.returncode == 1, result.stdout + result.stderr
-    assert "crashed while running 'test_crash.py::test_crash'" in result.stdout
-    assert "1 failed, 2 passed" in result.stdout
+    _, crash, after = result.stdout.partition("crashed while running 'test_a_crash.py::test_crash'")
+    assert crash, result.stdout
+    running = r"still running after \d+ s: (\S+)"
+    assert "test_a_long.py::test_long" in re.findall(running, result.stdout)
+    assert "test_a_crash.py::test_crash" not in re.findall(running, after)
+    assert "1 failed" in result.stdout
+
+
+@pytest.mark.parametrize("lost", ["gw0", "gw"], ids=["one", "all"])
+def test_a_worker_lost_before_it_has_a_test_leaves_no_green_run(tmp_path, lost):
+    root = _project(tmp_path)
+    (root / "test_loaded.py").write_text(
+        "import os, signal\n"
+        f"if os.environ.get('PYTEST_XDIST_WORKER', '').startswith({lost!r}):\n"
+        "    os.kill(os.getpid(), signal.SIGKILL)\n"
+        "def test_red():\n    assert False\n"
+    )
+    command, = gate.phases([str(root)], 2)
+    result = _pytest(root, *command[4:])
+    assert result.returncode not in (0, 5), result.stdout + result.stderr
+
+
+def test_a_test_that_goes_on_is_named_while_it_runs(tmp_path):
+    root = _project(tmp_path)
+    (root / "test_long.py").write_text("import time\ndef test_long():\n    time.sleep(5)\n")
+    result = _pytest(root, "-n", "2", "-o", "still_running_seconds=0.5")
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "s: test_long.py::test_long" in result.stdout.partition("3 passed")[0]
 
 
 def test_setup_plan_leaves_the_unstarted_pg_container_unmeasured(tmp_path):

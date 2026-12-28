@@ -86,8 +86,10 @@ Nobody corrects another person's face here; the operator does that
 
 Under **You**, a person sees what Nora learned their face and their things from, removes any of
 it, and says whether Nora may recognise them, [which only they can](../media/consent.md#whose-yes-it-takes).
-Until they answer, the web app asks it once after they sign in, and blocks nothing: the question lies over
-the foot of a page and takes no focus. It waits while that page is still being read, is [empty](README.md) and says
+Until they answer, the web app asks it once after they sign in, and blocks nothing: the question stands as
+a labelled region at the foot of a page (after its heading and content) and takes no focus. It never comes
+into a page that stands already — if the answer is not there before the page shows, it waits for the next
+page somebody opens — and counts as asked only once it has been in view. It waits while that page is still being read, is [empty](README.md) and says
 what will stand there, or is the map or the graph, while [proof](sign-in.md#fresh-proof) is asked for, and beside words that wait for a yes,
 a removal being confirmed or a note on what was not done, so nobody meets two things at once. Closing it is no
 answer and sends nothing, and it stays away until they sign in anew. Where members are

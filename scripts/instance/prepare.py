@@ -108,14 +108,23 @@ def refuse(home: Installation, release: Release) -> None:
     if "NORA_FILES_USER" not in json.dumps(services) or SWITCH not in json.dumps(services["redis"]):
         raise RefusedError("this release cannot make room for another agent: bring the "
                            "installation to a newer one first")
-    if inspect("container", Queue(home).container)[0]["Config"]["Image"] != services["redis"][
-            "image"]:
+    redis = inspect("container", Queue(home).container)[0]["Config"]
+    if redis["Image"] != services["redis"]["image"]:
         raise RefusedError("Redis here is not the one of this release: bring it up to date first")
+    _refuse_old_messages(home)
     if not server(home.project, "nora"):
         raise RefusedError("the first agent does not run; start it first")
     if ill := _not_well(home):
         raise RefusedError(f"{', '.join(ill)} of the first agent is not well: mend that first")
     _refuse_lasting_passwords(home)
+
+
+def _refuse_old_messages(home: Installation) -> None:
+    """Made anew, a Redis that could not load its file brings back what earlier starts left out."""
+    if any("'user default off'" in " ".join(row["Config"]["Entrypoint"] or ())
+           for row in inspect("container", *_containers(home, "redis"))):
+        raise RefusedError("Redis here has no rights to load its own file: do the steps of "
+                           "docs/operations/bridge-operations.md for it first")
 
 
 def start_servers(home: Installation) -> None:
@@ -231,9 +240,10 @@ def _answers(postgres: Postgres) -> None:
 def _open_redis(home: Installation) -> None:
     """Start Redis with the part of its start that reads the others' users (docker-compose.yml)."""
     clear_unstarted(home.project, ["redis"])
-    if server(home.project, "redis"):
-        if _opened(home, 1):
-            return
+    if (runs := server(home.project, "redis")) and _opened(home, 1):
+        return
+    _refuse_old_messages(home)
+    if runs:
         Queue(home).make_keeper()
     docker(*first_compose(home), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
            "--force-recreate", "redis", step="start Redis anew", log=home.control / "failed",

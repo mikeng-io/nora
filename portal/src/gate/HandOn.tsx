@@ -39,6 +39,7 @@ export function HandOn({ step, search }: { step: string; search: Record<string, 
     <main className="gate asking">
       <div className="box">
         <div className="mark"><img src={emblem} alt="" /><span>NORA</span></div>
+        <h1 style={{ fontSize: 22 }}>{t("signin.go")}</h1>
         {end ? <p ref={said} tabIndex={-1} className="note" role="status">{t(`handon.${end}`)}</p> : <><p className="soft" role="status">{t("handon.going")}</p><Waiting /></>}
         {end === "away" && <button className="b pri" onClick={() => void hand()}>{t("lost.again")}</button>}
         {end && <p className="small soft" style={{ textAlign: "center" }}><Link to="/">{t("approve.back")}</Link></p>}

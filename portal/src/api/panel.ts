@@ -138,6 +138,10 @@ export type CameFrom = Schemas["ClaimedAccountItem"];
 export type Outcome = PassItem["outcome"];
 export type Tokens = { input: number | null; cached: number | null; output: number | null };
 type Group = { id: string; name: string | null };
+/** So many of one kind. One that this page has no word for yet is told as something else. */
+export type Many = Schemas["WakeCount"] | Schemas["LookCount"];
+/** One use of a tool. */
+export type Use = Schemas["PassToolItem"];
 /** One pass. It tells nobody's words and nobody's name, and one of a private room has no row. */
 export type PassItem = Schemas["PassItem"];
 /** All that the record tells of one: the same, and each thing it did in its order. Never a word, an argument or a result. */
