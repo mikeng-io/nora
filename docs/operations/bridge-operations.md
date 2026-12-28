@@ -51,8 +51,13 @@ bridge may hold the only copy of a file that Nora could not store:
 
 `arrivals older than seven days stay` in the log means that Nora is not known to have finished with some: look at the
 pending entries of the queue. `nothing is cleared for now` names a fault, and it is tried again every ten minutes. Right after an
-upgrade it means that Redis still runs with the rights from before: a bridge's login needs `+xinfo|groups` and `+xpending`,
-which Redis reads when it is created anew.
+upgrade it means that Redis still runs with the rights from before: a bridge's login needs `+xinfo|groups` and `+xpending`.
+No release creates Redis anew, so do it once by hand, with the Compose files of the release. Bridges keep what arrives in
+those seconds and hand it over afterwards:
+
+```bash
+docker compose up -d --no-deps redis
+```
 
 ## Aggregates with actual callsites
 
