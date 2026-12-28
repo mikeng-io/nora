@@ -651,7 +651,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "798e4e4f58604a7e093f"
+      "owner": "c43ca88a720b71405e48"
     },
     "excuse": "operational-metadata"
   },

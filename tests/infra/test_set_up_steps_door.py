@@ -30,6 +30,7 @@ from nora.infra.sql.connections import ConnectionDesk, ConnectionFacts, Given, S
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import DEPLOY_REVISION, MESSAGES, SOURCE_HEALTH
+from nora.infra.sql.schema_usage import MODEL_CALL
 from nora.infra.sql.set_up_steps import SqlSetUpSteps
 from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.people import OwnProofs, read_by_management
@@ -39,7 +40,8 @@ from tests.web.test_management_reach_api import World, _allow, _h, _seeded
 
 PATH, OPERATIONS = "/v1/management/set-up-steps", "/v1/management/operations"
 ASIDE, UP = "put_aside_step", "take_up_step"
-ORDER = ["passkey", "model", "group", "account", "own_account", "room", "answer"]
+SECOND = "nora-judge"  # [judge] model in config.example.toml
+ORDER = ["passkey", "model", "second_model", "group", "account", "own_account", "room", "answer"]
 
 
 @dataclass
@@ -183,7 +185,7 @@ async def test_a_new_nora_tells_her_first_person_what_is_left_and_what_it_keeps(
     assert [step for step in ORDER if step != "answer" and not told[step]["keeps"]] == ["passkey"]
     # The file of the host holds the settings here, and the groups and rooms.
     assert [step for step in ORDER if told[step]["at_host"]] == [
-        "model", "group", "account", "own_account", "room"]
+        "model", "second_model", "group", "account", "own_account", "room"]
 
 
 async def test_their_own_chat_is_claimed_here_once_codes_can_be_made(
@@ -202,31 +204,39 @@ async def test_each_step_is_done_once_what_it_is_for_is_there_and_open_once_it_i
         return [step for step, state in (await new.states()).items() if state == "open"]
 
     await new.starts()
-    assert left_is(await left(), "model", "group", "account", "own_account", "room", "answer")
+    assert left_is(await left(), "second_model",
+                   "model", "group", "account", "own_account", "room", "answer")
     await new.starts(**{"llm.model": "talker", "llm.provider": "maker"})
-    assert left_is(await left(), "model", "group", "account", "own_account", "room", "answer")
+    assert left_is(await left(), "second_model",
+                   "model", "group", "account", "own_account", "room", "answer")
     await new.key_at_host("maker")  # and with a key she can use it
-    assert left_is(await left(), "group", "account", "own_account", "room", "answer")
+    assert left_is(await left(), "second_model",
+                   "group", "account", "own_account", "room", "answer")
     await new.reports("", "down")  # she has an account there, though it does not work now
-    assert left_is(await left(), "group", "own_account", "room", "answer")
+    assert left_is(await left(), "second_model",
+                   "group", "own_account", "room", "answer")
     await new.world.bindings.register(
         person=new.world.bindings.people["first"], account=ManagedAccount(
             account_id="place", person_id="first", platform="life360", state=AccountState.BOUND,
             identifiers=frozenset({Identifier("life360", "member_id", "synthetic-member")})))
-    assert left_is(await left(), "group", "own_account", "room", "answer"), "it is no chat"
+    assert left_is(await left(), "second_model",
+                   "group", "own_account", "room", "answer"), "it is no chat"
     await new.world.bindings.register(
         person=new.world.bindings.people["first"], account=ManagedAccount(
             account_id="chat", person_id="first", platform="signal", state=AccountState.BOUND,
             identifiers=frozenset({Identifier("signal", "uuid", str(uuid.uuid4()))})))
-    assert left_is(await left(), "group", "room", "answer")
+    assert left_is(await left(), "second_model",
+                   "group", "room", "answer")
     await new.write(MESSAGES, platform="signal", conversation_id="r", conversation_type="group",
                     sender_id="her", ts=1, body="hello", is_nora=1)
-    assert left_is(await left(), "group", "room")
+    assert left_is(await left(), "second_model",
+                   "group", "room")
 
     await new.starts()
     await new.reports(STATUS_SCOPE, "not_set_up")
     new.world.proofs.by_holder.clear()
-    assert left_is(await left(), "passkey", "model", "account", "group", "room")
+    assert left_is(await left(), "second_model",
+                   "passkey", "model", "account", "group", "room")
 
 
 def left_is(left: list[str], *expected: str) -> bool:
@@ -261,6 +271,31 @@ async def test_a_model_is_there_once_its_provider_has_a_key_she_may_use(
     monkeypatch.setattr(SqlConnections, "connection_facts", _facts)
     await new.starts(**{"llm.model": "talker", "llm.provider": "maker"})
     assert (await new.states())["model"] == state
+
+
+async def test_the_second_model_is_there_once_it_answered_a_check(new: Door) -> None:
+    await new.starts(**{"llm.model": "talker"})
+    minute = iter(range(1, 60))
+
+    async def calls(model: str, job: str, outcome: str) -> None:
+        await new.write(MODEL_CALL, at=reach.NOW + timedelta(minutes=next(minute)), job=job,
+                        model=model, duration_ms=1, outcome=outcome)
+
+    async def told() -> tuple[str, list[str]]:
+        step = (await new.steps())["second_model"]
+        return step["state"], step["keeps"]
+
+    left = ("open", ["keeping_what_has_to_be_checked"])
+    assert await told() == left
+    # Another model, another job of the same one, and a call that failed say nothing of it.
+    await calls("talker", "checking", "ok")
+    await calls(SECOND, "talking", "ok")
+    await calls(SECOND, "checking", "failed")
+    assert await told() == left
+    await calls(SECOND, "reviewing", "ok")
+    assert await told() == ("done", [])
+    await calls(SECOND, "checking", "failed")
+    assert await told() == left
 
 
 async def test_only_a_passkey_that_works_is_one(new: Door) -> None:

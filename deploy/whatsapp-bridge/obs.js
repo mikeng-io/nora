@@ -45,13 +45,19 @@ export class Metrics {
   }
 }
 
+/** Which agent of its host this bridge belongs to, when it is told. */
+export function agentOf(env = process.env) {
+  const told = /(?:^|,)\s*service\.namespace=([^,]+)/.exec(env.OTEL_RESOURCE_ATTRIBUTES || '');
+  return told ? { 'service.namespace': decodeURIComponent(told[1].trim()) } : {};
+}
+
 const SEVERITY = { DEBUG: 5, INFO: 9, WARNING: 13, ERROR: 17 };
 
 /** One line of the record docs/design/obs/README.md describes under "What a log line is". */
 export function log(message, level = 'INFO', fields = {}) {
   console.log(JSON.stringify({
     ...fields, timestamp: new Date().toISOString(), level, severity_number: SEVERITY[level],
-    'service.name': process.env.OTEL_SERVICE_NAME || 'whatsapp-bridge',
+    'service.name': process.env.OTEL_SERVICE_NAME || 'whatsapp-bridge', ...agentOf(),
     logger: 'whatsapp-bridge', message,
   }));
 }

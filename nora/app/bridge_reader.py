@@ -21,7 +21,7 @@ from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import EventSourceConflictError, SqlBridgeStore, refused_data
 from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.envelope import KINDS, Envelope, canonical_digest
-from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
+from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group, stream_name
 from nora.platform.bridge.rehydrate import message_from_dict
 
 log = logging.getLogger("nora.app.bridge_queue")
@@ -32,10 +32,6 @@ READER_NS = "nora-bridge-reader"
 #: The `bridge_event.stream` of an event that came through `intake`; its `stream_id` is the
 #: event's first-seen id, which is unique as the row's own key is.
 INTAKE_STREAM = "intake"
-
-
-def stream_name(platform: str, account_key: str) -> str:
-    return f"nq:in:{platform}:{account_key}"
 
 
 @dataclass(frozen=True)
