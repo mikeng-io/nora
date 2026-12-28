@@ -1,4 +1,4 @@
-"""The words of a message or a post that is taken away leave the old index with it."""
+"""A message or a post that is taken away leaves the old index, with who said it and where."""
 
 from __future__ import annotations
 
@@ -15,19 +15,33 @@ SHA = "ab" * 32
 
 
 async def _index(conn, source: str, media: str, key: str) -> None:
-    for kind, node in ((source, key), (media, f"{key}:{SHA}"), (source, f"{key}9"),
-                       (media, f"{key}9:{SHA}")):
-        await conn.execute(sa.insert(MEMORY_NODE).values(
-            kind=kind, source_id=node, unit="generated-unit", text="generated words"))
-    for node in (key, f"{key}9"):
-        await conn.execute(sa.insert(MEMORY_EDGE).values(
-            src_kind=media, src_id=f"{node}:{SHA}", rel="attached_to", dst_kind=source,
-            dst_id=node, provenance="generated"))
+    """The source and another beside it, each with a picture, a person and a place of its own."""
+    for held in (key, f"{key}9"):
+        picture, person, venue = f"{held}:{SHA}", f"person of {held}", f"place of {held}"
+        for kind, node in ((source, held), (media, picture), ("person", person),
+                           ("place", venue), ("place", f"district of {held}")):
+            await conn.execute(sa.insert(MEMORY_NODE).values(
+                kind=kind, source_id=node, unit="generated-unit", text="generated words"))
+        for kind, node, rel, end_kind, end in (
+            (media, picture, "attached_to", source, held), (media, picture, "in_room", "room", "r"),
+            (source, held, "in_room", "room", "r"), (source, held, "authored_by", "person", person),
+            (source, held, "located_in", "place", venue),
+            ("place", venue, "located_in", "place", f"district of {held}"),
+        ):
+            await conn.execute(sa.insert(MEMORY_EDGE).values(
+                src_kind=kind, src_id=node, rel=rel, dst_kind=end_kind, dst_id=end,
+                provenance="generated"))
+    await conn.execute(sa.insert(MEMORY_NODE).values(kind="room", source_id="r"))
 
 
-async def _left(engine) -> set[str]:
+async def _only_the_other_is_left(engine, key: str) -> bool:
+    other = f"{key}9"
+    nodes = {other, f"{other}:{SHA}", f"person of {other}", f"place of {other}",
+             f"district of {other}", "r"}
     async with engine.connect() as conn:
-        return set(await conn.scalars(sa.select(MEMORY_NODE.c.source_id)))
+        assert set(await conn.scalars(sa.select(MEMORY_NODE.c.source_id))) == nodes
+        owners = set(await conn.scalars(sa.select(MEMORY_EDGE.c.src_id)))
+    return owners == {other, f"{other}:{SHA}", f"place of {other}"}
 
 
 @pytest.mark.parametrize("way", ["hidden", "removed"])
@@ -42,7 +56,7 @@ async def test_a_message_taken_away_leaves_the_old_index_with_its_pictures(engin
     else:
         async with engine.begin() as conn:
             assert await tombstone_items(conn, MESSAGES, MESSAGES.c.id == key)
-    assert await _left(engine) == {f"{key}9", f"{key}9:{SHA}"}
+    assert await _only_the_other_is_left(engine, str(key))
 
 
 async def test_a_post_that_expires_leaves_the_old_index_with_its_pictures(engine):
@@ -53,7 +67,7 @@ async def test_a_post_that_expires_leaves_the_old_index_with_its_pictures(engine
             sa.select(SOCIAL_ITEM.c.network, SOCIAL_ITEM.c.item_id))).one()
         await _index(conn, "social", "social_media", f"{network}:{item}")
         await tombstone_items(conn, SOCIAL_ITEM)
-    assert await _left(engine) == {f"{network}:{item}9", f"{network}:{item}9:{SHA}"}
+    assert await _only_the_other_is_left(engine, f"{network}:{item}")
 
 
 @pytest.mark.parametrize("gone", ["memory_node", "memory_edge"])

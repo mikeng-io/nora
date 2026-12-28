@@ -76,7 +76,7 @@
   "comment_blocks": 6
  },
  "evals/recall.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 1
  },
  "evals/situation.py": {
@@ -261,11 +261,6 @@
  "nora/platform/signal/parser.py": {
   "functions": {
    "parse_observations": 224
-  }
- },
- "nora/subject/evidence.py": {
-  "functions": {
-   "evidence_at": 138
   }
  },
  "nora/testing/fakes.py": {
@@ -662,9 +657,6 @@
  "tests/integration/test_eval_official_entry_scoped.py": {
   "internal_docstrings": 1
  },
- "tests/integration/test_full_restore_recall.py": {
-  "internal_docstrings": 3
- },
  "tests/integration/test_latency.py": {
   "comment_blocks": 2
  },
@@ -1052,7 +1044,7 @@
   "internal_docstrings": 1
  },
  "tests/unit/test_eval_full_restore.py": {
-  "file_lines": 976
+  "file_lines": 910
  },
  "tests/unit/test_eval_main_shared_db_guard.py": {
   "internal_docstrings": 1
