@@ -1,5 +1,16 @@
 # Changelog
 
+## [8.0.82](https://github.com/mikeng-io/nora/compare/v8.0.81...v8.0.82) (2026-12-28)
+
+
+### Bug Fixes
+
+* **media:** turn off whoever removes the last face they can see ([12a977a](https://github.com/mikeng-io/nora/commit/12a977a09a7f38634cb9a9f8015ed6055eb3f321))
+* **memory:** leave a group that is off alone, and take it back as it was ([b3b366e](https://github.com/mikeng-io/nora/commit/b3b366ed99a8c76c3eb62967fba3da23858a09b6))
+* **memory:** leave the plans of a replay from before a group came back ([577d898](https://github.com/mikeng-io/nora/commit/577d8989bf7c0f1bc6db5dc80d805b402b761076))
+* **memory:** settle a group before anything looks at it, and work on none that is off ([4b35310](https://github.com/mikeng-io/nora/commit/4b353103f1259c49fb334a5c787520d7dcab504d))
+* **memory:** show nobody the entries of a group that is off, and read the clock after each wait ([d700f1b](https://github.com/mikeng-io/nora/commit/d700f1bc7809e5b694580644e0338553c27de391))
+
 ## [8.0.81](https://github.com/mikeng-io/nora/compare/v8.0.80...v8.0.81) (2026-12-28)
 
 
