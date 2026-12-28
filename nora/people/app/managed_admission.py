@@ -44,6 +44,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.registry_rows import FOLLOWED
 from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.people.app.managed_admission_capture import PreparedImport, _PersonPlan
 from nora.people.app.managed_admission_identity import (
@@ -416,7 +417,8 @@ class FileAdmission:
         imports = [o for o, kind, _ in facts.operations if kind == IMPORT_KIND]
         if [o for o in imports if o != prepared.import_id]:
             return denied("different-import")
-        if [o for o, _, _ in facts.operations if o != prepared.import_id]:
+        # That the rows of groups followed the file is nobody's work, and says nothing of people.
+        if [o for o, kind, _ in facts.operations if o != prepared.import_id and kind != FOLLOWED]:
             return denied("foreign-journal")
         if record is None:
             if (facts.persons or facts.accounts or facts.identifiers

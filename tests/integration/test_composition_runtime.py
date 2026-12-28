@@ -20,6 +20,7 @@ from nora.config import ProviderConfig
 from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.owed_readings import SqlOwedReadings
+from nora.infra.sql.registry_rows import SqlRegistryRecord
 from nora.platform.instagram.media import InstagramMediaSource
 from tests.builders import override_config
 from tests.fakes import StaticTranscriptGraph
@@ -43,6 +44,15 @@ async def test_the_dreamer_runtime_is_built_when_it_is_on(cfg):
     )
 
     assert deps.dreamer_runtime is not None
+
+
+@pytest.mark.parametrize("replayed", [False, True])
+async def test_a_start_has_the_rows_follow_the_file_and_a_replay_does_not(cfg, replayed):
+    clock = {"clock": lambda: datetime(2026, 1, 1, tzinfo=UTC)} if replayed else {}
+    cfg.policy_file.write_text(_HOME_POLICY)
+    deps = await build_dependencies(cfg, **clock)
+    rows = await SqlRegistryRecord(deps.record_store._engine).read()
+    assert {unit.key for unit in rows.units} == (set() if replayed else {"friends", "wedding"})
 
 
 async def test_what_a_change_is_held_to_is_what_a_start_builds(cfg, monkeypatch, tmp_path):
