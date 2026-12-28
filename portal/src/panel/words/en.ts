@@ -242,7 +242,7 @@ export const en = {
   "step.account": "A chat account for Nora",
   "step.account.note": "Where people write to her.",
   "step.own_account": "Your own chat account",
-  "step.own_account.note": "So she knows you when you write to her there.",
+  "step.own_account.note": "The one you write to her with yourself.",
   "step.room": "A room",
   "step.room.note": "Where she reads along with the others.",
   "step.done": "Done",
@@ -784,7 +784,6 @@ export const en = {
   "begin.back": "Change the name",
   "begin.none": "Open the whole link that was printed when Nora was installed. The part after the # is its secret, and it isn't kept here.",
   "begin.used": "This link opens nothing. It was used, it is too old, or somebody looks after this Nora already.",
-  "begin.usedNote": "If you made a passkey here before, sign in with it. While nobody looks after her, another link is printed on her own machine.",
   "begin.away": "Nora can't say right now whether this link is good. Nothing is used up by asking.",
   "begin.again": "Ask again",
   "begin.unserved": "This Nora can't be set up in a browser yet. It is done on her own machine.",
@@ -927,4 +926,7 @@ export const en = {
   "step.model.starts": "She starts anew with this model by herself. That takes some seconds, and nothing else has to be done.",
   "step.model.late": "She should run with this model by now, and doesn't yet. On her own machine it can be seen why.",
   "set.first": "As soon as she has a provider and a model she starts anew by herself, and is away for some seconds.",
+
+  "begin.madeNote": "If you made a passkey here before, sign in with it.",
+  "begin.another": "While nobody looks after her, another link is printed on her own machine.",
 };

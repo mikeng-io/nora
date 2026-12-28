@@ -243,7 +243,7 @@ export const hant: Said = {
   "step.account": "Nora 的聊天帳戶",
   "step.account.note": "大家寫訊息給她的地方。",
   "step.own_account": "你自己的聊天帳戶",
-  "step.own_account.note": "讓她在聊天程式中認得你。",
+  "step.own_account.note": "你自己用來寫訊息給她的帳戶。",
   "step.room": "聊天室",
   "step.room.note": "她和大家一起閱讀訊息的地方。",
   "step.done": "完成",
@@ -785,7 +785,6 @@ export const hant: Said = {
   "begin.back": "更改名稱",
   "begin.none": "請開啟安裝 Nora 時顯示的完整連結。# 之後的部分是密碼，不會保存在這裏。",
   "begin.used": "這個連結已失效。它已經用過、已過期，或已有人打理這個 Nora。",
-  "begin.usedNote": "如果你之前在這裏建立過通行密鑰，就用它登入。在沒有人打理她時，可以在她的主機上取得新的連結。",
   "begin.away": "Nora 目前無法確認這個連結是否有效。查詢不會令它失效。",
   "begin.again": "再試一次",
   "begin.unserved": "這個 Nora 還不能在瀏覽器設定，要在她的主機上進行。",
@@ -928,4 +927,7 @@ export const hant: Said = {
   "step.model.starts": "她會自行重新啟動並使用這個模型。需要幾秒，不用再做甚麼。",
   "step.model.late": "她現在應該已經使用這個模型，但還沒有。可以在她的主機上查看原因。",
   "set.first": "一旦有了供應商和模型，她就會自行重新啟動，離開幾秒。",
+
+  "begin.madeNote": "如果你之前在這裏建立過通行密鑰，就用它登入。",
+  "begin.another": "在沒有人打理她時，可以在她的主機上取得新的連結。",
 };

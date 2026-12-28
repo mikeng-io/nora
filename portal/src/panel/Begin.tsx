@@ -14,6 +14,7 @@ import { canPasskey, makePasskey, type Without } from "../gate/webauthn";
 import { useOnlyHere } from "../shell/onlyHere";
 import { signedOut } from "../shell/session";
 import { Waiting } from "../shell/states";
+import { sentences } from "../status/words";
 import { settle } from "../you/keyboard";
 import { p } from "./words";
 import "./panel.css";
@@ -126,7 +127,7 @@ function Shuts({ at, onAgain }: { at: Shut; onAgain: () => void }) {
   return (
     <>
       <p className={at === "none" || at === "unserved" ? "soft" : "note"} role="status">{p(`begin.${at}`)}</p>
-      {(at === "used" || at === "perhaps") && <p className="small soft">{p("begin.usedNote")}</p>}
+      {(at === "used" || at === "perhaps") && <p className="small soft">{sentences([at === "used" && p("begin.madeNote"), p("begin.another")])}</p>}
       {at === "away" && <Button variant="outline" size="lg" onClick={onAgain}>{p("begin.again")}</Button>}
       {(at === "used" || at === "perhaps" || at === "late") && <a href="/sign-in" data-slot="button" className={buttonVariants({ variant: "outline" })}>{p("begin.signIn")}</a>}
     </>

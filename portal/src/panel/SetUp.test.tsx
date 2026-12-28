@@ -106,7 +106,8 @@ test("while she starts anew with her first model that is said, and no more once 
     settings: () => { const all = settings(); return { ...all, items: all.items.map((s) => (s.id.startsWith("llm.") ? { ...s, applies: "at_once", changed_at: new Date(nowMs() - ago).toISOString() } : s)) }; },
   }));
   await both(3_000);
-  await open("set-up");
+  // By her own clock, whatever that of this device says: here it is days ahead of hers.
+  await open("set-up", { real: () => null });
   await sees(() => expect(doing().querySelector(".cp-noted")?.textContent).toContain("She starts anew with this model by herself."));
   await gone();
   await both(300_000);

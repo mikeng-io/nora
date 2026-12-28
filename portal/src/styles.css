@@ -2280,7 +2280,7 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
   .ev .ask { width: 44px; height: 44px; margin: -4px 0; }
   .range { height: 44px; margin: -6px 0; }
   .input, .sel select, .phone, .countries .jumpin input { font-size: 16px; }
-  .gate a { display: inline-block; padding: 12px 4px; }
+  .gate a:not([data-slot]) { display: inline-block; padding: 12px 4px; }
   .lg-button.lg-button { --lg-control-size: 44px; }
 }
 
