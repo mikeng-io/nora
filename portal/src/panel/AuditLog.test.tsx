@@ -38,7 +38,7 @@ const made = async () => { const all = (await import("../api/sample/record")).ch
 test("beyond the day that is asked for no older changes are read", async () => {
   const { all, days } = await made(), day = days[5]!, pages: (string | null)[] = [];
   await open("audit-log", { search: { kind: "change", day }, real: (url) => { if (!url.pathname.endsWith("configuration-changes")) return null; const at = url.searchParams.get("cursor"); pages.push(at); return at === null ? page(all.slice(0, 2), "two") : at === "two" ? page(all.slice(2, 7), "seven") : page(all.slice(7), null); } });
-  await sees(() => expect(names()).toEqual(["Added a room: #lifts."]));
+  await sees(() => expect(names()).toEqual(["Added the room “#lifts”."]));
   expect([pages.filter((at) => at !== null), button(main(), "Older")]).toEqual([["two"], undefined]);
 });
 
@@ -65,7 +65,7 @@ test("the list is narrowed in its address, so that it can be sent and the way ba
   await press(button(main(), "Clear filters"));
   await sees(() => expect(new Set(rows().map((r) => r.querySelector(".st")!.textContent)).size).toBeGreaterThan(3));
   expect(Object.values(at.search).filter(Boolean)).toEqual([]);
-  await choose("Kind", "Reflection");
+  await choose("Kind", "Reflections");
   expect(at.search).toMatchObject({ kind: "reflection" });
 });
 
@@ -78,7 +78,7 @@ test("of the results that which failed is the first to choose, for it is looked 
 test("who did something is chosen among her and everybody who changed something", async () => {
   await open("audit-log");
   await choose("Who", "Theo");
-  await sees(() => expect(names()).toEqual(["Set “Pictures” from Off to On.", "Replaced a key: Google Maps.", "Couldn't replace a key: Google Maps."]));
+  await sees(() => expect(names()).toEqual(["Set “Pictures” from Off to On.", "Replaced the key for Google Maps.", "Couldn't replace the key for Google Maps."]));
   expect(rows().map((r) => cell(r, "Who"))).toEqual(["Theo", "Theo", "Theo"]);
   await choose("Who", "Nora");
   await sees(() => expect([new Set(rows().map((r) => cell(r, "Who"))), rows().length]).toEqual([new Set(["Nora"]), 25]));
@@ -90,10 +90,10 @@ test("a Nora without a route for her acts says of an empty list that nothing mat
   await open("audit-log", { real: () => null, search: { kind: "act" } });
   // What the address asks for stays to be seen in the list.
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));
-  expect([main().querySelector(".unserved")!.textContent, filter("Kind")!.textContent]).toEqual(["What she made, followed and liked can't be shown here yet.", expect.stringContaining("Kind: Acts")]);
+  expect([main().querySelector(".unserved")!.textContent, filter("Kind")!.textContent]).toEqual(["What she made, followed and liked can't be shown here yet.", expect.stringContaining("Kind: Actions")]);
   await press(button(main(), "Clear filters"));
   await press(main().querySelector("[role=combobox][aria-label=Kind]"));
-  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["any", "Answers", "Reflection", "Wrote by herself", "Changes"]));
+  await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["any", "Answers", "Reflections", "Wrote by herself", "Changes"]));
 });
 
 test("a Nora who did nothing yet says so also where a part has no route", async () => {
@@ -117,7 +117,7 @@ test("whoever may manage her connections alone is told what was changed of those
   const asked: string[] = [], real = (url: URL) => { asked.push(url.pathname.split("/").at(-1)!); return null; };
   // An address that somebody with more was sent narrows by nothing that this one can't see.
   const { client } = await open("audit-log", { real, places: only("manage_credentials"), search: { kind: "answer", group: "place-books" } });
-  expect(names()).toEqual(["Replaced a key: Google Maps.", "Couldn't replace a key: Google Maps."]);
+  expect(names()).toEqual(["Replaced the key for Google Maps.", "Couldn't replace the key for Google Maps."]);
   expect(asked.filter((path) => ["passes", "acts", "usage", "pass-counts", "settings", "prices", "doctrine-layers"].includes(path))).toEqual([]);
   // For her acts there is no address yet, so what was asked is seen by what is kept.
   expect(client.getQueryCache().getAll().filter((x) => ["passes", "acts"].includes(String(x.queryKey[2])) && x.state.status !== "pending")).toEqual([]);
@@ -151,7 +151,7 @@ test("once one of the two rights is gone the page stays, and what was read by th
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect(main().querySelector(".top p")!.textContent).toBe("Who changed which connection, and how it ended."));
   expect(names()).toEqual([]);
-  await sees(() => expect(names()).toEqual(["Replaced a key: Google Maps.", "Couldn't replace a key: Google Maps."]));
+  await sees(() => expect(names()).toEqual(["Replaced the key for Google Maps.", "Couldn't replace the key for Google Maps."]));
   expect(client.getQueryCache().getAll().filter((x) => x.queryKey[2] === "changed").map((x) => x.queryKey[3])).toEqual(["connections"]);
 });
 
@@ -159,9 +159,9 @@ test("each row says what happened, what came of it, how it ended, and only where
   await open("audit-log");
   expect(headings()).toEqual(["When", "What happened", "Result", "For you", "Where", "Who", "Took"]);
   const of = (what: string) => said(rows().find((r) => r.textContent!.includes(what))).slice(1);
-  expect(of("14 new messages")).toEqual(["Looked back at 14 new messages and 2 files. Took 6 things to be so, means to do 1.", "Done", "Doesn't apply", "Friends", "Nora", "48 sec"]);
-  expect(of("restarted")).toEqual([expect.stringMatching(/^Broke off, because Nora was restarted\. Taken up again at \d\d:\d\d\. It was looking back at 12 new messages and 1 post\. Looked in her memory\.$/), "Failed: Nora was restarted", "Doesn't apply", "Friends", "Nora", "41 sec"]);
-  expect(of("Didn't answer")).toEqual(["Didn't answer a message. Looked something up on the web.", "Failed: no answer from the model", "See the connections", "Book circle", "Nora", "20 sec"]);
+  expect(of("14 new messages")).toEqual(["Looked back at 14 new messages and 2 files. Learned 6 things, planned 1.", "Done", "Doesn't apply", "Friends", "Nora", "48 sec"]);
+  expect(of("restarted")).toEqual([expect.stringMatching(/^Interrupted when Nora restarted\. Picked up again at \d\d:\d\d\. She was looking back at 12 new messages and 1 post\. Checked her memory\.$/), "Failed: Nora restarted", "Doesn't apply", "Friends", "Nora", "41 sec"]);
+  expect(of("Didn't answer")).toEqual(["Didn't answer a message. Checked the web.", "Failed: no answer from the model", "See the connections", "Book circle", "Nora", "20 sec"]);
   expect(of("Effort")).toEqual(["Set “Effort” from Low (the default) to Medium.", "Done. Counts from the next start", "Doesn't apply", "Doesn't apply", "Ines", "Doesn't apply"]);
   // It leads there only whoever may open that page.
   const link = rows().find((r) => r.textContent!.includes("Didn't answer"))!.querySelector(".cp-go")!;
@@ -176,7 +176,7 @@ test("each row says what happened, what came of it, how it ended, and only where
 
 test("what today came to stands above, with what failed of it", async () => {
   await open("audit-log");
-  expect(main().querySelector("[role=status]")!.textContent).toMatch(/^Today: \d+ answers?, (\d+ [a-z ]+, )*\d+ changes?\.( \d+ failed\.)?$/);
+  expect(main().querySelector("[role=status]")!.textContent).toMatch(/^Today: \d+ answers?, (\d+ [a-z ]+, )*(silent \d+ times?, )?\d+ changes?\.( \d+ failed\.)?$/);
 });
 
 test("with nothing on record for today that is said, and what is not known is left out", async () => {
@@ -200,9 +200,9 @@ test("the same failure again and again is one row that says how often and since 
   const day = (n: number) => ({ began_at: `2026-12-${String(n).padStart(2, "0")}T08:00:00Z` });
   await open("audit-log", { real: tells([pass("a", day(27)), pass("b", day(26)), pass("c", day(20)), pass("d", { ...day(19), reason: "rate_limited" }), pass("e", { ...day(18), reason: "restarted" }), pass("f", { ...day(17), reason: "restarted" }), pass("g", { ...day(16), unit: "place-friends" }), pass("h", day(15))]) });
   expect(rows().map((r) => said(r).slice(1, 3))).toEqual([
-    ["Didn't answer a message. The same 3 times in a row since 20 December.", "Failed: no answer from the model"], ["Didn't answer a message. Looked in her memory.", "Failed: the model's service was asked too often"],
-    ...[0, 1].map(() => ["Broke off, because Nora was restarted. Nothing on record took it up again. It was to answer a message. Looked in her memory.", "Failed: Nora was restarted"]),
-    ["Didn't answer a message. Looked in her memory.", "Failed: no answer from the model"], ["Didn't answer a message. Looked in her memory.", "Failed: no answer from the model"],
+    ["Didn't answer a message. 3 times in a row, the first on 20 December.", "Failed: no answer from the model"], ["Didn't answer a message. Checked her memory.", "Failed: too many requests to the model"],
+    ...[0, 1].map(() => ["Interrupted when Nora restarted. No sign that it was picked up again. She was answering a message. Checked her memory.", "Failed: Nora restarted"]),
+    ["Didn't answer a message. Checked her memory.", "Failed: no answer from the model"], ["Didn't answer a message. Checked her memory.", "Failed: no answer from the model"],
   ]);
 });
 
@@ -210,14 +210,14 @@ test("when it was taken up again is told with its day where that was another one
   const again = (began_at: string) => ({ reason: "restarted", began_at: "2026-12-19T08:00:00Z", taken_up_again: { id: "wake:z", began_at } });
   await open("audit-log", { real: tells([pass("a", again("2026-12-19T08:05:00Z")), pass("b", again("2026-12-20T08:05:00Z")), pass("c", { ...again("2026-12-20T08:05:00Z"), reason: "provider_error" })]) });
   const time = names()[0]!.match(/\d\d:\d\d/)![0];
-  expect(names().slice(0, 2)).toEqual([`Broke off, because Nora was restarted. Taken up again at ${time}.`, `Broke off, because Nora was restarted. Taken up again at ${time} on 20 December.`]);
-  expect(cell(rows()[2], "What happened")).toBe(`Didn't answer a message. Looked in her memory. Taken up again at ${time} on 20 December.`);
+  expect(names().slice(0, 2)).toEqual([`Interrupted when Nora restarted. Picked up again at ${time}.`, `Interrupted when Nora restarted. Picked up again at ${time} on 20 December.`]);
+  expect(cell(rows()[2], "What happened")).toBe(`Didn't answer a message. Checked her memory. Picked up again at ${time} on 20 December.`);
 });
 
 test("no internal name reaches the page, and what this version has no word for is told as something else", async () => {
   await open("audit-log", { real: tells([pass("a", { kind: "reflection", occasion: "wake", outcome: "done", reason: null, woken_by: [{ kind: "comet", count: 2 }], looked_at: [{ kind: "stars", count: 1 }], kept: { claims: 1, intentions: 0 } }), pass("b", { reason: "eclipse" })]) });
-  expect(rows().map((r) => said(r)[1])).toEqual(["Looked back at 2 other things. Took 1 thing to be so.", "Didn't answer a message. Looked in her memory."]);
-  expect(said(rows()[1])[2]).toBe("Failed: why isn't recorded");
+  expect(rows().map((r) => said(r)[1])).toEqual(["Looked back at 2 other things. Learned 1 thing.", "Didn't answer a message. Checked her memory."]);
+  expect(said(rows()[1])[2]).toBe("Failed: reason not known");
   expect(main().textContent).not.toMatch(/wake|[0-9a-f]{16}|graph_|comet|stars|eclipse|place-/);
   // The address has it as it is, for that is what Nora knows it by.
   expect(rows()[0]!.querySelector("a")!.getAttribute("href")).toBe(`/panel/audit-log/pass-wake%3Aa${HEX.slice(1)}`);
@@ -226,7 +226,7 @@ test("no internal name reaches the page, and what this version has no word for i
 test("what can't be known is left out of a row and never told as none", async () => {
   const unknown = { woken_by: null, looked_at: [] };
   await open("audit-log", { real: tells([pass("a", { kind: "reflection", occasion: "wake", outcome: "done", reason: null, ...unknown }), pass("b", { kind: "reflection", occasion: "review", outcome: "unknown", reason: null, ...unknown }), pass("c", { outcome: "unknown", reason: null, ...unknown }), pass("d", { kind: null, occasion: null, outcome: "done", reason: null, ...unknown })]) });
-  expect(rows().map((r) => said(r).slice(1, 3))).toEqual([["Looked back at what was new. Nothing new to keep.", "Done"], ["Looked back at what she remembers. How that ended isn't recorded.", "Not known"], ["Took up a message. How that ended isn't recorded.", "Not known"], ["Did something, and it isn't recorded what.", "Done"]]);
+  expect(rows().map((r) => said(r).slice(1, 3))).toEqual([["Looked back at what was new. Nothing new to keep.", "Done"], ["Started looking back at what she remembers. How it ended isn't known.", "Not known"], ["Started on a message. How it ended isn't known.", "Not known"], ["Did something. What it was isn't recorded.", "Done"]]);
 });
 
 test("everything that can happen has a sentence of its own in each language, with nothing left blank in it", async () => {

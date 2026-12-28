@@ -59,7 +59,7 @@ function OnePass({ id, pages }: { id: string; pages: PageName[] }) {
       <div className="log-parts">
         <section><h2>{p("log.looks")}</h2><Facts all={[
           [p("log.wasNew"), wasNew(of) ?? <Unknown />],
-          [p("log.lookedUp"), of.looked_at.length ? of.looked_at.map(({ kind, count }) => <span className="cp-model" key={kind}>{pn("log.times", count, { what: p("log.lookedStep", { where: lookedIn(kind) }), count: counted(count) })}</span>) : p("log.nothing")],
+          [p("log.lookedUp"), of.looked_at.length ? of.looked_at.map(({ kind, count }) => <span className="cp-model" key={kind}>{pn("log.times", count, { what: lookedIn(kind), count: counted(count) })}</span>) : p("log.nothing")],
         ]} /></section>
         <section><h2>{p("log.came")}</h2><Facts all={[
           [p("log.took.claims"), orNothing(of.kept.claims)],

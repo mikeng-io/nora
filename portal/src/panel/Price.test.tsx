@@ -87,7 +87,7 @@ test("back to the list price takes back all that was set, for past calls too, an
   expect([(await held("talker-large")).list_price, main().querySelector("aside")]).toEqual([true, null]);
   await gone();
   await open("audit-log", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: talker-large.");
+  expect(main().querySelector("h1")!.textContent).toBe("Removed the price set for talker-large.");
 });
 
 test("a price is taken back also where its maker lists none, and it is said that its calls have none then", async () => {
@@ -105,7 +105,7 @@ test("a price is taken back also where its maker lists none, and it is said that
   expect([(await held("looker-1")).price, (await held("looker-1")).own, chosen(), main().querySelector(".top .st")!.textContent]).toEqual([null, [], ["No price"], "Not priced"]);
   await gone();
   await open("audit-log", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: looker-1.");
+  expect(main().querySelector("h1")!.textContent).toBe("Removed the price set for looker-1.");
 });
 
 test("where somebody else took back a price that no list has, that is what is said", async () => {
@@ -239,7 +239,7 @@ test("a change of a price says from what to what, and for which calls", async ()
   const { id } = changesMade()[0]!;
   await open("audit-log", { item: `change-${id}` });
   const facts = () => Object.fromEntries([...main().querySelectorAll("dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
-  await sees(() => expect(facts()).toMatchObject({ "From and to": "none set here to US$2.00 · US$1.00 · US$3.00", "For which calls": "It counts for every call on record." }));
+  await sees(() => expect(facts()).toMatchObject({ "Old and new price": "none set here to US$2.00 · US$1.00 · US$3.00", "For which calls": "It counts for every call on record." }));
 });
 
 test("a price whose answer was lost and that was stored all the same is not said to be somebody else's, however it was written", async () => {

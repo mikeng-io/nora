@@ -18,12 +18,12 @@ test("a pass leads to an address of its own that says what happened, what it loo
   await gone();
   await open("audit-log", { item: "pass-0-0" });
   expect(head()).toEqual(["Answered a message.", expect.stringMatching(/^.+, \d\d:\d\d, Friends, Nora$/), "Arrived"]);
-  expect([main().querySelector(".log-more")!.textContent, main().querySelector(".log-steps"), facts()]).toEqual(["Looked up a place.", null, { "What was new": "1 new message", "What it looked up": "Looked up a place, once", "Took to be so": "Nothing", "Means to do": "Nothing", Sent: "Sent a message on Telegram Arrived" }]);
+  expect([main().querySelector(".log-more")!.textContent, main().querySelector(".log-steps"), facts()]).toEqual(["Checked the map.", null, { "What was new": "1 new message", Checked: "the map, once", Learned: "Nothing", Planned: "Nothing", Sent: "Sent a message on Telegram Arrived" }]);
   expect(main().textContent).toContain("What was said is never shown here.");
   await unfold();
   expect(steps()).toEqual([
     { says: ["Thought 2 times", expect.stringMatching(/ sec$/)], uses: [] },
-    { says: ["Looked up a place", "0.3 sec"], uses: [["place_read", expect.stringMatching(/^after [\d.]+ sec, 2 things$/), "Done"]] },
+    { says: ["Checked the map", "0.3 sec"], uses: [["place_read", expect.stringMatching(/^after [\d.]+ sec, 2 results$/), "Done"]] },
     { says: ["Wrote in the chat", expect.stringMatching(/ sec$/)], uses: [["message_send", expect.stringMatching(/^after [\d.]+ sec$/), "Done"]] },
   ]);
   expect(facts()).toMatchObject({ Models: "talker-large answered by talker-large-1209 2 calls, 14.1K in, 220 out", "Cost at list price": expect.stringMatching(/^US\$0\.\d\d$/) });
@@ -32,13 +32,13 @@ test("a pass leads to an address of its own that says what happened, what it loo
 test("one that was broken off says so and leads to the one that took it up again, or says that none did", async () => {
   const { passes } = await sample(), broke = passes({ outcome: "failed", kind: "reflection" }, null).items[0]!;
   await at(`pass-${broke.id}`);
-  expect([head()[0], head()[2], main().querySelector(".log-more")!.textContent]).toEqual([expect.stringMatching(/^Broke off, because Nora was restarted\. Taken up again at \d\d:\d\d\.$/), "Failed: Nora was restarted", "It was looking back at 12 new messages and 1 post. Looked in her memory."]);
+  expect([head()[0], head()[2], main().querySelector(".log-more")!.textContent]).toEqual([expect.stringMatching(/^Interrupted when Nora restarted\. Picked up again at \d\d:\d\d\.$/), "Failed: Nora restarted", "She was looking back at 12 new messages and 1 post. Checked her memory."]);
   expect([main().querySelector(".told .cp-go")!.getAttribute("href"), main().querySelector(".log-more ~ p .cp-go")]).toEqual([`/panel/audit-log/pass-${broke.taken_up_again!.id}`, null]);
-  expect(steps().map((s) => s.says[0])).toEqual(["Looked in her memory, 4 times", "Thought 3 times"].sort((a) => (a.startsWith("Thought") ? -1 : 1)));
+  expect(steps().map((s) => s.says[0])).toEqual(["Checked her memory, 4 times", "Thought 3 times"].sort((a) => (a.startsWith("Thought") ? -1 : 1)));
   await gone();
   await answering((real) => ({ pass: (id: string) => { const of = real.pass(id); return of && { ...of, taken_up_again: null }; } }));
   await at(`pass-${broke.id}`);
-  expect([head()[0], facts()["Taken up again"]]).toEqual(["Broke off, because Nora was restarted. Nothing on record took it up again.", "Nothing on record took it up again"]);
+  expect([head()[0], facts()["Picked up again"]]).toEqual(["Interrupted when Nora restarted. No sign that it was picked up again.", "No sign of it"]);
 });
 
 test("one that failed says why, for how long no model answered, and what somebody can do about it", async () => {
@@ -46,7 +46,7 @@ test("one that failed says why, for how long no model answered, and what somebod
   await at(`pass-${failed.id}`);
   expect([head()[0], head()[2]]).toEqual(["Didn't answer a message.", expect.stringMatching(/^Failed: no answer from the model for [\d.]+ sec$/)]);
   expect(main().querySelector(".log-more ~ p .cp-go")!.getAttribute("href")).toBe("/panel/connections");
-  expect([steps()[0]!.says[0], main().querySelector(".log-steps > li > .st")!.textContent, facts().Cost ?? facts()["Cost at list price"], facts().Sent, facts()["Taken up again"]]).toEqual(["Thought 2 times", "No answer in time", "Not known", "Nothing", "Nothing on record took it up again"]);
+  expect([steps()[0]!.says[0], main().querySelector(".log-steps > li > .st")!.textContent, facts().Cost ?? facts()["Cost at list price"], facts().Sent, facts()["Picked up again"]]).toEqual(["Thought 2 times", "No answer in time", "Not known", "Nothing", "No sign of it"]);
 });
 
 test("what it did besides sending stands with how it ended, what went elsewhere names no place, and a use that failed says how", async () => {
@@ -54,17 +54,17 @@ test("what it did besides sending stands with how it ended, what went elsewhere 
   await answering((real) => ({ pass: (id: string) => { const of = real.pass(id); return of && { ...of, acts: [...of.acts, { at: of.began_at, act: "outside_tool" as const, state: "uncertain" as const }, { at: of.began_at, act: "helper" as const, state: "failed" as const }], uses: [...of.uses,
     { at: of.began_at, tool: "weather_of_somebody", kind: null, does: null, state: "failed" as const, seconds: null, result_size: null, error: "timeout" as const }, { at: of.began_at, tool: "graph_read", kind: "memory" as const, does: "looks" as const, state: "done" as const, seconds: 0.2, result_size: { unit: "things" as const, amount: 0 }, error: null }] }; } }));
   await at(`pass-${wrote.id}`);
-  expect(facts()).toMatchObject({ "What was new": "3 new messages", Did: "Wrote in a document Done Used a tool of another service Not known Sent a helper to work Failed", Sent: "Sent a message on Telegram ArrivedSent a message elsewhere Didn't arrive" });
+  expect(facts()).toMatchObject({ "What was new": "3 new messages", "Also did": "Wrote in a document Done Used a tool of another service Not known Put a helper to work Failed", Sent: "Sent a message on Telegram ArrivedSent a message elsewhere Didn't arrive" });
   const uses = steps().flatMap((s) => s.uses.map((u) => [s.says[0], ...u]));
   expect(uses).toContainEqual(["Used another tool", "weather_of_somebody", "at the start", "No answer in time"]);
   // That nothing was found is an answer, and one that says how much: none.
-  expect(uses).toContainEqual(["Looked in her memory", "graph_read", "at the start, 0 things", "Done"]);
+  expect(uses).toContainEqual(["Checked her memory", "graph_read", "at the start, 0 results", "Done"]);
 });
 
 test("what is not known of a pass is said, and never told as none", async () => {
   await answering((real) => ({ pass: (id: string) => { const of = real.pass(id); return of && { ...of, outcome: "unknown" as const, sent: null, woken_by: null }; } }));
   await at("pass-0-0");
-  expect([head()[0], head()[2], facts()["What was new"]]).toEqual(["Took up a message. How that ended isn't recorded.", "Not known", "Not known"]);
+  expect([head()[0], head()[2], facts()["What was new"]]).toEqual(["Started on a message. How it ended isn't known.", "Not known", "Not known"]);
 });
 
 test("those that failed the same way right before it are listed, as far as the list that led there has them", async () => {
@@ -92,8 +92,8 @@ test.each<[string, string, Record<string, string>, string | undefined]>([
   ["c1", "Set “Effort” from Low (the default) to Medium.", {}, "/panel/behaviour/llm.reasoning_effort"],
   ["c3", "Theo now looks after Book circle.", {}, "/panel/people"],
   ["c4", "Updated Nora from 8.0.31 to 8.1.0.", {}, "/panel/instance"],
-  ["c6", "Added a room: #lifts.", {}, "/panel/rooms/room-crag-lifts"],
-  ["c7", "Replaced a key: Google Maps.", {}, "/panel/connections/google_maps"],
+  ["c6", "Added the room “#lifts”.", {}, "/panel/rooms/room-crag-lifts"],
+  ["c7", "Replaced the key for Google Maps.", {}, "/panel/connections/google_maps"],
 ])("the change %s tells what it was, and leads to how that is now", async (id, what, told, to) => {
   await open("audit-log", { item: `change-${id}` });
   expect([head()[0], facts(), now()]).toEqual([what, told, to]);
@@ -101,17 +101,17 @@ test.each<[string, string, Record<string, string>, string | undefined]>([
 
 test("one that failed says why, and a changed room which part of it, but not what somebody wrote there", async () => {
   await open("audit-log", { item: "change-c8" });
-  expect([head()[0], head()[2], now()]).toEqual(["Couldn't replace a key: Google Maps.", "Failed: Google Maps doesn't take it. It was removed.", "/panel/connections/google_maps"]);
+  expect([head()[0], head()[2], now()]).toEqual(["Couldn't replace the key for Google Maps.", "Failed: Google Maps doesn't take it. It was removed.", "/panel/connections/google_maps"]);
   await gone();
   const { changeResource } = await import("../api/sample/registry"), { resourceList } = await import("../api/sample/manage"), { changesMade } = await import("../api/sample/record"), room = resourceList().payload!.items.find((x) => x.id === "room-crag-lifts")!;
   const { reason } = changeResource({ kind: "change_resource", subject: room.id, revision: room.revision!, set: { purpose: "a line of somebody" } });
   await open("audit-log", { item: `change-${changesMade()[0]!.id}` });
-  expect([reason ?? null, facts()["What of it"], main().textContent!.includes("a line of somebody"), JSON.stringify(changesMade()[0]).includes("a line of somebody")]).toEqual([null, "What it is for", false, false]);
+  expect([reason ?? null, facts()["What changed"], main().textContent!.includes("a line of somebody"), JSON.stringify(changesMade()[0]).includes("a line of somebody")]).toEqual([null, "What it is for", false, false]);
 });
 
 test("where what was changed is not there any more, or its page is not theirs, nothing leads there", async () => {
   await open("audit-log", { item: "change-c6", places: (all) => all.filter((x) => x.id !== "room-crag-lifts") });
-  expect([head()[0], now()]).toEqual(["Added a room: #lifts.", undefined]);
+  expect([head()[0], now()]).toEqual(["Added the room “#lifts”.", undefined]);
 });
 
 test("an address of something that is on no record says so", async () => {
@@ -157,12 +157,12 @@ const ofConnection = (more: object) => (url: URL) => (url.pathname.endsWith("/co
 
 test("a change of a connection says what was done with which, how it ended and why, and leads to it", async () => {
   for (const [more, says] of [
-    [{}, ["Gave a key: Telegram.", "Done"]], [{ change: "credential_replaced", outcome: "running" }, ["Replaced a key: Telegram.", "Under way"]], [{ change: "connected" }, ["Connected: Telegram.", "Done"]],
-    [{ change: "paused" }, ["Paused: Telegram.", "Done"]], [{ change: "resumed" }, ["Went on with: Telegram.", "Done"]], [{ change: "disconnected" }, ["Disconnected: Telegram.", "Done"]],
-    [{ outcome: "failed", reason: "no_answer" }, ["Couldn't give a key: Telegram.", "Failed: Telegram didn't answer, so nothing was changed."]],
+    [{}, ["Added a key for Telegram.", "Done"]], [{ change: "credential_replaced", outcome: "running" }, ["Replaced the key for Telegram.", "Under way"]], [{ change: "connected" }, ["Connected Telegram.", "Done"]],
+    [{ change: "paused" }, ["Paused Telegram.", "Done"]], [{ change: "resumed" }, ["Resumed Telegram.", "Done"]], [{ change: "disconnected" }, ["Disconnected Telegram.", "Done"]],
+    [{ outcome: "failed", reason: "no_answer" }, ["Couldn't add a key for Telegram.", "Failed: Telegram didn't answer, so nothing was changed."]],
     // What to do about it now is said with the connection, for this was some time ago.
-    [{ change: "connected", outcome: "failed", reason: "stale_revision" }, ["Couldn't connect: Telegram.", "Failed: Somebody else had changed this connection meanwhile, so nothing was changed."]],
-    [{ change: "disconnected", outcome: "failed", reason: "a_later_word" }, ["Couldn't disconnect: Telegram.", "Failed: It didn't work out, and nothing was changed."]],
+    [{ change: "connected", outcome: "failed", reason: "stale_revision" }, ["Couldn't connect Telegram.", "Failed: Somebody else had changed this connection meanwhile, so nothing was changed."]],
+    [{ change: "disconnected", outcome: "failed", reason: "a_later_word" }, ["Couldn't disconnect Telegram.", "Failed: It didn't work out, and nothing was changed."]],
   ] as const) {
     await open("audit-log", { item: "change-x", real: ofConnection(more) });
     expect([head()[0], head()[2], now(), facts()]).toEqual([...says, "/panel/connections/telegram", {}]);
@@ -172,10 +172,10 @@ test("a change of a connection says what was done with which, how it ended and w
 
 test("a provider without a name of its own is called by what it is, and one that her settings have no more by its name in them", async () => {
   await open("audit-log", { item: "change-x", real: ofConnection({ subject: "models", name: "models", outcome: "failed", reason: "turned_away" }) });
-  expect([head()[0], head()[2]]).toEqual(["Couldn't give a key: Model provider.", "Failed: Model provider doesn't take it. It was removed."]);
+  expect([head()[0], head()[2]]).toEqual(["Couldn't add a key for Model provider.", "Failed: Model provider doesn't take it. It was removed."]);
   await gone();
   await open("audit-log", { item: "change-x", real: ofConnection({ subject: "models.older", name: null }) });
-  expect(head()[0]).toBe("Gave a key: older.");
+  expect(head()[0]).toBe("Added a key for older.");
 });
 
 test("the address of something she did is on no record for whoever may manage her connections alone, and is not asked for", async () => {
@@ -187,5 +187,5 @@ test("the address of something she did is on no record for whoever may manage he
   expect(main().textContent).toContain("There is no such record.");
   await gone();
   await open("audit-log", { item: "change-c7", places: keys });
-  expect(head()[0]).toBe("Replaced a key: Google Maps.");
+  expect(head()[0]).toBe("Replaced the key for Google Maps.");
 });

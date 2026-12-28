@@ -31,7 +31,7 @@ test("each of the two actions on the instance opens its own pages", async () => 
   expect(menu()).toEqual(["Overview", "People", "Groups and rooms", "Connections", "Audit log", "Health", "This instance", "Set up"]);
   // The last changes are there by that right too, and nothing of how busy she was or what it took.
   expect([...main().querySelectorAll("[role=region] h2")].map((h) => h.textContent)).toEqual(["Connections", "Health", "Last changes"]);
-  expect([...main().querySelectorAll(".cp-lately li a")].map((a) => a.textContent)).toEqual(["Replaced a key: Google Maps.", "Couldn't replace a key: Google Maps."]);
+  expect([...main().querySelectorAll(".cp-lately li a")].map((a) => a.textContent)).toEqual(["Replaced the key for Google Maps.", "Couldn't replace the key for Google Maps."]);
   await gone();
   // Of how she behaves how she is set up tells a part, and her settings are not asked for.
   const asked: string[] = [];

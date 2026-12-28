@@ -94,5 +94,5 @@ test("what was kept of the old address leads on, with what was chosen there and 
   await go("/panel/activity?outcome=failed");
   await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log?outcome=failed", "Audit log"]));
   await go("/panel/activity/change-c7");
-  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log/change-c7", "Replaced a key: Google Maps."]));
+  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log/change-c7", "Replaced the key for Google Maps."]));
 }, 30_000);

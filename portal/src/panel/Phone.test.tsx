@@ -303,7 +303,7 @@ test("the audit log is a list for each day that leads to the page of each thing,
   await open("audit-log", { ...phone, until: ".cp-lines" });
   expect([Object.keys(lists())[0], main().querySelector("table")]).toEqual(["Today", null]);
   const time = /^\d\d:\d\d/, told = (what: string) => lines(main()).find(([name]) => name!.startsWith(what))!.slice(1);
-  expect(told("Looked back at 14 new messages")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · Took 6 things to be so, means to do 1\.$/), ""]);
+  expect(told("Looked back at 14 new messages")).toEqual([expect.stringMatching(/^\d\d:\d\d, Friends · Learned 6 things, planned 1\.$/), ""]);
   expect(told("Didn't answer a message.")).toEqual([expect.stringMatching(/^\d\d:\d\d, Book circle · no answer from the model$/), "Failed"]);
   expect(told("Set “Effort”")).toEqual([expect.stringMatching(/^\d\d:\d\d, Ines$/), ""]);
   expect([...main().querySelectorAll(".cp-entry")].every((e) => time.test(e.querySelector("[data-slot=item-description]")!.textContent!))).toBe(true);
