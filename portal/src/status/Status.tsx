@@ -1,10 +1,11 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { AudioLines, BrainCircuit, ChevronDown, FileText, Headphones, Image, KeyRound, MapPin, MessageCircle, Mic, Monitor, Moon, Wrench, type LucideIcon } from "lucide-react";
+import { Link } from "@tanstack/react-router";
+import { ArrowRight, AudioLines, BrainCircuit, ChevronDown, FileText, Headphones, Image, KeyRound, MapPin, MessageCircle, Mic, Monitor, Moon, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Schemas } from "../api/client";
 import { q } from "../api/queries";
 import { Brand } from "../gate/Brand";
-import { parts as joined, t, tn } from "../i18n";
+import { parts as joined, t } from "../i18n";
 import { useNow } from "../now";
 import { useManages } from "../shell/session";
 import { Waiting } from "../shell/states";
@@ -12,8 +13,14 @@ import { still } from "../thread/pace";
 import { Rosette } from "../thread/Rosette";
 import { ReadNotice } from "../threads/ReadNotice";
 import { dayLabel, hourMinute, lasted } from "../time";
-import { atPresent, begun, days, DAYS, faults, fromBefore, grouped, old, yet, type Day, type HealthPart, type Interruption, type PartState, type Past } from "./vitals";
-import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
+import { begun, days, DAYS, fromBefore, type Day, type Interruption, type Past } from "./before";
+import { useMends, type Mend } from "./mend";
+import { s } from "./said";
+import { howMany, word } from "./stands";
+import { atPresent, faults, grouped, old, standOf, working, yet, type HealthPart, type PartState } from "./vitals";
+import "./status.css";
+import { meaning } from "./why";
+import { known, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
 const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
 
@@ -31,7 +38,7 @@ const RINGS = [0, 5, -4.2, 3.4, -2.6, 1.8, -1, 0.5, 0].map((x) => ({ transform: 
 
 /** Whether every part of Nora works: each one a thread that runs to her. Whoever may manage finds the days before as well. */
 export function Status({ read }: { read: Schemas["health.list"] }) {
-  const now = useNow(), parts = atPresent(read, now), [first, ...more] = saying(parts), worst = faults(parts)[0], well = parts.filter((p) => p.state === "ok").length;
+  const now = useNow(), { parts, mend } = useMends(atPresent(read, now)), [first, ...more] = saying(parts), worst = faults(parts)[0], alone = worst?.parts.length === 1 ? worst.parts[0]! : null, { count, all } = working(parts);
   // Whether somebody sees more than others is hers to say: only then the days before are answered. While none of them can be read, it stands that they look after something.
   const manages = useManages(), { fuller, sewn } = useQueries({
     queries: manages ? parts.map((p) => q.interruptions(p.id)) : [],
@@ -45,8 +52,9 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
         <header>
           <div>
             <h2>{worst ? <button type="button" onClick={(e) => goTo(e.currentTarget, worst.parts[0]!.id)}>{first}</button> : first}</h2>
-            {worst?.parts.length === 1 && <p className="soft">{meaning(worst.parts[0]!)}</p>}
-            {(well < parts.length || unasked) && <p className="soft">{sentences([...more, well < parts.length && well && tn("status.rest", well), unasked && t("status.unasked")])}</p>}
+            {alone && <p className="soft">{meaning(alone, !!mend(alone))}</p>}
+            {alone && <Again mend={mend(alone)} />}
+            {(count < all || unasked) && <p className="soft">{sentences([...more, count > 0 && count < all && howMany(parts, true), unasked && t("status.unasked")])}</p>}
           </div>
           <Rosette size={132} />
         </header>
@@ -54,7 +62,7 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
         {grouped(parts).map(([group, all]) => (
           <section key={group}>
             <h3>{t(`status.group.${group}`)}</h3>
-            <ul>{all.map((part) => (manages ? <Remembered key={part.id} part={part} now={now} /> : <Part key={part.id} part={part} now={now} />))}</ul>
+            <ul>{all.map((part) => (manages ? <Remembered key={part.id} part={part} now={now} mend={mend(part)} /> : <Part key={part.id} part={part} now={now} />))}</ul>
           </section>
         ))}
       </div>
@@ -66,10 +74,12 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
 /** The mark of a part. */
 export function PartMark({ id }: Pick<HealthPart, "id">) { const on = platformOf(id), Icon = known(id) ? ICONS[id] : Wrench; return on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />; }
 /** How a part is now, in words, and for how long where that is known. */
-export function howLong(part: HealthPart, past: Past | null | undefined, now: number) { const since = begun(part, past); return yet(part) ? t("status.is.yet") : since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) }); }
+export function howLong(part: HealthPart, past: Past | null | undefined, now: number) { const since = begun(part, past), stand = standOf(part), is = word(stand); return since === null || yet(part) ? is : s(stand === "needs_you" ? "for.needs_you" : "for", { is, time: lasted(now - since) }); }
+/** The way to where it is let in again, beside what says that somebody has to. */
+const Again = ({ mend }: { mend: Mend | null }) => mend && <Link to={mend.to as never} className="mend" viewTransition>{mend.does}<ArrowRight className="i" aria-hidden="true" /></Link>;
 /** What a part is now, and for how long where that is known. */
-function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undefined; now: number }) {
-  const means = meaning(part);
+function Now({ part, past, now, mend }: { part: HealthPart; past?: Past | null | undefined; now: number; mend: Mend | null }) {
+  const means = meaning(part, !!mend);
   return (
     <>
       <PartMark id={part.id} />
@@ -79,26 +89,27 @@ function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undef
   );
 }
 
-const Part = ({ part, now }: { part: HealthPart; now: number }) => <li data-part={part.id} data-state={part.state}><div className="now-is" tabIndex={-1}><Now part={part} now={now} /></div><Stub state={part.state} /></li>;
+const Part = ({ part, now, mend = null }: { part: HealthPart; now: number; mend?: Mend | null }) => <li data-part={part.id} data-state={part.state}><div className="now-is" tabIndex={-1}><Now part={part} now={now} mend={mend} /></div><Again mend={mend} /><Stub state={part.state} /></li>;
 
 /** A part with its days before. Where Nora finds none to tell, it stands as it does for everybody. */
-function Remembered({ part, now }: { part: HealthPart; now: number }) {
+function Remembered({ part, now, mend }: { part: HealthPart; now: number; mend: Mend | null }) {
   const read = useQuery(q.interruptions(part.id)), past = read.data?.payload, { state } = part;
   // Its days are read less often than how it is, so once that is another they are read again.
   const was = useRef(state), { refetch } = read;
   useEffect(() => { if (was.current !== state) { was.current = state; void refetch(); } }, [state, refetch]);
-  if (read.data && !past) return <Part part={part} now={now} />;
+  if (read.data && !past) return <Part part={part} now={now} mend={mend} />;
   return (
     <li data-part={part.id} data-state={part.state}>
       <details>
         <summary>
-          <Now part={part} past={past} now={now} />
+          <Now part={part} past={past} now={now} mend={mend} />
           <ChevronDown className="i turn" aria-hidden="true" />
           <Seam days={past ? days(part, past, now) : []} />
         </summary>
         <Told read={read} />
         {past && <><Scale /><Interrupted part={part} all={past} now={now} stale={old(past.covers.until, now)} /></>}
       </details>
+      <Again mend={mend} />
       <Stub state={part.state} />
     </li>
   );
@@ -142,7 +153,7 @@ function Seam({ days: all }: { days: Day[] }) {
       <svg viewBox={`0 0 ${DAYS * 5} 20`} preserveAspectRatio="none">
         {(["none", "ok", "degraded", "unavailable"] as const).map((s) => <path key={s} data-state={s} d={all.map((d, i) => ((d.state ?? "none") === s ? STITCH[s](i * 5) : "")).join("")} />)}
       </svg>
-      {day && <span className="small" style={{ "--at": `${((at! + 0.5) / DAYS) * 100}%` } as CSSProperties}>{joined([dayLabel(day.at), day.state ? t(`status.is.${day.state}`) : t("status.notMeasured")])}</span>}
+      {day && <span className="small" style={{ "--at": `${((at! + 0.5) / DAYS) * 100}%` } as CSSProperties}>{joined([dayLabel(day.at), day.state ? word(standOf({ state: day.state, reason: null })) : t("status.notMeasured")])}</span>}
     </span>
   );
 }
@@ -162,7 +173,7 @@ function Interrupted({ part, all, now, stale }: { part: HealthPart; all: Past; n
           {all.items.map((gap) => (
             <li key={gap.since} data-state={gap.state}>
               <b>{span(gap)}</b>
-              <span className="small soft">{joined([t(`status.is.${gap.state}`), (gap.until || !stale) && !fromBefore(part, all, gap) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.since)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
+              <span className="small soft">{joined([word(standOf({ state: gap.state, reason: null })), (gap.until || !stale) && !fromBefore(part, all, gap) && lasted((gap.until ? Date.parse(gap.until) : now) - Date.parse(gap.since)), gap.reason && t(`status.why.${gap.reason}`)])}</span>
             </li>
           ))}
         </ol>

@@ -75,7 +75,7 @@ test("from nothing to her first answer: each is done right here, that is said, a
   await press(button(doing(), "It's mine"));
   await passed("Your own chat account", "A room", "2 steps are left.");
   // It is said in the room itself, so nobody has to look for its id.
-  expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends unit");
+  expect(doing().querySelector(".cp-say")!.textContent).toContain("register this room to the Friends group");
 }, 30_000);
 
 test("the sample says where she is written to as Nora does: once for each wait, by what opens a chat there, and of one platform not at first", async () => {
@@ -156,7 +156,7 @@ test("a Nora who has a model and whose key is paused is not said to start anew",
     connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "models.openrouter" ? { ...c, state: "paused" } : c)) }; },
   }));
   await open("set-up");
-  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
+  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Needs you, paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
 });
 
 test("what is written to her before she has a model waits for one, and is answered once she runs with it", async () => {
