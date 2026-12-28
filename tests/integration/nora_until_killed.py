@@ -15,11 +15,13 @@ from tests.integration.door_beside_nora_world import Beside, Signal
 async def main(config: Path, mark: Path) -> None:
     finish = WorkRunner._finish
 
-    async def _finish(self: WorkRunner, work: Any, state: str, *rest: Any) -> bool:
+    async def _finish(
+        self: WorkRunner, work: Any, state: str, *rest: Any, **more: Any,
+    ) -> bool:
         if (work.kind, state) == ("turn", "done"):
             mark.touch()  # noqa: ASYNC240 — she only waits for the kill after it
             await asyncio.Event().wait()
-        return await finish(self, work, state, *rest)
+        return await finish(self, work, state, *rest, **more)
 
     WorkRunner._finish = _finish  # type: ignore[method-assign]
     async with Beside(config, Signal(), "").nora():
