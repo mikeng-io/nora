@@ -421,17 +421,6 @@
     "excuse": "operational-metadata"
   },
   {
-    "module": "nora.infra.sql.aggregate_crossings",
-    "symbol": "SqlAggregateCrossings.publish_crossings",
-    "fingerprint": "8041fbe1dbedb5bd6e68",
-    "count": 1,
-    "tables": "presence_stays",
-    "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
-    "guard": "guarded",
-    "reachable_from": null,
-    "replaces": "119787c707d04b79e39c"
-  },
-  {
     "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.discard_rows",
     "fingerprint": "4776eba92003d2b13fcf",
@@ -440,16 +429,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the same exact batch of live rows retired or deleted in this transaction."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.presence_planes",
-    "fingerprint": "1752c84b17c516e0911a",
-    "count": 1,
-    "tables": "presence_derived_places, presence_stays, presence_trips",
-    "purpose": "Placement provenance for bounded presence evidence",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -486,6 +465,18 @@
     "tables": "presence_derived_places, presence_stays, presence_trips",
     "purpose": "Placement provenance for bounded presence evidence",
     "guard": "guarded"
+  },
+  {
+    "module": "nora.infra.sql.aggregate_writes",
+    "symbol": "AggregateWrites.presence_planes",
+    "fingerprint": "c7c6e2c3afd40df751f8",
+    "count": 1,
+    "tables": "presence_derived_places, presence_stays, presence_trips",
+    "purpose": "Placement provenance for bounded presence evidence",
+    "approved_rewrite": "held-rollup-coverage",
+    "guard": "guarded",
+    "replaces": "1752c84b17c516e0911a",
+    "replacement_reason": "The same guarded read, narrowed to a place of the unit that is written."
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
@@ -567,38 +558,8 @@
   },
   {
     "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.span_copies",
-    "fingerprint": "5103fdc90250450c33a2",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Reads the native placement key and its build copies for delete, relink, bucket writing, or registration. Consumers use only id and unit to reach the exact writes."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.span_copies",
-    "fingerprint": "5cfdf009bb1972115ce2",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Reads the native placement key and its build copies for delete, relink, bucket writing, or registration. Consumers use only id and unit to reach the exact writes."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
     "symbol": "AggregateWrites.store_presence",
     "fingerprint": "996b3a4864b1c8697c3c",
-    "count": 1,
-    "census_omission": true,
-    "guard": "excused",
-    "excuse": "write-base",
-    "proof": "Finds the native row being replaced and verifies whether the previous graph id retains another live placement before retirement."
-  },
-  {
-    "module": "nora.infra.sql.aggregate_writes",
-    "symbol": "AggregateWrites.store_presence",
-    "fingerprint": "b7fef06f94041abfc58f",
     "count": 1,
     "census_omission": true,
     "guard": "excused",
@@ -1982,16 +1943,6 @@
   },
   {
     "module": "nora.infra.sql.mobility",
-    "symbol": "SqlMobilityStore.tagged_places",
-    "fingerprint": "69dcd330d95c3d472207",
-    "count": 1,
-    "tables": "presence_places",
-    "purpose": "Tagged head match by subject/circle in collector/compute. **Cross-unit workflow.** Read separate unit placements for the authorized circle/subject and keep native input on the collector path.",
-    "approved_rewrite": "held-rollup-coverage",
-    "guard": "guarded"
-  },
-  {
-    "module": "nora.infra.sql.mobility",
     "symbol": "SqlMobilityStore.trips_for_subject",
     "fingerprint": "fa0b24d71afd624fe149",
     "count": 1,
@@ -2030,6 +1981,18 @@
     }
   },
   {
+    "module": "nora.infra.sql.mobility",
+    "symbol": "SqlMobilityStore.tagged_places",
+    "fingerprint": "4e1bf36c58461aadbe76",
+    "count": 1,
+    "tables": "presence_places",
+    "purpose": "Tagged head match by subject/circle in collector/compute. **Cross-unit workflow.** Read separate unit placements for the authorized circle/subject and keep native input on the collector path.",
+    "approved_rewrite": "held-rollup-coverage",
+    "guard": "guarded",
+    "replaces": "69dcd330d95c3d472207",
+    "replacement_reason": "The same guarded read leaves out the saved places of a unit that is off."
+  },
+  {
     "module": "nora.infra.sql.mobility_writes",
     "symbol": "MobilityWrites._save_identity",
     "fingerprint": "99240d26482be31d35be",
@@ -2038,25 +2001,6 @@
     "guard": "excused",
     "excuse": "write-lock",
     "proof": "Locks the exact placed native row whose identity will be rewritten in the same transaction."
-  },
-  {
-    "module": "nora.infra.sql.mobility_writes",
-    "symbol": "MobilityWrites.delete_corridors",
-    "fingerprint": "ef5ca08b473d5f1a9ab5",
-    "count": 1,
-    "tables": "presence_corridors",
-    "purpose": "Selects old registered rows for retirement by output generation",
-    "guard": "excused",
-    "reachable_from": null,
-    "excuse": "operational-metadata",
-    "proof": "The write reads a sequence for the exact corridor IDs it retires.",
-    "reclassification": {
-      "from": "open",
-      "to": "excused",
-      "reason": "The write reads a sequence for the exact corridor IDs it retires.",
-      "proof_kind": "structural-columns",
-      "owner": "d7d8c2311d5d78bc5ae7"
-    }
   },
   {
     "module": "nora.infra.sql.observation_heads",
@@ -6891,5 +6835,17 @@
     "excuse": "wake-bookkeeping",
     "reachable_from": null,
     "proof": "Tests whether the turn that opened one exact intention of a unit, or one it replaces, answered a live call; only pass names are compared and one yes or no is returned."
+  },
+  {
+    "module": "nora.infra.sql.aggregate_crossings",
+    "symbol": "SqlAggregateCrossings.publish_crossings",
+    "fingerprint": "75a576a49b65c84e301f",
+    "count": 1,
+    "tables": "presence_stays",
+    "purpose": "Crossings by tick with deduped stimuli; time index matters. **Cross-unit workflow.** Group source placements by authorized unit and publish the selected crossings locally.",
+    "guard": "guarded",
+    "reachable_from": null,
+    "replaces": "8041fbe1dbedb5bd6e68",
+    "replacement_reason": "The same guarded read, narrowed to the unit for which the stay is unusual."
   }
 ]
