@@ -10,6 +10,7 @@ owns:
 area: cognition
 links:
   - {to: docs/design/cognition/cycle.md, rel: uses}
+  - {to: docs/design/cognition/story.md, rel: uses}
   - {to: docs/design/cognition/loop.md, rel: uses}
   - {to: docs/design/cognition/retrieval.md, rel: uses}
   - {to: docs/design/cognition/execution.md, rel: uses}
@@ -46,9 +47,9 @@ flowchart TB
 
 | step | who | is given | leaves |
 |---|---|---|---|
-| **gather** | code | what came in, and the look around when it is due | gatherings, each with its [area](cycle.md#the-area) |
-| **notice** | model, one quick look | every gathering in short: what it holds, what it is joined to; and what is **in mind** | which deserve thought, and what each touches; two that belong together become one |
-| **think** | model, one gathering at a time | that gathering in full, what it touches, [what is between the people](relations.md), her lessons, her open intentions, what she can do | what she understood, and what she will do about it |
+| **gather** | code | what came in, and the look around when it is due | the [story](story.md), and in it the gatherings that are new, each with its [area](cycle.md#the-area) |
+| **notice** | model, one quick look | the story, and what is **in mind** | what is going on; which gatherings deserve thought, and what each touches; two that belong together become one |
+| **think** | model, one gathering at a time | the story around it, that gathering in full, what it touches, [what is between the people](relations.md), her lessons, her open intentions, what she can do | what she understood, and what she will do about it |
 | **settle** | code | what was written for each gathering | each gathering finished, passed over, or given back |
 
 | one day | among friends | at work |
@@ -93,6 +94,8 @@ different, since she last looked and against how it used to be:
 
 ## Gather
 
+Code composes the [story](story.md) first. A gathering is a part of it, whatever sources its events came from.
+
 | two changes share | gathered | among friends | at work |
 |---|---|---|---|
 | **something particular**: a thing, a matter, a note that is held | yes | the exam, the game | the contract, the release |
@@ -108,6 +111,8 @@ different, since she last looked and against how it used to be:
   never saw. A gathering too large to think about at once is split at its particular things.
 
 ## Notice
+
+First she finds out [what is going on](story.md#orientation), and then what of it matters.
 
 Without something to hold it against, nothing matters more than anything else. **In mind** are Nora's own wants,
 always; and, near what came in, what people want, what she [expects](expecting.md) and what she wants to
@@ -128,18 +133,19 @@ find out. A gathering deserves thought when it
 
 ## Think
 
-One gathering is before her as one picture: what is new in it, what was held, how it is joined, when it was. She
-answers six questions, and writes only what an answer changes:
+One gathering is before her as part of its [story](story.md): what is new in it, what was held, how it is joined, when it
+was. She answers two questions, and writes only what an answer changes:
 
-1. **What belongs together here, and why?**
-2. **What is behind it?** Where two things could be, she holds both.
-3. **Where was I wrong**, and what rested on it? Where she did something and can now see how it came out: was
-   it right, and why or why not?
-4. **If this is so, what will I see next, and by when?**
-5. **What do I want here, and what could I do for it?** Do they perhaps know, or have it in hand? She may commit, change or end an
-   [intention](graph.md#intentions), or leave it. This needs no news: an idea about what she has long known
-   is reason enough.
-6. **How should what I hold here stand now?** ([below](#organising-what-she-holds))
+1. **What happened, and why?**
+   - What belongs together here, and what is behind it? Where two things could be, she holds both.
+   - Where was I wrong, and what rested on it? Where she did something and can now see how it came out: was
+     it right, and why or why not?
+2. **What should happen?**
+   - If this is so, what will I see next, and by when?
+   - What would be good here, and is it mine to do? Do they perhaps know, or have it in hand? She may commit, change
+     or end an [intention](graph.md#intentions), or leave it; often nothing is needed. This needs no news: an idea about
+     what she has long known is reason enough.
+   - How should what I hold here stand now? ([below](#organising-what-she-holds))
 
 - **Understanding and deciding are one thought.** Handed to a later step, an idea that changed nothing in the
   graph would be lost on the way.
@@ -206,8 +212,8 @@ only written down teaches nothing.
 - **A gathering is finished when it has been thought about and decided**, or passed over. Each is settled by itself:
   when a reflection is cut off, what was finished stays finished, and the others are given back and come
   first the next time.
-- **It costs what matters, not what came in.** The quick look sees everything in short and may run on another model;
-  the thinking reads one gathering's messages in full, and never those of all.
+- **It costs what matters, not what came in.** The quick look reads the story and may run on another model;
+  the thinking opens one gathering at a time, and only those that deserve it.
 - **What was told in private stays there** ([principles](../principles.md)): it guides nothing elsewhere. A
   [direct room](../identity/direct-messages.md) has a reflection of its own.
 
@@ -215,12 +221,12 @@ only written down teaches nothing.
 
 - **One session over the whole list** was how it ran. It was told to record what changed, so it recorded, and it met
   each older thing only when a line led to it.
-- **Splitting by change, by room or by source** cuts one story apart ([loop](loop.md#passes)).
+- **Splitting by change, by room or by source** cuts one [story](story.md) apart ([loop](loop.md#passes)).
 - **Noticing apart from thinking**, because whoever has the whole picture open already works on it, and passing
   something over then feels like leaving work undone.
 - **One look for all wants**, not one for each: a year of new wants would otherwise fill every quiet day.
 - **A view of how things stand, not a counter on every belief.** Code reads no belief, so it cannot count what one
   expected; and thousands of watched beliefs would tell her less than one look at the table.
 
-**The reading that would reopen this**: one session given the same view and the same six questions understands as well,
+**The reading that would reopen this**: one session given the same story, the same view and the same two questions understands as well,
 and then the quick look goes; or what was passed over turns out, again and again, to be what was needed.

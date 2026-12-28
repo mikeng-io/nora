@@ -278,6 +278,7 @@
 | optional part | a process an instance may leave out, whose absence removes a capability or makes its reads unavailable and never stops the rest |  | [design/system/README.md](design/system/README.md) |
 | orchestrator |  |  | [engineering/orchestration.md](engineering/orchestration.md) |
 | organising | Nora putting what she holds in order: bringing together what is one thing, naming what has formed, ending what is over, seeing what is missing; it changes how her mind is arranged and makes nothing truer |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
+| orientation | what Nora makes of a story: what is going on, why, and where it is heading |  | [design/cognition/story.md](design/cognition/story.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
 | own site account | an account of Nora's on a site she reads, held by a signed-in browser and not by a messaging bridge |  | [design/social/accounts.md](design/social/accounts.md) |
@@ -412,6 +413,7 @@
 | statement source | how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict |  | [design/identity/access.md](design/identity/access.md) |
 | stimulus | a durable change that wakes the loops: a platform item, a watched source changing, an aggregate crossing its baseline, a presence change, the clock, a verdict, a correction or a pass's leftovers; code surfaces it and the model decides what it means |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | stop | a person's own act that ends an intention owed to them, effective when it is recorded |  | [design/web/threads.md](design/web/threads.md) |
+| story | everything Nora has to understand a stretch of time, from every source, composed by code into one account: who, what has been going on, what happened, how it stands now, her own part, and what is not known |  | [design/cognition/story.md](design/cognition/story.md) |
 | strong proof | a passkey or a second factor: what a person proves themselves with that no chat account receives |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
