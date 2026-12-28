@@ -21,6 +21,7 @@ import { AddPage } from "./AddRoom";
 import { Behaviour } from "./Behaviour";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
+import { Health } from "./Health";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
@@ -53,7 +54,7 @@ function Page({ page, item }: Shown) {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => item && !phone ? <Navigate to={addressOf("people") as never} search={((was: object) => ({ ...was, who: item })) as never} replace viewTransition={false} /> : <ManagePage key="people" view="people" {...within} who={item ?? who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
     connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
-    health: () => <Vitals title={p("page.health")} />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
+    health: () => (phone ? <Health /> : <Vitals title={p("page.health")} />), instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
   return <Area name={page} of={of} one={!!(item ?? who)}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
 }

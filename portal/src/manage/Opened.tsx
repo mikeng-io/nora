@@ -1,19 +1,22 @@
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
-import { useEffect, useRef, useState, type CSSProperties } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { Switch } from "@portal/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
-import { p as say } from "../panel/words";
+import { useOver } from "../panel/over";
+import { Placed } from "../panel/Placed";
+import { p as say, type Word } from "../panel/words";
 import { hue, nameOf as personOf, platformName } from "../shell/people";
+import { onPhone } from "../shell/phone";
 import { useMe } from "../shell/session";
 import { clock } from "../time";
-import { above, ALLOWS, effective, given, inTree, keepsOn, knowsRooms, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
+import { above, ALLOWS, allows, effective, given, inTree, keepsOn, knowsRooms, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
 import { around, called, GIVEN, keptBy, nameOf, notYet, partly, told } from "./Board";
 import { Changes } from "./Changes";
-import { letIn, spots, type There } from "./there";
+import { letIn, spots, standing, type There } from "./there";
 import { Sure, toNew, useManage, type Plan } from "./parts";
 
 /** What somebody may be given to look after a place by: what it is, what comes with it, and what is said before it is given. */
@@ -35,13 +38,17 @@ const OWN_BLOCKS: typeof BLOCKS = { speak: "manage.sure.own.listed.speak", view:
 const CHOICES: { value: Choice; Icon: LucideIcon; name: MessageKey }[] = [
   { value: "none", Icon: Minus, name: "manage.choice.none" }, { value: "look", Icon: Eye, name: "manage.choice.look" }, { value: "talk", Icon: MessageCircle, name: "manage.choice.talk" }, { value: "shut", Icon: Ban, name: "manage.given.shut" },
 ];
-/** What is asked about, with what is said of it besides. `ends`: what it was asked from goes away once it is done. */
-type Asked = { plan: Plan; ends: boolean; at: string; text: string | null; go: string | null; from: Element | null };
+/** What each of them means, for where there is room to say it. To let anyone talk shows them nothing. */
+const MEANS: Record<Choice, Word> = { none: "give.none", look: "give.look", talk: "give.talk", shut: "give.shut" };
+/** What is asked about, with what is said of it besides. `ends`: what it was asked from goes away once it is done. `to`: what was chosen, to show it as such until it is done or left. */
+type Asked = { plan: Plan; ends: boolean; to?: Choice | boolean | undefined; at: string; text: string | null; go: string | null; from: Element | null };
 
 /** One person, or anyone at all, opened in their row: what stands on each place, and what of it the one who asks may change. `able` is whether they have the proof that a change takes. */
 export function Opened({ who, member, unit, places, stands, able }: { who: Who; member: Somebody | undefined; unit: Place; places: Place[]; stands: Stands; able: boolean }) {
   const { manage, busy, failure, still } = useManage();
   const [asked, setAsked] = useState<Asked | null>(null);
+  /** On a phone each place is a row, and what can be chosen there opens from below. */
+  const phone = onPhone.use(), [over, to] = useOver(), [done, setDone] = useState<string | null>(null);
   const box = useRef<HTMLDivElement>(null), answer = useRef<HTMLDivElement>(null), whole = useRef<HTMLElement>(null);
   // The page of the instance leads to what stands on it, which is below all the rooms.
   useEffect(() => { if (location.hash === OF_WHOLE) whole.current?.scrollIntoView?.({ block: "center" }); }, []);
@@ -57,39 +64,51 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     const there = [...box.current!.querySelectorAll<HTMLElement>("[data-at]")].find((e) => e.dataset.at === at), now = document.activeElement;
     return there?.contains(now) ? now : there?.querySelector("[role=switch], [aria-pressed=true]") ?? there?.querySelector("[aria-pressed]") ?? null;
   };
-  const ask = (at: string, plan: Plan, text: string | null, go: string | null, ends = false, from = control(at)) => setAsked({ plan, ends, at, text, go, from });
+  const chose = useRef<Asked["to"]>(undefined);
+  const ask = (at: string, plan: Plan, text: string | null, go: string | null, ends = false, from = phone ? null : control(at)) => { setDone(null); setAsked({ plan, ends, at, text, go, from, to: chose.current }); };
   const does = async ({ at, plan, ends, from }: Asked) => {
     setLast(at);
     const end = await manage(plan);
+    // What was asked from below stands there until it is answered.
+    if (phone) { setAsked(null); if (end === "done") { setDone(at); to(null); } }
     if (end === "last") return ask(at, { ...plan, confirmed: true }, t("manage.sure.own.last", { unit: nameOf(plan.place) }), t("manage.keeps.takeLast"), true, from);
     if (end && typeof end === "object") return ask(at, end, t("manage.sure.theirs", { name }), t("manage.keeps.give"), false, from);
     if (end === "finishing") flushSync(() => setHeld((was) => new Set(was).add(plan.place.id)));
     // The keyboard stays by what was said of it. What it was on goes with one's own right, or while Nora finishes.
+    if (phone) return;
     if (end === "done" && ends) box.current?.closest("tr")?.previousElementSibling?.querySelector("button")?.focus();
     else if (document.activeElement === document.body) (from instanceof HTMLElement && from.isConnected ? from : answer.current)?.focus();
   };
   /** Goes back to where it was asked from, for the question goes away with what was pressed in it. */
-  const back = () => { if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); };
+  const back = () => { if (asked?.from instanceof HTMLElement) asked.from.focus(); setAsked(null); if (phone) to(null); };
   /** Ends what a member list holds only after that was said, for it takes a deny. */
   const blocked = (at: string, act: Plan, blocks: Action[]) => ask(at, act, t((blocks.length === 1 && (me ? OWN_BLOCKS : BLOCKS)[blocks[0]!]) || (me ? "manage.sure.own.listed" : "manage.sure.listed"), { name }), t(blocks.length === 1 ? "manage.blockHere" : shut));
   const sure = (at: string) => (
     <>
-      {asked?.at === at && <Sure key={asked.plan.proofs ? "theirs" : String(asked.plan.confirmed)} plan={asked.plan} places={places} name={name} go={asked.go} busy={busy} onGo={(theirs) => { back(); void does(theirs ? { ...asked, plan: { ...asked.plan, theirs } } : asked); }} onLeave={back}>{asked.text}</Sure>}
+      {asked?.at === at && <Sure key={asked.plan.proofs ? "theirs" : String(asked.plan.confirmed)} plan={asked.plan} places={places} name={name} go={asked.go} busy={busy} held={phone} onGo={(theirs) => { if (!phone) back(); void does(theirs ? { ...asked, plan: { ...asked.plan, theirs } } : asked); }} onLeave={back}>{asked.text}</Sure>}
       {last === at && <div ref={answer} tabIndex={-1}>{failure}</div>}
       {last === at && still && <p className="small" role="status">{still}</p>}
     </>
   );
+  /** What a change is done with. From below it is saved, as everything there is. */
+  const change = phone ? say("do.save") : t("manage.changeIt");
   const choose = (place: Place, choice: Choice) => {
+    chose.current = choice;
     const own = stands(who, place.id), revision = seen(own);
     // Anyone is let in to talk and to nothing else: to let them look is a choice of its own.
-    if (anyone) return ask(place.id, { place, revision, ops: toMake(own, who, place.id, [["speak", choice === "talk" ? "allow" : "unset"]]).ops, wanted: choice === "talk" ? ["speak"] : [] }, choice === "talk" ? t("manage.sure.anyone") : null, t("manage.changeIt"));
+    if (anyone) return ask(place.id, { place, revision, ops: toMake(own, who, place.id, [["speak", choice === "talk" ? "allow" : "unset"]]).ops, wanted: choice === "talk" ? ["speak"] : [] }, choice === "talk" ? t("manage.sure.anyone") : null, change);
     const { ops, blocks } = toChoose(own, who, place, choice), act: Plan = { place, revision, ops, wanted: ALLOWS[choice] };
     if (blocks.length) return blocked(place.id, act, blocks);
     // The list holds it and it is denied already, so there is nothing left to take back.
     if (!ops.length) return ask(place.id, act, t(me ? "manage.sure.own.stays" : "manage.sure.listed.stays", { name }), null);
-    if (choice === "shut" && place.kind !== "room") return ask(place.id, act, t(me ? "manage.sure.own.out" : "manage.sure.out", { name, place: nameOf(place) }), t(shut));
-    ask(place.id, act, me ? t("manage.sure.you") : null, t("manage.changeIt"));
+    if (choice === "shut" && place.kind !== "room") return ask(place.id, act, t(me ? "manage.sure.own.out" : "manage.sure.out", { name, place: nameOf(place) }), phone ? change : t(shut));
+    ask(place.id, act, me ? t("manage.sure.you") : null, change);
   };
+  /** What a row on a phone has whatever it is of. */
+  const row = (at: string) => ({ id: at, open: over === at, held: busy, saved: done === at && (still ? <span className="small">{still}</span> : true), onOpen: () => to(at), onLeave: () => { setAsked(null); to(null); }, asks: sure(at) });
+  /** What was chosen and is asked about, and else what holds. */
+  const shown = (holds: boolean, at: string) => (asked?.at === at && typeof asked.to === "boolean" ? asked.to : holds);
+  const inOne = (rows: ReactNode) => (phone ? <ul className="cp-lines">{rows}</ul> : rows);
   const kept = (action: Action, place: Place, title: string, note: string) => {
     const own = stands(who, place.id).filter((s) => s.action === action), wide = above(places, place).map((by) => ({ by, own: stands(who, by.id).filter((s) => s.action === action) })).filter((w) => w.own.length);
     const all = [...own, ...wide.flatMap((w) => w.own)], on = !!states(all, action) && !states(all, action, "deny"), at = `${action}-${place.id}`;
@@ -100,13 +119,20 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
     const fixed = suspended || others || wide.some((w) => states(w.own, action, "deny")) || (wide.length > 0 && !own.length) || !may(place, keeps ? "delegate" : "manage_grants");
     const turn = (to: boolean) => {
       if (busy) return;
+      chose.current = to;
       const { ops, blocks } = toMake(own, who, place.id, [[action, to ? "allow" : "unset"]]), act: Plan = { place, revision: seen(stands(who, place.id)), ops, wanted: to ? [action] : [] };
       if (blocks.length) return blocked(at, act, blocks);
       if (keeps && to) return ask(at, act, keeps.sure({ name, unit: nameOf(place) }), t("manage.keeps.give"));
       if (anyone && to) return ask(at, act, t("manage.sure.shown", { place: nameOf(place) }), t("manage.showIt"));
       if (keeps && me) return ask(at, act, t("manage.sure.own", { unit: nameOf(place) }), t("manage.keeps.take"), true);
-      ask(at, act, me ? t("manage.sure.you") : null, t("manage.changeIt"));
+      ask(at, act, me ? t("manage.sure.you") : null, change);
     };
+    const wider = wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })}</span>);
+    if (phone) return (
+      <Placed key={at} {...row(at)} name={title} holds={<span className={shown(on, at) ? "st" : "st soft"}>{t(shown(on, at) ? "manage.yes" : "manage.no")}</span>} {...(!fixed && { turn: shown(on, at), onTurn: (to: boolean) => { if (to === on) setAsked(null); else turn(to); }, off: !!keeps && !on && member?.ready === false })}
+        says={parts(wide.map((w) => t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })))}
+        about={<div className="cp-known">{note && <p className="soft">{note}</p>}{others && able && <span className="small">{t("manage.keeps.byOthers")}</span>}<Since own={own} places={places} />{wider}</div>} />
+    );
     return (
       <div key={at} data-at={at}>
         <div className="kept">
@@ -114,7 +140,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
             <b id={`k-${at}`}>{title}</b>{note && <span className="small soft">{note}</span>}
             {others && able && <span className="small">{t("manage.keeps.byOthers")}</span>}
             <Since own={own} places={places} />
-            {wide.map((w) => <span className="small soft" key={w.by.id}>{t("manage.over", { what: t(states(w.own, action, "deny") ? "manage.no" : "manage.yes"), place: nameOf(w.by) })}</span>)}
+            {wider}
           </div>
           {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch nativeButton render={<button type="button" />} aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
         </div>
@@ -137,9 +163,9 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
       <div>
         <div className="key">
           <h3>{t("manage.where")}</h3>
-          {choosing && <ul aria-hidden="true">{choices.map(({ value, Icon, name }) => <li key={value} data-choice={value}><Icon className="i" />{t(name)}</li>)}</ul>}
+          {choosing && !phone && <ul aria-hidden="true">{choices.map(({ value, Icon, name }) => <li key={value} data-choice={value}><Icon className="i" />{t(name)}</li>)}</ul>}
         </div>
-        <ul className="where">
+        <ul className={phone ? "cp-lines" : "where"}>
           {all.map(({ place, depth }) => {
             const own = stands(who, place.id), is = given(own), about = [place, ...above(places, place)];
             // What anyone may do holds for this person as well, unless it is denied them or they are suspended.
@@ -150,6 +176,15 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
             });
             const value = anyone ? (states(own, "speak") ? "talk" : "none") : choices.find((c) => c.value === is)?.value ?? null, choice = may(place, "manage_grants") && !suspended;
             // The choice is told by a mark alone, so what stands is said in words beside it. Of a shut-out the line about since when says it.
+            if (phone) {
+              const all = standing(stands, who, places, place), comes = given(all), wide = around(stands, who, places, place), chosen = asked?.at === place.id && typeof asked.to === "string" ? asked.to : value, stood = own.filter((s) => s.action === "speak" || (s.action === "view" && !anyone));
+              return (
+                <Placed key={place.id} {...row(place.id)} name={called(place)} deep={depth} says={parts([since(stood, places), notYet(stood), ...(own.length ? [] : wide), ...(comes === "none" ? too : [])])}
+                  holds={!readable(place) ? <span className="st soft">{t("manage.notShown")}</span> : <span className={comes === "none" ? "st soft" : allows(comes) ? "st" : "st refused"}>{parts([t(GIVEN[comes]), partly(all)])}</span>}
+                  about={(stood.length > 0 || wide.length > 0 || too.length > 0) && <div className="cp-known"><Since own={stood} places={places} />{[...wide, ...too].map((line) => <span className="small soft" key={line}>{line}</span>)}</div>}
+                  {...(readable(place) && choice && { choices: choices.map(({ value: v, name }) => ({ value: v, name: t(name), note: say(anyone && v === "talk" ? "give.anyone" : MEANS[v]) })), value: chosen, onChoose: (to: Choice) => { if (busy) return; if (to === value) setAsked(null); else choose(place, to); } })} />
+              );
+            }
             const said = parts([choice && is !== "none" && is !== "shut" && t(GIVEN[is]), partly(own)]);
             return (
               <li key={place.id} data-at={place.id} style={{ paddingLeft: depth * 16 }}>
@@ -179,7 +214,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
         <div>
           <h3>{t("manage.shown")}</h3>
           <p className="small soft">{t("manage.shownNote")}</p>
-          {all.filter(({ place }) => readable(place)).map(({ place }) => kept("view", place, called(place), ""))}
+          {inOne(all.filter(({ place }) => readable(place)).map(({ place }) => kept("view", place, called(place), "")))}
           <Changes who={who} unit={unit} places={places} />
         </div>
       ) : (
@@ -190,19 +225,18 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
               <ul className="accounts">{member.accounts.map((a) => <li key={a.platform} title={platformName(a.platform)}><Brand of={a.platform} />{a.label ?? (a.phone_ends ? t("manage.phoneEnds", { digits: a.phone_ends }) : platformName(a.platform))}</li>)}</ul>
             </section>
           )}
-          {unit.primary && unit.actions.includes("manage_grants") && <section className="alone">{kept("direct", unit, t("manage.privately"), t(me ? "manage.privatelyOwn" : "manage.privatelyNote", { name }))}</section>}
+          {unit.primary && unit.actions.includes("manage_grants") && <section className="alone">{inOne(kept("direct", unit, t("manage.privately"), t(me ? "manage.privatelyOwn" : "manage.privatelyNote", { name })))}</section>}
           {(own || within.length > 0) && (
             <section>
               <h3>{t("manage.keeps", { unit: nameOf(unit) })}</h3>
               {member?.ready === false && <p className="small">{t(me ? "manage.keeps.notReadyOwn" : places.some((p) => looksAfter(stands, who, places, p)) ? "manage.keeps.notReadyAtHost" : "manage.keeps.notReady", { name })}</p>}
-              {own && all4(unit)}
-              {within}
+              {inOne(<>{own && all4(unit)}{within}</>)}
             </section>
           )}
           <Changes who={who} unit={unit} places={places} />
         </div>
       )}
-      {top && <section className="cp-whole" ref={whole}><h3>{t("manage.keeps", { unit: nameOf(top) })}</h3><p className="small soft">{say("keeps.all", { name: nameOf(top) })}</p><div>{all4(top).map((one, n) => <div key={n}>{one}</div>)}</div></section>}
+      {top && <section className="cp-whole" ref={whole}><h3>{t("manage.keeps", { unit: nameOf(top) })}</h3><p className="small soft">{say("keeps.all", { name: nameOf(top) })}</p>{phone ? inOne(all4(top)) : <div>{all4(top).map((one, n) => <div key={n}>{one}</div>)}</div>}</section>}
       {!able && <p className="unserved small soft">{t("manage.notAble")}{!anyone && places.some((p) => p.actions.includes("manage_grants")) && <> <button type="button" onClick={toNew}>{t("manage.notHereHow")}</button></>}</p>}
     </div>
   );

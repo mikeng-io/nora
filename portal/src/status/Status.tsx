@@ -63,14 +63,18 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
   );
 }
 
+/** The mark of a part. */
+export function PartMark({ id }: Pick<HealthPart, "id">) { const on = platformOf(id), Icon = known(id) ? ICONS[id] : Wrench; return on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />; }
+/** How a part is now, in words, and for how long where that is known. */
+export function howLong(part: HealthPart, past: Past | null | undefined, now: number) { const since = begun(part, past); return yet(part) ? t("status.is.yet") : since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) }); }
 /** What a part is now, and for how long where that is known. */
 function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undefined; now: number }) {
-  const on = platformOf(part.id), Icon = known(part.id) ? ICONS[part.id] : Wrench, since = begun(part, past), means = meaning(part);
+  const means = meaning(part);
   return (
     <>
-      {on ? <Brand of={on} /> : <Icon className="i" aria-hidden="true" />}
+      <PartMark id={part.id} />
       <span className="says"><b>{nameOf(part)}</b>{means && <span className="small soft">{means}</span>}</span>
-      <span className="how small">{yet(part) ? t("status.is.yet") : since === null ? t(`status.is.${part.state}`) : t("status.for", { state: t(`status.is.${part.state}`), time: lasted(now - since) })}</span>
+      <span className="how small">{howLong(part, past, now)}</span>
     </>
   );
 }
@@ -92,15 +96,22 @@ function Remembered({ part, now }: { part: HealthPart; now: number }) {
           <ChevronDown className="i turn" aria-hidden="true" />
           <Seam days={past ? days(part, past, now) : []} />
         </summary>
-        <ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />
-        {read.isPending && <Waiting what={t("read.past")} many={1} />}
-        {past && <p className="scale small soft" aria-hidden="true"><span>{t("status.daysAgo", { count: DAYS })}</span><span>{t("status.today")}</span></p>}
-        {past && <Interrupted part={part} all={past} now={now} stale={old(past.covers.until, now)} />}
+        <Told read={read} />
+        {past && <><Scale /><Interrupted part={part} all={past} now={now} stale={old(past.covers.until, now)} /></>}
       </details>
       <Stub state={part.state} />
     </li>
   );
 }
+
+type Days = { data?: { payload: Past | null } | undefined; error: unknown; isPending: boolean; dataUpdatedAt: number };
+const Told = ({ read }: { read: Days }) => <><ReadNotice error={read.error} what={t("read.past")} shownAt={read.data && read.dataUpdatedAt} />{read.isPending && <Waiting what={t("read.past")} many={1} />}</>;
+const Scale = () => <p className="scale small soft" aria-hidden="true"><span>{t("status.daysAgo", { count: DAYS })}</span><span>{t("status.today")}</span></p>;
+/** The days before of one part, by itself where the page has only its row. */
+export const DaysBefore = ({ part, read, now }: { part: HealthPart; read: Days; now: number }) => {
+  const past = read.data?.payload;
+  return <div className="weft"><Told read={read} />{past && <><div><Seam days={days(part, past, now)} /><Scale /></div><Key /><Interrupted part={part} all={past} now={now} stale={old(past.covers.until, now)} /><p className="small soft">{t("status.fuller")}</p></>}</div>;
+};
 
 const STITCH: Record<Exclude<Day["state"], null> | "none", (x: number) => string> = {
   ok: (x) => `M${x + 1} 14L${x + 4} 6`,

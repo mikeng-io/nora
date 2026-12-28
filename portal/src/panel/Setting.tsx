@@ -136,7 +136,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ov
           {asks || <>
             {untaken && <p className="small cp-later">{untaken}</p>}
             {waits && <p className="small cp-later">{waits} {p("set.waitsNote")}</p>}
-            <div className="cp-whose"><span className="small soft">{whose}</span>{goesBack && (!standard || ignored !== null) && <Button type="button" variant="ghost" size="sm" onClick={back}>{p(ignored === null ? "set.back" : "set.drop")}</Button>}</div>
+            <div className="cp-set-by"><span className="small soft">{whose}</span>{goesBack && (!standard || ignored !== null) && <Button type="button" variant="ghost" size="sm" onClick={back}>{p(ignored === null ? "set.back" : "set.drop")}</Button>}</div>
           </>}
         </form>
       </Below>

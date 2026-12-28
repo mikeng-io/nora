@@ -1,6 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
-import { ArrowRight, Hourglass, Plus, Unplug } from "lucide-react";
+import { ArrowRight, Hourglass, Plus, SlidersHorizontal, Unplug } from "lucide-react";
 import { useState } from "react";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { isHere, managesRooms, type Place, type RoomSettings } from "../api/managed";
@@ -9,6 +9,9 @@ import { listed, parts, t } from "../i18n";
 import { inTree } from "../manage/access";
 import { nameOf } from "../manage/Board";
 import { platformName } from "../shell/people";
+import { onPhone } from "../shell/phone";
+import { Line, Lines } from "./Line";
+import { Narrow } from "./Narrow";
 import { Choice, Is } from "./parts";
 import { addressOfPlace, changes, whyNot } from "./registry";
 import { Finds, MANY, named, Over, SortBy, sorted, useSorts, type By } from "./sort";
@@ -30,21 +33,43 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
   const columns: By[] = [{ by: "name", name: p("rooms.name") }, { by: "hears", name: p("rooms.hears") }, { by: "where", name: p("rooms.where") }, { by: "unasked", name: p("rooms.unasked"), down: true }], sorts = useSorts(columns);
   // Put in another order or narrowed, a room stands by itself, and its server beside its name.
   const alone = !!sorts.sort || !!only || !!find.trim(), found = alone ? sorted(rooms.filter((x) => (!only || x.platform === only) && named(find, nameOf(x), lies(x) && nameOf(lies(x)!))), sorts.sort, worth) : here;
+  const everywhere = () => { setFind(""); show({ platform: undefined }); }, onWhich = on.length > 1 && <Choice named label={p("rooms.platform")} value={only ?? ALL} onChoose={(to) => show({ platform: to === ALL ? undefined : to })} items={[{ value: ALL, label: p("rooms.anyPlatform") }, ...on.map((x) => ({ value: x, label: platformName(x) }))]} />;
+  const phone = onPhone.use(), narrowed = pn("rooms.found", found.length), whose = !can && <p className="small soft">{managesRooms(unit) ? whyNot(unit) : t("manage.addRoomNote")}</p>;
+  if (phone) return (
+    <>
+      {rooms.length > MANY && <Finds label={p("rooms.find")} value={find} onFind={setFind} says={(find.trim() || only) && narrowed}><Narrow chosen={[only, sorts.sort].filter(Boolean).length} onClear={() => show({ platform: undefined, sort: undefined })}>{onWhich}<SortBy of={columns} sorts={sorts} /></Narrow></Finds>}
+      {!found.length ? <div className="cp-empty"><p>{here.length ? p("rooms.foundNone") : <><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</>}</p>{here.length > 0 && <Button variant="outline" onClick={everywhere}>{p("find.clear")}</Button>}</div> : <>
+        {/* What is in no server first, and then each server with what is in it. */}
+        {found.some((x) => alone || (x.kind === "room" && !lies(x))) && <Lines>{found.filter((x) => alone || (x.kind === "room" && !lies(x))).map((x) => <li key={x.id}><OneRoom room={x} of={alone ? lies(x) : undefined} /></li>)}</Lines>}
+        {!alone && found.filter((x) => x.kind === "space").map((server) => <Lines key={server.id}>
+          <li className="cp-server"><OneRoom room={server} /></li>
+          {found.filter((x) => lies(x) === server).map((x) => <li key={x.id} className="cp-inside"><OneRoom room={x} inside /></li>)}
+        </Lines>)}
+      </>}
+      {whose}
+      {(can || changes(top)) && <Lines>
+        {can && <li><Line to="/panel/rooms/new" media={<Plus className="i" aria-hidden="true" />} name={p("rooms.add")} /></li>}
+        {changes(top) && <li><Line to="/panel/rooms/new-group" media={<Plus className="i" aria-hidden="true" />} name={p("rooms.addGroup")} /></li>}
+        {can && unit.kind === "unit" && <li><Line to={addressOfPlace(unit.id)} media={<SlidersHorizontal className="i" aria-hidden="true" />} name={p("rooms.group")} /></li>}
+      </Lines>}
+      {gone.length > 0 && <Lines title={p("rooms.gone")} note={p("rooms.goneNote")}>{gone.map((x) => <li key={x.id}><Line to={addressOfPlace(x.id)} media={<Brand of={x.platform ?? ""} />} name={nameOf(x)} says={x.kind === "unit" ? p("rooms.kind.unit") : platformName(x.platform ?? "")} /></li>)}</Lines>}
+    </>
+  );
   return (
     <>
       <div className="cp-lead">
         <h2>{p("rooms.all")}</h2>
         {(can || changes(top)) && <div>{can && unit.kind === "unit" && <Link to={addressOfPlace(unit.id) as never} data-slot="button" className={cn(buttonVariants({ variant: "ghost" }))}>{p("rooms.group")}</Link>}{changes(top) && <AddTo to="new-group" name="rooms.addGroup" plain />}{can && here.length > 0 && <AddTo to="new" name="rooms.add" />}</div>}
       </div>
-      {rooms.length > MANY && <Finds label={p("rooms.find")} value={find} onFind={setFind} says={(find.trim() || only) && pn("rooms.found", found.length)}>{on.length > 1 && <Choice named label={p("rooms.platform")} value={only ?? ALL} onChoose={(to) => show({ platform: to === ALL ? undefined : to })} items={[{ value: ALL, label: p("rooms.anyPlatform") }, ...on.map((x) => ({ value: x, label: platformName(x) }))]} />}<SortBy of={columns} sorts={sorts} /></Finds>}
+      {rooms.length > MANY && <Finds label={p("rooms.find")} value={find} onFind={setFind} says={(find.trim() || only) && narrowed}>{onWhich}<SortBy of={columns} sorts={sorts} /></Finds>}
       {rooms.length > 1 && rooms.length <= MANY && <SortBy of={columns} sorts={sorts} />}
       {found.length ? (
         <ul className="rooms">
           <li className="columns">{columns.map((of) => <span key={of.by}><Over of={of} sorts={sorts} /></span>)}</li>
           {found.map((x) => (x.kind === "space" ? <Server key={x.id} server={x} /> : <Room key={x.id} room={x} inside={!alone && !!lies(x)} of={alone ? lies(x) : undefined} />))}
         </ul>
-      ) : here.length ? <div className="cp-empty"><p>{p("rooms.foundNone")}</p><Button variant="outline" onClick={() => { setFind(""); show({ platform: undefined }); }}>{p("find.clear")}</Button></div> : <div className="cp-empty"><p><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</p>{can && <AddTo to="new" name="rooms.add" />}</div>}
-      {!can && <p className="small soft">{managesRooms(unit) ? whyNot(unit) : t("manage.addRoomNote")}</p>}
+      ) : here.length ? <div className="cp-empty"><p>{p("rooms.foundNone")}</p><Button variant="outline" onClick={everywhere}>{p("find.clear")}</Button></div> : <div className="cp-empty"><p><b>{p("rooms.none")}</b> {can && p("rooms.noneNext")}</p>{can && <AddTo to="new" name="rooms.add" />}</div>}
+      {whose}
       {gone.length > 0 && (
         <section className="blk">
           <h2>{p("rooms.gone")}</h2>
@@ -94,6 +119,14 @@ function Room({ room, inside, of }: { room: Place; inside: boolean; /** Its serv
       {waiting && <p className="cp-do small">{p("rooms.waitsShort")} <span className="cp-go" aria-hidden="true">{p("rooms.how")}<ArrowRight className="i" /></span></p>}
     </li>
   );
+}
+
+/** A room or a server as a row on a phone. What she does there stands below its name, for by themselves the words of the columns say nothing. */
+function OneRoom({ room, inside = false, of }: { room: Place; inside?: boolean; of?: Place | undefined }) {
+  const { kind, platform, settings, server, waiting, retired, removed, listing } = room, there = !waiting && !retired && !removed;
+  const says = parts([of && nameOf(of), ...(!there ? [] : kind === "space" ? [server?.takes_new_channels && p("rooms.set.takes")] : settings ? [p(settings.ambient ? "rooms.does.all" : "rooms.does.addressed"), settings.location_disclosure && p("rooms.does.where"), settings.home_room && settings.proactive && p("rooms.does.unasked")] : []), listing === "unavailable" && t("manage.notListed")]);
+  // Inside its server the mark and the word for it would only be said over again.
+  return <Line to={addressOfPlace(room.id)} media={!inside && <><Brand of={platform ?? ""} /><span className="sr">{platformName(platform ?? "")}</span></>} name={nameOf(room)} says={says} value={!there && <StandsThere place={room} />} />;
 }
 
 /** What the head over the column says to the eye is said with each value to whoever hears it. */

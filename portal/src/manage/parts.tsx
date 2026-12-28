@@ -105,7 +105,7 @@ export function useManage() {
 const WILL: Record<ManageOp["kind"], MessageKey> = { allow: "manage.will.give", retract_allow: "manage.will.take", deny: "manage.will.shut", retract_deny: "manage.will.back" };
 
 /** Says who gets or loses what and where, before it is done, with what follows from it where that is more than it seems; or why it cannot be done. */
-export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: { children?: ReactNode; plan: Plan; places: Place[]; name: string; go: string | null; busy: boolean; onGo: (theirs?: string[]) => void; onLeave: () => void }) {
+export function Sure({ children, plan, places, name, go, busy, held = false, onGo, onLeave }: { children?: ReactNode; plan: Plan; places: Place[]; name: string; go: string | null; busy: boolean; /** Whether it is still asked here while that is on its way, and then it can't be left. */ held?: boolean; onGo: (theirs?: string[]) => void; onLeave: () => void }) {
   const [theirs, setTheirs] = useState<string[]>([]);
   const box = useRef<HTMLDivElement>(null), takes = plan.ops.some((op) => op.kind === "deny" || op.kind === "retract_allow");
   // The board is a box of its own height, so what is asked at its edge would open out of sight.
@@ -124,7 +124,7 @@ export function Sure({ children, plan, places, name, go, busy, onGo, onLeave }: 
       )}
       <div>
         {go && <Button variant={takes ? "destructive" : "default"} size="sm" disabled={busy || (!!plan.proofs && !theirs.length)} onClick={() => onGo(plan.proofs && theirs)}>{go}</Button>}
-        <Button variant="ghost" size="sm" autoFocus={!!plan.confirmed} onClick={onLeave}>{t("manage.leaveIt")}</Button>
+        <Button variant="ghost" size="sm" autoFocus={!!plan.confirmed} disabled={held && busy} onClick={onLeave}>{t("manage.leaveIt")}</Button>
       </div>
     </div>
   );

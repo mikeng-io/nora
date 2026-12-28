@@ -19,6 +19,9 @@ import "./panel.css";
 /** The pages in the parts people look for them in: who is there, how she works, what she did, and what she runs on. */
 const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections", "behaviour"], ["activity", "usage", "health"], ["instance", "set-up"]];
 
+/** What has an address in one of these is opened on the page itself, and leaves it by being closed. */
+const ON_PAGE: PageName[] = ["behaviour", "set-up"];
+
 /** The control panel's own menu, in place of the portal's. It names only the pages that are there for whoever looks, and the instance it is about. */
 export default function PanelMenu({ path, phone }: { path: string; phone: boolean }) {
   const { places, pages } = usePages(), others = useOthers(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`));
@@ -26,7 +29,7 @@ export default function PanelMenu({ path, phone }: { path: string; phone: boolea
   if (phone) {
     const open = PAGES.find(here);
     return (
-      <Bar page={open} name={name} inside={!!open && at !== addressOf(open)}>
+      <Bar page={open} name={name} inside={!!open && at !== addressOf(open) && !ON_PAGE.includes(open)}>
         <PhoneMenu label={p("menu")} rows={[
           { to: "/", name: p("back"), icon: back }, ...(pages ?? []).map((page) => ({ to: addressOf(page), name: <>{p(`page.${page}`)}{mark(page)}</>, icon: ICONS[page], here: here(page) })),
           ...others.map(({ name, url }) => ({ name: <AppName name={name} />, icon: agentIcon, does: () => openApp(url) })),

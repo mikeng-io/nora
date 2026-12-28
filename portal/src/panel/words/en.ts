@@ -1043,4 +1043,17 @@ export const en = {
   "own.again.silent": "She didn't answer in time. If no code comes either, ask again in a moment.",
   "own.again.still": "It still can't be told.",
   "own.asking": "She is asked where you can write to her. That can take a few seconds.",
+
+  "bar.average": "{amount} on average",
+  "rooms.does.all": "Takes in everything",
+  "rooms.does.addressed": "Takes in what is said to her",
+  "rooms.does.where": "may tell where people are",
+  "rooms.does.unasked": "writes by herself",
+  "rooms.set.asServer": "As its server",
+  "use.by": "By job, model, group or day",
+  "give.none": "Nothing is given here itself. What holds around it, or for anyone, holds here too.",
+  "give.look": "Its threads, pictures and documents can be seen here in the web app. Talking with Nora there isn't part of it.",
+  "give.talk": "Nora answers there. Its threads, pictures and documents can be seen too.",
+  "give.anyone": "Nora answers everybody there, also people nobody has added. Looking isn't part of it.",
+  "give.shut": "Nora doesn't answer there and shows nothing of it, whatever was given elsewhere.",
 };

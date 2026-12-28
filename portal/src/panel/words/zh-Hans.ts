@@ -1044,4 +1044,17 @@ export const hans: Said = {
   "own.again.silent": "她没能及时回应。如果也收不到代码，请稍后再试。",
   "own.again.still": "仍然无法得知。",
   "own.asking": "正在问她可以在哪里写消息给她，可能要几秒。",
+
+  "bar.average": "平均 {amount}",
+  "rooms.does.all": "接收全部内容",
+  "rooms.does.addressed": "只接收对她说的话",
+  "rooms.does.where": "可以透露大家的位置",
+  "rooms.does.unasked": "会主动发言",
+  "rooms.set.asServer": "跟随服务器",
+  "use.by": "按工作、模型、群组或日期",
+  "give.none": "这里没有另外设置。整个群组或任何人获得的权限，在这里同样有效。",
+  "give.look": "可以在这个网站查看那里的事情、图片和文档，但不包括和 Nora 对话。",
+  "give.talk": "Nora 会在那里回复，也可以查看那里的事情、图片和文档。",
+  "give.anyone": "Nora 会在那里回复所有人，包括没有人添加过的人，但不包括查看内容。",
+  "give.shut": "Nora 不会在那里回复，也不会显示任何内容，即使在其他地方另有权限。",
 };

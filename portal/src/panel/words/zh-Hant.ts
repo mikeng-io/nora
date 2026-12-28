@@ -1044,4 +1044,17 @@ export const hant: Said = {
   "own.again.silent": "她未能及時回應。如果也收不到代碼，請稍後再試。",
   "own.again.still": "仍然無法得知。",
   "own.asking": "正在問她可以在哪裏寫訊息給她，可能要幾秒。",
+
+  "bar.average": "平均 {amount}",
+  "rooms.does.all": "接收全部內容",
+  "rooms.does.addressed": "只接收對她說的話",
+  "rooms.does.where": "可以透露大家的位置",
+  "rooms.does.unasked": "會主動發言",
+  "rooms.set.asServer": "跟隨伺服器",
+  "use.by": "按工作、模型、群組或日子",
+  "give.none": "這裏沒有另外設定。整個群組或任何人獲得的權限，在這裏同樣有效。",
+  "give.look": "可以在這個網站查看那裏的事情、圖片和文件，但不包括和 Nora 對話。",
+  "give.talk": "Nora 會在那裏回覆，也可以查看那裏的事情、圖片和文件。",
+  "give.anyone": "Nora 會在那裏回覆所有人，包括沒有人加入過的人，但不包括查看內容。",
+  "give.shut": "Nora 不會在那裏回覆，也不會顯示任何內容，即使在其他地方另有權限。",
 };

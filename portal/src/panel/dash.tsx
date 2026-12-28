@@ -65,20 +65,21 @@ function Changed({ now, before, slower }: Change) {
   return <Badge variant="secondary">{!same && <Arrow aria-hidden="true" />}{same ? p("dash.same") : p(slower ? (by > 0 ? "dash.longer" : "dash.shorter") : by > 0 ? "dash.more" : "dash.less", { share: part(Math.abs(by), 1) })}</Badge>;
 }
 
-/** One figure of those that stand side by side. Its name leads to the page that has all of it. */
-export function Figure({ title, page, children }: { title: string; page: PageName; children: ReactNode }) {
-  const id = useId(), short = useContext(InShort), [open, setOpen] = useState(false);
-  if (short) return (
+/** One figure on a phone: its number, and from below what it is made of. */
+export function Tile({ title, of, to, children }: { title: string; /** What it is made of. */ of: ReactNode; /** The page that has all of it, where that is another. */ to?: PageName; children: ReactNode }) {
+  const id = useId(), [open, setOpen] = useState(false);
+  return (
     <section aria-labelledby={id} className="cp-tile">
       <h3 id={id}><button type="button" className="cp-over" aria-haspopup="dialog" onClick={() => setOpen(true)}>{title}</button></h3>
       {children}
-      <Below title={title} open={open} onOpen={setOpen}>
-        <InShort value={false}>{children}</InShort>
-        <p className="small soft">{p("dash.outside")}</p>
-        <Link to={addressOf(page) as never} className="cp-go">{p("bar.open", { page: p(`page.${page}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>
-      </Below>
+      <Below title={title} open={open} onOpen={setOpen}>{of}<p className="small soft">{p("dash.outside")}</p>{to && <Link to={addressOf(to) as never} className="cp-go">{p("bar.open", { page: p(`page.${to}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}</Below>
     </section>
   );
+}
+/** One figure of those that stand side by side. Its name leads to the page that has all of it. */
+export function Figure({ title, page, children }: { title: string; page: PageName; children: ReactNode }) {
+  const id = useId();
+  if (useContext(InShort)) return <Tile title={title} of={<InShort value={false}>{children}</InShort>} to={page}>{children}</Tile>;
   return <section aria-labelledby={id}><h3 id={id}><Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link></h3>{children}</section>;
 }
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };

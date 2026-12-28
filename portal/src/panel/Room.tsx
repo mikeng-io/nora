@@ -2,10 +2,11 @@ import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowLeft, Check, Plus, UsersRound } from "lucide-react";
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { Button, buttonVariants } from "@portal/ui/button";
 import { Checkbox } from "@portal/ui/checkbox";
 import { Input } from "@portal/ui/input";
+import { RadioGroup, RadioGroupItem } from "@portal/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Switch } from "@portal/ui/switch";
 import { isHere, managesRooms, readable, type Place } from "../api/managed";
@@ -19,9 +20,13 @@ import { Words } from "../manage/parts";
 import { RoomPeople } from "../manage/RoomPeople";
 import { useOnlyHere } from "../shell/onlyHere";
 import { nameOf as nameOfPerson, platformName } from "../shell/people";
+import { onPhone } from "../shell/phone";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { settle } from "../you/keyboard";
+import { Below } from "./Below";
+import { Line, Lines } from "./Line";
+import { useOver } from "./over";
 import { Facts, Head } from "./parts";
 import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registry";
 import { hears, StandsThere, tellsWhere, toolNames } from "./Rooms";
@@ -48,7 +53,7 @@ function One({ place, places }: { place: Place; places: Place[] }) {
   const { kind, waiting, removed, retired, settings, origin } = place, name = nameOf(place), unit = unitOf(places, place), server = places.find((x) => x.id === place.parent && x.kind === "space"), can = changes(place), inside = places.filter((x) => x.parent === place.id && x.kind !== "unit" && !x.removed);
   const mine = [...above(places, unit), unit, ...inTree(places, unit.id).map((x) => x.place)].filter(isHere);
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
-  const main = useRef<HTMLDivElement>(null), did = useRef(false), stands = `${!!waiting} ${!!removed} ${place.parent}`;
+  const phone = onPhone.use(), main = useRef<HTMLDivElement>(null), did = useRef(false), stands = `${!!waiting} ${!!removed} ${place.parent}`;
   useEffect(() => { if (did.current) settle(main.current); did.current = false; }, [stands]);
   const facts: [string, ReactNode][] = [
     [p("rooms.in"), kind !== "unit" && <Link to={addressOfPlace(unit.id) as never}>{nameOf(unit)}</Link>], [p("rooms.server"), server && <Link to={addressOfPlace(server.id) as never}>{nameOf(server)}</Link>],
@@ -67,7 +72,7 @@ function One({ place, places }: { place: Place; places: Place[] }) {
           {!can && <p className="small soft">{whyNot(place)}</p>}
           {kind !== "room" && isHere(place) && <section className="blk">
             <div className="cp-lead"><h2>{p("rooms.all")}</h2>{kind === "unit" && can && <Link to={"/panel/rooms/new" as never} search={{ group: place.id } as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{p("rooms.add")}</Link>}</div>
-            {inside.length ? <ul className="cp-rest">{inside.map((x) => <li key={x.id}><span className="tile"><Brand of={x.platform ?? ""} /></span><span><Link to={addressOfPlace(x.id) as never} className="cp-over">{nameOf(x)}</Link><span className="small soft">{kindOf(x)}</span></span>{(x.retired || x.waiting) && <StandsThere place={x} />}</li>)}</ul> : <p className="soft">{p("rooms.none")}</p>}
+            {inside.length && phone ? <Lines>{inside.map((x) => <li key={x.id}><Line to={addressOfPlace(x.id)} media={<Brand of={x.platform ?? ""} />} name={nameOf(x)} says={kindOf(x)} value={(x.retired || x.waiting) && <StandsThere place={x} />} /></li>)}</Lines> : inside.length ? <ul className="cp-rest">{inside.map((x) => <li key={x.id}><span className="tile"><Brand of={x.platform ?? ""} /></span><span><Link to={addressOfPlace(x.id) as never} className="cp-over">{nameOf(x)}</Link><span className="small soft">{kindOf(x)}</span></span>{(x.retired || x.waiting) && <StandsThere place={x} />}</li>)}</ul> : <p className="soft">{p("rooms.none")}</p>}
           </section>}
           {kind === "room" && isHere(place) && !retired && mine.some(readable) && <div className="blk"><RoomPeople room={place} unit={unit} places={mine} /></div>}
           {can && <Does place={place} places={places} unit={unit} inServer={!!server} onDo={() => { did.current = true; }} main={main} />}
@@ -111,6 +116,8 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
   const base: ResourceSettings = kind === "unit" ? { name: label } : { name: label, ...(settings && { purpose: settings.purpose ?? null, proactive: settings.home_room && settings.proactive, voice: settings.voice }), ...(shared && { takes_new_channels: shared.takes_new_channels }), ...(has && { ambient: inherits("ambient") ? null : has.ambient, location_disclosure: inherits("location_disclosure") ? null : has.location_disclosure, tools: inherits("tools") ? null : has.tools }) };
   // What is meant, with how it stood when that was begun. What stands otherwise by now is somebody else's doing, and is told before it is saved over.
   const [meant, setMeant] = useState<{ set: ResourceSettings; seen: string; was: ResourceSettings } | null>(null), [saved, setSaved] = useState(false), { ask, busy, noted, says, forget } = useRegistry(true), form = useRef<HTMLFormElement>(null);
+  /** On a phone each of them is a row, and is changed by itself over the page. `last` is the one that was open. */
+  const phone = onPhone.use(), [over, to] = useOver(), [last, setLast] = useState<string>();
   const draft = meant?.set ?? {}, now = { ...base, ...draft }, open = !!meant, meanwhile = !!meant && meant.seen !== place.revision, theirs = meanwhile ? KEYS.filter((key) => key in draft && !same(base[key], meant.was[key])) : [];
   useOnlyHere(open);
   // Somebody else set all of it just so, or an answer that never came was a yes: there is nothing left to save.
@@ -123,12 +130,12 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
       return Object.keys(set).length ? { set, seen: before?.seen ?? place.revision!, was: before?.was ?? base } : null;
     });
   };
-  const leave = () => { forget(); setMeant(null); settle(form.current); };
+  const leave = () => { forget(); setMeant(null); if (phone) to(null); else settle(form.current); };
   const save = async (e: FormEvent) => {
     e.preventDefault();
     if (!open || busy) return;
     const { proactive, name, purpose, ...rest } = draft, set: ResourceSettings = { ...rest, ...(name !== undefined && { name: name?.trim() || null }), ...(purpose !== undefined && { purpose: purpose?.trim() || null }), ...(proactive !== undefined && { proactive, ...(proactive && !settings?.home_room && { home_room: true }) }) };
-    if ((await ask({ kind: "change_resource", subject: place.id, revision: place.revision!, set }))?.outcome.match(/^(complete|incomplete)$/)) { setMeant(null); setSaved(true); settle(form.current); }
+    if ((await ask({ kind: "change_resource", subject: place.id, revision: place.revision!, set }))?.outcome.match(/^(complete|incomplete)$/)) { setMeant(null); setSaved(true); if (phone) to(null); else settle(form.current); }
   };
   const within = inTree(places, unit.id).map((x) => x.place).filter((x) => x.id !== place.id && !x.retired), home = within.find((x) => x.settings?.home_room && x.settings.proactive), heard = within.find((x) => x.parent === place.parent && x.settings?.voice);
   const follows = [
@@ -136,13 +143,37 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
     draft.ambient && p(kind === "space" ? "rooms.will.allServer" : "rooms.will.all"), draft.ambient === null && serverHas(server)?.ambient && p("rooms.will.all"), (draft.location_disclosure || (draft.location_disclosure === null && serverHas(server)?.location_disclosure)) && p("rooms.will.where"),
     draft.proactive && home && p("rooms.will.unasked", { room: nameOf(home) }), draft.voice && heard && p("rooms.will.voice", { room: nameOf(heard) }), draft.takes_new_channels !== undefined && p(draft.takes_new_channels ? "rooms.will.takes" : "rooms.will.takesNot"),
   ].filter((line): line is string => !!line);
-  const row = (key: string, name: string, about: string, control: (says: { "aria-labelledby": string; "aria-describedby": string }) => ReactNode) => <li key={key}><div className="cp-line"><div className="cp-does"><b id={`${uid}-${key}`}>{name}</b><span className="small soft" id={`${uid}-${key}-does`}>{about}</span></div><div className="cp-holds">{control({ "aria-labelledby": `${uid}-${key}`, "aria-describedby": `${uid}-${key}-does` })}</div></div></li>;
+  /** What holds, with what comes from the server. */
+  const holds: ResourceSettings = { ...base, ...(has && { ambient: has.ambient, location_disclosure: has.location_disclosure, tools: has.tools }) };
+  const keys = { onSubmit: (e: FormEvent) => void save(e), onKeyDown: (e: KeyboardEvent) => { if (e.key === "Escape" && open && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); } };
+  const opens = (key: string) => { setLast(key); to(key); };
+  /** `flag`: whether it is turned by a switch, which its row on a phone has too. */
+  const row = (key: string, of: keyof ResourceSettings, name: string, about: string, control: (says: { "aria-labelledby": string; "aria-describedby": string }) => ReactNode, flag?: (says: object) => ReactNode) => phone ? (
+    <li key={key}>
+      <Line name={name} onOpen={() => opens(key)} value={!flag && (of === "name" && !label ? place.name : tells(of, holds))} says={<><span role="status" className="cp-said">{saved && !open && last === key && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>}</span>{(of === "ambient" || of === "location_disclosure" || of === "tools") && inherits(of) && p("rooms.set.asServer")}</>}>{flag?.({ "aria-label": name })}</Line>
+      {saved && !open && last === key && says}
+      <Below title={<span id={`${uid}-${key}`}>{name}</span>} open={over === key} held={busy} onOpen={(is) => { if (is) opens(key); else leave(); }}>
+        <form className="cp-change-it" {...keys}>
+          <p className="soft" id={`${uid}-${key}-does`}>{about}</p>
+          {control({ "aria-labelledby": `${uid}-${key}`, "aria-describedby": `${uid}-${key}-does` })}
+          {open ? <div className="cp-ask swap">
+            {meanwhile && <p role="status"><b>{p(theirs.length ? "rooms.meanwhile" : "rooms.meanwhileElse")}</b> {theirs.map((key) => p("rooms.meanwhileNow", { what: p(key === "name" && kind === "unit" ? "rooms.set.unitName" : CALLED[key]!), now: tells(key, base) })).join(" ")}</p>}
+            {follows.length > 0 && <p role="status">{follows.join(t("join.sentences"))}</p>}
+            {says}
+            {!noted && <div><Button type="submit" size="sm" disabled={busy}>{p(meanwhile ? "set.allTheSame" : "do.save")}</Button><Button type="button" variant="ghost" size="sm" onClick={leave}>{p("do.leave")}</Button></div>}
+          </div> : null}
+        </form>
+      </Below>
+    </li>
+  ) : <li key={key}><div className="cp-line"><div className="cp-does"><b id={`${uid}-${key}`}>{name}</b><span className="small soft" id={`${uid}-${key}-does`}>{about}</span></div><div className="cp-holds">{control({ "aria-labelledby": `${uid}-${key}`, "aria-describedby": `${uid}-${key}-does` })}</div></div></li>;
   const chooses = (key: "ambient" | "location_disclosure", word: (yes: boolean) => string, may: boolean) => (s: object) => {
     const value = now[key], items = [...(server ? [{ value: "server", label: p("rooms.set.server", { value: word(!!serverHas(server)?.[key]) }) }] : []), { value: "yes", label: word(true) }, { value: "no", label: word(false) }];
     if (!may) return <><strong>{word(!!has?.[key])}</strong><span className="small soft">{p("rooms.set.instance")}</span></>;
+    if (phone) return <RadioGroup {...s} className="cp-any" readOnly={busy} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}>{items.map((i) => <label key={i.value} className="cp-way-of"><RadioGroupItem value={i.value} /><span>{i.label}</span></label>)}</RadioGroup>;
     return <Select items={items} readOnly={busy} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}><SelectTrigger {...s}><SelectValue /></SelectTrigger><SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent></Select>;
   };
-  const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may ? <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
+  const turned = (key: "proactive" | "voice" | "takes_new_channels", may: boolean, row: string) => phone && may ? (s: object) => <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => { put(key, on); opens(row); }} /> : undefined;
+  const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may && phone ? <label className="cp-way-of cp-turn"><span>{t(now[key] ? "manage.yes" : "manage.no")}</span><Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /></label> : may ? <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
   const writes = (key: "name" | "purpose", max: number, hint?: string) => (s: object) => <Input className="cp-text" {...s} readOnly={busy} autoComplete="off" maxLength={max} placeholder={hint} value={now[key] ?? ""} onChange={(e) => put(key, e.target.value === "" ? null : e.target.value)} />;
   const tells = (key: keyof ResourceSettings, is: ResourceSettings) => {
     const as = (word: (of: NonNullable<Place["server"]> | ResourceSettings) => string) => (is[key] === null ? p("rooms.set.server", { value: word(serverHas(server)!) }) : word(is));
@@ -151,25 +182,29 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
     if (key === "tools") return as((of) => toolNames(of.tools ?? [], all));
     return key === "name" || key === "purpose" ? (is[key] ?? p("set.nothing")) : t(is[key] ? "manage.yes" : "manage.no");
   };
+  const rows = (
+    <>
+      {kind === "unit" ? row("name", "name", p("rooms.set.unitName"), p("rooms.set.unitNameNote"), writes("name", 100)) : row("name", "name", p("rooms.set.name"), p("rooms.set.nameNote", { platform: platformName(platform ?? "") }), writes("name", 100, place.name ?? undefined))}
+      {settings && row("purpose", "purpose", p("rooms.set.purpose"), p("rooms.set.purposeNote"), writes("purpose", 200))}
+      {has && row("ambient", "ambient", p("rooms.set.ambient"), p("rooms.set.ambientNote"), chooses("ambient", hears, true))}
+      {has && row("where", "location_disclosure", p("rooms.set.where"), p("rooms.set.whereNote"), chooses("location_disclosure", tellsWhere, mayAll))}
+      {settings && row("unasked", "proactive", p("rooms.set.unasked"), home && !(settings.home_room && settings.proactive) ? p("rooms.set.unaskedNow", { room: nameOf(home) }) : p("rooms.set.unaskedNote"), turns("proactive", mayOne || settings.home_room), turned("proactive", mayOne || settings.home_room, "unasked"))}
+      {settings && server && row("voice", "voice", p("rooms.set.voice"), heard && !settings.voice ? p("rooms.set.voiceNow", { room: nameOf(heard) }) : p("rooms.set.voiceNote"), turns("voice", mayOne), turned("voice", mayOne, "voice"))}
+      {shared && row("takes", "takes_new_channels", p("rooms.set.takes"), p("rooms.set.takesNote"), turns("takes_new_channels", true), turned("takes_new_channels", true, "takes"))}
+      {has && row("tools", "tools", p("rooms.set.tools"), p("rooms.set.toolsNote"), (s) => (!mayAll ? <><strong>{toolNames(has.tools, all)}</strong><span className="small soft">{p("rooms.set.instance")}</span></> : (
+        <div className="cp-tools" role="group" {...s}>
+          {server && <label><Checkbox readOnly={busy} checked={now.tools !== null} onCheckedChange={(on) => put("tools", on ? (serverHas(server)?.tools ?? []) : null)} /><span>{p("rooms.set.ownTools")}</span></label>}
+          {now.tools ? all.map((tool) => <label key={tool.id}><Checkbox readOnly={busy} checked={now.tools!.includes(tool.id)} onCheckedChange={(on) => put("tools", on ? [...now.tools!, tool.id].sort() : now.tools!.filter((x) => x !== tool.id))} /><span>{tool.name}</span></label>) : <span className="small soft">{p("rooms.set.server", { value: toolNames(serverHas(server)?.tools ?? [], all) })}</span>}
+        </div>
+      )))}
+    </>
+  );
+  if (phone) return <Lines title={kind !== "unit" && p("rooms.how.title")} note={kind === "space" && p("rooms.how.serverNote")}>{rows}</Lines>;
   return (
-    <form ref={form} tabIndex={-1} className="blk cp-how-set" onSubmit={(e) => void save(e)} onKeyDown={(e) => { if (e.key === "Escape" && open && (e.target as Element).getAttribute("aria-expanded") !== "true") leave(); }}>
+    <form ref={form} tabIndex={-1} className="blk cp-how-set" {...keys}>
       {kind !== "unit" && <h2>{p("rooms.how.title")}</h2>}
       {kind === "space" && <p className="small soft">{p("rooms.how.serverNote")}</p>}
-      <ul className="cp-sets">
-        {kind === "unit" ? row("name", p("rooms.set.unitName"), p("rooms.set.unitNameNote"), writes("name", 100)) : row("name", p("rooms.set.name"), p("rooms.set.nameNote", { platform: platformName(platform ?? "") }), writes("name", 100, place.name ?? undefined))}
-        {settings && row("purpose", p("rooms.set.purpose"), p("rooms.set.purposeNote"), writes("purpose", 200))}
-        {has && row("ambient", p("rooms.set.ambient"), p("rooms.set.ambientNote"), chooses("ambient", hears, true))}
-        {has && row("where", p("rooms.set.where"), p("rooms.set.whereNote"), chooses("location_disclosure", tellsWhere, mayAll))}
-        {settings && row("unasked", p("rooms.set.unasked"), home && !(settings.home_room && settings.proactive) ? p("rooms.set.unaskedNow", { room: nameOf(home) }) : p("rooms.set.unaskedNote"), turns("proactive", mayOne || settings.home_room))}
-        {settings && server && row("voice", p("rooms.set.voice"), heard && !settings.voice ? p("rooms.set.voiceNow", { room: nameOf(heard) }) : p("rooms.set.voiceNote"), turns("voice", mayOne))}
-        {shared && row("takes", p("rooms.set.takes"), p("rooms.set.takesNote"), turns("takes_new_channels", true))}
-        {has && row("tools", p("rooms.set.tools"), p("rooms.set.toolsNote"), (s) => (!mayAll ? <><strong>{toolNames(has.tools, all)}</strong><span className="small soft">{p("rooms.set.instance")}</span></> : (
-          <div className="cp-tools" role="group" {...s}>
-            {server && <label><Checkbox readOnly={busy} checked={now.tools !== null} onCheckedChange={(on) => put("tools", on ? (serverHas(server)?.tools ?? []) : null)} /><span>{p("rooms.set.ownTools")}</span></label>}
-            {now.tools ? all.map((tool) => <label key={tool.id}><Checkbox readOnly={busy} checked={now.tools!.includes(tool.id)} onCheckedChange={(on) => put("tools", on ? [...now.tools!, tool.id].sort() : now.tools!.filter((x) => x !== tool.id))} /><span>{tool.name}</span></label>) : <span className="small soft">{p("rooms.set.server", { value: toolNames(serverHas(server)?.tools ?? [], all) })}</span>}
-          </div>
-        )))}
-      </ul>
+      <ul className="cp-sets">{rows}</ul>
       {open && (
         <div className="cp-ask cp-saves swap">
           {meanwhile && <div role="status"><b>{p(theirs.length ? "rooms.meanwhile" : "rooms.meanwhileElse")}</b>{theirs.length > 0 && <ul className="cp-also">{theirs.map((key) => <li key={key}>{p("rooms.meanwhileNow", { what: p(key === "name" && kind === "unit" ? "rooms.set.unitName" : CALLED[key]!), now: tells(key, base) })}</li>)}</ul>}</div>}
