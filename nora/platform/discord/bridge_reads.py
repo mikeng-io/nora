@@ -20,6 +20,7 @@ from nora.platform.bridge.contract import (
 from nora.platform.discord.channels import ClientChannelDirectory, placement_of
 from nora.platform.discord.discord_presence import DiscordPresence
 from nora.platform.discord.mention_resolve import member_names
+from nora.platform.discord.roster import channel_readers
 from nora.platform.discord.voice_presence import DiscordVoicePresence
 from nora.web.v1 import RoomRef
 
@@ -102,18 +103,19 @@ class DiscordReads:
             server=server)]
 
     async def members(self, query: PlatformMembersQuery) -> Sequence[PlatformMemberItem] | None:
-        """The members of the server, also for a room: Discord tells who may read a channel only
-        by its permissions, and one too many never lets anybody read more."""
+        """The members of the server. Asked of a room, each says whether they may read it."""
         guild_id = _halves(query.room)[0] if query.room is not None else str(query.within)
         rows = self._member_rows(guild_id)
-        if rows is None:
+        readers = None if query.room is None else channel_readers(self._client(), query.room)
+        if rows is None or (query.room is not None and readers is None):
             return None
         told = []
         for row in rows:
             user, names = row["user"], member_names(row)
             told.append(PlatformMemberItem(
                 id=user["id"], name=names[0] if names else None, names=list(names),
-                accounts=[user["id"]], bot=bool(user["bot"] or user["system"])))
+                accounts=[user["id"]], bot=bool(user["bot"] or user["system"]),
+                in_room=None if readers is None else user["id"] in readers))
         return told
 
     async def activity(self, query: PlatformActivityQuery) -> Sequence[PlatformActivityItem] | None:

@@ -430,10 +430,15 @@ class FakeDiscordChannel(discord.abc.Messageable):
         self.type = SimpleNamespace(value=type_value)
         self.parent_id = None
         self.members: list = []
+        #: Ids of who may not read it; everybody else on the server may.
+        self.closed_to: set[int] = set()
         self.send = AsyncMock(return_value=SimpleNamespace(
             id=4242, created_at=datetime.now(UTC)))
         self.typing = AsyncMock()
         self.fetch_message = AsyncMock()
+
+    def permissions_for(self, member: FakeDiscordMember) -> SimpleNamespace:
+        return SimpleNamespace(view_channel=member.id not in self.closed_to)
 
 
 class FakeDiscordMember:

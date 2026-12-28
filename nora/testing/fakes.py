@@ -604,8 +604,7 @@ class FakeRecordStore:
 
 
 class FakeRosterSource:
-    """Model both an unreadable daemon and an unlisted conversation as unavailable. Neither proves
-    an empty roster."""
+    """An unreadable daemon and an unlisted conversation are both unavailable: neither is empty."""
 
     platform = "signal"
 
@@ -615,9 +614,10 @@ class FakeRosterSource:
         groups: dict[str, tuple[frozenset[str], ...]] | None = None,
         fail: bool = False, names: dict[str, tuple[str, ...]] | None = None,
         platform: str = "signal", room_name: str = "", server_name: str = "",
+        outside: frozenset[str] = frozenset(),
     ) -> None:
         self.platform, self.room_name, self.server_name = platform, room_name, server_name
-        self.groups = groups or {}
+        self.groups, self.outside = groups or {}, outside
         self.fail, self.names = fail, names or {}
         self.calls: list[str] = []
 
@@ -625,7 +625,7 @@ class FakeRosterSource:
         self.calls.append(conversation_id)
         if self.fail or conversation_id not in self.groups:
             return Roster(available=False)
-        return Roster(True, tuple(self.groups[conversation_id]), dict(self.names),
+        return Roster(True, tuple(self.groups[conversation_id]), dict(self.names), self.outside,
                       room_name=self.room_name, server_name=self.server_name)
 
 

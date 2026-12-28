@@ -761,10 +761,8 @@ class IdentityAccess:
         """A read waits for no writer: no managed mutation lock is held. The grant store keeps
         an answer only if no grant write overlapped it, else every verdict is unavailable and
         each room's members are `None` (deny)."""
-        try:
-            circles = await self._presence_accounts.current_circles()
-        except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
-            circles = {}
+        accounts = self._presence_accounts
+        circles = {} if accounts is None else await accounts.circles_or_none()
         identities = await self._bindings.persons()
         # A portal room is asked nothing: its people are its holder alone. The lists come before
         # the people, because one that is just taken over lowers its count last.
@@ -797,4 +795,5 @@ class IdentityAccess:
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,
-            tuple(p for p in circles.values() if p), aliases, unknown, unnamed)
+            tuple(p for p in (circles or {}).values() if p), aliases, unknown, unnamed,
+            circles_unread=circles is None)

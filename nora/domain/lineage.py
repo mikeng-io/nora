@@ -324,6 +324,7 @@ class RenderRoom:
     content_checks: bool = True
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
     unknown_members: bool = False  # some room's members could not be read just now
+    circles_unread: bool = False  # nor who shares where they are
 
     def canonical(self, person_id: str) -> str:
         return self.aliases.get(person_id, person_id)
@@ -334,7 +335,7 @@ class RenderRoom:
             live=replace(live, person_ids=frozenset(self.canonical(p) for p in live.person_ids))
             if live is not None else None, aliases=self.aliases,
             mode=self.mode, content_checks=self.content_checks,
-            unknown_members=self.unknown_members,
+            unknown_members=self.unknown_members, circles_unread=self.circles_unread,
         )
 
     def resolve(self, ref: str | None) -> tuple[RoomFacts, ...]:
@@ -393,3 +394,5 @@ class LineageSnapshot:
     #: Rooms closed only because their list, or their server's, has somebody who is nobody she
     #: knows, or has no count.
     unnamed: frozenset[str] = frozenset()
+    #: Who shares where they are could not be read, so `circles` is empty.
+    circles_unread: bool = False

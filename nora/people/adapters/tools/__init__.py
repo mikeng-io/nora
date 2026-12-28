@@ -24,11 +24,9 @@ def _make_member_list(deps):
         here.
 
         SHOULD: call it rather than guess from the transcript. People who have not
-        spoken lately are still here, and people named in a message may not be. `scope`
-        says what the platform's roster actually covers; on Discord the member list is
-        the whole server's, which can exceed this channel's audience.
+        spoken lately are still here, and people named in a message may not be.
 
-        Returns `status`: ok (`members`, `scope`) or unavailable (`note`)."""
+        Returns `status`: ok (`members`) or unavailable (`note`)."""
         view = await room.members()
         if not view.available:
             _record_room(metrics, "member_list", "unavailable")
@@ -50,12 +48,6 @@ def _make_member_list(deps):
             # A count, never the ids: the only thing Nora holds for these
             # accounts is a phone number or an ACI, kept off the wire.
             "members_i_have_no_name_for": view.unnamed,
-            # Discord exposes guild membership, which may exceed the channel audience.
-            "scope": (
-                "this Discord server's member list, which can exceed this channel's audience"
-                if room.platform == "discord"
-                else "this conversation"
-            ),
         }
 
     return member_list

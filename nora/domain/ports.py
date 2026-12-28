@@ -222,13 +222,13 @@ class EngagementRequest:
 
 @dataclass(frozen=True)
 class Roster:
-    """Current platform room membership, or an unavailable read. An available roster can be empty.
-    ID forms such as a phone number and an ACI stay grouped as one member. The names are the
-    platform's own for the room and its server, "" where it did not say."""
+    """Who is in a room, or an unavailable read. One member's id forms stay grouped."""
 
     available: bool
     members: tuple[frozenset[str], ...] = ()
     member_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
+    # Of `members`, ids of who may not read the room: a Discord list is its whole server's.
+    outside: frozenset[str] = field(default=frozenset(), compare=False)
     room_name: str = field(default="", compare=False)
     server_name: str = field(default="", compare=False)
 

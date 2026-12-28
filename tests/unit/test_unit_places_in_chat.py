@@ -4,17 +4,20 @@ stands in for a name of the household's. Driven through her own tools."""
 from __future__ import annotations
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
 
 import pytest
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
 from nora.domain.presence import SavedPlace
 from nora.location.domain.saved_places import UnitPlace
 from nora.obs.metrics import Metrics
+from tests.builders import room_lineage
 from tests.test_whereis import GRANT, MILES, NORA, STRANGER, _room
 from tests.test_whereis import persons as persons
 from tests.unit.test_route_bound_place import _Routes
@@ -49,7 +52,8 @@ def _tools(
     persons: Any, own: tuple[UnitPlace, ...] | None = (), *,
     provider: dict[str, tuple[str, ...]] | None = None, unread: bool = False,
     members: tuple[Any, ...] = (MILES, GRANT, NORA), circles: tuple[Circle, ...] = (FIRST, SECOND),
-    unit: str | None = UNIT, wired: bool = True, **more: Any,
+    unit: str | None = UNIT, wired: bool = True, location: bool = True, fail: bool = False,
+    **more: Any,
 ) -> tuple[Callable[..., Any], Callable[..., Any], _Routes]:
     async def unit_places(asked: str) -> tuple[UnitPlace, ...]:
         if own is None:
@@ -59,12 +63,45 @@ def _tools(
     routes = _Routes()
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=None, metrics=Metrics(), room=_room(persons, members=members),
+        deliverer=None, metrics=Metrics(), room=_room(persons, members=members, fail=fail),
         presence_source=_Provider(None if unread else provider or {}), presence_circles=circles,
+        **{"lineage": room_lineage(persons, "g", circles=circles, location=location,
+                                   people=("miles_novak", "grant_carver")), **more},
         unit_places=unit_places if wired else None, unit_for=lambda _p, _c: unit,
-        route_source=routes, clock=lambda: NOW, **more)
+        route_source=routes, clock=lambda: NOW)
     by = {spec.name: spec.call for spec in specs}
     return by["route_search"], by["place_list"], routes
+
+
+@pytest.mark.parametrize("fault", ["the room's list", "a room's people", "who shares"])
+async def test_a_saved_name_that_could_not_be_checked_is_told_and_looked_up_nowhere(
+    persons: Any, monkeypatch: pytest.MonkeyPatch, fault: str,
+) -> None:
+    """Any other name is looked up as ever, so a room whose list is never told loses nothing."""
+    flaw = {"a room's people": "unknown_members", "who shares": "circles_unread"}.get(fault)
+    read = LineagePolicy.read_room
+
+    async def flawed(self: Any, **asked: Any) -> Any:
+        target = await read(self, **asked)
+        # Nobody of the unit is known to be here until the list is read.
+        return replace(target, room=replace(target.room, persons=None), **{flaw: True})
+
+    if flaw:
+        monkeypatch.setattr(LineagePolicy, "read_room", flawed)
+    route, places, routes = _tools(
+        persons, (_own("Secret gym"),), provider={"c-1": ("Home",)}, fail=flaw is None,
+        location=False)
+    told = await places()
+    assert told["status"] == "unavailable" and "couldn't check" in told["note"]
+    out = await route(origin="secret GYM", destination=PUBLIC)
+    assert out["status"] == "unavailable" and routes.calls == []
+    assert await _found(route, routes, "Library") is None
+
+
+async def test_places_are_unread_where_nobody_can_say_who_is_here(persons: Any) -> None:
+    _, places, _ = _tools(persons, (_own("Gym"),), circles=(), lineage=None)
+    told = await places()
+    assert told["status"] == "unavailable" and "couldn't check" in told["note"]
 
 
 async def _found(route: Callable[..., Any], routes: _Routes, name: str) -> float | None:
@@ -105,16 +142,18 @@ async def test_no_saved_place_fills_a_name_while_the_households_cannot_be_read(
     assert (await places())["status"] == "unavailable"
 
 
-async def test_a_room_with_somebody_outside_the_circle_still_finds_the_units_own(
-    persons: Any,
-) -> None:
-    route, places, routes = _tools(
-        persons, (_own("Gym"),), provider={"c-1": ("Home",)},
-        members=(MILES, GRANT, STRANGER, NORA))
-    assert await _found(route, routes, "Home") is None
-    assert await _found(route, routes, "Gym") == 1.0
+async def test_a_stranger_hears_of_saved_places_only_where_location_is_on(persons: Any) -> None:
+    """Without it they are not told that there is one."""
+    joined = {"provider": {"c-1": ("Home",)}, "members": (MILES, GRANT, STRANGER, NORA)}
+    route, places, routes = _tools(persons, (_own("Gym"),), **joined)
+    assert (await _found(route, routes, "Home"), await _found(route, routes, "Gym")) == (9.0, 1.0)
     told = await places()
-    assert (told["names"], told["saved_by_people"]) == ([], ["Gym"])
+    assert (told["names"], told["saved_by_people"]) == (["Home"], ["Gym"])
+    route, places, routes = _tools(persons, (_own("Gym"),), location=False, **joined)
+    assert await _found(route, routes, "Home") is None
+    assert await _found(route, routes, "Gym") is None
+    told = await places()
+    assert told["names"] == [] and "saved_by_people" not in told
 
 
 async def test_a_unit_that_shares_no_location_still_finds_its_own(persons: Any) -> None:
@@ -162,6 +201,7 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)),
         unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
+        lineage=room_lineage(persons, "g", circles=(FIRST,)),
         clock=lambda: NOW)
     read = next(spec.call for spec in specs if spec.name == "place_read")
     told = await read(name="climbing HALL")
@@ -169,11 +209,20 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
     assert "1.0" not in str(told)
     await read(name=PUBLIC)
     assert len(routes.calls) == 1
+    unread = build_tool_specs(
+        store=None, conversation_id="g", conversation_type="group", persons=persons,
+        deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES,), fail=True),
+        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
+        lineage=room_lineage(persons, "g", circles=(FIRST,)), clock=lambda: NOW)
+    read = next(spec.call for spec in unread if spec.name == "place_read")
+    assert (await read(name="climbing HALL"))["status"] == "unavailable"
+    assert len(routes.calls) == 1
 
 
 async def test_a_doubtful_roster_finds_nothing(persons: Any) -> None:
     route, places, routes = _tools(
-        persons, (_own("Gym"),), members=(MILES, frozenset({"+85299999999"}), NORA))
+        persons, (_own("Gym"),), location=False,
+        members=(MILES, frozenset({"+85299999999"}), NORA))
     assert await _found(route, routes, "Gym") is None
     assert "saved_by_people" not in await places()
 
@@ -182,7 +231,9 @@ async def test_the_registry_hands_the_units_places_to_the_tools(persons: Any) ->
     async def of_unit(unit: str) -> tuple[UnitPlace, ...]:
         return (_own("Gym", unit),)
 
-    registry = ToolRegistry(unit_places=of_unit, unit_for=lambda _p, _c: UNIT, clock=lambda: NOW)
+    registry = ToolRegistry(
+        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, clock=lambda: NOW,
+        lineage=room_lineage(persons, "g", circles=(FIRST,)))
     specs = registry.specs(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)))
