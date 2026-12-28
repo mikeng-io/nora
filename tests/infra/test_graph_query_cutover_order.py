@@ -160,12 +160,15 @@ async def test_online_backfill_retries_same_work(pg_url, caplog, step, record_pr
             await holder.exec_driver_sql(lock)
             acquired = monotonic()
             pid = await holder.scalar(sa.text("SELECT pg_backend_pid()"))
+            caplog.clear()  # the first run met no lock of this test
             backfill = asyncio.create_task(run(engine))
             queued = False
             async with engine.connect() as observer:
                 # Until it met the lock; how soon it does is the machine's.
                 while not _retries(caplog) or (step == "search visibility" and not queued):
-                    assert not backfill.done(), "it never met the lock"
+                    if backfill.done():
+                        await backfill  # its own error says more
+                        pytest.fail("it ended without meeting the lock")
                     async with observer.begin():
                         queued |= bool(await observer.scalar(sa.text("""
                             SELECT EXISTS (
