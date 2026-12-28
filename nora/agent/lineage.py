@@ -29,7 +29,7 @@ from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..policy import Conversation, Policy
 from .room import Room
-from .whereis import Circle, DisclosureGuard
+from .whereis import Circle
 
 
 class _ProfileDisclosure(Protocol):
@@ -81,15 +81,10 @@ def _presence(entry: LineageEntry, target: RenderRoom) -> bool:
         return False
     if not target.content_checks:
         return any(entry.subject in members for members in target.circles)
-    if live.unnamed > 0:
+    if live.unnamed > 0 or not live.person_ids:
         return False
-    return any(
-        entry.subject in members
-        and DisclosureGuard(Circle(circle_id="", person_ids=members)).permits(
-            live.person_ids,
-        )
-        for members in target.circles
-    )
+    return any(entry.subject in members and live.person_ids <= members
+               for members in target.circles)
 
 
 def _listed(entry: LineageEntry, target: RenderRoom) -> bool:

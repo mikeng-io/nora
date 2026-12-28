@@ -9,7 +9,8 @@ from nora.agent.room import find_by_name
 from nora.agent.whereis import (
     Whereis,
     _dedupe,
-    presence_audience,
+    count_refusal,
+    presence_refusal,
 )
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
@@ -18,9 +19,7 @@ log = logging.getLogger("nora.tools")
 
 
 def _make_location_read(deps):
-    content_checks = deps.content_checks
     geocoder = deps.geocoder
-    location_trusted = deps.location_trusted
     metrics = deps.metrics
     presence_source = deps.presence_source
     # A replayed pass never asks the collector for a fresh reading: it reads the record.
@@ -53,6 +52,7 @@ def _make_location_read(deps):
         # from a circle that excludes the room.
         results: list[dict] = []
         unit = deps.read_unit()
+        clearance = await deps.clearance()
         for circle in circles:
             out = await Whereis(
                 room=room,
@@ -61,9 +61,8 @@ def _make_location_read(deps):
                 unit=unit,
                 refresher=refresher,
                 geocoder=geocoder,
-                location_trusted=location_trusted,
+                clearance=clearance,
                 metrics=metrics,
-                content_checks=content_checks,
                 as_of=deps.historical,
             ).locate(
                 person, now_ms=deps._now_ms(),
@@ -142,7 +141,8 @@ def _make__resolve_bound_place(deps):
                 anyone="where anyone's places are",
                 people_phrase="people's places",
             )
-            if refusal is None:
+            clearance = await deps.clearance()
+            if refusal is None and clearance is not None and clearance.locates((subject,)):
                 from nora.infra.routes.places import Place
 
                 name = _place_words(place.label, place.kind, place.saved_place_id is not None)
@@ -159,8 +159,6 @@ def _make__resolve_bound_place(deps):
 
 
 def _make__presence_audience(deps):
-    content_checks = deps.content_checks
-    location_trusted = deps.location_trusted
     metrics = deps.metrics
     room = deps.room
     _been_everyone = deps._been_everyone
@@ -175,74 +173,21 @@ def _make__presence_audience(deps):
     ) -> tuple[tuple[Any, ...], dict | None]:
         """Resolve the audience for derived presence or explain the refusal."""
         view = await room.scope()
-        if not view.available:
+        clearance = await deps.clearance()
+        refusal = presence_refusal(view, clearance)
+        if clearance is None or refusal is not None:
+            count_refusal(metrics, tool, refusal)
             return (), {
                 "status": "unavailable",
-                "note": "I can't work out who is in this group right now, so "
-                f"I can't say {anyone}. Say so rather than guessing.",
-            }
-        # The decision is `presence_audience`'s, shared with a Cognition
-        # rollup line's place release; the branches below word and count it.
-        audience = presence_audience(
-            view, circle, location_trusted=location_trusted, content_checks=content_checks
-        )
-        subset_ok = audience != "not_subset"
-        unnamed_blocks = audience == "unnamed"
-        if view.degraded:
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_refusals_total",
-                    reason="degraded",
-                )
-            log.warning(
-                "%s could not verify the room (degraded): circle=%s location_trusted=%s",
-                tool,
-                circle.circle_id,
-                location_trusted,
-            )
-            return (), {
-                "status": "unavailable",
-                "note": "I can't confirm who is in this group right now, so I "
+                "note": "I can't confirm who is in this conversation right now, so I "
                 f"can't say {anyone}. Say you couldn't check, without "
                 "guessing or blaming anyone's sharing settings.",
-            }
-        if unnamed_blocks or not subset_ok:
-            reason = "unnamed" if unnamed_blocks else "not_subset"
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_refusals_total",
-                    reason=reason,
-                )
-            log.warning(
-                "%s refused (%s): circle=%s unnamed=%d subset_ok=%s location_trusted=%s",
-                tool,
-                reason,
-                circle.circle_id,
-                view.unnamed,
-                subset_ok,
-                location_trusted,
-            )
-            return (), {
+            } if refusal == "unread" else {
                 "status": "refused",
-                "note": f"I can't share {people_phrase} in this conversation: "
-                "someone here is outside the location-sharing circle, "
-                "or I can't confirm who is here. Say so in one clause "
+                "note": f"I can't share {people_phrase} in this conversation: location is off "
+                "here, or somebody here is not one of the group. Say so in one clause "
                 "and do not hint at the pattern.",
             }
-        # Count waived guards here as in Whereis.locate.
-        if content_checks and view.unnamed > 0 and location_trusted:
-            if metrics is not None:
-                metrics.inc(
-                    "nora_presence_disclosure_waived_total",
-                    reason="unnamed",
-                )
-            log.warning(
-                "%s disclosed into a location-trusted room holding %d "
-                "unmapped account(s) (DEC-79 waiver): circle=%s",
-                tool,
-                view.unnamed,
-                circle.circle_id,
-            )
         # After the audience check, targets may come from the circle or room.
         if not asked or asked.casefold() in _been_everyone:
             refs = _dedupe(view.people)
@@ -253,10 +198,11 @@ def _make__presence_audience(deps):
                     "is no derived pattern to report. Say so, and do "
                     "not guess.",
                 }
-            if not await _eligible(deps, refs):
+            refs = tuple(ref for ref in refs if clearance.locates((ref.person_id,)))
+            if not refs or not await _eligible(deps, refs):
                 return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
-            return tuple(refs), None
+            return refs, None
         matches = _dedupe(find_by_name(circle.people, asked) + view.find(asked))
         if not matches:
             return (), {
@@ -270,7 +216,7 @@ def _make__presence_audience(deps):
                 "could_be": [p.name for p in matches],
                 "note": "More than one person here goes by that. Ask which one.",
             }
-        if not await _eligible(deps, matches):
+        if not clearance.locates((matches[0].person_id,)) or not await _eligible(deps, matches):
             return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
         return (matches[0],), None

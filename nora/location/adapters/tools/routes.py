@@ -99,6 +99,7 @@ def _make_route_search(deps):
             location_trusted=deps.location_trusted,
             metrics=deps.metrics,
             presence_circles=deps.presence_circles, circle_reader=reader_for(deps),
+            clearance=deps.clearance,
             presence_source=deps.presence_source,
             unit=deps.read_unit(), unit_places=lambda: unit_places_here(deps),
             room=deps.room,
@@ -254,11 +255,8 @@ def _make__place_by_name(deps):
 
 
 def _make_place_list(deps):
-    content_checks = deps.content_checks
-    location_trusted = deps.location_trusted
     metrics = deps.metrics
     presence_source = deps.presence_source
-    room = deps.room
 
     async def place_list() -> dict:
         """The names this household has saved for places, for THIS conversation.
@@ -280,12 +278,10 @@ def _make_place_list(deps):
                 "so and ask where they mean; don't invent one.",
             }
         places = () if presence_source is None or not circles else await resolvable_places(
-            room=room,
+            clearance=await deps.clearance(),
             circles=circles,
             presence=presence_source,
             unit=deps.read_unit(),
-            location_trusted=location_trusted,
-            content_checks=content_checks,
         )
         # None means a failed read. An empty success would falsely imply no saved places.
         if places is None or saved is None:
@@ -494,12 +490,10 @@ async def _route__resolve_places(c):
     c.Place = Place
     if c.presence_source is not None and c.presence_circles:
         c.saved = await resolvable_places(
-            room=c.room,
+            clearance=await c.clearance(),
             circles=c.presence_circles,
             presence=c.presence_source,
             unit=c.unit,
-            location_trusted=c.location_trusted,
-            content_checks=c.content_checks,
         )
         if c.saved and c.circle_reader.managed:
             endpoints = {str(p).strip().casefold() for p in (c.origin, c.destination)}

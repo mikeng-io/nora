@@ -15,7 +15,8 @@ def _scope(deps):
     reader = ScopedCircles(
         deps.room, deps.presence_circles, None if deps.historical else deps.map_reads)
     scoped = SimpleNamespace(**{**vars(deps), "metrics": reader.metrics(deps.metrics)},
-                             circle_reader=reader, read_unit=deps._unit, _now_ms=deps._now_ms)
+                             circle_reader=reader, clearance=deps.clearance,
+                             read_unit=deps._unit, _now_ms=deps._now_ms)
     return reader, scoped
 
 

@@ -15,6 +15,7 @@ from nora.domain.mobility import DerivedPlace
 from nora.location.domain.saved_places import UnitPlace
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from tests.builders import room_lineage
 from tests.test_location_query import GRANT, IDENTITY, MILES, _circle, _room
 from tests.unit.test_routine_read import _AT, NOW, PLACES, SECOND, _FakeMobility, _history
 
@@ -48,13 +49,16 @@ class _Routes:
                 "distance_meters": 9000, "legs": [], "note": "Say the time."}
 
 
-def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT), **more):
+def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT), people=None,
+          **more):
     """One turn's tools, built once, so a read's names reach `route_search`."""
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=members),
-        presence_circles=circles or (_circle(persons),), location_trusted=False,
+        presence_circles=circles or (_circle(persons),),
+        lineage=room_lineage(persons, "g", circles=circles or (_circle(persons),),
+                             people=people),
         mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC), **more,
     )
     by = {s.name: s.call for s in specs}
@@ -126,7 +130,8 @@ async def test_route_rechecks_that_the_places_person_is_in_a_passing_circle(pers
         _circle_of(persons, "a", ("grant_carver", "miles_novak")),
         _circle_of(persons, "b", ("pat_ho", "miles_novak")),
     )
-    read, route = _turn(persons, routes, _Mobility(by_id={SECOND: pats}), circles=circles)
+    read, route = _turn(persons, routes, _Mobility(by_id={SECOND: pats}), circles=circles,
+                        people=("grant_carver", "miles_novak"))
     await read(TUESDAY, 19, 23, name="Chi")
     out = await route(origin="a home of theirs", destination="Olympian City")
     assert out["status"] == "refused" and routes.calls == []
@@ -208,7 +213,8 @@ def _location_query_turn(persons, routes, mobility):
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),), location_trusted=False,
+        presence_circles=(_circle(persons),),
+        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
         mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
     )
     by = {s.name: s.call for s in specs}
@@ -252,7 +258,8 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),), location_trusted=False,
+        presence_circles=(_circle(persons),),
+        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
         mobility=_Mobility(places=[labelled], by_id={SECOND: labelled}),
         route_source=routes, presence_source=_Presence(),
         clock=lambda: NOW.astimezone(UTC),

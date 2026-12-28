@@ -442,12 +442,9 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     # the conversation audience.
     _CounterSpec(
         "nora_presence_disclosure_refusals_total",
-        "whereis disclosures refused (R-21 fail-closed seam, "
-        "docs/design/location/README.md). `reason` names WHICH of the three conditions "
-        "fired so a refusal is diagnosable: `degraded` (roster unverifiable — answers "
-        "`unavailable` rather than `refused`, R-27, but still counted here), `unnamed` (an account "
-        "in the room maps to no person_id), `not_subset` (a mapped member is outside the circle "
-        "and the room is not location-trusted).",
+        "Location answers that Clearance closed (docs/design/system/read-path.md). `reason`: "
+        "`unread` (who is there could not be read; answered as unavailable), `guest` (somebody "
+        "there is unknown or not of the unit), `off` (location is off in that room).",
         ("reason",),
     ),
     _CounterSpec(
@@ -477,20 +474,6 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
         "plus \"unattributed\"), and by audience.",
         ("outcome", "audience"),
     ),
-    # Track explicit location trust overrides independently of disclosure denials. The boot
-    # pre-flight warns once only, so for an account that joins later this is the only signal.
-    _CounterSpec(
-        "nora_presence_disclosure_waived_total",
-        "whereis disclosures that PASSED only because the conversation is "
-        "location-trusted (DEC-79). `reason` names which guard was overridden: "
-        "`unnamed` (the room holds account(s) resolving to no person_id). A "
-        "non-zero value is not an error — it is the operator's standing decision "
-        "being exercised — but a RISING one means the room gained people Nora "
-        "cannot name. The count of unmapped accounts is on the log line, not a "
-        "label, so cardinality stays fixed.",
-        ("reason",),
-    ),
-    # The analytics process publishes its own rollup series.
     _CounterSpec(
         "nora_analytics_stays_total",
         "Stays written to presence_stays, by subject.",
@@ -1263,18 +1246,6 @@ _GAUGES: tuple[_GaugeSpec, ...] = (
         "Seconds since this subject's last successful analytics rollup run. "
         "Climbing means the daemon is up but not deriving.",
         ("subject",),
-    ),
-    # Signal membership must be a subset of the Life360 circle for disclosure by
-    # construction.
-    _GaugeSpec(
-        "nora_presence_circle_subset_ok",
-        "1 when the conversation's people are a subset of the circle (R-21 holds "
-        "by construction), 0 the day someone outside the circle is in the group. "
-        "Labelled by CONVERSATION as well as circle: the pre-flight checks every "
-        "allowlisted room, so a circle-only series was last-writer-wins across "
-        "them — a failing room could be overwritten by a passing one and the "
-        "alarm silently lost.",
-        ("circle", "platform", "conversation"),
     ),
     # Compute loop tick ages at scrape time so stalled pollers climb instead of freezing.
     _GaugeSpec(

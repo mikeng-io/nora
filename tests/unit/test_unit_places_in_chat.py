@@ -15,6 +15,7 @@ from nora.agent.whereis import Circle
 from nora.domain.presence import SavedPlace
 from nora.location.domain.saved_places import UnitPlace
 from nora.obs.metrics import Metrics
+from tests.builders import room_lineage
 from tests.test_whereis import GRANT, MILES, NORA, STRANGER, _room
 from tests.test_whereis import persons as persons
 from tests.unit.test_route_bound_place import _Routes
@@ -61,6 +62,7 @@ def _tools(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=members),
         presence_source=_Provider(None if unread else provider or {}), presence_circles=circles,
+        lineage=room_lineage(persons, "g", circles=circles, people=("miles_novak", "grant_carver")),
         unit_places=unit_places if wired else None, unit_for=lambda _p, _c: unit,
         route_source=routes, clock=lambda: NOW, **more)
     by = {spec.name: spec.call for spec in specs}
@@ -105,16 +107,16 @@ async def test_no_saved_place_fills_a_name_while_the_households_cannot_be_read(
     assert (await places())["status"] == "unavailable"
 
 
-async def test_a_room_with_somebody_outside_the_circle_still_finds_the_units_own(
+async def test_a_guest_closes_every_saved_place_and_is_not_told_that_there_is_one(
     persons: Any,
 ) -> None:
     route, places, routes = _tools(
         persons, (_own("Gym"),), provider={"c-1": ("Home",)},
         members=(MILES, GRANT, STRANGER, NORA))
     assert await _found(route, routes, "Home") is None
-    assert await _found(route, routes, "Gym") == 1.0
+    assert await _found(route, routes, "Gym") is None
     told = await places()
-    assert (told["names"], told["saved_by_people"]) == ([], ["Gym"])
+    assert told["names"] == [] and "saved_by_people" not in told
 
 
 async def test_a_unit_that_shares_no_location_still_finds_its_own(persons: Any) -> None:
@@ -162,6 +164,7 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)),
         unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
+        lineage=room_lineage(persons, "g", circles=(FIRST,)),
         clock=lambda: NOW)
     read = next(spec.call for spec in specs if spec.name == "place_read")
     told = await read(name="climbing HALL")
@@ -182,7 +185,9 @@ async def test_the_registry_hands_the_units_places_to_the_tools(persons: Any) ->
     async def of_unit(unit: str) -> tuple[UnitPlace, ...]:
         return (_own("Gym", unit),)
 
-    registry = ToolRegistry(unit_places=of_unit, unit_for=lambda _p, _c: UNIT, clock=lambda: NOW)
+    registry = ToolRegistry(
+        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, clock=lambda: NOW,
+        lineage=room_lineage(persons, "g", circles=(FIRST,)))
     specs = registry.specs(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)))

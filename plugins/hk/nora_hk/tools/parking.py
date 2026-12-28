@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from nora.agent.egress import scan_outside
 from nora.agent.security import _names_a_person
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
-from nora.agent.whereis import DisclosureGuard
+from nora.agent.whereis import presence_refusal
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
 
@@ -120,7 +120,7 @@ def _make_parking_search(deps, sources):
         c = SimpleNamespace(
             place=place,
             content_checks=deps.content_checks,
-            location_trusted=deps.location_trusted,
+            clearance=deps.clearance,
             metrics=deps.metrics,
             parking_source=sources.parking,
             nearby=sources.nearby,
@@ -256,8 +256,8 @@ async def _parking_search__audience(c):
                 ),
             },
         )
-    c.view = await c.room.scope()
-    if not c.view.available or c.view.degraded:
+    c.view, c.cleared = await c.room.scope(), await c.clearance()
+    if presence_refusal(c.view, c.cleared) == "unread":
         _record(c.metrics, "parking_search", "unavailable")
         return (
             True,
@@ -270,17 +270,9 @@ async def _parking_search__audience(c):
                 ),
             },
         )
-    c.unnamed_blocks = c.content_checks and c.view.unnamed > 0 and (not c.location_trusted)
-    c.room_ids = frozenset(p.person_id for p in c.view.people)
     c.pos: tuple[float, float] | None = None
     for _w1 in c.presence_circles:
         c.circle = _w1
-        if c.unnamed_blocks:
-            continue
-        if c.content_checks and (
-            not (c.location_trusted or DisclosureGuard(c.circle).permits(c.room_ids))
-        ):
-            continue
         c.asker = getattr(c.room, "tagger", None)
         c.candidates = tuple(
             p for p in c.view.people if c.asker is not None and p.person_id == c.asker.person_id
@@ -289,6 +281,8 @@ async def _parking_search__audience(c):
         )
         for _w2 in c.candidates:
             c.person = _w2
+            if not c.cleared.locates((c.person.person_id,)):
+                continue
             try:
                 c.fix = await c.presence_source.latest_fix(
                     circle_id=c.circle.circle_id, person_id=c.person.person_id

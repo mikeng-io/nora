@@ -419,10 +419,20 @@ async def test_managed_sql_write_failure_invalidates_health_without_logging_priv
     assert len(await _fixes(case)) == 1
 
 
+async def _may_view(services, room, person):
+    from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+
+    await services.statements.change(add=(Statement(
+        Identity(person), Action.VIEW, await services.topology.address_of(room), Effect.ALLOW,
+        authored()),), operation_id=f"generated-view-{person}")
+    await services.authority.publish()
+
+
 @pytest.fixture
 async def location(case):
     from aiohttp.test_utils import TestServer
 
+    from nora.agent.lineage import LineagePolicy
     from nora.agent.room import Room
     from nora.agent.tool_deps import ToolDeps
     from nora.domain.managed import ManagedMembership, MembershipState
@@ -438,7 +448,7 @@ async def location(case):
     from nora.location.adapters.tools import build
     from nora.obs.metrics import Metrics
     from nora.people.app.managed import ManagedServices
-    from nora.policy import Policy
+    from nora.policy import Conversation, Policy
     from nora.presence.__main__ import _metrics_app
     from nora.testing import FakeRosterSource
     from nora.testing.grant_store import FakeGrantStore
@@ -467,7 +477,10 @@ async def location(case):
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
             roster_source=FakeRosterSource(
                 groups={"generated-location-room": (frozenset({phone}),)}))
-        policy = Policy(())
+        await _may_view(services, room_scope, PERSON)
+        here = Conversation("signal", frozenset({"generated-location-room"}), None,
+                            primary_id="generated-location-room", unit=unit, location=True)
+        policy = Policy((here,), _by_id={("signal", here.primary_id): here}, _primary=unit)
         registration = SqlItemRegistration(
             RegistrationScope(policy, None, access=access), RuntimeRevisions({}, policy, None),
         )
@@ -476,8 +489,8 @@ async def location(case):
             conversation_type="group",
             persons=access.persons_view(), deliverer=None, metrics=Metrics(),
             room=room, supplied_unit=unit, presence_source=store,
-            presence_circles=(),
-            content_checks=True, location_trusted=True)
+            presence_circles=(), content_checks=True, location_trusted=True,
+            lineage=LineagePolicy.from_policy(policy, access=access))
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
             tools={tool.name: tool.call for tool in build(deps)},
             store=store, room_scope=room_scope, services=services, observations=observations)
@@ -621,6 +634,7 @@ async def test_current_circle_reads_fold_old_fixes_without_rewriting_history(cas
         traits={"display_name": "Generated Surviving Presence"})
     await case.bindings.consolidate(survivor=survivor, former=PERSON)
     await case.registry.set_state(external_id=PERSON, active=False)
+    await _may_view(location.services, location.room_scope, survivor)
     out = await location.tools["location_read"]("Generated Surviving Presence")
     assert out["status"] == "ok" and out["lat"] == 22.3, out
     assert [row["person_id"] for row in await _fixes(case)] == [PERSON]
@@ -698,6 +712,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
             traits={"display_name": "Generated Global Presence", "social": True})
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
+        await wired.services.authority.publish()
         access = wired.services.access
         selected = presence(cfg, case.engine, Metrics(), None, access)
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,

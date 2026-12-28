@@ -1,4 +1,4 @@
-"""Check room disclosure separately from locating a subject. Refuse explicitly because omission
+"""Ask Clearance who may be located before locating anybody. Refuse explicitly because omission
 would imply an unknown position. Request a refresh by member ID only and fall back to the stored
 fix. A fix may inform a local route but raw coordinates must never enter an outbound route query."""
 
@@ -11,6 +11,7 @@ from datetime import datetime
 from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
+from ..domain.clearance import Clearance
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
 from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m, within_place
@@ -44,13 +45,12 @@ class LocationRefresher(Protocol):
 
 @dataclass(frozen=True)
 class Circle:
-    """Require the conversation roster to be a subset of the circle before disclosure."""
+    """The people who share their positions with one another."""
 
     circle_id: str
     person_ids: frozenset[str]
     # The same members, RESOLVED, so a name can be matched against them.
-    # `person_ids` answers "may this room be told?"; this answers "who did they
-    # mean?". A circle member who is not in the group can still be asked about.
+    # A circle member who is not in the group can still be asked about.
     people: tuple[PersonRef, ...] = ()
 
 
@@ -114,23 +114,19 @@ def movement_view(
 
 
 async def resolvable_places(
-    *, room: Room, circles: tuple[Circle, ...], presence: PresenceReader,
+    *, clearance: Clearance | None, circles: tuple[Circle, ...], presence: PresenceReader,
     unit: str | None = None,
-    location_trusted: bool = False,
-    content_checks: bool = True,
 ) -> tuple[SavedPlace, ...] | None:
-    """Return () on audience doubt so guarded names look unsaved. None means the read failed. Apply
-    the same trust switch as location reads without waiving degraded roster checks."""
+    """Return () where nobody may be located, so guarded names look unsaved. None means that the
+    places, or who may hear of them, could not be read."""
+    if clearance is None:
+        return None
     try:
-        view = await room.scope()
-        unnamed_blocks = content_checks and view.unnamed > 0 and not location_trusted
-        if not view.available or view.degraded or unnamed_blocks:
-            return ()
-        room_ids = frozenset(p.person_id for p in view.people)
         out: list[SavedPlace] = []
         for circle in circles:
-            if not content_checks or location_trusted or DisclosureGuard(circle).permits(room_ids):
-                out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
+            if clearance.located == () and clearance.oneself not in circle.person_ids:
+                continue
+            out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
         return tuple(out)
     except Exception:
         log.exception("resolvable_places failed — cannot say whether names exist")
@@ -158,68 +154,28 @@ def circles_from_persons(persons: Any) -> tuple[Circle, ...]:
     )
 
 
-class DisclosureGuard:
-    """Verify room membership against the circle and reject empty or unknown audiences."""
-
-    def __init__(self, circle: Circle) -> None:
-        self._circle = circle
-
-    def permits(self, room_person_ids: frozenset[str]) -> bool:
-        if not self._circle.person_ids:
-            return False
-        if not room_person_ids:
-            # An empty set passes every subset comparison even when no account was resolved.
-            return False
-        return room_person_ids <= self._circle.person_ids
+def may_locate(clearance: Clearance) -> bool:
+    """Whether anybody's whereabouts may be told to these readers at all."""
+    return clearance.located is None or bool(clearance.located) or clearance.oneself is not None
 
 
-#: What `presence_audience` says about one room and one circle.
-PresenceAudience = Literal["ok", "unavailable", "unnamed", "not_subset"]
-
-
-def presence_audience(
-    view: RoomView, circle: Circle, *, location_trusted: bool,
-    content_checks: bool = True,
-) -> PresenceAudience:
-    """Apply the same audience decision to derived routines and place history."""
+def presence_refusal(
+    view: RoomView, clearance: Clearance | None,
+) -> Literal["unread", "guest", "off"] | None:
+    """Why nobody may be located in front of these readers, or None where somebody may be."""
+    if clearance is None:
+        return "unread"
+    if may_locate(clearance):
+        return None
     if not view.available or view.degraded:
-        return "unavailable"
-    if content_checks and view.unnamed > 0 and not location_trusted:
-        return "unnamed"
-    room_person_ids = frozenset(p.person_id for p in view.people)
-    if content_checks and not (
-        location_trusted or DisclosureGuard(circle).permits(room_person_ids)
-    ):
-        return "not_subset"
-    return "ok"
+        return "unread"
+    return "off" if clearance.unit else "guest"
 
 
-def check_disclosure_invariant(
-    *,
-    circle: Circle,
-    group_person_ids: frozenset[str],
-    metrics: Any = None,
-    platform: str = "",
-    conversation: str = "",
-) -> bool:
-    """Publish the startup subset check for untrusted groups. Keep the per-call guard authoritative
-    because a person-ID subset misses unmapped accounts."""
-    ok = bool(group_person_ids) and group_person_ids <= circle.person_ids
+def count_refusal(metrics: Any, tool: str, reason: str | None) -> None:
     if metrics is not None:
-        metrics.gauge(
-            "nora_presence_circle_subset_ok", 1.0 if ok else 0.0,
-            circle=circle.circle_id, platform=platform, conversation=conversation,
-        )
-    if not ok:
-        outside = sorted(group_person_ids - circle.person_ids)
-        log.error(
-            "R-21 disclosure invariant FAILED: group is not a subset of circle %s; "
-            "%d person(s) in the group are outside the circle — whereis must refuse "
-            "until this is reconciled",
-            circle.circle_id,
-            len(outside),
-        )
-    return ok
+        metrics.inc("nora_presence_disclosure_refusals_total", reason=reason)
+    log.warning("%s told of nobody's whereabouts: %s", tool, reason)
 
 
 def _ok_note(*, place: bool, moving: bool) -> str:
@@ -254,12 +210,11 @@ class Whereis:
         unit: str | None = None,
         refresher: LocationRefresher | None = None,
         geocoder: ReverseGeocoder | None = None,
-        location_trusted: bool = False,
+        clearance: Clearance | None,
         metrics: Any = None,
-        content_checks: bool = True,
         as_of: bool = False,
     ) -> None:
-        self._content_checks = content_checks
+        self._clearance = clearance
         # Read the store as of `now`: only fixes taken and recorded by then (a replayed pass).
         self._as_of = as_of
         self._room = room
@@ -271,11 +226,14 @@ class Whereis:
         # Accepted but not used by `locate`: the answer carries no address, a
         # street address is the `place_read` tool's job.
         self._geocoder = geocoder
-        self._guard = DisclosureGuard(circle)
-        # Room trust waives subset and unnamed-account checks together. A roster read failure still
-        # cannot establish an audience.
-        self._location_trusted = location_trusted
         self._metrics = metrics
+
+    def _unlocated(self, ref: PersonRef) -> dict[str, Any]:
+        return self._unavailable(
+            f"I have no recorded location for {ref.name}. Say you can't see "
+            "where they are right now, and do not guess or make up a place.",
+            person=ref.name,
+        )
 
     def _bound(self, now: int) -> dict[str, int]:
         return {"as_of_ms": now} if self._as_of else {}
@@ -285,69 +243,21 @@ class Whereis:
         reader failures."""
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         view = await self._room.scope()
-        if not view.available:
+        clearance = self._clearance
+        # Who may hear comes before any name: one guest closes it for everybody.
+        refusal = presence_refusal(view, clearance)
+        if clearance is None or refusal is not None:
+            count_refusal(self._metrics, "location_read", refusal)
             return self._unavailable(
-                "I can't work out who is in this group right now, so I can't say "
-                "where anyone is. Say so rather than guessing."
-            )
-        # Check the whole audience before resolving names because one outsider can preclude every
-        # disclosure.
-        room_person_ids = frozenset(p.person_id for p in view.people)
-        # Trust covers permanently unidentifiable sealed senders but cannot replace a missing
-        # roster.
-        subset_ok = (
-            not self._content_checks
-            or self._location_trusted
-            or self._guard.permits(room_person_ids)
-        )
-        unnamed_blocks = self._content_checks and view.unnamed > 0 and not self._location_trusted
-        # A degraded roster is an unavailable read even in a trusted room, never a policy refusal.
-        if view.degraded:
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_presence_disclosure_refusals_total", reason="degraded"
-                )
-            log.warning(
-                "whereis could not verify the room (degraded): circle=%s "
-                "location_trusted=%s", self._circle.circle_id, self._location_trusted,
-            )
-            return self._unavailable(
-                "I can't confirm who is in this group right now, so I can't say "
+                "I can't confirm who is in this conversation right now, so I can't say "
                 "where anyone is. Say you couldn't check, without guessing or "
                 "blaming anyone's sharing settings."
-            )
-        if unnamed_blocks or not subset_ok:
-            # WHICH condition fired, so a refusal is diagnosable from the trace/metric.
-            reason = "unnamed" if unnamed_blocks else "not_subset"
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_presence_disclosure_refusals_total", reason=reason
-                )
-            log.warning(
-                "whereis refused (%s): circle=%s unnamed=%d subset_ok=%s "
-                "location_trusted=%s",
-                reason, self._circle.circle_id, view.unnamed,
-                subset_ok, self._location_trusted,
-            )
-            return {
+            ) if refusal == "unread" else {
                 "status": "refused",
-                "note": "I can't share where people are in this conversation: "
-                        "someone here is outside the location-sharing circle, or I "
-                        "can't confirm who is here. Say so in one clause and do not "
-                        "hint at the location.",
+                "note": "I can't share where people are in this conversation: location is off "
+                        "here, or somebody here is not one of the group. Say so in one clause "
+                        "and do not hint at the location.",
             }
-        # Count waivers separately so zero refusals cannot hide the use of room trust.
-        if self._content_checks and view.unnamed > 0 and self._location_trusted:
-            if self._metrics is not None:
-                self._metrics.inc(
-                    "nora_presence_disclosure_waived_total", reason="unnamed"
-                )
-            log.warning(
-                "whereis disclosed into a location-trusted room holding %d unmapped "
-                "account(s) (DEC-79 waiver): circle=%s — `nora persons pending` "
-                "cannot see accounts that have never spoken",
-                view.unnamed, self._circle.circle_id,
-            )
         # The room gates the audience. Search both the circle and room so absent circle members
         # resolve and known outsiders get a missing-location answer instead of an unknown-person
         # answer.
@@ -365,6 +275,8 @@ class Whereis:
                 "note": "More than one person here goes by that. Ask which one.",
             }
         ref = matches[0]
+        if not clearance.locates((ref.person_id,)):
+            return self._unlocated(ref)  # as of somebody without any position
         # Refresh only after disclosure and subject checks so an unauthorized query cannot trigger a
         # ping. Read the store afterward to include any new fix.
         refreshed = False
@@ -379,11 +291,7 @@ class Whereis:
             log.exception("whereis read failed for %s", ref.person_id)
             fix = None
         if fix is None:
-            return self._unavailable(
-                f"I have no recorded location for {ref.name}. Say you can't see "
-                "where they are right now, and do not guess or make up a place.",
-                person=ref.name,
-            )
+            return self._unlocated(ref)
         age_seconds = max(0, (now - fix.ts) // 1000)
         # The household's own name for the spot, when the fix sits inside a saved
         # place's geofence: «喺屋企» is the answer a person wants, and carrying

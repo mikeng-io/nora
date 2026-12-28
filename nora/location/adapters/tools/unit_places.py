@@ -22,9 +22,8 @@ async def unit_places_here(deps: Any) -> tuple[UnitPlace, ...] | None:
                         if place.saved_at.timestamp() * 1000 <= now_ms])
         if not places:
             return ()
-        view = await deps.room.scope()
+        clearance = await deps.clearance()
     except Exception as exc:  # noqa: BLE001 — could not check, never "none"; names no place
         log.error("unit places read failed: %s", type(exc).__name__)
         return None
-    unnamed = deps.content_checks and view.unnamed > 0 and not deps.location_trusted
-    return () if not view.available or view.degraded or unnamed else places
+    return None if clearance is None else places if clearance.unit else ()

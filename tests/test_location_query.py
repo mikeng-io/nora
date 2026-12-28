@@ -21,6 +21,7 @@ from nora.agent.whereis import Circle
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
+from tests.builders import room_lineage
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -202,7 +203,7 @@ class _FakeFixes:
 
 
 def _location_query(
-    persons, mobility, *, members, fail=False, location_trusted=False, content_checks=True,
+    persons, mobility, *, members, fail=False, content_checks=True,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
 ):
     """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
@@ -213,7 +214,7 @@ def _location_query(
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         supplied_unit=supplied_unit,
         presence_circles=(_circle(persons, with_pat=with_pat),),
-        location_trusted=location_trusted,
+        lineage=room_lineage(persons, GROUP, circles=(_circle(persons, with_pat=with_pat),)),
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
         presence_source=fixes, content_checks=content_checks,
     )
@@ -242,6 +243,7 @@ async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
         persons=persons, deliverer=None, metrics=metrics,
         room=_room(persons, members=(MILES, GRANT, STRANGER)),
         presence_circles=(_circle(persons),),
+        lineage=room_lineage(persons, GROUP, circles=(_circle(persons),)),
         mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
     )
@@ -251,19 +253,18 @@ async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
     assert "note" in out
     # The guard runs BEFORE any store read — the refusal is not data-shaped.
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "not_subset")
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "guest")
 
 
 async def test_location_query_refuses_an_unnamed_account(persons):
-    """An account the room holds but identity.toml cannot map is, by
-    definition, unverifiable against the circle — the LIKELIEST real trigger,
-    refused unless the room is location-trusted (DEC-79)."""
+    """An account that nobody can place is a guest, and the likeliest one there is."""
     mobility = _FakeMobility()
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, UNNAMED)),
-        presence_circles=(_circle(persons),), mobility=mobility,
+        presence_circles=(_circle(persons),),
+        lineage=room_lineage(persons, GROUP, circles=(_circle(persons),)), mobility=mobility,
         clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
     )
     tool = next(s for s in specs if s.name == "location_query").call
@@ -287,23 +288,7 @@ async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
     assert out["status"] == "unavailable"          # not "refused"
     assert "circle" not in out["note"]             # no false claim about the room
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "degraded")
-
-
-async def test_location_query_counts_the_location_trusted_waiver(persons):
-    """DEC-79: a location-trusted room waives the unnamed refusal — and the
-    waiver is COUNTED, never silent, the exact rule `Whereis.locate` runs."""
-    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    metrics = Metrics()
-    tool = _location_query(
-        persons, mobility, members=(MILES, UNNAMED),
-        location_trusted=True, metrics=metrics,
-    )
-    out = await tool("places", name="Miles")
-    assert out["status"] == "ok"
-    # A WAIVED guard is counted, not silent — the DEC-79 instrument.
-    assert _labelled(metrics, "nora_presence_disclosure_waived_total", "reason", "unnamed")
-    assert ("places", "miles_novak") in mobility.calls
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "unread")
 
 
 async def test_location_query_resolves_a_circle_member_outside_the_room(persons):
