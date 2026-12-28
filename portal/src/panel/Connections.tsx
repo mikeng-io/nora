@@ -3,6 +3,7 @@ import type { Connection } from "../api/panel";
 import { Brand } from "../gate/Brand";
 import { nameOf, platformName } from "../shell/people";
 import { onPhone } from "../shell/phone";
+import { does } from "../status/mend";
 import { meaning, sentences } from "../status/words";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { age, clock } from "../time";
@@ -12,6 +13,7 @@ import { Wants } from "./Line";
 import { byNeed, Head, needs, saysOf, Stands, well } from "./parts";
 import { MANY, named } from "./sort";
 import { useView } from "./view";
+import { addressOfWay } from "./wayAddress";
 import { p, pn, type Word } from "./words";
 
 /** What she uses one for, by the page's own words. A chat platform has its own mark in place of one of these. */
@@ -25,9 +27,11 @@ export const nameOfService = (id: string, said: string | null) => {
   return Object.hasOwn(WRITTEN, name) ? WRITTEN[name]! : name;
 };
 export const nameOfWay = ({ id, kind, name }: Pick<Connection, "id" | "kind" | "name">) => nameOfService(id, kind === "chat" ? null : name);
-export const purposeOf = ({ kind }: Pick<Connection, "kind">) => p(FOR[kind][0]);
-/** Where one is by itself. */
-export const addressOfWay = (id: string) => `/panel/connections/${id}`;
+/** A Nora that is newer than this page may serve a kind that it has no name for. */
+export const knownKind = (kind: Connection["kind"]) => Object.hasOwn(FOR, kind);
+const forKind = (kind: Connection["kind"]): [Word, LucideIcon] => (knownKind(kind) ? FOR[kind] : ["con.for.other", Cable]);
+export const purposeOf = ({ kind }: Pick<Connection, "kind">) => p(forKind(kind)[0]);
+export { addressOfWay };
 /** Where she is given a key that she lacks: at an address here, on her own machine, or by whoever manages her accounts and keys. Null where that can't be told. */
 export type KeyAt = { to: string } | "host" | "others" | null;
 /** That, of one service or, with null, of whichever it is: only a connection that was read has a page. `may`: whether they are theirs to see. */
@@ -47,7 +51,7 @@ export const yetOf = ({ credential }: Connection): Word => (credential?.since ? 
 export const atHost = (way: Connection) => needs(way.state) && !takes(way) && p(way.state === "no_key" ? "set.keyAtHost" : "con.againAtHost");
 
 /** Its own mark, or what stands for what it is for. */
-export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = FOR[kind][1]; return kind === "chat" ? <Brand of={id} /> : <Icon className="i" aria-hidden="true" />; }
+export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = forKind(kind)[1]; return kind === "chat" ? <Brand of={id} /> : <Icon className="i" aria-hidden="true" />; }
 
 /** Since when there is a credential and who gave it, or how it is linked without one. */
 export function givenAs({ credential, state, way, at_host: atHost }: Connection): string | null {
@@ -97,12 +101,12 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
 const whyNot = (way: Connected) => whyOut(way) ?? (way.state === "yet" && p(yetOf(way)));
 /** How one stands, with why where it is not as it should be, and what is to be done at its page. The hint is for the eye: the name of the row is what leads there. */
 function HowItStands({ way, others }: { way: Connection; others: boolean }) {
-  const { state, offers, being_tried: tried, way: by, asks } = way, why = whyNot(way), hint = (word: Word) => <span className="cp-go" aria-hidden="true">{p(word)}<ArrowRight className="i" /></span>;
+  const { state, offers } = way, why = whyNot(way), hint = (word: string) => <span className="cp-go" aria-hidden="true">{word}<ArrowRight className="i" /></span>;
   return (
     <>
       <Stands way={way} />
-      {state === "not_set_up" && <> {hint(offers.includes("connect") ? "con.connect" : "con.look")}</>}
-      {why && <span className="cp-do small">{sentences([why, !others && atHost(way)])}{((needs(state) && takes(way)) || halted(way)) && <> {hint(state === "waiting" || tried || halted(way) ? "con.look" : state === "no_key" ? "con.giveKey" : by === "paste" && asks[0] !== "token" ? "con.do.replace.key" : "con.again")}</>}</span>}
+      {state === "not_set_up" && offers.includes("connect") && <> {hint(p("con.connect"))}</>}
+      {why && <span className="cp-do small">{sentences([why, !others && atHost(way)])}{((needs(state) && takes(way)) || halted(way)) && <> {hint(does(way))}</>}</span>}
     </>
   );
 }

@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
+import { Link, Navigate } from "@tanstack/react-router";
 import { ArrowRight, ArrowUpRight, Check, Eye, EyeOff, LoaderCircle, TriangleAlert } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
@@ -20,17 +20,20 @@ import { age, calendarDay, clock } from "../time";
 import { settle, useActHere } from "../you/keyboard";
 import { useChange } from "./change";
 import { answers, useConnections } from "./connected";
-import { atHost, givenAs, MarkOf, nameOfWay, purposeOf, sinceAs, whyOut, yetOf } from "./Connections";
+import { atHost, givenAs, knownKind, MarkOf, nameOfWay, purposeOf, sinceAs, whyOut, yetOf } from "./Connections";
 import { Facts, Head, needs, Stands, ToService } from "./parts";
 import { Act, Sure } from "./Sure";
 import { Title } from "./title";
 import { WayBack } from "./WayBack";
+import { addressOfWay, slugOfWay } from "./wayAddress";
 import { p } from "./words";
 
 /** One connection at its own address: how it stands, and whatever can be done with it. */
 export function Connection({ told, id }: { told: Parameters<typeof useConnections>[0]; id: string }) {
-  const read = useConnections(told), way = read.items.find((c) => c.id === id);
+  const read = useConnections(told), way = read.items.find((c) => slugOfWay(c.id) === id);
   if (way) return <One key={id} way={way} all={read.items} everything={told.everything} others={read.others} />;
+  // Her own name for one was its address once, and a provider's way back after a sign-in may still use it.
+  if (read.items.some((c) => c.id === id)) return <Navigate to={addressOfWay(id) as never} search={true as never} hash={true} state={true} replace viewTransition={false} />;
   return <><Back /><Head title={p("page.connections")} /><Held read={read} what={p("read.connections")} many={3}>{() => <p className="soft">{p("con.unknown")}</p>}</Held></>;
 }
 const Back = () => <WayBack to="connections" />;
@@ -57,18 +60,20 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
 /** Of who asks: whether they hold every management action, which a first account asks for, and whether her accounts and keys are somebody else's to look after. */
 type Asks = { everything: boolean; others?: boolean };
 /** What the page of a chat that no longer lets her in begins with: what happened and when, what comes of it, and what mends it. */
-function letGo(way: Way, others: boolean) {
+function letGo(way: Way, mends: "again" | "host" | Way["way"]) {
   const { since } = way, name = nameOfWay(way), happened = since ? p(calendarDay(Date.parse(since)) === calendarDay(nowMs()) ? "con.out.today" : "con.out.then", { name, when: clock(since) }) : p("con.out", { name });
-  return sentences([happened, p(`con.out.until.${others ? "again" : atHost(way) ? "host" : way.way}`, { name })]);
+  return sentences([happened, p(`con.out.until.${mends}`, { name })]);
 }
 
 /** Makes one, follows how that goes, and does whatever else can be done with it. */
 export function Connect({ way, all, everything, others = false }: { way: Way; all: Way[] } & Asks) {
-  const { offers, state, at_host: held, kind, lacks = [] } = way, name = nameOfWay(way), why = state !== "waiting" && (kind === "chat" && state === "needs_you" ? letGo(way, others) : whyOut(way));
+  const { offers, state, at_host: held, kind, lacks = [] } = way, name = nameOfWay(way);
   const [own, setOwn] = useState<Own | null>(null), [giving, setGiving] = useState(false), [said, setSaid] = useState<Connecting | null>(null), [seen, setSeen] = useState<string | null>(null), /* The last one that ended here. The list may tell of it for a moment longer. */ [past, setPast] = useState<string | null>(null), trying = own?.id ?? seen;
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== past) setSeen(way.trying);
   const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), behind = !!past && way.trying === past, /* Somebody else tries something, and these can do nothing with it. */ apart = way.being_tried && !way.trying && !trying, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && way.id === "whatsapp" && !gives && state !== "not_set_up";
+  // What the page says mends it is what it offers: the code to scan where that is linked again from here.
+  const why = state !== "waiting" && (kind === "chat" && state === "needs_you" ? letGo(way, again ? "scan" : others ? "again" : atHost(way) ? "host" : way.way) : whyOut(way));
   const ended = (how: Connecting | null) => { if (how) did.current = true; setPast(trying); setSaid(how); setOwn(null); setSeen(null); setGiving(!!how && how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.
@@ -91,7 +96,7 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
   );
 }
 
-const stops = (way: Way) => (answers(way) ? p("con.stops.talking") : p(`con.stops.${way.kind}`, { name: nameOfWay(way) }));
+const stops = (way: Way) => (answers(way) ? p("con.stops.talking") : p(`con.stops.${knownKind(way.kind) ? way.kind : "other"}`, { name: nameOfWay(way) }));
 
 /** What can be done with one that is there. What ends something is asked once more, with what stops, what stays and what it takes to come back. */
 function Does({ way, all, onDo, onReplace }: { way: Way; all: Way[]; onDo: () => void; onReplace: (() => void) | undefined }) {

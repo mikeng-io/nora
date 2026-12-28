@@ -80,7 +80,7 @@ describe("one fault", () => {
     // What works is among those of its group there.
     if (is !== "Works") words.push(word(listed("Health", "Telegram")));
     await open("connections");
-    words.push(word([...main().querySelectorAll(".cp-way")].find((li) => li.textContent!.includes("Telegram"))));
+    words.push(word([...main().querySelectorAll("tbody tr:not([data-group])")].find((li) => li.textContent!.includes("Telegram"))));
     for (const phone of [false, true]) { await open("health", { phone }); words.push(word(row(main(), "platform.telegram"))); }
     await gone();
     for (const phone of [false, true]) { await everybody({ phone }); words.push(word(row(page, "platform.telegram"))); }
@@ -97,7 +97,7 @@ describe("one fault", () => {
     await open("overview");
     const said = [text(main().querySelector(".cp-needs .small"))];
     await open("connections");
-    said.push(text([...main().querySelectorAll(".cp-way .cp-do")][0])!.slice(0, why.length));
+    said.push(text([...main().querySelectorAll("tbody .cp-do")][0])!.slice(0, why.length));
     await open("health");
     said.push(text(row(main(), "platform.telegram").querySelector(".says .small")), text(main().querySelector("header p")));
     await gone();
@@ -155,7 +155,7 @@ describe("what only somebody can mend", () => {
   test.each([["a key that was turned away", "needs_you", "Give a new key"], ["a key that is missing", "no_key", "Give a key"], ["a key that somebody paused", "paused", "Go on with the key"]])("is called what is done there: %s", async (_what, state, does) => {
     await standing({ "models.openrouter": state }, { parts: { model: state === "needs_you" ? ["unavailable", "refused"] : "unavailable" } });
     await everybody();
-    expect([word(row(page, "model")), ways(row(page, "model"))]).toEqual(["Needs you", [[does, "/panel/connections/models.openrouter"]]]);
+    expect([word(row(page, "model")), ways(row(page, "model"))]).toEqual(["Needs you", [[does, "/panel/connections/openrouter"]]]);
   });
   test("has no way where it is done on her own machine", async () => {
     await standing({ instagram: "needs_you" }, { parts: { "platform.instagram": ["unavailable", "signed_out"] } });

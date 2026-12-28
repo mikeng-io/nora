@@ -35,7 +35,7 @@ test("nothing of a page ends under the foot, and none of it is as low as a finge
   expect(px(/\.frame\.solo \.main > \.in\.cp, \.in\.cp \{[^}]*calc\((\d+)px \+ env\(safe-area-inset-bottom\)\)/)).toBeGreaterThan(high);
   // What the keyboard comes to is scrolled clear of it too.
   expect(px(/scroll-padding-block: 16px calc\((\d+)px/)).toBeGreaterThan(high);
-  for (const of of [/\.cp-entry:is\(\[data-slot\]\) \{[^}]*min-height: (\d+)px/, /\[data-slot=collapsible-trigger\] \{[^}]*min-height: (\d+)px/, /\.cp-bar > \.ib \{[^}]*height: (\d+)px/, /\.cp-any \.cp-way-of, \.cp-turn \{[^}]*min-height: (\d+)px/, /\.cp-server-mark\) ~ li \.cp-entry \{[^}]*min-height: (\d+)px/, /\.cp-doing > div:not\(\.cp-another\)\) > \[data-slot=button\] \{[^}]*height: (\d+)px/, /:not\(\[data-open\]\) \.cp-step \{[^}]*min-height: (\d+)px/]) expect(px(of)).toBeGreaterThanOrEqual(44);
+  for (const of of [/\.cp-entry:is\(\[data-slot\]\) \{[^}]*min-height: (\d+)px/, /\[data-slot=collapsible-trigger\] \{[^}]*min-height: (\d+)px/, /\.cp-bar > \.ib \{[^}]*height: (\d+)px/, /\.cp-any \.cp-way-of, \.cp-turn \{[^}]*min-height: (\d+)px/, /\.cp-server-head\) \.cp-entry \{[^}]*min-height: (\d+)px/, /\.cp-doing > div:not\(\.cp-another\)\) > \[data-slot=button\] \{[^}]*height: (\d+)px/, /:not\(\[data-open\]\) \.cp-step \{[^}]*min-height: (\d+)px/]) expect(px(of)).toBeGreaterThanOrEqual(44);
 });
 
 test("the Overview says how she is, what needs somebody and three numbers, and has one line for each of the rest", async () => {
@@ -223,12 +223,12 @@ const line = (name: string, within: Element = main()) => [...within.querySelecto
 
 test("rooms are a list with what she does in each in words, a server with its own below it, and adding one comes after them", async () => {
   await open("rooms", { ...phone, until: ".cp-lines" });
-  const { "Sunday hikers": loose, "Crag club": server, "Add a room": more } = lists();
+  const { "Sunday hikers": loose, "Add a room": more } = lists(), server = main().querySelector(".cp-part:has(.cp-server-head)")!;
   expect(main().querySelector(".rooms, .columns, .cp-lead")).toBeNull();
   expect(lines(loose!)).toEqual(expect.arrayContaining([["Sunday hikers", "Takes in everything, may tell where people are, writes by herself", ""], ["Kyoto in March", "Takes in what is said to her", ""], ["Sunday table", "", "Waits for a sign"]]));
-  expect(names(server!)).toEqual(["Crag club", "#general", "#topos", "#lifts", "#summer-trip"]);
+  expect([server.querySelector("h2 a")!.textContent, names(server)]).toEqual(["Crag club", ["#general", "#topos", "#lifts", "#summer-trip"]]);
   expect(names(more!)).toEqual(["Add a room", "Add a group", "Change this group"]);
-  expect(server!.compareDocumentPosition(more!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(server.compareDocumentPosition(more!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 });
 
 test("a list is narrowed from below, and its button says by how many", async () => {
@@ -237,8 +237,8 @@ test("a list is narrowed from below, and its button says by how many", async () 
   await press(button(main(), "Filters and order"));
   await sees(() => expect(below()).not.toBeNull());
   await choose("Service", "Discord", below()!);
-  // By itself a room says which server it is in.
-  await vi.waitFor(() => expect(lines(main().querySelector(".cp-lines")!)[0]).toEqual(["#general", "Crag club, Takes in everything", ""]));
+  // Narrowed, a room stays below its server, which says whose it is once.
+  await vi.waitFor(() => expect(lines(main().querySelector(".cp-lines")!)[0]).toEqual(["#general", "Takes in everything", ""]));
   await press(button(below()!, "Close"));
   await sees(() => expect(below()).toBeNull());
   await press(button(main(), "Filters and order (1)"));

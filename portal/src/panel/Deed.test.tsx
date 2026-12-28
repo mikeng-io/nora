@@ -49,7 +49,7 @@ test.each<[string, string, Record<string, string>, string | undefined]>([
   ["c3", "Theo now looks after Book circle", { Group: "Book circle" }, "/panel/people"],
   ["c4", "New version", { "From and to": "8.0.31 to 8.1.0" }, "/panel/instance"],
   ["c6", "Added a room: #lifts", { Group: "Friends" }, "/panel/rooms/room-crag-lifts"],
-  ["c7", "Replaced a key: Google Maps", {}, "/panel/connections/google_maps"],
+  ["c7", "Replaced a key: Google Maps", {}, "/panel/connections/google-maps"],
 ])("the change %s tells what it was, and leads to how that is now", async (id, what, told, to) => {
   await open("activity", { item: `change-${id}` });
   expect([head()[0], facts(), now()]).toEqual([what, told, to]);

@@ -23,10 +23,10 @@ test("rooms stand by any column, the other way round, and then as they lie again
   await press(over("Room"));
   expect([listed(), at.search]).toEqual([TREE, {}]);
   await press(over("Writes by herself"));
-  // What has no such thing stands last, whichever way round.
-  expect([listed()[0], listed().slice(-2)]).toEqual(["Sunday hikers", ["#summer-trip", "Sunday table"]]);
+  // What has no such thing stands last, whichever way round, and among itself as it lies.
+  expect([listed()[0], listed().slice(-2)]).toEqual(["Sunday hikers", ["Sunday table", "#summer-trip"]]);
   await press(over("Writes by herself"));
-  expect(listed().slice(-2)).toEqual(["#summer-trip", "Sunday table"]);
+  expect(listed().slice(-2)).toEqual(["Sunday table", "#summer-trip"]);
 });
 
 test("rooms are narrowed by what is typed, which no address holds, and by where they are, which it does", async () => {

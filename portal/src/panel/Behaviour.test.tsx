@@ -119,7 +119,7 @@ test("a provider without a key is told as one before it is chosen, with the way 
   await proven();
   await choose("Model provider", "anthropic no key yet");
   const asks = () => row("Model provider").querySelector(".cp-ask");
-  expect([asks()!.textContent, asks()!.querySelector("a")!.getAttribute("href")]).toEqual([expect.stringContaining("She has no key for anthropic yet. Once this counts she gets no answer there."), "/panel/connections/models.anthropic"]);
+  expect([asks()!.textContent, asks()!.querySelector("a")!.getAttribute("href")]).toEqual([expect.stringContaining("She has no key for anthropic yet. Once this counts she gets no answer there."), "/panel/connections/anthropic"]);
   await save("Model provider");
   await sees(() => expect(holds("Model provider")).toContain("Saved"));
   await gone();

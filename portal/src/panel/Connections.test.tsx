@@ -3,6 +3,7 @@ import { expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
 import type { Place } from "../api/managed";
 import type { Connection } from "../api/panel";
+import { addressOfWay } from "./Connections";
 import { answering, box, button, controls, gone, main, open, press, proven, sees, standing, type } from "./inTest";
 
 const field = () => main().querySelector<HTMLInputElement>("form input");
@@ -36,7 +37,7 @@ test("a chat that no longer lets her in and a key that is refused stand first, a
   await open("connections");
   expect([bodies()["Where people reach her"]![0], bodies()["What she works with"]![0]]).toEqual(["Telegram", "Google Maps"]);
   expect([...main().querySelectorAll(".cp-do")].map((d) => [d.textContent, d.closest("tr")!.querySelector("a")!.getAttribute("href")])).toEqual([
-    ["What is written on Telegram doesn't reach her, and she can't answer there. Connect again", "/panel/connections/telegram"], ["The service no longer takes her key, so she can't use it. Give a new key", "/panel/connections/google_maps"],
+    ["What is written on Telegram doesn't reach her, and she can't answer there. Connect again", "/panel/connections/telegram"], ["The service no longer takes her key, so she can't use it. Give a new key", "/panel/connections/google-maps"],
   ]);
 });
 
@@ -247,7 +248,7 @@ test("one that a phone was linked to needs that phone again, and the only provid
   await one("signal");
   expect((await sure("Disconnect")).says["To come back"]).toBe("The phone with her Signal has to scan a code.");
   await gone();
-  await one("models.openrouter");
+  await one("openrouter");
   expect((await sure("Disconnect")).says["What stops"]).toBe("She can't answer anybody.");
 });
 
@@ -353,7 +354,7 @@ test("nobody is sent to sign in at an address that a browser doesn't open safely
 });
 
 test("a key that was only not turned away is not said to work, and what nothing uses yet leads to where it is chosen", async () => {
-  await one("models.anthropic");
+  await one("anthropic");
   await give("a-key-123");
   await sees(() => expect(said()).toBe("Anthropic didn't turn the key away. Whether it works shows once she uses it."));
   // The way there shows once the list was read again and nothing is being tried, which can be after the answer.
@@ -422,6 +423,8 @@ test("what Nora serves stands with whose it is, how it is held and since when", 
     ["Life360", "Not checked", "In the file on Nora's own machine"], ["OpenRouter", "Works", expect.stringMatching(/^Given .+/)],
   ]);
   expect(bodies()["Not connected"]).toEqual(["Instagram", "Exa"]);
+  // Nothing is wrong with one that is merely not set up: only what can be done from here is named.
+  expect(bodies()["Not connected"]!.map((name) => way(name).querySelector(".cp-go")?.textContent)).toEqual([undefined, "Connect"]);
   expect(main().querySelector(".unserved, .note.bad")).toBeNull();
 });
 
@@ -458,9 +461,9 @@ test("the key that she answers with says what follows from it while it is paused
   const paused: Outside = { ...plain, id: "models.openrouter", kind: "models", name: "openrouter", asks: ["key"], state: "paused", health_part: "model", credential: { since: "2026-12-20T08:00:00Z", by: null }, offers: ["replace", "resume", "disconnect"] };
   await open("connections", { real: serves([], [paused, { ...paused, id: "models.other", name: "other", health_part: null }]) });
   const why = "Whatever she hears, she can't answer. She can again once somebody goes on with the key.";
-  expect(stands()).toEqual({ OpenRouter: ["Needs you, paused", `${why} See why`], other: ["Off, paused", undefined] });
+  expect(stands()).toEqual({ OpenRouter: ["Needs you, paused", `${why} Go on with the key`], other: ["Off, paused", undefined] });
   await gone();
-  await one("models.openrouter", { real: serves([], [paused]) });
+  await one("openrouter", { real: serves([], [paused]) });
   expect([main().querySelector(".note.bad")!.textContent, !!button(main(), "Go on")]).toEqual([why, true]);
 });
 
@@ -471,7 +474,7 @@ test("of one that nothing watches it is said that nothing checks it, and never t
   const row = rows()[0]!;
   expect([row.querySelector(".st")!.className, under(row, "Key")!.textContent]).toEqual(["st soft", "In the file on Nora's own machine"]);
   await gone();
-  await one("google_maps", { real: serves([], items) });
+  await one("google-maps", { real: serves([], items) });
   expect([main().querySelector(".note")!.textContent, main().querySelector(".note.bad"), main().textContent!.includes("stands in the file on Nora's own machine, and is changed there.")]).toEqual(["Nothing checks whether it works.", null, true]);
 });
 
@@ -484,7 +487,7 @@ test("a key that is turned away says why, and what she can't do without it where
   const why = "Whatever she hears, she can't answer. The provider turns her key away: the key is no longer valid, it may not be used for this, or the account has run out of credit.";
   expect(stands()).toEqual({ OpenRouter: ["Needs you", `${why} Give a new key`], Life360: ["Needs you", "She doesn't know where anybody is now. It no longer accepts her key, so whoever runs Nora has to renew it. It is connected again on her own machine."] });
   await gone();
-  await one("models.openrouter", { real: serves([], items) });
+  await one("openrouter", { real: serves([], items) });
   // What was given is replaced right there.
   expect([main().querySelector(".note.bad")!.textContent, main().querySelectorAll("input[type=password]").length]).toEqual([why, 1]);
   await gone();
@@ -619,4 +622,40 @@ test("the provider of models without a name of its own is called by what it is w
   await gone();
   await open("overview", { real: serves([], items) });
   expect([called(".cp-needs b").join(), called(".cp-list .cp-who")]).toEqual([expect.stringContaining("Model provider"), expect.arrayContaining(["Model provider"])]);
+});
+
+test("one that is being tried, or that waits, is to be finished, in the words of Health", async () => {
+  const tried: Outside = { ...plain, id: "telegram", name: "Telegram", asks: ["token"], state: "needs_you", being_tried: true };
+  await open("connections", { real: serves([], [tried]) });
+  expect(way("Telegram").querySelector(".cp-go")!.textContent).toBe("Finish connecting");
+});
+
+test("without a route for the connections the page says of a phone what it offers to do about it", async () => {
+  await one("whatsapp", { real, until: ".again" });
+  const said = main().querySelector(".note.bad")!.textContent!;
+  expect([said.endsWith("Nobody reaches her there until somebody scans a code with her phone."), said.includes("on her own machine"), !!button(main(), "Connect again")]).toEqual([true, false, true]);
+});
+
+test("one that has been out for days says since when", async () => {
+  await having("whatsapp", { since: new Date(Date.now() - 2 * 86_400_000).toISOString() });
+  await one("whatsapp");
+  expect(main().querySelector(".note.bad")!.textContent).toMatch(/^WhatsApp has not let her in since [A-Z][a-z]{2} \d\d:\d\d\. /);
+});
+
+test.each([false, true])("a kind of connection that this version doesn't know is told as that, and the page stands (on a phone: %s)", async (phone) => {
+  const real_ = serves([], [{ ...plain, id: "calendar", kind: "calendar" as never, name: "Calendar", state: "connected", offers: ["pause", "disconnect"] }]);
+  await open("connections", { real: real_, phone });
+  expect(main().textContent).toMatch(/Calendar ?Something this version has no name for/);
+  await gone();
+  await one("calendar", { real: real_, phone });
+  expect(main().querySelector(".cp-top")!.textContent).toContain("Something this version has no name for");
+});
+
+
+test("every connection has a short address of its own, whatever a provider of models is called", () => {
+  const ids = ["telegram", "exa", "google_maps", "models", "models.openrouter", "models.anthropic", "models.exa", "models.google-maps", "models.models", "models.OpenRouter", "models.openrouter ", "models.my_proxy", "models.my-proxy", "models.a.b", "models.a-2e-b", "models.id-a", "models.中"];
+  const addresses = ids.map(addressOfWay);
+  expect(addresses.filter((a) => !/^\/panel\/connections\/[a-z0-9-]+$/.test(a))).toEqual([]);
+  expect(new Set(addresses).size).toBe(ids.length);
+  expect(["google_maps", "models.openrouter", "models.anthropic"].map(addressOfWay)).toEqual(["/panel/connections/google-maps", "/panel/connections/openrouter", "/panel/connections/anthropic"]);
 });
