@@ -741,8 +741,13 @@ class _Drafts:
         return 0
 
 
+class _AuditLog:
+    async def give_signs(self) -> None:
+        return None
+
+
 @pytest.mark.parametrize("loop", [
-    "_Codes.send_forever", "_OwedReadings.run", "_Drafts.send_forever",
+    "_Codes.send_forever", "_AuditLog.give_signs", "_OwedReadings.run", "_Drafts.send_forever",
     "LinkNotices.send_forever", "say_where_forever", "prune_loop", "add_list_prices"])
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
 def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
@@ -754,7 +759,7 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                            link_holder=None,
                            registry=SimpleNamespace(adapters={}), record_store=None,
                            doctrine_store=None, lapsed_files=object(), drafts=_Drafts(),
-                           slots=None, usage=object())
+                           slots=None, usage=object(), audit_log=_AuditLog())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))
@@ -786,6 +791,7 @@ def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_hol
     deps = SimpleNamespace(
         background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
         health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
+        audit_log=None,
         proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="file"))

@@ -113,6 +113,8 @@ span, and the span names the entry. With no telemetry configured the entry is th
 - **It never slows a turn and never fails one.** An entry that cannot be written is lost, and counted as lost.
 - **One writer in each process writes in order.** A pass is entered when it begins, before anything that is part of it. Where the
   larger entry is missing after all, the smaller is written without it and counted, so the tokens of a model call are never lost for that.
+- **A unit or a room that the database does not know yet is never guessed.** The entry then says that it belongs to one, is written
+  without it, and is told only to whoever looks after the instance.
 - **The unit of an entry is the one its room is in at that moment.** A room that moves to another unit leaves its entries where
   they were, and whoever manages the new unit does not read what came before.
 - **How something ended is written once.** What may still come is that something took it up, or the true end of what was unknown or
@@ -142,7 +144,7 @@ identity. It names its entry. What was changed, from what to what, is told by th
   goes is retired, and only [erasing](#erasing-a-unit) deletes it. When two records turn out to be one person, the entries
   of the one that goes name the one that stays. A person who is erased leaves an entry that names nobody.
 - **A thing of another area**, such as a document, may be gone while its entry stays. The page asks that area what it is called and whether the reader may know.
-- **Her memory outlives the log.** What a pass wrote into the [graph](../cognition/graph.md) carries the id of the pass, also where no entry has it any more or ever had.
+- **Her memory outlives the log.** What a pass wrote into the [graph](../cognition/graph.md) carries the id of the pass, as the pass's entry does, and keeps it where no entry has it any more or ever had.
 - **Every entry is kept for 13 months, a change as long as a pass**, and no setting shortens that. An id begins with its time, so what is too old is one range of ids and is deleted as that. What is
   deleted can first be written out to the object store. A day is found by its range of ids too.
 - **An entry is deleted for its age or because its unit is erased, and for nothing else.** Each has one way, and no process that writes entries can delete one.

@@ -9,6 +9,7 @@ from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent.catalog.groups import tool_names
+from nora.app.audit_log import start_audit_log
 from nora.app.composition_notifications import forget_devices
 from nora.app.composition_recognition import names_in_rooms, recognition_erasers
 from nora.app.given_keys import OutsideCustody, outside_custody
@@ -160,6 +161,8 @@ class RuntimeStoresWiring:
     tool_call_log_store: Any
     #: None where the clock is not the wall clock: a replay spends for nobody's bill.
     usage: Any
+    #: None likewise: what a replay does did not happen.
+    audit_log: Any
 
 
 def runtime_stores(
@@ -170,7 +173,9 @@ def runtime_stores(
     compute_jobs: ComputeJobStore = SqlComputeJobStore(engine)
     tool_call_log_store: ToolCallLogStore = SqlToolCallLogStore(engine)
     return RuntimeStoresWiring(compute_jobs=compute_jobs, tool_call_log_store=tool_call_log_store,
-                               usage=start_usage(engine, metrics, spawn) if keep_usage else None)
+                               usage=start_usage(engine, metrics, spawn) if keep_usage else None,
+                               audit_log=start_audit_log(engine, metrics, spawn)
+                               if keep_usage else None)
 
 
 @dataclass(frozen=True)

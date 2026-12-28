@@ -28,9 +28,11 @@ from nora.memory import (
     WakeClaim,
     WakeClosed,
     WakeFailed,
+    WakeFailure,
     WakeInput,
     WakeOutcome,
     act_pass,
+    note_pass_end,
     seed_pass_shown,
     settle_pass,
 )
@@ -180,13 +182,13 @@ class WakePassRunner:
                 assembled = await self._assembler.assemble(
                     "wake", WakeInput(claimed.stimuli, transcript_claims), floor, scope, now,
                 )
-                failed = WakeFailed("access_unread" if assembled.access_unread else "error")
+                failed: WakeFailure = "access_unread" if assembled.access_unread else "error"
                 if assembled.status == "unavailable":
                     log.warning("Wake context unavailable: %s", assembled.cause)
-                    return failed
+                    return _failed(failed)
                 left_out, unreadable = _not_shown(claimed, assembled)
                 if not assembled.agenda_stimuli:
-                    return failed if not unreadable else WakeClosed(
+                    return _failed(failed) if not unreadable else WakeClosed(
                         left_out=left_out, unreadable=unreadable,
                         access_unread=assembled.access_unread)
                 seed_pass_shown(assembled.shown)
@@ -222,19 +224,22 @@ class WakePassRunner:
                                 return WakeClosed(observed=assembled.observed, left_out=left_out,
                                                   unreadable=unreadable,
                                                   access_unread=assembled.access_unread)
-                            return WakeFailed("error")
+                            return _failed("error")
                 except TimeoutError:
                     if busy:
-                        return WakeFailed("room_busy")
-                    return WakeFailed("bound" if deadline.expired() else "timeout")
+                        return _failed("room_busy")
+                    return _failed("bound" if deadline.expired() else "timeout")
                 except Exception:
                     if busy:
-                        return WakeFailed("room_busy")
+                        return _failed("room_busy")
                     raise
+                if busy:
+                    return _failed("room_busy")
+                return _failed("bound" if result.stop_reason in LIMIT_STOP_REASONS else "error")
             finally:
                 await settle_pass()
-        if busy:
-            return WakeFailed("room_busy")
-        if result.stop_reason in LIMIT_STOP_REASONS:
-            return WakeFailed("bound")
-        return WakeFailed("error")
+
+
+def _failed(reason: WakeFailure) -> WakeFailed:
+    note_pass_end(reason)
+    return WakeFailed(reason)

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, Literal
 
+from nora.domain.audit_log import AuditKind
 from nora.domain.turn_deadline import seconds_left
 
 UsageJob = Literal[
@@ -22,6 +23,9 @@ UsageJob = Literal[
     "calling", "other",
 ]
 CallOutcome = Literal["ok", "failed", "timeout"]
+
+MODEL_CALL_KIND = AuditKind("model.call", {
+    "en": "Asked a model", "zh-Hant-HK": "向模型發出請求", "zh-Hans": "向模型发出请求"}, (6003, 99))
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,6 +41,7 @@ class ModelCall:
     cached_tokens: int | None = None
     output_tokens: int | None = None
     trace_id: str | None = None
+    span_id: str | None = None
     #: The model that answered, where the provider told one; `model` is the one asked for.
     served_model: str | None = None
 
@@ -135,7 +140,10 @@ class Measured:
         """Nothing was asked of the model after all, so there is no call to tell of."""
         self._ended = True
 
-    def end(self, error: BaseException | None = None, *, trace_id: str | None = None) -> None:
+    def end(
+        self, error: BaseException | None = None, *, trace_id: str | None = None,
+        span_id: str | None = None,
+    ) -> None:
         if self._ended:
             return
         self._ended = True
@@ -147,7 +155,7 @@ class Measured:
             duration_ms=int((time.monotonic() - self._started) * 1000),
             outcome=self._outcome if error is None else outcome_of(error),
             input_tokens=used, cached_tokens=cached, output_tokens=made, trace_id=trace_id,
-            served_model=self.served))
+            span_id=span_id, served_model=self.served))
 
 
 @contextmanager

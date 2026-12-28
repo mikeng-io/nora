@@ -45,8 +45,10 @@ from tests.architecture.graph_reader_scan import (
 )
 from tests.architecture.graph_reader_sources import (
     GRAPH_SCHEMA,
+    RENAMED,
     _scan_revision,
     _scan_tree,
+    as_named_now,
     bootstrap_fallback,
     first_landing,
     is_ancestor,
@@ -183,27 +185,12 @@ def _engine_site(site: Site) -> bool:
 def _resolve_commit(ref: str) -> str:
     return subprocess.run(  # noqa: S603 — Git receives a ref, not a shell command.
         ["git", "rev-parse", "--verify", "--end-of-options", f"{ref}^{{commit}}"],
-        cwd=_ROOT,
-        check=True,
-        capture_output=True,
-        text=True,
-        timeout=10,
+        cwd=_ROOT, check=True, capture_output=True, text=True, timeout=10,
     ).stdout.strip()
 
 
-#: A module that got another name, by the one it had: its reads are the same reads.
-_RENAMED = {"nora.infra.sql.audit": "nora.infra.sql.record_store"}
-
-
-def _base_pins(ref: str, path: Path = _PINS) -> str:
-    raw = _base_pins_as_named_then(ref, path)
-    for before, now in _RENAMED.items():
-        raw = raw.replace(f'"{before}"', f'"{now}"')
-    return raw
-
-
 @cache
-def _base_pins_as_named_then(ref: str, path: Path) -> str:
+def _base_pins(ref: str, path: Path = _PINS) -> str:
     revision = _resolve_commit(ref)
     output = subprocess.run(  # noqa: S603 — the ref was resolved above.
         ["git", "show", f"{revision}:{path.relative_to(_ROOT)}"],
@@ -291,8 +278,7 @@ def _module_at(revision: str, module: str) -> str | None:
     # CI fetches an old text when it is asked for: one that fails to arrive is not an absent file.
     if git("ls-tree", revision, "--", path):
         return git("show", f"{revision}:{path}")
-    before = next((old for old, new in _RENAMED.items() if new == module), None)
-    return _module_at(revision, before) if before else None
+    return _module_at(revision, RENAMED[module]) if module in RENAMED else None
 
 
 def _metadata_structural(columns: frozenset[str], allowed: set[str] = _STRUCTURAL_COLUMNS) -> bool:
@@ -389,7 +375,7 @@ def test_graph_query_engine_is_only_new_reader(reader_sites):
     pinned = _read_pins(raw)
     _require_equal(scanned, pinned)
     if ref := os.environ.get("NORA_GRAPH_QUERY_BASE_REF"):
-        base = _base_pins(ref)
+        base = as_named_now(_base_pins(ref))
         prior = _read_pins(base)
         replacements = _guarded_replacements(
             raw, base, guarded, lambda site, base_tree: _statement_dependencies(
@@ -436,9 +422,9 @@ def test_e6_direct_readers_apply_current_revocations(reader_sites):
     open_sites = _read_pins(_OPEN.read_text())
     _require_equal(_read_pins(json.dumps(_open_entries(raw))), open_sites)
     if ref := os.environ.get("NORA_GRAPH_QUERY_BASE_REF"):
-        previous = _read_pins(_base_pins(ref, _OPEN))
-        _require_shrink(open_sites, (previous + _metadata_corrections(_base_pins(ref)))
-                        | _scanner_discoveries(raw, _base_pins(ref), ref))
+        previous, base = (as_named_now(_base_pins(ref, path)) for path in (_OPEN, _PINS))
+        _require_shrink(open_sites, (_read_pins(previous) + _metadata_corrections(base))
+                        | _scanner_discoveries(raw, base, ref))
 
 
 def test_no_e6_reader_is_open():

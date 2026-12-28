@@ -55,6 +55,10 @@ ENGINE_SQL_OWNERS = (
        ("nora.infra.sql.one_pass", "verdict_of"),
        ("nora.infra.sql.one_pass", "tool_of"),
        ("nora.infra.sql.one_pass", "pass_steps"),
+       # What its entry in the audit log counts of it, by the kind of thing alone.
+       ("nora.infra.sql.one_pass", "woke_by"),
+       ("nora.infra.sql.one_pass", "looked_at"),
+       ("nora.infra.sql.one_pass", "came_of"),
        # How many claims and intentions it left: the number alone.
        ("nora.infra.sql.one_pass", "_kept")}
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a

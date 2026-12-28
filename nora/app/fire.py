@@ -661,6 +661,8 @@ class FirePath:
             await record_pass_failure(
                 timed_out=failure == FAILED_TIMEOUT,
                 veto=handle.deliverer.called and not handle.deliverer.attempted,
+                or_else="llm_error" if failure is not None else
+                None if proactive or handle.deliverer.delivered else "no_send_call",
             )
             if not handle.deliverer.delivered:
                 if failure is not None:
@@ -686,9 +688,7 @@ class FirePath:
             if self._llm_state is not None:
                 self._llm_state.last_success_at = time.time()
             if proactive:
-                self._metrics.inc(
-                    "nora_proactive_spoke_total", platform=occasion.platform,
-                )
+                self._metrics.inc("nora_proactive_spoke_total", platform=occasion.platform)
                 await self._determined(
                     occasion, ctx, verdict="spoke",
                     texts=handle.deliverer.sent_texts,
@@ -711,7 +711,7 @@ class FirePath:
             except Exception:
                 log.exception("fire silence item could not be written (tag=%s)", ctx.tag_id)
             finally:
-                await settle_pass()
+                await settle_pass(None if completed else "error")
                 act_scope.close()
             if stop_reason is not None:
                 annotate(**{"nora.stop_reason": stop_reason})

@@ -154,6 +154,7 @@ class Dependencies:
     metrics: Metrics
     policy: EngagePolicy
     usage: Any
+    audit_log: Any
     documents: DocumentStore
     document_service: DocumentService
     # Every file she holds, by its content; None when media custody is off.
@@ -165,8 +166,7 @@ class Dependencies:
     #: The elected stream readers + work runner when any platform runs
     #: `mode = "bridge"`; `nora/__main__.py` spawns it like every other loop.
     bridge_runtime: BridgeRuntime | None
-    #: Managed-identity reconciler — None unless managed + collections declared.
-    onboarding: Any
+    onboarding: Any  # the managed-identity reconciler, None unless managed and declared
     #: Delivery of compute results, lost jobs and relays.
     fire_path: FirePath | None
     proactive_poller: ProactivePoller
@@ -966,13 +966,13 @@ async def _compose_dependencies(
             timeout_seconds=cfg.cognition.store_timeout_seconds,
         ),
         otp=otp, link_holder=_first.holder, slots=slots, job_results=_fire_compute_poller,
-        live_passes=live_passes, custody=_stores_backend.custody,
+        live_passes=live_passes, custody=_stores_backend.custody, owed_readings=comprehension,
         drafts=draft_sender(
             cfg, relay=relay, access=access, registry=registry, records=record_store,
             doctrine_store=doctrine_store, metrics=metrics, content_checks=content_checks),
-        oauth_keepalive=oauth_keepalive, social_poller=social_poller,
+        oauth_keepalive=oauth_keepalive, social_poller=social_poller, story_expiry=story_expiry,
         social_perception=social_perception, recognition_loop=_social_poller.recognition_loop,
-        story_expiry=story_expiry, owed_readings=comprehension, usage=_stores_runtime_stores.usage,
+        usage=_stores_runtime_stores.usage, audit_log=_stores_runtime_stores.audit_log,
         area_loops=area_loops(
             cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
             _stores_backend.custody),

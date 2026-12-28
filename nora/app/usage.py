@@ -11,8 +11,10 @@ from typing import Any, Protocol
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.app.audit_log import start_audit_log
 from nora.app.runtime import BackgroundTasks
-from nora.domain.usage import ModelCall, keep_usage, usage_unit
+from nora.domain.audit_log import Place, Usage, happened
+from nora.domain.usage import MODEL_CALL_KIND, ModelCall, keep_usage, usage_unit
 from nora.infra.list_prices import Price, list_prices
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.usage import CallRow, SqlUsage
@@ -48,6 +50,19 @@ def whose() -> tuple[str | None, str | None, str | None]:
     return context.unit, context.pass_id, context.occasion
 
 
+def log_call(call: ModelCall, unit: str | None) -> None:
+    """Enter a call in the audit log, as a part of what goes on around it."""
+    traced = call.trace_id is not None and call.span_id is not None
+    happened(
+        MODEL_CALL_KIND, Place(unit, private=unit is None),
+        status="success" if call.outcome == "ok" else "failure",
+        reason={"timeout": "timeout", "failed": "error"}.get(call.outcome),
+        usage=Usage(call.job, call.model, call.served_model, input_tokens=call.input_tokens,
+                    cached_tokens=call.cached_tokens, output_tokens=call.output_tokens),
+        began=call.at, duration_ms=call.duration_ms,
+        trace=(call.trace_id or "", call.span_id or "") if traced else None)
+
+
 class UsageRecord:
     """Takes measurements and writes them, those that came meanwhile together."""
 
@@ -74,10 +89,12 @@ class UsageRecord:
     def __call__(self, call: ModelCall) -> None:
         """Note one call. Never raises and never waits."""
         try:
+            unit, pass_id, occasion = whose()
+            log_call(call, unit)
             if len(self._rows) >= _WAITING:
                 self._metrics.inc("nora_errors_total", stage=_STAGE)
                 return
-            self._rows.append(CallRow(call, *whose()))
+            self._rows.append(CallRow(call, unit, pass_id, occasion))
             if not self._writing:
                 writing = self._write()
                 try:
@@ -138,9 +155,11 @@ async def operator_usage(url: str) -> AsyncIterator[None]:
     """Keep the calls a command makes, and wait at its end until they are written."""
     engine, background = create_sql_engine(url), BackgroundTasks()
     record = start_usage(engine, Metrics(), background.spawn)
+    entries = start_audit_log(engine, Metrics(), background.spawn, service="nora-command")
     try:
         yield
     finally:
         await background.drain()
         await record.close()
+        await entries.close()
         await engine.dispose()

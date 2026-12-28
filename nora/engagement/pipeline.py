@@ -98,9 +98,10 @@ async def _settle_turn_pass(
     *, failure_reason: str | None, handle: deliver.DeliveryHandle | None,
     act_scope: ExitStack, tag_id: str, put_off: bool,
 ) -> None:
+    ended_as = None
     try:
-        if put_off:
-            pass  # the run that takes its place has the outcome
+        if put_off:  # the run that takes its place has the outcome
+            ended_as = "cancelled" if failure_reason == "cancelled" else "access_unread"
         elif failure_reason is not None:
             await record_pass_failure(reason=failure_reason)
         elif handle is not None and not handle.deliverer.called:
@@ -109,7 +110,7 @@ async def _settle_turn_pass(
         log.exception("engagement outcome write failed (tag=%s)", tag_id)
     finally:
         try:
-            await settle_pass()
+            await settle_pass(ended_as)
         finally:
             act_scope.close()
 
@@ -599,9 +600,7 @@ class EngagementPipeline:
                 )
                 if salvable:
                     if await handle.deliverer.deliver(final_text, source="salvaged"):
-                        self._metrics.inc(
-                            "nora_salvaged_replies_total", platform=msg.platform,
-                        )
+                        self._metrics.inc("nora_salvaged_replies_total", platform=msg.platform)
                         log.warning(
                             "salvaged a partial reply cut off at max_tokens "
                             "(tag=%s, %d chars)", request.tag_id, len(final_text),

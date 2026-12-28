@@ -296,6 +296,8 @@ class App:
             await serve_until(
                 asyncio.Event() if self.live is None else self.live.start_again, serving)
         finally:
+            if deps.audit_log is not None:
+                deps.audit_log.stopping()
             if deps.computer_lifecycle is not None:
                 await deps.computer_lifecycle.close()
             await deps.background.cancel_all()
@@ -341,6 +343,10 @@ class App:
             deps.background.spawn(add_list_prices(deps.usage, deps.metrics))
             deps.background.spawn(runtime.prune_loop(
                 deps.usage, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
+        if deps.audit_log is not None and not self.driven:
+            deps.background.spawn(deps.audit_log.give_signs())
+            deps.background.spawn(runtime.prune_loop(
+                deps.audit_log, deps.metrics, interval_seconds=PRUNE_INTERVAL_SECONDS))
         if deps.drafts is not None and not self.driven:
             deps.background.spawn(deps.drafts.send_forever())
             deps.background.spawn(runtime.prune_loop(
