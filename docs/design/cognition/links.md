@@ -88,6 +88,7 @@ The list is closed and reviewed, because code checks each one. What they join is
 | **about** | anything → any point | what it concerns: a person, a thing, a happening, a matter | code from what a row names; Nora by meaning |
 | **shows** | a picture, a video, a story, a post → a thing, a place, a happening; never a person | what can be seen in it, which is not what it is about | Nora, with how sure she is |
 | **owed by, owed to** | a [commitment](commitments.md) → a person, a group | who took it on, and for whom | whoever writes the promise |
+| **asked by, asked of** | a [request](commitments.md#asked-taken-on-decided) → a person, a group | who asked, and whose answer is waited for | whoever writes the request |
 | **serves** | an intention, a commitment → a want, or a larger intention | what it is for | Nora |
 | **rests on** | an intention → a belief | why it makes sense | Nora |
 | **draws on** | a belief, an intention → a belief, an intention | the premise it was built on; a question of a matter [hangs on it](claims.md#one-matter-one-situation) this way | Nora |
@@ -139,11 +140,11 @@ say, and they stand on a point as one short sentence:
 | who was where, when, with whom | what somebody is like, or cannot stand |
 | what a talk is about, what a picture shows | why something may be so, as a [guess](claims.md#parts-of-a-profile) |
 | what is part of what, what came of what | what Nora wants, and what she means to do |
-| who owes what to whom, by when | what was decided, and why |
-| what is asked and not answered | what a [lesson](learning.md) says |
+| who took something on or asked for it, for whom or of whom, and by when | what was taken on, asked or decided, and why |
+| what a thought is about, and what it rests on | what a [lesson](learning.md) says |
 
 - **A sentence with no link is not finished**, and one that only repeats its links is not written.
-- **When what it says can be told by links later on, it goes.** What it rested on stays.
+- **When links come to say what it says, it is retired**, like any row that is over: its earlier versions and what it rested on stay.
 
 ## Why this shape
 

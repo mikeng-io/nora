@@ -59,6 +59,7 @@ household and a project:
 | **plan** | an event or a piece of work ahead: a dinner, a trip, a release |
 | **question** | something to be decided or answered |
 | **ongoing** | something that goes on over time and that people deal with: a move, a search, a repair, a negotiation |
+| **mood** | how somebody is right now ([mood](story.md#right-now-and-mood)); over within days, and shown to nobody but the one it is about |
 | **noticed** | everything else: what was shared, recommended, felt, joked or reported, or was over when it was told |
 
 The first three are **matters**: they still want something, and only they are shown to people as

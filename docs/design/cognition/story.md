@@ -61,7 +61,7 @@ they are. The examples are invented.
 How somebody is today changes how a thing is best said, and whether today is the day for it. Nora takes it from what they
 say of themselves first, and only then from how they write and what they have behind them.
 
-- **It is held as a [situation](claims.md#situations) that was noticed**, with what showed it, and is over soon. That Ben is tired this week says nothing
+- **It is held as a [situation](claims.md#situations) of the sort *mood***, so that code can tell it from any other, with what showed it, and is over soon. That Ben is tired this week says nothing
   of what Ben is like; only what comes back again and again does.
 - **It guides how she does something and is not told to others**, neither in a room nor on a page; only the one it is about can see it. She asks more lightly. She does not say in the group that Ben is in a bad
   mood.
