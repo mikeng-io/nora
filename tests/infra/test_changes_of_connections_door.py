@@ -27,6 +27,7 @@ from tests.infra.test_connection_operations_door import (
 )
 from tests.infra.test_connection_operations_door import logins as logins
 from tests.infra.test_connection_operations_door import nora as nora
+from tests.infra.test_one_pass_door import said
 from tests.web.test_management_reach_api import _allow
 
 CHANGES = "configuration-changes"
@@ -36,18 +37,13 @@ def brief(items: list[dict[str, Any]]) -> list[tuple[Any, ...]]:
     return [(one["change"], one["subject"], one["outcome"], one["reason"]) for one in items]
 
 
-def alike(body: dict[str, Any]) -> dict[str, Any]:
-    """An answer without what differs between any two."""
-    return {name: part for name, part in body.items() if name not in ("when", "trace_id")}
-
-
 async def _price(nora: Nora, model: str) -> None:
     revision = "0" * 32
     for _ in range(2):  # the first is refused and tells the one that is right
-        _, said = await nora.post("set_price", model, person=SETTER, price=RATES,
+        _, answer = await nora.post("set_price", model, person=SETTER, price=RATES,
                                   applies="every_call", revision=revision)
-        revision = said["payload"]["revision"]
-    assert said["outcome"] == "complete", said
+        revision = answer["payload"]["revision"]
+    assert answer["outcome"] == "complete", answer
 
 
 async def _pages(nora: Nora, person: str, limit: int) -> list[list[dict[str, Any]]]:
@@ -155,10 +151,10 @@ async def test_each_reader_has_their_own_kinds_whole_and_no_sign_of_the_others(n
             assert [len(page) for page in pages] == [
                 min(limit, len(theirs) - at) for at in range(0, len(theirs), limit)]
     for person, others in ((SETTER, whole[::2]), (MANAGER, whole[1::2])):
-        nothing = alike(await nora.read(f"{CHANGES}/{'0' * 32}", person))
+        nothing = said(await nora.read(f"{CHANGES}/{'0' * 32}", person))
         assert (nothing["outcome"], nothing["payload"]) == ("nothing_found", None)
         for one in others:
-            assert alike(await nora.read(f"{CHANGES}/{one['id']}", person)) == nothing
+            assert said(await nora.read(f"{CHANGES}/{one['id']}", person)) == nothing
     # A cursor names the last that was told, and one of the other kind opens nothing.
     first = await nora.read(f"{CHANGES}?limit=1", SETTER)
     assert decode_cursor(first["payload"]["next_cursor"])["n"] == "m2"
