@@ -118,9 +118,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1005,
+  "file_lines": 1008,
   "functions": {
-   "_compose_dependencies": 712
+   "_compose_dependencies": 713
   }
  },
  "nora/app/computer_queue.py": {

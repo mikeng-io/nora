@@ -437,20 +437,24 @@ Six upgrades need extra care before deploying:
   every unit.
 
 - **From a release that still has the memory of before version 8:** the next one drops its 71 tables for good, with the
-  words in them and in their history. It does not start while a table holds rows that no proven backup counted. So run
-  this first, from the installation directory, while Nora goes on:
+  words in them and in their history. It does not start while one of them, or their history, holds rows that no proven
+  backup counted. So run this first, from the installation directory, while Nora goes on:
 
   ```bash
   scripts/back_up_old_tables.sh --out "$HOME/backups/nora-before-the-graph-$(date -u +%Y%m%d).dump"
   ```
 
   It copies the whole database, restores the copy in a throwaway server and writes into the database what it counted
-  there. Go on only after `PROVED`. It needs free disk for the copy and for the restored database; one of 350 MB took
+  there. Go on only after `PROVED`, and keep the file where it is at least until the release runs: the database cannot
+  see that a file was deleted, so the release would drop the tables all the same. It needs free disk for the copy and for the restored database; one of 350 MB took
   11 seconds. Do the same with `--database nora_NAME` for each [added agent](instances.md), and for a saved database of
   the [evals](eval-sop.md) before it is migrated. A new installation has nothing to back up.
 
-  The drop itself takes about a second and gives the space of the tables back to the disk; the space of their history is
-  used again after the next `VACUUM`. Only that file can bring the old memory back, with the release that made it
+  The drop itself takes about a second, in which messages wait, and gives the space of the tables back to the disk. It
+  needs the messages for itself: while a backup or another long reader holds them it gives up after some 20 seconds,
+  has changed nothing and is tried again at the next start. The history goes afterwards while Nora works, 2,000 rows at
+  a time from five minutes after the start; gigabytes take some twenty minutes or more, and a stop in between loses
+  nothing. The log then says how many rows were pruned. `VACUUM` lets their space be used again. Only that file can bring the old memory back, with the release that made it
   ([restore](#restore)). It holds people's words, also what they ask Nora to forget from now on: keep it encrypted, and
   delete it when nobody needs it.
 

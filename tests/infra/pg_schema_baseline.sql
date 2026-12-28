@@ -58,6 +58,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1365,6 +1366,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -2124,6 +2126,7 @@ CREATE FUNCTION public.nora_episode_search_build_switch() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_episode_search_sync_build(p_build bigint) RETURNS void
 CREATE FUNCTION public.nora_exchange_revoked(p_unit text, p_members jsonb) RETURNS boolean
+CREATE FUNCTION public.nora_forget_dropped_history(most integer) RETURNS bigint
 CREATE FUNCTION public.nora_forgotten_message_media(p_unit text, p_targets text[]) RETURNS SETOF text
 CREATE FUNCTION public.nora_graph_claim_family(p_unit text, p_id text) RETURNS SETOF text
 CREATE FUNCTION public.nora_graph_claim_forgotten(p_unit text, p_id text) RETURNS boolean
@@ -2835,6 +2838,7 @@ DELETE FROM graph_search WHERE unit = p_unit AND graph_id = ANY(members);
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
 DELETE FROM graph_search WHERE unit = p_unit AND graph_id = p_id;
 DELETE FROM graph_search search USING media_item mi
+DELETE FROM row_history WHERE id IN (
 DELETE FROM source_health_stretch s
 DELETE FROM source_health_stretch;
 ELSE
@@ -3267,6 +3271,7 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
+LANGUAGE sql SECURITY DEFINER
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
 LANGUAGE sql STABLE
@@ -3418,6 +3423,7 @@ ORDER BY o.id LIMIT 1
 ORDER BY revision DESC LIMIT 1) r ON true
 ORDER BY s.from_ms DESC, s.id DESC LIMIT 1;
 ORDER BY s.from_ms DESC, s.id DESC LIMIT 3) near
+ORDER BY table_name, recorded_at LIMIT most)
 PERFORM FROM documents WHERE id = substring(dest FROM 10)::uuid FOR UPDATE;
 PERFORM nora_episode_search_sync_build(NEW.id);
 PERFORM nora_graph_notify(
@@ -3517,6 +3523,7 @@ RETURN;
 RETURN;
 RETURN;
 RETURN;
+RETURNING 1)
 RETURNING s.from_ms, s.until_ms
 SELECT
 SELECT '', 'rollup_build', id::text, id, p_at, false FROM rollup_build
@@ -3579,6 +3586,7 @@ SELECT concat(p.platform, ':', p.room), d.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), e.ts FROM parent p
 SELECT concat(p.platform, ':', p.room), r.ts FROM parent p
 SELECT concat(r.platform, ':', r.conversation_id), r.ts FROM parent p
+SELECT count(*) FROM gone
 SELECT destination INTO dest FROM nora_act
 SELECT digest FROM messages m
 SELECT digest FROM row_history h
@@ -3588,6 +3596,7 @@ SELECT h.image INTO item FROM row_history h
 SELECT id FROM claim WHERE unit = p_unit AND id = p_id
 SELECT id FROM family
 SELECT id FROM preceding
+SELECT id FROM row_history
 SELECT id, source, scope, outcome, at_ms,
 SELECT id, source, scope, outcome, at_ms,
 SELECT jsonb_agg(DISTINCT jsonb_build_array(c.unit, jsonb_build_array(
@@ -3872,6 +3881,7 @@ WHERE sha256 = NEW.sha256 AND unit IS NOT NULL AND graph_id IS NOT NULL
 WHERE sha256 = OLD.sha256 AND unit = OLD.unit
 WHERE status IN ('current', 'building') AND created_at <= p_at
 WHERE substr(ref, pos, 64) ~ '^[0-9a-f]{64}$'
+WHERE table_name = ANY('{artifacts,cognition_carry,cognition_self_wake,cognition_session,cognition_session_close,cognition_wake,cognition_wake_outcome,comprehend_result,comprehend_web_page,consolidation_watermark,culture,culture_revision,dream_schedule_state,event_revision,event_rsvps,events,exchange_observation,extraction,extraction_attempt,extraction_claim,extraction_queue,fact,fact_asserter,fact_candidate,fact_entity,fact_premise,language_observation,legacy_entity,legacy_graph_arrival,legacy_graph_refusal,legacy_memory_work_item,legacy_relation,legacy_relation_evidence,lesson,lesson_revision,memo,memo_revision,memory_edge,memory_index_state,memory_node,memory_projection_queue,note,note_candidate,note_entity,note_merge_decision,note_revision,notebook_entry,notebook_entry_revision,presence_corridor_speed,profile,profile_dispute,profile_line,reminders,rendered_claim,room_exchange,room_lexeme,room_portrait,standing,standing_commitment,standing_commitment_revision,standing_decision,standing_decision_revision,standing_revision,standing_thread,standing_thread_revision,stimulus,stimulus_claim,stimulus_pending,stimulus_retraction,turn_verdict,version_announcements}'::text[])
 WHERE table_name = TG_TABLE_NAME::text COLLATE "default" AND row_key = new_key
 WHERE table_name = TG_TABLE_NAME::text COLLATE "default" AND row_key = old_key
 WHERE unit = NEW.unit AND graph_id = NEW.replaces)
@@ -3888,6 +3898,7 @@ WITH RECURSIVE preceding(id) AS (
 WITH around AS (
 WITH decoded AS (
 WITH family AS (
+WITH gone AS (
 WITH pairs AS (
 WITH parent AS (
 ]) LOOP

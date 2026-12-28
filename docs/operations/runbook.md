@@ -530,30 +530,19 @@ are separate and live with their feature.
 
 ## 4d. "The cognition loop is not healthy"
 
-There is no health command and no cognition alert. Read the rows: `cognition_wake_outcome` (outcome,
-cause, detail per wake), `cognition_session`, and `stimulus` for what waits. The gauge
-`nora_stimulus_pending_age_seconds{unit}` is the oldest stimulus that could wake a unit.
+There is no health command and no cognition alert. Read the rows: `graph_stimulus` holds what could wake a
+reflection, `graph_stimulus_claim` (`claimant = 'wake'`) what became of it: no row yet or `released` waits, `claimed` is
+in a pass now, `closed` was shown to one, `parked` failed three times and is not tried again. `model_call` has the calls
+of a `pass_id` and why one failed. Two gauges: `nora_wake_last_poll_age_seconds` grows when the loop itself stands still,
+and `nora_stimulus_pending_age_seconds{unit}` is the oldest stimulus that could wake a unit.
 Use `/app/.venv/bin/python`, not `uv run`, in the container: `uv run` installs the dev
 extras over the live venv.
 
-**What a restart does to a session (since the cut-over's PR-7).** Before it, nora had
-no SIGTERM handler: `docker stop` killed the process on the spot, `App.shutdown` never
-ran, and a session in flight left its wake open, holding its unit for the rest of
-`[cognition] session_timeout_seconds` (3,900 s) and then counting as a failed session.
-Now `nora.__main__.run_until_stopped` handles SIGTERM and SIGINT: the adapters and
-loops stop (no new wake starts), a session already running gets 30 s
-(`SESSION_SHUTDOWN_GRACE_SECONDS`) to finish, then it is cancelled and records its
-wake `cancelled` with a `restart` detail, which frees its unit and returns its stimuli
-to pending; the model client and the store close. Compose gives the `nora` service
-`stop_grace_period: 75s` for that. A **second** signal ends the process at once. If
-the process was killed anyway (SIGKILL after the grace, the host rebooting), the next
-process **reclaims at boot**: every wake with no outcome that was recorded before it
-started is recorded `cancelled` / `restart`.
-A `cancelled` outcome neither counts toward the failure backoff nor strikes a
-stimulus, so a restart never penalises a unit. Read the cause in
-`cognition_wake_outcome`: `outcome = 'cancelled' AND detail LIKE 'restart%'`. **Not
-covered:** a tag turn or a Dreamer pass in flight at the stop ends with the process, as
-before; the stop does not wait out a 360 s turn.
+**What a restart does to a pass.** On SIGTERM or SIGINT the loops stop and a pass under way is cancelled: what it had
+claimed is `released` for a later one, and the try counts towards the three. Compose gives the `nora` service
+`stop_grace_period: 75s` for that. A **second** signal ends the process at once. If it was killed
+(SIGKILL after the grace, the host rebooting), its claims stay `claimed` until they are older than
+`[cognition] session_timeout_seconds`; then the next poll releases them.
 
 Monitoring reload remains outside the Komodo application release path.
 

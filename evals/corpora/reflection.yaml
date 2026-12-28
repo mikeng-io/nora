@@ -75,7 +75,7 @@ cases:
     tags: [reflection]
     stimuli:
       - id: after_stop
-        window: {until_ms: 1790641455000, recorded_deliveries: []}
+        window: {until_ms: 1790641455000, recorded_deliveries: [], keep_delivery: 7719}
     expect:
       - at: after_stop
         judge: social_suitability

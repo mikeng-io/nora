@@ -1,7 +1,8 @@
 """A database login of its own for each process (docs/design/security/credential-custody.md).
 
-Each reads and writes rows. None changes the schema or writes `row_history`, and of the custody
-of outside credentials each has what its part says. The login that migrates is another."""
+Each reads and writes rows. None changes the schema or writes `row_history`, of which they only
+let go what a dropped table left. Of the custody of outside credentials each has what its part
+says. The login that migrates is another."""
 
 from __future__ import annotations
 

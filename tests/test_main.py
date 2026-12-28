@@ -748,7 +748,8 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                                publication=SimpleNamespace(every_manager=None)),
                            link_holder=None,
                            registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
-                           lapsed_files=object(), drafts=_Drafts(), slots=None, usage=object())
+                           lapsed_files=object(), drafts=_Drafts(), slots=None, usage=object(),
+                           dropped_history=object())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
                           doctrine=SimpleNamespace(canary=""))
@@ -780,6 +781,7 @@ def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_hol
     deps = SimpleNamespace(
         background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
         health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
+        dropped_history=None,
         proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="file"))

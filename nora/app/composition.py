@@ -107,6 +107,7 @@ from nora.engagement.self_presence import PresenceReader
 from nora.infra.computer.probe import ComputerdProbe
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
 from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.dropped_history import DroppedHistory
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -250,6 +251,7 @@ class Dependencies:
     story_expiry: StoryMediaExpiry | None = None
     area_loops: tuple[Any, ...] = ()
     lapsed_files: Any = None  # the cleaning of files no portal message took
+    dropped_history: Any = None  # what is left in the history of tables a migration dropped
     discord_control: BridgeControlClient | None = None
     drafts: DraftSender | None = None
     slots: Any = None  # each room's one speaking slot
@@ -977,6 +979,7 @@ async def _compose_dependencies(
             cfg, engine, access, allowlist, _stores_managed, metrics, blobs, rosters, registry,
             _stores_backend.custody),
         lapsed_files=_media_wire.lapsed_files(engine, blobs=blobs),
+        dropped_history=DroppedHistory(engine),
         graph_observe=graph_observe(engine, clock, metrics, _media_search.watch_client,
             operational_clock=op_clock, analytics=cfg.analytics, graph_reads=(access, lineage),
             room_slots=WakeRoomSlots(allowlist, slots), delivery_rooms=graph_admission.rooms),

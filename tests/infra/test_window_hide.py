@@ -6,6 +6,7 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import replace
 from datetime import datetime, timedelta
+from typing import Any
 
 import pytest
 import sqlalchemy as sa
@@ -176,11 +177,17 @@ async def _assert_graph_and_artifacts_clean(
         await require_no_orphans(conn)
 
 
-async def _hide(engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, ids: Collection[int]) -> None:
+async def _hide(
+    engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch, ids: Collection[int], *,
+    kept: Collection[int] = (), hours: float = 5,
+) -> None:
     """Hide in this test's own database, which carries no clone's name."""
     monkeypatch.setattr(window_hide, "is_disposable_clone", lambda _: True)
     await window_hide.hide_clone_recorded_deliveries(
-        engine.url.render_as_string(hide_password=False), ids)
+        engine.url.render_as_string(hide_password=False),
+        [window_hide.NamedDeliveries(
+            _AT, _AT + timedelta(hours=hours), frozenset(ids), frozenset(kept))],
+        platform="signal", room=_ROOM)
 
 
 async def test_the_named_deliveries_leave_no_trace_and_the_rest_stays(
@@ -213,22 +220,42 @@ async def test_the_named_deliveries_leave_no_trace_and_the_rest_stays(
     )
 
 
-async def test_an_id_that_is_no_message_of_noras_hides_nothing(
+async def test_an_id_that_is_no_delivery_of_the_window_hides_nothing(
     engine: AsyncEngine, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """A member's, none, one before the window, one after it, one not sent, another unit's; and
+    the same of the one that is to stay."""
     reg = _registration(clock=lambda: _AT)
     records = SqlRecordStore(engine, registration=reg, self_ids=lambda _p: _SELF)
     rows = await _seed_hide_scenario(engine, records, _Writer(engine, reg), _AT)
-    for wrong in (rows["ask"][0], 2**31 - 1):
-        with pytest.raises(EvidenceError, match="no message of Nora's"):
-            await _hide(engine, monkeypatch, [rows["shared"][0], wrong])
-    assert len(await records.recent(conversation_id=_ROOM, limit=50)) == len(rows)
+    ids = {name: row_id for name, (row_id, _) in rows.items()}
+    async with engine.begin() as conn:
+        # Neither history nor the keys to a unit that is not there.
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        for name, values in (("reply", {"delivery_status": "failed"}),
+                             ("followup_reply", {"unit": "another"})):
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == ids[name]).values(values))
+    before = await _count_messages(engine)
+    for wrong in (ids["ask"], 2**31 - 1, ids["before"], ids["shared"], ids["reply"],
+                  ids["followup_reply"]):
+        for hidden, kept in (([ids["deliv_1"], wrong], ()), ([ids["deliv_1"]], [wrong])):
+            with pytest.raises(EvidenceError, match=rf"in the window, in its unit: \[{wrong}\]"):
+                await _hide(engine, monkeypatch, hidden, kept=kept, hours=1.5)
+    assert await _count_messages(engine) == before
+    await _hide(engine, monkeypatch, [], kept=[ids["deliv_1"]], hours=1.5)
+    assert await _count_messages(engine) == before
+
+
+async def _count_messages(engine: AsyncEngine) -> int:
+    async with engine.connect() as conn:
+        return await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)) or 0
 
 
 async def test_hiding_refuses_a_database_that_is_no_disposable_clone() -> None:
     with pytest.raises(EvidenceError, match="disposable eval clone"):
         await window_hide.hide_clone_recorded_deliveries(
-            "postgresql+asyncpg://user:pass@localhost:5432/nora_e6_ready_oct2", [1])
+            "postgresql+asyncpg://user:pass@localhost:5432/nora_e6_ready_oct2", [],
+            platform="signal", room=_ROOM)
 
 
 def _case(recorded: tuple[int, ...] | None, until: datetime) -> Case:
@@ -238,7 +265,8 @@ def _case(recorded: tuple[int, ...] | None, until: datetime) -> Case:
         anchor=Anchor("signal", _ROOM, int(_AT.timestamp() * 1000)),
         requires=(),
         stimuli=(Stimulus(id="morning", window=Window(
-            until_ms=int(until.timestamp() * 1000), recorded_deliveries=recorded)),),
+            until_ms=int(until.timestamp() * 1000), recorded_deliveries=recorded,
+            keep_delivery=14)),),
         expect=(),
         counterfactual=None,
         world=World({}, {}, {}, {}),
@@ -258,10 +286,10 @@ async def test_a_window_hides_what_it_names_and_records_it(
     from nora.subject.sandbox import eval_live_slot
 
     until = _AT + timedelta(hours=17)
-    seen: list[tuple[str, set[int]]] = []
+    seen: list[tuple] = []
 
-    async def fake_hide(url: str, message_ids: Collection[int]) -> None:
-        seen.append((url, set(message_ids)))
+    async def fake_hide(url: str, windows: Any, *, platform: str, room: str) -> None:
+        seen.append((url, windows, platform, room))
 
     monkeypatch.setattr(window_stimulus, "hide_clone_recorded_deliveries", fake_hide)
     with eval_live_slot() as lock_fd:
@@ -275,9 +303,10 @@ async def test_a_window_hides_what_it_names_and_records_it(
                 e for e in evidence.since((0, 0))
                 if e["kind"] == "window.hidden_recorded_deliveries"
             ]
-    assert seen == [("trial", {10, 11})]
+    assert seen == [("trial", [window_hide.NamedDeliveries(
+        _AT, until, frozenset({10, 11}), frozenset({14}))], "signal", _ROOM)]
     [event] = events
-    assert (event["count"], event["windows"]) == (2, [{
+    assert (event["count"], event["kept_message_ids"], event["windows"]) == (2, [14], [{
         "since_ms": int(_AT.timestamp() * 1000), "until_ms": int(until.timestamp() * 1000),
     }])
     with pytest.raises(EvidenceError, match="must name the recorded deliveries"):

@@ -150,7 +150,7 @@ EOF
 ## 4. Postgres rows (what was written)
 
 ```bash
-ssh nora-host 'python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db psql -U nora -d nora -Atc "select count(*) from note"'
+ssh nora-host 'python3 ~/workspace/nora/scripts/secret_delivery.py --runtime-root ~/workspace/nora --compose-exec -T db psql -U nora -d nora -Atc "select count(*) from claim"'
 ```
 
 - Use the installed helper's `--compose-exec -T db` mode, never a container

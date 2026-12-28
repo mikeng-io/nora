@@ -379,6 +379,8 @@ def test_window_stimulus_parses_and_rejects_invalid_bounds(tmp_path):
         ({"duration": "-5m"}, "must be positive"),
         ({"duration": "5m", "recorded_deliveries": [True]}, "positive integer"),
         ({"duration": "5m", "recorded_deliveries": [7, 7]}, "different message ids"),
+        ({"duration": "5m", "keep_delivery": True}, "positive integer"),
+        ({"duration": "5m", "recorded_deliveries": [7], "keep_delivery": 7}, "one of the recorded"),
     ):
         broken = _case("generated.bad_window", 1, [])
         broken["stimuli"] = [{"id": "w", "window": bad}]
@@ -504,10 +506,10 @@ def test_checkpoint_fields_are_validated(tmp_path):
 
 def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_called_turn():
     cases = _repo_corpus("reflection").cases + _repo_corpus("engagement").cases
-    refuted = next(c for c in cases if c.id == "reflection_expectation_refuted")
-    windows = [s.window for c in cases for s in c.stimuli if s.window is not None]
-    assert all(w.recorded_deliveries is not None for w in windows)
-    assert 7719 not in refuted.stimuli[0].window.recorded_deliveries
+    windows = {c.id: s.window for c in cases for s in c.stimuli if s.window is not None}
+    assert all(w.recorded_deliveries is not None for w in windows.values())
+    assert {name: w.keep_delivery for name, w in windows.items() if w.keep_delivery} == {
+        "reflection_expectation_refuted": 7719}
     carry = next(c for c in cases if c.id == "engagement_carries_deliverable")
     assert carry.version == 8
     prefix, turn = carry.stimuli

@@ -53,7 +53,9 @@ there=$(live <<< "SELECT string_agg(t, ' ' ORDER BY t) FROM (VALUES ${values%,})
 [ -n "$there" ] || { echo "NOTHING TO DO: $database holds none of the tables from before the graph"; exit 0; }
 counts="SELECT json_object_agg(t, n) FROM ("
 for t in $there; do counts+="SELECT '$t' AS t, count(*) AS n FROM public.$t UNION ALL "; done
-counts="${counts% UNION ALL } ) c"
+# Their history counts too: it can hold rows where the tables themselves are empty by now.
+counts+="SELECT 'row_history', count(*) FROM public.row_history WHERE table_name = ANY('{${TABLES//[[:space:]]/,}}') ) c"
+upto="SELECT coalesce(max(id), 0) FROM public.row_history"
 
 taken=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 trial="nora-old-tables-$$" proved=""
@@ -75,14 +77,18 @@ done
 docker exec -i "$trial" pg_restore -U nora -d nora --exit-on-error --no-owner --no-acl < "$out" ||
   refuse "the backup $out cannot be restored, so it proves nothing"
 rows=$(read_from "$trial" nora nora <<< "$counts")
+upto=$(read_from "$trial" nora nora <<< "$upto")
 [ "$("${sum[@]}" "$out" | cut -d ' ' -f 1)" = "$sha" ] || refuse "$out changed while it was read"
+# From here on the file stays whatever happens: the database may name it at any moment now.
+proved=1
 
 # Beside the revision, so that it stays readable when the tables are gone and names the file they are in.
-live << SQL
-SELECT json_build_object('taken', '$taken', 'sha256', '$sha', 'rows', '$rows'::json) AS proof \gset
+live << SQL || refuse "$out is a good backup, but maybe $database has no proof of it: keep it and
+  run this again with another file"
+SELECT json_build_object('taken', '$taken', 'sha256', '$sha', 'rows', '$rows'::json,
+                         'history_upto', $upto) AS proof \gset
 COMMENT ON TABLE public.alembic_version IS :'proof';
 SQL
-proved=1
 held=$(live <<< "SELECT pg_size_pretty(sum(pg_total_relation_size(('public.' || quote_ident(t))::regclass)))
   FROM unnest(string_to_array('$there', ' ')) t")
 echo "PROVED $out"

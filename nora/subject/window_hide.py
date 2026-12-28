@@ -7,7 +7,8 @@ revocation overlays and aggregate revocation markers that Nora could observe).
 
 from __future__ import annotations
 
-from collections.abc import Collection
+from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
@@ -39,6 +40,25 @@ from nora.infra.sql.schema import (
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.sandbox_restore import harness_engine
 from nora.subject.sandbox_trial import is_disposable_clone
+
+_NAMED_DELIVERIES_SQL = sa.text("""
+    SELECT m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts
+      FROM messages m
+      CROSS JOIN (
+          SELECT unit FROM messages
+           WHERE platform = :platform AND conversation_id = :room AND unit IS NOT NULL
+           ORDER BY id DESC LIMIT 1
+      ) home
+     WHERE m.id = ANY(:asked)
+       AND m.is_nora = 1 AND m.delivery_status = 'sent' AND m.hidden_at IS NULL
+       AND COALESCE(m.unit, home.unit) = home.unit
+       AND COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0)) > :since
+       AND COALESCE(m.occurred_at, m.asserted_at, to_timestamp(m.ts / 1000.0))
+           <= COALESCE(:until, 'infinity'::timestamptz)
+     ORDER BY m.id
+""").bindparams(sa.bindparam("asked", type_=sa.ARRAY(sa.Integer)),
+                sa.bindparam("since", type_=sa.DateTime(timezone=True)),
+                sa.bindparam("until", type_=sa.DateTime(timezone=True)))
 
 
 async def _collect_child_keys(
@@ -204,27 +224,44 @@ async def replace_called_exchange(
         await engine.dispose()
 
 
+@dataclass(frozen=True, slots=True)
+class NamedDeliveries:
+    """What Nora sent in one window: `hidden` before the replay, `kept` for the case to judge."""
+
+    since: datetime
+    until: datetime | None
+    hidden: frozenset[int]
+    kept: frozenset[int] = frozenset()
+
+
 async def _find_recorded_deliveries(
-    conn: AsyncConnection, message_ids: Collection[int],
+    conn: AsyncConnection, named: NamedDeliveries, *, platform: str, room: str,
 ) -> list[dict[str, Any]]:
-    m = MESSAGES.c
-    rows = (await conn.execute(sa.select(
-        m.id, m.graph_id, m.unit, m.platform, m.conversation_id, m.ts,
-    ).where(m.id.in_(message_ids), m.is_nora == 1).order_by(m.id))).mappings().all()
-    if len(rows) != len(set(message_ids)):
-        raise EvidenceError("a recorded delivery of the window is no message of Nora's")
-    return [dict(row) for row in rows]
+    """The messages to hide; an id that Nora did not send in the window and its unit is refused."""
+    asked = named.hidden | named.kept
+    rows = (await conn.execute(_NAMED_DELIVERIES_SQL, {
+        "asked": sorted(asked), "platform": platform, "room": room,
+        "since": named.since, "until": named.until,
+    })).mappings().all()
+    if wrong := asked - {row["id"] for row in rows}:
+        raise EvidenceError(
+            f"not messages Nora sent in the window, in its unit: {sorted(wrong)}")
+    return [dict(row) for row in rows if row["id"] in named.hidden]
 
 
-async def hide_clone_recorded_deliveries(database_url: str, message_ids: Collection[int]) -> None:
+async def hide_clone_recorded_deliveries(
+    database_url: str, windows: Sequence[NamedDeliveries], *, platform: str, room: str,
+) -> None:
     """Delete recorded messages of Nora's, with all that refers to them, from a disposable clone."""
     if not is_disposable_clone(make_url(database_url).database or ""):
         raise EvidenceError("hiding recorded deliveries requires a disposable eval clone")
-    if not message_ids:
-        return
     engine = harness_engine(database_url)
     try:
         async with engine.begin() as conn:
-            await _delete_deliveries_in(conn, await _find_recorded_deliveries(conn, message_ids))
+            rows = {row["id"]: row for named in windows if named.hidden or named.kept
+                    for row in await _find_recorded_deliveries(
+                        conn, named, platform=platform, room=room)}
+            if rows:
+                await _delete_deliveries_in(conn, list(rows.values()))
     finally:
         await engine.dispose()

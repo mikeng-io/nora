@@ -237,7 +237,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
     {
         "account_links.py", "managed_claims.py", "managed_client_sign_ins.py",
         "managed_identity.py",
-        "statement_record.py",
+        "statement_record.py", "dropped_history.py",
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",

@@ -22,6 +22,7 @@ _NARROWED = {
     Site(_SNAPSHOT, "plan", "2f055901d01344c5da5c"): "b8800c87b93a2f9d7df5",
 }
 _EFFECTS = "nora.subject.effects"
+_HIDE = "nora.subject.window_hide"
 _ANY_TABLE = "__dynamic_graph_table__"
 #: Each read that names what it reads now that the old tables are gone, the one it was, and
 #: every table it may still read.
@@ -30,7 +31,9 @@ _FEWER_TABLES = {
         ("7dfe53f02b4e229099a2", frozenset({"bridge_action", "messages"})),
     Site(_EFFECTS, "read_effects.read", "b290dab84b37fe1d44ce"):
         ("5140a0b440742c46ee5a", frozenset({"row_history"})),
-    Site("nora.subject.window_hide", "_find_recorded_deliveries", "f6aa8b4d6981cc2315c2"):
+    Site(_HIDE, "<module>", "9ce45a6a6303f5dc5139"):
+        ("ebdddd873261d54b63a8", frozenset({"messages"})),
+    Site(_HIDE, "_find_recorded_deliveries", "c85c8f2fe166544c86c9"):
         ("35127f6a049456c05aac", frozenset({"messages"})),
 }
 
