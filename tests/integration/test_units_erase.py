@@ -116,6 +116,20 @@ async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
     assert await world.count("managed_operation WHERE kind = 'erase_unit'") == 1
 
 
+async def test_a_hash_that_a_message_only_quotes_is_no_file_of_it(world, capsys) -> None:
+    """What a chat's platform sent, and the version of Nora's instructions, name no file."""
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        await conn.execute(sa.text("UPDATE messages SET raw_json = :raw WHERE id IN (11, 22)"),
+                           {"raw": json.dumps({"doctrine": sha("what she goes by")})})
+    assert await world(yes=False) == 0
+    told = capsys.readouterr().out
+    assert await world() == 0
+    done = capsys.readouterr().out
+    assert "files: 1 of its own" in told and "2 that others have too" in told
+    assert "files: 1 deleted, 2 kept because something else names them" in done
+
+
 async def test_a_file_that_cannot_be_deleted_now_is_said_and_goes_with_the_next_run(
     world, capsys, monkeypatch,
 ) -> None:

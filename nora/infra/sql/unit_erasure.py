@@ -121,12 +121,18 @@ class SqlUnitErasure:
                 "SELECT is_primary FROM unit WHERE key = :unit"), {"unit": unit}))
 
     async def places_in(self, unit: str) -> int:
-        """How many rooms and servers nobody has taken out of the unit."""
+        """How many rooms and servers nobody has taken out of the unit. A room whose channel is
+        gone or whose server was taken away is out of it too."""
         async with self._engine.connect() as conn:
-            return int(await conn.scalar(sa.text(
-                "SELECT count(*) FROM resource r WHERE r.state <> 'removed' AND ("
-                "r.kind = 'room' AND r.key IN (SELECT key FROM room WHERE unit_key = :unit) OR "
-                "r.kind = 'space' AND r.key IN (SELECT key FROM space WHERE unit_key = :unit))"),
+            return int(await conn.scalar(sa.text("""
+                WITH there AS (SELECT kind, key FROM resource
+                               WHERE state NOT IN ('removed', 'retired'))
+                SELECT (SELECT count(*) FROM space s WHERE s.unit_key = :unit
+                        AND ('space', s.key) IN (SELECT kind, key FROM there))
+                     + (SELECT count(*) FROM room r WHERE r.unit_key = :unit
+                        AND ('room', r.key) IN (SELECT kind, key FROM there)
+                        AND (r.space_key IS NULL
+                             OR ('space', r.space_key) IN (SELECT kind, key FROM there)))"""),
                 {"unit": unit}) or 0)
 
     async def count(self, erasing: Erasing) -> dict[str, tuple[int, int]]:
@@ -399,6 +405,10 @@ class SqlUnitErasure:
                 outcome="complete", snapshot=MappingProxyType({
                     "erased": erasing.unit, "rows": row.erased,
                     "begun_at": row.begun_at.isoformat(), "stays": dict(stays or {})})))
+            # So does every change of the registry, and each process of hers reads it again by that.
+            await conn.execute(sa.text(
+                "UPDATE resource SET operation_id = :id WHERE kind = 'instance'"),
+                {"id": operation_id})
             return int(row.erased)
 
     async def erased_before(self, unit: str) -> dict[str, int]:
