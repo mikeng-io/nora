@@ -218,6 +218,7 @@ def installed(tmp_path, monkeypatch):
     monkeypatch.setattr(komodo_deploy, "__file__", str(control / "komodo_deploy.py"))
     (control / "verify-deploy.py").write_text(
         "def containers_for_services(*args): return []\n"
+        "def finish(*args): pass\n"
         "def verify_services(*args, **kwargs): pass\n"
     )
     stack = InstalledOry(tmp_path)

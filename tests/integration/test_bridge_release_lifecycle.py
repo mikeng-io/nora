@@ -76,6 +76,7 @@ def _verifier_module(control: Path, table_file: Path) -> None:
         f'TABLE = {str(table_file)!r}\n'
         'def _rows():\n'
         '    return json.loads(open(TABLE).read()) if os.path.exists(TABLE) else {}\n'
+        'def finish(*_): pass\n'
         'def containers_for_services(project, services):\n'
         '    return [dict(container_id=c["id"], restarts=c["restarts"], '
         'service=name)\n'
