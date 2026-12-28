@@ -26,7 +26,9 @@ const lacks = ({ id, state }: Step) => (id === "model" || id === "group") && sta
 /** How she is in one sentence, and whatever needs somebody. What stands first here is what is said, and that nothing needs anybody only where all of it was read. */
 export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
   const all = ways ?? [], out = all.filter((c) => needs(c.state) || c.state === "not_working" || c.state === "partly"), left = (steps ?? []).filter((s) => s.state === "open" || lacks(s));
-  const down = (parts ?? []).filter((x) => x.state === "unavailable" && !out.some((c) => toldBy(x, c, all)));
+  // What Health has of one that is being tried is of before that, so here too it is on its way and not down.
+  const coming = (x: HealthPart) => all.some((c) => c.state === "connecting" && toldBy(x, c, all));
+  const down = (parts ?? []).filter((x) => x.state === "unavailable" && !coming(x) && !out.some((c) => toldBy(x, c, all)));
   const how = (mark: How["mark"], says: string | null): How => ({ mark, says, down, out, left });
   if (her === "silent") return how("bad", p("how.silent"));
   // Before that anything is down: without these there is nothing yet that could be.
@@ -37,18 +39,19 @@ export function howSheIs({ her, parts, ways, theirs, steps, old }: Known): How {
   if (her !== "awake" && her !== "fresh") return how("unknown", p("how.unknown"));
   // An account can be as it should while what carries it is down.
   const carries = (id: string) => parts?.find((x) => x.id === `platform.${id}`)?.state !== "unavailable";
-  const chats = ways ? all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused").map((c) => !dead(c) && carries(c.id)) : (parts ?? []).filter((x) => x.id.startsWith("platform.")).map((x) => x.state !== "unavailable");
+  const chats = ways ? all.filter((c) => c.kind === "chat" && c.state !== "not_set_up" && c.state !== "paused").map((c) => !dead(c) && (c.state === "connecting" || carries(c.id))) : (parts ?? []).filter((x) => x.id.startsWith("platform.")).map((x) => x.state !== "unavailable");
   if (chats.length && !chats.some(Boolean)) return how("bad", p("how.noChat"));
   const count = down.length + out.length + (left.length ? 1 : 0);
   if (down.length + out.length) return how("bad", pn(her === "fresh" ? "how.freshNeeds" : "how.needs", count));
-  // Whether she answers shows with the first message, and nothing is wrong by that. It says no more than it knows, so what could not be read needs no word of its own.
-  if (her === "fresh") return how("open", p("how.fresh"));
-  if (old || !parts || !steps || (theirs && !ways)) return how("unknown", p("how.unread"));
+  // After a start whether she answers shows with the first message. That is no fault, and hides none.
+  const fresh = her === "fresh", first = p(fresh ? "how.fresh" : "how.answers"), shown = (parts ?? []).filter((x) => !x.yet && !coming(x));
+  if (old || !parts || !steps || (theirs && !ways)) return how("unknown", sentences([first, p("how.unread")]));
   // What is slow, on its way or not known needs nobody, so it is named here and has no row.
-  const halts = [...(parts.some((x) => x.state !== "ok") ? saying(parts) : []), ...all.filter((c) => !well(c.state)).map((c) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) }))];
+  const halts = [...(shown.some((x) => x.state !== "ok") ? saying(shown) : []), ...all.filter((c) => !well(c.state)).map((c) => p(`overview.${c.state as "connecting" | "unknown"}`, { name: nameOfWay(c) }))];
   if (halts.length) {
-    const unsure = parts.every((x) => x.state === "ok" || x.state === "unknown") && all.every((c) => well(c.state) || c.state === "unknown");
-    return how(unsure ? "unknown" : "slow", sentences([p("how.answers"), ...halts]));
+    const unsure = shown.every((x) => x.state === "ok" || x.state === "unknown") && all.every((c) => well(c.state) || c.state === "unknown");
+    return how(unsure ? "unknown" : "slow", sentences([first, ...halts]));
   }
-  return left.length ? how("open", p("how.left")) : how("ok", p(theirs ? "how.well" : "how.wellSeen"));
+  if (left.length) return how("open", sentences([first, p("how.left")]));
+  return fresh ? how("open", first) : how("ok", p(theirs ? "how.well" : "how.wellSeen"));
 }

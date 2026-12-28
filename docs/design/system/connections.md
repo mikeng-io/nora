@@ -36,7 +36,8 @@ connected to nothing. Each is made, paused and ended while she runs, from the
   and does not appear on [Status](../web/status.md).
 - **What is lost with the network is not lost for good.** A connection that dropped is *connecting*, and
   [liveness](../platform/liveness.md) says how it comes back. While [Status](../web/status.md#what-a-part-can-be) has it down
-  its row says that, with the same reason, for one thing is not told in two ways.
+  its row says that, with the same reason, for one thing is not told in two ways. Only while something new is being
+  tried, and for the first minutes after a credential was given, it stays *connecting*, for what Status has then is of before.
 - **Pausing keeps the session or the token. Disconnecting removes it**, and asks first, because making it anew can
   need the phone it came from. Neither touches what Nora remembers, her rooms or anybody's access.
 - **One account for each service, and a chat platform's stays the one it was.** People's [sign-in

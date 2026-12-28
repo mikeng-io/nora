@@ -35,8 +35,8 @@ export function Stands({ state }: { state: Standing }) {
   const [mood, mark] = STANDS[state];
   return <Is mood={mood} {...(mark && { mark })}>{p(`state.${state}`)}</Is>;
 }
-/** Whether it is as it should be: it works, or somebody wants it so. */
-export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up" || state === "unused";
+/** Whether it is as it should be: it works, somebody wants it so, or it has yet to show and that is no fault. */
+export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up" || state === "unused" || state === "yet";
 /** Whether somebody has to do something there. */
 export const needs = (state: Standing) => state === "needs_you" || state === "waiting" || state === "no_key";
 

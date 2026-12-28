@@ -1,7 +1,7 @@
 import { act } from "react";
 import { expect, onTestFinished, test, vi } from "vitest";
 import type { Connection, Standing, Step } from "../api/panel";
-import type { HealthPart, HerState } from "../status/vitals";
+import { atPresent, type HealthPart, type HerState } from "../status/vitals";
 import { howSheIs } from "./how";
 import { answering, button, card, figure, figureOf, gone, main, open, press, sees, standing } from "./inTest";
 
@@ -9,9 +9,10 @@ import { answering, button, card, figure, figureOf, gone, main, open, press, see
 
 const KINDS: Partial<Record<string, Connection["kind"]>> = { models: "models", maps: "maps", life360: "positions" };
 const ways = (states: Record<string, Standing>) => Object.entries({ signal: "connected", telegram: "connected", models: "connected", maps: "connected", life360: "connected", ...states }).map(([id, state]) => ({ id, kind: KINDS[id] ?? "chat", name: id, state })) as unknown as Connection[];
-const parts = (states: Record<string, HealthPart["state"]>) => Object.entries({ messages: "ok", model: "ok", positions: "ok", files: "ok", computer: "ok", "platform.signal": "ok", ...states }).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })) as unknown as HealthPart[];
+const parts = (states: Record<string, HealthPart["state"]>) => atPresent({ when: new Date().toISOString(), payload: { items: Object.entries({ messages: "ok", model: "ok", positions: "ok", files: "ok", computer: "ok", "platform.signal": "ok", ...states }).map(([id, state]) => ({ id, state, reason: null, since: null, last_event_at: null, first_recorded_at: null })) } } as never, Date.now());
 const steps = (states: Partial<Record<Step["id"], Step["state"]>>) => Object.entries({ model: "done", group: "done", ...states }).map(([id, state]) => ({ id, state })) as Step[];
 type Case = { her?: HerState | "unserved"; w?: Record<string, Standing> | null; h?: Record<string, HealthPart["state"]> | null; s?: Partial<Record<Step["id"], Step["state"]>> | null; theirs?: boolean; old?: boolean };
+const YET = { her: "fresh", h: { model: "unknown" }, w: { models: "yet" } } as const, UNREAD = "Whether anything needs you can't be told right now.";
 const ANSWERS = "Nora answers people.", FRESH = "Nora takes messages. Whether she can answer shows with the first one since she started.";
 test.each<[what: string, is: Case, says: string | null, mark: string, rows: number]>([
   ["all is well", {}, "Nora is well. Nothing needs you.", "ok", 0],
@@ -24,7 +25,11 @@ test.each<[what: string, is: Case, says: string | null, mark: string, rows: numb
   ["the key of her models is refused, though her model was well when it was last looked at", { w: { models: "needs_you" } }, "Nora can't answer anybody right now.", "bad", 1],
   ["nobody can say whether she can answer", { her: "unknown", h: null }, "Whether Nora can answer people can't be told right now.", "unknown", 0],
   ["nobody has had an answer yet since she started", { her: "fresh", h: { model: "unknown" }, w: { models: "yet" } }, FRESH, "open", 0],
-  ["nobody has had one yet, and a step is left", { her: "fresh", w: { models: "yet" }, s: { own_account: "open" } }, FRESH, "open", 1],
+  ["nobody has had one yet, and a step is left", { ...YET, s: { own_account: "open" } }, `${FRESH} Her set-up isn't finished.`, "open", 1],
+  ["nobody has had one yet, one part is slow and a connection is on its way", { ...YET, h: { ...YET.h, files: "degraded" }, w: { ...YET.w, signal: "connecting" } }, `${FRESH} File storage is slow. Signal is still connecting.`, "slow", 0],
+  ["nobody has had one yet, and a part can't be checked", { ...YET, h: { ...YET.h, computer: "unknown" } }, `${FRESH} Her computer can't be checked.`, "unknown", 0],
+  ["nobody has had one yet, and the connections could not be read", { ...YET, w: null }, `${FRESH} ${UNREAD}`, "unknown", 0],
+  ["nobody has had one yet, and the steps could not be read", { ...YET, s: null }, `${FRESH} ${UNREAD}`, "unknown", 0],
   ["nobody has had one yet, and a key is missing", { her: "fresh", w: { models: "yet", maps: "no_key" } }, "Nora takes messages. 1 thing needs you.", "bad", 1],
   ["nobody has had one yet, and nobody can write to her", { her: "fresh", w: { signal: "needs_you", telegram: "paused" } }, "Nobody can reach Nora in a chat right now.", "bad", 1],
   ["every chat account was signed out", { w: { signal: "needs_you", telegram: "not_working" } }, "Nobody can reach Nora in a chat right now.", "bad", 2],
@@ -36,7 +41,8 @@ test.each<[what: string, is: Case, says: string | null, mark: string, rows: numb
   ["a step that is left is one of the things that are counted", { w: { signal: "needs_you" }, s: { own_account: "open", room: "open" } }, `${ANSWERS} 2 things need you.`, "bad", 2],
   ["where people are is down, beside another connection that is", { w: { maps: "needs_you" }, h: { positions: "unavailable" } }, `${ANSWERS} 2 things need you.`, "bad", 2],
   ["where people are is down because its account was turned away", { w: { life360: "needs_you" }, h: { positions: "unavailable" } }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
-  ["a part is down whose connection is only on its way", { w: { signal: "connecting" }, h: { "platform.signal": "unavailable" } }, `${ANSWERS} 1 thing needs you.`, "bad", 1],
+  ["what is being tried again was down before", { w: { life360: "connecting" }, h: { positions: "unavailable" } }, `${ANSWERS} life360 is still connecting.`, "slow", 0],
+  ["the only chat is being tried again and was down before", { w: { signal: "connecting", telegram: "paused" }, h: { "platform.signal": "unavailable" } }, `${ANSWERS} Signal is still connecting.`, "slow", 0],
   ["one part is slow", { h: { files: "degraded" } }, `${ANSWERS} File storage is slow.`, "slow", 0],
   ["one is slow and one can't be checked", { h: { files: "degraded", computer: "unknown" } }, `${ANSWERS} File storage is slow. Her computer can't be checked.`, "slow", 0],
   ["one can't be checked", { h: { computer: "unknown" } }, `${ANSWERS} Her computer can't be checked.`, "unknown", 0],
@@ -129,6 +135,16 @@ test("after a start in a quiet house nothing is said to be wrong, and nothing to
   expect([way.querySelector(".st")!.textContent, way.querySelector(".st")!.className]).toEqual(["Not known yet", "st soft"]);
   // It is said there, and not once more beside it.
   expect(card("Health").textContent).not.toContain("AI model");
+});
+
+test("what is being tried is on its way, in the sentence as in its row, and is not down beside that", async () => {
+  await standing({ life360: "connecting" }, { parts: { positions: "unavailable" } });
+  const sample = await import("../api/sample/panel"), all = sample.connections();
+  vi.doMock("../api/sample/panel", () => ({ ...sample, connections: () => ({ ...all, items: all.items.map((c) => (c.id === "life360" ? { ...c, credential: { since: new Date(Date.now() - 60_000).toISOString(), by: null } } : c)) }) }));
+  vi.resetModules();
+  await open("overview");
+  const row = [...card("Connections").querySelectorAll("li")].find((li) => li.textContent!.includes("Life360"))!;
+  expect([how(), needs(), row.querySelector(".st")!.textContent]).toEqual([["Nora answers people. Life360 is still connecting.", "soft"], [], "Connecting"]);
 });
 
 test("what is down is down in both, with what that means, and is one row", async () => {
