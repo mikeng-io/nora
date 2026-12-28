@@ -6,8 +6,8 @@ from __future__ import annotations
 
 from alembic import op
 
-revision = "0242_graph_words"
-down_revision = "0241_audit_log"
+revision = "0243_graph_words"
+down_revision = "0242_longer_room_notes"
 branch_labels = None
 depends_on = None
 
