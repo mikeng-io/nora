@@ -39,6 +39,9 @@ _STATES: tuple[PartState, ...] = get_args(PartState)
 _RANK = {state: rank for rank, state in enumerate(_STATES)}
 _OK, _DEGRADED, _UNAVAILABLE, _UNKNOWN = (_RANK[state] for state in _STATES)
 _REASONS: tuple[FaultReason, ...] = tuple(sorted(set(OUTCOME_REASONS.values())))
+#: Those that say why nothing is known, and not why something fails.
+_WHY_UNKNOWN = frozenset(
+    reason for outcome, reason in OUTCOME_REASONS.items() if OUTCOME_STATES[outcome] == "unknown")
 
 
 def _of(s: Any, track: HealthTrack, now_ms: int) -> sa.ColumnElement[bool]:
@@ -132,13 +135,17 @@ def _pieces(readings: Any, *, start_ms: int, now_ms: int) -> Any:
     # Between the two ends of one stretch there was none.
     lasted = sa.case((read.goes_on, 0), else_=sa.func.coalesce(read.following, now_ms) - read.at_ms)
     held = sa.select(
-        read.track, read.part, read.at_ms, read.id, read.reason, sa.case(
+        read.track, read.part, read.at_ms, read.id,
+        # Why nothing is known is no longer told once nobody goes on saying it.
+        sa.case((sa.and_(read.rank == _UNKNOWN, lasted > read.silence_ms), None),
+                else_=read.reason).label("reason"), read.rank.label("read_rank"), sa.case(
             (sa.and_(read.rank == _OK, lasted > read.silence_ms), _UNKNOWN),
             (sa.and_(read.following.is_(None), lasted > read.stands_ms), _UNKNOWN),
             else_=read.rank).label("rank"),
     ).subquery().c
     told = sa.select(held.track, held.part, held.at_ms, held.id, held.rank, sa.case(
-        (held.rank.in_((_DEGRADED, _UNAVAILABLE)), held.reason)).label("reason")).subquery().c
+        (sa.or_(held.rank.in_((_DEGRADED, _UNAVAILABLE)), held.read_rank == _UNKNOWN),
+         held.reason)).label("reason")).subquery().c
     c = sa.select(*told, beside(sa.func.lag, told.rank, told).label("rank_before"),
                   beside(sa.func.lag, told.reason, told).label("reason_before")).subquery().c
     # Clipped last: a clipped time in the window's order would sort every reading again.
@@ -170,7 +177,8 @@ def _stretches(pieces: Any) -> Any:
     states = sa.select(counts.part, counts.at_ms, sa.case(
         (counts.unavailable == counts.tracks, _UNAVAILABLE), (failing > 0, _DEGRADED),
         (counts.unknown > 0, _UNKNOWN), else_=_OK).label("rank"), sa.case(
-        *((sa.and_(failing > 0, counts[reason] == failing), reason)
+        *((sa.and_(failing == 0, counts.unknown > 0, counts[reason] == counts.unknown)
+           if reason in _WHY_UNKNOWN else sa.and_(failing > 0, counts[reason] == failing), reason)
           for reason in _REASONS)).label("reason"),
     ).distinct().subquery()
     s = states.c

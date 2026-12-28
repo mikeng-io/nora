@@ -111,8 +111,9 @@ not whole.
 A **price** is what a maker lists, which comes with each release, until whoever may manage settings sets another.
 Zero is one, for a plan that is paid by the month.
 
-- **It counts from now on or for every recorded call**, and taking it back lets the list price hold again, also for what was
-  used before. Cost is worked out when it is read, so nothing recorded changes with it.
+- **It counts from now on or for every recorded call**, and taking it back lets the list price hold again, or leaves
+  the model without a price where its maker lists none, also for what was used before. Cost is worked out when it is
+  read, so nothing recorded changes with it.
 - **One model has one price**, by whatever names it answered: with its maker before it, a date or a region. Only a price
   that was set for a name with its maker is for that very name, as somebody who resells a model asks another price.
 - What was set for later goes when a price is set from now on.

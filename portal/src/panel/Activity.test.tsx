@@ -93,7 +93,7 @@ test("a Nora without a route for her acts says of an empty list that nothing mat
   await open("activity", { real: () => null, search: { kind: "act" } });
   // What the address asks for stays to be seen in the list.
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));
-  expect([main().querySelector(".unserved")!.textContent, main().querySelector("[role=combobox][aria-label=Kind]")!.textContent]).toEqual(["The things she did beside that can't be shown here yet.", expect.stringContaining("Kind: Acts")]);
+  expect([main().querySelector(".unserved")!.textContent, main().querySelector("[role=combobox][aria-label=Kind]")!.textContent]).toEqual(["What she made, followed and liked can't be shown here yet.", expect.stringContaining("Kind: Acts")]);
   await press(button(main(), "Clear filters"));
   await press(main().querySelector("[role=combobox][aria-label=Kind]"));
   await sees(() => expect([...document.querySelectorAll("[role=option]")].map((o) => o.textContent)).toEqual(["any", "Answers", "Reflection", "Wrote by herself", "Changes"]));

@@ -14,7 +14,9 @@ from nora.memory.domain.pass_inputs import (
 from nora.memory.domain.retrieval import RetrievalBounds
 
 PassName = Literal["called", "proactive", "live", "wake", "review"]
-Presentation = Literal["profile", "intentions_and_situations", "lessons", "connected_records"]
+Presentation = Literal[
+    "profile", "intentions_and_situations", "lessons", "connected_records",
+]
 
 
 @dataclass(frozen=True, slots=True)
@@ -23,6 +25,8 @@ class PassDeclaration:
     presentations: tuple[Presentation, ...]
     pull: tuple[Literal["read"], ...]
     window: tuple[int, int, int, timedelta]
+    #: It begins without words to remember by, so its records are those since yesterday began.
+    since_yesterday: bool = False
 
     def bounds(
         self, at: datetime, *, clock: datetime | None = None, data: PassInput | None = None,
@@ -51,7 +55,8 @@ _DECLARATIONS: dict[PassName, PassDeclaration] = {
     "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "live": PassDeclaration(
-        CalledInput, ("profile", "intentions_and_situations"), ("read",), _LIVE),
+        CalledInput, ("profile", "intentions_and_situations", "connected_records"), ("read",),
+        _LIVE, since_yesterday=True),
     "wake": PassDeclaration(WakeInput, _PRESENTATIONS, ("read",), _WAKE),
     "review": PassDeclaration(ReviewInput, (), ("read",), _REVIEW),
 }

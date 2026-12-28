@@ -21,6 +21,7 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_READY_INPUT, GRAPH_REPLAY_RECEIPT
 from nora.infra.sql.migrations_runner import _analyze_graph_query_tables, prepare_graph_query_schema
 from nora.memory import GraphReadBudget, wire
+from nora.memory.adapters.query_engine_matches import time_matches
 from nora.memory.adapters.query_engine_replay import ready_page_statement
 from nora.memory.adapters.query_engine_review import due_guesses
 from nora.memory.adapters.query_engine_search import _permitted_room_keys, lexical_candidates
@@ -29,6 +30,7 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.query_engine import (
     EXACT_VECTOR_SCOPE_ROWS,
     GraphReadTime,
+    SeedWindow,
 )
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.testing.memory_index import FakeQueryEmbedder
@@ -163,6 +165,31 @@ async def test_common_term_search_work_is_bounded(scenario, record_property):
     _require_bounded_growth(*readings, _LEXICAL_INDEX, record_property,
                             alternate_index=_SEARCH_SCOPE_INDEX)
     _assert_portable_lexical(readings[1], room_keys=0)
+
+
+async def test_a_day_is_listed_from_the_index_of_the_rooms_and_the_time(scenario):
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    engine = wire.graph_query_engine(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access),
+    )
+    async with scenario.engine.begin() as conn:
+        await seed_review_probe(conn, UNIT, 1, 3000)
+        # A long history before the day, and three rows of the day itself.
+        await conn.execute(sa.text(
+            "UPDATE claim SET asserted_at = asserted_at - interval '30 days' "
+            "WHERE id NOT IN ('fixture-guess:1', 'fixture-guess:2', 'fixture-guess:3')"))
+    await _analyze_graph_query_tables(scenario.engine, reader_indexes=True)
+    day = SeedWindow(REVIEW_PROBE_NOW - timedelta(days=3), REVIEW_PROBE_NOW)
+    async with engine.open_audience(
+        READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW, seed_window=day),
+        GraphReadBudget(12, 12, 4, 12, 12, 12),
+    ) as read:
+        with _statement_count(scenario.engine) as statements:
+            rows, count, complete, _ = await time_matches(read, RetrievalAnchors(by_time=True), 12)
+        assert (len(rows), count, complete) == (3, 3, True)
+        sql, args = next(entry for entry in statements if "UNION" in entry[0])
+        plan = _plan_receipt(await _executed_plan(read._conn, sql, args))
+    assert _LEXICAL_INDEX in {name for _, _, name in plan["executed_access"]}, plan
 
 
 async def test_audience_common_term_search_work_is_bounded(scenario, record_property):

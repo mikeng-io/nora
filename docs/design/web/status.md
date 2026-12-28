@@ -49,7 +49,8 @@ So a part shows them only what is about Nora and about no person.
 
 | part | everyone signed in | whoever may manage |
 |---|---|---|
-| a platform, work on messages, her model | how it is, and since when | the same, and its days before |
+| a platform, work on messages | how it is, and since when | the same, and its days before |
+| her model | how it is, and since when | the same, why, and its days before |
 | where people are | how it is | the same, why, since when, and its days before |
 | whether she can read Instagram | how it is | the same, why, since when, and its days before |
 | what people are doing online | nothing: the part is not there | how it is, why, since when, and its days before |
@@ -60,6 +61,8 @@ So a part shows them only what is about Nora and about no person.
   fault shows at all says that somebody did, and its beginning says since when.
 - **Where people are** can be refused because of what one of them did, and a time beside it would point
   at who. That she cannot see it now is no secret.
+- **Of her model alone everyone is told why** nothing is known of it yet or that nobody has chosen one, for both are
+  about her and no person. That the provider turned her key or her account away is told to whoever may manage alone.
 - **The days before** tell when the host was off and when she could not see.
 - **The page says to whoever may manage that others see less.** To anybody else it says nothing of
   a part they are not shown: asked for by name, it is one that does not exist. This page, and not
@@ -130,13 +133,28 @@ the model.
 - **What counts is a turn that ended without an answer because the model failed.** An answer she did
   not want to give, one that was cut short and a tool that failed are answers of the model. A request
   that was turned down for what is in it says nothing either way, or one person's message could make
-  the page say that she is down. So a gateway that begins to turn down everything as a faulty request
-  goes on reading as working.
+  the page say that she is down. A few providers turn a wrong key or an account in arrears away in the same
+  form. That counts where a code of theirs names it, and never by their words. So a gateway that begins to turn
+  down everything as a faulty request, or a provider that tells the two apart in words alone, goes on reading as working.
 - **One failure is not an outage.** She tries again by herself. It is down when a few minutes after the
   first failure no answer has come. It works again at the first answer. When nobody else asks, one
   person's message that failed is enough for everyone to see that she is down.
+- **A key that is turned away, or an account without money, is told at once and with that reason**, for trying again does not
+  mend it. It goes by the last thing the provider said, and ends with the first answer or with another key, of which nothing is
+  known until she asks with it. A provider can forbid a call for more than the key: for one model, for what was written, for the
+  country. Where it names one of the first two by a code, that is not taken for the key. Else it is believed only when it
+  lasts as long as any other failure and has met a second message too, for one alone may be turned down for its words, however
+  often it is tried. Until then she is down without a reason. A call that was sent before the last answer, or with the key
+  before this one, says nothing.
 - **The last thing known stands while she asks nothing**, so a quiet night is no gap, whichever it
-  was. Only after a start nothing is known until she asks for the first time, however long that takes.
+  was. Only after a start nothing is known until she asks for the first time, however long that takes. That
+  nothing was asked yet is a reason of its own, recorded from the start on. It is no fault and has no mark: it is said that the next
+  message will show whether it answers. It ends with the first call that is answered or fails.
+- **While nobody has chosen a model it is down, and for that reason**, from the start on and whether or not anybody
+  wrote.
+- **While she has no key for the one that was chosen it is down too**, also from the start on, because none was given or it is
+  paused. No reason of its own says so here: the connection does. When a paused key goes on, what was last known of it holds
+  again.
 - **When it began is told in whole minutes**, for at that moment somebody was waiting for an answer.
   It does not say who, or where. Somebody who keeps watching can tell about when a message went
   unanswered and when one was answered again, never whose or where.
@@ -159,8 +177,9 @@ hour she reads her own account in each way she reads theirs, and only that is re
 ## How she is
 
 Beside her name, in the menu and on her page, stands how she is as a whole, told from these two
-parts and nothing else: that she is awake, that she cannot answer right now because one of them is
-down, that nobody can say, or that she does not answer the page. Where the page sees her at work or
+parts and nothing else: that she is awake, that she takes messages and has yet to answer the first since
+she started or was given another key, that she cannot answer right now because one of them is down, that nobody can say, or that
+she does not answer the page. Where the page sees her at work or
 answering, that counts for more than what was last recorded.
 
 ## The days before

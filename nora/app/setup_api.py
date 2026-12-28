@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 
 from pydantic import BaseModel, Field
 
+from nora.app.installation_api import takes_files
 from nora.app.status_api import ByManagement, RecordedHealth
 from nora.domain.api import (
     CallerKind,
@@ -160,7 +161,7 @@ def _switches(cfg: Config) -> list[PartItem]:
     on: dict[PartName, bool] = {
         "documents": cfg.documents.enabled, "cards": cfg.cards.enabled,
         "web": cfg.search.enabled, "helpers": cfg.subagent.enabled,
-        "computer": cfg.computer.enabled, "files": cfg.media.enabled,
+        "computer": cfg.computer.enabled, "files": takes_files(cfg),
         "faces": cfg.media.recognition.enabled, "map": cfg.presence.enabled,
         "routes": cfg.route.enabled,
         "playing": cfg.online.enabled or cfg.platforms.discord.enabled,
