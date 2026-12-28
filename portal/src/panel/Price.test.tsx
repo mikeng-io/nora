@@ -15,6 +15,7 @@ const saved = () => sees(() => expect(main().querySelector(".cp-saved")!.textCon
 const sample = () => import("../api/sample/prices");
 const held = async (model: string) => (await sample()).prices().items.find((p) => p.id === model)!;
 const usd = (input: string, cached: string, output: string): Rates => ({ currency: "USD", input, cached, output });
+const NONE = "What was set here is gone, for past calls as well. It has no price then, and what its calls cost is not known.";
 const costs = () => figureOf("Cost") ?? figureOf("Cost at list price");
 
 test("each model stands with what it costs, the one without a price first, and leads to its own page", async () => {
@@ -86,10 +87,36 @@ test("back to the list price takes back all that was set, for past calls too, an
   expect([(await held("talker-large")).list_price, main().querySelector("aside")]).toEqual([true, null]);
   await gone();
   await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
-  expect(main().querySelector("h1")!.textContent).toBe("Back to the list price: talker-large");
-  await gone();
+  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: talker-large");
+});
+
+test("a price is taken back also where its maker lists none, and it is said that its calls have none then", async () => {
+  await proven();
   await open("usage", { item: "looker-1" });
-  expect([radio("The maker's list price").getAttribute("aria-disabled"), chosen()]).toEqual(["true", []]);
+  // Nothing was set, so that it has none is what holds, and there is nothing to save.
+  expect([chosen(), ways().map(named), says()]).toEqual([["No price"], ["No price", "Nothing, for a flat plan", "A price of its own"], undefined]);
+  await press(radio("Nothing, for a flat plan"));
+  await save();
+  await saved();
+  await press(radio("No price"));
+  expect(says()).toBe(NONE);
+  await save();
+  await saved();
+  expect([(await held("looker-1")).price, (await held("looker-1")).own, chosen(), main().querySelector(".top .st")!.textContent]).toEqual([null, [], ["No price"], "Not priced"]);
+  await gone();
+  await open("activity", { item: `change-${(await import("../api/sample/record")).changesMade()[0]!.id}` });
+  expect(main().querySelector("h1")!.textContent).toBe("Took its price back: looker-1");
+});
+
+test("where somebody else took back a price that no list has, that is what is said", async () => {
+  await proven();
+  const { changePrice } = await sample(), revision = async () => (await held("looker-1")).revision;
+  changePrice({ kind: "set_price", subject: "looker-1", price: usd("1", "1", "1"), applies: "from_now", revision: await revision() });
+  const { client } = await open("usage", { item: "looker-1" });
+  await press(radio("Nothing, for a flat plan"));
+  changePrice({ kind: "unset_price", subject: "looker-1", revision: await revision() });
+  await act(async () => { await client.invalidateQueries(); });
+  await sees(() => expect(says()).toBe("Somebody else has taken its price back meanwhile. From now on its calls cost nothing."));
 });
 
 test("what is no number and what is no currency is said at its field, and nothing is asked of Nora", async () => {
@@ -293,8 +320,8 @@ test("a later price is taken back also of a model that has no price now, and it 
   const back = button(main(), "Take it back")!;
   back.focus();
   await press(back);
-  expect([says(), document.activeElement]).toEqual(["What was set here is gone, and it has no price then. What its calls cost is not known.", button(main(), "Leave it as it is")]);
+  expect([says(), document.activeElement]).toEqual([NONE, radio("No price")]);
   await save();
-  await sees(() => expect([says(), chosen(), main().querySelector("aside li"), button(main(), "Take it back")]).toEqual([undefined, [], null, undefined]));
+  await sees(() => expect([says(), chosen(), main().querySelector("aside li"), button(main(), "Take it back")]).toEqual([undefined, ["No price"], null, undefined]));
   expect(sent).toEqual([expect.objectContaining({ kind: "unset_price", subject: "looker-1", revision: "before" })]);
 });

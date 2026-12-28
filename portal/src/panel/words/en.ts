@@ -812,7 +812,6 @@ export const en = {
   "price.unknown": "No model of this name was used, and none has a price here.",
   "price.lede": "What a million of its tokens cost. Usage counts by this.",
   "price.now": "What it costs",
-  "price.notListed": "This release has none for it.",
   "price.changed": "Set here",
   "price.since": "It counts for calls since {when}.",
   "price.always": "It counts for every call on record.",
@@ -841,7 +840,7 @@ export const en = {
   "price.meanwhile": "Somebody else has set it to {now} meanwhile.",
   "price.meanwhileBack": "Somebody else has set it back to the list price meanwhile.",
   "read.prices": "What the models cost",
-  "change.priceBack": "Back to the list price: {what}",
+  "change.priceBack": "Took its price back: {what}",
 
   "deed.unknown": "There is no such record. It may be older than what is kept.",
   "deed.order": "What it did, in its order",
@@ -972,5 +971,9 @@ export const en = {
   "con.tried": "Something is being tried for {name} just now. Nothing else can be given until that has ended.",
 
 
-  "price.willNone": "What was set here is gone, and it has no price then. What its calls cost is not known.",
+  "price.willNone": "What was set here is gone, for past calls as well. It has no price then, and what its calls cost is not known.",
+
+  "price.toNone": "No price",
+  "price.toNoneNote": "This release has no list price for it, so its calls are in no sum.",
+  "price.meanwhileNone": "Somebody else has taken its price back meanwhile.",
 };

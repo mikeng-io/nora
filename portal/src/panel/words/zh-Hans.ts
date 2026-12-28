@@ -813,7 +813,6 @@ export const hans: Said = {
   "price.unknown": "没有使用过这个名称的模型，这里也没有它的价格。",
   "price.lede": "它每一百万个 token 的价格。用量按此计算。",
   "price.now": "它的价格",
-  "price.notListed": "这个版本没有它的公开定价。",
   "price.changed": "在此设置",
   "price.since": "适用于 {when} 起的调用。",
   "price.always": "适用于所有已记录的调用。",
@@ -842,7 +841,7 @@ export const hans: Said = {
   "price.meanwhile": "期间有人把它设为 {now}。",
   "price.meanwhileBack": "期间有人把它恢复为公开定价。",
   "read.prices": "模型的价格",
-  "change.priceBack": "恢复公开定价：{what}",
+  "change.priceBack": "收回了价格：{what}",
 
   "deed.unknown": "没有这项记录，可能已超出保存期限。",
   "deed.order": "它依次做了什么",
@@ -973,5 +972,9 @@ export const hans: Said = {
   "con.tried": "现正为 {name} 试用新的密钥或账户。完成之前不能再提供其他的。",
 
 
-  "price.willNone": "在此设置的价格会被移除，之后它没有价格，所以不知道调用的费用。",
+  "price.willNone": "在此设置的价格会被移除，过往的调用也一样。之后它没有价格，所以不知道调用的费用。",
+
+  "price.toNone": "没有价格",
+  "price.toNoneNote": "这个版本没有它的公开定价，所以它的调用不计入任何总数。",
+  "price.meanwhileNone": "期间有人收回了它的价格。",
 };

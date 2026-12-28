@@ -813,7 +813,6 @@ export const hant: Said = {
   "price.unknown": "沒有使用過這個名稱的模型，這裏也沒有它的價格。",
   "price.lede": "它每一百萬個 token 的價格。用量按此計算。",
   "price.now": "它的價格",
-  "price.notListed": "這個版本沒有它的公開定價。",
   "price.changed": "在此設定",
   "price.since": "適用於 {when} 起的調用。",
   "price.always": "適用於所有已記錄的調用。",
@@ -842,7 +841,7 @@ export const hant: Said = {
   "price.meanwhile": "期間有人把它設為 {now}。",
   "price.meanwhileBack": "期間有人把它恢復為公開定價。",
   "read.prices": "模型的價格",
-  "change.priceBack": "恢復公開定價：{what}",
+  "change.priceBack": "收回了價格：{what}",
 
   "deed.unknown": "沒有這項記錄，可能已超出保存期限。",
   "deed.order": "它依次做了甚麼",
@@ -973,5 +972,9 @@ export const hant: Said = {
   "con.tried": "現正為 {name} 試用新的密鑰或帳戶。完成之前不能再提供其他的。",
 
 
-  "price.willNone": "在此設定的價格會被移除，之後它沒有價格，所以不知道調用的費用。",
+  "price.willNone": "在此設定的價格會被移除，過往的調用也一樣。之後它沒有價格，所以不知道調用的費用。",
+
+  "price.toNone": "沒有價格",
+  "price.toNoneNote": "這個版本沒有它的公開定價，所以它的調用不計入任何總數。",
+  "price.meanwhileNone": "期間有人收回了它的價格。",
 };

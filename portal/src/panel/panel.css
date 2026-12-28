@@ -60,7 +60,7 @@
 .cp-dash [data-slot=card-content] { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .cp-price { max-width: 90ch; margin-top: 12px; }
 .cp-prices { display: grid; gap: 14px; margin-top: 32px; } .cp-prices > h3 { margin-top: 8px; font-size: 14px; font-weight: 600; } .cp-prices [role=radiogroup] { gap: 0; }
-.cp-way-of { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; min-height: 44px; cursor: pointer; } .cp-way-of > span:last-child { display: grid; gap: 2px; } .cp-way-of > [role=radio] { margin-top: 3px; } .cp-way-of[data-off] { cursor: default; color: var(--soft); }
+.cp-way-of { display: flex; align-items: flex-start; gap: 12px; padding: 10px 0; min-height: 44px; cursor: pointer; } .cp-way-of > span:last-child { display: grid; gap: 2px; } .cp-way-of > [role=radio] { margin-top: 3px; }
 .cp-rates { display: grid; grid-template-columns: 6rem repeat(3, minmax(0, 1fr)); gap: 12px; padding-left: 28px; max-width: 640px; } .cp-rates > .cp-asks { width: auto; justify-items: stretch; align-content: start; }
 .cp-to { display: inline-flex; align-items: center; gap: 6px; } .cp-to .i { width: 15px; height: 15px; color: var(--soft); transition: translate .16s var(--in); } .cp-to:hover { text-decoration: underline; text-underline-offset: 4px; } .cp-to:hover .i { translate: 3px; }
 .cp-when { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; margin-top: 28px; }
