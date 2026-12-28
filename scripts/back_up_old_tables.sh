@@ -64,6 +64,8 @@ cleanup() {
   [ -n "$proved" ] || rm -f "$out"
 }
 trap cleanup EXIT
+# Bash ends on this signal without the trap above, and the restored copy would stay.
+trap 'exit 141' PIPE
 docker exec "$container" pg_dump -U "$user" -d "$database" -Fc > "$out"
 sha=$("${sum[@]}" "$out" | cut -d ' ' -f 1)
 

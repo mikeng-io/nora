@@ -319,6 +319,23 @@ exit $done
     assert hashlib.sha256(backup.read_bytes()).hexdigest() == proof["sha256"]
 
 
+def test_no_restored_copy_stays_when_nobody_reads_the_answer(old, pg_admin, tmp_path):
+    """As with `| head -1` or a lost connection: the copy holds everybody's words."""
+    backup = tmp_path / "before.dump"
+    with subprocess.Popen(  # noqa: S603 -- the script of this repository
+        ["bash", str(SCRIPT), "--out", str(backup), "--container", pg_admin.container_id,
+         "--database", old.url.database], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+    ) as asked:
+        asked.stdout.close()
+        asked.wait(180)
+    found = subprocess.run(  # noqa: S603
+        [shutil.which("docker"), "ps", "-aq", "--filter", f"name=nora-old-tables-{asked.pid}$"],
+        capture_output=True, text=True, check=True).stdout.split()
+    if found:
+        subprocess.run([shutil.which("docker"), "rm", "-fv", *found], check=True)  # noqa: S603
+    assert not found and backup.exists()
+
+
 def test_the_command_proves_a_backup_that_the_migration_takes(
     old, before_the_drop_url, pg_admin, tmp_path,
 ):
