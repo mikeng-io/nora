@@ -255,8 +255,8 @@ async def test_a_pass_is_told_without_its_words(door):
     assert told == {
         "id": "p1", "began_at": told["began_at"], "seconds": 5.0, "unit": "family",
         "unit_name": "Family", "occasion": "called", "rule": None, "outcome": "done",
-        "reason": None, "woken_by": None, "taken_up_again": None,
-        "looked_at": [{"kind": "web", "count": 2}], "kept": {"claims": 0, "intentions": 0},
+        "reason": None, "took_up": None, "taken_up_again": None,
+        "looks": [{"kind": "web", "count": 2}], "kept": {"claims": 0, "intentions": 0},
         "kind": "answer", "models": [
             {"name": "big", "served_model": None, "calls": 2,
              "input_tokens": 2_000_000, "output_tokens": 20_000},

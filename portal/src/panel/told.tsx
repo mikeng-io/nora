@@ -25,16 +25,16 @@ const all = (said: string[]) => joined().format(said).replace(/([和及])(?=\d)/
 const kindOf = (of: string, kind: string) => (`${of}.${kind}` in en || `${of}.${kind}.one` in en ? `${of}.${kind}` : `${of}.other`);
 const many = ({ kind, count }: Many) => pn(kindOf("log.new", kind) as "log.new.other", count, { count: counted(count) });
 /** What was new for it, counted, and where nobody counted, what it was about at all. */
-const newsOf = ({ woken_by, occasion }: PassItem) => (woken_by?.length ? all(woken_by.map(many)) : p(occasion === "review" ? "log.new.review" : "log.new.untold"));
+const newsOf = ({ took_up, occasion }: PassItem) => (took_up?.length ? all(took_up.map(many)) : p(occasion === "review" ? "log.new.review" : "log.new.untold"));
 /** The same for the page of one, where what is not known is said. */
-export const wasNew = (of: PassItem) => (of.woken_by === null ? null : of.woken_by.length ? all(of.woken_by.map(many)) : p("log.nothing"));
+export const wasNew = (of: PassItem) => (of.took_up === null ? null : of.took_up.length ? all(of.took_up.map(many)) : p("log.nothing"));
 export const lookedIn = (kind: string) => p(kindOf("log.looked", kind) as Word);
 export const changedIn = (kind: string) => p(kindOf("log.changed", kind) as Word);
-const looksOf = ({ looked_at }: PassItem) => (looked_at.length ? p("log.looked", { where: all(looked_at.map(({ kind }) => lookedIn(kind))) }) : null);
+const looksOf = ({ looks }: PassItem) => (looks.length ? p("log.looked", { where: all(looks.map(({ kind }) => lookedIn(kind))) }) : null);
 
 /** A moment as a row of another one tells it: with its day where that is not the same, today too, for a time alone would be taken for one of the row's own day. */
 const beside = (at: string, other: string) => { const ms = Date.parse(at), day = calendarDay(ms), time = hourMinute(ms); return day === calendarDay(Date.parse(other)) ? time : p("log.onDay", { time, day: writtenDay(dateOfDay(day)) }); };
-const messages = ({ woken_by }: PassItem) => woken_by?.find((x) => x.kind === "message")?.count ?? 1;
+const messages = ({ took_up }: PassItem) => took_up?.find((x) => x.kind === "message")?.count ?? 1;
 const cutOff = ({ outcome, reason }: PassItem) => outcome === "failed" && reason === "restarted";
 /** What happened. */
 export function headOf(row: Deed): string {

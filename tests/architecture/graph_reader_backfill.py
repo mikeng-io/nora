@@ -434,7 +434,7 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
     # What tells that a pass was cut off, and which later one took up what it left.
     Site("nora.memory.adapters.proactive_claims", "_its_room_held",
          "62437cd3c9476ae95c12"): (
-        "a3b7152299985cd26137",
+        "6a2fd96e8ea58ba40b45",
         "Reads the room one exact intention of a unit came from, "
         "to ask whether a process still holds it; returns one yes or no.",
     ),

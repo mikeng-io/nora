@@ -62,13 +62,13 @@ test("what it did besides sending stands with how it ended, what went elsewhere 
 });
 
 test("what is not known of a pass is said, and never told as none", async () => {
-  await answering((real) => ({ pass: (id: string) => { const of = real.pass(id); return of && { ...of, outcome: "unknown" as const, sent: null, woken_by: null }; } }));
+  await answering((real) => ({ pass: (id: string) => { const of = real.pass(id); return of && { ...of, outcome: "unknown" as const, sent: null, took_up: null }; } }));
   await at("pass-0-0");
   expect([head()[0], head()[2], facts()["What was new"]]).toEqual(["Started on a message. How it ended isn't known.", "Not known", "Not known"]);
 });
 
 test("those that failed the same way right before it are listed, as far as the list that led there has them", async () => {
-  const of = (id: string, day: number) => ({ id, began_at: `2026-12-${day}T08:00:00Z`, unit: "place-books", unit_name: "Book circle", kind: "answer", occasion: "called", rule: null, outcome: "failed", seconds: 4, tools: [], sent: null, models: [], trace_id: null, woken_by: null, looked_at: [], kept: { claims: 0, intentions: 0 }, reason: "provider_error", taken_up_again: null });
+  const of = (id: string, day: number) => ({ id, began_at: `2026-12-${day}T08:00:00Z`, unit: "place-books", unit_name: "Book circle", kind: "answer", occasion: "called", rule: null, outcome: "failed", seconds: 4, tools: [], sent: null, models: [], trace_id: null, took_up: null, looks: [], kept: { claims: 0, intentions: 0 }, reason: "provider_error", taken_up_again: null });
   const real = (url: URL) => (url.pathname.endsWith("/passes") ? new Response(JSON.stringify({ outcome: "ok", when: "2026-12-28T08:00:00Z", payload: { items: [of("wake:a", 27), of("wake:b", 26), of("wake:c", 25)], complete: true, next_cursor: null } })) : null), before = () => [...main().querySelectorAll(".log-before a")].map((a) => a.getAttribute("href"));
   const { client } = await open("audit-log", { real });
   await gone();
@@ -81,10 +81,10 @@ test("those that failed the same way right before it are listed, as far as the l
 
 test("its parts are what the whole says, and a call without an answer has nothing counted that nobody told", async () => {
   const { pass, passes } = await sample();
-  for (const { id, models, looked_at, tools } of passes({}, null).items) {
+  for (const { id, models, looks, tools } of passes({}, null).items) {
     const { calls, uses } = pass(id)!, sum = (what: "input_tokens" | "output_tokens") => (calls.some((c) => c[what] === null) ? null : calls.reduce((n, c) => n + c[what]!, 0));
     expect([id, calls.length, sum("input_tokens"), sum("output_tokens")]).toEqual([id, models[0]!.calls, models[0]!.input_tokens, models[0]!.output_tokens]);
-    expect([id, new Set(uses.map((u) => u.tool)), uses.filter((u) => u.does === "looks").length]).toEqual([id, new Set(tools), looked_at.reduce((n, x) => n + x.count, 0)]);
+    expect([id, new Set(uses.map((u) => u.tool)), uses.filter((u) => u.does === "looks").length]).toEqual([id, new Set(tools), looks.reduce((n, x) => n + x.count, 0)]);
   }
 });
 

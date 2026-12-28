@@ -364,8 +364,10 @@ def pass_assembler(
     )
 
 
-def proactive_claims(engine: AsyncEngine) -> SqlProactiveClaims:
-    return SqlProactiveClaims(engine)
+def proactive_claims(
+    engine: AsyncEngine, *, hold_room: HoldRoom | None = None,
+) -> SqlProactiveClaims:
+    return SqlProactiveClaims(engine, hold_room=hold_room)
 
 
 def wake_claims(

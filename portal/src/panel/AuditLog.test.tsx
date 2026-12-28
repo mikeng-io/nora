@@ -191,7 +191,7 @@ test("with nothing on record for today that is said, and what is not known is le
 /** One pass as Nora tells it: its id is a long one of her own, and none of it is a word for people. */
 const HEX = "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08", pass = (id: string, more: object = {}) => ({
   id: `wake:${id}${HEX.slice(id.length)}`, began_at: "2026-12-27T08:00:00Z", unit: "place-books", unit_name: "Book circle", kind: "answer", occasion: "called", rule: null, outcome: "failed", seconds: 4, tools: ["graph_read"], sent: null, models: [], trace_id: null,
-  woken_by: [{ kind: "message", count: 1 }], looked_at: [{ kind: "memory", count: 4 }], kept: { claims: 0, intentions: 0 }, reason: "provider_timeout", taken_up_again: null, ...more,
+  took_up: [{ kind: "message", count: 1 }], looks: [{ kind: "memory", count: 4 }], kept: { claims: 0, intentions: 0 }, reason: "provider_timeout", taken_up_again: null, ...more,
 });
 /** A Nora who tells these passes and that nothing was changed. */
 const tells = (passes: object[]) => (url: URL) => (url.pathname.endsWith("/passes") ? page(passes, null) : url.pathname.endsWith("configuration-changes") ? page([], null) : null);
@@ -215,7 +215,7 @@ test("when it was taken up again is told with its day where that was another one
 });
 
 test("no internal name reaches the page, and what this version has no word for is told as something else", async () => {
-  await open("audit-log", { real: tells([pass("a", { kind: "reflection", occasion: "wake", outcome: "done", reason: null, woken_by: [{ kind: "comet", count: 2 }], looked_at: [{ kind: "stars", count: 1 }], kept: { claims: 1, intentions: 0 } }), pass("b", { reason: "eclipse" })]) });
+  await open("audit-log", { real: tells([pass("a", { kind: "reflection", occasion: "wake", outcome: "done", reason: null, took_up: [{ kind: "comet", count: 2 }], looks: [{ kind: "stars", count: 1 }], kept: { claims: 1, intentions: 0 } }), pass("b", { reason: "eclipse" })]) });
   expect(rows().map((r) => said(r)[1])).toEqual(["Looked back at 2 other things. Learned 1 thing.", "Didn't answer a message. Checked her memory."]);
   expect(said(rows()[1])[2]).toBe("Failed: reason not known");
   expect(main().textContent).not.toMatch(/wake|[0-9a-f]{16}|graph_|comet|stars|eclipse|place-/);
@@ -224,7 +224,7 @@ test("no internal name reaches the page, and what this version has no word for i
 });
 
 test("what can't be known is left out of a row and never told as none", async () => {
-  const unknown = { woken_by: null, looked_at: [] };
+  const unknown = { took_up: null, looks: [] };
   await open("audit-log", { real: tells([pass("a", { kind: "reflection", occasion: "wake", outcome: "done", reason: null, ...unknown }), pass("b", { kind: "reflection", occasion: "review", outcome: "unknown", reason: null, ...unknown }), pass("c", { outcome: "unknown", reason: null, ...unknown }), pass("d", { kind: null, occasion: null, outcome: "done", reason: null, ...unknown })]) });
   expect(rows().map((r) => said(r).slice(1, 3))).toEqual([["Looked back at what was new. Nothing new to keep.", "Done"], ["Started looking back at what she remembers. How it ended isn't known.", "Not known"], ["Started on a message. How it ended isn't known.", "Not known"], ["Did something. What it was isn't recorded.", "Done"]]);
 });
@@ -236,7 +236,7 @@ test("everything that can happen has a sentence of its own in each language, wit
     language.set(lang);
     const heads: string[] = [];
     for (const kind of ["answer", "reflection", "own"]) for (const outcome of ["done", "silent", "failed", "running", "unknown"]) for (const reason of outcome === "failed" ? ["restarted", "provider_error", "provider_timeout", "rate_limited", "not_delivered", "refused", "error"] : [null]) {
-      const row = toPass(pass("a", { kind, outcome, reason, woken_by: WAKES.map((x) => ({ kind: x, count: 2 })), looked_at: SORTS.map((x) => ({ kind: x, count: 1 })), kept: { claims: 2, intentions: 1 } }) as never), all = [headOf(row), moreOf(row), whyOf(row)].join(" ");
+      const row = toPass(pass("a", { kind, outcome, reason, took_up: WAKES.map((x) => ({ kind: x, count: 2 })), looks: SORTS.map((x) => ({ kind: x, count: 1 })), kept: { claims: 2, intentions: 1 } }) as never), all = [headOf(row), moreOf(row), whyOf(row)].join(" ");
       expect([kind, outcome, reason, /[{}]|undefined|log\./.test(all), /[.。]$/.test(headOf(row))]).toEqual([kind, outcome, reason, false, true]);
       if (!reason || reason === "error") heads.push(headOf(row));
     }

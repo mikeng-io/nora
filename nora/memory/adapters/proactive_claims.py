@@ -18,9 +18,14 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.room_holds import room_held
 from nora.infra.sql.usage import cut_off, taken_up
-from nora.memory.adapters.act_store import LostRecords, publish_pass, queue_recovery
+from nora.memory.adapters.act_store import (
+    HoldRoom,
+    LostRecords,
+    publish_pass,
+    queue_recovery,
+    slot_held,
+)
 from nora.memory.adapters.ended_parents import held_intentions
 from nora.memory.adapters.intention_lineage import asked_aloud
 from nora.memory.domain.proactive import (
@@ -146,8 +151,9 @@ def _available(now: datetime) -> sa.Select:
 
 
 class SqlProactiveClaims:
-    def __init__(self, engine: AsyncEngine) -> None:
+    def __init__(self, engine: AsyncEngine, *, hold_room: HoldRoom | None = None) -> None:
         self._engine = engine
+        self._hold_room = hold_room
         #: What this process claimed and has not settled.
         self._own: set[str] = set()
 
@@ -163,7 +169,8 @@ class SqlProactiveClaims:
                 await cut_off(conn, {
                     pass_id for unit, pass_id, state, intention in settled
                     if state != "closed" and pass_id not in self._own
-                    and not await _its_room_held(conn, unit, intention)})
+                    and not await _its_room_held(
+                        conn, unit, intention, self._hold_room)})
         self._own.difference_update(pass_id for _, pass_id in expired)
 
     async def due_intentions(self, now: datetime) -> tuple[DueIntention, ...]:
@@ -245,11 +252,13 @@ class SqlProactiveClaims:
         return state
 
 
-async def _its_room_held(conn: AsyncConnection, unit: str, intention: str) -> bool:
+async def _its_room_held(
+    conn: AsyncConnection, unit: str, intention: str, hold_room: HoldRoom | None,
+) -> bool:
     # ponytail: the room it came from. One said elsewhere is guarded by the bound alone.
     room = await conn.scalar(sa.select(_INTENTIONS.origin_room).where(
         _INTENTIONS.unit == unit, _INTENTIONS.id == intention))
-    return room is not None and await room_held(conn, room)
+    return room is not None and await slot_held(conn, room, unit, hold_room)
 
 
 def _claim_key(claim: ProactiveClaim) -> tuple[sa.ColumnElement[bool], ...]:

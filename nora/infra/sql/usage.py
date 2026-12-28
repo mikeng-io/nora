@@ -355,22 +355,25 @@ class SqlUsage:
 
 async def cut_off(conn: AsyncConnection, pass_ids: Collection[str]) -> None:
     """Note of these passes that the end of their process cut them off, on the last call each made:
-    a call that was under way then is in no record where the process was killed."""
+    a call that was under way then is in no record where the process was killed. Why that call
+    failed stays where it is known, and so does that the time of its turn was up."""
     if pass_ids:
         last = sa.select(_C.id).distinct(_C.pass_id).where(
             _C.pass_id.in_(pass_ids), _C.job != "helping",
         ).order_by(_C.pass_id, _C.at.desc(), _C.id.desc())
-        await conn.execute(sa.update(MODEL_CALL).where(_C.id.in_(last)).values(
-            error_type="restarted"))
+        await conn.execute(sa.update(MODEL_CALL).where(
+            _C.id.in_(last), _C.outcome != "timeout",
+            sa.func.coalesce(_C.error_type, "error") == "error",
+        ).values(error_type="restarted"))
 
 
 async def taken_up(conn: AsyncConnection, pass_ids: Collection[str], by: str) -> None:
-    """Note that the pass `by` takes up what these left undone. One of them that never got to ask
-    a model is in no list, so what it had taken up itself is now said to be with `by`."""
+    """Note that the pass `by` takes up what these left undone, where none did before it. One of
+    them that never got to ask a model is in no list, so what it had taken up is now with `by`."""
     if pass_ids:
         listed = MODEL_CALL.alias("listed").c
         await conn.execute(sa.update(MODEL_CALL).where(sa.or_(
-            _C.pass_id.in_(pass_ids), sa.and_(
+            sa.and_(_C.pass_id.in_(pass_ids), _C.taken_up_by.is_(None)), sa.and_(
                 _C.taken_up_by.in_(pass_ids),
                 ~sa.exists().where(listed.pass_id == _C.taken_up_by)),
         )).values(taken_up_by=by))

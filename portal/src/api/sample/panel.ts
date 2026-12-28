@@ -24,15 +24,15 @@ const TOOLS: Record<string, [kind: NonNullable<Use["kind"]>, does: Use["does"]]>
   web_search: ["web", "looks"], document_read: ["documents", "looks"], document_revise: ["documents", "changes"], music_read: ["music", "looks"], message_send: ["chat", "changes"],
 };
 /** What one pass was: its tools are told in the order in which they were used, each as often as it was. */
-type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind" | "tools" | "looked_at"> & { uses: string[] };
+type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind" | "tools" | "looks"> & { uses: string[] };
 const KIND = { called: "answer", proactive: "own", wake: "reflection", review: "reflection" } as const;
 const answer = (seconds: number, input: number, uses: string[], more: Partial<Told> = {}): Told => ({
   occasion: "called", rule: null, outcome: "done", seconds, uses: [...uses, "message_send"], sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: uses.length + 1, input_tokens: input, output_tokens: 90 + uses.length * 130 }],
-  woken_by: [{ kind: "message", count: 1 }], kept: { claims: 0, intentions: 0 }, reason: null, taken_up_again: null, ...more,
+  took_up: [{ kind: "message", count: 1 }], kept: { claims: 0, intentions: 0 }, reason: null, taken_up_again: null, ...more,
 });
 const reflects = (seconds: number, input: number, more: Partial<Told> = {}): Told => ({
   occasion: "wake", rule: "quiet", outcome: "done", seconds, uses: ["graph_search", "graph_read", "graph_read"], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }],
-  woken_by: [{ kind: "message", count: 14 }, { kind: "file", count: 2 }], kept: { claims: 6, intentions: 1 }, reason: null, taken_up_again: null, ...more,
+  took_up: [{ kind: "message", count: 14 }, { kind: "file", count: 2 }], kept: { claims: 6, intentions: 1 }, reason: null, taken_up_again: null, ...more,
 });
 /** What one day of hers looks like: how many minutes before the end of it, in which group, and what. */
 const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
@@ -40,13 +40,13 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
   [30, "friends", reflects(48, 188_000)],
   [94, "books", answer(3.8, 9_400, [])],
   [131, "friends", "document_revised"],
-  [133, "friends", answer(21, 38_600, ["document_revise", "route_search"], { sent: "partly", woken_by: [{ kind: "message", count: 3 }] })],
+  [133, "friends", answer(21, 38_600, ["document_revise", "route_search"], { sent: "partly", took_up: [{ kind: "message", count: 3 }] })],
   [172, "friends", answer(2.1, 9_800, [], { outcome: "silent", sent: null, uses: [] })],
-  [196, "friends", reflects(31, 74_000, { uses: ["graph_search", "graph_read"], woken_by: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], kept: { claims: 3, intentions: 0 } })],
+  [196, "friends", reflects(31, 74_000, { uses: ["graph_search", "graph_read"], took_up: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], kept: { claims: 3, intentions: 0 } })],
   // A release replaced her container while the third call was under way. What had come in was taken up by the one after it.
-  [204, "friends", reflects(41, 61_000, { outcome: "failed", reason: "restarted", uses: ["graph_read", "graph_read", "graph_read", "graph_read"], woken_by: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], kept: { claims: 0, intentions: 0 }, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 3, input_tokens: null, output_tokens: null }] })],
-  [240, "books", reflects(39, 121_000, { occasion: "review", rule: null, woken_by: [{ kind: "due", count: 9 }], kept: { claims: 0, intentions: 0 } })],
-  [305, "friends", { ...answer(7.4, 12_900, ["web_fetch"], { woken_by: [{ kind: "due", count: 1 }] }), occasion: "proactive" }],
+  [204, "friends", reflects(41, 61_000, { outcome: "failed", reason: "restarted", uses: ["graph_read", "graph_read", "graph_read", "graph_read"], took_up: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], kept: { claims: 0, intentions: 0 }, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 3, input_tokens: null, output_tokens: null }] })],
+  [240, "books", reflects(39, 121_000, { occasion: "review", rule: null, took_up: [{ kind: "due", count: 9 }], kept: { claims: 0, intentions: 0 } })],
+  [305, "friends", { ...answer(7.4, 12_900, ["web_fetch"], { took_up: [{ kind: "due", count: 1 }] }), occasion: "proactive" }],
   [410, "books", answer(20, 11_200, ["web_search"], { outcome: "failed", reason: "provider_timeout", uses: ["web_search"], sent: null, models: [{ name: "talker-large", served_model: null, calls: 2, input_tokens: null, output_tokens: null }] })],
   [466, "friends", answer(5.1, 16_700, ["music_read"], { sent: "uncertain" })],
   [540, "friends", "liked"],
@@ -54,13 +54,13 @@ const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [
 const DAYS = 9;
 const did = () => Array.from({ length: sampleState.anew ? 0 : DAYS }, (_, day) => DAY.filter(([, , told], i) => day === 0 || ((i * 7 + day * 3) % 5 !== 0 && (typeof told === "string" || told.reason !== "restarted"))).map(([minutes, group, told], i) => ({ id: `${day}-${i}`, at: new Date(nowMs() - day * 24 * HOUR - (minutes + day * 11) * MINUTE).toISOString(), group: GROUPS[group], told }))).flat().sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
 /** What some tools were used for, counted by what they are about. */
-const about = (uses: string[]) => { const n = new Map<PassItem["looked_at"][number]["kind"], number>(); for (const tool of uses) { const [kind, does] = TOOLS[tool]!; if (does === "looks") n.set(kind, (n.get(kind) ?? 0) + 1); } return [...n].map(([kind, count]) => ({ kind, count })); };
+const about = (uses: string[]) => { const n = new Map<PassItem["looks"][number]["kind"], number>(); for (const tool of uses) { const [kind, does] = TOOLS[tool]!; if (does === "looks") n.set(kind, (n.get(kind) ?? 0) + 1); } return [...n].map(([kind, count]) => ({ kind, count })); };
 const usesOf = new Map<string, string[]>();
 const passed = () => did().flatMap(({ id, at, group, told }, i, all): PassItem[] => {
   if (typeof told === "string") return [];
   const { uses, ...of } = told, later = all.slice(0, i).findLast((x) => typeof x.told !== "string" && x.group === group && x.told.occasion === "wake");
   usesOf.set(id, uses);
-  return [{ ...of, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21", tools: [...new Set(uses)], looked_at: about(uses), taken_up_again: told.reason === "restarted" && later ? { id: later.id, began_at: later.at } : null }];
+  return [{ ...of, kind: told.occasion && KIND[told.occasion], id, began_at: at, unit: group.id, unit_name: group.name, trace_id: "5f0c9a3e7d21", tools: [...new Set(uses)], looks: about(uses), taken_up_again: told.reason === "restarted" && later ? { id: later.id, began_at: later.at } : null }];
 });
 const acted = () => did().flatMap(({ id, at, group, told }): Act[] => (typeof told === "string" ? [{ id, what: "act", at, kind: "act", group, outcome: "done", act: told }] : []));
 const LONG = 25;
