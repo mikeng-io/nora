@@ -1,10 +1,16 @@
 // One truth about how she is, on every page that tells it (docs/design/web/status.md#one-answer-everywhere): one count, one word and one reason, whoever looks and however wide the window is.
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, test } from "vitest";
 import type { Standing } from "../api/panel";
 import { answering, at, box, card, gone, main, open, press, sees, standing } from "./inTest";
+
+/** Waits until her accounts were read. Her health is known by then from the mark in the menu, so the page is drawn before they are asked for, and that nothing is being read says not yet that they were. */
+async function accounts(client: QueryClient) {
+  await sees(() => { const read = client.getQueryState(["managed", "panel", "connections"]); expect([read?.fetchStatus, read?.status]).toEqual(["idle", "success"]); });
+  await act(async () => { await new Promise((told) => setTimeout(told)); });
+}
 
 let root: Root | undefined, page: HTMLElement;
 /** Health as everybody has it, outside of the control panel. */
@@ -21,7 +27,8 @@ async function everybody({ phone = false, manages = true, keys = true } = {}) {
   root = createRoot(page);
   await act(async () => root!.render(<QueryClientProvider client={client}><StatusPage /></QueryClientProvider>));
   await sees(() => { expect(page.querySelector("[data-part]")).not.toBeNull(); expect(client.isFetching()).toBe(0); });
-  await act(async () => { await new Promise((told) => setTimeout(told)); });
+  if (manages && keys) await accounts(client);
+  else await act(async () => { await new Promise((told) => setTimeout(told)); });
   return client;
 }
 const leave = async () => { if (root) await act(async () => root!.unmount()); root = undefined; page?.remove(); };
@@ -81,7 +88,7 @@ describe("one fault", () => {
     if (is !== "Works") words.push(word(listed("Health", "Telegram")));
     await open("connections");
     words.push(word([...main().querySelectorAll("tbody tr:not([data-group])")].find((li) => li.textContent!.includes("Telegram"))));
-    for (const phone of [false, true]) { await open("health", { phone }); words.push(word(row(main(), "platform.telegram"))); }
+    for (const phone of [false, true]) { await accounts((await open("health", { phone })).client); words.push(word(row(main(), "platform.telegram"))); }
     await gone();
     for (const phone of [false, true]) { await everybody({ phone }); words.push(word(row(page, "platform.telegram"))); }
     expect(words.map((w) => w.split(", ")[0])).toEqual(Array(words.length).fill(is));
@@ -91,20 +98,35 @@ describe("one fault", () => {
     await open("overview");
     expect([text(main().querySelector(".cp-needs b")), text(main().querySelector(".cp-needs .small")), word(listed("Health", "WhatsApp"))]).toEqual(["WhatsApp needs you.", "What is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.", "Needs you"]);
   });
-  test("has one reason on every page", async () => {
-    await standing({ telegram: "needs_you" }, { parts: { "platform.telegram": ["unavailable", "signed_out"] } });
-    const why = "What is written on Telegram doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.";
+  test.each([["signed_out", "Its account was signed out. Connect it again to have it back."], ["refused", "It no longer accepts her key. With a new one it works again."]])("has one reason on every page, which asks it of whoever has the way there: %s", async (reason, asks) => {
+    await standing({ telegram: "needs_you" }, { parts: { "platform.telegram": ["unavailable", reason] } });
+    const why = `What is written on Telegram doesn't reach her, and she can't answer there. ${asks}`;
     await open("overview");
     const said = [text(main().querySelector(".cp-needs .small"))];
     await open("connections");
-    said.push(text([...main().querySelectorAll("tbody .cp-do")][0])!.slice(0, why.length));
-    await open("health");
+    said.push(text(main().querySelector("tbody .cp-do"))!.replace(/ Connect again$/, ""));
+    await open("connections", { item: "telegram" });
+    // Its own page says first what happened and when, and then that reason.
+    said.push(text(main().querySelector(".note.bad"))!.replace(/^Telegram (let her go today at|has not let her in since) [^.]+\. /, ""));
+    await accounts((await open("health")).client);
     said.push(text(row(main(), "platform.telegram").querySelector(".says .small")), text(main().querySelector("header p")));
     await gone();
     await everybody({ phone: true });
     said.push(text(row(page, "platform.telegram").querySelector("[data-slot=item-description]"))!.replace(/^Needs you/, ""));
-    expect(said).toEqual(Array(5).fill(why));
+    await press(row(page, "platform.telegram").querySelector(".cp-over"));
+    await sees(() => expect(document.querySelector(".cp-below .seam")).not.toBeNull());
+    said.push(text(document.querySelectorAll(".cp-below p")[1]));
+    expect(said).toEqual(Array(7).fill(why));
   });
+});
+
+test("what a newer Nora says that this page has no word for is not checked, everywhere, and breaks no page", async () => {
+  await standing({ telegram: "resting", tavily: "resting" }, { parts: { "platform.telegram": ["resting", "signed_out"], files: "resting" } });
+  await open("overview");
+  expect([text(main().querySelector(".cp-how")), word(listed("Connections", "Telegram")), word(listed("Connections", "Tavily")), word(listed("Health", "Telegram")), word(listed("Health", "File storage")), main().querySelector(".cp-needs")]).toEqual([expect.stringMatching(/^Nora answers people\. .*can't be checked\./), ...Array(4).fill("Not checked"), null]);
+  await open("connections");
+  expect([...main().querySelectorAll("tbody tr:not([data-group])")].filter((li) => word(li) === "Not checked").map((li) => text(li.querySelector("a")))).toEqual(["Telegram", "Tavily"]);
+  for (const phone of [false, true]) { await everybody({ phone }); expect(["platform.telegram", "files"].map((id) => word(row(page, id)))).toEqual(["Not checked", "Not checked"]); }
 });
 
 test("it has one name in its address, in both menus, in the search and over the page, in every language", async () => {
@@ -127,12 +149,17 @@ test("whatever stands on a page stands in one of six ways, and each has its word
     expect((Object.keys(MARKS) as (keyof typeof MARKS)[]).map(said)).toEqual(WORDS);
     const first = Object.keys(EVERY).map((state) => saysOf({ state, health_part: null } as never).split(/, |，/)[0]);
     expect(first.filter((w) => !(WORDS as readonly string[]).includes(w!))).toEqual([]);
+    // One that this page does not know yet has the last of them.
+    expect(saysOf({ state: "resting", health_part: null } as never)).toBe(WORDS[5]);
   }
   // Red is only what somebody has to look at.
   expect(Object.entries(MARKS).filter(([, [mood]]) => mood === "bad").map(([stand]) => stand)).toEqual(["needs_you", "down"]);
 });
 
 describe("what only somebody can mend", () => {
+  /** Of an account that was signed out, and of a key that was turned away. */
+  const YOURS = { en: ["Its account was signed out. Connect it again to have it back.", "It no longer accepts her key. With a new one it works again."], "zh-Hant-HK": ["它的帳戶被登出了，重新連接後就能恢復。", "它不再接受她的密鑰，換上新的就能恢復。"], "zh-Hans": ["它的账号被登出了，重新连接后就能恢复。", "它不再接受她的密钥，换上新的就能恢复。"] } as const;
+  const THEIRS = { en: ["Its account was signed out, so whoever runs Nora has to connect it again.", "It no longer accepts her key, so whoever runs Nora has to renew it."], "zh-Hant-HK": ["它的帳戶被登出了，需要由管理 Nora 的人重新連接。", "它不再接受她的密鑰，需要由管理 Nora 的人更新。"], "zh-Hans": ["它的账号被登出了，需要由管理 Nora 的人重新连接。", "它不再接受她的密钥，需要由管理 Nora 的人更新。"] } as const;
   const ways = (within: Element) => [...within.querySelectorAll('a[href^="/panel/connections/"]')].map((a) => [a.textContent, a.getAttribute("href")]);
   test("has the way to where it is done beside it, for whoever looks after her accounts, on a desktop and on a phone", async () => {
     const again = ["Connect again", "/panel/connections/whatsapp"];
@@ -141,7 +168,7 @@ describe("what only somebody can mend", () => {
     expect(ways(page)).toEqual([again, again]);
     await everybody({ phone: true });
     expect([ways(page), ways(row(page, "platform.whatsapp"))]).toEqual([[again], [again]]);
-    await open("health");
+    await accounts((await open("health")).client);
     expect(ways(main())).toEqual([again, again]);
   });
   test("is offered to nobody who could not do it", async () => {
@@ -157,10 +184,24 @@ describe("what only somebody can mend", () => {
     await everybody();
     expect([word(row(page, "model")), ways(row(page, "model"))]).toEqual(["Needs you", [[does, "/panel/connections/openrouter"]]]);
   });
-  test("has no way where it is done on her own machine", async () => {
+  test("has no way where it is done on her own machine, and is asked of whoever runs Nora", async () => {
     await standing({ instagram: "needs_you" }, { parts: { "platform.instagram": ["unavailable", "signed_out"] } });
     await everybody();
-    expect([word(row(page, "platform.instagram")), ways(page)]).toEqual(["Needs you", []]);
+    expect([word(row(page, "platform.instagram")), ways(page), text(row(page, "platform.instagram").querySelector(".says .small"))]).toEqual(["Needs you", [], expect.stringContaining(THEIRS.en[0])]);
+    await open("connections");
+    const why = text([...main().querySelectorAll("tbody tr:not([data-group])")].find((li) => li.textContent!.includes("Instagram"))!.querySelector(".cp-do"));
+    expect(why).toMatch(/so whoever runs Nora has to connect it again\. It is connected again on her own machine\.$/);
+  });
+  test("is asked of whoever has the way to it beside it, and of whoever runs Nora by everybody else, in every language", async () => {
+    const [{ learn, language }, { meaning }] = await Promise.all([import("../i18n"), import("../status/why")]);
+    for (const keys of [true, false]) for (const of of ["en", "zh-Hant-HK", "zh-Hans"] as const) for (const phone of [false, true]) {
+      await learn(of);
+      language.set(of);
+      await everybody({ phone, keys });
+      const whatsapp = row(page, "platform.whatsapp"), says = text(whatsapp)!;
+      expect([of, phone, ways(whatsapp).length > 0, says.includes(YOURS[of][0]), says.includes(THEIRS[of][0])]).toEqual([of, phone, keys, keys, !keys]);
+      expect(meaning({ id: "positions", state: "unavailable", reason: "refused" }, keys)).toContain((keys ? YOURS : THEIRS)[of][1]);
+    }
   });
 });
 

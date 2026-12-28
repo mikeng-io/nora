@@ -130,7 +130,8 @@ menu. Whoever goes from one to the other finds the same.
   or it would come to another number.
 - **Red is only what somebody has to look at**: what is down, and what needs somebody.
 - **What only somebody can mend has the way there beside it**, called by what is done: connect again, give a new key. It is offered to
-  whoever may change her accounts, and not where that is done at the host.
+  whoever may change her accounts, and not where that is done at the host. Whoever has it there is asked to do it; everybody else reads
+  that whoever runs Nora has to.
 - **To whoever is not told why, it is down.** Nothing is asked of somebody who can do nothing about it.
 
 ## Connected is not answering

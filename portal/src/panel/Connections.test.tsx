@@ -443,6 +443,18 @@ test("one that is down says so with what that means and why, in the words of Hea
   expect([main().querySelector(".cp-top .st")!.textContent, main().querySelector(".note.bad")!.textContent, facts()["Out since"]]).toEqual(["Down", LOST, expect.stringMatching(/./)]);
 });
 
+test("why one is out is asked of whoever has the way to mend it beside it, and of whoever runs Nora by somebody who has none", async () => {
+  // Without her accounts and keys, what is seen of them is what her set-up tells. The phone she had before can be linked again from there.
+  const sample = await import("../api/sample/manage"), out = ["unavailable", "signed_out"] as [string, string], set = sample.setupList();
+  vi.doMock("../api/sample/manage", () => ({ ...sample, setupList: () => ({ ...set, payload: { ...set.payload!, items: set.payload!.items.map((s) => ({ ...s, connections: s.connections.map((c) => (c.id === "telegram" ? { ...c, state: "needs_you" } : c)) })) } }) }));
+  await standing({ telegram: "needs_you", whatsapp: "needs_you" }, { parts: { "platform.telegram": out, "platform.whatsapp": out } });
+  const LOST = (name: string) => `What is written on ${name} doesn't reach her, and she can't answer there. Its account was signed out`, YOURS = ". Connect it again to have it back. Connect again", THEIRS = ", so whoever runs Nora has to connect it again.";
+  const why = async (places?: (all: Place[]) => Place[]) => { await open("connections", places && { places }); const all = stands(); await gone(); return [all.Telegram, all.WhatsApp].map((x) => x![1]); };
+  expect(await why()).toEqual([LOST("Telegram") + YOURS, LOST("WhatsApp") + YOURS]);
+  expect(await why((all) => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_credentials") })))).toEqual([LOST("Telegram") + THEIRS, LOST("WhatsApp") + YOURS]);
+  vi.doUnmock("../api/sample/manage");
+});
+
 test("a provider that was asked nothing yet since she started is no fault, and one that nobody can tell of is not said to be that", async () => {
   const items: Outside[] = [{ ...plain, ...HELD, id: "models", kind: "models", name: "models", reason: "not_asked", health_part: "model" }, { ...plain, id: "life360", kind: "positions", name: "Life360", way: "sign_in", health_part: "positions" }];
   await open("connections", { real: serves([], [{ ...plain, ...HELD, id: "tavily", kind: "search", name: "Tavily", state: "connected" }, ...items]) });
@@ -633,13 +645,22 @@ test("one that is being tried, or that waits, is to be finished, in the words of
 test("without a route for the connections the page says of a phone what it offers to do about it", async () => {
   await one("whatsapp", { real, until: ".again" });
   const said = main().querySelector(".note.bad")!.textContent!;
-  expect([said.endsWith("Nobody reaches her there until somebody scans a code with her phone."), said.includes("on her own machine"), !!button(main(), "Connect again")]).toEqual([true, false, true]);
+  expect([said.endsWith("Connect it again to have it back."), said.includes("on her own machine"), !!button(main(), "Connect again")]).toEqual([true, false, true]);
 });
 
 test("one that has been out for days says since when", async () => {
   await having("whatsapp", { since: new Date(Date.now() - 2 * 86_400_000).toISOString() });
   await one("whatsapp");
   expect(main().querySelector(".note.bad")!.textContent).toMatch(/^WhatsApp has not let her in since [A-Z][a-z]{2} \d\d:\d\d\. /);
+});
+
+test.each([false, true])("a state of a connection that this version doesn't know leaves the page standing (on a phone: %s)", async (phone) => {
+  const real_ = serves([], [{ ...plain, id: "signal", kind: "chat", name: "Signal", state: "somewhere" as never, offers: ["pause"] }]);
+  await open("connections", { real: real_, phone });
+  expect(main().textContent).toContain("Signal");
+  await gone();
+  await one("signal", { real: real_, phone });
+  expect(main().querySelector(".cp-top")!.textContent).toContain("Signal");
 });
 
 test.each([false, true])("a kind of connection that this version doesn't know is told as that, and the page stands (on a phone: %s)", async (phone) => {

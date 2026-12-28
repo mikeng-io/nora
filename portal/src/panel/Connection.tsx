@@ -59,10 +59,10 @@ function One({ way, all, ...asks }: { way: Way; all: Way[] } & Asks) {
 
 /** Of who asks: whether they hold every management action, which a first account asks for, and whether her accounts and keys are somebody else's to look after. */
 type Asks = { everything: boolean; others?: boolean };
-/** What the page of a chat that no longer lets her in begins with: what happened and when, what comes of it, and what mends it. */
-function letGo(way: Way, mends: "again" | "host" | Way["way"]) {
+/** What the page of a chat that no longer lets her in begins with: what happened and when, then the one reason that every page gives, which says what comes of it and what mends it. */
+function letGo(way: Way, others: boolean) {
   const { since } = way, name = nameOfWay(way), happened = since ? p(calendarDay(Date.parse(since)) === calendarDay(nowMs()) ? "con.out.today" : "con.out.then", { name, when: clock(since) }) : p("con.out", { name });
-  return sentences([happened, p(`con.out.until.${mends}`, { name })]);
+  return sentences([happened, whyOut(way), !others && atHost(way)]);
 }
 
 /** Makes one, follows how that goes, and does whatever else can be done with it. */
@@ -72,8 +72,7 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
   // One that somebody else began is followed to its end as well, though it is gone from the list by then.
   if (!own && way.trying && way.trying !== seen && way.trying !== past) setSeen(way.trying);
   const gives = offers.find((o) => o === "connect" || o === "replace"), wants = state === "not_set_up" || needs(state), behind = !!past && way.trying === past, /* Somebody else tries something, and these can do nothing with it. */ apart = way.being_tried && !way.trying && !trying, begins = !trying && gives && (wants || giving), /* By the route that links a phone she had before, until any can be linked here. */ again = !trying && way.id === "whatsapp" && !gives && state !== "not_set_up";
-  // What the page says mends it is what it offers: the code to scan where that is linked again from here.
-  const why = state !== "waiting" && (kind === "chat" && state === "needs_you" ? letGo(way, again ? "scan" : others ? "again" : atHost(way) ? "host" : way.way) : whyOut(way));
+  const why = state !== "waiting" && (kind === "chat" && state === "needs_you" ? letGo(way, others) : whyOut(way));
   const ended = (how: Connecting | null) => { if (how) did.current = true; setPast(trying); setSaid(how); setOwn(null); setSeen(null); setGiving(!!how && how.outcome !== "complete"); };
   const begun = (one: Own) => { did.current = true; setSaid(null); setOwn(one); };
   // What was pressed may be gone once it is done. The keyboard then goes on where that stood.

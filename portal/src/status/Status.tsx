@@ -19,7 +19,8 @@ import { s } from "./said";
 import { howMany, word } from "./stands";
 import { atPresent, faults, grouped, old, standOf, working, yet, type HealthPart, type PartState } from "./vitals";
 import "./status.css";
-import { known, meaning, nameOf, platformOf, saying, sentences, type Known } from "./words";
+import { meaning } from "./why";
+import { known, nameOf, platformOf, saying, sentences, type Known } from "./words";
 
 const ICONS = { voice: Mic, transcription: AudioLines, messages: MessageCircle, model: BrainCircuit, reflection: Moon, positions: MapPin, activity: Headphones, social: Image, files: FileText, computer: Monitor, sign_in: KeyRound } satisfies Record<Known, LucideIcon>;
 
@@ -51,7 +52,7 @@ export function Status({ read }: { read: Schemas["health.list"] }) {
         <header>
           <div>
             <h2>{worst ? <button type="button" onClick={(e) => goTo(e.currentTarget, worst.parts[0]!.id)}>{first}</button> : first}</h2>
-            {alone && <p className="soft">{meaning(alone)}</p>}
+            {alone && <p className="soft">{meaning(alone, !!mend(alone))}</p>}
             {alone && <Again mend={mend(alone)} />}
             {(count < all || unasked) && <p className="soft">{sentences([...more, count > 0 && count < all && howMany(parts, true), unasked && t("status.unasked")])}</p>}
           </div>
@@ -77,8 +78,8 @@ export function howLong(part: HealthPart, past: Past | null | undefined, now: nu
 /** The way to where it is let in again, beside what says that somebody has to. */
 const Again = ({ mend }: { mend: Mend | null }) => mend && <Link to={mend.to as never} className="mend" viewTransition>{mend.does}<ArrowRight className="i" aria-hidden="true" /></Link>;
 /** What a part is now, and for how long where that is known. */
-function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undefined; now: number }) {
-  const means = meaning(part);
+function Now({ part, past, now, mend }: { part: HealthPart; past?: Past | null | undefined; now: number; mend: Mend | null }) {
+  const means = meaning(part, !!mend);
   return (
     <>
       <PartMark id={part.id} />
@@ -88,7 +89,7 @@ function Now({ part, past, now }: { part: HealthPart; past?: Past | null | undef
   );
 }
 
-const Part = ({ part, now, mend = null }: { part: HealthPart; now: number; mend?: Mend | null }) => <li data-part={part.id} data-state={part.state}><div className="now-is" tabIndex={-1}><Now part={part} now={now} /></div><Again mend={mend} /><Stub state={part.state} /></li>;
+const Part = ({ part, now, mend = null }: { part: HealthPart; now: number; mend?: Mend | null }) => <li data-part={part.id} data-state={part.state}><div className="now-is" tabIndex={-1}><Now part={part} now={now} mend={mend} /></div><Again mend={mend} /><Stub state={part.state} /></li>;
 
 /** A part with its days before. Where Nora finds none to tell, it stands as it does for everybody. */
 function Remembered({ part, now, mend }: { part: HealthPart; now: number; mend: Mend | null }) {
@@ -101,7 +102,7 @@ function Remembered({ part, now, mend }: { part: HealthPart; now: number; mend: 
     <li data-part={part.id} data-state={part.state}>
       <details>
         <summary>
-          <Now part={part} past={past} now={now} />
+          <Now part={part} past={past} now={now} mend={mend} />
           <ChevronDown className="i turn" aria-hidden="true" />
           <Seam days={past ? days(part, past, now) : []} />
         </summary>

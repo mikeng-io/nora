@@ -292,7 +292,7 @@ test("connections begin with those that need somebody, each with why, and none o
   await open("connections", { ...phone, until: ".cp-lines" });
   const all = lists();
   expect(Object.keys(all)).toEqual(["1 needs a look", "Where people reach her", "What she works with", "Not connected"]);
-  expect(lines(all["1 needs a look"]!)).toEqual([["WhatsApp", "Needs youWhat is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out, so whoever runs Nora has to connect it again.", ""]]);
+  expect(lines(all["1 needs a look"]!)).toEqual([["WhatsApp", "Needs youWhat is written on WhatsApp doesn't reach her, and she can't answer there. Its account was signed out. Connect it again to have it back.", ""]]);
   expect(names(main()).filter((n) => n === "WhatsApp")).toHaveLength(1);
   expect(lines(all["Where people reach her"]!)).toContainEqual(["Discord", expect.stringMatching(/^Last message: .* ago$/), "Works"]);
   // Its account and its key stand at its own page.

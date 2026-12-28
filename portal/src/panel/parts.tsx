@@ -5,7 +5,7 @@ import { inLanguage, parts } from "../i18n";
 import { secure } from "../shell/secure";
 import { As, word } from "../status/stands";
 import type { Stand } from "../status/vitals";
-import { halted, needs, type Way } from "./connected";
+import { halted, known, needs, STANDS, type Way } from "./connected";
 import { Title } from "./title";
 import { en, p, type Word } from "./words";
 
@@ -28,14 +28,10 @@ export const ToService = ({ address, children }: { address: string; children: Re
   : <span className="small soft cp-raw">{p("con.unsafe", { address })}</span>;
 
 export { Is, type Mood } from "../status/stands";
-/** What each state of a connection comes to in the words of all pages, and what more there is to say of it where nothing beside it does. */
-const STANDS: Record<Standing, [Stand, Word?]> = {
-  connected: ["works"], partly: ["slow"], needs_you: ["needs_you"], waiting: ["needs_you"], no_key: ["needs_you"], not_working: ["down"], paused: ["off", "state.paused"], not_set_up: ["off", "state.not_set_up"], unused: ["off", "state.unused"], connecting: ["unchecked", "state.connecting"], unknown: ["unchecked"], unwatched: ["unchecked"], yet: ["unchecked"],
-};
 /** A key that was paused needs somebody all the same, while she can answer nobody without it. */
-const standOfWay = (way: Way): Stand => (halted(way) ? "needs_you" : way.slow ? "slow" : STANDS[way.state][0]);
+const standOfWay = (way: Way): Stand => (halted(way) ? "needs_you" : way.slow ? "slow" : STANDS[known(way.state)][0]);
 /** The same in words alone. */
-export const saysOf = (way: Way) => { const more = STANDS[way.state][1]; return parts([word(standOfWay(way)), more && p(more)]); };
+export const saysOf = (way: Way) => { const more = STANDS[known(way.state)][1]; return parts([word(standOfWay(way)), more && p(more)]); };
 export const Stands = ({ way }: { way: Way }) => <As stand={standOfWay(way)}>{saysOf(way)}</As>;
 /** Whether it is as it should be: it works, somebody wants it so, or that nobody knows how it is is no fault. */
 export const well = (state: Standing) => state === "connected" || state === "paused" || state === "not_set_up" || state === "unused" || state === "unwatched" || state === "yet";
