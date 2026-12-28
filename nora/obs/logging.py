@@ -7,11 +7,13 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import sys
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from typing import Any
+from urllib.parse import unquote
 
 import structlog
 
@@ -95,10 +97,13 @@ def _timestamp(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> d
 
 
 def _named(service: str) -> _Processor:
-    """State on each line which process wrote it, under the name its spans carry."""
+    """State on each line which process of which agent wrote it, as its spans do."""
+    told = re.search(r"(?:^|,)\s*service\.namespace=([^,]+)",
+                     os.environ.get("OTEL_RESOURCE_ATTRIBUTES", ""))
+    agent = {"service.namespace": unquote(told[1].strip())} if told else {}
+
     def name(_logger: Any, _method_name: str, event_dict: dict[str, Any]) -> dict[str, Any]:
-        event_dict["service.name"] = service
-        return event_dict
+        return {**event_dict, "service.name": service, **agent}
 
     return name
 

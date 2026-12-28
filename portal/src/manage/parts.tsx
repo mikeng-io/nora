@@ -144,7 +144,7 @@ export function ToSay({ title, note, lines }: { title: string; note: string; lin
     <section className="another">
       <h2 id={NEW} tabIndex={-1}>{title}</h2>
       <p className="soft">{note}</p>
-      <ol>{lines.map((line) => <li key={line.words}><Words>{line.words}</Words><span className="small soft">{line.does}</span></li>)}</ol>
+      <ol>{lines.map((line) => <li key={line.words}><span className="small soft">{line.does}</span><Words>{line.words}</Words></li>)}</ol>
     </section>
   );
 }

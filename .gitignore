@@ -135,3 +135,6 @@ deploy/face-recogniser/models/LICENSE-*
 # tool-spec dump artifacts (scripts/dump_*_tool_specs.py)
 specs.json
 cognition_specs.json
+
+# Agents added beside the first by `nora instance`: their settings, keys and state.
+/instances/

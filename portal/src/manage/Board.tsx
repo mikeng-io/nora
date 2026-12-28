@@ -1,5 +1,7 @@
+import { Tooltip as Tips } from "@base-ui/react/tooltip";
 import { KeyRound, Slash, X } from "lucide-react";
-import { Fragment, memo, useCallback, useLayoutEffect, useRef, type CSSProperties, type ReactNode } from "react";
+import { Fragment, memo, useCallback, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type ReactNode } from "react";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@portal/ui/tooltip";
 import { readable, type Place, type Somebody, type Statement } from "../api/managed";
 import { Brand } from "../gate/Brand";
 import { listed, parts, t, type MessageKey } from "../i18n";
@@ -59,10 +61,13 @@ export function Board({ stands, people, anyone, unit, rooms, places, open, onOpe
     if (rest) window.scrollBy({ top: rest, behavior: "instant" });
     if (open !== null) show(box.current!, was.row);
   }, [open]);
-  const servers = groups(rooms, places), row = { stands, unit, rooms, places, onOpen: press };
+  // One small window for all the cells: what the one under the pointer or the keyboard says, in words.
+  const [tip] = useState(() => Tips.createHandle());
+  const servers = groups(rooms, places), row = { stands, unit, rooms, places, tip, onOpen: press };
   return (
     <div className="reachw" ref={box}>
-      <table className="reach" style={{ "--n": rooms.length } as CSSProperties}>
+      <TooltipProvider delay={150}>
+      <table className="reach" style={{ "--n": rooms.length } as CSSProperties} onKeyDown={walk}>
         <colgroup><col />{rooms.map((r) => <col key={r.id} className="per" />)}</colgroup>
         <thead>
           {servers.some((g) => g.server) && (
@@ -88,8 +93,23 @@ export function Board({ stands, people, anyone, unit, rooms, places, open, onOpe
           })}
         </tbody>
       </table>
+      </TooltipProvider>
+      <Tooltip handle={tip}>{({ payload }) => <TooltipContent>{payload as string}</TooltipContent>}</Tooltip>
     </div>
   );
+}
+
+const STEPS: Partial<Record<string, [down: number, right: number]>> = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+/** From a name the arrows lead into its cells and between them, so that the keyboard reaches each without a stop at every one. */
+function walk(e: KeyboardEvent<HTMLTableElement>) {
+  const at = (e.target as Element).closest("th, td"), row = at?.parentElement, step = STEPS[e.key];
+  if (!step || !row?.classList.contains("soul")) return;
+  const [down, right] = step, column = [...row.children].indexOf(at!), rows = [...e.currentTarget.querySelectorAll("tr.soul")];
+  // In the column of names up and down move the page, as anywhere.
+  const to = (down && !column) ? undefined : rows[rows.indexOf(row) + down]?.children[column + right];
+  if (!to) return;
+  e.preventDefault();
+  (column + right ? (to as HTMLElement) : to.querySelector("button")!).focus();
 }
 
 /** So much of an opened person is brought into sight, in px. */
@@ -107,7 +127,7 @@ function show(box: HTMLElement, row: Element) {
 }
 
 /** Everybody's row but that of the one that changes stays as it is drawn. Without a member it is that of anyone at all. */
-const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpen }: { member: Somebody | null; stands: Stands; unit: Place; rooms: Place[]; places: Place[]; open: boolean; onOpen: (who: Who | null, row: Element) => void }) {
+const Row = memo(function Row({ member, stands, unit, rooms, places, tip, open, onOpen }: { member: Somebody | null; stands: Stands; unit: Place; rooms: Place[]; places: Place[]; tip: Tip; open: boolean; onOpen: (who: Who | null, row: Element) => void }) {
   const names = useNames(), who = member?.id ?? "anyone";
   const cells = rooms.map((room): Cell => {
     const own = talking(stands(who, room.id)), wide = above(places, room).flatMap((by) => talking(stands(who, by.id)));
@@ -127,20 +147,21 @@ const Row = memo(function Row({ member, stands, unit, rooms, places, open, onOpe
           </span>
         </button>
       </th>
-      <Knots rooms={rooms} places={places} cells={cells} />
+      <Knots rooms={rooms} places={places} cells={cells} tip={tip} />
     </tr>
   );
 });
 
-function Knots({ rooms, places, cells }: { rooms: Place[]; places: Place[]; cells: Cell[] }) {
+type Tip = ReturnType<typeof Tips.createHandle>;
+function Knots({ rooms, places, cells, tip }: { rooms: Place[]; places: Place[]; cells: Cell[]; tip: Tip }) {
   return rooms.map((r, i) => {
     const { own, here, wide, over, says } = cells[i]!, cut = denied(wide), beneath = held(own, wide);
     return (
-      <td key={r.id} data-given={here} data-over={over} data-cut={cut.length || undefined} data-beneath={beneath || undefined} data-partly={(allows(here) && denied(own).length > 0) || undefined} data-pending={waits(own) || undefined} title={`${told(places, r)}: ${says}`}>
+      <TooltipTrigger key={r.id} handle={tip} payload={`${told(places, r)}: ${says}`} render={<td tabIndex={-1} data-given={here} data-over={over} data-cut={cut.length || undefined} data-beneath={beneath || undefined} data-partly={(allows(here) && denied(own).length > 0) || undefined} data-pending={waits(own) || undefined} />}>
         {i === 0 && <Line cells={cells} />}
         <i aria-hidden="true">{here === "shut" ? <X className="i" /> : (here === "mute" || here === "blind") && <Slash className="i" />}</i>
         <span className="sr">{says}</span>
-      </td>
+      </TooltipTrigger>
     );
   });
 }

@@ -54,3 +54,8 @@ async def derive_identity(
     identifiers = {Identifier("discord", "user_id", user_id)}
     handle = render_handle(body.get("username"), body.get("discriminator"))
     return user_id, frozenset(identifiers), handle
+
+
+def is_bot(account: object) -> bool:
+    """Discord's own mark, which another agent's account carries, and a webhook's."""
+    return getattr(account, "bot", False) is True

@@ -1,6 +1,6 @@
 [project]
 name = "nora"
-version = "8.0.61"
+version = "8.0.63"
 description = "A self-hosted, sessionless social AI agent with memory and background cognition"
 requires-python = ">=3.11"
 dependencies = [
@@ -206,6 +206,10 @@ select = ["E", "F", "W", "I", "N", "UP", "B", "BLE", "ASYNC", "S", "C4", "SIM", 
 "evals/**" = ["S101"]
 # It starts the fixed programs of its own image, found by that image's PATH.
 "deploy/accounts-sandbox/accountsd.py" = ["S603", "S607"]
+# It gives PostgreSQL whole statements through psql, which binds nothing. Every name in them is made
+# from an agent's checked one (`check_name`, `quoted`), and no value comes from outside.
+"scripts/instance/postgres.py" = ["S608"]
+"scripts/instance/share.py" = ["S608"]
 # nora/testing/** is the test doubles' home — same assertion style as tests/,
 # and its generated corpora carry the same punctuation test data does.
 "nora/testing/**" = ["S101", "RUF001"]

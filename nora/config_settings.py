@@ -99,6 +99,8 @@ class Setting:
     one is not allowed. Else the default holds then."""
 
     name: str
+    #: The short name that the address of its page holds. It stays: links are kept in chats.
+    slug: str
     owner: str
     #: The question it stands under: how she thinks, what she may do, when she speaks unasked.
     area: Literal["thinks", "does", "speaks", "keeps"]
@@ -221,25 +223,26 @@ class Setting:
 
 
 _DECLARED = (
-    Setting("llm.provider", "agent", "thinks"),
-    Setting("llm.model", "agent", "thinks", more="costs"),
-    Setting("llm.reasoning_effort", "agent", "thinks", one_of=lambda: REASONING_EFFORTS,
-            more="costs"),
-    Setting("media.describe.image.model", "media", "thinks", more="costs",
+    Setting("llm.provider", "model-provider", "agent", "thinks"),
+    Setting("llm.model", "main-model", "agent", "thinks", more="costs"),
+    Setting("llm.reasoning_effort", "reasoning-effort", "agent", "thinks",
+            one_of=lambda: REASONING_EFFORTS, more="costs"),
+    Setting("media.describe.image.model", "picture-model", "media", "thinks", more="costs",
             falls_to="media.vision_model"),
-    Setting("cognition.quiet_seconds", "cognition", "thinks"),
-    Setting("cognition.timezone", "cognition", "thinks", one_of=_time_zones,
+    Setting("cognition.quiet_seconds", "quiet-before-reflection", "cognition", "thinks"),
+    Setting("cognition.timezone", "time-zone", "cognition", "thinks", one_of=_time_zones,
             readers=("public_door",)),
-    Setting("search.enabled", "agent", "does", more="costs"),
-    Setting("search.provider", "agent", "does"),
-    Setting("image_gen.enabled", "media", "does", more="costs"),
-    Setting("social.enabled", "social", "does", more="keeps"),
-    Setting("presence.enabled", "presence", "does", shut=False, more="keeps",
+    Setting("search.enabled", "web-search", "agent", "does", more="costs"),
+    Setting("search.provider", "search-service", "agent", "does"),
+    Setting("image_gen.enabled", "picture-making", "media", "does", more="costs"),
+    Setting("social.enabled", "social-networks", "social", "does", more="keeps"),
+    Setting("presence.enabled", "member-locations", "presence", "does", shut=False, more="keeps",
             readers=("position_collector", "public_door")),
-    Setting("speech.stt.enabled", "voice", "does", more="costs"),
-    Setting("speech.tts.enabled", "voice", "does", more="costs"),
-    Setting("speech.tts.voice", "voice", "does"),
-    Setting("heartbeat.enabled", "agent", "speaks", applies="at_once", more="reaches"),
+    Setting("speech.stt.enabled", "voice-notes", "voice", "does", more="costs"),
+    Setting("speech.tts.enabled", "voice-channels", "voice", "does", more="costs"),
+    Setting("speech.tts.voice", "voice", "voice", "does"),
+    Setting("heartbeat.enabled", "speaking-unasked", "agent", "speaks", applies="at_once",
+            more="reaches"),
 )
 #: Every declared setting, by name.
 SETTINGS: Mapping[str, Setting] = MappingProxyType({one.name: one for one in _DECLARED})

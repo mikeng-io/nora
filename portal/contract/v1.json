@@ -3702,6 +3702,33 @@
     "title": "InstallationItem",
     "type": "object"
    },
+   "InstanceItem": {
+    "description": "Another agent of this installation. Each has a sign-in of its own.",
+    "properties": {
+     "id": {
+      "description": "What it is called at the host.",
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "description": "What people call it.",
+      "title": "Name",
+      "type": "string"
+     },
+     "url": {
+      "description": "Where its own web app is.",
+      "title": "Url",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "name",
+     "url"
+    ],
+    "title": "InstanceItem",
+    "type": "object"
+   },
    "IntakeOperationItem": {
     "description": "One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing.",
     "properties": {
@@ -6975,6 +7002,45 @@
      "complete"
     ],
     "title": "PagePayload[InstallationItem]",
+    "type": "object"
+   },
+   "PagePayload_InstanceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/InstanceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[InstanceItem]",
     "type": "object"
    },
    "PagePayload_LinkItem_": {
@@ -11606,6 +11672,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -11626,7 +11693,8 @@
         "private_chats",
         "claiming_an_account",
         "being_known_in_chats",
-        "group_chats"
+        "group_chats",
+        "keeping_what_has_to_be_checked"
        ],
        "type": "string"
       },
@@ -11855,6 +11923,11 @@
       "title": "Runs Known",
       "type": "boolean"
      },
+     "slug": {
+      "description": "Its short name, as an address holds it: `reasoning-effort`.",
+      "title": "Slug",
+      "type": "string"
+     },
      "standard": {
       "description": "Whether nothing is set, so that the default holds.",
       "title": "Standard",
@@ -11897,6 +11970,7 @@
     },
     "required": [
      "id",
+     "slug",
      "area",
      "words",
      "kind",
@@ -12540,6 +12614,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -17897,6 +17972,62 @@
     "title": "ReadEnvelope[PagePayload[InstallationItem]]",
     "type": "object"
    },
+   "instances.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_InstanceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[InstanceItem]]",
+    "type": "object"
+   },
    "intake_operations.dispute": {
     "additionalProperties": false,
     "description": "Typed request body for `dispute`: a claim about the actor is wrong.",
@@ -22606,6 +22737,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -22642,6 +22774,7 @@
       "enum": [
        "passkey",
        "model",
+       "second_model",
        "group",
        "account",
        "own_account",
@@ -30086,6 +30219,101 @@
     "x-nora-contract": "management",
     "x-nora-kind": "item",
     "x-nora-name": "identities",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/instances": {
+   "get": {
+    "description": "The other agents that run where this one does, with their addresses, for whoever holds a management action on this instance; nothing found where there is none, and for anybody else.",
+    "operationId": "list_instances",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/instances.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/instances.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List the other agents of this installation.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "instances",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "instances",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",

@@ -98,6 +98,7 @@ class _World:
         return DirectTranscriptReads(
             access=access or self.access, primary_unit=lambda: "u1",
             rows=SqlTranscriptHistory(self.engine), screen=lambda _text: None, clock=_Clock(),
+            read_timeout=60,
         )
 
     async def texts(self, viewer: str) -> list[str]:

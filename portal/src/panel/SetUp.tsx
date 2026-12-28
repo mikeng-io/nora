@@ -30,7 +30,7 @@ const addressOf = (id: Step["id"]) => `/panel/set-up/${id}`;
 /** How often it is looked whether one is done that is done elsewhere: in a chat, or by Nora. */
 const LOOKS_MS = 5_000;
 /** What somebody must hold on the whole of her to say of a step that it can wait. Of the others whoever manages anything says it. */
-const TAKES: Partial<Record<Step["id"], Place["actions"][number]>> = { model: "manage_settings", account: "manage_credentials", group: "delegate", room: "delegate" };
+const TAKES: Partial<Record<Step["id"], Place["actions"][number]>> = { model: "manage_settings", second_model: "manage_settings", account: "manage_credentials", group: "delegate", room: "delegate" };
 /** What a step is for, and what isn't possible while it is left. That she doesn't know somebody yet is all there is to say of their own account. */
 export const aboutStep = ({ id, keeps }: Step) => { const rest = keeps.filter((what) => what !== "being_known_in_chats"); return sentences([p(`step.${id}.note`), rest.length > 0 && p("step.keeps", { what: listed(rest.map((what) => p(`keeps.${what}`))) })]); };
 /** Where each is changed once it is done. */
@@ -87,6 +87,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
   const does: Record<Step["id"], () => ReactNode> = {
     passkey: () => <ToYou />,
     model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} heard={heard} /> : null),
+    second_model: () => null, // she names it in her files alone
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
     own_account: () => (account ? <OwnAccount may={keys} /> : <NoneYet may={keys} />),
