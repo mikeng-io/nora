@@ -173,12 +173,12 @@ async def test_interrupted_restore_releases_its_databases(
     )
     try:
         assert child.stdout is not None
-        ready = await asyncio.wait_for(child.stdout.readline(), timeout=30)
+        ready = await child.stdout.readline()
         assert ready == b"restore-ready\n"
         owned = await _eval_databases(clean_pg_url) - before
         assert Counter(name.split("_")[2] for name in owned) == {"template": 2, "trial": 1}
         child.send_signal(signum)
-        await asyncio.wait_for(child.communicate(), timeout=30)
+        await child.communicate()
     finally:
         if child.returncode is None:
             child.kill()

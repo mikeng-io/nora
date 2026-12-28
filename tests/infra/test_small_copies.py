@@ -125,11 +125,6 @@ def test_every_kind_of_png_keeps_its_brightness(mode: str, ink: Any, shown: Any)
 # -- a process of its own ----------------------------------------------------------------------
 
 
-def _running(what: str) -> int:
-    listed = subprocess.run(["ps", "-axo", "command"], check=True, capture_output=True, text=True)
-    return sum(what in line for line in listed.stdout.splitlines())
-
-
 def _decoders() -> int:
     """How many processes that make a copy this one has running; another worker has its own."""
     listed = subprocess.run(
@@ -203,17 +198,21 @@ async def test_stopping_nora_stops_the_decoding_at_once(
 async def test_what_decodes_holds_no_setting_and_takes_what_it_started_with_it(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Any,
 ) -> None:
-    script = tmp_path / "stands_in.py"
+    script, left = tmp_path / "stands_in.py", tmp_path / "left"
+    os.mkfifo(left)
     script.write_text(
         "import json, os, subprocess, sys\n"
-        "subprocess.Popen(['sleep', '61.0625'], stdout=subprocess.DEVNULL)\n"
+        f"subprocess.Popen(['sh', '-c', 'sleep 3; echo left'], stdout=open({str(left)!r}, 'w'))\n"
         "print(json.dumps({'small': [1, 1], 'size': [1, 1], 'seconds': None}))\n"
         "print(sorted(os.environ))\n")
     monkeypatch.setattr(small_copy_maker, "_SCRIPT", str(script))
     monkeypatch.setenv("GENERATED_SETTING", "generated")
-    made = await SmallCopyProcess().make(b"anything", video=True)
-    assert b"PATH" in made.data and b"GENERATED_SETTING" not in made.data
-    assert _running("sleep 61.0625") == 0
+    with os.fdopen(os.open(left, os.O_RDONLY | os.O_NONBLOCK), "rb") as end:
+        made = await SmallCopyProcess().make(b"anything", video=True)
+        assert b"PATH" in made.data and b"GENERATED_SETTING" not in made.data
+        os.set_blocking(end.fileno(), True)
+        # It ends once whoever could write is gone: with nothing said, unless one was left running.
+        assert await asyncio.to_thread(end.read) == b""
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="only Linux keeps a limit on memory")
