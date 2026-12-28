@@ -409,8 +409,9 @@ the instance goes too, so somebody may have to be let in again.
 3. Do steps 1 to 4 of [Take a backup](#take-a-backup) and stay in that shell. Only the database runs now.
 4. Take the database back to the last migration of the older release, with the newer image in a container of its own.
    `OLDER` is the image of `nora` in the `release.json` you go back to, and names that migration itself:
-   `0227_setting` for 8.0.49, `0229_setting_request` for 8.0.50, `0230_model_usage` for a release that keeps
-   the usage record.
+   `0227_setting` for 8.0.49, `0229_setting_request` for 8.0.50, `0230_model_usage` for 8.0.51 and 8.0.52,
+   `0231_instance` for 8.0.53, `0233_price_operation` for 8.0.54, and `0234_first_account` for the first later
+   one where a first account can be claimed.
 
    ```bash
    OLDER="ghcr.io/mikeng-io/nora-nora@sha256:..."
@@ -439,6 +440,13 @@ the instance goes too, so somebody may have to be let in again.
    docker exec nora-db-1 psql -U nora -d keto -c 'TRUNCATE keto_relation_tuples'
    ```
 
-6. Select the older release as above, free the lock with `exec 9>&-` and run `DeployStack`. Do not start the stopped
-   containers yourself: they are the newer release, and would migrate again. Then ask for one permitted and one refused
-   message.
+6. Start what no release builds, such as Redis and the file store: a deploy leaves those stopped, and Nora answers nobody
+   without her queue. Do not start the others yourself: they are the newer release, and would migrate again.
+
+   ```bash
+   awk '$2 != "db" {print $1}' "$BACKUP/running.txt" | xargs docker inspect -f '{{.Id}} {{.Config.Image}}' |
+     awk '$2 !~ /\/nora-/ {print $1}' | xargs -r docker start
+   ```
+
+7. Select the older release as above, free the lock with `exec 9>&-` and run `DeployStack`. Then ask for one permitted and
+   one refused message.

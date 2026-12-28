@@ -1,5 +1,5 @@
 // Sends what somebody does to Nora, so that a second try after a lost answer does not do it twice.
-import { acted, api } from "./client";
+import { acted, api, known } from "./client";
 import type { paths } from "./contract.gen";
 import type { Act } from "./proposed";
 import { onlyHere } from "../shell/onlyHere";
@@ -43,7 +43,7 @@ export async function submit<D extends Door>(door: D, person: string, asked: Ask
     // Neither of these did Nora write down, so the same id is still good.
     if (done.reason === "needs_proof" || done.reason === "no_second_factor") keep(false);
     // Only the record of management may stay open for good: told so twice of one id, a new one can still get it done. Elsewhere the same id settles it.
-    else if (done.outcome === "unavailable") { if (!(door === "/v1/management/operations" && open && before?.open)) keep(open); }
+    else if (!known(done)) { if (!(door === "/v1/management/operations" && open && before?.open)) keep(open); }
     // This may have undone an earlier try of another kind, so that one asked again is meant anew.
     else if (done.outcome === "complete") unheard.delete(about);
     return done;

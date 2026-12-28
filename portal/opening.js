@@ -2,7 +2,7 @@
 // It stands in index.html and says nothing of anybody. The map and the graph fill the page, so only the menu is drawn there.
 try {
   const who = localStorage.getItem("nora/last"), of = document.documentElement.dataset;
-  if (who && !/^\/(sign-in|approve|privacy|terms|self-service)(\/|$)/.test(location.pathname)) {
+  if (who && !/^\/(sign-in|set-up|approve|privacy|terms|self-service)(\/|$)/.test(location.pathname)) {
     const talk = localStorage.getItem(`nora/${who}/talk`), map = /^\/(circle|graph)(\/|$)/.test(location.pathname);
     of.opening = map ? "map" : "list";
     // An app that never comes is not waited for. One that is here takes the shape away itself.

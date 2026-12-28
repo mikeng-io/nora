@@ -1,6 +1,6 @@
 import { QueryClientProvider, useQuery } from "@tanstack/react-query";
 import { CatchBoundary, Link, Outlet, useNavigate, useRouter, useRouterState } from "@tanstack/react-router";
-import { MessageCircle, Search, Settings, WifiOff } from "lucide-react";
+import { MessageCircle, Settings, WifiOff } from "lucide-react";
 import { Button } from "glisse";
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import emblem from "../../../assets/nora-emblem.svg";
@@ -10,7 +10,7 @@ import { q, saidAlready } from "../api/queries";
 import { NowMap } from "../circle/Now";
 import { useSignalRead } from "../circle/signal";
 import { Wrote } from "../conversation/Wrote";
-import { beside, besideMap, talk, toTalk, WIDE } from "../conversation/state";
+import { beside, besidePage, talk, toTalk, WIDE } from "../conversation/state";
 import { useStep } from "../conversation/step";
 import { SoundKey, SoundMark } from "../music/Sounding";
 import { useSpeaker } from "../music/useSpeaker";
@@ -22,7 +22,7 @@ import { toPage } from "./arrive";
 import { Glaze } from "./Glaze";
 import { useUnits } from "../threads/data";
 import { group, pick } from "../threads/group";
-import { Jump, jump } from "./Jump";
+import { Find, Jump } from "./Jump";
 import { Again, Broken } from "./Lost";
 import { opening, Opened } from "./opening";
 import { doubt, endedItself, onOthers, present, recall, session, useManageNamed, useMe } from "./session";
@@ -34,6 +34,7 @@ import { attempt } from "./store";
 import { opened } from "./ahead";
 import { calm, useCalm } from "./calm";
 import { Avatar, useLooks } from "./people";
+import { useOthers } from "./others";
 import { appIcon, AppName, APPS_AFTER, isAt, Places, usePlaces } from "./Places";
 import { ProofAsked } from "./proof";
 import { useRings } from "./rings";
@@ -61,6 +62,13 @@ const Conversation = lazy(() => import("../conversation/Conversation"));
 
 /** The menu's choice of light or dark comes by itself, for what draws it is large and a phone's menu has none. */
 const ThemeSwitch = lazy(() => import("./Schemes").then((m) => ({ default: m.ThemeSwitch })));
+
+/** The control panel has a menu of its own, which comes with it: few people ever open it. */
+const PanelMenu = lazy(() => import("../panel/Menu"));
+/** What the name opens where other agents run here. It comes by itself, for hardly anybody is told of one. */
+const Named = lazy(() => import("./Named").then((m) => ({ default: m.Named })));
+const BRAND = "NORA";
+const isPanel = (path: string) => /^\/panel(\/|$)/.test(path);
 
 /** Whether somebody was here since this tab was last sent to an address. Going back from the sign-in page opens the frame anew, after a reload
     too, and it has to know. */
@@ -170,9 +178,9 @@ function Inside({ away }: { away: boolean }) {
   const offline = useOffline();
   const open = talk.open.use(), rest = calm.use();
   const wide = useMedia(WIDE), over = !beside.use();
-  const map = useRouterState({ select: (s) => s.location.pathname === "/circle" });
-  // Before it is drawn, or it would lie over the map for a moment.
-  useLayoutEffect(() => besideMap(map), [map]);
+  const page = useRouterState({ select: ({ location: { pathname } }) => (pathname === "/circle" ? "map" : isPanel(pathname) ? "panel" : null) });
+  // Before it is drawn, or it would lie over the page for a moment.
+  useLayoutEffect(() => besidePage(page), [page]);
   useStep();
   // An address that asks for the conversation says so once: it opens, and the address is the page's own again.
   const navigate = useNavigate(), asked = useRouterState({ select: (s) => (s.location.search as { talk?: unknown }).talk !== undefined });
@@ -221,7 +229,8 @@ function Inside({ away }: { away: boolean }) {
         )}
         <Undone />
         {me ? <Suspense><Outlet /><Opened /></Suspense> : <><Away /><Opened /></>}
-        {me && <FacesAsked />}
+        {/* What is asked of somebody as a person does not come between their work as an administrator. */}
+        {me && page !== "panel" && <FacesAsked />}
       </main>
       <div className="scrim" onClick={() => talk.open.set(false)} />
       <Glaze className="convo" ref={convo} tabIndex={-1} role={sheet ? "dialog" : "complementary"} aria-modal={sheet || undefined} aria-label={t("talk.label")}>
@@ -240,24 +249,25 @@ function Rail({ inert }: { inert: boolean }) {
   const me = useMe();
   const { units } = useUnits(), unit = pick(units, null, group.use());
   const wide = useMedia(WIDE), rest = calm.use();
-  const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps();
-  if (useMedia(PHONE)) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
+  const mayManage = useManageNamed(), places = usePlaces(mayManage), apps = useApps(), others = useOthers();
+  const phone = useMedia(PHONE);
+  if (isPanel(path)) {
+    const menu = <Suspense><PanelMenu path={path} phone={phone} /></Suspense>;
+    return phone ? <div className="rail" inert={inert}>{menu}</div> : <Glaze className="rail" inert={inert}>{menu}</Glaze>;
+  }
+  if (phone) return <div className="rail" inert={inert}><Places path={path} manages={mayManage} /></div>;
   return (
     <Glaze role="navigation" className="rail" inert={inert} aria-label={t("nav.label")}>
       <div className="mark">
         <img src={emblem} alt="" />
-        <span>NORA</span>
+        <span>{others.length ? <CatchBoundary getResetKey={() => "named"} errorComponent={() => <>{BRAND}</>}><Suspense fallback={BRAND}><Named name={BRAND} /></Suspense></CatchBoundary> : BRAND}</span>
       </div>
       {units.length > 1 && unit?.name && <div className="unit" title={t("nav.group")}>{unit.name}</div>}
-      <button className="find" onClick={() => jump.set(true)}>
-        <Search className="i" aria-hidden="true" />
-        <span className="l">{t("jump.open")}</span>
-        <kbd>{/Mac|iPhone|iPad/.test(navigator.platform) ? "⌘K" : "Ctrl K"}</kbd>
-      </button>
+      <Find />
       {places.flatMap((p) => {
         const here = isAt(p, path);
         const entry = (
-          <Link key={p.to} to={p.to} className={p.to === "/manage" ? "nav manage" : "nav"} aria-current={here ? "page" : undefined} viewTransition>
+          <Link key={p.to} to={p.to} className="nav" aria-current={here ? "page" : undefined} viewTransition>
             {p.icon}
             <span className="l">{t(p.label)}</span>
             {p.to === "/status" && <Lamp />}

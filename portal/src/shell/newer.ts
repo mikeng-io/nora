@@ -21,7 +21,7 @@ async function another(): Promise<string | null> {
 }
 
 /** Pages on the way in. What somebody is at there spans several steps and other apps, and is nothing to begin again. */
-const WAY_IN = /^\/(sign-in|approve)(\/|$)/;
+const WAY_IN = /^\/(sign-in|approve|set-up)(\/|$)/;
 /** What is written into. The box for a message measures itself by a second one that nobody sees and that always holds something. */
 const FIELDS = "textarea, input:not([type=checkbox], [type=radio], [type=range], [type=hidden], [type=button], [type=submit], [type=file])";
 

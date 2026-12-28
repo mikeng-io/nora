@@ -8,7 +8,7 @@ import { peakMoment } from "./days";
 import { propose } from "./drafts";
 import { goWith } from "./files";
 import { blobs, mediaOf, type Picture } from "./pictures";
-import { announce, sampleState, type AddedEvent } from "./state";
+import { announce, onAnnounce, sampleState, type AddedEvent } from "./state";
 import { threadRoom } from "./threads";
 import { now as clockNow, nowMs } from "../../now";
 import { calendar, writtenDay } from "../../time";
@@ -123,11 +123,16 @@ function reply({ text, about, reply_to, attachments }: Said, own: string): { tex
   return { text: "These are sample answers, so I only know a few. Try one of the suggestions above the message box." };
 }
 
+/** Without a model she takes nothing up. What waits for one is answered once she runs with it. */
+const lacks = () => (sampleState.lacksModel ? "model" as const : null);
+const hasModel = () => new Promise<void>((go) => { const look = () => { if (!lacks()) { off(); go(); } }, off = onAnnounce(look); look(); });
+
 const stands = (id: string, state: NonNullable<SaidLine["answer"]>["state"], step: AnswerStep | null = null) => { lines = lines.map((l) => (l.id === id ? { ...l, answer: { state, step, waits_for: null } } : l)); announce("conversation"); };
 
 async function answer(said: Said, own: string) {
   // That something is for another room is known only once it is written.
   const steps: AnswerStep[] = /late/i.test(inEnglish(said.text)) ? ["reading", "looking", "writing", "drafting", "writing"] : ["reading", "looking", "writing"];
+  await hasModel();
   await pause(900);
   stands(own, "working");
   // She may let a thank-you stand.
@@ -143,6 +148,8 @@ async function answer(said: Said, own: string) {
   const { text, ...more } = reply(said, own);
   lines = [...lines, line(`l${seq++}`, "nora", clockNow().toISOString(), text, more)];
   stands(own, "answered");
+  sampleState.answered = true;
+  announce("manage");
 }
 
 /** A page of the room, newest first, back from a line. */
@@ -159,7 +166,7 @@ export function sampleSay({ id, text, about = null, reply_to = null, attachments
   if (had) return { line: own, at: had.sent_at };
   const at = clockNow().toISOString(), attachments = goWith(named, at);
   if (!attachments) return null;
-  lines = [...lines, line(own, "person", at, text, { about, reply_to, attachments, answer: { state: "waiting", step: null, waits_for: null } })];
+  lines = [...lines, line(own, "person", at, text, { about, reply_to, attachments, answer: { state: "waiting", step: null, waits_for: lacks() } })];
   announce("conversation");
   turns = turns.then(() => answer({ text, about, reply_to, attachments }, own));
   return { line: own, at };

@@ -22,7 +22,12 @@ import sqlalchemy as sa
 from nora.app import price_cli
 from nora.app.api import build_public_door
 from nora.app.prices_api import DoorPrices, price_operations_route, prices_route
-from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
+from nora.app.settings_api import (
+    DoorSettings,
+    manages_settings,
+    settings_routes,
+    told_changes,
+)
 from nora.app.usage_api import UsageReads, usage_routes
 from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
@@ -123,7 +128,10 @@ async def door(
             prices_route(prices, by_management=theirs),
             *usage_routes(UsageReads(record, "UTC", str), by_management=theirs),
             *settings_routes(DoorSettings(
-                unused, SqlSettingReads(engine), unused, names), by_management=theirs)),
+                unused, SqlSettingReads(engine), unused, names), by_management=theirs,
+                by_changes=functools.partial(
+                    read_by_management, topology=world.topology, authority=world.authority,
+                    manages=told_changes))),
         operations=(price_operations_route(prices, by_management=_still, fresh_proof=_missing),),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     try:

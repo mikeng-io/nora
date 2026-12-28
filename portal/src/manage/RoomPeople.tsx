@@ -26,11 +26,11 @@ export function RoomPeople({ room, unit, places }: { room: Place; unit: Place; p
     <div className="there">
       <ReadNotice error={error ?? unlisted} what={t("read.people")} />
       {!blind && !error && <section>
-        <h4>{server ? t("manage.room.thereIn", { server: nameOf(server) }) : t("manage.room.there")}</h4>
+        <h2>{server ? t("manage.room.thereIn", { server: nameOf(server) }) : t("manage.room.there")}</h2>
         {there.length ? <Names all={there.map((p) => p.who)} /> : <p className="small soft">{t(unread ? "manage.room.unread" : whole ? "manage.room.nobody" : "manage.room.noneYet")}</p>}
       </section>}
-      {absent.length > 0 && <section className="soft"><h4>{t("manage.notThere")}</h4><Names all={absent.map((p) => p.who)} /></section>}
-      {unsure.length > 0 && <section className="soft"><h4>{t("manage.unsure")}</h4><Names all={unsure.map((p) => p.who)} /></section>}
+      {absent.length > 0 && <section className="soft"><h2>{t("manage.notThere")}</h2><Names all={absent.map((p) => p.who)} /></section>}
+      {unsure.length > 0 && <section className="soft"><h2>{t("manage.unsure")}</h2><Names all={unsure.map((p) => p.who)} /></section>}
       {!whole && !error && <Button variant="ghost" size="sm" disabled={reading} onClick={next}>{t("manage.others")}</Button>}
     </div>
   );

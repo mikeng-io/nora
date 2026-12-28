@@ -231,9 +231,9 @@ class DoorParts:
     features: SqlFeatures
     #: How she is set, and what is asked to be changed of it.
     settings: DoorSettings
+    prices: DoorPrices
     #: What is left between nothing and her first answer.
     steps: SetUpSteps
-    prices: DoorPrices
     database_url: str
     portal_origin: str
     fresh_proof_seconds: float
@@ -528,8 +528,8 @@ def _parts(
                                 features=features, names=names_of),
         usage=UsageReads(SqlUsage(engine), cfg.cognition.timezone, policy.unit_name),
         settings=DoorSettings(cfg, SqlSettingReads(engine), SqlSettingRequests(engine), names_of),
-        steps=SetUpSteps.from_config(cfg, engine, shared.managed, proofs, connections),
         prices=DoorPrices(SqlPrices(engine), names_of),
+        steps=SetUpSteps.from_config(cfg, engine, shared.managed, proofs, connections),
         portal_origin=cfg.api.public.portal_origin, live_changes=cfg.api.public.live_changes,
         relinks=SqlRelinks(engine), features=features, fresh_proof_seconds=ory.fresh_proof_seconds,
         people=wires["people"].door_people(engine, shared.managed, room_label=names),

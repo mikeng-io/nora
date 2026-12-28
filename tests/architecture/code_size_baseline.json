@@ -111,11 +111,6 @@
    "Whereis.locate": 182
   }
  },
- "nora/app/api.py": {
-  "functions": {
-   "public_operations": 121
-  }
- },
  "nora/app/bridge_queue.py": {
   "file_lines": 999,
   "functions": {

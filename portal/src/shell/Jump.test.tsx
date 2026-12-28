@@ -63,3 +63,25 @@ test("people stand first, and whoever looks is found once, as the page of their 
   await key("Enter");
   expect(went.mock.calls.map(([to]) => (to as { to: string }).to)).toEqual(["/you"]);
 });
+
+test("what an area of the app brings along stands before all else, also before anything is typed, and is gone with it", async () => {
+  const { beside } = await import("./Jump"), go = vi.fn();
+  await act(async () => beside.set({ label: "Go to a setting", placeholder: "A setting", items: [{ id: "one", name: "Mei's setting", mark: null, go }] }));
+  expect([rows(), field().placeholder, box.querySelector("dialog")!.getAttribute("aria-label")]).toEqual([["Mei's setting"], "A setting", "Go to a setting"]);
+  await look("mei's");
+  expect(chosen()).toBe("Mei's setting");
+  await key("Enter");
+  expect([go.mock.calls.length, jump.get()]).toEqual([1, false]);
+  await act(async () => { beside.set(null); jump.set(true); });
+  expect(rows()).toContain("Mei");
+});
+
+test("another agent that runs here is gone to from the box as well, in a tab of its own", async () => {
+  const opens = vi.spyOn(window, "open").mockReturnValue(null), { calm } = await import("./calm");
+  await act(async () => calm.set(true));
+  await look("fern");
+  await vi.waitFor(() => onceDone(() => expect(rows()).toContain("Fern")));
+  await key("Enter");
+  expect([opens.mock.calls, went.mock.calls]).toEqual([[["https://fern.example/", "_blank", "noopener"]], []]);
+  opens.mockRestore();
+});

@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 
-type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; spoken?: "settled" | "cut_off"; files?: number | object[]; answer?: { state: string; step?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
+type Item = { id: string; author: "person" | "nora"; text: string | null; sent_at?: string; spoken?: "settled" | "cut_off"; files?: number | object[]; answer?: { state: string; step?: string; waits_for?: string } | null; reply_to?: Op["reply_to"]; about?: { kind: string; id: string; name: string | null } };
 type Op = { text: string; attachments?: { key: string; name: string | null; voice: boolean }[]; about?: { kind: string; id: string }; reply_to: { message_id: string; part: string | null } | null };
 let root: Root | undefined;
 /** Whether nothing can be read of her just now, and what is wrong with her parts. */
@@ -203,6 +203,16 @@ test("the step comes with the line it is about, stands as long as she says so, a
   room.push({ id: "2", author: "nora", text: "Hello." });
   expect(await now({ state: "answered", step: "writing" })).toBeNull();
   vi.useRealTimers();
+});
+
+test("a step's letters are held together by their words, and what is a whole sentence is written as one, so that either ends its lines where words do", async () => {
+  const c = await page([{ id: "1", author: "person", text: "hello", answer: { state: "working", step: "drafting" } }]), word = () => c.el.querySelector(".stepword")!;
+  expect([[...word().children].map((x) => x.textContent), word().textContent]).toEqual([["Saying", "it", "in", "the", "room"], "Saying it in the room"]);
+  // The wave goes through all of it, and the space between two words takes its turn too.
+  expect([...c.el.querySelectorAll<HTMLElement>(".stepword > span > span")].map((x) => Number(x.style.getPropertyValue("--n"))).slice(4, 8)).toEqual([4, 5, 7, 8]);
+  await act(async () => root!.unmount());
+  const other = await page([{ id: "1", author: "person", text: "hello", answer: { state: "waiting", waits_for: "model" } }]), says = other.el.querySelector(".stepword")!;
+  expect([says.children.length, says.textContent]).toEqual([0, "Nora can't answer yet, because nobody has given her a model. Your message waits for her."]);
 });
 
 test("a word is not held over to the next message, and one the portal has no words for is told as none", async () => {

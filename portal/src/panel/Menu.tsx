@@ -1,0 +1,41 @@
+import { Link } from "@tanstack/react-router";
+import { ArrowLeft } from "lucide-react";
+import emblem from "../../../assets/nora-emblem.svg";
+import { talk } from "../conversation/state";
+import { Wrote } from "../conversation/Wrote";
+import { t } from "../i18n";
+import { Find } from "../shell/Jump";
+import { Named } from "../shell/Named";
+import { PhoneMenu } from "../shell/Places";
+import { ThemeSwitch } from "../shell/Schemes";
+import { Lamp } from "../status/Lamp";
+import type { PageName } from "./names";
+import { addressOf, calledOf, ICONS, usePages } from "./pages";
+import { p } from "./words";
+
+/** The pages in the parts people look for them in: who is there, how she works, what she did, and what she runs on. */
+const GROUPS: PageName[][] = [["overview"], ["people", "rooms"], ["connections", "behaviour"], ["activity", "usage", "health"], ["instance", "set-up"]];
+
+/** The control panel's own menu, in place of the portal's. It names only the pages that are there for whoever looks, and the instance it is about. */
+export default function PanelMenu({ path, phone }: { path: string; phone: boolean }) {
+  const { places, pages } = usePages(), name = calledOf(places), at = path.replace(/\/$/, ""), here = (page: PageName) => at === addressOf(page) || (page !== "overview" && at.startsWith(`${addressOf(page)}/`));
+  const back = <ArrowLeft className="i" aria-hidden="true" />, mark = (page: PageName) => page === "health" && <Lamp />;
+  if (phone) return <PhoneMenu label={p("menu")} rows={[{ to: "/", name: p("back"), icon: back }, ...(pages ?? []).map((page) => ({ to: addressOf(page), name: <>{p(`page.${page}`)}{mark(page)}</>, icon: ICONS[page], here: here(page) }))]} />;
+  return (
+    <>
+      <div className="mark cp-mark"><img src={emblem} alt="" /><span><Named name={name}><small>{p("panel")}</small></Named></span></div>
+      <Link to="/" className="nav cp-back" viewTransition>{back}<span className="l">{p("back")}</span></Link>
+      <Find />
+      <nav className="cp-menu" aria-label={p("menu")}>
+        {GROUPS.map((group) => group.filter((page) => pages?.includes(page))).filter((group) => group.length).map((group) => (
+          <div key={group[0]}>
+            {group.map((page) => <Link key={page} to={addressOf(page) as never} className="nav" activeOptions={{ exact: true }} aria-current={here(page) ? "page" : undefined} viewTransition>{ICONS[page]}<span className="l">{p(`page.${page}`)}</span>{mark(page)}</Link>)}
+          </div>
+        ))}
+      </nav>
+      <button className="nav nora" onClick={() => talk.open.set(!talk.open.get())}><img className="nv" src={emblem} alt="" /><span className="l">Nora</span><span className="sr">{t("talk.open")}</span><Wrote /></button>
+      <div className="grow" />
+      <div className="schemes"><ThemeSwitch /></div>
+    </>
+  );
+}

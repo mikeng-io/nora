@@ -100,8 +100,9 @@ account. Its first is **claimed**, not linked, because there is no second holder
   any, says that it adds the chat to somebody's sign-in and is never to be given to anybody, and is worth nothing to who holds no passkey here.
 - **Where a chat shows one of an account's two addresses**, a number or the platform's own id, and Nora knows an account
   there by the other kind alone, nobody can say whether they are the same. The claim is refused: one account is never two
-  identities. They claim from a chat that shows both, or on another platform, or the operator at the host
-  [names as administrator](access.md#two-records-one-meaning) the identity that has the account already.
+  identities. They claim from a chat that shows both, which one on Instagram never does, or on another platform. Or the
+  operator at the host, who needs a source checkout for it, [names as administrator](access.md#two-records-one-meaning)
+  the identity that has the account already.
 - It is recorded as the person's act. The other holders of a management action are told in private, on Signal,
   WhatsApp or Telegram, or where they claimed their own first account. Whoever has only Discord, Instagram or a
   passkey is told nowhere, and the log says that somebody was not.

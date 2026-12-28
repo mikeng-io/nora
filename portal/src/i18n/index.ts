@@ -65,10 +65,15 @@ export function inLanguage<T>(make: (language: Language) => T): () => T {
 
 const plurals = inLanguage((l) => new Intl.PluralRules(l));
 
+type Vars = Record<string, string | number>;
+const filled = (text: string, vars?: Vars) => (vars ? text.replace(/\{(\w+)\}/g, (all, name: string) => String(vars[name] ?? all)) : text);
+
+/** The words of a part that is loaded by itself, such as the control panel, said as `t` says those of every page. */
+export const speaker = <K extends string>(words: Record<Language, Record<K, string>>) => (key: K, vars?: Vars): string => filled(words[language.get()][key], vars);
+
 /** A message in the reader's language, with `{name}` filled from `vars`. */
-export function t(key: MessageKey, vars?: Record<string, string | number>): string {
-  const text = WORDS[language.get()]?.[key] ?? en[key];
-  return vars ? text.replace(/\{(\w+)\}/g, (all, name: string) => String(vars[name] ?? all)) : text;
+export function t(key: MessageKey, vars?: Vars): string {
+  return filled(WORDS[language.get()]?.[key] ?? en[key], vars);
 }
 
 /** A message that changes with a count, from its `.one` and `.other` forms. */

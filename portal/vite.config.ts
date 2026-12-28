@@ -25,7 +25,11 @@ export default defineConfig({
   build: {
     target: "es2023", sourcemap: true, chunkSizeWarningLimit: 1100,
     // Cloudflare keeps a script by its ending, and .mjs is none that it knows.
-    rolldownOptions: { output: { assetFileNames: ({ names }) => `assets/[name]-[hash]${names[0]?.endsWith(".mjs") ? ".js" : "[extname]"}` } },
+    rolldownOptions: {
+      output: { assetFileNames: ({ names }) => `assets/[name]-[hash]${names[0]?.endsWith(".mjs") ? ".js" : "[extname]"}` },
+      // A build that asks Nora has no use for the sample, and everybody's first load would carry what its files make as they load.
+      ...(process.env.VITE_NORA_DATA === "api" && { treeshake: { moduleSideEffects: [{ test: /\/api\/sample\/|sampleCity/, sideEffects: false }] } }),
+    },
   },
   // Longer than the longest wait inside a test, or a busy machine ends a test that still waits.
   test: { environment: "jsdom", setupFiles: ["./src/testClock.ts"], testTimeout: 20_000 },

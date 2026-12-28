@@ -22,7 +22,12 @@ import tomlkit
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.live_settings import LiveSettings, SettingsLoop
 from nora.app.settings import import_settings
-from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
+from nora.app.settings_api import (
+    DoorSettings,
+    manages_settings,
+    settings_routes,
+    told_changes,
+)
 from nora.app.settings_operations_api import setting_operations_route
 from nora.config import load
 from nora.config_settings import SETTINGS
@@ -142,7 +147,9 @@ async def _open(
     reads = DoorSettings(cfg, SqlSettingReads(engine), SqlSettingRequests(engine),
                          person_names(world.bindings.person))
     made.client = await aiohttp_client(build_public_door(
-        routes=settings_routes(reads, by_management=theirs),
+        routes=settings_routes(reads, by_management=theirs, by_changes=functools.partial(
+            read_by_management, topology=world.topology, authority=world.authority,
+            manages=told_changes)),
         operations=(setting_operations_route(
             reads.requests, at_host=reads.at_host, by_management=theirs, fresh_proof=_missing,
             wait=3.0),),
@@ -599,6 +606,9 @@ async def test_the_door_as_it_is_built_opens_to_manage_settings_and_to_nothing_e
     for person in (*ADMINS, "members"):
         for path in READS:
             body = await (await client.get(path, headers=_h(person))).json()
+            if (person, path) == ("members", READS[2]):  # who manages credentials reads theirs
+                assert (body["outcome"], body["payload"]["items"]) == ("ok", [])
+                continue
             assert body["outcome"] == "nothing_found", person
         response = await client.post(OPERATIONS, headers=_h(person), json={
             "id": str(uuid.uuid4()), "kind": "set_setting", "subject": "llm.model",

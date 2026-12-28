@@ -10,6 +10,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import pytest
@@ -117,6 +118,8 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
     assert (signal["account"], signal["bound"], signal["at_host"]) == ("… 4567", True, True)
     assert signal["credential"] == {"since": None, "by": None}
     [models] = [item for item in items.values() if item["kind"] == "models"]
+    assert (models["id"], models["name"]) == ("models", "models")
+    assert str(urlsplit(example_config.llm.base_url).hostname) not in json.dumps(items)
     # The example names no health reading of the model, and nobody tried the key at the host.
     assert (models["state"], models["at_host"]) == ("unknown", True)
     assert items["tavily"] == {
@@ -124,7 +127,7 @@ async def test_what_the_hosts_files_hold_is_told_as_it_stands_and_can_only_be_ch
         "account": None, "bound": False, "state": "not_set_up", "since": None,
         "last_written_at": None, "credential": None, "used": False, "at_host": False,
         "offers": [],
-        "trying": None, "revision": "none"}
+        "being_tried": False, "trying": None, "revision": "none"}
     # Nothing is offered while no key seals what would be given.
     assert not any(item["offers"] for item in items.values())
     told = json.dumps(items)
@@ -143,7 +146,7 @@ async def test_a_door_that_began_before_the_first_model_tells_what_nora_runs_wit
         cfg, door.engine, door.world.policy, door.connections.health, door.connections.names)
 
     async def used() -> list[str]:
-        return [item.id for item in await connections.items(NOW, everything=True)
+        return [item.id for item in await connections.items(NOW, person=None, everything=True)
                 if item.kind == "models" and item.used]
 
     for ago, provider, model in ((3, "", ""), (2, "other", "talker")):

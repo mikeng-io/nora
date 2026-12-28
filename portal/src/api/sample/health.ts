@@ -1,6 +1,7 @@
 // What Nora recorded about her own parts, for the sample. The door has a record of her platforms, the messages, the places and the activity; the others are designed.
 import type { Schemas } from "../client";
 import { demo } from "../demo";
+import { sampleState } from "./state";
 import { nowMs } from "../../now";
 import { ago, nothing, ok, page } from "./common";
 
@@ -24,12 +25,13 @@ const PARTS: Record<string, [gaps: Gap[], recorded?: number]> = {
   files: [[["degraded", 3, 3, "behind"], ["degraded", 9 * DAY, 11, "behind"]], LATELY],
   computer: [[["unknown", 2, 2]], LATELY],
 };
-const gaps = (id: string): Gap[] => [...(id === "positions" && demo.locationDown.get() ? [["unavailable", 0.2, 0.2, "not_answering"] as Gap] : []), ...PARTS[id]![0]];
+const gaps = (id: string): Gap[] => [...(id === "platform.whatsapp" && !sampleState.linkedAgain ? [["unavailable", 5, 5, "signed_out"] as Gap] : []), ...(id === "positions" && demo.locationDown.get() ? [["unavailable", 0.2, 0.2, "not_answering"] as Gap] : []), ...PARTS[id]![0]];
 
+/** A Nora who is new has no account anywhere, so there is no part for one. */
 /** Whoever looks after nothing is told how each part is, of most also since when, and nothing of what people do online. */
 export function healthList() {
   const manages = demo.manages.get();
-  return ok(page(Object.keys(PARTS).filter((id) => manages || id !== "activity").sort().map((id): Part => {
+  return ok(page(Object.keys(PARTS).filter((id) => (manages || id !== "activity") && !(sampleState.anew && id.startsWith("platform."))).sort().map((id): Part => {
     const [state = "ok", from = 0, , reason = null] = gaps(id).find(([, begins, hours]) => begins === hours) ?? [];
     return { id, state, reason: manages ? reason : null, since: state !== "ok" && from < DAY && (manages || id !== "positions") ? ago(from) : null, last_event_at: null, first_recorded_at: manages ? ago(PARTS[id]![1] ?? SINCE) : null };
   }), "id"));
