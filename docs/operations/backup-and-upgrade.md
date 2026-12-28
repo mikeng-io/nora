@@ -410,8 +410,9 @@ the instance goes too, so somebody may have to be let in again.
 4. Take the database back to the last migration of the older release, with the newer image in a container of its own.
    `OLDER` is the image of `nora` in the `release.json` you go back to, and names that migration itself:
    `0227_setting` for 8.0.49, `0229_setting_request` for 8.0.50, `0230_model_usage` for 8.0.51 and 8.0.52,
-   `0231_instance` for 8.0.53, `0233_price_operation` for 8.0.54, and `0234_first_account` for the first later
-   one where a first account can be claimed.
+   `0231_instance` for 8.0.53, `0233_price_operation` for 8.0.54, `0234_first_account` for the first later
+   one where a first account can be claimed, and `0235_registry_operations` for the first where a statement can name
+   *manage rooms*.
 
    ```bash
    OLDER="ghcr.io/mikeng-io/nora-nora@sha256:..."

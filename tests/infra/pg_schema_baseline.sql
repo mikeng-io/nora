@@ -1822,7 +1822,7 @@ CONSTRAINT account_relink_platform_check CHECK ((platform = 'whatsapp'::text)),
 CONSTRAINT account_relink_sealed_check CHECK (((sealed IS NULL) OR (state = 'showing'::text))),
 CONSTRAINT account_relink_state_check CHECK ((state = ANY (ARRAY['asked'::text, 'showing'::text, 'joining'::text, 'linked'::text, 'other_number'::text, 'no_number'::text, 'working'::text, 'failed'::text, 'closed'::text])))
 CONSTRAINT chat_platform_check CHECK ((VALUE = ANY (ARRAY['signal'::text, 'discord'::text, 'whatsapp'::text, 'instagram'::text, 'telegram'::text])));
-CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'manage_settings'::text, 'manage_credentials'::text, 'delegate'::text]))),
+CONSTRAINT ck_access_statement_action CHECK ((action = ANY (ARRAY['speak'::text, 'view'::text, 'direct'::text, 'manage_members'::text, 'manage_grants'::text, 'manage_rooms'::text, 'manage_settings'::text, 'manage_credentials'::text, 'delegate'::text]))),
 CONSTRAINT ck_access_statement_anyone CHECK (((subject_id IS NOT NULL) OR ((effect = 'allow'::text) AND (action = ANY (ARRAY['speak'::text, 'view'::text]))))),
 CONSTRAINT ck_access_statement_direct_resource CHECK (((action <> 'direct'::text) OR ((effect = 'allow'::text) AND (resource_kind = 'unit'::text)) OR ((effect = 'deny'::text) AND (resource_kind = ANY (ARRAY['unit'::text, 'instance'::text]))))),
 CONSTRAINT ck_access_statement_effect CHECK ((effect = ANY (ARRAY['allow'::text, 'deny'::text]))),
@@ -2382,8 +2382,9 @@ CONSTRAINT ck_reminders_state CHECK ((state = ANY (ARRAY['pending'::text, 'firin
 CONSTRAINT ck_resource_instance CHECK (((kind <> 'instance'::text) OR (state = 'active'::text))),
 CONSTRAINT ck_resource_key CHECK (((key <> ''::text) AND (key = btrim(key)))),
 CONSTRAINT ck_resource_kind CHECK ((kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
-CONSTRAINT ck_resource_state CHECK ((state = ANY (ARRAY['active'::text, 'waiting'::text, 'retired'::text]))),
-CONSTRAINT ck_resource_waiting CHECK (((state <> 'waiting'::text) OR (kind = ANY (ARRAY['space'::text, 'room'::text]))))
+CONSTRAINT ck_resource_state CHECK ((state = ANY (ARRAY['active'::text, 'waiting'::text, 'retired'::text, 'removed'::text]))),
+CONSTRAINT ck_resource_waiting CHECK (((state <> 'waiting'::text) OR (kind = ANY (ARRAY['space'::text, 'room'::text])))),
+CONSTRAINT ck_resource_waits_for CHECK ((((state = 'waiting'::text) = (waiting_since IS NOT NULL)) AND ((state = 'waiting'::text) = (waiting_for IS NOT NULL))))
 CONSTRAINT ck_rollup_build_status CHECK ((status = ANY (ARRAY['building'::text, 'current'::text, 'superseded'::text, 'abandoned'::text])))
 CONSTRAINT ck_rollup_colocation_graph_basis CHECK ((basis = 'computed'::text)),
 CONSTRAINT ck_rollup_colocation_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
@@ -8437,6 +8438,8 @@ visible := image IS NOT NULL
 visible boolean;
 voice_channel_id text NOT NULL,
 volume double precision NOT NULL,
+waiting_for text,
+waiting_since timestamp with time zone,
 waits integer DEFAULT 0 CONSTRAINT signal_waits_not_null NOT NULL,
 waits integer DEFAULT 0 NOT NULL,
 wake_id bigint NOT NULL,

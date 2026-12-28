@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from nora.domain.access_contract import INSTANCE_ACTIONS, MANAGEMENT_ACTIONS, Identity
+from nora.domain.access_contract import INSTANCE_ACTIONS, MANAGEMENT_ACTIONS, Action, Identity
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.domain.management import ActorKind, Delegation, Scope, ScopeKind, TargetKind
 from nora.domain.resource_registry import INSTANCE
@@ -67,9 +67,10 @@ async def test_apply_submits_one_installation_delegate(command, capsys, kind, sc
     assert op.actor.kind is ActorKind.INSTALLATION
     assert op.target.kind is TargetKind.SCOPE
     assert op.target.scope == Scope(ScopeKind(kind), scope_id)
-    # On a unit without the two actions that stand on the instance alone.
+    # Never the rooms, which its file holds, and on a unit not the two of the instance alone.
+    given = MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}
     assert op.payload == Delegation(subject=Identity(PERSON), actions=(
-        MANAGEMENT_ACTIONS if kind == "instance" else MANAGEMENT_ACTIONS - INSTANCE_ACTIONS))
+        given if kind == "instance" else given - INSTANCE_ACTIONS))
     assert capsys.readouterr().out == "complete: complete\n"
 
 

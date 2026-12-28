@@ -330,6 +330,8 @@ SMALL = RegistryRows(
      "room discord/1/2: it is called as a network is"),
     (replace(SMALL, rooms=frozenset({replace(CHANNEL, unit_key="v")}),
              units=frozenset({UNIT, UnitRow("v")})), "its server is in another unit"),
+    (replace(SMALL, units=frozenset({replace(UNIT, state="removed")})),
+     "space discord/1: it lies in a unit that is gone"),
     (replace(SMALL, addresses=frozenset()), "one main id and has 0"),
     (replace(SMALL, addresses=frozenset({replace(CHANNEL_ID, native_id="1/3")})),
      "its key is not of its main id"),
@@ -423,7 +425,9 @@ def test_no_statement_stands_on_a_server_that_takes_no_new_channels():
     assert refusals(SMALL, [*known, on_it]) == refusals(closed, known) == []
     assert refusals(closed, [*known, on_it]) == [
         "a statement names space discord/1, which takes no new channels: "
-        "it would not count for the rooms in it"]
+        "it did not count so far, and would from now on"]
+    # Once it is registered, what stands on it counts for its rooms.
+    assert refusals(closed, [*known, on_it], standing=SMALL) == []
 
 
 def test_nobody_who_is_denied_private_chat_is_listed_for_it(file, rows):
@@ -457,6 +461,16 @@ def test_what_names_a_resource_keeps_it_registered():
         "a nickname names room signal/abc, which is not registered",
         "a statement names space discord/8, which is not registered",
     ]
+    # Those that are there already keep nobody from another change; one it would bring about does.
+    assert refusals(SMALL, [*known, *gone], standing=SMALL) == []
+    without = replace(SMALL, rooms=frozenset(), addresses=frozenset(
+        row for row in SMALL.addresses if row.room_key is None))
+    lost = ["a membership names room discord/1/2, which is not registered",
+            "a statement names room discord/1/2, which is not registered"]
+    assert refusals(without, [*known, *gone], standing=SMALL) == lost
+    # Also of a channel that only its server's listing gave until now.
+    assert refusals(without, [*known, *gone], standing=without, before=SMALL) == lost
+    assert refusals(without, [*known, *gone], standing=without) == []
 
 
 def test_a_rooms_own_permit_wins_over_its_servers():

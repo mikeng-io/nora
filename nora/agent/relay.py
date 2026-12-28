@@ -179,6 +179,7 @@ class Relay:
                 "name. Say you can't, and do not send it unattributed.",
             )
 
+        await self._policy.refresh()  # both rooms are of one unit as it is now
         source = self._policy.conversation(from_platform, from_conversation_id)
         if source is None:
             # Ingest admitted this turn from this room, so this is a wiring

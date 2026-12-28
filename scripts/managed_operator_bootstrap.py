@@ -87,8 +87,10 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _delegation(scope: Scope, delegatee: str) -> Operation:
-    actions = (MANAGEMENT_ACTIONS if scope.kind is ScopeKind.INSTANCE
-               else MANAGEMENT_ACTIONS - INSTANCE_ACTIONS)
+    # The file this reads holds the rooms, so nobody can manage them yet.
+    actions = MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}
+    if scope.kind is not ScopeKind.INSTANCE:
+        actions -= INSTANCE_ACTIONS
     operation = Operation(
         operation_id="bootstrap",
         kind="delegate",

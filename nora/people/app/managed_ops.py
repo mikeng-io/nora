@@ -242,6 +242,20 @@ async def _finish(
     await store.update_operation(replace(record, state=state, outcome=outcome, detail=detail))
 
 
+#: The steps of an operation whose effect is on record whole and waits only to be in force.
+ONLY_PUBLISH = MappingProxyType({"publish": "pending"})
+
+
+async def finish_published(store: BindingStore) -> None:
+    """Close every operation that waited only to be in force, whoever made and published it."""
+    for record in await store.incomplete_operations():
+        if record.steps == ONLY_PUBLISH:
+            await store.update_operation(replace(
+                record, state=OperationJournalState.COMPLETE,
+                steps=MappingProxyType({"publish": "done"}),
+                outcome=OutcomeStatus.COMPLETE.value))
+
+
 def _pending(record: OperationRecord, step: str) -> bool:
     return record.steps.get(step) != "done"
 

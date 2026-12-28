@@ -40,6 +40,7 @@ class DeliveryArbitration:
             evidence = await self._history.read(
                 room.unit, intention_id, keys, occurrence=occurrence,
             )
+            await self._policy.refresh()
             current_room = self._policy.conversation(platform, conversation_id)
             if (
                 current_room is None or current_room.unit != room.unit

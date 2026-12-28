@@ -76,6 +76,7 @@ def shared_document_room(
     async def shared(unit: str, platform: str, cid: str) -> bool:
         if platform == PORTAL:
             return False  # its person's alone, never shared
+        await allowlist.refresh()  # access asks by the tree of now, so its unit is of now too
         c = allowlist.conversation(platform, cid)
         if c is None or c.unit != unit:
             return False
