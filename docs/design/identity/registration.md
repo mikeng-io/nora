@@ -90,8 +90,9 @@ reconciliation repairs missed events.
 - Registering an observed account grants no access and claims no other identity's
   account.
 - **An account that belongs to nobody stops no list.** It counts as somebody unknown who is there. While a list has one, or
-  was not counted, its room and every room of its server are not read as ones where everybody is known: what
-  was said there stays there, and nothing from elsewhere, no document and no post is used there. A list that cannot be
+  was not counted, its room and every room of its server are not read as ones where everybody is known: nothing
+  from elsewhere, no document and no post is used there. What was said there is still known to whoever is known to be in it,
+  in [other places](../system/read-path.md#four-clearances) where only they are. A list that cannot be
   taken over, because an entry does not name one account for certain, still closes the room. The count falls only once a
   whole list without them is in force. A source's newest list of a collection stands for its earlier ones in every room
   that both are of, and never for another source's.
