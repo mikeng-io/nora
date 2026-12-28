@@ -43,7 +43,7 @@ _OCCASIONS: Mapping[PassKind, tuple[PassOccasion, ...]] = {
 #: When a pass began, and its id.
 PassPlace = tuple[datetime, str]
 PassEnd = Literal["done", "silent", "failed", "running", "unknown"]
-PassReason = Literal[CallError, "refused", "not_delivered"]
+PassReason = Literal[CallError, "not_delivered", "refused"]
 #: The failures a pass notes where it was not let do what it meant to, or a provider would not.
 _REFUSED = ("veto", "refused", "refused_commit", "content_filtered", "guardrail_intervened")
 

@@ -247,7 +247,7 @@ async def test_each_use_tells_its_kind_and_end_and_only_looks_are_counted_as_loo
         ("memory", "looks", "done", None), ("memory", "looks", "done", None),
         ("memory", "changes", "failed", "refused"), ("web", "looks", "failed", "timeout"),
         ("documents", "looks", "failed", "not_found"), ("chat", "changes", "failed", "error"),
-        ("other", "looks", "done", None), ("other", None, "uncertain", None)]
+        ("other", "looks", "done", None), (None, None, "uncertain", None)]
     assert first["seconds"] >= 0
     assert first["result_size"] == {"unit": "bytes", "amount": len(WORDS) + 2}
     assert others[0]["result_size"] == {"unit": "things", "amount": 0}

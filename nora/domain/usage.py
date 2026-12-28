@@ -116,9 +116,11 @@ def _failure(error: BaseException) -> tuple[CallOutcome, CallError]:
         name = type(cause).__name__
         if isinstance(cause, TimeoutError) or "Timeout" in name:
             return "timeout", "provider_timeout"
-        if _status(cause) == 429 or "Throttl" in name:
-            reason = "rate_limited"
-        elif reason == "error" and (
+        if (status := _status(cause)) is not None:
+            return "failed", _answered_with(status)
+        if "Throttl" in name:
+            return "failed", "rate_limited"
+        if isinstance(cause, ConnectionError) or (
                 type(cause).__module__.partition(".")[0] in _PROVIDER_CLIENTS):
             reason = "provider_error"
         seen.add(id(cause))
@@ -126,7 +128,14 @@ def _failure(error: BaseException) -> tuple[CallOutcome, CallError]:
     return "failed", reason
 
 
-def _status(error: BaseException) -> object:
+def _answered_with(status: int) -> CallError:
+    """What the HTTP status of an answer that is not what was asked for says."""
+    if status == 429:
+        return "rate_limited"
+    return "provider_timeout" if status in (408, 504) else "provider_error"
+
+
+def _status(error: BaseException) -> int | None:
     """The HTTP status a provider's client raised for, each naming it its own way."""
     for holder in (error, getattr(error, "response", None)):
         for name in ("status_code", "status"):
@@ -153,7 +162,7 @@ class Measured:
         self.job, self.model = job, model
         self._at, self._started = datetime.now(UTC), time.monotonic()
         self._ended = False
-        self._refused = False
+        self._refused: CallError | None = None
         self._tokens: tuple[int | None, int | None, int | None] = (None, None, None)
         self._answered: set[str] = set()
 
@@ -177,9 +186,10 @@ class Measured:
         told = [count for count in found[1:] if count is not None]
         self.tell(input=found[0], output=sum(told) if told else None)
 
-    def refused(self) -> None:
-        """The provider answered, and not with what was asked for."""
-        self._refused = True
+    def refused(self, status: int | None = None) -> None:
+        """It did not give what was asked for. `status`: what the provider answered with, 200 too
+        where the answer itself says no. None: nothing says that it was the provider."""
+        self._refused = "error" if status is None else _answered_with(status)
 
     def never_sent(self) -> None:
         """Nothing was asked of the model after all, so there is no call to tell of."""
@@ -193,7 +203,7 @@ class Measured:
         if cached is not None and (used is None or cached > used):
             cached = None
         outcome: CallOutcome = "failed" if self._refused else "ok"
-        reason: CallError | None = "error" if self._refused else None
+        reason = self._refused
         if error is not None:
             outcome, reason = _failure(error)
         record_usage(ModelCall(

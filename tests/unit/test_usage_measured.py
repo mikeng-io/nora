@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import pytest
+from aiohttp import web
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.app.usage_api import declared_tool
@@ -25,7 +26,9 @@ from nora.domain.graph_stimuli import (
 from nora.domain.usage import Measured, ModelCall, keep_usage
 from nora.domain.video import VideoRequest
 from nora.infra.image_gen.gpt_image import GptImageGenerator
+from nora.infra.image_gen.openai_api_adapter import OpenAIImageGenerator
 from nora.infra.image_gen.vertex_adapter import VertexImageGenerator
+from nora.infra.speech import SenseVoiceTranscriber
 from nora.infra.tts import MiniMaxTtsSpeaker
 from nora.infra.tts_vertex import VertexTtsSpeaker
 from nora.infra.video_gen import MiniMaxVideoBackend
@@ -77,7 +80,7 @@ async def test_a_refused_call_is_a_failed_one_with_no_tokens(took):
         200, {"base_resp": {"status_code": 1004}})).speak(text="hello")
     assert [_numbers(call) for call in took] == [
         ("speaking", "voice", "failed", None, None), ("speaking", "cn", "failed", None, None)]
-    assert [call.error_type for call in took] == ["error", "error"]
+    assert [call.error_type for call in took] == ["rate_limited", "provider_error"]
 
 
 @pytest.mark.parametrize(("status", "outcome"), [(0, "ok"), (1026, "failed")])
@@ -123,6 +126,7 @@ def _raised(status: int) -> BaseException:
 
 @pytest.mark.parametrize(("error", "reason"), [
     (_raised(429), "rate_limited"), (_raised(503), "provider_error"),
+    (_raised(504), "provider_timeout"),
     (httpx.ConnectError("generated"), "provider_error"), (TimeoutError(), "provider_timeout"),
     (httpx.ReadTimeout("generated"), "provider_timeout"), (KeyError("generated"), "error"),
     (asyncio.CancelledError(), "error"), (None, None)])
@@ -130,6 +134,51 @@ def test_a_call_keeps_why_it_failed_as_far_as_that_is_proved(took, error, reason
     Measured("remembering", "m").end(error)
     assert [call.error_type for call in took] == [reason]
     assert "generated" not in repr(took)
+
+
+@pytest.mark.parametrize(("status", "body", "reason"), [
+    (429, {}, "rate_limited"), (504, {}, "provider_timeout"), (500, {}, "provider_error"),
+    (200, {"base_resp": {"status_code": 1004}}, "provider_error")])
+async def test_speech_and_film_say_what_the_provider_answered(took, status, body, reason):
+    sent = _answers(status, body)
+    await MiniMaxTtsSpeaker(api_key="k", voice="v", transport=sent).speak(text="hello")
+    await MiniMaxVideoBackend(
+        api_key="k", model="film", resolution="480P", duration_seconds=15, ratio="3:4",
+        metrics=Metrics(), transport=sent).start(VideoRequest(prompt="a cat"))
+    assert [call.error_type for call in took] == [reason, reason]
+
+
+async def _late(_: web.Request) -> web.Response:
+    await asyncio.sleep(3600)
+    return web.Response()
+
+
+async def _busy(_: web.Request) -> web.Response:
+    return web.json_response({}, status=429)
+
+
+@pytest.mark.parametrize(("answers", "reason"), [
+    (_late, "provider_timeout"), (_busy, "rate_limited"), (None, "provider_error")])
+async def test_pictures_and_hearing_say_why_the_provider_gave_nothing(
+    took, aiohttp_server, answers, reason,
+):
+    app = web.Application()
+    if answers is not None:
+        app.router.add_post("/{path:.*}", answers)
+    server = await aiohttp_server(app)
+    url = str(server.make_url("")).rstrip("/")
+    if answers is None:
+        await server.close()  # nobody listens there now
+    seconds = 0.2 if answers is _late else 30.0
+    drawn = await OpenAIImageGenerator(
+        api_key="k", base_url=url, model="gpt", standard_quality="medium", high_quality="high",
+        timeout_seconds=seconds, max_reference_images=None).generate(prompt="a cat")
+    heard = await SenseVoiceTranscriber(
+        endpoint=url, model="ear", timeout_seconds=seconds,
+    ).transcribe(data=b"RIFF", media_type="audio/wav")
+    assert (drawn.status, heard.available) == ("unavailable", False)
+    assert [(call.job, call.error_type) for call in took] == [
+        ("drawing", reason), ("listening", reason)]
 
 
 def test_every_tool_of_hers_declares_what_it_is_about_and_whether_it_changes_anything():

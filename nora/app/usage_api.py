@@ -144,12 +144,12 @@ class PassModelItem(BaseModel):
     output_tokens: int | None = Field(description="Null where a provider did not tell.")
 
 
-class WokenBy(BaseModel):
+class WakeCount(BaseModel):
     kind: WakeKind
     count: int
 
 
-class LookedAt(BaseModel):
+class LookCount(BaseModel):
     kind: ToolGroup
     count: int = Field(description="How many times she looked, not how much she found.")
 
@@ -188,9 +188,9 @@ class PassItem(BaseModel):
         "ended. `provider_error`, `provider_timeout`, `rate_limited`: its last call of a model "
         "failed so. `refused`: she was not let do what it was for. `not_delivered`: nothing it "
         "sent arrived. `error`: that it failed is known and nothing more.")
-    woken_by: list[WokenBy] | None = Field(
+    woken_by: list[WakeCount] | None = Field(
         description="What new things it took up, the most first. Null where that is not known.")
-    looked_at: list[LookedAt] = Field(
+    looked_at: list[LookCount] = Field(
         description="What she looked things up in, the most first.")
     kept: PassKept
     taken_up_again: LaterPass | None = Field(
@@ -227,9 +227,9 @@ class PassToolItem(BaseModel):
 
     at: datetime
     tool: str = Field(description="Its name.")
-    kind: ToolGroup
-    does: Literal["looks", "changes"] | None = Field(
-        description="Null for a tool that is not hers, or no longer.")
+    kind: ToolGroup | None = Field(
+        description="Null for a tool that is not hers, or no longer, as is what it does.")
+    does: Literal["looks", "changes"] | None
     state: Verdict
     seconds: float | None = Field(description="Null where it was not measured.")
     result_size: ResultSize | None = Field(
@@ -446,9 +446,9 @@ class UsageReads:
                          if (tool := declared_tool(name)) is not None and tool.looks_up)
         return PassItem(
             reason=one.reason, looked_at=[
-                LookedAt(kind=kind, count=count) for kind, count in looked.most_common()],
+                LookCount(kind=kind, count=count) for kind, count in looked.most_common()],
             woken_by=None if one.woken_by is None else [
-                WokenBy(kind=kind, count=count)
+                WakeCount(kind=kind, count=count)
                 for kind, count in Counter(one.woken_by).most_common()],
             kept=PassKept(claims=one.claims, intentions=one.intentions),
             taken_up_again=None if one.taken_up_again is None else LaterPass(
@@ -485,7 +485,7 @@ def _use(use: ToolUse) -> dict[str, Any]:
     tool = declared_tool(use.tool)
     size = {"unit": "things", "amount": 0} if use.found_nothing else (
         None if use.size is None else {"unit": "bytes", "amount": use.size})
-    return {"at": use.at, "tool": use.tool, "kind": tool.group if tool else "other",
+    return {"at": use.at, "tool": use.tool, "kind": tool.group if tool else None,
             "does": tool.does if tool else None, "state": use.state, "seconds": use.seconds,
             "result_size": size, "error": use.error}
 

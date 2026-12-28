@@ -4019,6 +4019,39 @@
     "title": "LongestStay",
     "type": "object"
    },
+   "LookCount": {
+    "properties": {
+     "count": {
+      "description": "How many times she looked, not how much she found.",
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "chat",
+       "memory",
+       "people",
+       "places",
+       "web",
+       "social",
+       "media",
+       "music",
+       "documents",
+       "computer",
+       "jobs",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "LookCount",
+    "type": "object"
+   },
    "LookItem": {
     "additionalProperties": false,
     "description": "How a person chose to be drawn, `hue` in degrees. What is null they left open.",
@@ -4112,39 +4145,6 @@
      "mouth"
     ],
     "title": "LookItem",
-    "type": "object"
-   },
-   "LookedAt": {
-    "properties": {
-     "count": {
-      "description": "How many times she looked, not how much she found.",
-      "title": "Count",
-      "type": "integer"
-     },
-     "kind": {
-      "enum": [
-       "chat",
-       "memory",
-       "people",
-       "places",
-       "web",
-       "social",
-       "media",
-       "music",
-       "documents",
-       "computer",
-       "jobs",
-       "other"
-      ],
-      "title": "Kind",
-      "type": "string"
-     }
-    },
-    "required": [
-     "kind",
-     "count"
-    ],
-    "title": "LookedAt",
     "type": "object"
    },
    "ManagementOperationItem": {
@@ -8719,7 +8719,7 @@
      "looked_at": {
       "description": "What she looked things up in, the most first.",
       "items": {
-       "$ref": "#/components/schemas/LookedAt"
+       "$ref": "#/components/schemas/LookCount"
       },
       "title": "Looked At",
       "type": "array"
@@ -8770,8 +8770,8 @@
          "provider_timeout",
          "rate_limited",
          "error",
-         "refused",
-         "not_delivered"
+         "not_delivered",
+         "refused"
         ],
         "type": "string"
        },
@@ -8874,7 +8874,7 @@
       "anyOf": [
        {
         "items": {
-         "$ref": "#/components/schemas/WokenBy"
+         "$ref": "#/components/schemas/WakeCount"
         },
         "type": "array"
        },
@@ -8952,7 +8952,7 @@
      "looked_at": {
       "description": "What she looked things up in, the most first.",
       "items": {
-       "$ref": "#/components/schemas/LookedAt"
+       "$ref": "#/components/schemas/LookCount"
       },
       "title": "Looked At",
       "type": "array"
@@ -9003,8 +9003,8 @@
          "provider_timeout",
          "rate_limited",
          "error",
-         "refused",
-         "not_delivered"
+         "not_delivered",
+         "refused"
         ],
         "type": "string"
        },
@@ -9093,7 +9093,7 @@
       "anyOf": [
        {
         "items": {
-         "$ref": "#/components/schemas/WokenBy"
+         "$ref": "#/components/schemas/WakeCount"
         },
         "type": "array"
        },
@@ -9267,7 +9267,6 @@
         "type": "null"
        }
       ],
-      "description": "Null for a tool that is not hers, or no longer.",
       "title": "Does"
      },
      "error": {
@@ -9289,22 +9288,30 @@
       "title": "Error"
      },
      "kind": {
-      "enum": [
-       "chat",
-       "memory",
-       "people",
-       "places",
-       "web",
-       "social",
-       "media",
-       "music",
-       "documents",
-       "computer",
-       "jobs",
-       "other"
+      "anyOf": [
+       {
+        "enum": [
+         "chat",
+         "memory",
+         "people",
+         "places",
+         "web",
+         "social",
+         "media",
+         "music",
+         "documents",
+         "computer",
+         "jobs",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
       ],
-      "title": "Kind",
-      "type": "string"
+      "description": "Null for a tool that is not hers, or no longer, as is what it does.",
+      "title": "Kind"
      },
      "result_size": {
       "anyOf": [
@@ -14626,7 +14633,7 @@
     "title": "WaitingItem",
     "type": "object"
    },
-   "WokenBy": {
+   "WakeCount": {
     "properties": {
      "count": {
       "title": "Count",
@@ -14656,7 +14663,7 @@
      "kind",
      "count"
     ],
-    "title": "WokenBy",
+    "title": "WakeCount",
     "type": "object"
    },
    "access_changes.list": {
