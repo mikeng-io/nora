@@ -12,7 +12,6 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import records_closed_to
-from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.lineage import ACQUAINTANCE, Lineage
 from nora.infra.sql.cognitive_graph_schema import CLAIM, ENTITY
 from nora.memory import ActAuthority, ReadingRoom, act_pass, wire
@@ -64,7 +63,7 @@ def _of(sort: str = "noticed", **changes: Any) -> dict[str, Any]:
 
 
 def _is_a_member(**changes: Any) -> dict[str, Any]:
-    return claim_payload(**{"content": "They are the member.", "attribute": SAME_PERSON,
+    return claim_payload(**{"content": "They are the member.", "attribute": "Same_person",
                             "about": [about(), about("entity-person")], **changes})
 
 
@@ -81,15 +80,21 @@ async def test_what_tells_of_a_person_says_so_and_what_is_made_from_it_too(world
         drawn, = await _written(world, claim_payload(
             content="They worked together.", citations=["later-source"], about=[
                 about("entity-person")]))
-        await _written(world, {"op": "add_edge", "type": "draws_on", "source": drawn,
-                               "target": note, "citations": [], "reasoning": "deduced",
-                               "confidence": "high"})
+        made_from = {"op": "add_edge", "type": "draws_on", "source": drawn, "target": note,
+                     "citations": [], "reasoning": "deduced", "confidence": "high"}
+        refused, = (await propose(world, [made_from]))["operations"]
+        assert (refused["reason"], refused["field"]) == ("scope_widening", "source")
+        assert "revise the source first so that it is about them too" in refused["note"]
+        drawn, = await _written(world, claim_payload(
+            op="revise", base=drawn, content="They worked together.", citations=["later-source"],
+            about=[about(who), about("entity-person")]))
+        await _written(world, {**made_from, "source": drawn})
         revised, = await _written(world, claim_payload(
             op="revise", base=note, content="A former colleague, now abroad.",
             citations=["later-source"]))
     assert await _told_of(world, ENTITY, who) == await _told_of(world, CLAIM, note) == {who}
     assert await _told_of(world, CLAIM, revised) == {who}
-    assert await _told_of(world, CLAIM, drawn) == set(), "a later edge changes no words"
+    assert await _told_of(world, CLAIM, drawn) == {who}
 
 
 @pytest.mark.parametrize("what", ["place", "game", "subject"])
@@ -142,6 +147,10 @@ async def test_what_she_wrote_is_closed_to_the_person_once_they_are_linked(world
             _is_a_member(), scope=alone)
         assert {who, note, link, "observed-source"} <= await _closed(world)
         assert not {plan, "later-source"} & await _closed(world)
+        nobody, = (await propose(world, [claim_payload(
+            op="revise", base=link, content="Still them.", about=[])], alone))["operations"]
+        assert (nobody["status"], nobody["field"]) == ("refused", "attribute")
+        assert note in await _closed(world)
         doubted, = await _written(world, claim_payload(
             op="revise", base=link, content="Perhaps they are the member.",
             confidence="low"), scope=alone)

@@ -751,6 +751,9 @@ def _repair(
     if outcome.reason == "scope_widening" and outcome.field == "base":
         return ("This cannot be changed from here. If somebody asked, tell them to ask in the "
                 "chat where it began, or in a group if it belongs to no room.")
+    if outcome.reason == "scope_widening" and outcome.field == "source":
+        return (f"{_REFUSALS['scope_widening']} When the target tells of a person who is no "
+                "member, revise the source first so that it is about them too.")
     if asked and outcome.reason == "missing_evidence":
         return f"Cite the message that asks for this: {graph_handles({asked})[asked]}."
     if (asked and outcome.reason == "scope_widening" and isinstance(raw, dict)

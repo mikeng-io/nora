@@ -19,7 +19,8 @@ from nora.memory.domain.admission_proposals import (
 )
 from nora.memory.domain.matters import PLAN
 
-__all__ = ["acquaintances_in", "as_a_source", "links_two", "with_told_of"]
+__all__ = ["acquaintances_in", "as_a_source", "links_two", "told_in",
+           "with_told_of"]
 
 
 def acquaintances_in(lineage: Lineage) -> frozenset[str]:
@@ -27,14 +28,29 @@ def acquaintances_in(lineage: Lineage) -> frozenset[str]:
                      if entry.kind == ACQUAINTANCE and entry.subject is not None)
 
 
+def _about(
+    row: str, links: Iterable[Link], rows: Mapping[str, RowFacts],
+) -> list[RowFacts]:
+    return [rows[link.target] for link in links
+            if link.type == "about" and link.source == row and link.target in rows]
+
+
+def told_in(
+    data: ProposalFields, links: Iterable[Link], rows: Mapping[str, RowFacts],
+) -> tuple[RowFacts, ...]:
+    """The acquaintances a row is about, as sources of it: that they are known of is known only
+    where they were told of, also to a pass over the whole unit."""
+    return tuple(as_a_source(data, one) for one in _about(data.id, links, rows)
+                 if acquaintances_in(one.lineage))
+
+
 def links_two(
-    row: RowFacts, base: RowFacts | None, links: Iterable[Link], rows: Mapping[str, RowFacts],
+    data: CreateClaim, base: RowFacts | None, links: Iterable[Link], rows: Mapping[str, RowFacts],
 ) -> bool:
     """Whether a row that calls two the same person is about one acquaintance and one identity:
     with more of either, it would close to somebody what tells of another."""
-    about = [rows[link.target] for link in links
-             if link.type == "about" and link.source == row.id and link.target in rows]
-    if not about and base is not None:  # It keeps what the version before was about.
+    about = _about(data.id, links, rows)
+    if not about and not data.replace_about and base is not None:  # It keeps what it was about.
         return base.parts.get("attribute") == SAME_PERSON
     return (len(about) == 2 and sum(one.pointer_kind == "identity" for one in about) == 1
             and sum(one.id in acquaintances_in(one.lineage) for one in about) == 1)
@@ -61,8 +77,7 @@ def with_told_of(
         who.add(row.id)
     if isinstance(data, CreateIntention) or (
             isinstance(data, CreateClaim) and data.sort != PLAN):
-        about = [rows[link.target] for link in links
-                 if link.type == "about" and link.source == row.id and link.target in rows]
+        about = _about(row.id, links, rows)
         for entity in about:
             who |= acquaintances_in(entity.lineage)
         # A revision that names nobody keeps whom the version before was about: a plan that has

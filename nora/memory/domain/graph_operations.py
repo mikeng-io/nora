@@ -232,7 +232,8 @@ def parse_graph_operation(
         raw, unnamed = read_revision(raw) if op == "revise" else (raw, frozenset())
         said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part)
         # The reflection loop alone may say it: whoever only names what is held never links two.
-        links_two = part == "fact" and raw.get("attribute") == SAME_PERSON
+        links_two = part == "fact" and (
+            str(raw.get("attribute")).strip().lower() == SAME_PERSON)
         if links_two and said.value is None:
             said = replace(said, value=said.title or "the same person")
         claim = CreateClaim(

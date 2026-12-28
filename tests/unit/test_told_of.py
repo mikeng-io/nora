@@ -6,7 +6,7 @@ from dataclasses import replace
 
 import pytest
 
-from nora.domain.lineage import ACQUAINTANCE, ROW, Lineage, LineageEntry
+from nora.domain.lineage import ACQUAINTANCE, ROW, Lineage, LineageEntry, message
 from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.admission_proposals import Link, PassContext, Proposal
 from nora.memory.domain.told_of import acquaintances_in
@@ -47,6 +47,27 @@ def test_what_a_plan_cites_or_draws_on_still_names_the_acquaintance() -> None:
                  reasoning="deduced", confidence="high")
     written = _one(replace(NEW_CLAIM, sort="plan", links=(ABOUT_PAUL, drawn)), extra=(PAUL, note))
     assert isinstance(written, Admitted) and acquaintances_in(written.row.lineage) == {"paul"}
+
+
+def test_what_an_intention_rests_on_names_the_acquaintance() -> None:
+    note = replace(CLAIM, id="note", lineage=PAUL.lineage)
+    rests = Link(type="rests_on", basis="committed", source="new", target="note")
+    written = _one(replace(NEW_INTENTION, citations=("item",), links=(rests,)), extra=(note,))
+    assert isinstance(written, Admitted) and acquaintances_in(written.row.lineage) == {"paul"}
+
+
+@pytest.mark.parametrize("sort", [None, "plan"])
+def test_a_row_about_somebody_told_of_elsewhere_is_known_only_where_both_are(
+    sort: str | None,
+) -> None:
+    """Written over the whole unit from what one room said, about an entry made from another."""
+    told_there = replace(PAUL, origin_room="other-group", lineage=PAUL.lineage.union(
+        Lineage.of({ROW: [message("other-group")]})))
+    written = _one(replace(NEW_CLAIM, sort=sort, links=(ABOUT_PAUL,)), extra=(told_there,),
+                   context=replace(PASS, room=None))
+    assert isinstance(written, Admitted) and written.row.origin_room is None
+    assert {entry.origin for entry in written.row.lineage.entries() if entry.origin} == {
+        "group", "other-group"}
 
 
 def test_an_acquaintance_is_never_merged() -> None:
