@@ -1,5 +1,75 @@
 # Changelog
 
+## [8.0.73](https://github.com/mikeng-io/nora/compare/v8.0.72...v8.0.73) (2026-12-28)
+
+
+### Bug Fixes
+
+* **memory:** hide a message where the next release dropped the old index ([4c6f324](https://github.com/mikeng-io/nora/commit/4c6f324ad98257548ca95ced58ebaf89fcda75eb))
+* **memory:** no fault in the old index keeps a deleted message in sight ([d441427](https://github.com/mikeng-io/nora/commit/d441427d09b92896e7f75ea1ef9de64e9928ec0b))
+* **memory:** take a deleted message's words out of the old index until it goes ([e385f67](https://github.com/mikeng-io/nora/commit/e385f67f5e27f0519364b1277355de9751d10692))
+* **memory:** take a hidden message's old index lines with their edges ([0ba6da2](https://github.com/mikeng-io/nora/commit/0ba6da2f0f4c8a13b5b5f75ad4aed62646899fb8))
+
+## [8.0.72](https://github.com/mikeng-io/nora/compare/v8.0.71...v8.0.72) (2026-12-28)
+
+
+### Bug Fixes
+
+* **instance:** prepare a release host whose own files lie over the web app or Ory ([e759a1b](https://github.com/mikeng-io/nora/commit/e759a1b56fb18606be19305acb79b6a7e5d210ef))
+
+## [8.0.71](https://github.com/mikeng-io/nora/compare/v8.0.70...v8.0.71) (2026-12-28)
+
+
+### Features
+
+* **cli:** count the files only a bridge holds as a command of nora ([87d93b7](https://github.com/mikeng-io/nora/commit/87d93b7646a8370839ee9f5cdf53cfd2b94aab8e))
+* **cognition:** bring Clearance back, to go in with the Discord repair ([ee94a75](https://github.com/mikeng-io/nora/commit/ee94a7571e35ee62c89febf2d17efec8a9f4df86))
+* **location:** where somebody is asks Clearance as a note does ([b46d7a1](https://github.com/mikeng-io/nora/commit/b46d7a143e7469c967db33fdaca0eda12e3f847f))
+
+
+### Bug Fixes
+
+* **bridges:** clear nothing before it is allowed, and count by age what only a bridge has ([f8471fe](https://github.com/mikeng-io/nora/commit/f8471fe290c07b42ea2e299f1f83b6986a74066b))
+* **bridges:** count every file a bridge holds, and never fill the disk with a copy ([58a226f](https://github.com/mikeng-io/nora/commit/58a226f2c581a00fcd4a5a1f469f9f1400f5f126))
+* **bridges:** let go of what Nora has finished with after seven days ([1b9d524](https://github.com/mikeng-io/nora/commit/1b9d524edb2acd383d21c0793d71995f72f5ff7a))
+* **deploy:** keep the passwords of Redis out of its command ([5814296](https://github.com/mikeng-io/nora/commit/5814296ccb222692ae193420bb5eaca59c475aed))
+* **discord:** mention only who may read the channel ([b78fcbf](https://github.com/mikeng-io/nora/commit/b78fcbfc724c71c5c06308e24e3acf0fde163149))
+* **discord:** tell who may read a channel, not who is on its server ([e7feef4](https://github.com/mikeng-io/nora/commit/e7feef4194aa21ee6d615a8382b1a0afaacc57eb))
+* **location:** say that a list could not be read, and ask before a saved place is named ([4aed937](https://github.com/mikeng-io/nora/commit/4aed93796db86c5fb0cee843dc1cafc7983310df))
+* **location:** the tools say so when they could not read who is here ([e1c6b0b](https://github.com/mikeng-io/nora/commit/e1c6b0bf8f5675a7810b82920564338aec67b440))
+* **platform:** ask of one room who is in it, everywhere a list is used ([0004699](https://github.com/mikeng-io/nora/commit/000469905b82eb218448d5e6a2856b918c101568))
+* **whatsapp-bridge:** measure and read the journal through one open file ([f3b9845](https://github.com/mikeng-io/nora/commit/f3b98456d2b3783e8b9abbcdfd9d726a5d116980))
+* **whatsapp-bridge:** write the journal's copy through one open file ([8e13a58](https://github.com/mikeng-io/nora/commit/8e13a58cc861d581313a3d1a5c8a54f21d30c947))
+
+## [8.0.70](https://github.com/mikeng-io/nora/compare/v8.0.69...v8.0.70) (2026-12-28)
+
+
+### Features
+
+* **calls:** name a face Nora does not know, for the call only ([338eace](https://github.com/mikeng-io/nora/commit/338eace1338497fe0f03d9419b87ea0fa29cc8fa))
+
+
+### Bug Fixes
+
+* **calls:** compare a name with the caller's own unit alone ([d6c8609](https://github.com/mikeng-io/nora/commit/d6c8609c92713c439d1ab8d9b4e118778a221a72))
+* **calls:** keep another name off a face that may be the caller's own ([d2d0ea0](https://github.com/mikeng-io/nora/commit/d2d0ea0e471d95eeeb4f14f290f36dbdc400f01f))
+
+## [8.0.69](https://github.com/mikeng-io/nora/compare/v8.0.68...v8.0.69) (2026-12-28)
+
+
+### Bug Fixes
+
+* **calls:** count how late a page is only from a line that sounded ([8122923](https://github.com/mikeng-io/nora/commit/8122923fded47a9c6d02bd82bc601c6642e1c096))
+* **calls:** keep a slow disk out of her voice in a live call ([2f91fa1](https://github.com/mikeng-io/nora/commit/2f91fa1caf17ea70d24360b0f15024f5f3f94b5e))
+* **calls:** show words that were read before their sound came ([2d4909c](https://github.com/mikeng-io/nora/commit/2d4909c6117ebd4fa008f5f6ce998f842afbb3ef))
+
+## [8.0.68](https://github.com/mikeng-io/nora/compare/v8.0.67...v8.0.68) (2026-12-28)
+
+
+### Bug Fixes
+
+* **cognition:** take Clearance back out of every read until Discord is right ([8effe5a](https://github.com/mikeng-io/nora/commit/8effe5a5b7b860be45fa2de26c03d0fc36537a6c))
+
 ## [8.0.67](https://github.com/mikeng-io/nora/compare/v8.0.66...v8.0.67) (2026-12-28)
 
 

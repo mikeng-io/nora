@@ -1,7 +1,7 @@
 import { act } from "react";
 import { expect, test, vi } from "vitest";
 import type { Place } from "../api/managed";
-import { answering, at, button, choose, gone, main, open, press, rows, said, sees } from "./inTest";
+import { answering, at, button, choose, clockStands, gone, main, open, press, rows, said, sees } from "./inTest";
 
 /** What each row says that happened, without what came of it. */
 const names = () => rows().map((r) => r.querySelector("[data-names] :is(a, b)")!.textContent);
@@ -44,6 +44,7 @@ test("beyond the day that is asked for no older changes are read", async () => {
 });
 
 test("what she did and what was changed are one list, newest first, 25 to a page, and nothing is missing on any of them", async () => {
+  await clockStands();
   const { passes, acts, changed } = await import("../api/sample/panel"), all = (read: (cursor: string | null) => { items: { at?: string; began_at?: string }[]; next_cursor: string | null }) => { const at: number[] = []; for (let cursor: string | null = null, first = true; first || cursor; first = false) { const page = read(cursor); at.push(...page.items.map((x) => Date.parse(x.at ?? x.began_at!))); cursor = page.next_cursor; } return at; };
   const whole = [...all((c) => passes({}, c)), ...all((c) => acts({}, c)), ...all((c) => changed(c))].sort((a, b) => b - a).map((ms) => Math.round(ms / 60_000)), seen: number[] = [], times = () => rows().map((r) => Math.round(Date.parse(r.querySelector("time")!.dateTime) / 60_000));
   await open("audit-log");
@@ -54,8 +55,7 @@ test("what she did and what was changed are one list, newest first, 25 to a page
     if (older.getAttribute("aria-disabled") === "true") break;
     await press(older);
   }
-  // The minute can turn between the two readings.
-  expect(seen.map((at, i) => Math.abs(at - whole[i]!) <= 1)).toEqual(whole.map(() => true));
+  expect(seen).toEqual(whole);
   expect(at.search.page).toBe(Math.ceil(whole.length / 25));
 });
 
@@ -85,7 +85,7 @@ test("who did something is chosen among her and everybody who changed something"
   await sees(() => expect([new Set(rows().map((r) => cell(r, "Who"))), rows().length]).toEqual([new Set(["Nora"]), 25]));
   await choose("Kind", "Changes");
   await sees(() => expect(main().querySelector(".cp-empty")!.textContent).toBe("Nothing matches these filters.Clear filters"));
-}, 15_000);
+});
 
 test("a Nora without a route for her acts says of an empty list that nothing matches, and offers no such kind", async () => {
   await open("audit-log", { real: () => null, search: { kind: "act" } });

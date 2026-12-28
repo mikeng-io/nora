@@ -297,6 +297,34 @@ async def test_an_interval_answers_at_every_moment_what_a_single_moment_would(
     assert len(said) == 2 and not any("revision_blob" in one for one in said)
 
 
+async def test_whoever_of_a_server_could_not_read_a_channel_then_was_not_there(engine: Any) -> None:
+    """Whoever is let into a channel later was no reader of it before. A Discord list from before
+    it said so is the server's, and says of nobody whether they were in the channel."""
+    store, channel = SqlRoomRosterStore(engine), "9/1"
+    async with engine.begin() as conn:
+        for platform in ("discord", "signal"):
+            await conn.execute(sa.text(
+                "INSERT INTO room_roster (platform, conversation_id, status, members, observed_at)"
+                " VALUES (:platform, :room, 'ok', '[[\"1\"], [\"2\"]]', :at)"
+            ), {"platform": platform, "room": channel, "at": T1})
+    await _record(engine, at=T1, location=True, members=(MILES,))
+    both = (frozenset({"1"}), frozenset({"2"}))
+    t3 = T2 + timedelta(hours=1)
+    for at, outside in ((T2, {"2"}), (T2, {"2"}), (t3, set())):
+        await store.record(platform="discord", conversation_id=channel, observed_at=at,
+                           roster=Roster(True, both, outside=frozenset(outside)))
+    assert len(await _rows(engine)) == 5  # who is let in is a change, and the same list is none
+
+    rooms = [("discord", channel), ("signal", channel)]
+    spans = await AudienceHistory(engine)(
+        rooms, *(int(at.timestamp() * 1000) for at in (T1, t3 + timedelta(hours=1))))
+    then = [[span.rooms[room].members if span.rooms[room] else "no room" for span in spans]
+            for room in rooms]
+    assert then == [[None, {"1"}, {"1", "2"}], [{"1", "2"}] * 3]
+    recorded = RecordedRosterAt(engine, "discord", lambda: T2)
+    assert (await recorded.roster(conversation_id=channel)).readers == both[:1]
+
+
 async def test_before_the_first_record_the_audience_is_unavailable(engine: Any) -> None:
     await _record(engine, at=T1, location=True, members=(MILES,))
     got = await audience_at(engine, platform="signal", conversation_id=ROOM,
@@ -335,7 +363,7 @@ async def test_no_message_body_or_position_reaches_a_roster_row(engine: Any) -> 
         ))).scalars())
         row = (await conn.execute(sa.text("SELECT * FROM room_roster"))).mappings().one()
     assert columns == {"id", "platform", "conversation_id", "status", "members",
-                       "member_names", "observed_at", "recorded_at", "rebuilt"}
+                       "member_names", "outside", "observed_at", "recorded_at", "rebuilt"}
     assert row["members"] == [sorted(MILES)]
 
 

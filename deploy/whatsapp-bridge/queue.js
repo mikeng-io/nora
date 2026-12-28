@@ -35,6 +35,8 @@ return {id, ARGV[2]}`;
 
 export const ENQUEUE_LUA_SHA1 = createHash('sha1').update(ENQUEUE_LUA, 'utf8').digest('hex');
 export const CONSUMER_GROUP = 'nora-v1';
+/** More waiting entries than this are not looked through: then nobody is told what is finished. */
+const MOST_PENDING = 10_000;
 // What every key of this Nora begins with: Redis refuses her any other.
 const prefix = () => process.env.NORA_QUEUE_PREFIX || 'nq:';
 
@@ -84,5 +86,16 @@ export class StreamProducer {
     }
     const [streamId, eventId] = Array.isArray(res) ? res : [res, envelope.event_id];
     return { streamId, eventId: eventId || envelope.event_id };
+  }
+
+  /** The last entry Nora was given, `given`, and those of them she has not finished, `waiting`; null
+   * when that can't be told. In this order, or one given in between would look finished. */
+  async reached() {
+    const groups = await this.client.xInfoGroups(this.stream);
+    const given = groups.find((group) => String(group.name) === CONSUMER_GROUP)?.['last-delivered-id'];
+    if (!given) return null;
+    const waiting = await this.client.xPendingRange(this.stream, CONSUMER_GROUP, '-', '+', MOST_PENDING);
+    if (waiting.length >= MOST_PENDING) return null;
+    return { given: String(given), waiting: new Set(waiting.map((one) => String(one.id))) };
   }
 }

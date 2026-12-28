@@ -225,7 +225,7 @@ what she had not yet said was not said.
 - **The words of both are recorded as lines of the portal room**, marked as spoken. A line
   is recorded when it begins and settled when it ends, however it ends, so one that a lost
   line or a crash cut off stands there as cut off. A line of hers holds what was played and
-  no more.
+  no more. The talk does not wait for the record: a slow disk is never heard in her voice.
 - What the person said is the model's reading of sound, so it may be wrong and is marked as
   a reading, as a voice note's words are.
 - However the call ends, it leaves its [deed](../cognition/observation.md#deeds) and one

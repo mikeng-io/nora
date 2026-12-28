@@ -6,6 +6,7 @@ store is a FAKE: the decision is room-side and the store tests own the SELECT sh
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
@@ -21,6 +22,7 @@ from nora.agent.whereis import Circle
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
+from tests.builders import room_lineage
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
 NORA = frozenset({"+85290000100"})
@@ -202,18 +204,23 @@ class _FakeFixes:
 
 
 def _location_query(
-    persons, mobility, *, members, fail=False, location_trusted=False, content_checks=True,
+    persons, mobility, *, members, fail=False, content_checks=True,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
+    location=True, people=None, elsewhere=(), sharing=None,
 ):
     """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
+    circle = _circle(persons, with_pat=with_pat)
+    if sharing is not None:
+        circle = replace(circle, person_ids=frozenset(sharing))
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         supplied_unit=supplied_unit,
-        presence_circles=(_circle(persons, with_pat=with_pat),),
-        location_trusted=location_trusted,
+        presence_circles=(circle,),
+        lineage=room_lineage(persons, GROUP, circles=(circle,),
+                             location=location, people=people, elsewhere=elsewhere),
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
         presence_source=fixes, content_checks=content_checks,
     )
@@ -232,44 +239,30 @@ def _labelled(metrics, name, label_key, label_value):
 # ---- the guard matrix: the same fail-closed answers `location_read` gives ----
 
 
-async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
-    """R-31: a stranger in the room is outside the circle — REFUSED, never a
-    silent omission and never a read. Identical to `location_read`'s own refusal."""
+async def test_location_query_refuses_a_room_with_location_off(persons):
+    """Refused, never a silent omission and never a read, as `location_read` does."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
     metrics = Metrics()
-    specs = build_tool_specs(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=metrics,
-        room=_room(persons, members=(MILES, GRANT, STRANGER)),
-        presence_circles=(_circle(persons),),
-        mobility=mobility,
-        clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
-    )
-    tool = next(s for s in specs if s.name == "location_query").call
+    tool = _location_query(
+        persons, mobility, members=(MILES, GRANT), metrics=metrics, location=False)
     out = await tool("places", name="Miles")
     assert out["status"] == "refused"
     assert "note" in out
-    # The guard runs BEFORE any store read — the refusal is not data-shaped.
+    # The guard runs BEFORE any store read: the refusal is not data-shaped.
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "not_subset")
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "off")
 
 
-async def test_location_query_refuses_an_unnamed_account(persons):
-    """An account the room holds but identity.toml cannot map is, by
-    definition, unverifiable against the circle — the LIKELIEST real trigger,
-    refused unless the room is location-trusted (DEC-79)."""
-    mobility = _FakeMobility()
-    specs = build_tool_specs(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, UNNAMED)),
-        presence_circles=(_circle(persons),), mobility=mobility,
-        clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
-    )
-    tool = next(s for s in specs if s.name == "location_query").call
-    out = await tool("rhythm", name="Miles")
-    assert out["status"] == "refused"
-    assert mobility.calls == []
+@pytest.mark.parametrize("somebody", [STRANGER, UNNAMED], ids=["outside the circle", "unknown"])
+async def test_location_query_before_a_stranger_answers_for_who_is_in_the_room(persons, somebody):
+    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
+    tool = _location_query(
+        persons, mobility, members=(MILES, somebody), people=("miles_novak",))
+    out = await tool("places", name="Miles")
+    assert out["status"] == "ok" and out["people"][0]["person"] == "Miles Novak"
+    mobility.calls.clear()
+    absent = await tool("places", name="Chi")
+    assert absent["status"] == "unavailable" and mobility.calls == []
 
 
 async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
@@ -287,31 +280,18 @@ async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
     assert out["status"] == "unavailable"          # not "refused"
     assert "circle" not in out["note"]             # no false claim about the room
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "degraded")
-
-
-async def test_location_query_counts_the_location_trusted_waiver(persons):
-    """DEC-79: a location-trusted room waives the unnamed refusal — and the
-    waiver is COUNTED, never silent, the exact rule `Whereis.locate` runs."""
-    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    metrics = Metrics()
-    tool = _location_query(
-        persons, mobility, members=(MILES, UNNAMED),
-        location_trusted=True, metrics=metrics,
-    )
-    out = await tool("places", name="Miles")
-    assert out["status"] == "ok"
-    # A WAIVED guard is counted, not silent — the DEC-79 instrument.
-    assert _labelled(metrics, "nora_presence_disclosure_waived_total", "reason", "unnamed")
-    assert ("places", "miles_novak") in mobility.calls
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "unread")
 
 
 async def test_location_query_resolves_a_circle_member_outside_the_room(persons):
-    """R-47: who may be ASKED ABOUT resolves against the CIRCLE unioned with
-    the room — Grant is not in this room but shares the circle, so the
-    answer is his derived pattern, never «nobody here goes by that»."""
+    """Grant is not in this room and tells it in another group of Miles, so the answer is
+    his derived pattern. Told in no group that Miles is in, nothing of him is read."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    tool = _location_query(persons, mobility, members=(MILES,))
+    untold = await _location_query(persons, mobility, members=(MILES,), people=("miles_novak",))(
+        "places", name="Chi")
+    assert untold["status"] == "unavailable" and mobility.calls == []
+    tool = _location_query(persons, mobility, members=(MILES,), people=("miles_novak",),
+                           elsewhere=("miles_novak", "grant_carver"))
     out = await tool("places", name="Chi")
     assert out["status"] == "ok"
     assert out["people"][0]["person"] == "Grant Carver"
@@ -360,6 +340,25 @@ async def test_location_query_answers_the_room_when_no_name_is_given(persons):
     assert out["status"] == "nothing_found"
     assert ("places", "miles_novak") in empty.calls
     assert ("places", "grant_carver") in empty.calls
+
+
+async def test_a_stay_at_a_place_of_the_unit_is_told_without_its_name_to_who_may_not_hear_it(
+    persons,
+):
+    """Grant is no member of the unit and the only one here who shares."""
+    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
+    alone = {"sharing": ("grant_carver",), "members": (MILES, GRANT)}
+    for people, named in ((("miles_novak",), "a home of theirs"),
+                          (("miles_novak", "grant_carver"), "Home")):
+        out = await _location_query(persons, mobility, people=people, **alone)("places", name="Chi")
+        assert out["people"][0]["places"][0]["name"] == named
+
+
+async def test_the_room_is_told_nothing_of_who_in_it_does_not_share(persons):
+    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
+    tool = _location_query(persons, mobility, members=(MILES, GRANT, STRANGER))
+    assert len((await tool("places"))["people"]) == 2
+    assert ("places", "outsider") not in mobility.calls
 
 
 async def test_location_query_unwired_is_unavailable_not_nothing_found(persons):
@@ -418,7 +417,7 @@ async def test_every_non_ok_status_carries_a_note(persons):
             ("places",), {"name": "Miles"},
         ),
         "refused": (
-            _location_query(persons, empty, members=(MILES, STRANGER)), ("places",), {},
+            _location_query(persons, empty, members=(MILES,), location=False), ("places",), {},
         ),
         "not_found": (
             _location_query(persons, empty, members=(MILES,)), ("places",), {"name": "Nobody"},

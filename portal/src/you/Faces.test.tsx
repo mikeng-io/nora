@@ -33,7 +33,7 @@ async function open(at = "/", { late = false, visible = true }: { late?: boolean
   const page = (path: string, what: ReactNode) => createRoute({ getParentRoute: () => top, path, staticData: { called: "Nora" }, component: () => what });
   const router = createRouter({ routeTree: top.addChildren([page("/", <><h1>Home</h1><a href="/x">A full page</a></>), page("/next", <><h1>Next</h1><a href="/x">Another page</a></>), page("/empty", null), page("/first", <div className="nothing begins">What will stand here</div>), page("/you", <><h1>You</h1><div hidden><div className="faceq" /></div></>), page("/you/control", <div className="faceq" />), page("/loading", <div className="tacked" />), page("/window", <><a href="/x">A page</a><dialog open>A picture</dialog></>), ...BESIDE.map((what) => page(`/${what}`, <><a href="/x">A page</a><p className={what} /></>))]), history: createMemoryHistory({ initialEntries: [at] }) });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>); });
-  await vi.waitFor(() => onceDone(() => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")), 5_000);
+  await vi.waitFor(() => onceDone(() => expect(client.getQueryState(["recognition"])?.status).not.toBe("pending")));
   await rest();
   return (to: string) => act(async () => { await router.navigate({ to: to as never }); await new Promise((go) => setTimeout(go, 20)); });
 }
@@ -43,7 +43,7 @@ const card = () => box.querySelector(".faceask");
 const press = (name: string) => act(async () => { [...box.querySelectorAll("button")].find((b) => (b.getAttribute("aria-label") ?? b.textContent) === name)!.click(); await new Promise((go) => setTimeout(go, 20)); });
 
 // The code steps read this field's module when they are shown, which on a busy machine outlasts a wait.
-beforeAll(() => import("../gate/PhoneField"), 30_000);
+beforeAll(() => import("../gate/PhoneField"));
 
 beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
@@ -130,11 +130,11 @@ test("a yes asks for fresh proof, and is not said before it", async () => {
   await open();
   await press("Yes");
   expect(sent).toEqual(["turn_on_recognition"]);
-  await vi.waitFor(() => onceDone(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()), 15_000);
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector("[role=dialog] #acct")).not.toBeNull()));
   // One question at a time: its own waits meanwhile, and stands there again for whoever leaves the other.
   expect(card()!.matches("[hidden]")).toBe(true);
   await press(t("proof.leave"));
-  await vi.waitFor(() => onceDone(() => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])), 15_000);
+  await vi.waitFor(() => onceDone(() => expect([box.querySelector("[role=dialog]"), card()!.matches("[hidden]"), card()!.textContent!.includes(t("faces.title"))]).toEqual([null, false, true])));
   expect(sent).toEqual(["turn_on_recognition"]);
 });
 
@@ -149,7 +149,7 @@ test.each([["Yes", "faces.saidYes", "faces.afterYes"], ["No", "faces.saidNo", "f
   const go = await open();
   await press(name);
   expect([card()?.textContent?.includes(t(title)), card()?.textContent?.includes(t(after)), card()!.querySelector(".yesno")]).toEqual([true, true, null]);
-  await vi.waitFor(() => expect(card()!.contains(document.activeElement)).toBe(true), 15_000);
+  await vi.waitFor(() => expect(card()!.contains(document.activeElement)).toBe(true));
   await go("/you");
   expect(card()).toBeNull();
   await go("/");
@@ -202,7 +202,7 @@ test("it never stands beside what a first day shows, nor before the page is ther
   await go("/loading");
   expect(card()).toBeNull();
   await go("/");
-  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])), 2_000);
+  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])));
   await go("/first");
   expect(card()).toBeNull();
 });
@@ -211,7 +211,7 @@ test("it never comes into a page that stands already: a late answer waits for th
   const go = await open("/", { late: true });
   expect([card(), localStorage.getItem("nora/faces-asked")]).toEqual([null, null]);
   await go("/next");
-  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])), 2_000);
+  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])));
 });
 
 test("it waits while a page has no content of its own yet, then appears after the page arrives", async () => {
@@ -225,7 +225,7 @@ test("it waits while a page has no content of its own yet, then appears after th
     box.querySelector("main")!.appendChild(page);
     await new Promise((go) => setTimeout(go, 20));
   });
-  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])), 2_000);
+  await vi.waitFor(() => onceDone(() => expect([!!card(), localStorage.getItem("nora/faces-asked")?.split(" ")[0]]).toEqual([true, people.you.id])));
 });
 
 test("it counts as asked only once the row with Yes and No is in view, not when 2 px peek in", async () => {
@@ -239,7 +239,7 @@ test("it counts as asked only once the row with Yes and No is in view, not when 
   await open("/", { visible: false });
   expect([!!card(), localStorage.getItem("nora/faces-asked")]).toEqual([true, null]);
   await act(async () => { seenWatch.forEach((tell) => tell(true, 1)); });
-  await vi.waitFor(() => onceDone(() => expect(localStorage.getItem("nora/faces-asked")?.split(" ")[0]).toBe(people.you.id)), 2_000);
+  await vi.waitFor(() => onceDone(() => expect(localStorage.getItem("nora/faces-asked")?.split(" ")[0]).toBe(people.you.id)));
 });
 
 test("closing at the foot does not send focus to an off-screen link at the top", async () => {

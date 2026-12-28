@@ -761,20 +761,18 @@ class IdentityAccess:
         """A read waits for no writer: no managed mutation lock is held. The grant store keeps
         an answer only if no grant write overlapped it, else every verdict is unavailable and
         each room's members are `None` (deny)."""
-        try:
-            circles = await self._presence_accounts.current_circles()
-        except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
-            circles = {}
+        accounts = self._presence_accounts
+        circles = {} if accounts is None else await accounts.circles_or_none()
         identities = await self._bindings.persons()
         # A portal room is asked nothing: its people are its holder alone. The lists come before
         # the people, because one that is just taken over lowers its count last.
         asked = tuple(s for s in scopes if split_room_scope_id(s.id)[0] != PORTAL)
         listed_unnamed = await rooms_with_unnamed(self._bindings, self._topology, asked)
         views = iter(await self._views(asked, identities))
-        aliases = {}
-        for identity in identities:
-            for former in await self._bindings.former_persons(identity.person_id):
-                aliases[former] = identity.person_id
+        standings = await self._bindings.standings_of([i.person_id for i in identities])
+        aliases = {former: standing.identity_ids[0]
+                   for standing in standings.values() for former in standing.identity_ids[1:]}
+        rosters = await self._bindings.rosters_of(asked)
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
@@ -793,8 +791,9 @@ class IdentityAccess:
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
             present[scope.id] = (members[scope.id] or frozenset()) & {
                 aliases.get(row.person_id, row.person_id)
-                for row in await self._bindings.members_of(scope)}
+                for row in rosters[scope]}
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,
-            tuple(p for p in circles.values() if p), aliases, unknown, unnamed)
+            tuple(p for p in (circles or {}).values() if p), aliases, unknown, unnamed,
+            circles_unread=circles is None)

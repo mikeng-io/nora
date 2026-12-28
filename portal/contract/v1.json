@@ -15105,6 +15105,7 @@
       "camera_off": "#/components/schemas/calls.from_page.CameraOff",
       "hang_up": "#/components/schemas/calls.from_page.HangUp",
       "heard": "#/components/schemas/calls.from_page.Heard",
+      "name_face": "#/components/schemas/calls.from_page.NameFace",
       "picture": "#/components/schemas/calls.from_page.Picture",
       "stay": "#/components/schemas/calls.from_page.Stay",
       "thats_me": "#/components/schemas/calls.from_page.ThatsMe"
@@ -15120,6 +15121,9 @@
      },
      {
       "$ref": "#/components/schemas/calls.from_page.ThatsMe"
+     },
+     {
+      "$ref": "#/components/schemas/calls.from_page.NameFace"
      },
      {
       "$ref": "#/components/schemas/calls.from_page.Heard"
@@ -15193,6 +15197,37 @@
     "title": "Heard",
     "type": "object"
    },
+   "calls.from_page.NameFace": {
+    "additionalProperties": false,
+    "description": "The person says who one in view is whom she does not know. It holds for this call.",
+    "properties": {
+     "name": {
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "^[\\w '\u2019.\u00b7-]*[^\\W\\d_][\\w '\u2019.\u00b7-]*$",
+      "title": "Name",
+      "type": "string"
+     },
+     "number": {
+      "description": "The face's number in `faces`.",
+      "minimum": 1,
+      "title": "Number",
+      "type": "integer"
+     },
+     "type": {
+      "const": "name_face",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "type",
+     "number",
+     "name"
+    ],
+    "title": "NameFace",
+    "type": "object"
+   },
    "calls.from_page.Picture": {
     "additionalProperties": false,
     "description": "The newest picture of the camera, at most one a second.",
@@ -15260,6 +15295,7 @@
       "line": "#/components/schemas/calls.to_page.Line",
       "looked": "#/components/schemas/calls.to_page.Looked",
       "looking": "#/components/schemas/calls.to_page.Looking",
+      "name_refused": "#/components/schemas/calls.to_page.NameRefused",
       "opened": "#/components/schemas/calls.to_page.Opened",
       "quiet": "#/components/schemas/calls.to_page.Quiet",
       "speaking": "#/components/schemas/calls.to_page.Speaking",
@@ -15291,6 +15327,9 @@
      },
      {
       "$ref": "#/components/schemas/calls.to_page.Faces"
+     },
+     {
+      "$ref": "#/components/schemas/calls.to_page.NameRefused"
      },
      {
       "$ref": "#/components/schemas/calls.to_page.Asked"
@@ -15387,6 +15426,11 @@
       "title": "Box",
       "type": "array"
      },
+     "by_caller": {
+      "description": "Whether the name is only what `name_face` said, which can be said anew.",
+      "title": "By Caller",
+      "type": "boolean"
+     },
      "joined": {
       "description": "How it was found to be the face of the picture before: it looks like it, or it is too turned to compare and is where that was.",
       "enum": [
@@ -15467,6 +15511,7 @@
     "required": [
      "number",
      "name",
+     "by_caller",
      "box",
      "joined",
      "pictures",
@@ -15669,6 +15714,31 @@
      "words"
     ],
     "title": "Looking",
+    "type": "object"
+   },
+   "calls.to_page.NameRefused": {
+    "description": "What `name_face` said is not taken.",
+    "properties": {
+     "reason": {
+      "description": "`member`: somebody of the unit is called so, and only their own consent has her know them by face.",
+      "enum": [
+       "member",
+       "unavailable"
+      ],
+      "title": "Reason",
+      "type": "string"
+     },
+     "type": {
+      "const": "name_refused",
+      "default": "name_refused",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ],
+    "title": "NameRefused",
     "type": "object"
    },
    "calls.to_page.Opened": {

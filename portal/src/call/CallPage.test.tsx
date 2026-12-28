@@ -7,7 +7,7 @@ import { api } from "../api/client";
 import { readNewest } from "../api/newest";
 import { ownStorage, unsent } from "../conversation/unsent";
 import { present } from "../shell/session";
-import { call, ended, type Call } from "./calling";
+import { call, ended, shownBy, type Call } from "./calling";
 import { CallEnded, CallKey } from "./CallKey";
 import CallPage, { seenBy } from "./CallPage";
 import type { Offer } from "./messages";
@@ -20,7 +20,7 @@ vi.mock("../api/newest", () => ({ readNewest: vi.fn(async () => {}) }));
 const OFFER: Offer = { id: "call", provider: "Example", knows_faces: true, quiet_seconds: 30, longest_seconds: 600 };
 const OPEN: Call = {
   offer: OFFER, step: "open", refused: null, mood: "awake", seeking: false, mic: true, micRefused: null, voice: true, camera: null, coming: false, cameraRefused: null, outputs: [], output: "default",
-  said: [{ id: "a", by: "person", text: "Who is coming?", state: "settled" }, { id: "b", by: "nora", text: "Three so far, and", state: "cut_off" }], view: null, faces: null, me: null, asked: {}, quiet: null,
+  said: [{ id: "a", by: "person", text: "Who is coming?", state: "settled" }, { id: "b", by: "nora", text: "Three so far, and", state: "cut_off" }], view: null, faces: null, me: null, who: null, asked: {}, quiet: null,
 };
 let root: Root, box: HTMLElement;
 beforeEach(() => {
@@ -151,7 +151,7 @@ test("back in the conversation it says why the call ended, and its lines are rea
 });
 
 type Face = NonNullable<Call["faces"]>["faces"][number];
-const FACE: Face = { number: 1, name: "Ada", box: [0.1, 0.2, 0.2, 0.3], joined: "likeness", pictures: 4, steady: 0.91, likeness: 0.71, score: 0.94, turn: 0.1, sharpness: 210, size: 120 };
+const FACE: Face = { number: 1, name: "Ada", by_caller: false, box: [0.1, 0.2, 0.2, 0.3], joined: "likeness", pictures: 4, steady: 0.91, likeness: 0.71, score: 0.94, turn: 0.1, sharpness: 210, size: 120 };
 const faces = (...some: Partial<Face>[]): NonNullable<Call["faces"]> => ({ type: "faces", took_seconds: 0.041, faces: some.map((f) => ({ ...FACE, ...f })) });
 
 test("the marks that she is given are on the caller's own picture, turned round with it where that is a mirror", async () => {
@@ -183,4 +183,48 @@ test("the nerd view shows what was measured on the large picture, and is remembe
 test("where faces are not known there is no nerd view", async () => {
   await show({ ...OPEN, offer: { ...OFFER, knows_faces: false }, camera: camera() });
   expect(key("Nerd view")).toBeUndefined();
+});
+
+const who = (state: NonNullable<Call["who"]>["state"], name = ""): Call["who"] => ({ number: 2, name, state });
+const typed = (name: string) => act(async () => {
+  const field = box.querySelector<HTMLInputElement>("#call-who")!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, name);
+  field.dispatchEvent(new Event("input", { bubbles: true }));
+});
+
+test("a press on a face she does not know asks who it is, and one she knows by herself has none", async () => {
+  await show({ ...OPEN, camera: camera(), faces: faces({}, { number: 2, name: null, likeness: null, box: [0.6, 0.2, 0.2, 0.3] }, { number: 3, name: "Paul", by_caller: true }) });
+  expect(key("Say who face 1 is")).toBeUndefined();
+  expect(key("Say anew who Paul is")).toBeDefined();
+  expect(box.querySelector(".callyours")!.textContent).toContain("Press a face to say who it is.");
+  await press("Say who face 2 is");
+  expect(box.querySelector("label")!.textContent).toBe("Who is this?");
+  expect(box.querySelector(".callwho")!.textContent).toContain("For this call only");
+  expect(key("Name them")!.getAttribute("aria-disabled")).toBe("true");
+  await typed("Paul; (2)");
+  expect(box.querySelector<HTMLInputElement>("#call-who")!.value).toBe("Paul 2");
+  expect(key("Name them")!.getAttribute("aria-disabled")).not.toBe("true");
+  await press("Not now");
+  expect(box.querySelector(".callwho")).toBeNull();
+});
+
+test("faces are pressed only where their picture shows", async () => {
+  await show({ ...OPEN, camera: camera(), faces: faces({ name: null, likeness: null }) });
+  await press("Hidden");
+  expect(key("Say who face 1 is")).toBeUndefined();
+});
+
+test("how a name went is said, and why it was not taken", async () => {
+  const said = async (now: Call["who"]) => { await show({ ...OPEN, camera: camera(), who: now }); return box.querySelector(".callnotes")!.textContent; };
+  expect(await said(who("looking", "Paul"))).toBe("Nora looks at that face.");
+  expect(await said(who("member", "Theo"))).toContain("A member here is called Theo");
+  expect(await said(who("missed", "Paul"))).toContain("Nora couldn't give Paul to that face");
+});
+
+test("a name is settled by the picture that has it, and by nobody else's", () => {
+  const now: Call = { ...OPEN, camera: camera(), who: who("looking", "Paul") };
+  expect(shownBy(now, faces({ name: "Paul" }))).not.toHaveProperty("who");
+  expect(shownBy(now, faces({ name: "Paul", by_caller: true }))).toMatchObject({ who: null });
+  expect(shownBy(now, { type: "name_refused", reason: "member" })).toMatchObject({ who: { name: "Paul", state: "member" } });
+  expect(shownBy({ ...now, who: null }, { type: "name_refused", reason: "member" })).toEqual({});
 });

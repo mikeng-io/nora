@@ -32,7 +32,7 @@ async function open(apps: object[] | null) {
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router} /></QueryClientProvider>));
   await act(async () => void (await router.navigate({ to: "/health" })));
 }
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 10_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const menu = () => [...box.querySelectorAll(".rail a.nav")].map((a) => a.textContent);
 /** Types a word into «Go to». */
 const find = (word: string) => act(async () => {

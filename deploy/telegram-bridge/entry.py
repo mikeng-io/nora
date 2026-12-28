@@ -68,6 +68,7 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
         metrics=Metrics(),
         effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
     publisher = asyncio.ensure_future(bridge.publish())
+    clearing = asyncio.ensure_future(bridge.keep_clearing())
     runner = web.AppRunner(bridge.routes(), access_log=None)
     await runner.setup()
     await web.TCPSite(runner, "0.0.0.0", cfg.port).start()  # noqa: S104 — private nora network, token-authed
@@ -79,6 +80,7 @@ async def run(cfg: TelegramBridgeConfig, env: dict[str, str]) -> None:
     finally:
         await end_serving(runner, bridge.records)
         publisher.cancel()
+        clearing.cancel()
         await bridge.close()
         await engine.dispose()
 

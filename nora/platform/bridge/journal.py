@@ -9,8 +9,11 @@ import contextlib
 import json
 import logging
 import os
+import shutil
 import zlib
-from collections.abc import Awaitable, Callable
+from bisect import bisect_left
+from collections.abc import Awaitable, Callable, Collection
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,8 +25,16 @@ JOURNAL_RETRY_SECONDS = 10.0
 MOST_HELD = 10_000
 
 
+#: What a copy of the journal has to leave free on its disk, for what arrives meanwhile.
+LEFT_FREE = 16 * 1024 * 1024
+
+
 class JournalError(RuntimeError):
     """Capture is durably broken — the supervising bridge must stop upstream."""
+
+
+class NoRoomError(JournalError):
+    """A copy of the journal would fill its disk. Capture goes on."""
 
 
 def _transition_of(
@@ -46,6 +57,33 @@ def _transition_of(
 def _line(record: dict[str, Any]) -> bytes:
     payload = json.dumps(record, separators=(",", ":")).encode()
     return b"%d %d %b\n" % (len(payload), zlib.crc32(payload), payload)
+
+
+def replace_durably(new: Path, path: Path) -> None:
+    """Put a file that is synced already in the place of another, for good."""
+    os.replace(new, path)
+    folder = os.open(path.parent, os.O_RDONLY)
+    try:
+        os.fsync(folder)
+    finally:
+        os.close(folder)
+
+
+@dataclass(frozen=True)
+class ShorterJournal:
+    """A copy of a journal's first `upto` bytes without the lines `gone`, not in its place yet."""
+
+    path: Path
+    upto: int
+    gone: tuple[int, ...]
+
+    def drop(self) -> None:
+        """Take it away wherever it did not become the journal: it may fill the disk."""
+        with contextlib.suppress(OSError):
+            self.path.unlink(missing_ok=True)
+
+    def gone_before(self, place: int) -> int:
+        return bisect_left(self.gone, place)
 
 
 class Journal:
@@ -124,7 +162,8 @@ class Journal:
         size = self._path.stat().st_size if self._path.exists() else 0
         end = self._end
         if end is None or size < end or (size > end and not self.unwritable):
-            _records, end, _damage = _whole_lines(self._path.read_bytes() if size else b"")
+            _records, ends, _damage = _whole_lines(self._path.read_bytes() if size else b"")
+            end = ends[-1] if ends else 0
         if size > end:
             log.warning("journal %s: truncating torn tail of %d bytes", self._path, size - end)
             os.truncate(self._path, end)
@@ -155,7 +194,7 @@ class Journal:
             raise JournalError(f"journal cannot be read: {type(exc).__name__}") from exc
         if self.unwritable and self._end is not None:
             data = data[:self._end]  # a write that failed is no record, however whole it looks
-        records, _end, damage = _whole_lines(data)
+        records, _ends, damage = _whole_lines(data)
         self._unreadable = damage is not None
         if damage is not None:
             raise JournalError(
@@ -163,11 +202,80 @@ class Journal:
                 "refusing to replay past it")
         return [*records, *self._held]
 
+    # ---- shortening: all but the last step beside the loop, for lines are only ever added -------
 
-def _whole_lines(data: bytes) -> tuple[list[dict[str, Any]], int, int | None]:
-    """The records, where the last whole line ends, and where damage begins before another line."""
+    def settled(self) -> int | None:
+        """Where its last line ends, None while that is not known or a line waits in memory."""
+        return None if self.broken or self._held else self._end
+
+    def lines(self, upto: int) -> tuple[list[dict[str, Any]], list[int]]:
+        """The records of its first `upto` bytes and where the line of each ends."""
+        try:
+            with self._path.open("rb") as fh:
+                records, ends, damage = _whole_lines(fh.read(upto))
+        except OSError as exc:
+            raise JournalError(f"journal cannot be read: {type(exc).__name__}") from exc
+        if damage is not None or (ends[-1] if ends else 0) != upto:
+            raise JournalError("journal is not whole; nothing is taken out of it")
+        return records, ends
+
+    def _shorter(self, upto: int = 0, gone: Collection[int] = ()) -> ShorterJournal:
+        return ShorterJournal(
+            self._path.with_name(self._path.name + ".shorter"), upto, tuple(sorted(gone)))
+
+    def drop_leftover(self) -> None:
+        """Take away the copy that a stop in the middle left."""
+        self._shorter().drop()
+
+    def without(self, gone: Collection[int], ends: list[int]) -> ShorterJournal:
+        """Write the copy that lacks the lines `gone`; the journal stays as it is."""
+        out = set(gone)
+        shorter = self._shorter(ends[-1], out)
+        size = sum(end - start for i, (start, end) in enumerate(
+            zip([0, *ends], ends, strict=False)) if i not in out)
+        try:
+            if shutil.disk_usage(self._path.parent).free < size + LEFT_FREE:
+                raise NoRoomError("the disk has no room for a copy of the journal")
+            with self._path.open("rb") as fh, shorter.path.open("wb") as new:
+                for i, (start, end) in enumerate(zip([0, *ends], ends, strict=False)):
+                    line = fh.read(end - start)
+                    if i not in out:
+                        new.write(line)
+                new.flush()
+                os.fsync(new.fileno())
+        except BaseException as exc:
+            shorter.drop()
+            if isinstance(exc, OSError):
+                raise JournalError(f"journal copy failed: {type(exc).__name__}") from exc
+            raise
+        return shorter
+
+    def put_in_place(self, shorter: ShorterJournal) -> None:
+        """Take the copy for the journal, with what was added since. Raises, and leaves the journal
+        as it was, unless all of that is on disk."""
+        end = self.settled()
+        try:
+            if end is None or self._path.stat().st_size != end or end < shorter.upto:
+                raise JournalError("journal changed otherwise than by new lines; it stays")
+            with self._path.open("rb") as fh, shorter.path.open("ab") as new:
+                fh.seek(shorter.upto)
+                new.write(fh.read())
+                new.flush()
+                os.fsync(new.fileno())
+                now = new.tell()
+            replace_durably(shorter.path, self._path)
+        except OSError as exc:
+            raise JournalError(f"journal not shortened: {type(exc).__name__}") from exc
+        finally:
+            shorter.drop()
+        self._end, self._transitions = now, None
+
+
+def _whole_lines(data: bytes) -> tuple[list[dict[str, Any]], list[int], int | None]:
+    """The records, where each whole line ends, and where damage begins before another line."""
     records: list[dict[str, Any]] = []
-    pos, end, damage = 0, 0, None
+    ends: list[int] = []
+    pos, damage = 0, None
     while (nl := data.find(b"\n", pos)) >= 0:
         try:
             size, crc, payload = data[pos:nl].split(b" ", 2)
@@ -178,8 +286,9 @@ def _whole_lines(data: bytes) -> tuple[list[dict[str, Any]], int, int | None]:
             if nl + 1 >= len(data):
                 break
             damage = pos if damage is None else damage
-        pos = end = nl + 1
-    return records, end, damage
+        pos = nl + 1
+        ends.append(pos)
+    return records, ends, damage
 
 
 async def until_writable(

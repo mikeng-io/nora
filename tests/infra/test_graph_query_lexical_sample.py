@@ -3,6 +3,7 @@ from datetime import timedelta
 
 import sqlalchemy as sa
 
+from nora.domain.clearance import for_nobody
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.memory import GraphReadTime
 from nora.memory.adapters.query_engine_search import (
@@ -29,7 +30,7 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
     rows = 32_768
     rooms = frozenset(f"room:{index}" for index in range(32))
     scope = RetrievalScope(UNIT, ROOM, False, frozenset(), frozenset(), None, {},
-                           search_rooms=rooms)
+                           clearance=for_nobody(rooms))
     async with scenario.engine.begin() as conn:
         # Seed the derived plane directly. Oracle and real read tests exercise admission.
         args = {"unit": UNIT, "rows": rows}

@@ -29,7 +29,7 @@ async function open(address: string) {
   router.subscribe("onBeforeNavigate", () => { moves++; });
   return { client, at: () => router.state.location.href, moves: () => moves, go: (to: string) => act(async () => { router.history.push(to); }) };
 }
-const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 2_000 });
+const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); });
 const named = (name: string, tag = "button, a") => [...box.querySelectorAll<HTMLElement>(tag)].find((e) => (e.getAttribute("aria-label") ?? e.textContent) === name)!;
 const press = (el: HTMLElement) => act(async () => { el.focus(); el.click(); });
 const key = (name: string) => act(async () => void document.activeElement!.dispatchEvent(new KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true })));
@@ -148,6 +148,8 @@ test("a tick stays on this device, with its own document only", async () => {
 });
 
 test("paper gets what nobody came near and what is closed, and the page is as it was afterwards", async () => {
+  // A page that is calm for 0.7 s draws the rest by itself. Here that time never passes.
+  vi.spyOn(performance, "now").mockReturnValue(performance.now());
   await open("/documents/doc-hill");
   await shows(() => expect(title()).toBe("The Peak on Sunday"));
   const sheet = () => [...box.querySelectorAll<HTMLDetailsElement>(".docsheet details")].map((d) => d.open);

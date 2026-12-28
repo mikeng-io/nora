@@ -2732,6 +2732,7 @@ CONSTRAINT room_lexeme_state_check CHECK ((state = ANY (ARRAY['live'::text, 'fad
 CONSTRAINT room_name_said_check CHECK ((btrim(name) <> ''::text))
 CONSTRAINT room_roster_member_names_check CHECK (((status = 'ok'::text) OR (member_names IS NULL))),
 CONSTRAINT room_roster_members_check CHECK (((status = 'ok'::text) = (members IS NOT NULL))),
+CONSTRAINT room_roster_outside_check CHECK (((status = 'ok'::text) OR (outside IS NULL))),
 CONSTRAINT room_roster_status_check CHECK ((status = ANY (ARRAY['ok'::text, 'unreadable'::text])))
 CONSTRAINT row_history_op_is_known_check CHECK ((op = ANY (ARRAY['backfill'::text, 'insert'::text, 'update'::text, 'delete'::text]))),
 CONSTRAINT row_history_supersession_is_whole_check CHECK (((superseded_at IS NULL) = (superseded_by IS NULL)))
@@ -6970,6 +6971,7 @@ output_ref jsonb DEFAULT '{}'::jsonb NOT NULL,
 output_tokens bigint,
 output_tokens bigint,
 output_tokens bigint,
+outside jsonb,
 owed_at timestamp with time zone,
 owed_by text,
 owed_line bigint,

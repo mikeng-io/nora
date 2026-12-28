@@ -4,7 +4,7 @@ what is coming tell of it, and as stored plans are given it. The notes are gener
 from __future__ import annotations
 
 import json
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 import sqlalchemy as sa
 
@@ -23,7 +23,9 @@ from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import OTHER_ROOM
 
-TODAY = datetime.now(HKT).date()
+# One moment for all that is asked here, so that a run over midnight has one day.
+NOW = datetime.now(HKT)
+TODAY = NOW.date()
 DAY, NEXT = TODAY + timedelta(days=3), TODAY + timedelta(days=4)
 
 
@@ -39,12 +41,12 @@ async def _plan(world, key: str, title: str, **fields) -> str:
     await world.scenario.claim(key, **{
         "part": "situation", "sort": "plan", "exposure": "external", "origin_room": GROUP_KEY,
         "title": title, "content": {"text": f"A note on: {title}"},
-        "asserted_at": datetime.now(UTC), **fields})
+        "asserted_at": NOW, **fields})
     return key
 
 
 async def _threads(world, viewer: str = A, **asked) -> list:
-    read = await _reads(_Graph(world.scenario), clock=lambda: datetime.now(UTC)).list_threads(
+    read = await _reads(_Graph(world.scenario), clock=lambda: NOW).list_threads(
         viewer, unit=UNIT, **asked)
     assert read.outcome is ReadOutcome.OK and read.payload.complete, read
     return [_to_item(thread) for thread in read.payload.items]
@@ -93,9 +95,9 @@ async def test_the_list_and_what_is_coming_tell_a_plans_day_until_it_is_over(wor
                 valid_to=_end(TODAY - timedelta(days=1)))
     # Without an end it goes on after the day it begins, until it is quiet.
     await _plan(world, "claim:begun", "Quiz", valid_from=_start(TODAY - timedelta(days=40)),
-                asserted_at=datetime.now(UTC) - timedelta(days=41))
+                asserted_at=NOW - timedelta(days=41))
     await _plan(world, "claim:goes-on", "Repair", valid_from=_start(TODAY - timedelta(days=1)),
-                asserted_at=datetime.now(UTC) - timedelta(days=3))
+                asserted_at=NOW - timedelta(days=3))
     await _plan(world, "claim:someday", "Hike")
     await _plan(world, "claim:move", "The move", sort="ongoing", valid_from=_start(DAY))
     told = {thread.title: thread.event for thread in await _threads(world)}
@@ -188,7 +190,7 @@ async def test_a_matter_keeps_its_own_hour_beside_an_errand_and_is_coming_until_
 
 
 async def test_a_plan_that_only_says_when_it_was_noted_takes_the_day_of_its_parts(world):
-    noted = datetime.now(UTC) - timedelta(hours=1)
+    noted = NOW - timedelta(hours=1)
     party = await _plan(world, "claim:party", "The party", valid_from=noted)
     begun = await _plan(world, "claim:noted-part", "Who comes", valid_from=noted)
     names = await _plan(world, "claim:names", "Names", valid_from=_start(DAY), valid_to=_end(DAY))
@@ -218,7 +220,7 @@ async def test_a_plan_told_on_its_own_day_keeps_it_whatever_its_parts_say(world)
 
 
 async def test_a_noted_hour_is_not_the_hour_of_a_step_of_that_day(world, scenario):
-    noted = datetime.now(UTC) - timedelta(minutes=1)
+    noted = NOW - timedelta(minutes=1)
     party = await _plan(world, "claim:party", "The party", valid_from=noted)
     step = await world.intention(ROOM, content="Bring the cake", rests_on=[party])
     async with scenario.engine.begin() as conn:
@@ -238,14 +240,14 @@ async def test_a_part_of_a_matter_nobody_may_see_stands_alone_in_what_is_coming(
 async def test_a_stored_plan_is_given_its_day_by_a_revision_that_can_be_taken_back(
     world, scenario, clean_pg_url, tmp_path, capsys,
 ):
-    told = datetime.now(UTC) - timedelta(days=60)
+    told = NOW - timedelta(days=60)
     dinner = await _plan(world, "claim:dinner", "Dinner", valid_to=_end(DAY), asserted_at=told)
     await world.intention(ROOM, content="Book a table", rests_on=[dinner])
     await _plan(world, "claim:dated", "Release", valid_from=_start(DAY))
     await _plan(world, "claim:over", "Lunch", valid_to=_end(TODAY - timedelta(days=1)))
     await _plan(world, "claim:question", "Who pays", sort="question")
     situations = wire.SqlOpenSituations(scenario.engine)
-    assert [p.id for p in await situations.plans_without_day(datetime.now(UTC), 9)] == [dinner]
+    assert [p.id for p in await situations.plans_without_day(NOW, 9)] == [dinner]
     before = (await _claims(scenario))[dinner]
 
     plan = tmp_path / "days.json"
@@ -314,7 +316,7 @@ async def test_a_stored_plan_is_given_its_place_and_hour_and_keeps_its_place_whe
 async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as_old_as_it_was(
     world, scenario, clean_pg_url, tmp_path,
 ):
-    told = datetime.now(UTC) - timedelta(days=60)
+    told = NOW - timedelta(days=60)
     question = await _plan(world, "claim:soup", "Which soup", sort="question", asserted_at=told,
                            identities=[A])
     going = await _plan(world, "claim:move", "The move", sort="ongoing", asserted_at=told,

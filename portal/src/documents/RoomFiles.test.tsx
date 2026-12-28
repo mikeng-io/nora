@@ -30,7 +30,7 @@ async function open(address: string) {
   return router;
 }
 /** Looks only once the page has settled: what throws inside of `act` takes the redraw that waits there with it. */
-const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 4_000 });
+const shows = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); });
 const names = () => [...box.querySelectorAll(".filename")].map((b) => b.textContent!);
 const notes = () => [...box.querySelectorAll(".note.bad span")].map((n) => n.textContent);
 const further = () => box.querySelector<HTMLButtonElement>(".further");

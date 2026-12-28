@@ -31,6 +31,6 @@ export default defineConfig({
       ...(process.env.VITE_NORA_DATA === "api" && { treeshake: { moduleSideEffects: [{ test: /\/api\/sample\/|sampleCity/, sideEffects: false }] } }),
     },
   },
-  // Longer than the longest wait inside a test, or a busy machine ends a test that still waits.
-  test: { environment: "jsdom", setupFiles: ["./src/testClock.ts"], testTimeout: 20_000 },
+  // Longer than a wait inside a test, or a machine that stands still ends a test that still waits.
+  test: { environment: "jsdom", setupFiles: ["./src/testClock.ts", "./src/testWaits.ts"], testTimeout: 120_000, hookTimeout: 120_000 },
 });

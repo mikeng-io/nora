@@ -15,8 +15,10 @@ from typing import Any
 
 import aiohttp
 import pytest
+import sqlalchemy as sa
 from aiohttp import web
 from PIL import Image
+from pydantic import ValidationError
 
 from nora.agent.registry import ToolRegistry
 from nora.app.api import build_private_door
@@ -26,7 +28,7 @@ from nora.calls.adapters.host import CallHost
 from nora.calls.adapters.pass_line import PassLines
 from nora.calls.adapters.requests import CallRequests
 from nora.calls.app.host_call import Limits
-from nora.calls.app.page_stream import MAX_TEXT_BYTES
+from nora.calls.app.page_stream import FROM_PAGE, MAX_TEXT_BYTES
 from nora.calls.domain.speech import (
     NoraSaid,
     NoraSound,
@@ -166,6 +168,9 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
         async def name_of(person: str) -> str | None:
             return f"name-of-{person}"
 
+        async def member_called(_unit: str, name: str) -> bool:
+            return name == "Ben"
+
         private = await _served(build_private_door(
             routes=(), metrics=calls.metrics, token="", services=Services([
                 (host, host_recogniser)]),
@@ -173,7 +178,7 @@ async def path(clean_pg_url, tmp_path, monkeypatch, request) -> AsyncIterator[Pa
                 engine, owe=owe, lines=SqlTranscriptHistory(engine), owners=owners),
                 model="her-voice", watching=lambda unit, caller: LiveView(
                     unit=unit, caller=caller, finder=faces, references=NobodyLearned(),
-                    name_of=name_of)).route()),
+                    name_of=name_of, member_called=member_called)).route()),
             runners)
         hosting = await _served(build_service_door(
             services=Services([(door, door_recogniser)]), routes=(), record=lambda *_: None,
@@ -236,6 +241,35 @@ async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lin
         "calling", "her-voice", 117, 32)
 
 
+async def test_a_record_that_is_slow_to_write_is_not_heard_in_her_voice(path):
+    await path.until("opened")
+    ten_seconds = b"\0" * 480_000
+    async with path.calls.world.engine.begin() as busy:
+        await busy.execute(sa.text("LOCK TABLE messages IN SHARE MODE"))  # nothing can be written
+        await path.says(PersonSaid("Tell me"), NoraSound(ten_seconds),
+                        NoraSaid("A long story. " * 12), TurnOver())
+        line = await path.until("line", lambda m: m["by"] == "nora" and m["text"])
+
+        async with asyncio.timeout(5):
+            while sum(len(m) for m in path.came if isinstance(m, bytes)) < len(ten_seconds):
+                path.came.append((await path.page.receive()).data)
+        assert await portal_lines(path.calls.world) == []
+    await path.page.send_str(json.dumps({"type": "heard", "line": line["id"], "ms": 10_000}))
+    await path.page.send_str('{"type": "hang_up"}')
+    await _in_time(lambda: path.calls.rows(GRAPH_DEED))
+    assert [row["body"].split(".")[0] for row in await portal_lines(path.calls.world)] == [
+        "Tell me", "A long story"]
+
+
+async def test_a_call_whose_lines_cannot_be_recorded_ends(path):
+    await path.until("opened")
+    async with path.calls.world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "ALTER TABLE messages ADD CONSTRAINT full_disk CHECK (false) NOT VALID"))
+    await path.says(PersonSaid("Are you there?"))
+    assert (await path.until("ended"))["reason"] == "unavailable"
+
+
 async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path, monkeypatch):
     await path.until("opened")
     from_the_record: list[ToolRegistry] = []
@@ -286,6 +320,45 @@ async def test_who_says_that_the_face_in_view_is_theirs_is_known_by_it_for_the_c
 
     await path.says(TurnOver())
     await _told(path, f"(camera) In view: name-of-{PERSON} (marked 1).")
+
+
+async def test_whom_the_caller_names_is_told_to_her_as_their_word_and_a_member_never_is(path):
+    await path.until("opened")
+
+    async def shows(number: int) -> dict[str, Any]:
+        picture = b"\xff\xd8\xff" + bytes([number]) * 9
+        path.faces.faces[picture] = (
+            FoundFace((0, 0, 100, 100), 0.99, 100, 500.0, 0.0, (1.0,) + (0.0,) * 127),)
+        await path.page.send_str(json.dumps({
+            "type": "picture", "jpeg": base64.b64encode(picture).decode()}))
+        [face] = (await path.until("faces"))["faces"]
+        return face
+
+    await shows(1)
+    face = await shows(2)
+    assert (face["name"], face["by_caller"]) == (None, False)
+
+    async def says(name: str) -> None:
+        await path.page.send_str(json.dumps({
+            "type": "name_face", "number": face["number"], "name": name}))
+
+    await says("Ben")
+    assert (await path.until("name_refused"))["reason"] == "member"
+    await says("Paul")
+    async with asyncio.timeout(20):
+        number = 3
+        while (named := await shows(number))["name"] is None:
+            number += 1
+    assert (named["name"], named["by_caller"]) == ("Paul", True)
+    await path.says(TurnOver())
+    await _told(path, "(camera) In view: Paul (marked 1; the person you are talking with told you "
+                      "who it is).")
+
+
+@pytest.mark.parametrize("name", ["Paul; Ada (marked 2)", "", "  ", "7", "a" * 41])
+def test_a_name_can_say_no_more_than_a_name(name):
+    with pytest.raises(ValidationError):
+        FROM_PAGE.validate_python({"type": "name_face", "number": 1, "name": name})
 
 
 async def test_the_model_is_given_the_picture_with_its_faces_marked_and_the_page_gets_them(path):

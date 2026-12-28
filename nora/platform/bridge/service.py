@@ -23,7 +23,12 @@ from nora.platform.bridge import telemetry as bt
 from nora.platform.bridge.actions import stored_request, validate_owner
 from nora.platform.bridge.envelope import Envelope, canonical_digest
 from nora.platform.bridge.intake import EventSetAside, IntakeProducer
-from nora.platform.bridge.journal import JOURNAL_RETRY_SECONDS, Journal, JournalError
+from nora.platform.bridge.journal import (
+    JOURNAL_RETRY_SECONDS,
+    Journal,
+    JournalError,
+    ShorterJournal,
+)
 from nora.platform.bridge.projection import BridgePlacementError
 from nora.platform.bridge.queue import StreamProducer
 
@@ -195,6 +200,8 @@ class JournalPublisher:
         self._has_pending = has_pending
         self._metrics = metrics
         self._offset = 0
+        self._again = 0  # how many of the first lines are only sent again
+        self._shorter: tuple[ShorterJournal, asyncio.Future[None]] | None = None
         self._blocked = self._unread = False
         self._stop = asyncio.Event()
         self._dirty = asyncio.Event()
@@ -222,6 +229,38 @@ class JournalPublisher:
         self._stop.set()
         self._dirty.set()
 
+    async def shorten(self, shorter: ShorterJournal) -> None:
+        """Have the shorter journal put in place between two passes, when no pass counts by the
+        old one. Raises when it could not be; a cancelled wait leaves the journal as it is."""
+        done: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        self._shorter = shorter, done
+        self.wake()
+        try:
+            await done
+        finally:
+            self._shorter = None
+
+    def _take_shorter(self) -> None:
+        if self._shorter is None:
+            return
+        (shorter, done), self._shorter = self._shorter, None
+        if done.done():
+            return
+        try:
+            self._journal.put_in_place(shorter)
+        except JournalError as exc:
+            done.set_exception(exc)
+            return
+        self._offset -= shorter.gone_before(self._offset)
+        self._again -= shorter.gone_before(self._again)
+        if isinstance(self._producer, IntakeProducer):
+            with contextlib.suppress(OSError, JournalError):  # a lost place only means repeats
+                if self._offset:
+                    self._passed(self._journal.recover()[self._offset - 1])
+                else:
+                    self._producer.spool.forget_position()
+        done.set_result(None)
+
     async def _hand_over(self, env: Envelope, *, again: bool) -> str:
         """Hand one event over, in its message's trace; one that is only sent again is counted."""
         if again:
@@ -246,13 +285,14 @@ class JournalPublisher:
         # so a supervised respawn after `close()` is a real restart, not a
         # permanently-poisoned event.
         self._stop = asyncio.Event()
-        again: int | None = None
+        begun = False
         while not self._stop.is_set():
             self._dirty.clear()  # before the reading: what is appended after it wakes this again
+            self._take_shorter()
             try:
                 records = self._read()
-                if again is None:
-                    again = self._begin(records)
+                if not begun:
+                    self._again, begun = self._begin(records), True
             except JournalError as exc:
                 if not self._unread:
                     log.error("hand-over waits for the journal: %s", exc)
@@ -269,7 +309,7 @@ class JournalPublisher:
                 env = Envelope.from_fields(rec["envelope"])
                 try:
                     canonical_id = await self._hand_over(
-                        env, again=self._offset < again and not self._blocked)
+                        env, again=self._offset < self._again and not self._blocked)
                 except EventSetAside:
                     self._offset += 1
                     self._passed(rec)
@@ -285,9 +325,9 @@ class JournalPublisher:
                 if self._on_enqueued is not None:
                     await self._on_enqueued(env, canonical_id)
                 self._passed(rec)
-            if 0 < again <= self._offset:
-                log.info("journal handed over again after the start: %d entries", again)
-                again = 0
+            if 0 < self._again <= self._offset:
+                log.info("journal handed over again after the start: %d entries", self._again)
+                self._again = 0
             if self._retry_pending is not None:
                 await self._retry_pending()
             if isinstance(self._producer, IntakeProducer):

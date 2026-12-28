@@ -66,7 +66,7 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
   await act(async () => { await new Promise((told) => setTimeout(told)); });
   return { held, sent, session, client };
 }
-const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); }, { timeout: 4_000 });
+const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const lever = () => box.querySelector("[aria-labelledby=c-recognition]");

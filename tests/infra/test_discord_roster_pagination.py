@@ -8,7 +8,6 @@ from aiohttp import web
 from nora.platform.discord.roster import DiscordRoster
 
 GUILD = "100000000000000203"
-ROOM = GUILD + "/100000000000000204"
 START = 100000000000001000
 
 
@@ -48,31 +47,27 @@ async def api(aiohttp_server):
 
 async def test_all_pages_are_read_before_a_roster_is_available(api):
     server, state = api
-    roster = await DiscordRoster("generated-token", base_url=str(server.make_url(""))).roster(
-        conversation_id=ROOM,
-    )
-    assert roster.available is True
-    assert roster.members == tuple(frozenset({str(START + i)}) for i in range(1125))
+    rows_read = await DiscordRoster(
+        "generated-token", base_url=str(server.make_url(""))).guild_members(GUILD)
+    assert [row["user"]["id"] for row in rows_read] == [str(START + i) for i in range(1125)]
     assert state["calls"] == [0, START + 999]
 
 
 async def test_an_exactly_full_last_page_needs_an_empty_page_to_establish_completion(api):
     server, state = api
     state["rows"] = rows(1000)
-    roster = await DiscordRoster("generated-token", base_url=str(server.make_url(""))).roster(
-        conversation_id=ROOM,
-    )
-    assert roster.available is True and len(roster.members) == 1000
+    rows_read = await DiscordRoster(
+        "generated-token", base_url=str(server.make_url(""))).guild_members(GUILD)
+    assert len(rows_read) == 1000
     assert state["calls"] == [0, START + 999]
 
 
 async def test_empty_complete_guild_is_distinct_from_an_unavailable_read(api):
     server, state = api
     state["rows"] = []
-    roster = await DiscordRoster("generated-token", base_url=str(server.make_url(""))).roster(
-        conversation_id=ROOM,
-    )
-    assert roster.available is True and roster.members == ()
+    rows_read = await DiscordRoster(
+        "generated-token", base_url=str(server.make_url(""))).guild_members(GUILD)
+    assert rows_read == []
     assert state["calls"] == [0]
 
 
@@ -80,10 +75,9 @@ async def test_empty_complete_guild_is_distinct_from_an_unavailable_read(api):
 async def test_failed_later_page_never_publishes_a_successful_prefix(api, status):
     server, state = api
     state["second_status"] = status
-    roster = await DiscordRoster("generated-token", base_url=str(server.make_url(""))).roster(
-        conversation_id=ROOM,
-    )
-    assert roster.available is False and roster.members == ()
+    rows_read = await DiscordRoster(
+        "generated-token", base_url=str(server.make_url(""))).guild_members(GUILD)
+    assert rows_read is None
     assert state["calls"] == [0, START + 999]
 
 
@@ -96,18 +90,17 @@ async def test_failed_later_page_never_publishes_a_successful_prefix(api, status
 async def test_malformed_or_regressing_later_page_cannot_remove_missing_people(api, body):
     server, state = api
     state["second_body"] = body
-    roster = await DiscordRoster("generated-token", base_url=str(server.make_url(""))).roster(
-        conversation_id=ROOM,
-    )
-    assert roster.available is False and roster.members == ()
+    rows_read = await DiscordRoster(
+        "generated-token", base_url=str(server.make_url(""))).guild_members(GUILD)
+    assert rows_read is None
     assert state["calls"] == [0, START + 999]
 
 
 async def test_a_timed_out_second_page_refuses_the_whole_roster(api):
     server, state = api
     state["pause"] = asyncio.Event()
-    roster = await DiscordRoster(
+    rows_read = await DiscordRoster(
         "generated-token", base_url=str(server.make_url("")), timeout_seconds=0.3,
-    ).roster(conversation_id=ROOM)
-    assert roster.available is False and roster.members == ()
+    ).guild_members(GUILD)
+    assert rows_read is None
     assert state["calls"] == [0, START + 999]

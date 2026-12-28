@@ -8,7 +8,15 @@ from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 
-from nora.calls.app.page_stream import MAX_PICTURE_CHARS, Faces, InView, LineId, Word
+from nora.calls.app.page_stream import (
+    MAX_PICTURE_CHARS,
+    FaceName,
+    Faces,
+    InView,
+    LineId,
+    NameRefused,
+    Word,
+)
 
 #: The private door's address of it.
 PASSES_PATH = "/v1/voice/live-passes"
@@ -113,6 +121,14 @@ class OwnFace(_Told):
     type: Literal["own_face"] = "own_face"
 
 
+class FaceNamed(_Told):
+    """The person said who the one with this number is, whom she does not know."""
+
+    type: Literal["face_named"] = "face_named"
+    number: Annotated[int, Field(ge=1)]
+    name: FaceName
+
+
 class Spent(_Told):
     """What the speech model says one answer took; None where it does not say."""
 
@@ -123,7 +139,7 @@ class Spent(_Told):
 
 FromHost = Annotated[
     Open | Said | HeardSoFar | LineEnded | LookUp | DropLook | Request | Seen | Unseen | OwnFace
-    | Spent,
+    | FaceNamed | Spent,
     Field(discriminator="type")]
 FROM_HOST: TypeAdapter[FromHost] = TypeAdapter(FromHost)
 
@@ -218,6 +234,6 @@ class PassEnded(BaseModel):
 
 FromPass = Annotated[
     PassOpened | Refused | Read | StopLine | LookAnswer | LookShown | RequestState | PeopleInView
-    | PictureFaces | PassEnded,
+    | PictureFaces | NameRefused | PassEnded,
     Field(discriminator="type")]
 FROM_PASS: TypeAdapter[FromPass] = TypeAdapter(FromPass)

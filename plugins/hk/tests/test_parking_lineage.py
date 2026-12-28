@@ -10,6 +10,8 @@ from nora_hk.plugin import PLUGIN
 from nora_hk.sources import HkSources
 from nora_hk.testing import CannedNearbyParking
 
+from nora.agent.room import Room
+from nora.testing import FakeRosterSource
 from nora.testing.eval_backends import CannedRouteSource
 from tests.integration.test_managed_presence import PERSON
 from tests.integration.test_managed_presence import case as case
@@ -48,3 +50,25 @@ async def test_implicit_parking_rechecks_after_provider_await(case, location):
                                              operation_id="generated-search-hold")
     positive = _tools(location.deps, CannedRouteSource())
     assert (await positive["parking_search"]())["status"] == "ok"
+
+
+async def test_implicit_parking_uses_a_position_only_where_it_may_be_told(case, location):
+    """The switch of the room decides it, and an unknown account there changes nothing."""
+    here = location.deps.room
+    crowd = Room(platform="signal", conversation_id="generated-location-room",
+                 access=location.access, roster_source=FakeRosterSource(groups={
+                     "generated-location-room": (
+                         frozenset({"+85290000140"}), frozenset({"generated-unknown"}))}))
+    unread = Room(platform="signal", conversation_id="generated-location-room",
+                  access=location.access, roster_source=FakeRosterSource(fail=True))
+    lineage = location.deps.lineage
+    rooms = tuple(replace(facts, location=False) for facts in lineage.rooms)
+    off = replace(lineage, rooms=rooms, _by_id={})
+    for room, asked, status, words in (
+        (here, lineage, "ok", ""), (crowd, lineage, "ok", ""),
+        (here, off, "unavailable", "can't use anyone's position"),
+        (unread, lineage, "unavailable", "can't confirm who's here"),
+    ):
+        tools = _tools(replace(location.deps, room=room, lineage=asked), CannedRouteSource())
+        told = await tools["parking_search"]()
+        assert told["status"] == status and words in told["note"], told

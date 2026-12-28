@@ -310,13 +310,14 @@ def face_finder(cfg):
     return HttpFaceFinder(cfg.url, timeout_seconds=cfg.timeout_seconds)
 
 
-def live_views(cfg, *, references, name_of):
+def live_views(cfg, *, references, name_of, member_called):
     """What makes the view of one live call for its unit: `cfg` is `[media.recognition]`."""
     from nora.media.app.live_view import LiveView
 
     finder = face_finder(cfg)
     return lambda unit, caller: LiveView(
-        unit=unit, caller=caller, finder=finder, references=references, name_of=name_of)
+        unit=unit, caller=caller, finder=finder, references=references, name_of=name_of,
+        member_called=member_called)
 
 
 def recognition(

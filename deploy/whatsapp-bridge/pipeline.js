@@ -20,7 +20,6 @@ import { parseEvent } from './normalize.js';
 
 const ENQUEUE_TIMEOUT_MS = 15000;
 const DRAIN_BUDGET = 500;        // journal records per drain pass
-const COMPACT_AFTER = 1000;      // records beyond which a drained spool rewrites
 const RECEIPT_RETRYABLE = new Set(['unavailable', 'not_connected']);
 
 function withTimeout(promise, ms, label) {
@@ -432,12 +431,6 @@ export function createPipeline({
       if (done >= DRAIN_BUDGET) { drainAgain = true; break; }
       if (!(await drainItem(item))) break;
       done += 1;
-    }
-    if (done > 0 || plan.work.length === 0) {
-      const post = journal.plan(journal.recover());
-      if (!post.pendingEnqueues && !post.pendingReceipts && post.records > COMPACT_AFTER) {
-        journal.compact(journal.compactable(journal.recover()));
-      }
     }
   }
 

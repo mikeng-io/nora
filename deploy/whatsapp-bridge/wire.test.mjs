@@ -345,12 +345,13 @@ function onAFullDisk(t, during) {
   try { during(); } finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
 }
 
-test('a full disk: what is held goes on, is written first, and leaves no half line', (t) => {
+test('a full disk: what is held goes on, is written first, and leaves no half line', async (t) => {
   const dir = tmpDir();
   try {
     const file = path.join(dir, 'j.log');
     const j = new Journal(file, { mostHeld: 2 });
     j.append({ a: 1 });
+    let shortened;
     onAFullDisk(t, () => {
       j.append({ b: 2 }, { hold: true });
       j.append({ c: 3 }, { hold: true });
@@ -358,14 +359,19 @@ test('a full disk: what is held goes on, is written first, and leaves no half li
       assert.deepEqual(j.recover(), [{ a: 1 }, { b: 2 }, { c: 3 }]);
       assert.throws(() => j.append({ d: 4 }, { hold: true }), JournalError); // memory is full too
       assert.throws(() => j.append({ d: 4 }), JournalError);
-      j.compact([{ a: 1 }]);                                                 // would write them twice
+      shortened = j.without(new Set([0]), 1);
     });
+    assert.equal(await shortened, false, 'what waits in memory would be written twice');
     j.append({ e: 5 });
     assert.equal(j.unwritable, false);
     assert.deepEqual(new Journal(file).recover(), [{ a: 1 }, { b: 2 }, { c: 3 }, { e: 5 }]);
-    j.compact([{ e: 5 }]);
+    const taking = j.without(new Set([0, 1, 2]), 4);
     j.append({ f: 6 });
+    assert.equal(await taking, true);
+    assert.equal(await j.without(new Set(), 2), true, 'it knows where the shorter one ends');
     assert.deepEqual(new Journal(file).recover(), [{ e: 5 }, { f: 6 }]);
+    j.append({ g: 7 });
+    assert.deepEqual(new Journal(file).recover(), [{ e: 5 }, { f: 6 }, { g: 7 }]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
@@ -396,25 +402,6 @@ test('plan() phases: enqueue-pending, receipt-pending, settled — in order', ()
   assert.equal(plan.pendingReceipts, 2);
   assert.equal(plan.work[0].enqueued.stream_id, '1-1');
   assert.equal(plan.work[1].enqueued, null);
-});
-
-test('compactable() keeps pending receipts and their markers, drops settled', () => {
-  const j = new Journal('/nonexistent');
-  const records = [
-    { probe: true },
-    { envelope: { event_id: 'v1:done' } },
-    { enqueued: { event_id: 'v1:done', stream_id: '1-0', orig_event_id: 'v1:done' } },
-    { envelope: { event_id: 'v1:pending' }, react: { emoji: '👍' } },
-    { enqueued: { event_id: 'v1:pending', stream_id: '1-1', orig_event_id: 'v1:pending' } },
-    { ambiguous: { stanza_id: 'X' } },
-  ];
-  const keep = j.compactable(records);
-  const kinds = keep.map((r) => Object.keys(r)[0]);
-  // The settled v1:done pair and the probe drop; the pending receipt keeps
-  // its envelope AND its enqueued marker (orig alias owns the action).
-  assert.deepEqual(kinds, ['envelope', 'enqueued', 'ambiguous']);
-  assert.equal(keep[0].envelope.event_id, 'v1:pending');
-  assert.equal(keep[1].enqueued.orig_event_id, 'v1:pending');
 });
 
 test('journal capacity refuses instead of dropping oldest', () => {

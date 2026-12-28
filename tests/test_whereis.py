@@ -1,23 +1,27 @@
 """`whereis` and its fail-closed disclosure seam.
 
 `test_whereis_refuses_to_disclose_outside_the_circle` proves the gate through
-the real `PresenceStore`: a room with an outsider receives a refusal.
+the real `PresenceStore`: somebody outside the circle hears nothing of who is not in the room.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime
 
 import pytest
 
+from nora.agent.clearance import Readers
 from nora.agent.room import Room
-from nora.agent.whereis import Circle, DisclosureGuard, Whereis, check_disclosure_invariant
+from nora.agent.whereis import Circle, Whereis
+from nora.domain.lineage import PORTAL, LiveRoom
 from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
+from tests.builders import room_lineage
 from tests.fixtures.presence_places import PLACE_UNIT, registered_place_store
 
 GROUP = "Lf2L9zqeNUahRsOz6BA+sTB8aWfbuvqu9vOhpvmJi34="
@@ -80,12 +84,37 @@ def _room(persons, *, members, fail=False, tagger=None):
 
 
 def _whereis(persons, store, *, members, fail=False, tagger=None, metrics=None,
-             refresher=None, geocoder=None, location_trusted=False):
-    return Whereis(
-        room=_room(persons, members=members, fail=fail, tagger=tagger),
-        circle=CIRCLE, presence=store, refresher=refresher, geocoder=geocoder, unit=PLACE_UNIT,
-        location_trusted=location_trusted, metrics=metrics,
+             refresher=None, geocoder=None, location=True, circle=None,
+             people=("miles_novak", "grant_carver", "pat_ho"), elsewhere=()):
+    room = _room(persons, members=members, fail=fail, tagger=tagger)
+    return _Asked(
+        persons, location, people, elsewhere, room=room, circle=circle or CIRCLE,
+        presence=store, refresher=refresher, geocoder=geocoder,
+        unit=PLACE_UNIT, metrics=metrics,
     )
+
+
+async def _cleared(persons, room, *, location=True, circles=(CIRCLE,),
+                   people=("miles_novak", "grant_carver", "pat_ho"), elsewhere=()):
+    view = await room.scope()
+    lineage = room_lineage(persons, GROUP, circles=circles, location=location, people=people,
+                           elsewhere=elsewhere)
+    live = LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
+                    view.available, view.degraded)
+    return (await Readers(lineage._access, lineage).clearance_for("signal", GROUP, live))[1]
+
+
+class _Asked:
+    """`Whereis` with the clearance of its room, asked for each question as the tool does."""
+
+    def __init__(self, persons, location, people, elsewhere, **parts):
+        self._persons, self._parts = persons, parts
+        self._where = {"location": location, "people": people, "elsewhere": elsewhere}
+
+    async def locate(self, person, **asked):
+        clearance = await _cleared(
+            self._persons, self._parts["room"], circles=(self._parts["circle"],), **self._where)
+        return await Whereis(clearance=clearance, **self._parts).locate(person, **asked)
 
 
 class _FakeRefresher:
@@ -230,78 +259,61 @@ async def test_a_geocode_failure_falls_back_to_raw_coordinates_not_a_crash(perso
     assert out["lng"] == 114.02
 
 
-async def test_whereis_refuses_to_disclose_outside_the_circle(persons, store):
-    """R-31 — the fail-closed seam. The conversation contains
-    an outsider (person outside the circle), so NO member's position may be
-    disclosed here. A REFUSAL, not a silent omission, counted for observability.
-    Revert `DisclosureGuard.permits` to «always true» and this goes red."""
+GUEST = frozenset({"+85299999999"})  # an account of nobody she knows
+WITH_SOMEBODY = pytest.mark.parametrize(
+    "somebody", [STRANGER, GUEST], ids=["of no room of the unit", "unknown"])
+
+
+@WITH_SOMEBODY
+async def test_a_stranger_closes_no_location_of_who_is_in_the_room(persons, store, somebody):
+    """The room's switch says that it is told here, and a group always has somebody unknown."""
     await _record(store, person="miles_novak", ts=NOW)
     metrics = Metrics()
-    w = _whereis(persons, store, members=(MILES, GRANT, STRANGER, NORA), metrics=metrics)
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "refused"
-    assert "lat" not in out and "address" not in out       # nothing leaked
-    assert metrics.get("nora_presence_disclosure_refusals_total") == 1
+    out = await _whereis(
+        persons, store, members=(MILES, GRANT, somebody, NORA), metrics=metrics,
+    ).locate("Miles", now_ms=NOW)
+    assert out["status"] == "ok" and out["lat"] == 22.44
+    assert metrics.get("nora_presence_disclosure_refusals_total", reason="off") == 0
 
 
-async def test_whereis_refuses_when_the_room_holds_an_unmapped_account(persons, store):
-    """Fail-closed on UNCERTAINTY, not just on a RESOLVED outsider. An account in
-    the room that resolves to NO person_id — a stranger not in identity.toml — is unverifiable
-    against the circle, so `view.unnamed > 0` must refuse. The resolvable subset
-    alone (miles, grant) would PASS the subset check; revert the `view.unnamed`
-    clause and presence leaks past the unmapped outsider — this goes red."""
+@WITH_SOMEBODY
+async def test_whereis_refuses_to_disclose_outside_the_circle(persons, store, somebody):
+    """Grant tells it in another group of Miles: here, before a stranger, it is said what is said
+    of somebody without any position, and nobody is asked for a fresh one."""
+    circle = Circle(CIRCLE_ID, CIRCLE.person_ids, (persons.by_person["grant_carver"],))
+    await _record(store, person="grant_carver", ts=NOW)
+    refresher = _FakeRefresher()
+    where = {"circle": circle, "people": ("miles_novak",),
+             "elsewhere": ("miles_novak", "grant_carver")}
+    alone = await _whereis(persons, store, members=(MILES, NORA), **where).locate(
+        "Grant", now_ms=NOW)
+    out = await _whereis(persons, store, members=(MILES, somebody, NORA), refresher=refresher,
+                         **where).locate("Grant", now_ms=NOW)
+    assert alone["status"] == "ok"
+    assert out["status"] == "unavailable" and "lat" not in out and "address" not in out
+    assert "no recorded location" in out["note"] and refresher.calls == []
+
+
+async def test_nobody_is_located_before_strangers_alone(persons, store):
+    circle = Circle(CIRCLE_ID, CIRCLE.person_ids, (persons.by_person["miles_novak"],))
+    await _record(store, person="miles_novak", ts=NOW)
+    out = await _whereis(persons, store, members=(GUEST, NORA), circle=circle, people=()).locate(
+        "Miles", now_ms=NOW)
+    assert out["status"] == "refused" and "lat" not in out
+
+
+async def test_nobody_is_located_where_location_is_off(persons, store):
     await _record(store, person="miles_novak", ts=NOW)
     metrics = Metrics()
-    unmapped = frozenset({"+85299999999"})     # NOT in identity.toml → view.unnamed
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, unmapped, NORA), metrics=metrics,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "refused"
-    assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total") == 1
-
-
-async def test_a_location_trusted_room_discloses_outside_the_circle(persons, store):
-    """DEC-74: with `location = true` on the conversation, the SUBSET check is
-    relaxed — the operator trusts THIS room with the circle's positions even
-    though a mapped member here (the stranger) is outside the circle. The exact
-    room that REFUSES in `test_whereis_refuses_to_disclose_outside_the_circle`
-    now DISCLOSES. Revert the `self._location_trusted or …` clause and this reds."""
-    await _record(store, person="miles_novak", ts=NOW)
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, STRANGER, NORA), location_trusted=True,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "ok"          # disclosed, not refused
-
-
-async def test_a_location_trusted_room_discloses_past_an_unmapped_account(persons, store):
-    """`location = true` relaxes the `view.unnamed > 0` refusal too: one switch, not two.
-
-    A group can hold sealed-sender accounts that cannot be keyed in identity.toml; refusing on
-    them would refuse EVERY call in a trusted room. The strict default stays green."""
-    await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
-    unmapped = frozenset({"+85299999999"})
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, unmapped, NORA),
-        location_trusted=True, metrics=metrics,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "ok"          # disclosed, not refused
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 0
+    out = await _whereis(
+        persons, store, members=(MILES, GRANT, NORA), location=False, metrics=metrics,
+    ).locate("Miles", now_ms=NOW)
+    assert out["status"] == "refused" and "lat" not in out
+    assert metrics.get("nora_presence_disclosure_refusals_total", reason="off") == 1
 
 
 async def test_a_degraded_room_answers_unavailable_and_never_refused(persons, store):
-    """R-27: an ERROR must not be dressed as a policy decision. `refused` tells
-    the model «someone here is outside the circle» — a claim about who is in the
-    room — but a degraded view means signal-cli could not be read at all, and
-    under DEC-79 that is the ONLY refusal a trusted room can reach. A wedged
-    daemon would otherwise render to the group as 「有人唔喺個 circle 入面」,
-    which is false.
-
-    The metric keeps `reason="degraded"` so the event stays diagnosable."""
+    """A list that could not be read says nothing of who is there, so it is no refusal."""
     await _record(store, person="miles_novak", ts=NOW)
     metrics = Metrics()
     tagger = persons.resolve("signal", "+85290000101")
@@ -313,93 +325,7 @@ async def test_a_degraded_room_answers_unavailable_and_never_refused(persons, st
     assert out["status"] == "unavailable"          # not "refused"
     assert "circle" not in out["note"]             # no false claim about the room
     assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="degraded") == 1
-
-
-async def test_a_waived_unnamed_guard_is_counted_and_never_silent(persons, store):
-    """Relaxing the `unnamed` condition records the waiver. Without it a zero
-    refusal counter could not tell «the flag works» from «the room filled up
-    with strangers». The startup pre-flight warns once at boot and never again,
-    so an account joining later would otherwise produce no signal at all.
-
-    Delete the waiver counter and this reds while everything else stays green —
-    which is exactly the failure mode it guards."""
-    await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
-        location_trusted=True, metrics=metrics,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "ok"                                    # disclosed
-    assert metrics.get("nora_presence_disclosure_waived_total", reason="unnamed") == 1
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 0
-
-
-async def test_a_fully_mapped_trusted_room_waives_nothing(persons, store):
-    """The counter must mean «a guard was overridden», not «the flag is on» —
-    otherwise it cannot answer the question it exists for. A trusted room with
-    nobody unmapped overrides nothing, so it records nothing."""
-    await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, NORA),
-        location_trusted=True, metrics=metrics,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "ok"
-    assert metrics.get("nora_presence_disclosure_waived_total", reason="unnamed") == 0
-
-
-async def test_a_location_trusted_room_still_discloses_nothing_on_a_degraded_view(
-    persons, store,
-):
-    """The line DEC-79 does NOT cross, and the reason the flag is not simply
-    «skip the guard»: `degraded` means the roster could not be READ, so there is
-    no measurement to overrule — an R-27 `unavailable`, which is never a PASS.
-
-    `unnamed` is the opposite: a roster Nora read successfully and found an
-    unknown in. The operator can speak to what he read; he cannot vouch for a
-    room nobody could see. Delete the `view.degraded` term and this reds.
-
-    (The STATUS is `unavailable` rather than `refused` — see
-    `test_a_degraded_room_answers_unavailable_and_never_refused`. What this test
-    pins is that trust does not reach it and nothing is disclosed.)"""
-    await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
-    tagger = persons.resolve("signal", "+85290000101")
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, NORA), fail=True,   # roster unreadable
-        location_trusted=True, metrics=metrics, tagger=tagger,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "unavailable"   # trust cannot substitute for a reading
-    assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="degraded") == 1
-    # and it did NOT record a waiver — nothing was overridden, it could not read
-    assert metrics.get("nora_presence_disclosure_waived_total", reason="unnamed") == 0
-
-
-async def test_disclosure_refusal_metric_names_which_condition(persons, store):
-    """`nora_presence_disclosure_refusals_total` carries
-    WHICH of the three conditions fired, so a refusal is diagnosable from the
-    metric alone instead of inferred. `not_subset` and `unnamed` are distinct."""
-    await _record(store, person="miles_novak", ts=NOW)
-    # not_subset — a mapped member (the stranger) is outside the circle, room untrusted
-    m1 = Metrics()
-    await _whereis(
-        persons, store, members=(MILES, GRANT, STRANGER, NORA), metrics=m1,
-    ).locate("Miles", now_ms=NOW)
-    assert m1.get("nora_presence_disclosure_refusals_total", reason="not_subset") == 1
-    assert m1.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 0
-    # unnamed — an account in the room resolves to no person_id
-    m2 = Metrics()
-    await _whereis(
-        persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
-        metrics=m2,
-    ).locate("Miles", now_ms=NOW)
-    assert m2.get("nora_presence_disclosure_refusals_total", reason="unnamed") == 1
-    assert m2.get("nora_presence_disclosure_refusals_total", reason="not_subset") == 0
+    assert metrics.get("nora_presence_disclosure_refusals_total", reason="unread") == 1
 
 
 async def test_whereis_is_unavailable_and_never_null_island_without_a_fix(persons, store):
@@ -441,29 +367,6 @@ async def test_whereis_not_found_for_a_name_not_in_the_room(persons, store):
     assert out["status"] == "not_found"
 
 
-# ── the startup invariant ────────────────────────────────────────────────────
-
-def test_the_startup_invariant_holds_when_group_is_a_subset_of_the_circle():
-    metrics = Metrics()
-    ok = check_disclosure_invariant(
-        circle=CIRCLE, group_person_ids=frozenset({"miles_novak", "grant_carver"}),
-        metrics=metrics,
-    )
-    assert ok is True
-    assert metrics.get("nora_presence_circle_subset_ok", circle=CIRCLE_ID) == 1.0
-
-
-def test_the_startup_invariant_alarms_the_day_group_is_not_a_subset():
-    metrics = Metrics()
-    ok = check_disclosure_invariant(
-        circle=CIRCLE,
-        group_person_ids=frozenset({"miles_novak", "grant_carver", "outsider"}),
-        metrics=metrics,
-    )
-    assert ok is False
-    assert metrics.get("nora_presence_circle_subset_ok", circle=CIRCLE_ID) == 0.0
-
-
 # ── the DEC-59 wiring: `whereis` as a native tool over this seam ─────────────
 #
 # The seam above is what the tool CLOSES OVER; these prove the closure in
@@ -477,14 +380,16 @@ from nora.agent.whereis import circles_from_persons  # noqa: E402
 
 
 def _whereis_tool(persons, *, room, presence_source=None, presence_circles=(),
-                  metrics=None, location_trusted=False, **extra):
+                  metrics=None, location=True, **extra):
     specs = build_tool_specs(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=room,
         presence_source=presence_source, presence_circles=presence_circles,
-        location_trusted=location_trusted, supplied_unit=PLACE_UNIT, **extra,
+        lineage=room_lineage(persons, GROUP, circles=(*presence_circles, CIRCLE),
+                             location=location),
+        supplied_unit=PLACE_UNIT, **extra,
     )
     return next(s for s in specs if s.name == "location_read")
 
@@ -532,9 +437,7 @@ async def test_the_whereis_tool_answers_through_the_wired_seam(persons, store):
 async def test_the_whereis_tool_never_discloses_via_a_circle_the_room_is_not_in(
     persons, store,
 ):
-    """Two circles wired, and the room is a subset of only the second: the
-    first must refuse inside the seam and the answer must come from the
-    qualifying circle — R-31 survives the multi-circle wiring."""
+    """Two circles wired: the answer comes from the one that holds the person's positions."""
     await _record(store, person="miles_novak", ts=NOW - 60_000, address="Yoho Mall")
     outsiders_only = Circle(circle_id="c-other", person_ids=frozenset({"outsider"}))
     spec = _whereis_tool(
@@ -544,20 +447,6 @@ async def test_the_whereis_tool_never_discloses_via_a_circle_the_room_is_not_in(
     out = await spec.call("Miles")
     assert out["status"] == "ok"
     assert "address" not in out        # DEC-156: no address — lat/lng is the fetch surface
-
-
-async def test_the_whereis_tool_refuses_when_no_wired_circle_contains_the_room(
-    persons, store,
-):
-    await _record(store, person="miles_novak", ts=NOW - 60_000, address="Yoho Mall")
-    outsiders_only = Circle(circle_id="c-other", person_ids=frozenset({"outsider"}))
-    spec = _whereis_tool(
-        persons, room=_room(persons, members=(MILES, GRANT, NORA)),
-        presence_source=store, presence_circles=(outsiders_only,),
-    )
-    out = await spec.call("Miles")
-    assert out["status"] == "refused"
-    assert "Yoho" not in str(out)
 
 
 # ── ADR 0015 §3: how to report a status rides in the result ─────────────────
@@ -597,14 +486,13 @@ async def test_every_non_ok_status_carries_a_note(persons, store, tmp_path):
             persons, store, members=(MILES, NORA),
         ).locate("Miles", now_ms=NOW),
         "refused": _whereis(
-            persons, store, members=(MILES, STRANGER, NORA),
+            persons, store, members=(MILES, NORA), location=False,
         ).locate("Miles", now_ms=NOW),
         "not_found": _whereis(
             persons, store, members=(MILES, NORA),
         ).locate("Nobody", now_ms=NOW),
-        "ambiguous": Whereis(
-            room=_room(with_pat, members=(MILES, PAT, NORA)), circle=both,
-            presence=store,
+        "ambiguous": _whereis(
+            with_pat, store, members=(MILES, PAT, NORA), circle=both,
         ).locate("Miles", now_ms=NOW),
     }
     for case, pending in cases.items():
@@ -629,47 +517,26 @@ async def test_an_ok_note_carries_the_rules_its_answer_needs(persons, store):
     assert "promise" not in out["note"]           # and no movement either
 
 
-async def test_location_trust_threads_through_build_tool_specs_to_the_tool(persons, store):
-    """DEC-74 middle-hop coverage: the flag must survive the
-    `build_tool_specs → Whereis` hop, NOT just the two endpoints. Same non-subset
-    room (the stranger is mapped but outside the circle) built two ways: trusted
-    DISCLOSES, untrusted REFUSES. This reds if `build_tool_specs` drops the
-    argument OR hardcodes it either direction — the exact silent regressions the
-    endpoint-only tests could not catch."""
+async def test_the_rooms_switch_reaches_the_tool(persons, store):
     await _record(store, person="miles_novak", ts=NOW, address="Trust Tower")
-    room = _room(persons, members=(MILES, GRANT, STRANGER, NORA))
-    trusted = await _whereis_tool(
-        persons, room=room, presence_source=store, presence_circles=(CIRCLE,),
-        location_trusted=True,
-    ).call("Miles")
-    assert trusted["status"] == "ok" and "address" not in trusted
-    strict = await _whereis_tool(
-        persons, room=room, presence_source=store, presence_circles=(CIRCLE,),
-        location_trusted=False,
-    ).call("Miles")
-    assert strict["status"] == "refused" and "Trust Tower" not in str(strict)
+    room = _room(persons, members=(MILES, GRANT, NORA))
+    for location, status in ((True, "ok"), (False, "refused")):
+        out = await _whereis_tool(
+            persons, room=room, presence_source=store, presence_circles=(CIRCLE,),
+            location=location,
+        ).call("Miles")
+        assert out["status"] == status and "Trust Tower" not in str(out)
 
 
-async def test_location_trust_threads_through_the_registry_build(persons, store):
-    """The registry hop (`ToolRegistry.build(location_trusted=…) → specs()`) delivers the policy
-    bool to `location_read`: trusted builds disclose, the strict default refuses."""
-    from nora.agent.registry import ToolRegistry
-
-    await _record(store, person="miles_novak", ts=NOW, address="Registry Rd")
-    reg = ToolRegistry(presence=store, circles=(CIRCLE,))
-    room = _room(persons, members=(MILES, GRANT, STRANGER, NORA))
-    common = {
-        "store": None, "conversation_id": GROUP, "conversation_type": "group",
-        "persons": persons, "deliverer": None, "room": room,
-        "metrics": Metrics(),
-    }
-    def _location_read(tools):
-        return next(t for t in tools if t.tool_name == "location_read")
-
-    trusted = _location_read(reg.build(**common, location_trusted=True))
-    strict = _location_read(reg.build(**common))            # default location_trusted=False
-    assert (await trusted._tool_func(person="Miles"))["status"] == "ok"
-    assert (await strict._tool_func(person="Miles"))["status"] == "refused"
+async def test_a_tool_that_nobody_gave_the_people_of_rooms_locates_nobody(persons, store):
+    await _record(store, person="miles_novak", ts=NOW)
+    specs = build_tool_specs(
+        store=None, conversation_id=GROUP, conversation_type="group", persons=persons,
+        deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, NORA)),
+        presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
+    )
+    out = await next(s for s in specs if s.name == "location_read").call("Miles")
+    assert out["status"] == "unavailable" and "lat" not in out
 
 
 def test_circles_from_persons_groups_by_circle_and_skips_unplaced(tmp_path):
@@ -731,6 +598,21 @@ async def test_whereis_names_the_saved_place_the_fix_sits_inside(persons, store)
     assert "`place`" in out["note"]      # ADR 0015 §3: prefer the household's name
 
 
+async def test_a_place_of_the_unit_is_not_named_where_only_a_guest_says_where_they_are(
+    persons, store,
+):
+    """Grant is a guest here and shares; nobody of the unit does, so its places are not told."""
+    await _record(store, person="grant_carver", ts=NOW)
+    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
+    circle = Circle(CIRCLE_ID, frozenset({"grant_carver"}))
+    room = {"members": (MILES, GRANT, NORA), "circle": circle}
+    out = await _whereis(persons, store, people=("miles_novak",), **room).locate(
+        "Grant", now_ms=NOW)
+    assert out["status"] == "ok" and "place" not in out and "towards" not in out
+    of_unit = await _whereis(persons, store, **room).locate("Grant", now_ms=NOW)
+    assert of_unit["place"] == "Home"
+
+
 async def test_whereis_outside_every_geofence_answers_without_a_place(persons, store):
     """~1.1 km from the saved place with a 300 m radius: no place name, address
     only. A place with no radius cannot contain."""
@@ -747,59 +629,29 @@ async def test_whereis_outside_every_geofence_answers_without_a_place(persons, s
     assert "address" not in out        # DEC-156: no address — lat/lng is the fetch surface
 
 
-async def test_resolvable_places_returns_the_subset_circles_places(persons, store):
+async def _places(persons, room, presence, **where):
+    return await resolvable_places(
+        clearance=await _cleared(persons, room, **where), circles=(CIRCLE,),
+        presence=presence, unit=PLACE_UNIT)
+
+
+async def test_the_circles_places_are_named_where_its_people_may_be_located(persons, store):
+    """A closed room resolves nothing, silently: a refusal would confirm the name exists."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
     room = _room(persons, members=(MILES, GRANT, NORA))
-    places = await resolvable_places(room=room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT)
-    assert [p.name for p in places] == ["Home"]
-
-
-async def test_a_non_subset_room_resolves_no_saved_place(persons, store):
-    """R-35: a room containing anyone outside the circle — or
-    anyone unmapped — resolves NOTHING, silently. Empty, not a refusal: a
-    refusal would confirm the guarded name exists."""
-    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    outsider_room = _room(persons, members=(MILES, GRANT, STRANGER, NORA))
-    assert await resolvable_places(
-        room=outsider_room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT,
-    ) == ()
-    unmapped_room = _room(persons, members=(MILES, frozenset({"+85299999999"}), NORA))
-    assert await resolvable_places(
-        room=unmapped_room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT,
-    ) == ()
-
-
-async def test_an_unreadable_roster_resolves_no_saved_place(persons, store):
-    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    room = _room(persons, members=(MILES, NORA), fail=True)
-    assert await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=store, unit=PLACE_UNIT,
-    ) == ()
-
-
-async def test_a_location_trusted_room_resolves_place_list_past_an_unmapped_account(
-    persons, store,
-):
-    """`location = true` also reaches `place_list`, which must not answer «no saved places» where
-    `location_read` discloses; drop `location_trusted` from `resolvable_places` and this reds."""
-    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    room = _room(persons, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA))
-    places = await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=store, location_trusted=True, unit=PLACE_UNIT,
-    )
-    assert [p.name for p in places] == ["Home"]
-
-
-async def test_a_location_trusted_room_still_resolves_nothing_on_an_unreadable_roster(
-    persons, store,
-):
-    """Trust overrules what a roster SAYS, never the absence of one: `()` (read, but unverifiable)
-    differs from `None` (the read THREW, see the next test)."""
-    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    room = _room(persons, members=(MILES, NORA), fail=True)
-    assert await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=store, location_trusted=True, unit=PLACE_UNIT,
-    ) == ()
+    assert [p.name for p in await _places(persons, room, store)] == ["Home"]
+    assert await _places(persons, room, store, location=False) == ()
+    for somebody in (STRANGER, GUEST):
+        joined = _room(persons, members=(MILES, GRANT, somebody, NORA))
+        assert [p.name for p in await _places(persons, joined, store)] == ["Home"]
+        assert await _places(persons, joined, store, location=False) == ()
+    nobody = _room(persons, members=(GUEST, NORA))
+    assert await _places(persons, nobody, store, people=()) == ()
+    unshared = _room(persons, members=(GRANT, GUEST, NORA))
+    alone = Circle(CIRCLE_ID, frozenset({"miles_novak"}))
+    assert await _places(persons, unshared, store, circles=(alone,)) == ()
+    unread = _room(persons, members=(MILES, NORA), fail=True)
+    assert await _places(persons, unread, store) is None
 
 
 class _ThrowingPresence:
@@ -825,9 +677,7 @@ async def test_a_failed_read_is_none_and_never_an_empty_list(persons):
 
     Revert the `except` branch to `return ()` and this reds."""
     room = _room(persons, members=(MILES, GRANT, NORA))
-    out = await resolvable_places(
-        room=room, circles=(CIRCLE,), presence=_ThrowingPresence(),
-    )
+    out = await _places(persons, room, _ThrowingPresence())
     assert out is None                      # not (), which would read as «none saved»
 
 
@@ -977,7 +827,7 @@ class _RecordingRoute:
                 "mode": "TRANSIT", "duration_seconds": 60, "legs": []}
 
 
-def _route_search_tool(persons, store, *, members):
+def _route_search_tool(persons, store, *, members, location=True):
     rec = _RecordingRoute()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
@@ -985,6 +835,7 @@ def _route_search_tool(persons, store, *, members):
         room=_room(persons, members=members),
         route_source=rec,
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
+        lineage=room_lineage(persons, GROUP, circles=(CIRCLE,), location=location),
         question="點去", context_window=40,
     )
     return {t.tool_name: t for t in tools}["route_search"], rec
@@ -1001,12 +852,11 @@ async def test_a_subset_room_hands_the_route_client_the_saved_place_map(persons,
     assert rec.local_places["home"].name == "Home"
 
 
-async def test_a_non_subset_room_hands_the_route_client_no_map(persons, store):
-    """R-35 end-to-end through the tool: an outsider in the room means the glue
-    passes None, so «Home» falls through to Google's public lookup — the guarded
-    name is never resolved locally."""
+async def test_a_room_with_location_off_hands_the_route_client_no_map(persons, store):
+    """End to end through the tool: the glue passes None, so «Home» falls through to
+    Google's public lookup and the guarded name is never resolved locally."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool, rec = _route_search_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
+    tool, rec = _route_search_tool(persons, store, members=(MILES, GRANT, NORA), location=False)
     out = await tool._tool_func(origin="home", destination="Yoho Mall")
     assert out["status"] == "ok"
     assert rec.local_places is None
@@ -1015,15 +865,14 @@ async def test_a_non_subset_room_hands_the_route_client_no_map(persons, store):
 # ── place_list tool: list names, model picks (the model matches
 #    «屋企»→"Home" semantically, no casefold filter) ──────────────────────────
 
-def _place_list_tool(persons, store, *, members, location_trusted=False,
-                       metrics=None):
+def _place_list_tool(persons, store, *, members, metrics=None, location=True):
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members),
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
-        location_trusted=location_trusted,
+        lineage=room_lineage(persons, GROUP, circles=(CIRCLE,), location=location),
         question="", context_window=40,
     )
     return {t.tool_name: t for t in tools}["place_list"]
@@ -1042,27 +891,13 @@ async def test_place_list_lists_names_for_a_subset_room(persons, store):
     assert "lat" not in json.dumps(out) and "22.4" not in json.dumps(out)
 
 
-async def test_place_list_is_empty_for_a_non_subset_room(persons, store):
-    """R-35 fall-through: an outsider in the room means NO names surface —
-    silently, so the guarded names' existence is never confirmed."""
+async def test_place_list_is_empty_for_a_room_with_location_off(persons, store):
+    """No names surface, silently, so that there are any is never confirmed."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool = _place_list_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
+    tool = _place_list_tool(persons, store, members=(MILES, GRANT, NORA), location=False)
     out = await tool._tool_func()
     assert out["status"] == "ok"
     assert out["names"] == []
-
-
-async def test_place_list_lists_names_in_a_location_trusted_room(persons, store):
-    """The `where_work` journey through the TOOL: with unmapped accounts and `location = true`,
-    `place_list` must not answer 「冇 save 過任何地方」; the flag is the only difference."""
-    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("返工")])
-    tool = _place_list_tool(
-        persons, store, members=(MILES, GRANT, frozenset({"+85299999999"}), NORA),
-        location_trusted=True,
-    )
-    out = await tool._tool_func()
-    assert out["status"] == "ok"
-    assert out["names"] == ["返工"]
 
 
 async def test_place_list_says_unavailable_when_the_read_fails(persons):
@@ -1121,7 +956,7 @@ async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, st
     assert "street address" not in named["note"]          # no `addresses` here
 
     empty = await _place_list_tool(
-        persons, store, members=(MILES, GRANT, STRANGER, NORA),
+        persons, store, members=(MILES, GRANT, NORA), location=False,
     )._tool_func()
     assert empty["names"] == []
     assert "no saved names" in empty["note"]
@@ -1139,34 +974,48 @@ async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, st
 
 
 # ---------------------------------------------------------------------------
-# R-47 — the circle is who may be ASKED ABOUT; the room is only the audience
+# Somebody who is not here may be asked about too
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("elsewhere", "status"), [
+    (("miles_novak", "grant_carver"), "ok"),
+    (("grant_carver",), "unavailable"),
+    ((), "unavailable"),
+], ids=["told where Miles heard it", "told where Miles is not", "told nowhere"])
 async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
-    persons, store,
+    persons, store, elsewhere, status,
 ):
-    """Only an identified person can use location_read, and may ask about anyone in the circle.
-
-    The whole room audience is checked first; the target then resolves against the circle, not
-    `RoomView.find`, so a friend outside THIS group never gets «nobody here goes by that»."""
-    circle = Circle(
-        circle_id=CIRCLE_ID,
-        person_ids=frozenset({"miles_novak", "grant_carver"}),
-        people=(persons.by_person["grant_carver"],),
-    )
+    """Grant is known by name, so it is never «nobody here goes by that». Where he is comes up
+    only if everybody here is in a group where he tells it: sharing it with Miles is not enough."""
+    circle = Circle(CIRCLE_ID, CIRCLE.person_ids, people=(persons.by_person["grant_carver"],))
     await _record(store, person="grant_carver", ts=NOW)
-    # A room WITHOUT Grant in it — only Nora and Miles.
-    whereis = Whereis(
-        room=_room(persons, members=(MILES, NORA)),
-        circle=circle, presence=store, location_trusted=True,
-    )
+    whereis = _whereis(persons, store, members=(MILES, NORA), circle=circle,
+                       people=("miles_novak",), elsewhere=elsewhere)
 
     out = await whereis.locate("Grant", now_ms=NOW)
 
-    assert out["status"] == "ok", (
-        "a circle member must be askable about even when absent from the room"
-    )
+    assert out["status"] == status and ("lat" in out) is (status == "ok")
+
+
+async def test_everybody_may_ask_in_their_own_chat_where_they_were_themselves(persons, store):
+    """No group tells it here: Miles hears of himself and his own places, and nothing of Grant."""
+    for person in CIRCLE.person_ids:
+        await _record(store, person=person, ts=NOW)
+    await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
+    circle = replace(CIRCLE, people=tuple(persons.by_person[p] for p in sorted(CIRCLE.person_ids)))
+    lineage = room_lineage(persons, GROUP, circles=(circle,), location=False)
+    mine = (await Readers(lineage._access, lineage).clearance_for(
+        PORTAL, "miles_novak", LiveRoom(frozenset({"miles_novak"}))))[1]
+    whereis = Whereis(room=_room(persons, members=(MILES, NORA)), circle=circle, presence=store,
+                      unit=PLACE_UNIT, clearance=mine)
+    assert (await whereis.locate("Miles", now_ms=NOW))["place"] == "Home"
+    assert (await whereis.locate("Grant", now_ms=NOW))["status"] == "unavailable"
+    others = replace(circle, person_ids=frozenset({"pat_ho"}))
+    for held, named in ((circle, ["Home"]), (others, [])):
+        places = await resolvable_places(
+            clearance=mine, circles=(held,), presence=store, unit=PLACE_UNIT)
+        assert [place.name for place in places] == named
 
 
 async def test_somebody_in_the_room_but_outside_the_circle_still_resolves(
@@ -1184,53 +1033,9 @@ async def test_somebody_in_the_room_but_outside_the_circle_still_resolves(
         person_ids=frozenset({"miles_novak"}),
         people=(persons.by_person["miles_novak"],),
     )
-    whereis = Whereis(
-        room=_room(persons, members=(MILES, GRANT, NORA)),
-        circle=circle, presence=store, location_trusted=True,
-    )
+    whereis = _whereis(persons, store, members=(MILES, GRANT, NORA), circle=circle)
 
     out = await whereis.locate("Grant", now_ms=NOW)
 
     assert out["status"] == "unavailable"
     assert "Grant" in json.dumps(out, ensure_ascii=False)
-
-
-async def test_r47_holds_in_an_ordinary_untrusted_room(persons, store):
-    """R-47 in the default configuration.
-
-    R-47's other tests pass `location_trusted=True`, which short-circuits BOTH
-    guards R-47 sits behind, so they cannot distinguish "resolves against the
-    circle" from "resolves against the circle only when the disclosure gate is
-    waived". Every conversation without an explicit `location = true` is
-    untrusted, so this is the configuration that needs its own test.
-
-    Here the room is a genuine subset of the circle and holds no unmapped
-    account, so the gate passes on its own merits and the widened target
-    resolution is what is actually under test.
-    """
-    circle = Circle(
-        circle_id=CIRCLE_ID,
-        person_ids=frozenset({"miles_novak", "grant_carver"}),
-        people=(persons.by_person["grant_carver"],),
-    )
-    await _record(store, person="grant_carver", ts=NOW)
-    whereis = Whereis(
-        room=_room(persons, members=(MILES, NORA)),
-        circle=circle, presence=store, location_trusted=False,
-    )
-
-    out = await whereis.locate("Grant", now_ms=NOW)
-
-    assert out["status"] == "ok", (
-        "a circle member absent from the room must be askable about in an "
-        "ORDINARY room, not only in a location-trusted one"
-    )
-
-
-def test_the_disclosure_guard_never_permits_a_room_with_no_resolved_people():
-    """`frozenset() <= circle` is true of every circle, and an empty roster is what
-    a room of only unmapped accounts reads as: vacuous truth verified nothing.
-    Every caller passes its roster through this guard."""
-    guard = DisclosureGuard(Circle(circle_id="c", person_ids=frozenset({"p1", "p2"})))
-    assert guard.permits(frozenset({"p1"}))
-    assert not guard.permits(frozenset())

@@ -170,6 +170,11 @@ class RustfsBlobStore:
             self._abort(found["Key"], found["UploadId"])
         return len(left)
 
+    async def has(self, *, key: str) -> bool:
+        """Whether there is an object under `key`; its bytes are not read. Raises as `get` does."""
+        _validate_key(key)
+        return await self._run(self._head, key) is not None
+
     async def get(self, *, key: str) -> bytes | None:
         """Only a missing object yields None. Propagate transport and authentication errors
         because they cannot establish absence.

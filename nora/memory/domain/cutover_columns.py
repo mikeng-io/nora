@@ -211,6 +211,7 @@ NOT_GRAPH_ID_COLUMNS: MappingProxyType[tuple[str, str], str] = MappingProxyType(
     ("room_roster", "status"): _ENUM_OR_LABEL,
     ("room_roster", "members"): "platform room member identifiers, not graph ids",
     ("room_roster", "member_names"): "platform room member display names, not graph ids",
+    ("room_roster", "outside"): "platform room member identifiers, not graph ids",
     ("row_history", "table_name"): _ENUM_OR_LABEL,
     ("row_history", "op"): _ENUM_OR_LABEL,
     ("self_tension", "citations"): "pre-graph citation strings, not Cognitive Graph ids",

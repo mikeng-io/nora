@@ -441,10 +441,10 @@ async def test_a_discord_snowflake_is_accepted_as_the_preferred_recipient_form()
 
 
 async def test_a_discord_person_not_in_this_room_is_not_tagged():
-    """The same resolve-WITHIN-scope rule as Signal's roster gate, exercised on
-    Discord: `identity.toml` mapping Tyler is not enough on its own."""
+    """`identity.toml` mapping Tyler is not enough on its own, as on Signal."""
     metrics = Metrics()
-    roster = FakeRosterSource(groups={DISCORD_CONVERSATION: (frozenset({"999999999999999999"}),)})
+    tyler = frozenset({TYLER_SNOWFLAKE})  # on the server's list, and not in this channel of it
+    roster = FakeRosterSource(groups={DISCORD_CONVERSATION: (tyler,)}, outside=tyler)
     composer = _discord_composer(roster=roster, metrics=metrics)
 
     out = await composer.compose(_draft("@Tyler Cortez hi"))

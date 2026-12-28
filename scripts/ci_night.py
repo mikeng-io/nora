@@ -97,7 +97,7 @@ def _stand_still(tests: int, over: threading.Event) -> Counter[str]:
     return seen
 
 
-def with_stops(command: list[str]) -> int:
+def with_stops(command: list[str], *, services: bool = True) -> int:
     over = threading.Event()
     with subprocess.Popen(command) as tests, ThreadPoolExecutor(1) as aside:  # noqa: S603
         stops = aside.submit(_stand_still, tests.pid, over)
@@ -108,7 +108,8 @@ def with_stops(command: list[str]) -> int:
         seen = stops.result()
     print(f"seen to stand still: {dict(seen)}")
     # A run that nothing disturbed proves nothing, and nor does one that left the services alone.
-    return result if seen["the tests"] and seen["a service"] else result or 1
+    enough = seen["the tests"] and (seen["a service"] or not services)
+    return result if enough else result or 1
 
 
 def _readable(reports: Path) -> list[ci_ledger.Results]:
@@ -171,9 +172,11 @@ def main() -> int:
         return under_load(values)
     if command == "stops" and values:
         return with_stops(values)
+    if command == "stops-alone" and values:  # tests that use no service
+        return with_stops(values, services=False)
     if command == "report" and not values:
         return report()
-    raise SystemExit("usage: ci_night load|stops <command...> | report")
+    raise SystemExit("usage: ci_night load|stops|stops-alone <command...> | report")
 
 
 if __name__ == "__main__":

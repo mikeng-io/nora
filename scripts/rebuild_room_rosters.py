@@ -116,10 +116,10 @@ async def _rebuild_room(conn: AsyncConnection, platform: str, conversation_id: s
     before = first_live or datetime.fromtimestamp((said[-1].ts + 1) / 1000, UTC)
     rows = []
     for at, roster in changes(said, before=before):
-        status, members, names = roster_state(roster)
+        status, members, names, outside = roster_state(roster)
         rows.append({"platform": platform, "conversation_id": conversation_id, "status": status,
-                     "members": members, "member_names": names, "observed_at": at,
-                     "recorded_at": at, "rebuilt": True})
+                     "members": members, "member_names": names, "outside": outside,
+                     "observed_at": at, "recorded_at": at, "rebuilt": True})
     if rows:
         await conn.execute(sa.insert(ROOM_ROSTER), rows)
     return len(rows)

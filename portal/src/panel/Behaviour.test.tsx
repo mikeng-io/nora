@@ -207,7 +207,7 @@ test("a change that Nora has only noted is on its way, and is not said to be don
   await press(row("Speak without being asked").querySelector("[role=switch]"));
   await save("Speak without being asked");
   // Not by `sees`: within it React holds back what is drawn until it has ended.
-  await vi.waitFor(() => expect(row("Speak without being asked").querySelector(".cp-noted")?.textContent).toBe("On its way. Nora has noted it and not done it yet."), { timeout: 4_000, interval: 10 });
+  await vi.waitFor(() => expect(row("Speak without being asked").querySelector(".cp-noted")?.textContent).toBe("On its way. Nora has noted it and not done it yet."), { interval: 10 });
   const { settings } = await import("../api/sample/panel"), now = () => settings().items.find((s) => s.id === "heartbeat.enabled")!.value;
   // It can't be taken back, and nothing says that it is saved.
   expect([now(), row("Speak without being asked").querySelectorAll(".cp-ask button").length, holds("Speak without being asked")]).toEqual([true, 0, expect.not.stringContaining("Saved")]);
@@ -291,7 +291,7 @@ test("while a change is on its way the field is held, and afterwards it is free 
   (await demo()).next.set("slow");
   await type(field("Quiet before she reflects"), "600");
   await save("Quiet before she reflects");
-  await vi.waitFor(() => expect(row("Quiet before she reflects").querySelector(".cp-noted")).not.toBeNull(), { timeout: 4_000, interval: 10 });
+  await vi.waitFor(() => expect(row("Quiet before she reflects").querySelector(".cp-noted")).not.toBeNull(), { interval: 10 });
   expect(field("Quiet before she reflects").readOnly).toBe(true);
   await sees(() => expect([holds("Quiet before she reflects"), field("Quiet before she reflects").readOnly]).toEqual([expect.stringContaining("Saved"), false]));
 });

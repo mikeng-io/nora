@@ -50,7 +50,7 @@ from tests.test_room_tools import MILES
 
 
 def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=None,
-          graph=True, content_checks=True):
+          graph=True, content_checks=True, embedder=None, model=None):
     member_account = "fixture-reader-account"
     people = replace(scenario.persons, index={
         **scenario.persons.index, ("signal", member_account): PERSON,
@@ -64,7 +64,7 @@ def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=Non
         tagger=None, self_ids=frozenset(),
     )
     graph_retrieval = wire.graph_read_tools(
-        scenario.engine, access, lineage, FakeQueryEmbedder(), None,
+        scenario.engine, access, lineage, embedder or FakeQueryEmbedder(), model,
     ) if graph else None
     built = build_tool_specs(
         store=None, conversation_id=room_id, conversation_type="group", room=room,

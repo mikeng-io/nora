@@ -103,6 +103,11 @@ one browser, the older sign-in's notices can go on until you remove its device o
   or she takes it for theirs by mistake. It is then kept under their name, and a no
   from the person whose face it is does not remove it. Tell her to stop recognising
   you, and the face she keeps under your name is erased.
+- **Somebody in a call's picture can be named by the person who calls.** In a call with the camera
+  on they can press a face she does not know and say who it is. She then knows that face by that
+  name until the call ends, and keeps neither the face nor its name; what the two of them say
+  aloud stays as text, as in every call. A member's name is refused there. She has no face of a
+  member who said no, so she cannot tell when it is theirs that gets another name.
 
 ## Who can change what
 

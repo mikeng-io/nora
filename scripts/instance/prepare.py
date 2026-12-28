@@ -245,8 +245,13 @@ def _open_redis(home: Installation) -> None:
     _refuse_old_messages(home)
     if runs:
         Queue(home).make_keeper()
-    docker(*first_compose(home), "up", "-d", "--no-deps", "--no-build", "--pull", "never",
-           "--force-recreate", "redis", step="start Redis anew", log=home.control / "failed",
+    whole = _resolved(home)
+    alone: dict[str, Any] = {
+        part: whole[part] for part in ("name", "networks", "volumes") if part in whole}
+    alone["services"] = {"redis": whole["services"]["redis"]}
+    docker("compose", "-p", home.project, "--project-directory", str(home.root), "-f", "-",
+           "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate", "redis",
+           step="start Redis anew", log=home.control / "failed", given=json.dumps(alone),
            env=_environment(home))
     if not _opened(home, 60):
         raise StepError("Redis does not come back")
@@ -389,9 +394,7 @@ def _refuse_lasting_passwords(home: Installation) -> None:
     lines = {line: f"postgresql+asyncpg://nora_{process}:new@db:5432/nora"
              for process, line in _ADDRESSES.items()}
     lines |= {"NORA_FILES_USER": "new", "NORA_FILES_PASSWORD": "new"}
-    resolved = json.loads(docker(
-        *first_compose(home), "config", "--format", "json", step="read the first agent's settings",
-        log=home.control / "failed", env={**_environment(home), **lines}))
+    resolved = _resolved(home, lines)
     # A part of the release may name a service again only to add to it, a network for one. And one
     # of them is no part but a plain yes: `x-nora-issuer-host`.
     parts = [resolved, *(more for part, more in resolved.items()
@@ -441,6 +444,16 @@ def first_compose(home: Installation) -> list[str]:
     return ["compose", "-p", home.project, "--project-directory", str(home.root),
             *(("--env-file", str(env)) if env.exists() else ()),
             *(word for one in paths for word in ("-f", one))]
+
+
+def _resolved(home: Installation, lines: dict[str, str] | None = None) -> dict[str, Any]:
+    """Those files as one, with every value in its place."""
+    # A release has her web app and Ory in parts of their own, `x-nora-…`. A file of the operator's
+    # over one of them stands alone here, which Compose otherwise takes for a mistake.
+    return json.loads(docker(
+        *first_compose(home), "config", "--no-consistency", "--format", "json",
+        step="read the first agent's settings", log=home.control / "failed",
+        env={**_environment(home), **(lines or {})}))
 
 
 def _environment(home: Installation) -> dict[str, str]:
