@@ -55,7 +55,7 @@ _ONLY_ONE: dict[str, tuple[tuple[str, object, object, tuple[str, ...]], ...]] = 
                          ("use", "music", "excluded", ("space_key",))),
 }
 #: The kinds that statements, memberships and nicknames still call otherwise.
-_KINDS = {"workspace": "instance", "group_room": "room"}
+_KINDS = {"group_room": "room"}
 
 
 class SqlRegistryRecord:

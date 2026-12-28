@@ -84,7 +84,7 @@ async def _world(timings: ChangeTimings = TIMINGS) -> dict[str, Any]:
     clock = ManualClock()
     scope = Scope(ScopeKind.ROOM, room_scope_id(*ROOM))
     topology = FakeTopologySource(rooms={scope.id: ("family", False)},
-                                  units={"family": "home"}, workspaces={"home"})
+                                  units={"family"})
     bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _SlowGrants(clock)
     sessions = FakeSessionAuthority()
     authority = AuthorityService(bindings, statements, grants, topology)

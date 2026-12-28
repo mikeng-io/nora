@@ -44,7 +44,6 @@ from tests.integration.managed_ory import keto as keto
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 SIBLING = Scope(ScopeKind.UNIT, "generated-sibling")
 ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
-WORKSPACE = Scope(ScopeKind.WORKSPACE, "default")
 PERMITS = {"manage_members", "manage_grants", "delegate"}
 COMMAND = "scripts.managed_operator_bootstrap"
 DRIVER = "tests.integration.test_managed_operator_bootstrap_ory"

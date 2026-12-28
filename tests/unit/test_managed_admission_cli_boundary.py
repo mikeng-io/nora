@@ -63,7 +63,6 @@ label = "{_SENTINEL}-room-label"
 persons = ["{_SENTINEL}"]
 
 [units.family]
-workspace = "home"
 """
 
 _TARGET = (

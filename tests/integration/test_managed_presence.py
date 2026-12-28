@@ -452,8 +452,7 @@ async def location(case):
         PERSON, "signal", frozenset({Identifier("signal", "phone", phone)}), AccountState.BOUND),
         membership=ManagedMembership(PERSON, room_scope, MembershipState.MEMBER, "generated-test"))
     topology = FakeTopologySource(rooms={room_scope.id: (unit, False)},
-        units={unit: "generated-workspace"},
-        workspaces={"generated-workspace"})
+        units={unit})
     now = int(time.time() * 1000)
     case.body = {"members": [_row(ts=now)]}
     await case.collector.collect_once(case.circle, now_ms=now)

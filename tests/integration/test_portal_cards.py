@@ -104,8 +104,7 @@ async def _door(world: World, aiohttp_client: Any, *, screen: Any = lambda _text
     bindings, sessions = FakeBindingStore(), FakeSessionAuthority()
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
-    topology = FakeTopologySource(rooms={}, units={UNIT: "fixture-home"},
-                                  workspaces={"fixture-home"})
+    topology = FakeTopologySource(rooms={}, units={UNIT})
     authority = AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology)
     await authority.publish()
     blobs, rows = FakeBlobStore(), SqlTranscriptHistory(world.engine)

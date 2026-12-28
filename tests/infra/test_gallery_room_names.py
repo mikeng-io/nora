@@ -33,8 +33,7 @@ def managed_rooms(world: RoomsWorld) -> Any:
     access = world.access
     access._topology.rooms.update(
         {room_scope_id("signal", f"room-{unit}"): unit for unit in (FRIENDS, FAMILY)})
-    access._topology.units.update({FRIENDS: "home", FAMILY: "home"})
-    access._topology.workspaces.add("home")
+    access._topology.units.update({FRIENDS, FAMILY})
     access._authority = AuthorityService(
         world.bindings, FakeStatementRecord(), FakeGrantStore(), access._topology)
     access.names_in_rooms = world.world.access.names_in_rooms = True

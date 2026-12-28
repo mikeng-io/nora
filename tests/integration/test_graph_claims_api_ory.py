@@ -61,7 +61,6 @@ EXPIRES = NOW + timedelta(hours=24)
 CANARY = "CANARY_ORY_CLAIMS_5512"
 BOB_DM_PHRASE = "bob_direct_note_88412"
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT_FAMILY = Scope(ScopeKind.UNIT, "family")
 UNIT_OTHER = Scope(ScopeKind.UNIT, "other-unit")
 ROOM_GROUP = ("signal", "room-group")
@@ -527,8 +526,7 @@ async def test_graph_claims_isolation_masking_and_fail_closed_with_real_ory(
                     SCOPE_OPEN.id: (UNIT_FAMILY.id, False),
                     SCOPE_OTHER.id: (UNIT_OTHER.id, False),
                 },
-                units={UNIT_FAMILY.id: WS.id, UNIT_OTHER.id: WS.id},
-                workspaces={WS.id},
+                units={UNIT_FAMILY.id, UNIT_OTHER.id},
                 primary_unit=UNIT_FAMILY.id,
             )
             await _register(

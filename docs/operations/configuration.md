@@ -133,7 +133,9 @@ speak and view there. A declared channel can widen its server's listing.
 `[dm] persons` registers direct rooms in the primary unit. A private chat cannot
 be listed as a room: the file is refused. Incoming private messages are not yet
 recorded or answered. `[admin] persons`
-grants speak, view and management across workspaces, plus private conversation.
+grants speak, view and management of people and access on the instance, plus private
+conversation. It gives neither *manage settings* nor *manage credentials*: nobody holds those
+until somebody grants them.
 Both tables take named identity ids. File edits are the only way to write grants
 in file mode.
 

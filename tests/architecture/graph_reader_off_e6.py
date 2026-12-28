@@ -232,7 +232,7 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
     return _reference_counts(frozenset(target for target, _ in links)) == Counter(
         dict.fromkeys(links, 1),
     ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
-        ("nora.app.cli", "cmd_snapshot", "319e52a559599e2fde2e"),
+        ("nora.app.cli", "cmd_snapshot", "d4ccb7d76a2cfbc0f559"),
         ("nora.app.cli", "add_subcommands", "d1b10fa5625fcaedb979"),
         ("nora.__main__", "build_parser", "d46dc0e56581f0ca10c8"),
         ("nora.__main__", "main", "8edddca0230425a60f5b"),

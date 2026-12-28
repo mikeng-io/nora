@@ -364,18 +364,15 @@ procedure: `extra = "forbid"` catches a broken file only by crash-looping.
 tomllib at boot (2026-09-17 — before that, the same knobs were env vars in
 compose and disagreed with this file). Identity and policy are bind-mounted read-only and **hot-reloaded after
 validation every three seconds**. Invalid edits retain the last good version;
-workspace-binding edits refuse the whole reload until recreation. The
+edits of which units there are refuse the whole reload until recreation. The
 `nora_config_reloads_total` outcomes and `/health` staleness expose pending or
 refused changes (see `docs/design/identity/README.md`). `identity.toml` takes one
 `[[persons.<id>.<platform>]]` block **per account**, all resolving to one
 `person_id` (their Honcho peer, A2/DEC-14). `policy.toml` is deny-by-default and
 Nora **refuses to start** if it is missing or malformed, or if it allows nothing with
 a platform on where an earlier one listed rooms; on a first set-up she starts and
-answers nobody. Memory's
-hierarchy is split across them on the same lines (DEC-214): `policy.toml`
-`[units]` says which workspace each unit is in, `identity.toml` `[workspaces]`
-binds each workspace to its Honcho workspace, and `honcho.workspace_id` is only
-the binding used when there is no `[units]`.
+answers nobody. Its `[units]` says which units there are, all of the one instance
+(DEC-214).
 
 ## Design discipline — incidents
 

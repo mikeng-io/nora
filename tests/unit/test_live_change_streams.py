@@ -121,7 +121,7 @@ async def _world() -> World:
               for room in (ROOM_A, ROOM_B, ROOM_OPEN, ROOM_LEFT)}
     topology = FakeTopologySource(
         rooms={scope.id: ("family", room == ROOM_OPEN) for room, scope in scopes.items()},
-        units={"family": "home"}, workspaces={"home"},
+        units={"family"},
     )
     bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _SlowGrants(clock)
     authority = AuthorityService(bindings, statements, grants, topology)

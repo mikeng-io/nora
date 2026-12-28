@@ -18,6 +18,7 @@ from nora.domain.registry_rows import (
     Use,
 )
 from nora.domain.resource_registry import (
+    INSTANCE,
     ChannelObservation,
     Conversation,
     fold_room_name,
@@ -35,9 +36,6 @@ def rows_from_policy(policy: Policy, observed: Collection[ChannelObservation]) -
     reasons: list[str] = []
     registry = policy.registry
     described = registry.described()
-    instances = sorted(address.key for address in registry.workspaces())
-    if len(instances) != 1:
-        reasons.append(f"the units are in {len(instances)} workspaces, and an install is one")
     reasons += [f"space {space.key}: its channels were never listed"
                 for space in registry.unlisted_spaces]
     entries = [entry for entry in policy.conversations if entry.guild]
@@ -62,7 +60,7 @@ def rows_from_policy(policy: Policy, observed: Collection[ChannelObservation]) -
         raise RegistryRefusedError(*sorted(reasons))
     tools = {entry.guild: entry.tools for entry in entries}
     return RegistryRows(
-        instance=instances[0],
+        instance=INSTANCE.key,
         units=frozenset(_units(policy)),
         spaces=frozenset(spaces.values()),
         rooms=frozenset(_room(held, room, spaces) for held, room in rooms),
@@ -76,7 +74,7 @@ def _server(guild: str) -> str:
 
 
 def _units(policy: Policy) -> Iterable[UnitRow]:
-    declared = policy._unit_workspace or {room.unit for room in policy.conversations}
+    declared = policy.declared_units or {room.unit for room in policy.conversations}
     primary = policy.registry.primary_unit()
     return (UnitRow(key, policy._unit_names.get(key), unit_address(key) == primary)
             for key in declared)

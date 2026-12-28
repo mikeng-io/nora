@@ -742,7 +742,8 @@ async def cmd_snapshot(args: argparse.Namespace) -> int:
             )
             print(f"  replay readiness {seeded.replay_readiness}")
             for table, count in sorted(seeded.orphaned.items()):
-                print(f"  not copied: {count} {table} rows whose parent was not held at T")
+                print(f"  not copied: {count} {table} rows whose parent was not held at T, "
+                      "or whose kind of place is gone")
     finally:
         await source.dispose()
     return 0

@@ -346,7 +346,7 @@ async def _managed(scenario):
         FakeTopologySource(
             rooms={room_scope_id(r.platform, r.primary_id): (UNIT, False)
                    for r in scenario.policy.rooms()},
-            units={UNIT: "generated-ws"}, workspaces={"generated-ws"}, primary_unit=UNIT),
+            units={UNIT}, primary_unit=UNIT),
         FakeIdentityRegistry(), FakeLinkRequests(),
     )
     for person in (PERSON, OTHER):

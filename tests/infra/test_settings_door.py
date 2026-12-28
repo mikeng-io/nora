@@ -26,7 +26,9 @@ from nora.app.settings_api import DoorSettings, manages_settings, settings_route
 from nora.app.settings_operations_api import setting_operations_route
 from nora.config import load
 from nora.config_settings import SETTINGS
+from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay, decode_cursor
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.schema_managed import MANAGED_OPERATION, SETTING, SETTING_REQUEST
@@ -34,12 +36,12 @@ from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.infra.sql.setting_requests import SqlSettingRequests
 from nora.infra.sql.settings import put_setting
 from nora.music.wire import person_names
-from nora.people import looks_after_primary, read_by_management
+from nora.people import read_by_management
 from nora.presence import composition
 from nora.testing.statement_record import FakeStatementRecord
 from tests.builders import override_config
 from tests.infra.test_settings_store import GENERATED, _write
-from tests.web.test_management_reach_api import ADMINS, World, _h, _seeded
+from tests.web.test_management_reach_api import ADMINS, World, _allow, _h, _seeded
 
 OPERATIONS = "/v1/management/operations"
 READS = tuple(f"/v1/management/{name}"
@@ -109,7 +111,7 @@ def _add_what_is_private(path: Path) -> None:
 async def _open(
     source: str, url: str, aiohttp_client: Any, tmp_path: Path, path: Path,
 ) -> Door:
-    """The door for whoever looks after the primary unit, as if that were the action."""
+    """The door, with two people who may manage settings beside what else they manage."""
     _write(path, GENERATED)
     engine = create_sql_engine(url)
     if source == "database":
@@ -117,13 +119,15 @@ async def _open(
         _write(path, dict.fromkeys(GENERATED), source=source)
     _add_what_is_private(path)
     world = await _seeded(tmp_path)
+    await world.add(*(_allow(person, Action.MANAGE_SETTINGS, INSTANCE)
+                      for person in ("unitadmin", "wsadmin")))
     cfg = await asyncio.to_thread(load, path, require_secrets=False)
     live = LiveSettings(cfg, path)
     await SqlRevisionStore(engine).record_deploy(
         started_at=datetime.now(UTC), manifest_status="absent", version=None, git_sha=None,
         built_at=None, image_id=None, hostname="", settings=live.at_start)
     theirs = functools.partial(read_by_management, topology=world.topology,
-                               authority=world.authority, manages=looks_after_primary)
+                               authority=world.authority, manages=manages_settings)
     made = Door(None, engine, path, live, None, world)  # type: ignore[arg-type]
 
     async def _still(caller: Any, read: Callable[[bool], Awaitable[Any]]) -> Any:
@@ -575,10 +579,11 @@ async def test_where_the_file_holds_them_they_are_read_and_nothing_is_changed(
     await door.engine.dispose()
 
 
-async def test_the_door_as_it_is_built_opens_to_nobody_before_the_action_exists(
-    door, aiohttp_client,
+async def test_the_door_as_it_is_built_opens_to_manage_settings_and_to_nothing_else(
+    door, aiohttp_client, tmp_path,
 ):
-    world = door.world
+    world = await _seeded(tmp_path)  # everything else somebody may manage, and not this
+    await world.add(_allow("members", Action.MANAGE_CREDENTIALS, INSTANCE))
     cfg = await asyncio.to_thread(load, door.path, require_secrets=False)
     settings = DoorSettings(cfg, SqlSettingReads(door.engine), SqlSettingRequests(door.engine),
                             person_names(world.bindings.person))
@@ -612,9 +617,14 @@ async def test_the_door_as_it_is_built_opens_to_nobody_before_the_action_exists(
         SETTING_REQUEST.c.id == asked))
     assert state[0] == "denied"
 
-
-def test_whoever_holds_manage_settings_at_the_top_is_let_in():
-    held = SimpleNamespace(value="manage_settings")
-    for kind in ("instance", "workspace", "unit", "room"):
-        reach: Any = SimpleNamespace(resources=[SimpleNamespace(kind=kind, actions=[held])])
-        assert manages_settings(reach) is (kind == "instance")
+    await world.add(_allow("viewer", Action.MANAGE_SETTINGS, INSTANCE))
+    for path in READS:
+        body = await (await client.get(path, headers=_h("viewer"))).json()
+        assert body["outcome"] == "ok", path
+    asked = uuid.uuid4()
+    await SqlSettingRequests(door.engine).ask_setting(
+        asked, person_id="viewer", name="llm.model", value="x", seen="generated/model")
+    assert await loop.once()
+    [state] = await _rows(door, sa.select(SETTING_REQUEST.c.state).where(
+        SETTING_REQUEST.c.id == asked))
+    assert state[0] == "complete"

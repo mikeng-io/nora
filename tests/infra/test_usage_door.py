@@ -18,7 +18,10 @@ import sqlalchemy as sa
 
 import nora.memory as memory
 from nora.app.api import build_public_door, public_routes
+from nora.app.settings_api import manages_settings
 from nora.app.usage_api import UsageReads, usage_routes
+from nora.domain.access_contract import Action
+from nora.domain.resource_registry import INSTANCE
 from nora.domain.usage import ModelCall
 from nora.infra.list_prices import Price
 from nora.infra.sql import usage as usage_store
@@ -27,11 +30,11 @@ from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistrat
 from nora.infra.sql.schema_usage import MODEL_CALL, MODEL_PRICE
 from nora.infra.sql.usage import KEPT, CallRow, SqlUsage
 from nora.memory.domain.acts import Act, ActAuthority, ActIdentity, Outcome
-from nora.people import looks_after_primary, read_by_management
+from nora.people import read_by_management
 from nora.persons import Persons
 from nora.policy import Policy
 from tests.infra.test_usage_record import a_pass
-from tests.web.test_management_reach_api import ADMINS, World, _h, _seeded
+from tests.web.test_management_reach_api import ADMINS, World, _allow, _h, _seeded
 
 NOW = datetime(2026, 11, 20, 4, tzinfo=UTC)
 USAGE = "/v1/management/usage?month=2026-10"
@@ -61,7 +64,9 @@ class Door:
 
 @pytest.fixture
 async def world(tmp_path: Path) -> World:
-    return await _seeded(tmp_path)
+    world = await _seeded(tmp_path)
+    await world.add(_allow("unitadmin", Action.MANAGE_SETTINGS, INSTANCE))
+    return world
 
 
 @pytest.fixture
@@ -73,7 +78,7 @@ def clock() -> Any:
 async def door(
     clean_pg_url: str, aiohttp_client: Any, world: World, clock: Any,
 ) -> AsyncIterator[Door]:
-    """The two routes for whoever looks after the primary unit, as if that were the action."""
+    """The routes for whoever may manage settings."""
     engine = create_sql_engine(clean_pg_url)
     engine.update_execution_options(item_registration=SqlItemRegistration(
         RegistrationScope(Policy(()), Persons({}, {})),
@@ -83,7 +88,7 @@ async def door(
     client = await aiohttp_client(build_public_door(
         routes=usage_routes(reads, by_management=functools.partial(
             read_by_management, topology=world.topology, authority=world.authority,
-            manages=looks_after_primary)),
+            manages=manages_settings)),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     try:
         yield Door(client, engine, record)
@@ -445,7 +450,8 @@ async def test_everybody_else_is_told_there_is_nothing(door, path):
 async def test_no_other_management_action_opens_them(
     clean_pg_url: str, aiohttp_client: Any, world: World,
 ) -> None:
-    """The door as it is built, where nobody holds the action to manage settings yet."""
+    """The door as it is built."""
+    await world.add(_allow("members", Action.MANAGE_CREDENTIALS, INSTANCE))
     engine = create_sql_engine(clean_pg_url)
     client = await aiohttp_client(build_public_door(
         routes=public_routes(
@@ -456,7 +462,7 @@ async def test_no_other_management_action_opens_them(
     for person in (*ADMINS, "members"):
         for path in (USAGE, PASSES, COUNTS):
             body = await (await client.get(path, headers=_h(person))).json()
-            assert body["outcome"] == "nothing_found", person
+            assert body["outcome"] == ("ok" if person == "unitadmin" else "nothing_found"), person
     await engine.dispose()
 
 

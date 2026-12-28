@@ -172,8 +172,7 @@ def _scoped_services(store, registry, grants=None):
     return ManagedServices(
         store, SqlStatementRecord(store._engine), grants or FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: ("generated-sql-unit", False)},
-                           units={"generated-sql-unit": "generated-sql-ws"},
-                           workspaces={"generated-sql-ws"}),
+                           units={"generated-sql-unit"}),
         registry, FakeLinkRequests())
 
 

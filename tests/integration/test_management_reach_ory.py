@@ -36,6 +36,7 @@ from nora.domain.managed import (
     PersonLifecycle,
 )
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -55,7 +56,6 @@ from tests.web.test_management_reach_api import (
     FAMILY,
     GUILD,
     HALL,
-    HOME,
     NORTH,
     ROSTER,
     SERVICES,
@@ -79,7 +79,7 @@ pytestmark = pytest.mark.integration
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 PART = {
-    "wsadmin": {HOME, FAMILY, WORK, NORTH, SOUTH, DESK, SPACE, HALL, SIDE},
+    "wsadmin": {INSTANCE, FAMILY, WORK, NORTH, SOUTH, DESK, SPACE, HALL, SIDE},
     "unitadmin": {FAMILY, NORTH, SOUTH, SPACE, HALL, SIDE},
     "spaceadmin": {SPACE, HALL, SIDE},
     "roomadmin": {HALL},
@@ -154,7 +154,12 @@ async def test_each_administrator_reads_their_part_over_postgres_and_keto(
                     body = await get("/v1/management/resources", person)
                     assert body["outcome"] == "ok", person
                     items = body["payload"]["items"]
-                    assert {item["id"] for item in items} == {rid[a] for a in part}, person
+                    # The unit `other` is under the one instance like every unit, so whoever
+                    # manages that reaches it too.
+                    away = {item.get("name") for item in items if item["id"] not in rid.values()}
+                    assert away == ({"Other", "Away"} if person == "wsadmin" else set()), person
+                    assert {item["id"] for item in items if item.get("name") not in away} == {
+                        rid[a] for a in part}, person
                     held = sorted(action.value for action in ADMINS[person][1])
                     assert {tuple(item["actions"]) for item in items} == {tuple(held)}, person
 
@@ -269,7 +274,7 @@ async def test_each_administrator_reads_in_subjects_the_union_of_their_statement
             *(_allow(p, a, ADMINS[p][0]) for p in PART for a in ADMINS[p][1]),
             _allow("bob", Action.VIEW, HALL), _allow("bob-before", Action.VIEW, NORTH),
             _allow("bob", Action.VIEW, HALL, derived_from(ROSTER)),
-            _allow("carol", Action.SPEAK, SOUTH), _allow("carol", Action.VIEW, HOME),
+            _allow("carol", Action.SPEAK, SOUTH), _allow("carol", Action.VIEW, INSTANCE),
             Statement(Identity("carol"), Action.SPEAK, SIDE, Effect.DENY, authored()),
         )
         merged = await door.bindings.consolidate(survivor="bob", former="bob-before")
@@ -294,7 +299,7 @@ async def test_a_subjects_page_sends_as_many_sql_statements_whatever_the_places_
         async with _served(tmp_path, clean_pg_url, keto_module, rooms=size) as door:
             if size == 2:
                 await door.person("wsadmin", "Wsadmin")
-                await door.add(*(_allow("wsadmin", a, HOME) for a in ADMINS["wsadmin"][1]))
+                await door.add(*(_allow("wsadmin", a, INSTANCE) for a in ADMINS["wsadmin"][1]))
             door.signed_in("wsadmin")
             for n in range(size):
                 await door.person(f"p{size}-{n}", f"P {size} {n}")
@@ -304,7 +309,7 @@ async def test_a_subjects_page_sends_as_many_sql_statements_whatever_the_places_
             reached = (await get("/v1/management/resources?limit=50", "wsadmin"))["payload"]
             assert sum(item["kind"] == "room" for item in reached["items"]) >= size
             door.sent.clear()
-            body = await get(_subjects(rid[HOME], "&limit=50"), "wsadmin")
+            body = await get(_subjects(rid[INSTANCE], "&limit=50"), "wsadmin")
             assert body["outcome"] == "ok" and len(body["payload"]["items"]) > size
             counts.append(len(door.sent))
     assert counts[0] == counts[1]
@@ -379,7 +384,7 @@ async def test_people_and_changes_over_postgres_say_nothing_of_what_is_out_of_re
             ("given", "bob", {"kind": "authored"}),
             ("given", "bob", {"kind": "member_list", "resource": rid[SPACE]})]
 
-        await door.add(_allow("eve", Action.VIEW, HOME), _allow("eve", Action.SPEAK, DESK),
+        await door.add(_allow("eve", Action.VIEW, INSTANCE), _allow("eve", Action.SPEAK, DESK),
                        _allow("eve", Action.DELEGATE, FAMILY), _allow("ann", Action.VIEW, DESK))
 
         again = [await get(path, "unitadmin") for path in paths]

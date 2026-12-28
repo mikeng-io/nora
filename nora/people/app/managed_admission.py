@@ -44,6 +44,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.people.app.managed_admission_capture import PreparedImport, _PersonPlan
 from nora.people.app.managed_admission_identity import (
     AdmissionKratos,
@@ -185,12 +186,7 @@ def prepare(identity_path: Path, policy_path: Path) -> PreparedImport | Outcome:
         owner = policy.conversation(*room_scopes[scope])
         if owner is not None and owner.unit.strip():
             containment.add((scope, Scope(ScopeKind.UNIT, owner.unit)))
-    for unit in policy.unit_workspaces():
-        workspace = policy.workspace_of(unit)
-        if workspace is not None:
-            containment.add((
-                Scope(ScopeKind.UNIT, unit), Scope(ScopeKind.WORKSPACE, workspace),
-            ))
+    containment |= {(Scope(ScopeKind.UNIT, unit), INSTANCE_SCOPE) for unit in policy.units()}
 
     statements = policy.statements
     snapshot = _snapshot(

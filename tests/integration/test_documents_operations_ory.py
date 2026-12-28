@@ -50,7 +50,6 @@ EXPIRES = NOW + timedelta(hours=24)
 SHA_1 = "a" * 64
 SHA_2 = "b" * 64
 
-WS = Scope(ScopeKind.WORKSPACE, "home")
 UNIT = Scope(ScopeKind.UNIT, "family")
 ROOM_A = ("signal", "room-a")
 ROOM_B = ("signal", "room-b")
@@ -244,8 +243,7 @@ async def test_documents_operations_lifecycle_revocation_and_keto_outage(
             sessions = FakeSessionAuthority()
             topology = FakeTopologySource(
                 rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
-                units={UNIT.id: WS.id},
-                workspaces={WS.id},
+                units={UNIT.id},
             )
             await _register(
                 bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A,

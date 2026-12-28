@@ -19,6 +19,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import NormalizedMessage
+from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
@@ -36,7 +37,6 @@ from tests.unit.test_fire_path import T0, _job_occasion
 _M_FIRE_ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "conv-1"))
 _M_FIRE_SIBLING = Scope(ScopeKind.ROOM, room_scope_id("signal", "conv-2"))
 _M_FIRE_UNIT = Scope(ScopeKind.UNIT, "generated-unit")
-_M_FIRE_WS = Scope(ScopeKind.WORKSPACE, "generated-workspace")
 
 
 def _managed_fire() -> tuple[FakeBindingStore, Any]:
@@ -44,8 +44,7 @@ def _managed_fire() -> tuple[FakeBindingStore, Any]:
     topology = FakeTopologySource(
         rooms={_M_FIRE_ROOM.id: (_M_FIRE_UNIT.id, False),
                _M_FIRE_SIBLING.id: (_M_FIRE_UNIT.id, False)},
-        units={_M_FIRE_UNIT.id: _M_FIRE_WS.id},
-        workspaces={_M_FIRE_WS.id})
+        units={_M_FIRE_UNIT.id})
     services = ManagedServices(
         bindings, FakeStatementRecord(), FakeGrantStore(), topology,
         FakeIdentityRegistry(), FakeLinkRequests())
@@ -89,7 +88,7 @@ async def test_the_occasion_rooms_nickname_renders_through_the_fire_turn():
     store = FakeRecordStore()
     path = await _managed_fire_path(bindings, access, store)
     for scope, nickname in (
-            (_M_FIRE_WS, "Generated Workspace Nick"),
+            (INSTANCE_SCOPE, "Generated Instance Nick"),
             (_M_FIRE_UNIT, "Generated Unit Nick"),
             (_M_FIRE_ROOM, "Generated Room Nick"),
             (_M_FIRE_SIBLING, "Generated Sibling Nick")):

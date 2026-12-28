@@ -39,7 +39,7 @@ async def test_what_was_stored_under_a_former_id_says_the_listed_room(
 ) -> None:
     path = tmp_path / "policy.toml"
     path.write_text(
-        'default = "deny"\n\n[units.family]\nworkspace = "home"\nprimary = true\n\n'
+        'default = "deny"\n\n[units.family]\nprimary = true\n\n'
         f'[[conversations]]\nplatform = "telegram"\nid = "{OWN}"\nalso_ids = ["{FORMER}"]\n'
         'label = "Kitchen"\nunit = "family"\npersons = ["alice"]\n', encoding="utf-8")
     policy = load_policy(path)

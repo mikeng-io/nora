@@ -46,7 +46,6 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
 
-WS = Scope(ScopeKind.WORKSPACE, "generated-ws")
 UNIT = Scope(ScopeKind.UNIT, "generated-unit")
 ROOM = Scope(ScopeKind.ROOM, "signal/generated-conv")
 ROOM_ADDR = ResourceAddress(ResourceKind.GROUP_ROOM, ROOM.id)
@@ -73,8 +72,7 @@ def _service(
     grants = grants or FakeGrantStore()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
-        units={UNIT.id: WS.id},
-        workspaces={WS.id},
+        units={UNIT.id},
     )
     freshness = ObservationFreshness(max_age_ms=60_000, wall_clock=lambda: NOW / 1000)
     return (
@@ -380,8 +378,7 @@ async def test_reconstructed_roster_rechecks_freshness_before_departure(elapsed_
         grants,
         FakeTopologySource(
             rooms={ROOM.id: (UNIT.id, False)},
-            units={UNIT.id: WS.id},
-            workspaces={WS.id},
+            units={UNIT.id},
         ),
         ObservationFreshness(max_age_ms=60_000, wall_clock=lambda: (NOW + elapsed_ms) / 1000),
     )

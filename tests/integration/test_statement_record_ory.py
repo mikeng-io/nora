@@ -71,7 +71,6 @@ POLICY_TOML = f"""\
 default = "deny"
 
 [units.family]
-workspace = "home"
 primary = true
 
 [[conversations]]
