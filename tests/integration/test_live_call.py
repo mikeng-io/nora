@@ -123,15 +123,16 @@ async def test_a_call_takes_its_tone_from_how_people_talk_in_the_rooms_of_its_pe
 
 async def test_what_both_said_is_kept_in_order_and_leaves_one_stimulus(calls):
     call, _ = await calls.open()
-    asked, _ = await call.begin_line("person", "When is")
+    asked, _ = call.begin_line("person", "When is")
     call.hear(asked, "When is supper?")
-    await call.settle_line(asked, said=None, cut_off=False)
-    told, _ = await call.begin_line("nora", "At seven")
+    call.settle_line(asked, said=None, cut_off=False)
+    told, _ = call.begin_line("nora", "At seven")
     call.hear(told, "At seven, by the quay, and bring")
+    await call.recorded()
     assert _states(await portal_lines(calls.world))[1] == ("At seven", "open", "pending")
-    await call.settle_line(told, said="At seven, by the quay", cut_off=True)
-    unheard, _ = await call.begin_line("nora", "Never")
-    await call.settle_line(unheard, said="", cut_off=True, heard=False)
+    call.settle_line(told, said="At seven, by the quay", cut_off=True)
+    unheard, _ = call.begin_line("nora", "Never")
+    call.settle_line(unheard, said="", cut_off=True, heard=False)
     await calls.passes.end(call)
 
     lines = await portal_lines(calls.world)
@@ -148,13 +149,13 @@ async def test_what_both_said_is_kept_in_order_and_leaves_one_stimulus(calls):
 
 async def test_a_call_that_is_lost_keeps_of_her_line_only_what_was_heard(calls):
     call, _ = await calls.open()
-    theirs, _ = await call.begin_line("person", "When is")
+    theirs, _ = call.begin_line("person", "When is")
     call.hear(theirs, "When is supper?")
-    told, _ = await call.begin_line("nora", "At seven")
+    told, _ = call.begin_line("nora", "At seven")
     call.hear(told, "At seven, by the quay, and bring a coat")
-    await call.heard_so_far(told, "At")
-    await call.heard_so_far(told, "At seven, by")
-    await call.begin_line("nora", "Nobody heard this")
+    call.heard_so_far(told, "At")
+    call.heard_so_far(told, "At seven, by")
+    call.begin_line("nora", "Nobody heard this")
     await calls.passes.end(call, failed="cut_off")
     assert _states(await portal_lines(calls.world)) == [
         ("When is supper?", "cut_off", "sent"), ("At seven, by", "cut_off", "sent"),
@@ -164,11 +165,11 @@ async def test_a_call_that_is_lost_keeps_of_her_line_only_what_was_heard(calls):
 async def test_words_that_may_not_be_said_stop_the_line_and_are_not_kept(calls):
     call, _ = await calls.open()
     canary = calls.world.cfg.doctrine.canary
-    _, refused = await call.begin_line("nora", f"It is {canary}")
+    _, refused = call.begin_line("nora", f"It is {canary}")
     assert refused is not None
-    told, _ = await call.begin_line("nora", "Well,")
+    told, _ = call.begin_line("nora", "Well,")
     assert call.hear(told, f"Well, {canary}") is not None
-    await call.settle_line(told, said=f"Well, {canary}", cut_off=True)
+    call.settle_line(told, said=f"Well, {canary}", cut_off=True)
     await calls.passes.end(call)
     assert [row["body"] for row in await portal_lines(calls.world)] == ["Well,"]
 
@@ -184,10 +185,11 @@ async def _died(calls: Calls, call: LiveCall) -> None:
 
 async def test_a_call_whose_process_died_is_closed_as_cut_off_with_one_deed(calls):
     call, _ = await calls.open()
-    heard, _ = await call.begin_line("nora", "I was")
+    heard, _ = call.begin_line("nora", "I was")
     call.hear(heard, "I was just about to say")
-    await call.heard_so_far(heard, "I was just")
-    await call.begin_line("nora", "Nobody heard this")
+    call.heard_so_far(heard, "I was just")
+    call.begin_line("nora", "Nobody heard this")
+    await call.recorded()
     await calls.recover()
     assert await calls.rows(GRAPH_DEED) == []  # it is still held, so it may still run
     await _died(calls, call)

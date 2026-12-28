@@ -15,6 +15,7 @@ from typing import Any
 
 import aiohttp
 import pytest
+import sqlalchemy as sa
 from aiohttp import web
 from PIL import Image
 
@@ -234,6 +235,35 @@ async def test_a_call_is_heard_answered_recorded_and_ended_across_all_of_its_lin
     [took] = path.took
     assert (took.job, took.model, took.input_tokens, took.output_tokens) == (
         "calling", "her-voice", 117, 32)
+
+
+async def test_a_record_that_is_slow_to_write_is_not_heard_in_her_voice(path):
+    await path.until("opened")
+    ten_seconds = b"\0" * 480_000
+    async with path.calls.world.engine.begin() as busy:
+        await busy.execute(sa.text("LOCK TABLE messages IN SHARE MODE"))  # nothing can be written
+        await path.says(PersonSaid("Tell me"), NoraSound(ten_seconds),
+                        NoraSaid("A long story. " * 12), TurnOver())
+        line = await path.until("line", lambda m: m["by"] == "nora" and m["text"])
+
+        async with asyncio.timeout(5):
+            while sum(len(m) for m in path.came if isinstance(m, bytes)) < len(ten_seconds):
+                path.came.append((await path.page.receive()).data)
+        assert await portal_lines(path.calls.world) == []
+    await path.page.send_str(json.dumps({"type": "heard", "line": line["id"], "ms": 10_000}))
+    await path.page.send_str('{"type": "hang_up"}')
+    await _in_time(lambda: path.calls.rows(GRAPH_DEED))
+    assert [row["body"].split(".")[0] for row in await portal_lines(path.calls.world)] == [
+        "Tell me", "A long story"]
+
+
+async def test_a_call_whose_lines_cannot_be_recorded_ends(path):
+    await path.until("opened")
+    async with path.calls.world.engine.begin() as conn:
+        await conn.execute(sa.text(
+            "ALTER TABLE messages ADD CONSTRAINT full_disk CHECK (false) NOT VALID"))
+    await path.says(PersonSaid("Are you there?"))
+    assert (await path.until("ended"))["reason"] == "unavailable"
 
 
 async def test_a_request_is_answered_by_a_called_turn_and_told_to_her(path, monkeypatch):
