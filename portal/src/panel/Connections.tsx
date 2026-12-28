@@ -49,7 +49,7 @@ export function whyOut(way: Connected): string | undefined {
 /** That it has yet to show whether her model's key works, which is no fault: one that was given here was tried then. */
 export const yetOf = ({ credential }: Connection): Word => (credential?.since ? "con.yetGiven" : "con.yet");
 /** That it is mended on her own machine, where that is so. */
-export const atHost = (way: Connection) => needs(way.state) && !takes(way) && p(way.state === "no_key" ? "set.keyAtHost" : "con.againAtHost");
+export const atHost = (way: Connected) => needs(way.state) && !takes(way) && p(way.state === "no_key" ? "set.keyAtHost" : "con.againAtHost");
 
 /** Its own mark, or what stands for what it is for. */
 export function MarkOf({ id, kind }: Pick<Connection, "id" | "kind">) { const Icon = forKind(kind)[1]; return kind === "chat" ? <Brand of={id} /> : <Icon className="i" aria-hidden="true" />; }
@@ -101,7 +101,7 @@ export function Connections({ told }: { told: Parameters<typeof useConnections>[
 /** What is wrong with one, or what it still waits for. */
 const whyNot = (way: Connected) => whyOut(way) ?? (way.state === "yet" && p(yetOf(way)));
 /** How one stands, with why where it is not as it should be, and what is to be done at its page. The hint is for the eye: the name of the row is what leads there. */
-function HowItStands({ way, others }: { way: Connection; others: boolean }) {
+function HowItStands({ way, others }: { way: Connected; others: boolean }) {
   const { state, offers } = way, why = whyNot(way), hint = (word: string) => <span className="cp-go" aria-hidden="true">{word}<ArrowRight className="i" /></span>;
   return (
     <>

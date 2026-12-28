@@ -78,6 +78,7 @@ class Door:
     bridge: Bridge
     loop: Relinking
     fresh: dict[str, bool]
+    world: World
 
     async def ask(self, person: str, key: str, id_: str) -> tuple[int, dict[str, Any]]:
         response = await self.client.post(PATH, headers=_h(person), json={
@@ -119,7 +120,8 @@ async def door(
     app = build_public_door(routes=(), metrics=world.metrics, bindings=world.bindings,
                             sessions=world.sessions, operations=operations)
     try:
-        yield Door(await aiohttp_client(app), engine, bridge, Relinking(store, bridge), fresh)
+        yield Door(await aiohttp_client(app), engine, bridge, Relinking(store, bridge), fresh,
+                   world)
     finally:
         await engine.dispose()
 
@@ -171,6 +173,9 @@ async def test_only_who_may_manage_credentials_asks_and_with_fresh_proof(door: D
     # Another who may ask too finds nothing of a request that is not theirs.
     for person in ("wsadmin", "viewer"):
         assert (await door.look(person, id_))["outcome"] == "nothing_found", person
+    # Nor does the one who asked, once the right was taken from them.
+    await door.world.take(_allow("unitadmin", Action.MANAGE_CREDENTIALS, INSTANCE))
+    assert (await door.look("unitadmin", id_))["outcome"] == "nothing_found"
 
 
 async def test_a_request_ends_with_whoever_stops_looking_or_asks_anew(door: Door) -> None:

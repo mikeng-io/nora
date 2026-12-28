@@ -445,14 +445,18 @@ test("one that is down says so with what that means and why, in the words of Hea
 });
 
 test("why one is out is asked of whoever has the way to mend it beside it, and of whoever runs Nora by somebody who has none", async () => {
-  // Without her accounts and keys, what is seen of them is what her set-up tells. The phone she had before can be linked again from there.
+  // Without her accounts and keys, what is seen of them is what her set-up tells.
   const sample = await import("../api/sample/manage"), out = ["unavailable", "signed_out"] as [string, string], set = sample.setupList();
   vi.doMock("../api/sample/manage", () => ({ ...sample, setupList: () => ({ ...set, payload: { ...set.payload!, items: set.payload!.items.map((s) => ({ ...s, connections: s.connections.map((c) => (c.id === "telegram" ? { ...c, state: "needs_you" } : c)) })) } }) }));
   await standing({ telegram: "needs_you", whatsapp: "needs_you" }, { parts: { "platform.telegram": out, "platform.whatsapp": out } });
   const LOST = (name: string) => `What is written on ${name} doesn't reach her, and she can't answer there. Its account was signed out`, YOURS = ". Connect it again to have it back. Connect again", THEIRS = ", so whoever runs Nora has to connect it again.";
+  const others = (all: Place[]) => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_credentials") }));
   const why = async (places?: (all: Place[]) => Place[]) => { await open("connections", places && { places }); const all = stands(); await gone(); return [all.Telegram, all.WhatsApp].map((x) => x![1]); };
   expect(await why()).toEqual([LOST("Telegram") + YOURS, LOST("WhatsApp") + YOURS]);
-  expect(await why((all) => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_credentials") })))).toEqual([LOST("Telegram") + THEIRS, LOST("WhatsApp") + YOURS]);
+  expect(await why(others)).toEqual([LOST("Telegram") + THEIRS, LOST("WhatsApp") + THEIRS]);
+  // Nor is the phone she had before linked again by somebody whom Nora would refuse.
+  await one("whatsapp", { places: others });
+  expect([button(main(), "Connect again"), main().querySelector(".note.bad")!.textContent]).toEqual([undefined, expect.stringContaining("so whoever runs Nora has to connect it again.")]);
   vi.doUnmock("../api/sample/manage");
 });
 
