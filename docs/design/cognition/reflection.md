@@ -147,6 +147,8 @@ it](story.md#what-the-graph-adds). Then she answers two questions, and writes on
      different when it did not come?
    - Where was I wrong, and what rested on it? Where she did something and can now see how it came out: was
      it right, and why or why not?
+   - Did somebody [take something on](commitments.md#how-it-is-heard), for whom and by when? What came of what was held, and what is
+     still open?
 2. **What should happen?**
    - If this is so, what will I see next, and by when?
    - What would be good here, and is it mine to do? Do they perhaps know, or have it in hand? She may commit, change

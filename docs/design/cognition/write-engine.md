@@ -35,6 +35,26 @@ flowchart LR
     Q --> A["Nora · pages · calls"]
 ```
 
+## The same contract as reading
+
+Both sides are asked in the same way, so whoever knows one knows the other:
+
+| | [query engine](query-engine.md#requests) | write engine |
+|---|---|---|
+| **who asks** | a read context, minted by code | a write context, minted by code |
+| **what is asked** | operations, several in one request | actions, several in one request |
+| **what it is about** | points and links, by the same ids, kinds and times | the same |
+| **who may know** | Clearance, before | Clearance, before |
+| **what it sees** | one state of the graph for the whole request | the same, and the one it changes |
+| **how much** | a bound, and it says when it stopped there | the same |
+| **the answer** | ok, partial or unavailable, with the cause | the same for each group: written, refused with the reason, or unavailable |
+| **checked again** | the guard, on what was found | what was stored, read back by the query engine under the writer's own clearance |
+
+- **What is written can be read back in the same form.** A writer gets the point as a reader would see it, never a form of its own.
+- **There is one list of kinds, links and states**, and both sides take it from there.
+- **They share the contract and not the work**: neither calls the other to do its own part, and a fault in one stops only
+  that one.
+
 ## The actions
 
 There are five, for everybody:

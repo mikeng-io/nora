@@ -104,6 +104,7 @@ part is [emergence](emergence.md).
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [Cognitive Cycle](cycle.md) | the movements, initiative, where her wants come from, growing, the area |
+| [commitments](commitments.md) | what somebody took on for somebody, Nora or anybody else: its parts, its life, how it is heard, how it comes back |
 | [relations](relations.md) | what is between people: how it is held, learned by trying, and comes to mind before she speaks |
 | [acquaintances](acquaintances.md) | people she knows of who are not registered: how one is held, who may know it, what happens when they join |
 | [expecting](expecting.md) | what a belief expects, how she finds out by herself that she was wrong, and how far a correction reaches |

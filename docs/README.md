@@ -29,6 +29,7 @@
 | design | [design/cognition/acts.md](design/cognition/acts.md) | the act envelope and delegated work |
 | design | [design/cognition/boundaries.md](design/cognition/boundaries.md) | the authority of authored text, scope and egress |
 | design | [design/cognition/claims.md](design/cognition/claims.md) | what a claim holds, what it is shown by, how it changes and how it ends; support and precedence, disputes and decay |
+| design | [design/cognition/commitments.md](design/cognition/commitments.md) | what somebody took on for somebody, Nora or anybody else: its parts, its life, how it is heard and how it comes back |
 | design | [design/cognition/context.md](design/cognition/context.md) | the four context layers and the presentation blocks for both loops |
 | design | [design/cognition/cycle.md](design/cognition/cycle.md) | how the Cognitive Graph and Nora's thinking move each other: one cycle that every loop runs on |
 | design | [design/cognition/emergence.md](design/cognition/emergence.md) | closed form over open content: capabilities through the generic loops |

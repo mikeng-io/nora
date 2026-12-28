@@ -183,7 +183,7 @@ near comes back:
   [expects](remembering.md#from-her-own-mind). Where they meet is what matters.
 - **A belief is a point like any other.** Later events land on it, join it or change it.
 - Events come back as well as notes, those among them that nobody thought about before.
-- An area is bounded by how near and how many, never by a fixed span of time, and is cut to what the
+- An area is bounded by how [near](remembering.md#how-near-something-is) and how many, never by a fixed span of time, and is cut to what the
   reader may see before it is brought back.
 
 ## Rules

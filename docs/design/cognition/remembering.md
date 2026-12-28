@@ -6,6 +6,7 @@ owns:
   - side by side: "happenings that share something, laid next to each other part by part, so that what is the same and what differs can be seen"
   - meeting point: "what several ways lead to, from what is going on, from what was, and from what Nora wants, has promised or expects; the more separate they are, and the less everything else leads there, the more it says"
   - direct, indirect, related: "how something belongs to what is going on: it is named by it, several hints together point to it, or it is linked to what was found in one of these ways"
+  - nearness: "how strongly the graph joins a point to where a walk started, worked out by code from the ways between them; it says what is looked at first and never that it matters"
   - missing link: "two that are each joined to a third and were never seen joined to each other; a question, and never a finding about them"
 area: cognition
 links:
@@ -50,18 +51,21 @@ flowchart LR
 
 A **happening** is one point with its parts, and not one line for each thing that was recorded of it.
 
-| part | among friends | at work |
+| it answers | among friends | at work |
 |---|---|---|
 | **who**, and who else is usually there | Ben, Ana | Tom, the client |
+| **what**, and what about | dinner, and Ana's new job | a review, and the first draft |
+| **when**, how often, and what was before and after it | a Friday in May, the third this spring; before it Ben asked who was free | the week before the release; the draft came a day late |
 | **where** | the noodle place | a call |
-| **when**, and how often | a Friday in May, the third this spring | the week before the release |
-| **what about** | Ana's new job | the first draft |
-| **said and done** | Ana could not eat the soup | the client asked for examples |
-| **wanted and promised**, by whom and to whom | Ben said he would pay next time; Nora, that she would find an evening for everybody | Tom said Friday; Nora, that she would remind him |
+| **how** it went | late, loud, Ana could not eat the soup | short, the client asked for examples |
+| **why** it took place, and why like this | Ben wanted to hear about the job; perhaps not all of them because of the soup | the client wants no surprises |
+| **result**: what came of it, against what was meant | a good evening, and "who has the photo?" | the date holds; "where are the notes?" |
+| **still open** | who has the photo | who writes the examples |
+| **[commitments](commitments.md)** made, kept or touched in it | Ben pays next time; Nora finds an evening for everybody | Tom sends it by Friday; Nora reminds him |
 | **Nora's own part**, and how it landed | she suggested the place, and they liked it | her reminder came too late |
-| **before it** | Ben asked who was free | the draft came a day late |
-| **after it** | "who has the photo?" | "where are the notes?" |
 
+- **Code fills in who, what, when and where, and as much of how as was recorded.** Why, the result and what is still open are Nora's to
+  find, in [reflection](reflection.md#think), and are marked as hers.
 - **Any kind of thing that goes on is one**: a dinner, a trip, a game night, a release, a repair, a talk.
 - **Each part is a point too**, joined by a [link](links.md): the noodle place has other evenings, the draft other readers.
 - **Code makes the point where events bound it**, and rebuilds it from them; what people only told of is a
@@ -123,8 +127,8 @@ is looking for is where the two sides meet:
 | from her mind | asks of what is there | among friends | at work |
 |---|---|---|---|
 | a **want** | what here touches it? | nobody left out: Ana and Carl were never both there | no surprise on the last day: the review has no name |
-| a **promise of hers**, an [intention](graph.md#intentions) | is this its moment? is it kept, or overtaken? | she told Ana she would bring everybody together, and Ben asks who comes tonight | she told Tom she would remind him, and the draft is due |
-| a **promise between others**, a [situation that is owed](claims.md#situations) | does this bear on it? | Ben owes the next dinner | the client owes an answer |
+| a **[commitment](commitments.md) of hers** | is this its moment? is it kept, or overtaken? | she told Ana she would bring everybody together, and Ben asks who comes tonight | she told Tom she would remind him, and the draft is due |
+| a **commitment between others** | does this bear on it? | Ben owes the next dinner | the client owes an answer |
 | what somebody **else wants** | could something here help? | Carl wants to try the new grill | Mia wants fewer meetings |
 | what she **expects** | is it about to happen, or not happening? | the photo will be missing | the notes will be asked for |
 | what she **tried before** | how did it land? | Ben liked being asked first | Tom wants to hear it before the meeting |
@@ -139,7 +143,6 @@ is looking for is where the two sides meet:
   whom it was promised. That is how it comes back: from any of these the next walk reaches it.
 - **How it ends goes back the same way**: kept, given up, or welcome or not, it stands with the want, the promise and
   the people, so that the next time begins with it.
-- **A promise is only what somebody took on.** "We should all go some time" is a wish, and Ben is not held to it.
 
 ## The walk
 
@@ -161,6 +164,39 @@ is looking for is where the two sides meet:
 - **The way is shown with what it leads to.** "Photo" alone is a word; "asked for after both dinners" is a reason.
 - **What only its meaning brought is marked as such**, because likeness is no link.
 - **A walk that finds nothing says so**, and so does one that stopped at its bound.
+
+## How near something is
+
+Everything is joined to everything in the end: the dinner to Ana, Ana to her birthday, the birthday to a hundred other
+things. Three decide what comes of that, each about something else:
+
+| who | decides | by |
+|---|---|---|
+| **[Clearance](../system/read-path.md)** | what is there at all for this place | the principles, before the first step |
+| **code** | what is **near**, and so what is shown first | the form of the ways, by one rule for everything |
+| **Nora** | what **matters**, and whether to go further | the story and what she wants |
+
+**Nearness is not the number of steps.** Two steps through the dinner say more than two steps through Ana, who is joined to
+everything:
+
+| | nearer | farther | among friends | at work |
+|---|---|---|---|---|
+| **how busy a point on the way is** | few links | many links | through "the Friday dinners" to the photo; through Ana to anything at all | through the release to the notes; through the project lead to anything at all |
+| **how many ways lead there**, from separate starts | several | one | the photo, by two dinners | the notes, by two releases |
+| **what kind of link it is** | says something particular: part of, came of, owed to, serves | says little: about a person, took part | her promise to Ana | the reminder for Tom |
+| **how sure the link is** | seen, or worked out | guessed | was at the dinner; perhaps the same dinner | the same |
+| **how many steps** | few | many | | |
+
+- **Each step uses up some of the nearness, and a busy point shares it out among all its links.** So a walk fades by itself where it says
+  nothing any more. It ends when nothing near enough is left or at its bound, never at a fixed number of steps or days.
+- **What is long ago is not far because of that.** Of two that are equally near, the later comes first.
+- **Other matters are there and stay far, until something joins them.** Ana's birthday is far from tonight's dinner. When it is
+  tomorrow, the day joins them; when Nora promised a cake, the promise does.
+- **A want moves no distance.** It is one more place to start from, so what lies between it and tonight is near to both.
+- **Nora sees how near and by which way, and is not bound by it.** She may take up the last one shown, or walk on from any point,
+  and then that point is the start.
+- **The rule is one for every kind of point and every caller**, is set by measuring on past moments, and is not changed for one of them.
+  Nora does not set it: what she liked to find would come nearer each time, and she would see less and less of the rest.
 
 ## Where the ways come from
 
@@ -195,7 +231,7 @@ What she learned in this way is there at the start of the next one, before anybo
 - **One score for everything** lets what is always there cover what is there only after dinners.
 - **A pattern found by code and handed over as true** would be a conclusion nobody made.
 
-**The reading that would reopen this**: with the links made, separate lists bring what was needed as often; the
+**The reading that would reopen this**: what Nora takes up lies again and again far down in what she was shown; with the links made, separate lists bring what was needed as often; the
 happenings laid side by side make Nora see causes that are not there; starting from her wants makes her find only what
 suits them; or what she needed lies again and again
 where no way leads.

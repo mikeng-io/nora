@@ -57,8 +57,8 @@ The list is closed and reviewed, because code checks each one. What they join is
 | **part of** | anything → what it belongs to | the talk to the evening, the question to the matter, the evening to the Friday dinners | code by form; Nora by meaning |
 | **came of** | anything → what it came from | it followed from that, and not only after it | Nora, as a guess with its reason |
 | **about** | anything → any point | what it concerns: a person, a thing, a happening, a matter | code from what a row names; Nora by meaning |
-| **owed by, owed to** | a promise, a debt → a person | who took it on, and for whom | whoever writes the promise |
-| **serves** | an intention → a want, or a larger intention | what it is for | Nora |
+| **owed by, owed to** | a [commitment](commitments.md) → a person, a group | who took it on, and for whom | whoever writes the promise |
+| **serves** | an intention, a commitment → a want, or a larger intention | what it is for | Nora |
 | **rests on** | an intention → a belief | why it makes sense | Nora |
 | **draws on** | a belief, an intention → a belief, an intention | the premise it was built on | Nora |
 | **cites** | anything Nora made → what happened | what shows it; the only support | whoever writes the row |
