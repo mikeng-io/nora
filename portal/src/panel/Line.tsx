@@ -20,6 +20,6 @@ export function Line({ name, id, mark, media, says, value, children, ...leads }:
 }
 
 /** Such rows as one list, below what they are. */
-export const Lines = ({ title, note, children }: { title?: ReactNode; note?: ReactNode; children: ReactNode }) => <section className="cp-part">{title && <h2>{title}</h2>}{note && <p className="small soft">{note}</p>}<ul className="cp-lines">{children}</ul></section>;
+export const Lines = ({ title, label, note, children }: { title?: ReactNode; /** What they are, where no title says it. */ label?: string | undefined; note?: ReactNode; children: ReactNode }) => <section className="cp-part">{title && <h2>{title}</h2>}{note && <p className="small soft">{note}</p>}<ul className="cp-lines" aria-label={label}>{children}</ul></section>;
 /** What a row says that needs somebody: how it is on a line of its own, and then why, for which there is no width beside it. */
 export const Wants = ({ is, children }: { is: ReactNode; children: ReactNode }) => <><span className="cp-wants">{is}</span>{children}</>;
