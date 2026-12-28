@@ -50,7 +50,7 @@ def _tools(
     persons: Any, own: tuple[UnitPlace, ...] | None = (), *,
     provider: dict[str, tuple[str, ...]] | None = None, unread: bool = False,
     members: tuple[Any, ...] = (MILES, GRANT, NORA), circles: tuple[Circle, ...] = (FIRST, SECOND),
-    unit: str | None = UNIT, wired: bool = True, **more: Any,
+    unit: str | None = UNIT, wired: bool = True, location: bool = True, **more: Any,
 ) -> tuple[Callable[..., Any], Callable[..., Any], _Routes]:
     async def unit_places(asked: str) -> tuple[UnitPlace, ...]:
         if own is None:
@@ -62,7 +62,8 @@ def _tools(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=members),
         presence_source=_Provider(None if unread else provider or {}), presence_circles=circles,
-        lineage=room_lineage(persons, "g", circles=circles, people=("miles_novak", "grant_carver")),
+        lineage=room_lineage(persons, "g", circles=circles, location=location,
+                             people=("miles_novak", "grant_carver")),
         unit_places=unit_places if wired else None, unit_for=lambda _p, _c: unit,
         route_source=routes, clock=lambda: NOW, **more)
     by = {spec.name: spec.call for spec in specs}
@@ -107,12 +108,14 @@ async def test_no_saved_place_fills_a_name_while_the_households_cannot_be_read(
     assert (await places())["status"] == "unavailable"
 
 
-async def test_a_guest_closes_every_saved_place_and_is_not_told_that_there_is_one(
-    persons: Any,
-) -> None:
-    route, places, routes = _tools(
-        persons, (_own("Gym"),), provider={"c-1": ("Home",)},
-        members=(MILES, GRANT, STRANGER, NORA))
+async def test_a_stranger_hears_of_saved_places_only_where_location_is_on(persons: Any) -> None:
+    """Without it they are not told that there is one."""
+    joined = {"provider": {"c-1": ("Home",)}, "members": (MILES, GRANT, STRANGER, NORA)}
+    route, places, routes = _tools(persons, (_own("Gym"),), **joined)
+    assert (await _found(route, routes, "Home"), await _found(route, routes, "Gym")) == (9.0, 1.0)
+    told = await places()
+    assert (told["names"], told["saved_by_people"]) == (["Home"], ["Gym"])
+    route, places, routes = _tools(persons, (_own("Gym"),), location=False, **joined)
     assert await _found(route, routes, "Home") is None
     assert await _found(route, routes, "Gym") is None
     told = await places()
@@ -176,7 +179,8 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
 
 async def test_a_doubtful_roster_finds_nothing(persons: Any) -> None:
     route, places, routes = _tools(
-        persons, (_own("Gym"),), members=(MILES, frozenset({"+85299999999"}), NORA))
+        persons, (_own("Gym"),), location=False,
+        members=(MILES, frozenset({"+85299999999"}), NORA))
     assert await _found(route, routes, "Gym") is None
     assert "saved_by_people" not in await places()
 

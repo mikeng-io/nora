@@ -4,6 +4,7 @@ runs as it takes. Every face and picture is generated."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable
@@ -139,25 +140,28 @@ async def test_a_video_without_a_face_is_not_looked_at_for_every_change(world: W
 
 async def test_arriving_posts_go_before_the_ones_held(world: World) -> None:
     await backlog(world)
-    arriving, meanwhile = asyncio.Event(), []
+    waits, free = asyncio.Event(), world.turns.free
+    with contextlib.ExitStack() as arriving:
+        async def _one_arrives() -> None:
+            arriving.enter_context(world.turns.naming())
+            world.turns.free = _gives_way  # type: ignore[method-assign]
 
-    async def _one_arrives() -> None:
-        async def _named() -> None:
-            with world.turns.naming():
-                arriving.set()
-                await asyncio.sleep(1)  # Long enough for several of them.
-                async with world.engine.connect() as conn:
-                    meanwhile.append(await conn.scalar(
-                        sa.select(sa.func.count()).select_from(FACE_WEIGHED)))
+        async def _gives_way() -> None:
+            with contextlib.suppress(TimeoutError):
+                async with asyncio.timeout(0):
+                    return await free()
+            waits.set()  # It didn't come back at once.
+            await free()
 
-        tasks.append(asyncio.create_task(_named()))
-        await arriving.wait()
-
-    tasks: list[asyncio.Task[None]] = []
-    named: list[str] = await run(world, first=_one_arrives)
-    await asyncio.gather(*tasks)
-    assert len(named) == 20
-    assert meanwhile == [1], "only the one already begun"
+        running = asyncio.create_task(run(world, first=_one_arrives))
+        waiting = asyncio.create_task(waits.wait())
+        # It ends without a wait if it doesn't give way.
+        await asyncio.wait({running, waiting}, return_when=asyncio.FIRST_COMPLETED)
+        waiting.cancel()
+        async with world.engine.connect() as conn:
+            meanwhile = await conn.scalar(sa.select(sa.func.count()).select_from(FACE_WEIGHED))
+    assert len(await running) == 20
+    assert meanwhile == 1, "only the one already begun"
 
 
 # -- whom it never names ----------------------------------------------------------------------

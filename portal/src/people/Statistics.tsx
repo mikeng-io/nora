@@ -83,13 +83,22 @@ function Figures({ read }: { read: Read }) {
         <>
           <h3>{t("stat.places")}</h3>
           <ol className="stat-bars">
-            {read.places.map((p) => (
-              <li key={p.place.id ?? p.place.name}>
-                <span>{p.place.id && week.placeOf(p.place.id) ? <Link to="/circle" search={{ place: p.place.id }}>{called(p.place)}</Link> : called(p.place)}</span>
-                <b>{long(p.seconds)}</b>
-                <i style={{ width: `${Math.max(1, (p.seconds / most) * 100)}%` }} />
-              </li>
-            ))}
+            {read.places.map((p) => {
+              const body = (
+                <>
+                  <span>{called(p.place)}</span>
+                  <b>{long(p.seconds)}</b>
+                  <i style={{ width: `${Math.max(1, (p.seconds / most) * 100)}%` }} />
+                </>
+              );
+              return (
+                <li key={p.place.id ?? p.place.name}>
+                  {p.place.id && week.placeOf(p.place.id)
+                    ? <Link className="stat-bar" to="/circle" search={{ place: p.place.id }}>{body}</Link>
+                    : <div className="stat-bar">{body}</div>}
+                </li>
+              );
+            })}
           </ol>
         </>
       )}

@@ -1,7 +1,7 @@
 """`whereis` and its fail-closed disclosure seam.
 
 `test_whereis_refuses_to_disclose_outside_the_circle` proves the gate through
-the real `PresenceStore`: a room with an outsider receives a refusal.
+the real `PresenceStore`: somebody outside the circle hears nothing of who is not in the room.
 """
 
 from __future__ import annotations
@@ -83,32 +83,33 @@ def _room(persons, *, members, fail=False, tagger=None):
 
 
 def _whereis(persons, store, *, members, fail=False, tagger=None, metrics=None,
-             refresher=None, geocoder=None, location=True, circle=None):
+             refresher=None, geocoder=None, location=True, circle=None,
+             people=("miles_novak", "grant_carver", "pat_ho")):
     return _Asked(
-        persons, location, room=_room(persons, members=members, fail=fail, tagger=tagger),
+        persons, location, people, room=_room(persons, members=members, fail=fail, tagger=tagger),
         circle=circle or CIRCLE, presence=store, refresher=refresher, geocoder=geocoder,
         unit=PLACE_UNIT, metrics=metrics,
     )
 
 
-async def _cleared(persons, room, *, location=True, circles=(CIRCLE,)):
+async def _cleared(persons, room, *, location=True, circles=(CIRCLE,),
+                   people=("miles_novak", "grant_carver", "pat_ho")):
     view = await room.scope()
-    lineage = room_lineage(persons, GROUP, circles=circles, location=location,
-                           people=("miles_novak", "grant_carver", "pat_ho"))
+    lineage = room_lineage(persons, GROUP, circles=circles, location=location, people=people)
     live = LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
                     view.available, view.degraded)
-    return (await Readers(lineage._access, lineage).clear("signal", GROUP, live))[1]
+    return (await Readers(lineage._access, lineage).clearance_for("signal", GROUP, live))[1]
 
 
 class _Asked:
     """`Whereis` with the clearance of its room, asked for each question as the tool does."""
 
-    def __init__(self, persons, location, **parts):
-        self._persons, self._location, self._parts = persons, location, parts
+    def __init__(self, persons, location, people, **parts):
+        self._persons, self._location, self._people, self._parts = persons, location, people, parts
 
     async def locate(self, person, **asked):
         clearance = await _cleared(self._persons, self._parts["room"], location=self._location,
-                                   circles=(self._parts["circle"],))
+                                   circles=(self._parts["circle"],), people=self._people)
         return await Whereis(clearance=clearance, **self._parts).locate(person, **asked)
 
 
@@ -254,52 +255,46 @@ async def test_a_geocode_failure_falls_back_to_raw_coordinates_not_a_crash(perso
     assert out["lng"] == 114.02
 
 
-async def test_whereis_refuses_to_disclose_outside_the_circle(persons, store):
-    """With an outsider there nobody's position is told: a refusal that is counted, and never a
-    silent omission."""
-    await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
-    w = _whereis(persons, store, members=(MILES, GRANT, STRANGER, NORA), metrics=metrics)
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "refused"
-    assert "lat" not in out and "address" not in out       # nothing leaked
-    assert metrics.get("nora_presence_disclosure_refusals_total") == 1
+GUEST = frozenset({"+85299999999"})  # an account of nobody she knows
+WITH_SOMEBODY = pytest.mark.parametrize(
+    "somebody", [STRANGER, GUEST], ids=["of no room of the unit", "unknown"])
 
 
-async def test_whereis_refuses_when_the_room_holds_an_unmapped_account(persons, store):
-    """Fail-closed on UNCERTAINTY, not just on a RESOLVED outsider. An account in
-    the room that resolves to NO person_id — a stranger not in identity.toml — is unverifiable
-    against the circle, so `view.unnamed > 0` must refuse. The resolvable subset
-    alone (miles, grant) would PASS the subset check; revert the `view.unnamed`
-    clause and presence leaks past the unmapped outsider — this goes red."""
-    await _record(store, person="miles_novak", ts=NOW)
-    metrics = Metrics()
-    unmapped = frozenset({"+85299999999"})     # NOT in identity.toml → view.unnamed
-    w = _whereis(
-        persons, store, members=(MILES, GRANT, unmapped, NORA), metrics=metrics,
-    )
-    out = await w.locate("Miles", now_ms=NOW)
-    assert out["status"] == "refused"
-    assert "lat" not in out and "address" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total") == 1
-
-
-GUEST = frozenset({"+85299999999"})
-
-
-@pytest.mark.parametrize("somebody", [STRANGER, GUEST], ids=["of no room of the unit", "unknown"])
-async def test_one_guest_closes_location_for_as_long_as_they_are_there(persons, store, somebody):
-    """The switch says that location is on here, never that a guest may hear of it."""
+@WITH_SOMEBODY
+async def test_a_stranger_closes_no_location_of_who_is_in_the_room(persons, store, somebody):
+    """The room's switch says that it is told here, and a group always has somebody unknown."""
     await _record(store, person="miles_novak", ts=NOW)
     metrics = Metrics()
     out = await _whereis(
         persons, store, members=(MILES, GRANT, somebody, NORA), metrics=metrics,
     ).locate("Miles", now_ms=NOW)
-    assert out["status"] == "refused" and "lat" not in out
-    assert metrics.get("nora_presence_disclosure_refusals_total", reason="guest") == 1
-    alone = await _whereis(persons, store, members=(MILES, GRANT, NORA)).locate(
-        "Miles", now_ms=NOW)
+    assert out["status"] == "ok" and out["lat"] == 22.44
+    assert metrics.get("nora_presence_disclosure_refusals_total", reason="off") == 0
+
+
+@WITH_SOMEBODY
+async def test_whereis_refuses_to_disclose_outside_the_circle(persons, store, somebody):
+    """Grant shares with Miles and is not in the room: a stranger there is told what is said of
+    somebody without any position, and nobody is asked for a fresh one."""
+    circle = Circle(CIRCLE_ID, CIRCLE.person_ids, (persons.by_person["grant_carver"],))
+    await _record(store, person="grant_carver", ts=NOW)
+    refresher = _FakeRefresher()
+    where = {"circle": circle, "people": ("miles_novak",)}
+    alone = await _whereis(persons, store, members=(MILES, NORA), **where).locate(
+        "Grant", now_ms=NOW)
+    out = await _whereis(persons, store, members=(MILES, somebody, NORA), refresher=refresher,
+                         **where).locate("Grant", now_ms=NOW)
     assert alone["status"] == "ok"
+    assert out["status"] == "unavailable" and "lat" not in out and "address" not in out
+    assert "no recorded location" in out["note"] and refresher.calls == []
+
+
+async def test_nobody_is_located_before_strangers_alone(persons, store):
+    circle = Circle(CIRCLE_ID, CIRCLE.person_ids, (persons.by_person["miles_novak"],))
+    await _record(store, person="miles_novak", ts=NOW)
+    out = await _whereis(persons, store, members=(GUEST, NORA), circle=circle, people=()).locate(
+        "Miles", now_ms=NOW)
+    assert out["status"] == "refused" and "lat" not in out
 
 
 async def test_nobody_is_located_where_location_is_off(persons, store):
@@ -486,7 +481,7 @@ async def test_every_non_ok_status_carries_a_note(persons, store, tmp_path):
             persons, store, members=(MILES, NORA),
         ).locate("Miles", now_ms=NOW),
         "refused": _whereis(
-            persons, store, members=(MILES, STRANGER, NORA),
+            persons, store, members=(MILES, NORA), location=False,
         ).locate("Miles", now_ms=NOW),
         "not_found": _whereis(
             persons, store, members=(MILES, NORA),
@@ -614,9 +609,9 @@ async def test_whereis_outside_every_geofence_answers_without_a_place(persons, s
     assert "address" not in out        # DEC-156: no address — lat/lng is the fetch surface
 
 
-async def _places(persons, room, presence, *, location=True):
+async def _places(persons, room, presence, **where):
     return await resolvable_places(
-        clearance=await _cleared(persons, room, location=location), circles=(CIRCLE,),
+        clearance=await _cleared(persons, room, **where), circles=(CIRCLE,),
         presence=presence, unit=PLACE_UNIT)
 
 
@@ -627,8 +622,11 @@ async def test_the_circles_places_are_named_where_its_people_may_be_located(pers
     assert [p.name for p in await _places(persons, room, store)] == ["Home"]
     assert await _places(persons, room, store, location=False) == ()
     for somebody in (STRANGER, GUEST):
-        closed = _room(persons, members=(MILES, GRANT, somebody, NORA))
-        assert await _places(persons, closed, store) == ()
+        joined = _room(persons, members=(MILES, GRANT, somebody, NORA))
+        assert [p.name for p in await _places(persons, joined, store)] == ["Home"]
+        assert await _places(persons, joined, store, location=False) == ()
+    nobody = _room(persons, members=(GUEST, NORA))
+    assert await _places(persons, nobody, store, people=()) == ()
     unread = _room(persons, members=(MILES, NORA), fail=True)
     assert await _places(persons, unread, store) == ()
 
@@ -806,7 +804,7 @@ class _RecordingRoute:
                 "mode": "TRANSIT", "duration_seconds": 60, "legs": []}
 
 
-def _route_search_tool(persons, store, *, members):
+def _route_search_tool(persons, store, *, members, location=True):
     rec = _RecordingRoute()
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
@@ -814,7 +812,7 @@ def _route_search_tool(persons, store, *, members):
         room=_room(persons, members=members),
         route_source=rec,
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
-        lineage=room_lineage(persons, GROUP, circles=(CIRCLE,)),
+        lineage=room_lineage(persons, GROUP, circles=(CIRCLE,), location=location),
         question="點去", context_window=40,
     )
     return {t.tool_name: t for t in tools}["route_search"], rec
@@ -831,12 +829,11 @@ async def test_a_subset_room_hands_the_route_client_the_saved_place_map(persons,
     assert rec.local_places["home"].name == "Home"
 
 
-async def test_a_non_subset_room_hands_the_route_client_no_map(persons, store):
-    """R-35 end-to-end through the tool: an outsider in the room means the glue
-    passes None, so «Home» falls through to Google's public lookup — the guarded
-    name is never resolved locally."""
+async def test_a_room_with_location_off_hands_the_route_client_no_map(persons, store):
+    """End to end through the tool: the glue passes None, so «Home» falls through to
+    Google's public lookup and the guarded name is never resolved locally."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool, rec = _route_search_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
+    tool, rec = _route_search_tool(persons, store, members=(MILES, GRANT, NORA), location=False)
     out = await tool._tool_func(origin="home", destination="Yoho Mall")
     assert out["status"] == "ok"
     assert rec.local_places is None
@@ -845,14 +842,14 @@ async def test_a_non_subset_room_hands_the_route_client_no_map(persons, store):
 # ── place_list tool: list names, model picks (the model matches
 #    «屋企»→"Home" semantically, no casefold filter) ──────────────────────────
 
-def _place_list_tool(persons, store, *, members, metrics=None):
+def _place_list_tool(persons, store, *, members, metrics=None, location=True):
     tools = build_tools(
         store=None, conversation_id=GROUP, conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members),
         presence_source=store, presence_circles=(CIRCLE,), supplied_unit=PLACE_UNIT,
-        lineage=room_lineage(persons, GROUP, circles=(CIRCLE,)),
+        lineage=room_lineage(persons, GROUP, circles=(CIRCLE,), location=location),
         question="", context_window=40,
     )
     return {t.tool_name: t for t in tools}["place_list"]
@@ -871,11 +868,10 @@ async def test_place_list_lists_names_for_a_subset_room(persons, store):
     assert "lat" not in json.dumps(out) and "22.4" not in json.dumps(out)
 
 
-async def test_place_list_is_empty_for_a_non_subset_room(persons, store):
-    """R-35 fall-through: an outsider in the room means NO names surface —
-    silently, so the guarded names' existence is never confirmed."""
+async def test_place_list_is_empty_for_a_room_with_location_off(persons, store):
+    """No names surface, silently, so that there are any is never confirmed."""
     await store.replace_places(circle_id=CIRCLE_ID, places=[_saved("Home")])
-    tool = _place_list_tool(persons, store, members=(MILES, GRANT, STRANGER, NORA))
+    tool = _place_list_tool(persons, store, members=(MILES, GRANT, NORA), location=False)
     out = await tool._tool_func()
     assert out["status"] == "ok"
     assert out["names"] == []
@@ -937,7 +933,7 @@ async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, st
     assert "street address" not in named["note"]          # no `addresses` here
 
     empty = await _place_list_tool(
-        persons, store, members=(MILES, GRANT, STRANGER, NORA),
+        persons, store, members=(MILES, GRANT, NORA), location=False,
     )._tool_func()
     assert empty["names"] == []
     assert "no saved names" in empty["note"]

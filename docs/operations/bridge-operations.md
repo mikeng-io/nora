@@ -21,6 +21,93 @@ Use XREADGROUP, XACK and XAUTOCLAIM directly, with pinned minimum Redis version 
 
 Default **no automatic stream trimming** for this small installation. This is the first pending-safe retention rule, not an unbounded memory policy disguised as safety: expose usage and stop acceptance on storage failure, retaining the bridge journal. A future/manual compactor may remove only a contiguous prefix proven terminal/transferred in DB, ACKed and not pending, strictly before the group's last-delivered position. It must never remove never-delivered entries. Retain dedupe tombstones through the supported upstream replay horizon, and DB source identities while old input can recur; unknown horizon means no automatic purge. Delete attachment bytes only after their pins and work dispositions permit it. Restart/replay tests must pass before enabling a compactor.
 
+### Before Redis first starts with its loading rights
+
+Redis loads its file as the user `default`. Where that user is off **and has no rights** (`user default off` and nothing
+more in the entrypoint of `docker-compose.yml`), each start leaves out every entry and duplicate mark, and the log says so
+([failure table](runbook.md#4e-the-platform-bridges-and-the-admission-projection)). The file still holds them. So the
+first start with `user default off resetpass ~* &* +@all` would bring back all that earlier starts left out. What Nora
+recorded she only acknowledges again. A message that waited at an earlier start and never reached her she would record as
+new and answer, however old it is: no age stops her.
+
+Only a Redis that still runs without the rights needs the steps below. This prints `0` for one:
+
+```bash
+docker inspect nora-redis | grep -c "default off resetpass" || true
+```
+
+They make the present state the whole file first. No release makes `redis` again, so nothing happens until they are
+done; a `docker compose up -d` without them does make it again. Bridges and Nora may keep running: for the seconds that
+Redis is away the bridges keep what arrives in their journals.
+
+No release writes the `docker-compose.yml` of the runtime root, not even one that Komodo deploys: Komodo keeps the release's
+own file elsewhere, and leaves Redis alone. So fetch it there first, from the release that
+runs or a later one (`git show vX.Y.Z:docker-compose.yml`), and keep what you changed in yours. Then open a shell of its own, which a failing command closes:
+
+```bash
+bash
+```
+
+Compose reads only `.env`. Where credentials stand in `secret.toml` alone, open that shell like this instead. It hands over
+both files as a deployment does, by the [installed helper](configuration.md#host-migration-and-installed-files), and
+prints none:
+
+```bash
+cd "$HOME/workspace/nora"
+python3 -c 'import os, pathlib, sys
+sys.path.insert(0, "scripts")
+from secret_delivery import source
+os.execvpe("bash", ["bash"], source(pathlib.Path.cwd()))'
+```
+
+```bash
+set -euo pipefail
+cd "$HOME/workspace/nora"
+exec 9>>/tmp/nora-deploy.lock
+flock -w 900 9
+grep -q "user default off resetpass" docker-compose.yml
+docker compose config -q
+docker stop -t 60 nora-redis
+docker logs --tail 2 nora-redis 2>&1 | grep "DB saved on disk"
+docker run --rm --network none --volumes-from nora-redis --user redis --entrypoint sh \
+  "$(docker inspect -f '{{.Image}}' nora-redis)" -c '
+    set -e
+    cd /data
+    test -s dump.rdb
+    test ! -e appendonly.aof
+    test ! -e before-loading-rights
+    mv appendonlydir before-loading-rights
+    mv dump.rdb appendonly.aof'
+docker compose up -d --no-deps redis
+exec 9>&-
+```
+
+`DB saved on disk` is there only when Redis has written all it held to `dump.rdb`. Without it nothing has changed: find the
+reason in the log and `docker start nora-redis`, which loses what waits, as each start did before. Should only the
+last `docker compose up` fail, repeat that one alone, or go back as below.
+
+**The way back** is there only right before the new start, once both `mv` are done: put both files back, then start the old Redis, which
+again loses what waits. Once the new one has started, the first `mv` fails and nothing changes: go forward then.
+
+```bash
+docker run --rm --network none --volumes-from nora-redis --user redis --entrypoint sh \
+  "$(docker inspect -f '{{.Image}}' nora-redis)" -c \
+  'cd /data && mv appendonly.aof dump.rdb && mv before-loading-rights appendonlydir' && docker start nora-redis
+```
+
+Redis takes `appendonly.aof` over as its file. Read back that it did, and that nothing was refused:
+
+```bash
+docker logs nora-redis 2>&1 | grep -E "migrated an old-style AOF|keys loaded|NOPERM|Ready to accept"
+```
+
+Expect the first two and the last, and no `NOPERM`. Then send Nora a message, and once she has answered delete the old
+file, which holds people's messages. Never put it back:
+
+```bash
+docker exec nora-redis rm -r /data/before-loading-rights
+```
+
 ## Aggregates with actual callsites
 
 Proposed metric vocabulary is derived from closed code constants and declared alongside callsites in `nora/obs/metrics.py` (bridge equivalents use the same bounded vocabulary). No event/conversation/account/stream/attempt IDs or text in labels. Platform is one of the four platforms; stage/outcome are closed, not exception strings.

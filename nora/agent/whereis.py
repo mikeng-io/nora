@@ -161,15 +161,13 @@ def may_locate(clearance: Clearance) -> bool:
 
 def presence_refusal(
     view: RoomView, clearance: Clearance | None,
-) -> Literal["unread", "guest", "off"] | None:
+) -> Literal["unread", "off"] | None:
     """Why nobody may be located in front of these readers, or None where somebody may be."""
     if clearance is None:
         return "unread"
     if may_locate(clearance):
         return None
-    if not view.available or view.degraded:
-        return "unread"
-    return "off" if clearance.unit else "guest"
+    return "unread" if not view.available or view.degraded else "off"
 
 
 def count_refusal(metrics: Any, tool: str, reason: str | None) -> None:
@@ -244,7 +242,7 @@ class Whereis:
         now = now_ms if now_ms is not None else int(time.time() * 1000)
         view = await self._room.scope()
         clearance = self._clearance
-        # Who may hear comes before any name: one guest closes it for everybody.
+        # Who may hear comes before any name.
         refusal = presence_refusal(view, clearance)
         if clearance is None or refusal is not None:
             count_refusal(self._metrics, "location_read", refusal)
@@ -255,7 +253,7 @@ class Whereis:
             ) if refusal == "unread" else {
                 "status": "refused",
                 "note": "I can't share where people are in this conversation: location is off "
-                        "here, or somebody here is not one of the group. Say so in one clause "
+                        "here, or I know nobody who is here. Say so in one clause "
                         "and do not hint at the location.",
             }
         # The room gates the audience. Search both the circle and room so absent circle members

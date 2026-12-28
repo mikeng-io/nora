@@ -4,6 +4,7 @@ takes the room, or a room of the server that has the list, as one where everybod
 from __future__ import annotations
 
 import time
+from collections import Counter
 from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
@@ -16,7 +17,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.conversation.adapters.tools.rooms import _make__open_rooms
 from nora.documents.wire import shared_document_room
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
-from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
+from nora.domain.lineage import PORTAL, ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
 from nora.domain.managed import (
     AccountState,
     ObservedMember,
@@ -68,11 +69,24 @@ class _Grants(FakeGrantStore):
         return await super().rebuild(registry, statements)
 
 
+class _Counted:
+    """A store that notes each question it is asked from outside."""
+
+    def __init__(self, store) -> None:
+        self._store, self.asked = store, Counter()
+
+    def __getattr__(self, name):
+        if callable(held := getattr(self._store, name)):
+            self.asked[name] += 1
+        return held
+
+
 class _World:
-    def __init__(self) -> None:
+    def __init__(self, more: int = 0) -> None:
+        rooms = (*ROOMS, *(("signal", f"more-{n}") for n in range(more)))
         self.bindings, self.grants = FakeBindingStore(), _Grants()
         self.topology = FakeTopologySource(
-            rooms={_scope(room).id: UNIT.id for room in ROOMS}, units={UNIT.id},
+            rooms={_scope(room).id: UNIT.id for room in rooms}, units={UNIT.id},
             spaces={SERVER.id: UNIT.id},
             room_spaces={_scope(room).id: SERVER.id for room in (LOUNGE, HALL)},
             room_aliases={"signal/friends-before": "signal/friends"}, primary_unit=UNIT.id)
@@ -83,7 +97,9 @@ class _World:
         self.access = self.services.access
         lineage = LineagePolicy(rooms=tuple(
             RoomFacts(platform, frozenset({chat}), UNIT.id, None, location=True, primary_id=chat)
-            for platform, chat in ROOMS), mode="on", _access=self.access)
+            for platform, chat in rooms), mode="on", _access=self.access,
+            _portal=lambda who: RoomFacts(PORTAL, frozenset({who}), UNIT.id, frozenset({who}),
+                                          primary_id=who))
         self.lineage, self.reader = lineage, RetrievalAccess(self.access, lineage)
 
     async def listed(self, *who: str, scope=None, collection="friends", whole=True, also=(),
@@ -607,13 +623,44 @@ async def test_the_words_of_the_room_stay_there_and_no_others_come_in(unknown):
     assert await _asks(unknown, GAMES, origin="signal:games")
 
 
-async def test_posts_play_and_saved_places_are_not_used_in_front_of_somebody_unknown(unknown):
+async def test_posts_and_play_are_not_used_in_front_of_somebody_unknown_and_places_are(unknown):
     ben = await unknown.id("ben")
     for room, shown in ((FRIENDS, False), (GAMES, True)):
         for kind in ("social", "play"):
             about = Lineage.of({ROW: [LineageEntry(kind, ben)]}).to_json()
             assert await _asks(unknown, room, lineage=about) is shown, (room, kind)
-        assert await _asks(unknown, room, source="presence_places") is shown
+        assert await _asks(unknown, room, source="presence_places"), "location is on in both"
+
+
+@pytest.mark.parametrize("opened", ["survivor", "former"])
+async def test_a_web_chat_is_whole_as_soon_as_two_identities_are_one(world, opened):
+    """Nothing told this process yet: the read itself says whose ids they were."""
+    anna = await world.id("anna")
+    assert await world.listed("anna", "ben", "dora") is OutcomeStatus.COMPLETE
+    dora = await world.id("dora")
+    joined = await world.bindings.consolidate(survivor=anna, former=dora)
+    assert joined.status is OutcomeStatus.COMPLETE and world.access.former_ids_for(anna) == ()
+    _, scope, _ = await world.reader.authority(
+        ReadingRoom(PORTAL, {"survivor": anna, "former": dora}[opened],
+                    LiveRoom(frozenset({anna}))), frozenset(), None)
+    for who in (anna, dora):
+        assert scope.clearance.permits({}, origin=f"{PORTAL}:{who}", source="messages"), who
+
+
+@pytest.mark.parametrize("private", [False, True])
+async def test_a_read_asks_as_much_of_the_identity_store_for_thirty_rooms_as_for_four(private):
+    asked = []
+    for more in (0, 26):
+        world = _World(more)
+        assert await world.listed("anna", "ben") is OutcomeStatus.COMPLETE
+        anna = await world.id("anna")
+        reading = (ReadingRoom(PORTAL, anna, LiveRoom(frozenset({anna}))) if private
+                   else ReadingRoom(*FRIENDS, LiveRoom(frozenset({anna, await world.id("ben")}))))
+        world.access._bindings = counted = _Counted(world.bindings)
+        _, scope, _ = await world.reader.authority(reading, frozenset(), None)
+        assert scope.clearance.permits({}, origin="signal:friends", source="claim")
+        asked.append(counted.asked)
+    assert asked[0] == asked[1] and sum(asked[0].values()) <= 12, asked
 
 
 async def test_documents_of_the_room_are_found_nowhere(unknown):

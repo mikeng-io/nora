@@ -11,6 +11,8 @@ import logging
 from collections.abc import Sequence
 from typing import Literal
 
+import aiohttp
+
 from nora.domain.ports import (
     ImageReference,
     ImageResult,
@@ -108,8 +110,8 @@ class GptImageGenerator:
 
     async def _send(
         self, payload: dict[str, object], endpoint: str,
-    ) -> tuple[int | None, bytes] | ImageResult:
-        """`(status, body)`, `(None, b"")` if never completed, or a refusal."""
+    ) -> tuple[int, bytes] | ImageResult:
+        """`(status, body)`, or a refusal where nothing was asked. Raises if never completed."""
         raise NotImplementedError
 
     async def generate(
@@ -164,17 +166,18 @@ class GptImageGenerator:
             payload.update(output_format="gif", frame_count=frames, size="auto")
         if images:
             payload["images"] = images
-        with measured("drawing", self._model) as call:
-            sent = await self._send(payload, "edits" if images else "generations")
-            if isinstance(sent, ImageResult):
-                call.never_sent()
-                return sent
-            status, body = sent
-            if status != 200:
-                call.refused()
-            else:
-                call.read(body, input="input_tokens", output=("output_tokens",))
-        if status is None:
+        try:
+            with measured("drawing", self._model) as call:
+                sent = await self._send(payload, "edits" if images else "generations")
+                if isinstance(sent, ImageResult):
+                    call.never_sent()
+                    return sent
+                status, body = sent
+                if status != 200:
+                    call.refused(status)
+                else:
+                    call.read(body, input="input_tokens", output=("output_tokens",))
+        except (aiohttp.ClientError, TimeoutError):
             return self._unavailable("down")
         if status == 200:
             return self._read_image(body, gif=bool(gif_frames))

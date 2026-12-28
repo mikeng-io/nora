@@ -1,5 +1,101 @@
 # Changelog
 
+## [8.0.65](https://github.com/mikeng-io/nora/compare/v8.0.64...v8.0.65) (2026-12-28)
+
+
+### Features
+
+* **portal:** show Files as a DataTable on desktop ([def5ab2](https://github.com/mikeng-io/nora/commit/def5ab2f559a027533421fba5f349d7c38533f36))
+* **portal:** tell in the audit log what happened and what came of it ([cf55eb2](https://github.com/mikeng-io/nora/commit/cf55eb2cef31401535b88075e25df0c4874f4e21))
+
+
+### Bug Fixes
+
+* **bridges:** a restart of Redis keeps the messages that wait ([d1d033b](https://github.com/mikeng-io/nora/commit/d1d033b4c2fecfdc34fcbcb7d11a8e7c06905c55))
+* **instance:** leave a Redis that could not load its file alone after a run that was cut short too ([ee2ccb9](https://github.com/mikeng-io/nora/commit/ee2ccb98784351d41ab80292de1538d6020fa3b3))
+* **portal:** address review points on the pages for everybody ([24680b5](https://github.com/mikeng-io/nora/commit/24680b5a76b36b39336c22ca66add731946639d1))
+* **portal:** begin a turned page of a table at the top of that table ([58eb454](https://github.com/mikeng-io/nora/commit/58eb454de84f8ef6d850d33a0be5e4b9cb7da8b1))
+* **portal:** call the web app and this Nora in the menu as everywhere else ([d9a4ca7](https://github.com/mikeng-io/nora/commit/d9a4ca74bb0fe17796a7e120e2bc1a3f3fda1852))
+* **portal:** draw no empty frame where there are no facts to tell ([c66a79b](https://github.com/mikeng-io/nora/commit/c66a79b88fc93943d4dfd14d10cc693a86e4c995))
+* **portal:** keep Documents tab active and preserve list state on File back link ([07470be](https://github.com/mikeng-io/nora/commit/07470be2ddaca7591d27999d76bb30274a284200))
+* **portal:** repair conventions on the pages for everybody ([8409a74](https://github.com/mikeng-io/nora/commit/8409a7470df272edab8f0cccfeac2046fd39ef02))
+* **portal:** say "silent once" of today, not "silent 1 time" ([14c3fcf](https://github.com/mikeng-io/nora/commit/14c3fcf43e1400904454db58a2ed687f3cd89abc))
+* **portal:** say in the audit log what a friend would say ([2776a2d](https://github.com/mikeng-io/nora/commit/2776a2d1064efc06ade0ee8375df407e904f1fd3))
+* **portal:** say of an unknown change only what is known ([e10586a](https://github.com/mikeng-io/nora/commit/e10586aed06fb8771271b6d24c05249369297720))
+* **portal:** say the day where a pass was taken up again on another one ([7cb84ca](https://github.com/mikeng-io/nora/commit/7cb84ca92db9ea94a8f9bf8ff9138937881271bd))
+* **portal:** show every entry of the audit log and call nothing done that isn't known ([8dd4d1f](https://github.com/mikeng-io/nora/commit/8dd4d1fea02d5fbd7cb9147f544337e6a1a55719))
+* **portal:** wait for page content and Yes/No visibility in FacesAsked ([506f8a0](https://github.com/mikeng-io/nora/commit/506f8a092c86daf3fae2dbd60c0ff40afaf89967))
+
+## [8.0.64](https://github.com/mikeng-io/nora/compare/v8.0.63...v8.0.64) (2026-12-28)
+
+
+### Features
+
+* **api:** say in the set-up steps that the second model has to answer ([0b03e55](https://github.com/mikeng-io/nora/commit/0b03e55a7cf20d2bc0e02aa78ed0ebc3bfbbd2e8))
+* **api:** tell whoever looks after an agent which others run beside it ([a2059bc](https://github.com/mikeng-io/nora/commit/a2059bc569c73bd9517ec3de6c70337f190d8fc7))
+* **deploy:** add an agent beside the first by one command of the host ([0074c50](https://github.com/mikeng-io/nora/commit/0074c50e01d2d5c1b2a7ec1b0d326a737303cb3e))
+* **identity:** what a bot says wakes nobody ([514d717](https://github.com/mikeng-io/nora/commit/514d717949060a9be8bee1bbc8ffa61160c9ca75))
+* **instance:** prepare the first agent by a command of its own, only forward ([235e76d](https://github.com/mikeng-io/nora/commit/235e76d1aab38849e9e7602602cd0adcccbcecd9))
+* **platform:** each agent keeps to its own part of a shared Redis ([a50814e](https://github.com/mikeng-io/nora/commit/a50814eec65c8f73212a2975d71a4d94c7a279e9))
+* **usage:** say why a pass of hers failed and what it was about ([408f160](https://github.com/mikeng-io/nora/commit/408f16037e6205528574496c3b397e33463f2447))
+* **web:** tell the step of the second model in the control panel ([ca71bf2](https://github.com/mikeng-io/nora/commit/ca71bf2227e50e305ebd78118807af2e4375e8b2))
+
+
+### Bug Fixes
+
+* **deploy:** close the first agent off by what is there, from wherever it stopped ([f1fb2aa](https://github.com/mikeng-io/nora/commit/f1fb2aa9009b9ac0b482f68445c6b2cb71d82c17))
+* **deploy:** count no one-off container, and write through no link ([f532d4d](https://github.com/mikeng-io/nora/commit/f532d4de7b4a1ab61cbee544e6b3cc357adf0165))
+* **deploy:** let no container that a killed attempt left stop a release ([91f7a5a](https://github.com/mikeng-io/nora/commit/91f7a5aac2d90eafbf072d3282c980d6b668edf1))
+* **deploy:** pass over a container that names no service ([68e4fcf](https://github.com/mikeng-io/nora/commit/68e4fcf6153b648da8fd8ac985de8891da7ea55f))
+* **deploy:** remake a service when the files its release writes into it change ([29f44dd](https://github.com/mikeng-io/nora/commit/29f44dd2b5334282f943e6c33d0a957344fdb076))
+* **instance:** put a first agent back that a killed run left down ([d4a2ed3](https://github.com/mikeng-io/nora/commit/d4a2ed35d60234b6136d642379208d728bfe3d55))
+* **instance:** try a login once, and open no folder through a link ([1a2340d](https://github.com/mikeng-io/nora/commit/1a2340d09ed16448d58b5bf5f6960ce390c0cd59))
+* **portal:** ask it of whoever has the way to mend it beside them ([33a37e7](https://github.com/mikeng-io/nora/commit/33a37e7b3d8c108f9dee397da07c02de49a28798))
+* **portal:** keep how rooms and connections were chosen on the way back ([1d51a8c](https://github.com/mikeng-io/nora/commit/1d51a8c3c5cd97b3bb0e7e875683cf168c9647c8))
+* **portal:** keep the chosen month on the way back from a price ([8792d74](https://github.com/mikeng-io/nora/commit/8792d74bb229fe048dcadd1971361693efc43e29))
+* **portal:** keep what an old address asked for, and call no unknown state down ([f62d603](https://github.com/mikeng-io/nora/commit/f62d6033471be152021d699aeab8f2c7c91f4803))
+* **portal:** let a row of the panel's table belong to no group ([c346e78](https://github.com/mikeng-io/nora/commit/c346e78bd63d4a07cbe1347a7c3c2ef95e543974))
+* **portal:** mend what a review found in Connections and Rooms ([b535f1b](https://github.com/mikeng-io/nora/commit/b535f1b2c1abaa2aabafdb661cc8859f78839330))
+* **portal:** say only what is known of a month's cost, and give each price one address ([2f31e94](https://github.com/mikeng-io/nora/commit/2f31e940b6c415a4e5cfb63bf756cdb49508fe51))
+* **portal:** say what a month came to on Usage, and give a model's price a short address ([7dd9990](https://github.com/mikeng-io/nora/commit/7dd999057252765b725d1489a37d3b9c0aeed3bf))
+* **portal:** set out Connections and Rooms as the web app's tables ([2fdf539](https://github.com/mikeng-io/nora/commit/2fdf539630478748a08ded51fec9f2033dc8d162))
+* **portal:** tell a connection that is not plain in an address as a price is, and count empty servers ([895fc56](https://github.com/mikeng-io/nora/commit/895fc5676e718790a677203bbeb0c72888a0b162))
+* **portal:** tell how she is in one word, one count and one reason on every page ([ef06a44](https://github.com/mikeng-io/nora/commit/ef06a4449b3903b04c5fbef35252da044294d8e3))
+* **store:** let only the owner of the history write without leaving any ([bdae6ff](https://github.com/mikeng-io/nora/commit/bdae6ffbdda9244849e8f5716e80170ffefee1e3))
+* **usage:** keep the first later pass and the known cause of a failed one ([47c9f71](https://github.com/mikeng-io/nora/commit/47c9f711a8f65ba2a6e62737ed7e46e7c4ace6f7))
+* **usage:** name why a picture, a recording or a film was not given ([a06447e](https://github.com/mikeng-io/nora/commit/a06447e5917ca564bbbda16fbc77ea779adcf0a8))
+* **usage:** say that what woke a pass names no file ([5d1b7e9](https://github.com/mikeng-io/nora/commit/5d1b7e978b3037f4af1256fc2b4704ca793323f5))
+
+## [8.0.63](https://github.com/mikeng-io/nora/compare/v8.0.62...v8.0.63) (2026-12-28)
+
+
+### Features
+
+* **portal:** give the panel one table for all of its lists of columns ([b1fa003](https://github.com/mikeng-io/nora/commit/b1fa003cea030b8cc6e76a060491e78ea916f291))
+* **portal:** let the panel's table stand in a card, in a narrow window and outside the panel ([0ff69a3](https://github.com/mikeng-io/nora/commit/0ff69a350303b519943a6db738fee4b07fa426da))
+* **settings:** give each declared setting a short name for its address ([ce6a4a9](https://github.com/mikeng-io/nora/commit/ce6a4a91ed9789b4dacc4ff92953a5f4bf919f59))
+
+
+### Bug Fixes
+
+* **portal:** keep how Activity was narrowed on the way back from one entry ([954ff53](https://github.com/mikeng-io/nora/commit/954ff53737fba3a9ce0ebcc09c1b24b2ac5c5702))
+* **portal:** keep the panel's table right about zeros, addresses and the way back ([fad1571](https://github.com/mikeng-io/nora/commit/fad1571747772821dfbda252e8636abdea907db9))
+* **portal:** say People in words and give each person one address ([fe83d13](https://github.com/mikeng-io/nora/commit/fe83d134efe9ee94b413064f0499814e683bf143))
+* **portal:** say on Behaviour what a setting goes back to and how long a time is ([3cceb2e](https://github.com/mikeng-io/nora/commit/3cceb2e1da255a90f48d047d3f29d4f13fecb66e))
+
+## [8.0.62](https://github.com/mikeng-io/nora/compare/v8.0.61...v8.0.62) (2026-12-28)
+
+
+### Bug Fixes
+
+* **identity:** a list that names no platform opens no room by its id ([297252e](https://github.com/mikeng-io/nora/commit/297252ef46a29b269ac8a0ea8ed2c5e356a751f8))
+* **identity:** a member list goes on while one on it is nobody ([0652a8d](https://github.com/mikeng-io/nora/commit/0652a8d1e7cae8fb98667cb3843eec810522332d))
+* **identity:** keep room lists moving past suspended members ([10f4bc6](https://github.com/mikeng-io/nora/commit/10f4bc6e8e0b63b16c1cf71571bd779c6d967b50))
+* **identity:** take nothing from a suspended person still on a list ([8192fe5](https://github.com/mikeng-io/nora/commit/8192fe59a9f1abc15b9b9300ff40a6935080114a))
+* **identity:** the newest list of a collection stands for its earlier ones ([deb255b](https://github.com/mikeng-io/nora/commit/deb255b719c367abc78504223812b1dfb3adc2c6))
+* **portal:** carry the open phone chat sheet across an update reload and guard playing voice notes ([30242a9](https://github.com/mikeng-io/nora/commit/30242a952c4f0614e26092231bdf47da3a1a7eae))
+* **portal:** take a newer version on the first return and with an idle phone chat sheet ([e8a302c](https://github.com/mikeng-io/nora/commit/e8a302c3cf96e4bd4bbdc7953232c68e43a73961))
+
 ## [8.0.61](https://github.com/mikeng-io/nora/compare/v8.0.60...v8.0.61) (2026-12-28)
 
 

@@ -33,16 +33,16 @@ connected to nothing. Each is made, paused and ended while she runs, from the
 | **needs you** | the service turned the account away | somebody connects it again |
 | **paused** | somebody stopped it, and it keeps its account | somebody goes on with it |
 | **unwatched** | it is set up at the host, and nothing asks the service how it is | nothing has to |
-| **unknown** | a part of Status watches it and can't tell right now | itself, or what Status says of that part |
+| **unknown** | a part of Health watches it and can't tell right now | itself, or what Health says of that part |
 
 - **Not set up is not a fault.** Its process waits, is healthy and says what is missing. It stops nothing else
-  and does not appear on [Status](../web/status.md).
+  and does not appear on [Health](../web/status.md).
 - **What is lost with the network is not lost for good.** [Liveness](../platform/liveness.md) says how a connection that
-  dropped comes back. While [Status](../web/status.md#what-a-part-can-be) has it down its row says that, with the same reason,
-  for one thing is not told in two ways.
+  dropped comes back. While [Health](../web/status.md#what-a-part-can-be) has it down its row says that, with the same reason,
+  for [one thing is not told in two ways](../web/status.md#one-answer-everywhere).
 - **What nothing watches is no fault and no claim.** A key in the host's file for maps, search or a second provider of models
   was tried by nobody here, and nobody asks only to find out. So it is not said to work, and nobody is needed for it.
-- **It names the part of Status that tells of it.** Whether her model answers is told of the provider that answers people. That no
+- **It names the part of Health that tells of it.** Whether her model answers is told of the provider that answers people. That no
   model is chosen yet is said of her, and not of a provider whose key works. That a provider turned her key away, or has no
   money left for it, is found out by her own calls after it was given, and the connection then **needs you**. What was said of one
   key ends when another is given: it is connecting again, though nobody has written yet.
@@ -153,6 +153,8 @@ answer without a shell.
   address and says when nothing answers at it.
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model
   she says in the web app that she cannot answer yet.
+- **A second model checks what she learns**, and never the one she thinks with. It is named at the host. It stands among
+  the steps until it has answered a check, for until then nothing that has to be checked is kept.
 - **The command line does the same steps**, each the same operation. At the host it uses the operator's credential;
   the first person is then registered with a set-up link as here, because a passkey is made in a browser.
 - **Nothing is allowed before.** Until a statement allows it nobody is answered, wherever she is added.

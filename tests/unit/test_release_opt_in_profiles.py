@@ -53,6 +53,7 @@ def test_the_deploy_never_names_an_opt_in_service(tmp_path, monkeypatch):
     verified = []
     (tmp_path / 'verify-deploy.py').write_text(
         'import json, pathlib\n'
+        'def clear_unstarted(*_): pass\n'
         'def containers_for_services(project, services):\n    return []\n'
         'def verify_services(project, images, *, baseline):\n'
         f'    pathlib.Path({str(tmp_path / "verified.json")!r}).write_text('

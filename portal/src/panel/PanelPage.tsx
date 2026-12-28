@@ -1,4 +1,4 @@
-import { Link, Navigate } from "@tanstack/react-router";
+import { Link, Navigate, useNavigate } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Search } from "lucide-react";
 import type { ReactNode } from "react";
@@ -10,18 +10,16 @@ import { ManagePage } from "../manage/ManagePage";
 import { Named } from "../shell/Named";
 import { jump } from "../shell/Jump";
 import { NoPage } from "../shell/Lost";
-import { onPhone } from "../shell/phone";
 import { useOwnName } from "../shell/tab";
 import { Waiting } from "../shell/states";
 import { Vitals } from "../status/StatusPage";
 import { Held, ReadNotice } from "../threads/ReadNotice";
-import { ActivityPage } from "./Activity";
-import { DeedPage } from "./Deed";
+import { AuditLog } from "./AuditLog";
+import { EntryPage } from "./Entry";
 import { AddPage } from "./AddRoom";
 import { Behaviour } from "./Behaviour";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
-import { Health } from "./Health";
 import { Instance } from "./Instance";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
@@ -41,7 +39,10 @@ export default function PanelPage(of: Shown) { return <><Reached /><Page {...of}
 type Shown = { page: PageName | undefined; item?: string | undefined };
 function Page({ page, item }: Shown) {
   const { managed, places, told, setup, steps, holds, pages } = usePages(), of = calledOf(places);
-  const [{ who, group }, show] = useView(), phone = onPhone.use(), within = { group, onGroup: (to: string) => show({ group: to, who: undefined, platform: undefined }) };
+  const [{ group }, show] = useView(), within = { group, onGroup: (to: string) => show({ group: to, platform: undefined }) };
+  const go = useNavigate();
+  /** One person has one address, and so has the list of them, which keeps what it was narrowed to. */
+  const toPeople = (who: string | null, search: { group?: string } = {}) => void go({ to: (who ? `${addressOf("people")}/${encodeURIComponent(who)}` : addressOf("people")) as never, search: search as never, replace: true, viewTransition: false, resetScroll: false });
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
   if (managed.isSuccess && !places.length) return <Area name={page} of={of}><Nobody /></Area>;
@@ -52,11 +53,11 @@ function Page({ page, item }: Shown) {
   if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : <NoPage />;
   const draws: Record<Exclude<PageName, "set-up">, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
-    people: () => item && !phone ? <Navigate to={addressOf("people") as never} search={((was: object) => ({ ...was, who: item })) as never} replace viewTransition={false} /> : <ManagePage key="people" view="people" {...within} who={item ?? who} onWho={(to) => show({ who: to ?? undefined })} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
-    connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, activity: () => (item ? <DeedPage item={item} places={places} pages={pages} /> : <ActivityPage places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
-    health: () => (phone ? <Health /> : <Vitals title={p("page.health")} />), instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
+    people: () => <ManagePage key="people" view="people" group={group} onGroup={(to) => toPeople(null, { group: to })} who={item} onWho={(to) => toPeople(to)} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),
+    connections: () => (item ? <Connection told={told} id={item} /> : <Connections told={told} />), behaviour: () => <Behaviour told={told} item={item} may={onIt(places, "manage_settings")} accounts={pages.includes("connections")} />, "audit-log": () => (item ? <EntryPage item={item} places={places} pages={pages} /> : <AuditLog places={places} />), usage: () => (item ? <PricePage model={item} /> : <UsagePage />),
+    health: () => <Vitals title={p("page.health")} barred />, instance: () => <Instance told={told} places={places} aside={(steps.data?.payload?.items ?? []).filter((x) => x.state === "aside")} />,
   };
-  return <Area name={page} of={of} one={!!(item ?? who)}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
+  return <Area name={page} of={of} one={!!item}>{draws[page as Exclude<PageName, "set-up">]()}</Area>;
 }
 
 /** All of the width, under the page's own name in the browser's tab. `of`: which instance it is about, where the menu has no room to say it. */

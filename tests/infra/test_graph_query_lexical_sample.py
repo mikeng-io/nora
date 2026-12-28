@@ -30,7 +30,7 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
     rows = 32_768
     rooms = frozenset(f"room:{index}" for index in range(32))
     scope = RetrievalScope(UNIT, ROOM, False, frozenset(), frozenset(), None, {},
-                           clearance=for_nobody(rooms, frozenset()))
+                           clearance=for_nobody(rooms))
     async with scenario.engine.begin() as conn:
         # Seed the derived plane directly. Oracle and real read tests exercise admission.
         args = {"unit": UNIT, "rows": rows}

@@ -28,11 +28,16 @@ services:
     # Scoped ACLs (docs/design/platform/README.md §04): one user per role, all held
     # to the `nq:*` queue namespace — producers may only enqueue/dedupe, the
     # consumer claims/acks/inspects, the inspector reads for telemetry and
-    # ops. `default` is OFF: nothing authenticates into the unrestricted user
-    # anymore, and the acl file lives on tmpfs (same pattern as
-    # alertmanager's bearer file below), chowned to the `redis` user the
-    # image entrypoint drops to. Rebuild the file from env on every boot;
-    # there is no runtime ACL persistence to drift.
+    # ops. `default` is OFF and has no password, so nobody signs in as it. It
+    # keeps every right, because Redis loads its own file as `default` and
+    # refuses it whatever a script wrote (each entry with its duplicate marks)
+    # without them. A data volume written under a `default` without rights needs
+    # one step first: docs/operations/bridge-operations.md, "Before Redis
+    # first starts with its loading rights".
+    # The acl file lives on tmpfs (same pattern as alertmanager's bearer file
+    # below), chowned to the `redis` user the image entrypoint drops to.
+    # Rebuild the file from env on every boot; there is no runtime ACL
+    # persistence to drift.
     # Command grants are the minimum each role calls: producers run the
     # dedupe Lua (EVALSHA, then SCRIPT LOAD on NOSCRIPT for redis-py and EVAL
     # for node-redis/go-redis; GET/SET/XADD inside it) and the IG bridge's
@@ -42,6 +47,8 @@ services:
     # the command name; there is no `xpending_range` command). Passwords
     # must stay URL-safe (the generated token_urlsafe charset): they land in
     # `user:pass@host` URLs and after `>` in these ACL lines.
+    # NORA_ADDED_AGENTS in .env, which `nora instance prepare` writes, adds the users of the agents
+    # beside the first; without it nothing of this differs (docs/operations/instances.md).
     entrypoint:
       - /bin/sh
       - -c
@@ -60,11 +67,11 @@ services:
         (the generated secrets.token_urlsafe charset): it lands in a
         redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac &&
         printf '%s\n'
-        'user default off'
+        'user default off resetpass ~* &* +@all'
         "user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +ping"
         "user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping"
         "user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping"
-        > /run/acl/users.acl &&
+        > /run/acl/users.acl &&${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&}
         chown redis:redis /run/acl/users.acl &&
         exec docker-entrypoint.sh redis-server
         --aclfile /run/acl/users.acl
@@ -553,8 +560,8 @@ services:
       # requires (`:?`) whenever this compose file runs at all — reusing them
       # here costs a deployment that already runs `rustfs` no new secret,
       # only new wiring.
-      - RUSTFS_ROOT_USER=${RUSTFS_ROOT_USER:-}
-      - RUSTFS_ROOT_PASSWORD=${RUSTFS_ROOT_PASSWORD:-}
+      - RUSTFS_ROOT_USER=${NORA_FILES_USER:-${RUSTFS_ROOT_USER:-}}
+      - RUSTFS_ROOT_PASSWORD=${NORA_FILES_PASSWORD:-${RUSTFS_ROOT_PASSWORD:-}}
       #   NORA_COMPUTER_TOKEN   — computerd's bearer token ([computer].token_env,
       #   docs/design/computer/sandbox.md, DEC-243). Nora refuses to start with
       #   [computer] enabled and this empty: it was missing here on
@@ -1402,8 +1409,8 @@ x-nora-portal:
       # What the door reads and nothing else. The wrapper adds the names config.toml gives them.
       environment:
         DATABASE_URL: ${NORA_DOOR_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
-        RUSTFS_ROOT_USER: ${RUSTFS_ROOT_USER:-}
-        RUSTFS_ROOT_PASSWORD: ${RUSTFS_ROOT_PASSWORD:-}
+        RUSTFS_ROOT_USER: ${NORA_FILES_USER:-${RUSTFS_ROOT_USER:-}}
+        RUSTFS_ROOT_PASSWORD: ${NORA_FILES_PASSWORD:-${RUSTFS_ROOT_PASSWORD:-}}
         MEDIA_ENCRYPTION_KEY: ${MEDIA_ENCRYPTION_KEY:-}
         NORA_OTP_SECRET: ${NORA_OTP_SECRET:-}
         AUTH_TELEGRAM_ID: ${AUTH_TELEGRAM_ID:-}
@@ -1768,14 +1775,21 @@ x-nora-ory:
         BEGIN;
         ALTER DATABASE kratos OWNER TO kratos;
         ALTER DATABASE keto OWNER TO keto;
+        -- Before everybody loses it: each login that has it keeps it, but for those of another
+        -- agent of this server (scripts/instance): each has its mark, or the name of a database that has.
+        SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
+          FROM pg_roles
+         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
+           AND has_database_privilege(oid, 'nora', 'CONNECT')
+           AND coalesce(shobj_description(oid, 'pg_authid'), '') NOT LIKE 'nora instance %'
+           AND NOT EXISTS (SELECT 1 FROM pg_database added
+                            WHERE shobj_description(added.oid, 'pg_database') LIKE 'nora instance %'
+                              AND starts_with(rolname || '_', added.datname || '_'))
+        \gexec
         REVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;
         REVOKE CONNECT ON DATABASE nora FROM kratos, keto;
         REVOKE CONNECT ON DATABASE kratos FROM keto;
         REVOKE CONNECT ON DATABASE keto FROM kratos;
-        SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
-          FROM pg_roles
-         WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
-        \gexec
         COMMIT;
         SQL
 

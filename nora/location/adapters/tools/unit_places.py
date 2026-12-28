@@ -26,4 +26,4 @@ async def unit_places_here(deps: Any) -> tuple[UnitPlace, ...] | None:
     except Exception as exc:  # noqa: BLE001 — could not check, never "none"; names no place
         log.error("unit places read failed: %s", type(exc).__name__)
         return None
-    return None if clearance is None else places if clearance.unit else ()
+    return None if clearance is None else places if clearance.places else ()

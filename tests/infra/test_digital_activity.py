@@ -18,7 +18,7 @@ from nora.app.wake_floor import WakeRoomFloor
 from nora.domain.activity import MILESTONES_PER_HOUR, Activity, ActivityObservation, Milestone
 from nora.domain.blocks import ContextBlock
 from nora.domain.graph_stimuli import EmissionPolicy
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import PORTAL, LiveRoom
 from nora.domain.models import PersonRef
 from nora.domain.ports import VoiceChannelRef
 from nora.domain.source_health import STATUS_SCOPE
@@ -606,7 +606,8 @@ async def test_whole_unit_read_excludes_dm_only_member_activity(world):
         Conversation("signal", frozenset({key}), frozenset(ids), primary_id=key, unit=unit)
         for key, (unit, ids) in ({**ROOMS, dm_only: ("north", "d")}).items()
     )
-    policy = Policy(conversations, _by_id={("signal", c.primary_id): c for c in conversations})
+    policy = Policy(conversations, _by_id={("signal", c.primary_id): c for c in conversations},
+                    _primary="north")
     persons = Persons(
         world.persons.by_person,
         {**world.persons.index, ("signal", dm_only): "d", ("ea", "d"): "d"},
@@ -642,7 +643,7 @@ async def test_whole_unit_read_excludes_dm_only_member_activity(world):
         unit_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}
     assert unit_resolved == {sessions["b"]}
     async with graph.open_audience(
-        memory.ReadingRoom("signal", dm_only, LiveRoom(frozenset({"d"}))),
+        memory.ReadingRoom(PORTAL, "d", LiveRoom(frozenset({"d"}))),
         frozenset(), time, budget,
     ) as read:
         dm_resolved = {r.graph_id for r in (await read.resolve_rows(ids)).values}

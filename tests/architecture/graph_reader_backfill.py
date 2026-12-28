@@ -431,6 +431,19 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "3533511763493c02e345",
         "Reads when the named unit's oldest held proactive claim was made; returns one time.",
     ),
+    # What tells that a pass was cut off, and which later one took up what it left.
+    Site("nora.memory.adapters.proactive_claims", "_its_room_held",
+         "62437cd3c9476ae95c12"): (
+        "6a2fd96e8ea58ba40b45",
+        "Reads the room one exact intention of a unit came from, "
+        "to ask whether a process still holds it; returns one yes or no.",
+    ),
+    Site("nora.memory.adapters.proactive_claims", "pass_before",
+         "fc795ab870e6b5e2c914"): (
+        "020a71885f512a55c567",
+        "Reads which pass held the exact claim that is taken again; "
+        "only pass names are returned.",
+    ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)
@@ -521,11 +534,15 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
          "23159095f83348cba73d"): "c378ac8285c2d56497dd",
     Site("nora.memory.adapters.delivery_arbitration", "_acts",
          "838be6889e5463cde735"): "c378ac8285c2d56497dd",
+    # The prior claim is read the same; what it returns now also names the pass that had it.
+    Site("nora.memory.adapters.proactive_claims", "SqlProactiveClaims.claim",
+         "89816c834109ade9cc33"): "38236d2a06741ab0a802",
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
-    # The parent read is the same; word of a file the edit took off follows the insert.
+    # The parent read is the same; word of a file the edit took off follows the insert, and a bot's
+    # edit wakes nobody.
     Site("nora.infra.sql.audit", "SqlRecordStore.append_edit",
-         "5dfd277b4e165e297d59"): "798e4e4f58604a7e093f",
+         "5dfd277b4e165e297d59"): "c43ca88a720b71405e48",
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",

@@ -13,15 +13,15 @@ const aside = new Set<Step["id"]>();
 const works = (kind: "chat" | "models") => connections().items.some((c) => c.kind === kind && c.used && (c.state === "connected" || c.state === "needs_you"));
 /** In their order: what isn't possible while each is left. */
 export const KEEPS: Record<Step["id"], Step["keeps"]> = {
-  passkey: ["signing_in_without_a_chat"], model: ["answering"], group: ["talking_here", "adding_rooms"], account: ["private_chats", "claiming_an_account", "group_chats"],
+  passkey: ["signing_in_without_a_chat"], model: ["answering"], second_model: ["keeping_what_has_to_be_checked"], group: ["talking_here", "adding_rooms"], account: ["private_chats", "claiming_an_account", "group_chats"],
   own_account: ["being_known_in_chats"], room: ["group_chats"], answer: [],
 };
 const DONE: Record<Step["id"], () => boolean> = {
   passkey: () => sampleState.proofs.some((p) => p.kind === "passkey"), model: () => !sampleState.lacksModel && works("models"),
-  group: () => standing.all.some((p) => p.kind === "unit" && !p.retired), account: () => works("chat"), own_account: () => sampleState.claimed,
+  second_model: () => !sampleState.lacksModel, group: () => standing.all.some((p) => p.kind === "unit" && !p.retired), account: () => works("chat"), own_account: () => sampleState.claimed,
   room: () => standing.all.some((p) => p.kind === "room" && !p.retired && !p.waiting), answer: () => !sampleState.anew || sampleState.answered,
 };
-export const steps = (): Whole<Step> => ({ complete: true, items: (Object.keys(KEEPS) as Step["id"][]).map((id) => { const done = DONE[id](); return { id, state: done ? "done" : aside.has(id) ? "aside" : "open", keeps: done ? [] : KEEPS[id], at_host: false }; }) });
+export const steps = (): Whole<Step> => ({ complete: true, items: (Object.keys(KEEPS) as Step["id"][]).map((id) => { const done = DONE[id](); return { id, state: done ? "done" : aside.has(id) ? "aside" : "open", keeps: done ? [] : KEEPS[id], at_host: id === "second_model" }; }) });
 export function putAside({ kind, subject }: PutAside) {
   if (kind === "put_aside_step") aside.add(subject);
   else aside.delete(subject);

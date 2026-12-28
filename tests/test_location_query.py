@@ -205,6 +205,7 @@ class _FakeFixes:
 def _location_query(
     persons, mobility, *, members, fail=False, content_checks=True,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
+    location=True, people=None,
 ):
     """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
     specs = build_tool_specs(
@@ -214,7 +215,8 @@ def _location_query(
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         supplied_unit=supplied_unit,
         presence_circles=(_circle(persons, with_pat=with_pat),),
-        lineage=room_lineage(persons, GROUP, circles=(_circle(persons, with_pat=with_pat),)),
+        lineage=room_lineage(persons, GROUP, circles=(_circle(persons, with_pat=with_pat),),
+                             location=location, people=people),
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
         presence_source=fixes, content_checks=content_checks,
     )
@@ -233,44 +235,30 @@ def _labelled(metrics, name, label_key, label_value):
 # ---- the guard matrix: the same fail-closed answers `location_read` gives ----
 
 
-async def test_location_query_refuses_a_room_not_subset_of_the_circle(persons):
-    """R-31: a stranger in the room is outside the circle — REFUSED, never a
-    silent omission and never a read. Identical to `location_read`'s own refusal."""
+async def test_location_query_refuses_a_room_with_location_off(persons):
+    """Refused, never a silent omission and never a read, as `location_read` does."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
     metrics = Metrics()
-    specs = build_tool_specs(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=metrics,
-        room=_room(persons, members=(MILES, GRANT, STRANGER)),
-        presence_circles=(_circle(persons),),
-        lineage=room_lineage(persons, GROUP, circles=(_circle(persons),)),
-        mobility=mobility,
-        clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
-    )
-    tool = next(s for s in specs if s.name == "location_query").call
+    tool = _location_query(
+        persons, mobility, members=(MILES, GRANT), metrics=metrics, location=False)
     out = await tool("places", name="Miles")
     assert out["status"] == "refused"
     assert "note" in out
-    # The guard runs BEFORE any store read — the refusal is not data-shaped.
+    # The guard runs BEFORE any store read: the refusal is not data-shaped.
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "guest")
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "off")
 
 
-async def test_location_query_refuses_an_unnamed_account(persons):
-    """An account that nobody can place is a guest, and the likeliest one there is."""
-    mobility = _FakeMobility()
-    specs = build_tool_specs(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, UNNAMED)),
-        presence_circles=(_circle(persons),),
-        lineage=room_lineage(persons, GROUP, circles=(_circle(persons),)), mobility=mobility,
-        clock=lambda: datetime.fromtimestamp(NOW_MS / 1000, tz=UTC),
-    )
-    tool = next(s for s in specs if s.name == "location_query").call
-    out = await tool("rhythm", name="Miles")
-    assert out["status"] == "refused"
-    assert mobility.calls == []
+@pytest.mark.parametrize("somebody", [STRANGER, UNNAMED], ids=["outside the circle", "unknown"])
+async def test_location_query_before_a_stranger_answers_for_who_is_in_the_room(persons, somebody):
+    mobility = _FakeMobility(places=[dict(MILES_PLACE)])
+    tool = _location_query(
+        persons, mobility, members=(MILES, somebody), people=("miles_novak",))
+    out = await tool("places", name="Miles")
+    assert out["status"] == "ok" and out["people"][0]["person"] == "Miles Novak"
+    mobility.calls.clear()
+    absent = await tool("places", name="Chi")
+    assert absent["status"] == "unavailable" and mobility.calls == []
 
 
 async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
@@ -403,7 +391,7 @@ async def test_every_non_ok_status_carries_a_note(persons):
             ("places",), {"name": "Miles"},
         ),
         "refused": (
-            _location_query(persons, empty, members=(MILES, STRANGER)), ("places",), {},
+            _location_query(persons, empty, members=(MILES,), location=False), ("places",), {},
         ),
         "not_found": (
             _location_query(persons, empty, members=(MILES,)), ("places",), {"name": "Nobody"},

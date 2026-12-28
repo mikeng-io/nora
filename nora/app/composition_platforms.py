@@ -46,7 +46,7 @@ async def _presence_preflight(
     allowlist: Policy, rosters: Mapping[str, RosterSource], persons: Persons,
     self_ids: Set[str] = frozenset(), access: Any = None,
 ) -> None:
-    """Tell at startup which rooms hold somebody unknown, before whom nobody is located."""
+    """Tell at startup which rooms hold somebody unknown, to whom less is told."""
     cure = "identity.toml names them (`nora persons pending`)"
     if access is not None and not access.is_file_backend:
         cure = "the identity service has registered them"
@@ -81,7 +81,7 @@ async def _presence_preflight(
             if view.unnamed:
                 log.warning(
                     "presence pre-flight: %d unmapped account(s) in %s "
-                    "conversation %r (%s) — nobody is located there until "
+                    "conversation %r (%s) — what comes from other rooms is not used there until "
                     "%s",
                     view.unnamed,
                     conv.platform,

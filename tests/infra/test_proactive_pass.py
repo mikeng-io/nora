@@ -434,16 +434,17 @@ async def _assert_delivery(scenario, worker, sender, runner, target, *, delivers
 
 @pytest.mark.parametrize("basis", [
     pytest.param(message(f"signal:{OTHER_ROOM}"), id="other-room-speech"),
-    pytest.param(LineageEntry(PRESENCE, OTHER, None), id="place"),
+    pytest.param(LineageEntry(PRESENCE, "generated-absent", None), id="place"),
 ])
 @pytest.mark.parametrize("delivers", [True, False], ids=["allowed", "withheld"])
 async def test_a_delivery_follows_the_live_room(scenario, basis, delivers):
-    # Both rooms list OTHER. An unlisted PERSON in the destination changes the verdict.
+    # Both rooms list OTHER, who alone shares location with somebody absent. An unlisted PERSON in
+    # the destination changes the verdict.
     members = (OTHER,) if delivers else (OTHER, PERSON)
     scenario, roster = _group_with_roster(scenario, members, listed=frozenset({OTHER}))
     await seed_due(scenario, lineage=Lineage.of({ROW: (basis,)}).to_json())
     runner = ScriptedRunner((_SEND,))
-    circle = Circle("fixture-circle", frozenset({OTHER}))
+    circle = Circle("fixture-circle", frozenset({OTHER, "generated-absent"}))
     worker, sender, _ = setup(scenario, runner, roster=roster, circles=(circle,))
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget("signal", ROOM, "group"), delivers=delivers)

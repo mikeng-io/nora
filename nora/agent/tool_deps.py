@@ -392,7 +392,7 @@ class ToolDeps:
             return None
         view = await self.room.scope()
         access = getattr(self.room, "access", None) or self.lineage._access
-        _, cleared = await Readers(access, self.lineage).clear(
+        _, cleared = await Readers(access, self.lineage).clearance_for(
             self.room.platform, self.bound_conversation_id,
             LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
                      view.available, view.degraded))

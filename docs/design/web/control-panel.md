@@ -45,10 +45,10 @@ has as well. So neither can do what the other cannot.
 | **Groups and rooms** | which groups, servers and rooms there are, who is there, how each is set ([manage](manage.md)) | the same; changing needs manage rooms |
 | **Connections** | which accounts and providers she uses and how each stands | manage credentials |
 | **Behaviour** | which models she uses, what she may do and when she speaks unasked | manage settings |
-| **Activity** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
+| **Audit log** | what she did, and who changed what | manage settings, or manage credentials for the changes of connections alone |
 | **Usage** | what it took, by model, job, group and day | manage settings |
-| **Health** | [Status](status.md), as whoever may manage sees it | any management action |
-| **This instance** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
+| **Health** | whether each part of her works: the [page that everybody has](status.md), as whoever may manage sees it | any management action |
+| **This Nora** | the version, the optional parts and the host facts that may be told, to read | any action on the instance |
 | **Set up** | the [first steps](../system/connections.md#set-up-from-nothing), until each is done or put aside | whoever may do the step |
 
 Somebody who looks after one group finds People and Groups and rooms for it, and Health.
@@ -85,14 +85,17 @@ A **feature** is a setting that shows or hides a part of everybody's web app. Th
 
 ## What she did and used
 
-**Activity** is one list, newest first, of her passes, her acts and what people and processes changed, read from [her own
+The **Audit log** is one list, newest first, of her passes, her acts and what people and processes changed, read from [her own
 record](../obs/README.md#her-record-and-her-telemetry). It is narrowed by group, kind, person who changed something, outcome and
 day.
 
-- **Of a pass** it tells when, what woke her, in which group, how it ended, how long it took, which models with how many
-  tokens, which tools by name, and whether what she sent arrived.
-- **One pass by itself** also tells each of these things in its order, what it did besides sending, such as a document or a
-  song, and how many claims and intentions it left. Where something was sent is told only of the room she was in, as it can
+- **Of a pass** it tells when, what woke her, which kinds of new things it took up and of things it looked at and how many, in
+  which group, how it ended, how long it took, which models with how many tokens, which tools by name, whether what she sent
+  arrived, and how many claims and intentions it left.
+- **Of one that failed** it tells why, as far as something proves it and never from what is likely, and which later pass took
+  up what it left undone.
+- **One pass by itself** also tells each of these things in its order, how each use of a tool ended, how long it took and how
+  much it gave, and what it did besides sending, such as a document or a song. Where something was sent is told only of the room she was in, as it can
   otherwise be a private one.
 - **Never what was said**, looked up, believed or sent, nor who said it.
 - **Of a change**, in the list and by itself, it tells what was changed, by whom or by which process, and how it ended. A credential's is told
@@ -154,10 +157,10 @@ hand. Pages, addresses and what each holds are the same. What is not in sight st
 | **Groups and rooms** | the rooms, each server with its own below it, and what she does in each | how one is set, who is there, and adding one |
 | **Connections** | those that need somebody, then the rest, with how each stands | its account, since when, and connecting |
 | **Behaviour** | every setting with its value | what it does, who set it, and changing it |
-| **Activity** | the days, newest first, and what failed by itself | the other filters, and one pass |
+| **Audit log** | the days, newest first, and what failed by itself | the other filters, and one pass |
 | **Usage** | the month and what it came to | each day, model, job and group, and the prices |
 | **Health** | what does not work, with why, then the rest | the days before of each |
-| **This instance** | who looks after all of her, and which version runs since when | what somebody looks after |
+| **This Nora** | who looks after all of her, and which version runs since when | what somebody looks after |
 | **Set up** | the steps, with the one that is next opened in its place | what each of the others is for |
 
 ## What it never shows

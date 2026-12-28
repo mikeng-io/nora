@@ -710,10 +710,10 @@ sa.Index(
 NORA_ACT.append_constraint(sa.UniqueConstraint("id", "unit", name="uq_nora_act_id_unit"))
 sa.Index("idx_document_act_destination", NORA_ACT.c.destination,
          postgresql_where=NORA_ACT.c.executor == "document.write")
-sa.Index("idx_nora_act_pass", NORA_ACT.c.unit, NORA_ACT.c["pass"])
 sa.Index("uq_nora_act_executor_key", NORA_ACT.c.executor, NORA_ACT.c.idempotency_key, unique=True)
 sa.Index("idx_nora_act_outcome_act", NORA_ACT_OUTCOME.c.act_id, NORA_ACT_OUTCOME.c.id)
-sa.Index("idx_nora_pass_output_pass", NORA_PASS_OUTPUT.c.unit, NORA_PASS_OUTPUT.c["pass"])
+for _table in (CLAIM, INTENTION, NORA_ACT, NORA_PASS_OUTPUT):
+    sa.Index(f"idx_{_table.name}_pass", _table.c.unit, _table.c["pass"])
 for _name in ("nora_act_outcome", "computer_events", "tool_call_log"):
     _table = METADATA.tables[_name]
     _table.append_constraint(sa.ForeignKeyConstraint(

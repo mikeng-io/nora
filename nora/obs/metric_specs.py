@@ -443,8 +443,8 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_presence_disclosure_refusals_total",
         "Location answers that Clearance closed (docs/design/system/read-path.md). `reason`: "
-        "`unread` (who is there could not be read; answered as unavailable), `guest` (somebody "
-        "there is unknown or not of the unit), `off` (location is off in that room).",
+        "`unread` (who is there could not be read; answered as unavailable), `off` "
+        "(location is off in that room, or nobody there is known).",
         ("reason",),
     ),
     _CounterSpec(

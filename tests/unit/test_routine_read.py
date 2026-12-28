@@ -97,14 +97,15 @@ class _FakeMobility:
 
 
 def _tool(persons, mobility, *, members=(MILES, GRANT), fail=False, tagger=None,
-          metrics=None, with_pat=False):
+          metrics=None, with_pat=False, location=True):
     specs = build_tool_specs(
         store=None, conversation_id="g", conversation_type="group",
         persons=persons, deliverer=None,
         metrics=metrics if metrics is not None else Metrics(),
         room=_room(persons, members=members, fail=fail, tagger=tagger),
         presence_circles=(_circle(persons, with_pat=with_pat),),
-        lineage=room_lineage(persons, "g", circles=(_circle(persons, with_pat=with_pat),)),
+        lineage=room_lineage(persons, "g", circles=(_circle(persons, with_pat=with_pat),),
+                             location=location),
         mobility=mobility,
         clock=lambda: NOW.astimezone(UTC),
     )
@@ -193,21 +194,23 @@ async def test_a_store_failure_is_unavailable(persons):
 # ---- the guard is location_query's: same matrix, no read before it passes -------
 
 
-async def test_a_stranger_in_the_room_is_refused_before_any_read(persons):
+async def test_a_room_with_location_off_is_refused_before_any_read(persons):
     mobility = _FakeMobility(stays=_history(6))
     metrics = Metrics()
-    out = await _tool(persons, mobility, members=(MILES, GRANT, STRANGER),
-                      metrics=metrics)(WEDNESDAY, 22, 6, name="Chi")
+    out = await _tool(persons, mobility, location=False, metrics=metrics)(
+        WEDNESDAY, 22, 6, name="Chi")
     assert out["status"] == "refused" and out["note"]
     assert mobility.calls == []
-    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "guest")
+    assert _labelled(metrics, "nora_presence_disclosure_refusals_total", "reason", "off")
 
 
-async def test_an_unnamed_account_is_refused(persons):
+@pytest.mark.parametrize("somebody", [STRANGER, UNNAMED], ids=["outside the circle", "unknown"])
+async def test_a_stranger_closes_no_routine_of_who_is_in_the_room(persons, somebody):
     mobility = _FakeMobility(stays=_history(6))
-    out = await _tool(persons, mobility, members=(MILES, UNNAMED))(
+    alone = await _tool(persons, mobility)(WEDNESDAY, 22, 6, name="Chi")
+    out = await _tool(persons, mobility, members=(MILES, GRANT, somebody))(
         WEDNESDAY, 22, 6, name="Chi")
-    assert out["status"] == "refused" and mobility.calls == []
+    assert out == alone and out["status"] == "ok"
 
 
 async def test_a_degraded_room_is_unavailable_not_refused(persons):
