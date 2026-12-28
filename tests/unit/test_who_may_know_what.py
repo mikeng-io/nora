@@ -320,10 +320,12 @@ async def test_who_may_look_at_a_room_without_being_in_it_says_nothing_there(unn
     """Dora may view it, as an administrator may. The room and its people hear of Anna alone."""
     here = RoomFacts("signal", frozenset({FRIENDS}), UNIT, frozenset({ANNA, BEN, DORA}),
                      location=True, primary_id=FRIENDS, present=frozenset({ANNA, BEN}))
-    target = RenderRoom(here, rooms=(here,), circles=(frozenset({ANNA, BEN, DORA}),),
-                        live=LiveRoom(frozenset({ANNA, BEN}), unnamed))
-    for clearance in (for_room(target), for_oneself(target, BEN, frozenset())):
-        assert clearance.locates({ANNA}) and not clearance.locates({DORA})
+    # Read in the background nobody is asked who is there: all who may look are its readers.
+    recorded = LiveRoom(frozenset({ANNA, BEN, DORA}), unnamed, recorded=True)
+    for live in (LiveRoom(frozenset({ANNA, BEN}), unnamed), recorded):
+        target = RenderRoom(here, rooms=(here,), circles=(frozenset({ANNA, BEN, DORA}),), live=live)
+        for clearance in (for_room(target), for_oneself(target, BEN, frozenset())):
+            assert clearance.locates({ANNA}) and not clearance.locates({DORA})
 
 
 async def test_a_private_chat_hears_nothing_of_a_group_its_holder_is_not_in() -> None:
@@ -335,6 +337,10 @@ async def test_a_saved_place_is_named_to_a_stranger_only_where_somebody_there_sh
     for circles, told in ((SHARING, True), ((frozenset({DORA}),), False), ((), False)):
         assert await _asks(FRIENDS, live=WITH_STRANGER, source="presence_places", on={FRIENDS},
                            circles=circles) is told
+    outsider = LiveRoom(frozenset({DORA}), unnamed=1)  # shares it, and is in no room of the unit
+    where = {"live": outsider, "on": {FRIENDS}, "circles": (frozenset({DORA}),)}
+    assert not await _asks(FRIENDS, source="presence_places", **where)
+    assert await _asks(FRIENDS, lineage=_whereabouts(DORA), **where), "she tells it here herself"
 
 
 async def test_a_position_that_names_nobody_is_told_to_nobody() -> None:

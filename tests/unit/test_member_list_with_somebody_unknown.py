@@ -291,20 +291,32 @@ async def test_a_new_identifier_on_a_suspended_account_gives_nobody_the_room(wor
     assert not await world.known()
 
 
-async def test_the_people_of_a_channel_are_those_of_its_server_who_may_view_it(world):
-    """The one list is of the whole server; who may view a channel without being on it is not in."""
-    assert await world.listed("anna", "ben", scope=SERVER, collection="guild") is (
+@pytest.mark.parametrize("kept_under", [SERVER, _scope(HALL)], ids=["the server", "one channel"])
+async def test_the_people_of_a_channel_are_those_its_server_lets_view_it(world, kept_under):
+    """A server has one list, whatever it is kept under. Who may view a channel by a right over
+    everything, as an administrator may, is not in it for that."""
+    assert await world.listed("anna", "ben", "dora", scope=kept_under, collection="guild") is (
         OutcomeStatus.COMPLETE)
-    anna, ben = await world.id("anna", "discord"), await world.id("ben", "discord")
-    dora = await world.id("carl")
-    address = await world.topology.address_of(_scope(LOUNGE))
-    await world.statements.change(operation_id="views", add=tuple(
-        Statement(Identity(who), Action.VIEW, address, Effect.ALLOW, authored())
-        for who in (anna, dora)))
+    anna, ben, dora = [await world.id(who, "discord") for who in ("anna", "ben", "dora")]
+    carl = await world.id("carl")
+
+    async def may_view(who, scope, effect=Effect.ALLOW):
+        address = await world.topology.address_of(scope)
+        await world.statements.change(operation_id=f"{who}-{scope.id}-{effect}", add=(
+            Statement(Identity(who), Action.VIEW, address, effect, authored()),))
+
+    for who in (anna, ben, dora):
+        await may_view(who, SERVER)
+    for who in (dora, carl):  # one is on the server's list, one is not
+        await may_view(who, UNIT)
+    await may_view(ben, _scope(LOUNGE), Effect.DENY)  # a channel that is not for everybody
     assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
     seen, room = await world.snapshot(LOUNGE), _scope(LOUNGE).id
-    assert seen.members[room] >= {anna, dora} and dora not in seen.present[room]
-    assert seen.present[room] == seen.members[room] & {anna, ben}
+    assert seen.members[room] == {anna, dora, carl}
+    assert seen.present[room] == {anna}
+    seen, room = await world.snapshot(HALL), _scope(HALL).id
+    assert seen.members[room] == {anna, ben, dora, carl}
+    assert seen.present[room] == {anna, ben}
 
 
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
@@ -787,6 +799,7 @@ async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(un
     unknown.access.current_circles = circles
     there = await admission.audience(UNIT.id, "signal:friends")
     assert there.live.unnamed and not there.live.everybody_known
+    assert there.live.recorded, "nobody was asked who is there now"
     assert (await admission.audience(UNIT.id, "signal:games")).live.everybody_known
     assert await admission.circles_around(UNIT.id, "signal:friends") == {}
     assert set(await admission.circles_around(UNIT.id, "signal:games")) == {"circle"}
