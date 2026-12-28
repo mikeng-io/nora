@@ -47,7 +47,7 @@ THOSE_OF_GAMES, ANNAS_OWN = {"games", "anna", "web"}, {"anna", "web"}
 
 def _access(
     people: dict[str, set[str]] = PEOPLE, *, on: Iterable[str] = (), unnamed: Iterable[str] = (),
-    circles: tuple[frozenset[str], ...] = (),
+    circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (),
 ) -> RetrievalAccess:
     rooms = tuple(
         Conversation("signal", frozenset({key}), frozenset(names), primary_id=key,
@@ -56,7 +56,7 @@ def _access(
     policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms}, _primary=UNIT)
     persons = Persons({who: PersonRef(who, who.title()) for who in (ANNA, BEN, CARL, DORA)},
                       {("signal", ANNAS): ANNA, ("signal", CARLS): CARL},
-                      _subject_aliases={"anna-before": ANNA})
+                      _subject_aliases={"anna-before": ANNA}, _suspended=frozenset(suspended))
     access = IdentityAccess.for_files(persons, policy)
     lineage = LineagePolicy.from_policy(policy, access=access)
     return RetrievalAccess(access, replace(lineage, circles=circles, rooms=tuple(
@@ -67,11 +67,12 @@ def _access(
 async def _asks(
     key: str, *, live: LiveRoom | None = None, people: dict[str, set[str]] = PEOPLE,
     on: Iterable[str] = (), unnamed: Iterable[str] = (),
-    circles: tuple[frozenset[str], ...] = (), **stated: Any,
+    circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (), **stated: Any,
 ) -> bool:
-    platform = PORTAL if key in (ANNA, DORA) else "signal"
+    platform = PORTAL if key in (ANNA, DORA, "anna-before") else "signal"
     present = live or LiveRoom(frozenset(people.get(key, {key})), unnamed=int(key in unnamed))
-    target, scope, _ = await _access(people, on=on, unnamed=unnamed, circles=circles).authority(
+    asked = _access(people, on=on, unnamed=unnamed, circles=circles, suspended=suspended)
+    target, scope, _ = await asked.authority(
         ReadingRoom(platform, key, None if present is UNASKED else present), frozenset(), None)
     return _shown(target, scope, **stated)
 
@@ -326,6 +327,24 @@ async def test_a_web_chat_that_its_holder_may_not_use_opens_nothing_else(monkeyp
     target, scope, _ = await access.authority(
         ReadingRoom(PORTAL, ANNA, LiveRoom(frozenset({ANNA}))), frozenset(), None)
     assert not any(_shown(target, scope, origin=room) for room in (F, G, A))
+
+
+async def test_a_suspended_persons_private_chat_is_still_nobody_elses() -> None:
+    """Everybody of the unit may view it here, as a wide grant would let them."""
+    people = {**PEOPLE, CARLS: {ANNA, BEN, CARL}}
+    said, names_it = {"origin": f"signal:{CARLS}"}, {"source": "entity", "pointer": True}
+    for reader in (FRIENDS, GAMES, ANNAS, ANNA):
+        for known in (said, {**said, **names_it}):
+            assert not await _asks(reader, people=people, suspended={CARL}, **known), reader
+    assert await _asks(CARLS, suspended={CARL}, **said)
+    assert not await _asks(CARLS, suspended={CARL}, origin=F), "they may not use it now"
+
+
+async def test_a_web_chat_opened_by_a_former_id_is_its_holders() -> None:
+    for live in (LiveRoom(frozenset({ANNA})), UNASKED):
+        for known in ({"origin": G}, {"origin": A}, {"origin": WEB},
+                      {"lineage": _whereabouts(ANNA)}, {"source": "social_item"}):
+            assert await _asks("anna-before", live=live, **known), known
 
 
 async def test_nobody_present_reads_the_shared_rooms_and_no_private_chat() -> None:
