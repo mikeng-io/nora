@@ -21,10 +21,10 @@ const HOUR = 3_600_000, MINUTE = 60_000;
 type Told = Omit<PassItem, "id" | "began_at" | "unit" | "unit_name" | "trace_id" | "kind">;
 const KIND = { called: "answer", proactive: "own", wake: "reflection", review: "reflection" } as const;
 const answer = (seconds: number, input: number, tools: string[], more: Partial<Told> = {}): Told => ({
-  occasion: "called", rule: null, outcome: "done", reason: null, woken_by: [{ kind: "message", count: 1 }], looked_at: tools.length ? [{ kind: "other", count: tools.length }] : [], kept: { claims: 0, intentions: 0 }, taken_up_again: null, seconds, tools, sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
+  occasion: "called", rule: null, outcome: "done", reason: null, took_up: [{ kind: "message", count: 1 }], looks: tools.length ? [{ kind: "other", count: tools.length }] : [], kept: { claims: 0, intentions: 0 }, taken_up_again: null, seconds, tools, sent: "arrived", models: [{ name: "talker-large", served_model: "talker-large-1209", calls: tools.length + 1, input_tokens: input, output_tokens: 90 + tools.length * 130 }], ...more,
 });
 const reflects = (seconds: number, input: number, more: Partial<Told> = {}): Told => ({
-  occasion: "wake", rule: "quiet", outcome: "done", reason: null, woken_by: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], looked_at: [{ kind: "memory", count: 4 }], kept: { claims: 6, intentions: 1 }, taken_up_again: null, seconds, tools: [], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
+  occasion: "wake", rule: "quiet", outcome: "done", reason: null, took_up: [{ kind: "message", count: 12 }, { kind: "post", count: 1 }], looks: [{ kind: "memory", count: 4 }], kept: { claims: 6, intentions: 1 }, taken_up_again: null, seconds, tools: [], sent: null, models: [{ name: "thinker-small", served_model: "thinker-small", calls: 6, input_tokens: input, output_tokens: 4_200 }], ...more,
 });
 /** What one day of hers looks like: how many minutes before the end of it, in which group, and what. */
 const DAY: [number, keyof typeof GROUPS, Told | Act["act"]][] = [

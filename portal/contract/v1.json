@@ -8716,12 +8716,12 @@
       "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
       "title": "Kind"
      },
-     "looked_at": {
+     "looks": {
       "description": "What she looked things up in, the most first.",
       "items": {
        "$ref": "#/components/schemas/LookCount"
       },
-      "title": "Looked At",
+      "title": "Looks",
       "type": "array"
      },
      "models": {
@@ -8835,6 +8835,21 @@
       ],
       "description": "The next pass that took up what this one left undone, where it failed and one is known."
      },
+     "took_up": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What new things it took up, the most first. Null where that is not known.",
+      "title": "Took Up"
+     },
      "tools": {
       "description": "The names of the tools it used, each once.",
       "items": {
@@ -8869,21 +8884,6 @@
       },
       "title": "Uses",
       "type": "array"
-     },
-     "woken_by": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/WakeCount"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "What new things it took up, the most first. Null where that is not known.",
-      "title": "Woken By"
      }
     },
     "required": [
@@ -8897,8 +8897,8 @@
      "rule",
      "outcome",
      "reason",
-     "woken_by",
-     "looked_at",
+     "took_up",
+     "looks",
      "kept",
      "taken_up_again",
      "models",
@@ -8949,12 +8949,12 @@
       "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
       "title": "Kind"
      },
-     "looked_at": {
+     "looks": {
       "description": "What she looked things up in, the most first.",
       "items": {
        "$ref": "#/components/schemas/LookCount"
       },
-      "title": "Looked At",
+      "title": "Looks",
       "type": "array"
      },
      "models": {
@@ -9061,6 +9061,21 @@
       ],
       "description": "The next pass that took up what this one left undone, where it failed and one is known."
      },
+     "took_up": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What new things it took up, the most first. Null where that is not known.",
+      "title": "Took Up"
+     },
      "tools": {
       "description": "The names of the tools it used, each once.",
       "items": {
@@ -9088,21 +9103,6 @@
      "unit_name": {
       "title": "Unit Name",
       "type": "string"
-     },
-     "woken_by": {
-      "anyOf": [
-       {
-        "items": {
-         "$ref": "#/components/schemas/WakeCount"
-        },
-        "type": "array"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "description": "What new things it took up, the most first. Null where that is not known.",
-      "title": "Woken By"
      }
     },
     "required": [
@@ -9116,8 +9116,8 @@
      "rule",
      "outcome",
      "reason",
-     "woken_by",
-     "looked_at",
+     "took_up",
+     "looks",
      "kept",
      "taken_up_again",
      "models",

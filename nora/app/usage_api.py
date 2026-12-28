@@ -188,9 +188,9 @@ class PassItem(BaseModel):
         "ended. `provider_error`, `provider_timeout`, `rate_limited`: its last call of a model "
         "failed so. `refused`: she was not let do what it was for. `not_delivered`: nothing it "
         "sent arrived. `error`: that it failed is known and nothing more.")
-    woken_by: list[WakeCount] | None = Field(
+    took_up: list[WakeCount] | None = Field(
         description="What new things it took up, the most first. Null where that is not known.")
-    looked_at: list[LookCount] = Field(
+    looks: list[LookCount] = Field(
         description="What she looked things up in, the most first.")
     kept: PassKept
     taken_up_again: LaterPass | None = Field(
@@ -445,9 +445,9 @@ class UsageReads:
         looked = Counter(tool.group for name in one.tools
                          if (tool := declared_tool(name)) is not None and tool.looks_up)
         return PassItem(
-            reason=one.reason, looked_at=[
+            reason=one.reason, looks=[
                 LookCount(kind=kind, count=count) for kind, count in looked.most_common()],
-            woken_by=None if one.woken_by is None else [
+            took_up=None if one.woken_by is None else [
                 WakeCount(kind=kind, count=count)
                 for kind, count in Counter(one.woken_by).most_common()],
             kept=PassKept(claims=one.claims, intentions=one.intentions),

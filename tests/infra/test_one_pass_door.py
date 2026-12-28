@@ -237,7 +237,7 @@ async def test_each_use_tells_its_kind_and_end_and_only_looks_are_counted_as_loo
                 memory.begin_pass_tool(use, native=True)
             await memory.record_pass_tool(use, state, [] if index else [{"text": WORDS + "é"}])
     [listed] = await door.items(PASSES)
-    assert listed["looked_at"] == [
+    assert listed["looks"] == [
         {"kind": "memory", "count": 2}, {"kind": "web", "count": 1},
         {"kind": "documents", "count": 1}]
     detail = (await door.get(f"{PASSES}/p1"))["payload"]

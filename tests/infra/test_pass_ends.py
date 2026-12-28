@@ -12,8 +12,9 @@ import sqlalchemy as sa
 
 from nora.app.usage_api import PassesQuery, UsageReads
 from nora.domain.usage import observe_stop
+from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
 from nora.infra.sql.room_holds import SqlRoomHolds
-from nora.infra.sql.usage import SqlUsage
+from nora.infra.sql.usage import SqlUsage, cut_off
 from nora.memory import WakeClosed, WakeFailed, wake_lane
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from tests.infra.test_proactive_claims import DUE, seed_due
@@ -120,6 +121,38 @@ async def test_the_way_to_the_later_pass_leads_past_one_that_asked_nothing(scena
     assert await told.of(first.pass_id) == ("failed", "error", third.pass_id)
 
 
+async def test_a_failed_pass_leads_to_the_first_of_two_that_share_what_it_left(scenario, told):
+    await stimulus(scenario, "one")
+    await stimulus(scenario, "two")
+    store = claim_store(scenario)
+    failed = await store.claim(GROUP, AT, POLICY)
+    assert len(failed.stimuli) == 2
+    await told.asked(failed.pass_id)
+    await store.settle(failed, WakeFailed("error"), AT)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_STIMULUS).where(
+            GRAPH_STIMULUS.c.graph_id == "two").values(eligible_at=AT + 9 * BOUND))
+    first = await store.claim(GROUP, AT + 6 * BOUND, POLICY)
+    await store.settle(first, WakeClosed(), first.claimed)
+    second = await store.claim(GROUP, AT + 12 * BOUND, POLICY)
+    assert [s.graph_id for s in (*first.stimuli, *second.stimuli)] == ["one", "two"]
+    await told.asked(first.pass_id, at=first.claimed)
+    await told.asked(second.pass_id, at=second.claimed)
+    assert await told.of(failed.pass_id) == ("failed", "error", first.pass_id)
+
+
+@pytest.mark.parametrize(("outcome", "known"), [
+    ("failed", "rate_limited"), ("timeout", "provider_timeout"), ("failed", "provider_error"),
+    ("timeout", "error")],  # the turn's own time was up
+    ids=["rate limited", "provider timed out", "provider failed", "turn timed out"])
+async def test_the_end_of_the_process_hides_no_cause_that_is_known(scenario, told, outcome, known):
+    await told.record.add_calls([
+        row(UNIT, "limited", "wake", at=AT, outcome=outcome, error_type=known)])
+    async with scenario.engine.begin() as conn:
+        await cut_off(conn, {"limited"})
+    assert await told.of("limited") == ("failed", known, None)
+
+
 async def test_what_a_good_reflection_left_out_does_not_make_it_a_failed_one(scenario, told):
     await stimulus(scenario, "shown")
     await stimulus(scenario, "left")
@@ -158,6 +191,20 @@ async def test_a_reminder_that_was_cut_off_says_so_and_leads_to_the_one_that_was
     again = await later.claim(due, at)
     await told.asked(again.pass_id, at=at, occasion="proactive")
     assert await told.of(claim.pass_id) == ("failed", reason, again.pass_id)
+
+
+async def test_a_reminder_is_looked_for_under_the_slot_its_room_is_held_by(scenario, told):
+    await seed_due(scenario)
+    older = SqlProactiveClaims(scenario.engine)
+    newer = SqlProactiveClaims(
+        scenario.engine, hold_room=lambda *of: {
+            (f"signal:{ROOM}", UNIT): "signal:first-id"}[of])
+    [due] = await older.due_intentions(DUE)
+    claim = await older.claim(due, DUE)
+    await told.asked(claim.pass_id, occasion="proactive")
+    assert await SqlRoomHolds(scenario.engine).take("signal:first-id", "older")
+    await newer.recover(DUE + BOUND, BOUND)
+    assert await told.of(claim.pass_id) == ("unknown", None, None)  # till it is tried again
 
 
 async def test_a_reminder_held_back_did_not_fail(scenario, told):
