@@ -39,7 +39,7 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import read_events, validate_events
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import build_config, obtain, wall_clock
-from nora.testing.causal_protocol import objects, texts
+from nora.testing.chat_completions import objects, texts
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     IDENTITY,

@@ -29,7 +29,7 @@ from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import Scope
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRosterSource
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS

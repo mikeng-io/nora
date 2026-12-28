@@ -29,11 +29,8 @@ from aiohttp import web
 from opentelemetry import trace
 
 from evals import backbone
-from nora.domain.standing import Standing
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.history import CAPTURE_SETTING
-from nora.infra.sql.notes import SqlNoteStore
-from nora.infra.sql.standing import SqlStandingStore
 from nora.platform.bridge.service import ActionReply
 from nora.subject import Knowledge, Message, SubjectSpec, know, obtain
 from nora.subject.environment import IsolatedServices
@@ -214,8 +211,7 @@ async def seed_source(
     """Write `knowledge` into `url` as the history of `room`, ending at
     `before_ms`, and return the `Source` a case drives against.
 
-    Rows without an `at_ms` are dated by `dated()`; `standing`'s age and the
-    notes are written relative to `before_ms` exactly as `know()` does.
+    Rows without an `at_ms` are dated by `dated()`.
     """
     policy = policy or default_policy(room)
     async with offline_subject(SubjectSpec(
@@ -232,29 +228,13 @@ async def seed_source(
             subject,
             Knowledge(
                 transcript=transcript,
-                rooms=knowledge.rooms,
                 spacing_seconds=knowledge.spacing_seconds,
             ),
             now_ms=before_ms,
             leave_room_for_arrival=False,
         )
-        # Tests that measure an as-of restore need the old rows in their source.
         engine = create_sql_engine(url)
         try:
-            if knowledge.standing is not None:
-                await SqlStandingStore(engine).write(standing=Standing(
-                    platform=room[0], conversation_id=room[1], body=knowledge.standing,
-                    fold_count=1,
-                    updated_at=before_ms - int((knowledge.standing_age_hours or 0) * 3_600_000),
-                ))
-            for offset, note in enumerate(knowledge.notes):
-                await SqlNoteStore(engine).create(
-                    unit=subject.unit, title=note.title, description=note.description,
-                    uncertainty=note.uncertainty, closing_condition=note.closing_condition,
-                    established_in=room[1], body=note.body, established_by="fixture",
-                    now_ms=before_ms + offset, anchor_date=note.anchor_date,
-                    anchor_entity_ids=note.anchor_entity_ids,
-                )
             # A seeded line was received when sent. The insert stamps today, past the instant
             # a partial snapshot cuts at by receipt. Uncaptured, so a full restore's history
             # holds one version per row, as before.

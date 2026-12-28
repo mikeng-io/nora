@@ -30,7 +30,7 @@ from nora.infra.sql.schema import (
 )
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
 from nora.platform.bridge.queue import StreamProducer
-from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
+from nora.platform.bridge.rehydrate import message_to_dict
 from nora.subject.effects import graph_wake_passes, prepare_effect_reads
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.wake_census import wake_wait_diagnostic
@@ -96,72 +96,6 @@ def message_envelope(
         sender_id=account, sender_name=sender.name, sent_ms=stamp, received_ms=stamp,
         queued_ms=stamp, time_quality="upstream", message=message_to_dict(message),
         admission_rev=1, trace=carrier)
-
-
-def declared_envelope(fields: Any) -> Envelope:
-    """Decode once into a production envelope and check utterance and canonical source identity
-    against it. Use fixed refusal causes so private values never reach plan errors."""
-    if not isinstance(fields, dict):
-        raise ValueError("a declared journey input is not an envelope object")
-    allowed = set(Envelope.__dataclass_fields__) | {"v"}
-    if set(fields) - allowed:
-        raise ValueError("a declared journey input carries unknown fields")
-    try:
-        declared = Envelope.from_fields(dict(fields))
-    except (KeyError, TypeError, ValueError) as exc:
-        raise ValueError(
-            "a declared journey input is not a valid production envelope"
-        ) from exc
-    try:
-        source = canonical_source_key(
-            declared.platform, declared.account_key, declared.conversation_id,
-            declared.kind, declared.source_key.rsplit("\x1f", 1)[-1])
-    except ValueError as exc:
-        raise ValueError(
-            "a declared journey input's source key is not canonical") from exc
-    if source != declared.source_key:
-        raise ValueError(
-            "a declared journey input's source key contradicts its identity")
-    if declared.message is None:
-        raise ValueError("a declared journey input carries no message")
-    try:
-        message = message_from_dict(declared.message)
-    except (KeyError, TypeError, ValueError, AttributeError) as exc:
-        raise ValueError(
-            "a declared journey input carries no valid message") from exc
-    if not message.body.strip():
-        raise ValueError("a declared journey input's message body is empty")
-    if (message.platform != declared.platform
-            or message.conversation_id != declared.conversation_id
-            or message.conversation_type != declared.conversation_type
-            or message.sender_id != declared.sender_id
-            or message.sender_name != declared.sender_name
-            or message.timestamp != declared.sent_ms):
-        raise ValueError(
-            "a declared journey input's outer and message identity disagree")
-    return declared
-
-
-def declared_source(declared: Envelope) -> dict[str, Any]:
-    """Share actor, event, room and clock identity across judge digests and frozen comparisons.
-    Equal text alone cannot identify input."""
-    message = message_from_dict(declared.message or {})
-    return {
-        "platform": declared.platform,
-        "account_key": declared.account_key,
-        "conversation_id": declared.conversation_id,
-        "conversation_type": declared.conversation_type,
-        "actor": declared.sender_id,
-        "handle": declared.sender_name,
-        "event_id": declared.event_id,
-        "source_key": declared.source_key,
-        "sent_ms": declared.sent_ms,
-        "received_ms": declared.received_ms,
-        "queued_ms": declared.queued_ms,
-        "time_quality": declared.time_quality,
-        "message_id": message.message_id,
-        "mention_names": sorted(message.mentions),
-    }
 
 
 async def settled_event(

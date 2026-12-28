@@ -45,12 +45,11 @@ async def store(request):
         try:
             if request.param == "sql":
                 async with engine.begin() as conn:
-                    # Reset the rows and their search projection, with capture off
+                    # Reset the rows, with capture off
                     # as in the other module-scoped contract fixtures.
                     await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
                     await conn.execute(sa.text(
-                        "TRUNCATE messages, memory_node, memory_edge, "
-                        "memory_projection_queue RESTART IDENTITY CASCADE"
+                        "TRUNCATE messages RESTART IDENTITY CASCADE"
                     ))
         finally:
             await s.aclose()
@@ -987,8 +986,7 @@ async def test_reaction_counts_and_provenance_share_a_snapshot(_audit_db, initia
         async with engine.begin() as conn:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             await conn.execute(sa.text(
-                "TRUNCATE messages, memory_node, memory_edge, "
-                "memory_projection_queue RESTART IDENTITY CASCADE"
+                "TRUNCATE messages RESTART IDENTITY CASCADE"
             ))
         await record.aclose()
 

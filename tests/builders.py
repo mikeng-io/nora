@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import re
 import shutil
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
 
 from nora.config import (
     Config,
@@ -21,23 +19,8 @@ from nora.config import (
     TracingConfig,
 )
 from nora.config import load as _load_config
-from nora.domain.gatherings import Gathering, GatheringStatus
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-
-
-def make_gathering(
-    *, conversation_id: str, title: str, created_by: str, platform: str = "signal",
-    unit_id: str = "", status: GatheringStatus = GatheringStatus.PROPOSED,
-    when: datetime | None = None, created_at: datetime = datetime(2026, 8, 19, tzinfo=UTC),
-) -> Gathering:
-    return Gathering(
-        id=uuid4(), conversation_id=conversation_id, title=title, created_by=created_by,
-        platform=platform, unit_id=unit_id, status=status, when=when, created_at=created_at,
-        venue_text=None, venue_place_id=None, venue_name=None, venue_address=None,
-        venue_rating=None, venue_price_level="", venue_maps_url=None,
-        venue_resolved_at=None, reminder_id=None,
-    )
 
 
 def _with(obj: Any, path: str, value: Any) -> Any:
@@ -62,7 +45,6 @@ def override_config(base: Any, changes: dict[str, Any]) -> Any:
 
 def make_limits(**kw: Any) -> LimitsConfig:
     return LimitsConfig(**{"turns": 4, "total_tokens": 64000, "output_tokens": 12000, **kw})
-
 
 
 def make_logging_config(**kw: Any) -> LoggingConfig:

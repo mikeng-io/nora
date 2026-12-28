@@ -28,7 +28,6 @@ from nora.domain.computer_tasks import (
     TASK_STATUSES as COMPUTER_TASK_STATUSES,
 )
 from nora.domain.decision_log import REASON_MAX_CHARS, VERDICTS, WRITERS
-from nora.domain.lineage import CONFIDENCES, REASONING_MODES
 from nora.infra.sql.metadata import METADATA as METADATA
 from nora.infra.sql.schema_documents import (
     DOCUMENT_OPERATION as DOCUMENT_OPERATION,
@@ -129,34 +128,6 @@ def _recorded_at() -> sa.Column[Any]:
         server_default=sa.text("clock_timestamp()"),
     )
 
-
-def _derived(table: str, *, per_row: bool) -> list[Any]:
-    """Empty lineage limits disclosure to the origin room, per row or per section."""
-    shape, shape_empty = ("array", "[]") if per_row else ("object", "{}")
-    return [
-        sa.Column("reasoning", sa.Text, nullable=True),
-        sa.Column("confidence", sa.Text, nullable=True),
-        sa.Column("lineage", pg.JSONB, nullable=False,
-                  server_default=sa.text(f"'{shape_empty}'::jsonb")),
-        sa.Column("exclude_persons", pg.ARRAY(sa.Text), nullable=False,
-                  server_default=sa.text("'{}'")),
-        # Epoch ms, the clock of the neighbouring written_at/updated_at columns.
-        sa.Column("as_of", sa.BigInteger, nullable=True),
-        sa.CheckConstraint(
-            "reasoning is null or reasoning in "
-            f"({', '.join(repr(m) for m in REASONING_MODES)})",
-            name=f"{table}_reasoning_is_a_mode_check",
-        ),
-        sa.CheckConstraint(
-            "confidence is null or confidence in "
-            f"({', '.join(repr(c) for c in CONFIDENCES)})",
-            name=f"{table}_confidence_is_a_level_check",
-        ),
-        sa.CheckConstraint(
-            f"jsonb_typeof(lineage) = '{shape}'",
-            name=f"{table}_lineage_shape_check",
-        ),
-    ]
 
 MESSAGES = sa.Table(
     "messages",
@@ -809,16 +780,9 @@ GEOCODE_CACHE = sa.Table(
 )
 
 
-# Only pending and firing rows reserve a note. Keep this partial index's payload
-# expression aligned with the store's conflict target.
-UQ_REMINDERS_PROACTIVE_OPEN_NOTE_WHERE = sa.text(
-    "kind = 'proactive' AND state IN ('pending', 'firing')"
-)
-
-
 # `compute_jobs` — the Nora Compute outbox. One row per deferred job from any
 # worker (`kind` names it). Nothing writes one currently. No recurrence
-# columns — unlike `REMINDERS`, a compute job never repeats.
+# columns: a compute job never repeats.
 COMPUTE_JOBS = sa.Table(
     "compute_jobs",
     METADATA,
@@ -863,7 +827,7 @@ COMPUTE_JOBS = sa.Table(
 )
 
 # Declared after the table, house style. The poller's own `pending()` query
-# filters on `state` alone — matching `idx_reminders_due`'s own precedent.
+# filters on `state` alone.
 COMPUTE_JOBS_STATE_IDX = sa.Index("idx_compute_jobs_state", COMPUTE_JOBS.c.state)
 
 # `compute_job_lease` — which process owns an open compute job, and until when (Postgres time).
@@ -1006,12 +970,6 @@ IDX_MESSAGES_DREAM_LAG = sa.Index(
 )
 
 
-# No person-first lookup needs a reverse index.
-
-
-# Keep the note head separate from its revision history.
-
-
 # Archive the complete tag turn independently of message retention.
 TAG_TRACE = sa.Table(
     "tag_trace",
@@ -1142,9 +1100,6 @@ IDX_DECISION_LOG_UNIT_TS = sa.Index(
     "idx_decision_log_unit_ts",
     DECISION_LOG.c.unit, sa.text("ts DESC"), sa.text("id DESC"),
 )
-
-
-# --- the culture tier ------------------------------------------------------
 
 
 # Persist debounce state so restarting cannot reset the rate limit.

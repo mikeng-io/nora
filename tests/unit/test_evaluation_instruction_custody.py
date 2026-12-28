@@ -6,9 +6,6 @@ from copy import deepcopy
 import pytest
 
 from nora.subject.request_evidence import subject_instructions
-from scripts.cognition_loop.cases import Expectation
-from scripts.cognition_loop.judges import judge_expectation
-from scripts.cognition_loop.state import StateDiff, UnitState
 from tests.integration.subject.evidence_fixtures import judge_trajectory
 
 
@@ -61,26 +58,3 @@ class Judges:
                            "reason": "Generated custody control"})
 
 
-@pytest.mark.parametrize("where", ["current", "earlier"])
-async def test_missing_instruction_custody_stops_before_both_judges(where):
-    current, prior = judge_trajectory(), judge_trajectory()
-    judges = Judges()
-    expectation = Expectation(0, "must_not", "note", "No generated note is created.")
-    diff, state = StateDiff(kinds={}), UnitState(kinds={})
-    good = await judge_expectation(judges, ("a", "b"), expectation, diff, state,
-                                   current, ((diff, prior),))
-    assert good.verdict == "PASS" and len(judges.calls) == 2
-    judges.calls.clear()
-    (current if where == "current" else prior)["model_calls"] = []
-    bad = await judge_expectation(judges, ("a", "b"), expectation, diff, state,
-                                  current, ((diff, prior),))
-    assert bad.verdict == "ERROR" and judges.calls == []
-    gap = ("subject_instructions_unobserved" if where == "current"
-           else "earlier wake 0: subject_instructions_unobserved")
-    assert {answer.reason for answer in bad.answers} == {
-        f"required journey evidence unavailable: {gap}"}
-    none = empty_session()
-    positive = await judge_expectation(judges, ("a", "b"), expectation, diff, state,
-                                       none, ((diff, none),))
-    assert positive.verdict == "PASS" and len(judges.calls) == 2
-    assert judges.calls[0]["subject_instructions"]["mode"] == "no_session"

@@ -8,7 +8,7 @@ from contextlib import AsyncExitStack
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -33,7 +33,6 @@ from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.item_registration import item_graph_id
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.infra.sql.schema import (
-    EVENTS,
     MESSAGE_EDIT,
     MESSAGES,
     METADATA,
@@ -347,34 +346,6 @@ async def test_forgotten_outing_before_graph_registration_is_unavailable(pg_url,
             with pytest.raises(EvidenceUnavailableError, match="held no rollup_outing row"):
                 await evidence_at(subject, at=cut, outings=(held["id"],))
             assert (await evidence_at(subject, at=cut, window_days=1)).window_outings == ()
-    finally:
-        await engine.dispose()
-
-
-async def test_eval_evidence_resolves_only_open_event_keys_in_the_requested_scope(pg_url):
-    engine = create_sql_engine(pg_url)
-    subject = SimpleNamespace(room=ROOM, unit=UNIT, database_url=pg_url)
-    prefix = "ca1eca5e"
-    own, foreign, removed = (
-        UUID(f"{prefix}-0000-0000-0000-{number:012x}") for number in (1, 2, 3)
-    )
-    at = datetime.now(UTC)
-    try:
-        async with engine.begin() as conn:
-            await conn.execute(EVENTS.insert(), [
-                {"id": event_id, "title": title, "unit_id": unit, "conversation_id": room,
-                 "platform": ROOM[0], "created_by": ADA.person_id, "when": at,
-                 "created_at": at, "status": "proposed"}
-                for event_id, title, unit, room in (
-                    (own, "Visible event", UNIT, ROOM[1]),
-                    (foreign, "Another unit", "foreign-unit", "foreign-room"),
-                    (removed, "Deleted event", UNIT, ROOM[1]),
-                )
-            ])
-            await conn.execute(EVENTS.delete().where(EVENTS.c.id == removed))
-            cut = await conn.scalar(sa.select(sa.func.clock_timestamp()))
-        evidence = await evidence_at(subject, at=cut, events=(prefix,))
-        assert [(row.id, row.title) for row in evidence.events] == [(str(own), "Visible event")]
     finally:
         await engine.dispose()
 

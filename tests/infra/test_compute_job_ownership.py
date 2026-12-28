@@ -668,10 +668,12 @@ async def test_one_process_restart_recovers_and_delivers_as_before(clean_pg_url)
         await second.aclose()
 
 
-async def test_rows_from_before_the_lease_table_are_recovered_at_the_first_start(pg_url):
-    cfg = alembic_config(pg_url)
+async def test_rows_from_before_the_lease_table_are_recovered_at_the_first_start(
+    before_the_drop_url,
+):
+    cfg = alembic_config(before_the_drop_url)
     command.downgrade(cfg, "0183_portal_operation")
-    old = sa.create_engine(sync_url_for(pg_url))
+    old = sa.create_engine(sync_url_for(before_the_drop_url))
     job = uuid4()
     try:
         with old.begin() as conn:
@@ -683,7 +685,7 @@ async def test_rows_from_before_the_lease_table_are_recovered_at_the_first_start
     finally:
         old.dispose()
     command.upgrade(cfg, "head")
-    b = _store(pg_url, "b")
+    b = _store(before_the_drop_url, "b")
     try:
         assert await _boot(b) == {job}
     finally:

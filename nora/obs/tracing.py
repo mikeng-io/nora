@@ -452,5 +452,4 @@ def trace_attributes(ctx, doctrine) -> dict:
         **({} if message.conversation_type == "dm"
            else {"conversation_id": message.conversation_id}),
         "doctrine_sha256": doctrine.sha256,
-        "note_index_entries": len(ctx.notes),
     }

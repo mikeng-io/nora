@@ -455,6 +455,16 @@ def empty_pg_url(pg_admin: PgAdmin, monkeypatch) -> Iterator[str]:
 
 
 @pytest.fixture
+def before_the_drop_url(empty_pg_url: str) -> str:
+    """A database one step before the drop of the oldest tables, over which no way leads back:
+    where a test of an earlier migration starts."""
+    from tests.infra.old_tables import up_to_the_drop
+
+    up_to_the_drop(empty_pg_url)
+    return empty_pg_url
+
+
+@pytest.fixture
 def pg_url(pg_admin: PgAdmin, pg_template: str, monkeypatch) -> Iterator[str]:
     """A fresh migrated database, exported as DATABASE_URL."""
     with _pg_database(pg_admin, pg_template) as url:

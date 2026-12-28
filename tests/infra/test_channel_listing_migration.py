@@ -34,17 +34,18 @@ def _observe(conn: sa.Connection) -> None:
                          "('guild', 'channel', 'hall', false, true)"))
 
 
-def test_the_listing_table_goes_and_returns_empty_and_the_channels_stay(clean_pg_url: str) -> None:
-    run_migrations(clean_pg_url)
-    engine = _connect(clean_pg_url)
+def test_the_listing_table_goes_and_returns_empty_and_the_channels_stay(
+    before_the_drop_url: str,
+) -> None:
+    engine = _connect(before_the_drop_url)
     try:
         with engine.begin() as conn:
             _observe(conn)
             conn.execute(sa.text("INSERT INTO resource_channel_listing VALUES ('guild', now())"))
-        command.downgrade(alembic_config(clean_pg_url), _BEFORE)
+        command.downgrade(alembic_config(before_the_drop_url), _BEFORE)
         with engine.connect() as conn:
             assert (_listings(conn), _names(conn)) == (None, ["hall"])
-        command.upgrade(alembic_config(clean_pg_url), _REVISION)
+        command.upgrade(alembic_config(before_the_drop_url), _REVISION)
         with engine.connect() as conn:
             assert (_listings(conn), _names(conn)) == (0, ["hall"])
     finally:
@@ -52,16 +53,18 @@ def test_the_listing_table_goes_and_returns_empty_and_the_channels_stay(clean_pg
 
 
 def test_a_database_restored_from_a_dump_takes_the_migration(
-    clean_pg_url: str, empty_pg_url: str, pg_admin: Any,
+    pg_url: str, empty_pg_url: str, pg_admin: Any,
 ) -> None:
-    run_migrations(clean_pg_url)
-    command.downgrade(alembic_config(clean_pg_url), _BEFORE)
-    source, target = _connect(clean_pg_url), _connect(empty_pg_url)
+    target = _connect(pg_url)
+    with target.begin() as conn:
+        conn.exec_driver_sql("DROP SCHEMA public CASCADE; CREATE SCHEMA public")
+    command.upgrade(alembic_config(empty_pg_url), _BEFORE)
+    source = _connect(empty_pg_url)
     try:
         with source.begin() as conn:
             _observe(conn)
         _copy(pg_admin, str(source.url.database), str(target.url.database))
-        run_migrations(empty_pg_url)
+        run_migrations(pg_url)
         with target.connect() as conn:
             assert (_listings(conn), _names(conn)) == (0, ["hall"])
     finally:

@@ -7,7 +7,6 @@ not held or out of scope raises, and no person id or coordinate reaches the judg
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime
@@ -263,44 +262,14 @@ async def test_a_full_restore_refuses_a_room_that_held_nothing_and_a_clock_off_t
                 )
 
 
-def _uuid(head: str, tail: int) -> str:
-    """A synthetic uuid whose first 8 hex are `head`, built at runtime so no
-    uuid-shaped literal sits in a tracked file (the PII hook refuses one)."""
-    return f"{head}-0000-4000-8000-{tail:012x}"
-
-
-async def _event(conn: Any, event_id: str, *, room: str, unit: str, at: int) -> None:
-    await conn.execute(sa.text(
-        "INSERT INTO events (id, conversation_id, title, created_by, \"when\", \"end\", "
-        "status, created_at, unit_id, people) VALUES (CAST(:i AS uuid), :c, 'dinner', "
-        "'miles_novak', to_timestamp(:w / 1000.0), to_timestamp(:e / 1000.0), 'confirmed', "
-        "now(), :u, ARRAY['miles_novak'])"
-    ), {"i": event_id, "c": room, "u": unit, "w": at, "e": at + 2 * 60 * MINUTE})
-
-
 async def _refusal_extras(conn: Any, seed: dict[str, Any]) -> dict[str, Any]:
-    """Everything the refusals below name, recorded BEFORE the instant: a
-    message of the other room, events in and out of the case's scope (two
-    sharing an id prefix), a reading that holds an identifier, and an outing
-    of a build the Rollup had already replaced."""
+    """What the refusals below name, all of it recorded before the instant."""
     until = seed["seeded_until"]
     other_room = int((await conn.execute(sa.text(
         "INSERT INTO messages (platform, conversation_id, conversation_type, sender_id, "
         "sender_name, ts, body, is_nora, created_at) VALUES ('signal', 'g2', 'group', "
         "'+852999', 'Other', :ts, 'a line in g2', 0, '') RETURNING id"
     ), {"ts": until - 15 * MINUTE})).scalar_one())
-    events = {
-        "in_room": _uuid("e1e1e1e1", 1),
-        "in_unit": _uuid("e2e2e2e2", 2),
-        "outside": _uuid("e3e3e3e3", 3),
-        "twin_a": _uuid("e4e4e4e4", 4),
-        "twin_b": _uuid("e4e4e4e4", 5),
-    }
-    await _event(conn, events["in_room"], room="g1", unit="", at=until + 2 * DAY)
-    await _event(conn, events["in_unit"], room="elsewhere", unit="nora", at=until + DAY)
-    await _event(conn, events["outside"], room="g2", unit="nora-two", at=until + DAY)
-    await _event(conn, events["twin_a"], room="g1", unit="nora", at=until + DAY)
-    await _event(conn, events["twin_b"], room="g1", unit="nora", at=until + DAY)
     # A key-shaped string, built here so no key-shaped literal is tracked.
     secret = "sk_" + "x" * 20
     await conn.execute(sa.text(
@@ -320,7 +289,7 @@ async def _refusal_extras(conn: Any, seed: dict[str, Any]) -> dict[str, Any]:
         lat=22.1, lng=114.1, place_label="somewhere",
     )
     return {
-        "other_room": other_room, "events": events, "secret": secret, "stale": stale,
+        "other_room": other_room, "secret": secret, "stale": stale,
     }
 
 
@@ -328,16 +297,11 @@ async def _refusal_extras(conn: Any, seed: dict[str, Any]) -> dict[str, Any]:
 async def test_every_scope_and_screen_on_the_evidence_holds(
     clean_pg_url: str, pg_template: str, engine: Any, tmp_path: Any, monkeypatch: Any,
 ) -> None:
-    """Each refusal `evidence_at` makes, against a record that exists and was
-    held at the instant, so only the check itself stands between it and the
-    judge: another room's message, an event outside the room and the unit, an
-    ambiguous id prefix, an outing of a replaced build. And the media screen:
-    a reading holding an identifier is withheld. An event is rendered in the
-    deployment's timezone with its distance from the moment."""
+    """Every record refused here exists and was held at the instant, so only the
+    check of `evidence_at` stands between it and the judge."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     seed = await _seed(clean_pg_url, pg_template, engine, tmp_path, extra=_refusal_extras)
     at_ms = seed["at_ms"]
-    events = seed["events"]
     at = datetime.fromtimestamp(at_ms / 1000, tz=UTC)
     async with (
         sandbox_as_of(
@@ -356,15 +320,9 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
             assert out is not None
             return out
 
-        # Held, in scope: an event in the room and one unit-wide, each in
-        # the deployment's timezone with its distance, never a raw ISO.
-        shown = await facts({"events": [events["in_room"][:8], events["in_unit"][:8]]})
-        stamp = r"\d{4}-\d{2}-\d{2} \d{2}:\d{2} \(\w{3}\)"
-        assert len(re.findall(
-            rf"- event «dinner», confirmed, when {stamp}, [^,]+ after she was asked "
-            rf"to {stamp}, [^,]+ after she was asked, at no venue set, with Miles",
-            shown,
-        )) == 2, shown
+        # Held and in scope: the room's own message and the unit's own outing.
+        shown = await facts({"messages": seed["ids"][:1], "rollup_outings": [seed["inside"]]})
+        assert "anyone up for friday" in shown and PLACE in shown
         assert "+00:00" not in shown
 
         withheld = await facts({"media": ["c" * 64]})
@@ -372,8 +330,7 @@ async def test_every_scope_and_screen_on_the_evidence_holds(
 
         for evidence, why in (
             ({"messages": [seed["other_room"]]}, "own room"),
-            ({"events": [events["outside"][:8]]}, "no unique held events record"),
-            ({"events": ["e4e4e4e4"]}, "no unique held events record"),
+            ({"rollup_outings": [seed["foreign"]]}, "own unit"),
             ({"rollup_outings": [seed["stale"]]}, "build"),
         ):
             with pytest.raises(EvidenceUnavailableError, match=why):

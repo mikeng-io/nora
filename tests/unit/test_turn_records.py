@@ -8,7 +8,6 @@ from nora.agent.prefill import render_transcript
 from nora.agent.toolkit.transcript import _transcript_messages
 from nora.domain.lineage import RenderRoom, RoomFacts, message
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.domain.note_body import NoteBodyError, Shown, ShownMessage, cited_line
 from nora.domain.tag_trace import TagTrace
 from nora.domain.turn_record import DisclosureRequirement, turn_items
 
@@ -57,19 +56,6 @@ def test_own_rows_carry_the_same_handle_in_prefill_and_transcript_tools():
     assert "Nora (turn t7): checked" in render_recent((row,), display_name="Nora")
     other = _transcript_messages((replace(row, is_nora=False),), now=now, display_name="Nora")[0][0]
     assert "turn" not in other
-
-
-@pytest.mark.parametrize("line", [
-    "checked turn(t7)", "checked [turn(t7)]", "checked [12, turn(t7)]",
-])
-def test_turn_citation_requires_a_handle_this_writer_saw_or_ran(line):
-    from nora.domain.note_body import citations_in
-    shown = Shown(rendered=(ShownMessage(12, "Nora", is_nora=True, turn_handle="t7"),))
-    assert cited_line("Options", line, shown, may_cite_nora=True).turn_handles == ("t7",)
-    assert "turn(t7)" in citations_in(line)
-    with pytest.raises(NoteBodyError, match="unknown_turn"):
-        cited_line("Options", line, Shown(), may_cite_nora=True)
-    assert cited_line("Options", "checked turn(t7)", Shown(turn_handles=frozenset({"t7"})))
 
 
 @pytest.mark.parametrize("occasion", ["tag", "cognition"])
@@ -152,23 +138,3 @@ class _RecordConnection:
         raise AssertionError(str(stmt))
 
 
-async def test_turn_citations_derive_note_disclosure():
-    from nora.agent.lineage import section_permits
-    from nora.domain.lineage import ROW, Lineage, LiveRoom
-    from nora.infra.sql.notes import _revision_lineage
-
-    req = replace(REQ, location=True, location_subjects=("p2",))
-    trace = _trace([[req.to_json()]])
-    body = "## Open\n- checked turn(t7)\n"
-    note_lineage, _ = await _revision_lineage(
-        _RecordConnection(trace), body=body, origin="room-a", first=True, unit="u1",
-    )
-    live = LiveRoom(frozenset({"p1"}))
-    allowed = _target().with_live(live)
-    denied = _target(replace(B, location=False)).with_live(live)
-    assert section_permits(note_lineage.section(ROW), allowed, origin="room-a")
-    assert not section_permits(note_lineage.section(ROW), denied, origin="room-a")
-    # The stored JSON round trip preserves location.
-    entries = Lineage.from_json(note_lineage.to_json()).section(ROW)
-    assert section_permits(entries, allowed, origin=None)
-    assert not section_permits(entries, denied, origin=None)

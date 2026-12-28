@@ -51,7 +51,7 @@ from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender, answering
 from tests.infra.test_cognitive_graph_admission import _rows

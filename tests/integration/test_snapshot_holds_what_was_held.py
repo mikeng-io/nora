@@ -33,8 +33,7 @@ from nora.infra.sql.migrations_runner import (
     run_migrations,
 )
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES, ROW_HISTORY
-from nora.infra.sql.snapshot_at import SnapshotRefusedError, copied_tables, plan
-from nora.memory import BEFORE_THE_GRAPH
+from nora.infra.sql.snapshot_at import SnapshotRefusedError, plan
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.subject import sandbox_as_of
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
@@ -193,9 +192,6 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
     tables = [t for t in _kept_tables() if t in HISTORY_TABLES]
     try:
         async with engine.begin() as conn:  # before t1
-            # `culture.head_revision_id` is a foreign key: its revisions first.
-            for i in range(6):
-                await _append(conn, "culture_revision", 100 + i)
             for table in tables:
                 for i in (0, 1, 2, 3):
                     await _write(conn, table, i)
@@ -274,10 +270,7 @@ async def test_a_snapshot_at_each_moment_holds_exactly_what_was_held(
                 await restored_engine.dispose()
         assert report.orphaned == {}
         for table in _kept_tables():
-            # The memory before the graph is held there and left out here.
-            wanted = held[table] if table in copied_tables() else []
-            assert restored[table] == wanted, f"{table} at {at.isoformat()}"
-        assert BEFORE_THE_GRAPH.isdisjoint(copied_tables())
+            assert restored[table] == held[table], f"{table} at {at.isoformat()}"
 
 
 @pytest.mark.asyncio

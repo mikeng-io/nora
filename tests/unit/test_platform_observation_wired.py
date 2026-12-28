@@ -22,7 +22,6 @@ from nora.agent.room import Room as AgentRoom
 from nora.agent.tools import build_tools
 from nora.app.cognition_agent_runner import CognitionRunResult
 from nora.domain.models import EditTarget, NormalizedMessage, PersonRef, Touch
-from nora.domain.notes import SourceRef
 from nora.domain.observations import (
     ArtifactPayload,
     Coverage,
@@ -49,7 +48,6 @@ from nora.platform.bridge.rehydrate import (
 )
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore
-from nora.testing.note_store import InMemoryNoteStore
 from nora.testing.observations import FakeObservationStore
 from tests.fakes import SinkSender
 
@@ -997,45 +995,6 @@ def _policy(unit: str = "u1") -> Policy:
         platform="signal", ids=frozenset({CID}), persons=None,
         primary_id=CID, unit=unit)
     return Policy(conversations=(convo,), _by_id={("signal", CID): convo})
-
-
-async def _note_with_ref(
-    notes: InMemoryNoteStore, handle: str, *, room: str = CID,
-) -> Any:
-    return await notes.create(
-        unit="u1", title="Dinner venue still open",
-        description="the poll is not settled",
-        uncertainty="which venue wins", closing_condition="poll closes",
-        established_in=room,
-        body="## Decided\n- nothing\n## Open\n- venue",
-        established_by="test", now_ms=NOW_MS, anchor_date=20261003,
-        object_refs=(SourceRef(
-            platform="signal", conversation_id=room, handle=handle),))
-
-
-async def test_note_revision_replaces_object_refs_atomically():
-    """`append_revision` with a supplied `object_refs` replaces the pointer
-    set under the same CAS as the body; `None` keeps the existing set —
-    the semantics `note_revise` relies on."""
-    notes = InMemoryNoteStore()
-    note = await _note_with_ref(notes, _POLL_HANDLE)
-    other = object_handle("pin", "pins", account_key="acct", thread="")
-
-    rev = await notes.append_revision(
-        unit="u1", note_id=note.id, body="## Decided\n- x\n## Open\n- y",
-        parent_revision_id=note.head_revision_id,
-        established_by="test", now_ms=NOW_MS,
-        object_refs=(SourceRef(platform="signal", conversation_id=CID,
-                               handle=other),))
-    found = await notes.read(unit="u1", note_id=note.id)
-    assert [r.handle for r in found[0].object_refs] == [other]
-
-    await notes.append_revision(
-        unit="u1", note_id=note.id, body="## Decided\n- x\n## Open\n- y2",
-        parent_revision_id=rev.id,
-        established_by="test", now_ms=NOW_MS)
-    found = await notes.read(unit="u1", note_id=note.id)
-    assert [r.handle for r in found[0].object_refs] == [other]
 
 
 async def test_forwarded_metadata_detail_projects_its_source_reference():

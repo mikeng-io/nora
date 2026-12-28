@@ -20,13 +20,13 @@ from nora.platform.bridge.queue import StreamProducer
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.journey import envelope, settled_event
-from nora.subject.journey_world import action_records, signal_actions
 from nora.subject.obtain import SubjectSpec, build_config, default_policy, obtain
 from nora.subject.sandbox import eval_live_slot
-from nora.testing.causal_protocol import completion
+from nora.testing.chat_completions import completion
 from nora.testing.signal_daemon import FakeSignalDaemon
 from scripts.memory_graph_spike import measured_run_budget
 from tests.integration.subject.protocol_services import services
+from tests.integration.subject.signal_actions import action_records, signal_actions
 from tests.ports import lease_port
 
 

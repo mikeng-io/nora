@@ -559,14 +559,6 @@ def test_r86_social_reads_are_read_only_at_three_layers():
         assert NATIVE_TOOLS[tool].read_only is True, tool
 
 
-async def write_prior(store) -> None:
-    from nora.domain.standing import Standing
-
-    await store.write(standing=Standing(
-        platform="signal", conversation_id="g1", body="the carried position",
-        fold_count=3, updated_at=100, last_folded_row_id=10))
-
-
 async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_reading():
     """R-90, end to end across the seam it is about.
 

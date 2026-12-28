@@ -33,7 +33,7 @@ from nora.obs.metrics import Metrics
 from nora.subject import sandbox_as_of
 from nora.testing import FakeAdapter, FakeAgentRunner, FakeRecordStore
 from nora.testing.context_blocks import compose_fixture
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader

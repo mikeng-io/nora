@@ -12,7 +12,6 @@ import socket
 import sys
 from dataclasses import replace
 from datetime import UTC, datetime
-from types import SimpleNamespace
 from typing import Any
 
 import aiohttp
@@ -35,7 +34,6 @@ from nora.subject.eval_evidence import EvidenceError
 from nora.subject.obtain import build_config, default_policy
 from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
 from nora.testing.signal_daemon import FakeSignalDaemon
-from scripts.cognition_loop.egress import assert_no_egress
 
 WHO = "/v1/platform/own-accounts"
 
@@ -146,10 +144,6 @@ async def test_real_bridge_identity_bound_sends_and_refusals_stay_in_owned_servi
             assert received[0]["owner"] == {
                 "kind": "work", "id": "generated-work", "generation": 1}
             assert received[0]["action_id"] != received[1]["action_id"]
-            subject = SimpleNamespace(
-                environment=environment, database_url=environment.database_url,
-                deps=SimpleNamespace(fire_path=object(), bridge_runtime=object()))
-            assert assert_no_egress(subject)["workers"]["fire_path"]
             assert not environment.denied
             with pytest.raises(BridgeUnavailableError, match="404"):
                 await adapter._calls._collection("GET", "/known-absent")
@@ -477,7 +471,7 @@ async def test_actual_production_composition_retains_fire_bridge_and_cognition(
                    for p in subject.deps.registry.adapters)
         assert all(getattr(subject.cfg, name).enabled for name in (
             "heartbeat", "compute", "presence"))
-        assert assert_no_egress(subject)["isolated"]
+        environment.check()
         assert not environment.denied
         # The control uses production's composition root directly. Compare
         # actual SDK wire bodies, not an inspection/pre-assembly substitute.

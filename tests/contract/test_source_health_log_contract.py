@@ -18,7 +18,7 @@ import sqlalchemy as sa
 from nora.domain.ports import HealthTransition
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.source_health import SqlSourceHealthLog
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 
 NOW = 1_790_000_000_000
 

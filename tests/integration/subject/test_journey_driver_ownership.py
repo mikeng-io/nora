@@ -18,7 +18,6 @@ from typing import Any
 import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from nora.infra.sql.schema import STIMULUS_PENDING
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import JourneyDriver
@@ -79,20 +78,8 @@ async def test_driver_clean_exit_ends_task_shuts_app_and_disposes_engine(
     async with _world(clean_pg_url, tmp_path, "clean") as (_env, subject, port):
         driver = JourneyDriver(subject)
         shutdowns, disposes = _spy(driver, monkeypatch)
-        started_with_seed = []
-        run = driver.app.run
-
-        async def observe_start() -> None:
-            started_with_seed.append(any(
-                row["unit"] == subject.unit and row["mode"] == "live" and row["stimulus_id"] == 0
-                for row in await driver.rows(STIMULUS_PENDING)
-            ))
-            await run()
-
-        driver.app.run = observe_start
         async with driver:
             assert driver.task is not None and not driver.task.done()
-            assert started_with_seed == [True]
         assert driver.task is None
         assert shutdowns == [1] and disposes == [1]
         assert not subject.deps.background._tasks

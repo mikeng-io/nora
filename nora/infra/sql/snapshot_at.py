@@ -188,6 +188,11 @@ async def _require_history(conn: AsyncConnection) -> None:
         raise SnapshotRefusedError(FROM_BEFORE_THE_GRAPH)
 
 
+def _copied_history(at: datetime) -> tuple[sa.ColumnElement[bool], ...]:
+    """The versions held at `at` of the tables that a copy fills."""
+    return (ROW_HISTORY.c.recorded_at <= at, ROW_HISTORY.c.table_name.in_(copied_tables()))
+
+
 async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:
     """Count what a snapshot at `at` would copy, and read what was in force.
     Writes nothing anywhere."""
@@ -213,8 +218,7 @@ async def plan(source: AsyncEngine, at: datetime) -> SnapshotPlan:
                     f'SELECT count(*) FROM "{table}" WHERE "{column}" <= :at'  # noqa: S608 — table and column names are module constants, never input
                 ), {"at": at})).scalar_one())
         history_rows = int((await conn.execute(
-            sa.select(sa.func.count()).select_from(ROW_HISTORY)
-            .where(ROW_HISTORY.c.recorded_at <= at)
+            sa.select(sa.func.count()).select_from(ROW_HISTORY).where(*_copied_history(at))
         )).scalar_one())
         return SnapshotPlan(
             at=at,
@@ -652,7 +656,7 @@ async def _copy_history(
             ROW_HISTORY.c.op, ROW_HISTORY.c.image, ROW_HISTORY.c.recorded_at,
             cleared.label("superseded_at"), cleared_by.label("superseded_by"),
         )
-        .where(ROW_HISTORY.c.recorded_at <= at)
+        .where(*_copied_history(at))
         .order_by(ROW_HISTORY.c.id)
     )
     total = 0

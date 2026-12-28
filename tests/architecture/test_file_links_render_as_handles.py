@@ -102,15 +102,6 @@ def _bullets() -> str:
     return render_bullets([f"shared the budget {URL}"])
 
 
-def _record_item(text: str):
-    from nora.domain.cognition_ground import RecordItem, Room
-
-    return RecordItem(
-        ref="messages:1", kind="message", message_id=1, room=Room("signal", "g1"),
-        author="A", at_ms=1_000, text=text,
-    )
-
-
 def _affected_target() -> str:
     from nora.domain.observations import target_context
 

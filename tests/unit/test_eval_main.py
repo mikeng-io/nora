@@ -252,32 +252,6 @@ def test_the_journey_corpus_is_selectable_by_name_never_by_class_or_all():
     assert "autonomous_journey" not in classes
 
 
-def test_a_journey_selection_binds_the_declared_inputs(tmp_path):
-    from evals.journey_cohort import bound_selection
-
-    cohort = bound_selection(_journey_inputs(tmp_path), ["autonomous_journey"], None)
-    assert cohort.judges == ("alpha", "beta")
-    assert [c.name for c in cohort.cases] == ["the_outing"]
-
-
-def test_a_journey_selection_refuses_an_undeclared_world(tmp_path):
-    """A services manifest naming another corpus, a wrong-kind plan, or
-    aliases the cohort did not declare all refuse."""
-    import json
-
-    from evals.journey_cohort import bound_selection
-    from evals.services import load_services
-
-    args = _journey_inputs(tmp_path)
-    empty_services = tmp_path / "empty.json"
-    empty_services.write_text(json.dumps(
-        {"version": 1, "corpora": {"other": {"c": {
-            "version": 1, "bindings": {"llm.base_url": "x"}, "services": {"x": []}}}}}))
-    args.service_inputs = load_services(empty_services)
-    with pytest.raises(ValueError, match="no plans"):
-        bound_selection(args, ["autonomous_journey"], None)
-
-
 _JOURNEY_PLAN = {
     "version": 2,
     "expected_wakes": 0,
@@ -287,43 +261,6 @@ _JOURNEY_PLAN = {
                       "check": "Cedar Hall"}],
     "judges": ["alpha", "beta"],
 }
-
-
-@pytest.mark.parametrize("damage", [
-    pytest.param({"journey_cohort": None}, id="no-cohort"),
-    pytest.param({"services": None}, id="no-services"),
-    pytest.param({"run_budget": None}, id="no-budget"),
-    pytest.param({"sample": 2}, id="sampled"),
-    pytest.param({"subject_overrides": "x.json"}, id="subject-overrides"),
-    pytest.param({"judge": "some-judge"}, id="eval-judge-on-journey-only"),
-])
-def test_a_journey_selection_refuses_an_absent_or_promoting_input(tmp_path, damage):
-    """Every clause refuses BEFORE composition or model dispatch, and no
-    flag promotes the finite world into a real-model baseline."""
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    for key, value in damage.items():
-        setattr(args, key, value)
-    with pytest.raises(ValueError):
-        bound_selection(args, ["autonomous_journey"], None)
-
-
-def test_the_cohort_flag_on_an_ordinary_selection_is_refused(tmp_path):
-    """A declared input that binds nothing is a selection error, not a
-    silently ignored flag."""
-    from evals.journey_cohort import bound_selection
-
-    with pytest.raises(ValueError, match="no selected corpus"):
-        bound_selection(_journey_inputs(tmp_path), ["tag"], None)
-
-
-def test_an_ordinary_selection_binds_no_cohort(tmp_path):
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    args.journey_cohort = None
-    assert bound_selection(args, ["tag"], None) is None
 
 
 # --------------------------------------------------------------------------
@@ -361,56 +298,6 @@ def _gateway_manifest(tmp_path):
             "judges": ["alpha", "beta"],
             "model_gateway": dict(_GATEWAY)}}}}))
     return path, load_services(path)
-
-
-def test_a_behavioral_selection_binds_the_declared_live_world(tmp_path):
-    """`--measure behavioral` meeting a per-case plan that declares its
-    own model gateway is the only way the journey's claim changes."""
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    args.measure = "behavioral"
-    args.services, args.service_inputs = _gateway_manifest(tmp_path)
-    cohort = bound_selection(args, ["autonomous_journey"], None)
-    assert cohort.judges == ("alpha", "beta")
-    assert [c.name for c in cohort.cases] == ["the_outing"]
-
-
-def test_a_behavioral_selection_cannot_promote_a_generated_world(tmp_path):
-    """A plan with no model gateway answers every request through
-    CausalProtocol/GeneratedJudge — finite responses, never model
-    behavior — so `--measure behavioral` refuses before any case
-    composes or a model is dispatched."""
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    args.measure = "behavioral"
-    with pytest.raises(ValueError, match="cannot promote"):
-        bound_selection(args, ["autonomous_journey"], None)
-
-
-def test_a_gateway_fixture_keeps_the_declared_protocol_measurement(
-        tmp_path):
-    """A declared gateway never promotes a protocol claim to behavior."""
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    args.services, args.service_inputs = _gateway_manifest(tmp_path)
-    cohort = bound_selection(args, ["autonomous_journey"], None)
-    assert [case.name for case in cohort.cases] == ["the_outing"]
-    assert args.bound_measurement.mode == "protocol-rehearsal"
-
-
-def test_a_behavioral_measurement_binds_the_journey_only(tmp_path):
-    """The off-default choice names journeys and tool_selection only; a
-    behavioral claim on any other corpus refuses rather than silently bind."""
-    from evals.journey_cohort import bound_selection
-
-    args = _journey_inputs(tmp_path)
-    args.measure = "behavioral"
-    args.journey_cohort = None
-    with pytest.raises(ValueError, match="no journey corpus"):
-        bound_selection(args, ["tag"], None)
 
 
 # --------------------------------------------------------------------------

@@ -9,7 +9,6 @@ import re
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime
 from typing import Any
-from uuid import UUID
 
 import psycopg
 import pytest
@@ -17,23 +16,15 @@ import sqlalchemy as sa
 
 from nora.domain.identity import sender_handle
 from nora.domain.models import NormalizedMessage
-from nora.domain.reminders import Reminder, ReminderState
-from nora.domain.standing import Standing
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.audit import SqlRecordStore
-from nora.infra.sql.notes import SqlNoteStore
-from nora.infra.sql.reminders import SqlReminderStore
 from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
-from nora.infra.sql.standing import SqlStandingStore
 from nora.subject import (
     Knowledge,
     Message,
-    NoteSeed,
-    ReminderSeed,
     Subject,
     SubjectSpec,
-    know,
     sandbox_as_of,
     sandbox_database,
     sandbox_from_snapshot,
@@ -46,25 +37,8 @@ BEFORE_MS = 1_752_000_000_000
 MINUTE = 60_000
 HOUR = 3_600_000
 
-#: Fixed ids, so a test names the row it means instead of matching on text.
-OUTSTANDING = UUID("aaaaaaaa-0000-4000-8000-000000000001")
-FIRED_BEFORE = UUID("aaaaaaaa-0000-4000-8000-000000000002")
-FIRED_AFTER = UUID("aaaaaaaa-0000-4000-8000-000000000003")
-CREATED_AFTER = UUID("aaaaaaaa-0000-4000-8000-000000000004")
-CANCELLED = UUID("aaaaaaaa-0000-4000-8000-000000000005")
-
-
 def _at(ms: int) -> datetime:
     return datetime.fromtimestamp(ms / 1000, tz=UTC)
-
-
-def _reminder(rid: UUID, text: str, *, created: int, due: int) -> Reminder:
-    return Reminder(
-        id=rid, requester_person_id="miles_novak", platform=ROOM[0],
-        conversation_id=ROOM[1], conversation_type="group", text=text,
-        created_at=_at(created), due_at=_at(due),
-        state=ReminderState.PENDING, fired_at=None, outcome=None,
-    )
 
 
 @pytest.fixture
@@ -91,10 +65,8 @@ async def source(
     clean_pg_url: str, pg_template: str, engine: Any, tmp_path: Any, monkeypatch: Any,
 ) -> Source:
     """The room as it stood at `BEFORE_MS` — and as it stood AFTER, so the
-    copy can be caught taking today's state instead of the instant's. Every
-    tier carries a second, LATER state for `tests/infra/test_snapshot.py`'s
-    reason: a reconstruction that ignored `before_ms` passes any single-state
-    test."""
+    copy can be caught taking today's state instead of the instant's: a
+    reconstruction that ignored `before_ms` passes any single-state test."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     src = await seed_source(
         clean_pg_url, tmp_path, Knowledge(
@@ -105,73 +77,11 @@ async def source(
                 Message(body="i can't make it", person=None, at_ms=BEFORE_MS - 4 * MINUTE),
                 Message(body="want me to move it?", is_nora=True, at_ms=BEFORE_MS),
             ),
-            standing="they are deciding whether friday still works",
-            standing_age_hours=3.0,
-            notes=(NoteSeed(
-                title="Friday dinner", description="whether friday holds",
-                body="nobody has confirmed friday", uncertainty="open",
-                closing_condition="somebody says yes or no", anchor_date=20260701,
-            ),),
         ),
         template=pg_template, before_ms=BEFORE_MS,
     )
     # AFTER the instant. None of it may reach the sandbox.
     await _say(engine, "moved it to saturday", at=BEFORE_MS + HOUR)
-    await SqlStandingStore(engine).write(standing=Standing(
-        platform=ROOM[0], conversation_id=ROOM[1],
-        body="friday is off; saturday is the plan", fold_count=4,
-        updated_at=BEFORE_MS + 2 * HOUR,
-    ))
-    notes = SqlNoteStore(engine)
-    unit = "nora"
-    [note] = await notes.standing(unit=unit)
-    await notes.append_revision(
-        unit=unit, note_id=note.id, body="jordan is out; friday is dead",
-        parent_revision_id=note.head_revision_id, established_by="debrief",
-        now_ms=BEFORE_MS + 4 * HOUR,
-    )
-    await notes.create(
-        unit=unit, title="Saturday dinner", description="whether saturday holds",
-        uncertainty="open", closing_condition="somebody books it",
-        established_in=ROOM[1], body="nobody has booked saturday",
-        established_by="debrief", now_ms=BEFORE_MS + 5 * HOUR, anchor_date=20260702,
-    )
-    # THE REMINDER TIER, one row per shape the as-of rule has to separate.
-    # Four of the five must NOT reach the sandbox, and each is excluded for a
-    # different reason — a single pending row would pass any of them.
-    rows = SqlReminderStore(engine)
-    await rows.create(_reminder(
-        OUTSTANDING, "ask whether friday holds",
-        created=BEFORE_MS - 6 * HOUR, due=BEFORE_MS + 2 * HOUR,
-    ))
-    resolved_before = _reminder(
-        FIRED_BEFORE, "remind them about the deposit",
-        created=BEFORE_MS - 8 * HOUR, due=BEFORE_MS - 5 * HOUR,
-    )
-    await rows.create(resolved_before)
-    await rows.mark(
-        resolved_before.id, ReminderState.DONE,
-        fired_at=_at(BEFORE_MS - 5 * HOUR), outcome="sent",
-    )
-    fired_after = _reminder(
-        FIRED_AFTER, "chase the booking",
-        created=BEFORE_MS - 7 * HOUR, due=BEFORE_MS + 30 * MINUTE,
-    )
-    await rows.create(fired_after)
-    await rows.mark(
-        fired_after.id, ReminderState.DONE,
-        fired_at=_at(BEFORE_MS + 3 * HOUR), outcome="sent",
-    )
-    await rows.create(_reminder(
-        CREATED_AFTER, "book saturday instead",
-        created=BEFORE_MS + HOUR, due=BEFORE_MS + 6 * HOUR,
-    ))
-    cancelled = _reminder(
-        CANCELLED, "the one whose cancellation has no clock",
-        created=BEFORE_MS - 9 * HOUR, due=BEFORE_MS + 4 * HOUR,
-    )
-    await rows.create(cancelled)
-    await rows.cancel(cancelled.id, conversation_id=ROOM[1])
     return src
 
 
@@ -277,111 +187,17 @@ async def test_the_judges_source_names_every_speaker_and_marks_hers(sandbox, sou
 # --- the source is untouched -------------------------------------------------
 
 
-async def _pending(subject: Subject) -> list[Any]:
-    from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
-
-    intentions, edges, claims = INTENTION.c, EDGE.c, CLAIM.c
-    room = f"{subject.room[0]}:{subject.room[1]}"
-    engine = create_sql_engine(subject.database_url)
-    try:
-        async with engine.connect() as conn:
-            return list((await conn.execute(sa.select(
-                claims.content["text"].astext.label("text"), intentions.state,
-                intentions.trigger["at"].astext.label("due_at"), intentions.owed_to,
-            ).select_from(INTENTION.join(
-                EDGE, (edges.unit == intentions.unit) & (edges.src_id == intentions.id),
-            ).join(
-                CLAIM, (claims.unit == edges.unit) & (claims.id == edges.dst_id),
-            )).where(
-                intentions.unit == subject.unit, intentions.origin_room == room,
-                intentions.state == "open", edges.type == "rests_on",
-            ).order_by(intentions.trigger["at"].astext, intentions.id))).all())
-    finally:
-        await engine.dispose()
-
-
-async def test_the_sandbox_holds_the_reminders_the_room_was_waiting_on(
-    sandbox, source,
-) -> None:
-    await _seed(sandbox, source)
-    assert [r.text for r in await _pending(sandbox)] == [
-        "chase the booking", "ask whether friday holds",
-    ]
-    engine = create_sql_engine(sandbox.database_url)
-    try:
-        assert not await SqlReminderStore(engine).all_pending(limit=50)
-    finally:
-        await engine.dispose()
-
-
-async def test_a_reminder_resolved_after_the_instant_comes_back_pending(
-    sandbox, source,
-) -> None:
-    """THE GATING TEST, and the one a reconstruction that reads today's row
-    fails. `chase the booking` is `DONE` today with a stamp and an outcome;
-    at the instant it had not fired, so all three must be as-of."""
-    await _seed(sandbox, source)
-    [chased] = [r for r in await _pending(sandbox) if r.text == "chase the booking"]
-    assert chased.state == "open"
-
-
-async def test_a_reminder_already_fired_by_then_is_not_in_the_queue(sandbox, source) -> None:
-    """It was not something the room was waiting on, so it is not seeded —
-    the same rule that keeps a note retired before the instant out."""
-    await _seed(sandbox, source)
-    assert "remind them about the deposit" not in {r.text for r in await _pending(sandbox)}
-
-
-async def test_a_reminder_written_after_the_instant_is_not_there(sandbox, source) -> None:
-    await _seed(sandbox, source)
-    assert "book saturday instead" not in {r.text for r in await _pending(sandbox)}
-
-
-async def test_a_cancelled_reminder_is_omitted_rather_than_guessed(sandbox, source) -> None:
-    """`cancel()` records no instant, so «cancelled» carries no when — see
-    `snapshot.py`'s module docstring. It is left OUT rather than seeded
-    pending, because a pending row is what fires and reconstructing one the
-    room may not have had is the dangerous direction."""
-    await _seed(sandbox, source)
-    assert "the one whose cancellation has no clock" not in {
-        r.text for r in await _pending(sandbox)
-    }
-
-
-async def test_the_reminder_keeps_the_due_time_it_really_had(sandbox, source) -> None:
-    """The clock is frozen at the instant and nothing is shifted, so the copy's
-    `due_at` is the real one to the second."""
-    await _seed(sandbox, source)
-    [friday] = [r for r in await _pending(sandbox) if r.text == "ask whether friday holds"]
-    assert datetime.fromisoformat(friday.due_at) == _at(BEFORE_MS + 2 * HOUR)
-    assert friday.owed_to == "miles_novak"
-
-
 async def test_the_source_is_not_written_to(sandbox, source, engine) -> None:
-    """Every tier of the source must be exactly what the fixture left: the
-    copy went into the sandbox, and only there."""
-    async def tiers() -> tuple:
+    """The source must be exactly what the fixture left: the copy went into the sandbox only."""
+    async def said() -> tuple[str, ...]:
         async with engine.connect() as conn:
-            bodies = tuple((await conn.execute(
+            return tuple(await conn.scalars(
                 sa.select(MESSAGES.c.body).where(MESSAGES.c.conversation_id == ROOM[1])
                 .order_by(MESSAGES.c.ts.asc(), MESSAGES.c.id.asc())
-            )).scalars().all())
-        standing = await SqlStandingStore(engine).read(platform=ROOM[0], conversation_id=ROOM[1])
-        notes = await SqlNoteStore(engine).standing(unit="nora")
-        # Reminders too: `_reminders` is the newest read and the only one
-        # whose rows the reconstruction also WRITES elsewhere, so a stray
-        # `mark`/`cancel` leaking back here is exactly what this catches.
-        reminders = await SqlReminderStore(engine).all_pending(limit=50)
-        return (
-            bodies, standing.body if standing else None,
-            tuple(sorted((n.title, n.head_revision_id) for n in notes)),
-            tuple(sorted((r.text, r.state.value) for r in reminders)),
-        )
+            ))
 
-    before = await tiers()
     await _seed(sandbox, source)
-    assert await tiers() == before
-    assert before[0] == (
+    assert await said() == (
         "are we still on for friday", "i can't make it", "want me to move it?",
         "moved it to saturday",
     )
@@ -508,29 +324,6 @@ async def test_the_sandbox_database_exists_at_head_and_is_dropped_afterwards(
         finally:
             await eng.dispose()
     assert name not in _databases(pg_admin)
-
-
-async def test_the_subject_seeds_distinct_open_intentions(sandbox) -> None:
-    two_notes = Knowledge(reminders=(
-        ReminderSeed(
-            text="ask about the dinner plan", due_in_seconds=3600.0,
-            requester_person_id="nora", kind="proactive",
-            payload={"note_id": "note-x", "note_title": "Dinner plan"},
-        ),
-        ReminderSeed(
-            text="ask about the pickup", due_in_seconds=7200.0,
-            requester_person_id="nora", kind="proactive",
-            payload={"note_id": "note-y", "note_title": "Pickup before Saturday"},
-        ),
-    ))
-    written = await know(sandbox, two_notes, now_ms=BEFORE_MS)
-    assert written.now_ms == BEFORE_MS
-    assert {r.text for r in await _pending(sandbox)} == {
-        "ask about the dinner plan", "ask about the pickup",
-    }
-
-
-# --- a note's SOURCE id, end to end -----------------------------------------
 
 
 # --- an OLDER row_history image missing a newer column must restore to SQL

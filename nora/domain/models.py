@@ -512,7 +512,6 @@ class TagContext:
     transcript: tuple[TranscriptRow, ...]   # oldest-first rows from db.recent
     started_at: float              # perf_counter, for the latency histogram
     # The trace schema still records the size of the retired note index.
-    notes: tuple[()] = field(default=(), init=False, repr=False)
     # Interleave typed events by their own timestamps. Never render them as a speaker's words.
     source_events: tuple[Any, ...] = ()
     # Mark failed reads explicitly because an empty result would imply no observations exist.

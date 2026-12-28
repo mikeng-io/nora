@@ -24,7 +24,6 @@ from nora.domain.models import (
     TranscriptRow,
 )
 from nora.domain.prompt import one_line
-from nora.domain.standing import Standing
 from nora.domain.tag_trace import TOOL_DELIVERY_OUTCOME, TagTrace
 from nora.skills.catalogue import SkillCatalogue
 from nora.skills.loader import SkillStore
@@ -132,14 +131,6 @@ def trace(body: str = "去邊食", *, name: str = "Grant") -> TagTrace:
         transcript=(row(body, name=name), row("on my way", name="Nora", rid=2,
                                               ts=TS + 1000, is_nora=True)),
         outcome=TOOL_DELIVERY_OUTCOME, created_at=TS,
-    )
-
-
-def standing() -> Standing:
-    return Standing(
-        platform="signal", conversation_id="g1",
-        body="They are deciding where to eat; nobody has picked yet.",
-        fold_count=3, updated_at=TS,
     )
 
 

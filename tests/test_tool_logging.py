@@ -25,7 +25,6 @@ from nora.obs.logging import bind_tag_id, clear_tag_id, setup_logging
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
-from nora.testing.note_store import InMemoryNoteStore
 from tests.builders import make_logging_config
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
@@ -136,7 +135,6 @@ def wiring(tmp_path, restore_logging):
         roster_source=FakeRosterSource(groups={GROUP: (MILES, TYLER, NORA)}),
         persons=persons, self_ids=NORA,
     )
-    notes = InMemoryNoteStore()
     tools = build_tools(
         store=_Store(), conversation_id=GROUP, conversation_type="group",
         persons=persons,
@@ -144,7 +142,7 @@ def wiring(tmp_path, restore_logging):
         context_window=40,
     )
     return {"tools": {t.tool_name: t for t in tools}, "log": log, "metrics": metrics,
-            "sink": sink, "notes": notes}
+            "sink": sink}
 
 
 class _FakeAudit:

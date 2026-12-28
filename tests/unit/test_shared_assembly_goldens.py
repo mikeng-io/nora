@@ -8,7 +8,6 @@ row-id window. Changing a capture is a model-visible change, never an automatic 
 from __future__ import annotations
 
 import json
-from datetime import date
 from pathlib import Path
 
 from nora.domain.blocks import (
@@ -18,7 +17,6 @@ from nora.domain.blocks import (
     row_speaker,
 )
 from nora.domain.models import DeliveryStatus, TranscriptRow
-from nora.language.note_render import today_block
 from nora.testing.context_blocks import compose_fixture
 
 GOLDEN: dict[str, str] = json.loads(
@@ -81,15 +79,6 @@ def test_ordering_by_order_holds_with_a_separator():
 
 
 # --- (b) the one-line <today> block -----------------------------------------
-
-
-def test_the_shared_today_builder_renders_what_the_three_prompts_carry():
-    day = date(2026, 10, 1)
-    assert today_block(day).render() == GOLDEN["curator-now-20261001"]
-    assert today_block("20261345").render() == GOLDEN["curator-now-20261345"]
-    # order and key are the caller's own, and are the only things that vary.
-    stamped = today_block(day)
-    assert (stamped.order, stamped.key) == (0, "turn")
 
 
 # --- (c) the row-id window ---------------------------------------------------

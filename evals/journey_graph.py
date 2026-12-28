@@ -16,9 +16,10 @@ from evals.frontdoor import Admitted, Settled
 from evals.graph_observation import GraphObservation, intentions, observed
 from nora.domain.rollup import room_key
 from nora.domain.ticks import TICK_SECONDS, due_tick_of_at, tick_start_ms
+from nora.platform.bridge.rehydrate import message_from_dict
 from nora.subject import decode_time_trigger
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.journey import JourneyDriver, message_from_dict
+from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock, Subject
 from nora.subject.window_run import DEFAULT_MAX_WAKES, connection_clock
 

@@ -10,7 +10,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.memory import wire
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.infra.test_graph_query_seed_window import _items
 from tests.infra.test_retrieval_scope import AT, READ, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario

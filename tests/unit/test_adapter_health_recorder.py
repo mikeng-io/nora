@@ -14,7 +14,7 @@ from nora.domain.ports import AdapterHealth
 from nora.domain.source_coverage import CoverageReference, judge
 from nora.domain.source_health import OUTCOME_STATES, STATUS_SCOPE
 from nora.obs.metrics import Metrics
-from nora.testing.stimuli import InMemorySourceHealthLog
+from nora.testing.source_health import InMemorySourceHealthLog
 from tests.fakes import FakeClock
 
 

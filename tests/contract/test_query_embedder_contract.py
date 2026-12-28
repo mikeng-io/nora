@@ -18,8 +18,8 @@ from aiohttp.test_utils import TestServer
 
 from nora.domain.memory_index import QueryEmbedder
 from nora.infra.embedder import DIMENSIONS, LlamaEmbedder
-from nora.testing.memory_index import DIMENSIONS as FAKE_DIMENSIONS
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import DIMENSIONS as FAKE_DIMENSIONS
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.unit.test_embedder import FakeLlamaServer
 
 #: `make(down)`: an embedder that works, or one whose server is down.

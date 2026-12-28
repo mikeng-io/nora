@@ -19,7 +19,7 @@ from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput, WakeInput
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.memory.wire import graph_query_engine
-from nora.testing.memory_index import FakeQueryEmbedder
+from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fixtures.graph_query_shapes import (
     COMMON_REVIEW_TERM,
     REVIEW_PROBE_NOW,

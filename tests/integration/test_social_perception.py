@@ -1,15 +1,8 @@
-"""The social stream's perception pass (`nora.app.social_perception.
-SocialPerception`) driven tick by tick: the real Record and stimulus table in
-Postgres, ingest's real comprehension job over a `FakeMediaInterpreter`, and a
-clock each test moves by hand.
+"""The social stream's perception pass, tick by tick, on the real Record in Postgres.
 
-Every test runs successive ticks, and one runs the poller first, never a
-batch: «perceived once», «tried again tomorrow», «announced once» and «once
-across a restart» are all state carried from one tick to the next.
-
-Database scoped to the MODULE and truncated between tests (docs/engineering/code-standards.md).
+Every test runs successive ticks, since «perceived once» and «once across a
+restart» are state carried from one tick to the next.
 """
-
 
 from __future__ import annotations
 
@@ -29,7 +22,7 @@ from nora.domain.media import SOCIAL_MEDIA_SOURCE, MediaObject
 from nora.domain.ports import MediaDescription
 from nora.domain.social_stream import PARTLY_READ, SocialItem
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema import SOCIAL_PERCEPTION, STIMULUS
+from nora.infra.sql.schema import SOCIAL_PERCEPTION
 from nora.infra.sql.social_choice_store import SqlSocialChoiceStore
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.ingest.comprehension import MediaComprehension
@@ -37,7 +30,6 @@ from nora.obs.metrics import Metrics
 from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
-    FakeMediaSource,
 )
 from nora.testing.fakes import FakeMediaInterpreter
 
@@ -157,12 +149,6 @@ class World:
                 sa.select(p.c.reason).order_by(p.c.recorded_at),
             )).scalars())
 
-    async def stimuli(self) -> list[Any]:
-        async with self.engine.connect() as conn:
-            return list((await conn.execute(
-                sa.select(STIMULUS).where(STIMULUS.c.kind == "social").order_by(STIMULUS.c.id),
-            )).all())
-
 
 @pytest.fixture
 async def world(_db: str) -> AsyncIterator[World]:
@@ -175,7 +161,7 @@ async def world(_db: str) -> AsyncIterator[World]:
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
             await conn.execute(sa.text(
                 "truncate social_item, social_poll, social_item_state, social_perception, "
-                "stimulus, blob_tombstone",
+                "blob_tombstone",
             ))
         await engine.dispose()
 
@@ -342,47 +328,6 @@ async def test_a_post_read_in_part_says_so_and_its_rest_is_tried_again(world) ->
     await perception.tick()
     assert [(item, outcome) for item, outcome, _ in (await world.attempts())[2:]] == [
         ("p1", "ok"), ("p2", "ok")]
-
-
-# ---- the stimulus -------------------------------------------------------------
-
-
-
-
-
-
-
-
-
-
-# ---- what may be read -----------------------------------------------------------
-
-
-
-
-# ---- a read is announced whole, in every unit -----------------------------------
-
-
-class _PassMidRead(FakeMediaSource):
-    """Custody that runs the perception pass while it fetches each frame: a
-    pass that lands between two of a read's inserts."""
-
-    def __init__(self, during: list[Any]) -> None:
-        super().__init__()
-        self.during = during
-
-    async def fetch(self, *, ref: Any) -> Any:
-        for perception in self.during:
-            await perception.tick()
-        return await super().fetch(ref=ref)
-
-
-
-
-
-
-
-
 
 
 # ---- what the cap counts --------------------------------------------------------

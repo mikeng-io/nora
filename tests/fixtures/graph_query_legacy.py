@@ -277,7 +277,7 @@ async def _legacy_consumer_cases(world):
     from nora.memory.domain.pass_declarations import declaration
     from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, ReviewInput, WakeInput
     from nora.obs.metrics import Metrics
-    from nora.testing.memory_index import FakeQueryEmbedder
+    from nora.testing.query_embedder import FakeQueryEmbedder
     from tests.infra import test_called_pass_context as called_path
     from tests.infra.test_cognitive_graph_admission import PASS
     from tests.infra.test_pass_anchors import NOW, SCOPE, reader

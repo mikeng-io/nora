@@ -11,12 +11,10 @@ names the case. Both run on frozen inputs; no runtime is needed.
 from __future__ import annotations
 
 import json
-from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
 
 from evals import backbone
-from scripts.cognition_loop import html as report_html
 from tests.integration.subject.test_sdk_recorded_caller import (
     sdk_evidence as sdk_evidence,
 )
@@ -121,22 +119,3 @@ def test_retain_report_keeps_sdk_rows_census_and_axes(sdk_evidence):
     sdk_evidence.record("run_finished")
 
 
-def test_retained_html_renders_the_same_report(tmp_path: Path):
-    """The HTML is the same report read, never re-derived: its status,
-    every axis, the coverage census and the wake's lifecycle effects —
-    including settlement and delivery — are all on the page."""
-    report = _report()
-    (tmp_path / "report.json").write_text(json.dumps(report))
-    wake = report["cases"][0]["wakes"][0]
-    (tmp_path / "wake-0-11.json").write_text(json.dumps(wake))
-    rendered = report_html.render(tmp_path).read_text()
-    assert '<span class="status-PASS">PASS</span>' in rendered
-    for label, status in (("execution", "PASS"),
-                          ("measurement validity", "PASS"),
-                          ("behaviour", "UNMEASURED")):
-        assert f"<th>{label}</th><td>{status}</td>" in rendered
-    for name, count in report["coverage"]["expected"].items():
-        assert f'&quot;{name}&quot;: {count}' in rendered
-    assert "&quot;cognition_wake_outcome&quot;" in rendered
-    assert "&quot;bridge_action&quot;" in rendered
-    assert "generated-draw" in rendered

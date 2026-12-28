@@ -15,7 +15,7 @@ from evals import backbone
 from evals.backbone import MeetsGrader, Spec, nora_task, state_of
 from evals.rebuilt.domain import Outcome
 from evals.rebuilt.entry import ENTRY_POINTS, EntryPoint
-from nora.subject import arrive
+from nora.subject import Knowledge, Message, know
 from nora.subject import effect_capture as effects_mod
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import EvidenceError, RunEvidence, read_events, validate_events
@@ -47,7 +47,7 @@ async def lesson_check_drive(subject, case, *, now_ms):
     """Read the independent lesson verdict from the composed graph admission."""
     _, conversation_id = subject.room
     if case.input:
-        await arrive(subject, case.input, now_ms=now_ms, person=case.person)
+        await know(subject, Knowledge((Message(case.input, at_ms=now_ms),)), now_ms=now_ms)
     rows = await subject.deps.engagement._audit.recent(conversation_id=conversation_id, limit=4)
     body = "\n".join(row.body for row in rows if row.body)
     admission = subject.deps.engagement._tool_registry._intention_admission
@@ -105,7 +105,6 @@ async def test_sdk_cases_use_real_subjects_in_distinct_owned_services(
     clean_pg_url, pg_template, evaluation_config, tmp_path, monkeypatch, broken, sdk_evidence,
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
-    from nora.subject import Knowledge
     from tests.sandbox_fixtures import seed_source
 
     await seed_source(

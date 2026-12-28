@@ -112,8 +112,6 @@ def test_an_unresolved_new_row_falls_back_to_the_legacy_room_rule():
     assert refusal is not None and refusal.reason == "duplicate_pending"
 
 
-
-
 def _send(message_id: int, at_ms: int, text: str = "already said it"):
     """Use the transcript history shape for delivery evidence."""
     from nora.domain.models import TranscriptRow
@@ -125,12 +123,6 @@ def _send(message_id: int, at_ms: int, text: str = "already said it"):
             body=text, is_nora=True, delivery_status="sent", raw_json=None,
         ),
     )
-
-
-
-
-
-
 
 
 class _Sends:
@@ -151,10 +143,6 @@ class _Broken:
         async def _boom(*a, **k):
             raise RuntimeError("store is down")
         return _boom
-
-
-
-
 
 
 async def test_a_source_that_raises_is_unavailable_never_nothing_found():
@@ -306,26 +294,6 @@ async def test_closed_history_does_not_poison_the_fact_read():
     assert view.status == "ok"
     assert view.unresolved and "note:gone" in view.unresolved[0]
     assert ("turns", "ok") in view.sources
-async def test_an_expired_finding_stays_out():
-    """R2-1: the 48h TTL runs on the shared read too: a 72h finding is not presented."""
-    from nora.domain.standing import Standing, WorkingSetItem
-    from nora.testing import InMemoryStandingStore
-
-    store = InMemoryStandingStore()
-    stale = WorkingSetItem(what="expired option", source="old-tool",
-                           found_at=T0_MS - 72 * 3_600_000, bears_on="topic")
-    live = WorkingSetItem(what="current option", source="live-source",
-                          found_at=T0_MS - 1000)
-    await store.write(standing=Standing(
-        platform="signal", conversation_id="room-a",
-        body="the position", fold_count=1, updated_at=T0_MS,
-        working_set=(stale, live)))
-    view = await read_shared(
-        unit="u1", rooms=ROOMS, ai_peer="nora", now_ms=T0_MS, standing=store)
-    whats = [e.subject for e in view.entries if e.kind == "finding"]
-    assert "current option" in whats and "expired option" not in whats
-    src = next(e for e in view.entries if e.subject == "current option")
-    assert "live-source" in src.detail and src.at_ms == live.found_at
 
 
 async def test_the_reader_keeps_an_unresolved_only_view():
