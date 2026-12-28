@@ -17,7 +17,7 @@ from nora.domain.managed import OperationRecord
 State = Literal["active", "waiting", "retired", "removed"]
 Use = Literal["room", "music", "excluded"]
 
-NOTE_LENGTH = 200
+NOTE_LENGTH = 500
 #: What writes the rows as `policy.toml` has them: each start and reload, and the import, which
 #: hands them over once.
 FOLLOWED, IMPORTED = "registry_file", "registry_import"

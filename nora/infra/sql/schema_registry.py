@@ -128,7 +128,7 @@ ROOM = sa.Table(
     sa.UniqueConstraint("id", "platform", name="room_id_platform_key"),
     sa.UniqueConstraint("unit_id", "label", name="room_unit_label_key"),
     sa.CheckConstraint("btrim(label) <> ''", name="ck_room_label"),
-    sa.CheckConstraint("btrim(note) <> '' AND length(note) <= 200", name="ck_room_note"),
+    sa.CheckConstraint("btrim(note) <> '' AND length(note) <= 500", name="ck_room_note"),
     sa.CheckConstraint(
         "space_id IS NOT NULL OR (location IS NOT NULL AND ambient IS NOT NULL)",
         name="ck_room_switches"),
