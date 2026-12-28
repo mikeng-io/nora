@@ -263,7 +263,7 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
   as far as they are among the people of each room it was drawn from
   ([principles](../principles.md#one-check)): what was said where they are not, in another
   person's direct room or in a room of others, is not shown, hinted at or counted. A source is shown only to someone who may view the room it was said
-  in, now. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
+  in, now. What was held of them [before they joined](acquaintances.md#what-was-said-of-them-before) is not shown either. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
 - A dispute or forget request from the claim's subject hides it from rendering
   and retrieval at once; a later revision renders only if it no longer makes
   the disputed claim. Another person's dispute marks it awaiting weighing.
