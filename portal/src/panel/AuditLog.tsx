@@ -110,10 +110,12 @@ function useToday(whose: Whose | null, hers: boolean): string | null {
   const ofToday = (read: { data?: { pages: { payload: { items: { at: string; outcome: Outcome }[] } | null }[] } | undefined; hasNextPage: boolean }) => { const all = read.data?.pages.flatMap((page) => page.payload?.items ?? []) ?? [], items = all.filter((x) => dateOfDay(calendarDay(Date.parse(x.at))) === today); return { items, more: read.hasNextPage && items.length === all.length }; };
   const did = days?.days.find((d) => d.date === today), changes = ofToday(made), others = ofToday(acts), left = [ofToday(running), ofToday(unknown)], rest = [changes, others];
   const how = (of: typeof changes, outcome: Outcome) => of.items.filter((x) => x.outcome === outcome).length, say = (n: number, more: boolean) => (more ? p("log.least", { count: counted(n) }) : counted(n));
-  const done = [...(["answered", "reflected", "own", "silent"] as const).map((of) => [of, did?.[of] ?? 0, false] as const), ["acts", how(others, "done"), others.more] as const, ["changes", how(changes, "done"), changes.more] as const].flatMap(([of, n, more]) => (n || more ? [pn(`log.today.${of}`, n, { count: say(n, more) })] : []));
+  const done = [...(["answered", "reflected", "own", "silent"] as const).map((of) => [of, did?.[of] ?? 0, false] as const), ["acts", how(others, "done"), others.more] as const, ["changes", how(changes, "done"), changes.more] as const].flatMap(([of, n, more]) => (n ? [pn(`log.today.${of}`, n, { count: say(n, more) })] : []));
   const failed = (did?.failed ?? 0) + how(changes, "failed") + how(others, "failed"), open = left.reduce((n, x) => n + x.items.length, 0) + rest.reduce((n, x) => n + x.items.length - how(x, "done") - how(x, "failed"), 0), atLeast = rest.some((x) => x.more);
-  const all = [done.length > 0 && p("log.today.done", { all: listed(done) }), failed > 0 && p("log.today.failed", { count: say(failed, atLeast) }), open > 0 && p("log.today.open", { count: say(open, atLeast || left.some((x) => x.more)) })].filter(Boolean);
-  return all.length ? p("log.today", { all: all.join(t("join.sentences")) }) : p("log.today.none");
+  const all = [done.length > 0 && p("log.today.done", { all: listed(done) }), failed > 0 && p("log.today.failed", { count: say(failed, atLeast) }), open > 0 && p("log.today.open", { count: say(open, atLeast || left.some((x) => x.more)) })].filter((said) => said !== false);
+  if (!all.length) return atLeast ? null : p("log.today.none");
+  // Only what follows the colon goes on in small letters.
+  return p("log.today", { all: all.map((said, i) => (i ? said[0]!.toLocaleUpperCase() + said.slice(1) : said)).join(t("join.sentences")) });
 }
 
 /** Whoever changed something. The newest changes name them, and the rest is read once somebody wants to choose. */

@@ -127,8 +127,8 @@ function nameOfChanged(of: Changed, one: ReturnType<typeof useSetting>): string 
 /** A change as a sentence, in every place that names it. One that failed, and one of which it isn't known yet, is not told as if it had been done. */
 export function ChangeLine({ of, called = "Nora" }: { of: Changed; called?: string }) {
   const { change, group, before, after } = of, sort = sortOf(of), end = endOf(of), one = useSetting(sort === "setting" ? of.subject : null), moved = fromTo(of, one), what = nameOfChanged(of, one);
-  // Until her settings are read none of them has a name.
-  if (what === null) return <>{p(sort === "setting" && one === undefined ? "log.setting" : "log.nameless")}</>;
+  // Until her settings are read none of them has a name. Of one without a name that isn't done it isn't said that anything was changed.
+  if (what === null) return <>{p(end !== "done" ? "log.newer" : sort === "setting" && one === undefined ? "log.setting" : "log.nameless")}</>;
   if (end !== "done") { const how = end === "failed" ? "log.not" : "log.began"; return <>{p((sort === "connection" ? `${how}.${change}` : `${how}.other`) as Word, { what })}</>; }
   if (sort === "version") return <>{moved ? p("log.version", moved) : p("change.version")}</>;
   if (sort === "price" && after === null) return <>{p("change.priceBack", { what })}</>;

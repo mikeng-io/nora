@@ -200,10 +200,18 @@ test.each<[string, () => ReturnType<typeof counted>, string]>([
   ["both that went well and that failed", () => counted({ answered: 2, failed: 1 }, 0, [key("a", 0), key("b", 0, { outcome: "failed", reason: "turned_away" })]), "Today: 2 answers, 1 change. 2 failed."],
   ["one that still goes on and is in no number", () => counted({}, 3, [], false, [pass("a", { outcome: "running", reason: null, began_at: now(0) })]), "Today: 1 still open or not known."],
   ["a change that is under way", () => counted({}, 0, [key("a", 0, { outcome: "running" })]), "Today: 1 still open or not known."],
+  ["more changes than were read, none of which went well", () => counted({ answered: 2 }, 0, Array.from({ length: 30 }, (_, i) => key(`${i}`, 0, i < 25 ? { outcome: "failed", reason: "turned_away" } : { outcome: "running" })), true), "Today: 2 answers. At least 25 failed. At least 5 still open or not known."],
   ["more changes than were read", () => counted({}, 0, Array.from({ length: 30 }, (_, i) => key(`${i}`, 0)), true), "Today: at least 30 changes."],
 ])("of today is said %s", async (_, real, says) => {
   await open("audit-log", { real: real(), until: ".cp-find [role=status]:not(:empty)" });
   expect(today()).toBe(says);
+});
+
+test("where a first page is empty and there are more it is not said that there was nothing", async () => {
+  // The page after it can't be read, so the first is all that is known.
+  const first = counted({}, 0, [], true);
+  await open("audit-log", { real: (url) => (url.searchParams.has("cursor") ? new Response("", { status: 500 }) : first(url)) });
+  expect(today()).toBe("");
 });
 
 test("while it isn't known what today came to nothing is said of it, and whoever may manage her connections alone is told of those", async () => {
@@ -250,13 +258,15 @@ test("whatever word of Nora's this version doesn't know is told as that, never a
   await answering(() => ({
     passes: () => ({ items: [pass("a", { ...day(0), ...fine, kind: COMET }), pass("b", { ...day(1), ...fine, outcome: COMET }), pass("c", { ...day(2), ...fine, sent: COMET }), pass("d", { ...day(3), reason: COMET }), pass("e", { ...day(4), ...fine, kind: "reflection", took_up: [{ kind: COMET, count: 2 }, { kind: "stars", count: 1 }], looks: [{ kind: COMET, count: 1 }], kept: { claims: 1, intentions: 0 } }), pass("f", { ...day(5), ...fine, looks: [{ kind: COMET, count: 1 }] })], complete: true, next_cursor: null }),
     acts: () => ({ items: [{ id: "g", what: "act", at: day(6).began_at, kind: "act", group: { id: "place-books", name: "Book circle" }, outcome: "done", act: COMET }], complete: true, next_cursor: null }),
-    changed: () => ({ items: [change("h", 7, { change: COMET }), change("i", 8, { outcome: COMET }), change("j", 9, { by: null, process: COMET }), change("k", 10, { outcome: "failed", reason: COMET })], complete: true, next_cursor: null }),
+    changed: () => ({ items: [change("h", 7, { change: COMET }), change("i", 8, { outcome: COMET }), change("j", 9, { by: null, process: COMET }), change("k", 10, { outcome: "failed", reason: COMET }), change("l", 11, { change: COMET, outcome: "failed", reason: "failed" }), change("m", 12, { change: COMET, outcome: "running" })], complete: true, next_cursor: null }),
   }));
   await open("audit-log");
   expect(rows().map((r) => [...said(r).slice(1, 3), cell(r, "Who")])).toEqual([
     ["Something this version has no name for. Checked her memory.", "Not known", "Nora"], ["Started on a message. How it ended isn't known. Checked her memory.", "Not known", "Nora"], ["Answered a message. Checked her memory.", "Not known", "Nora"], ["Didn't answer a message. Checked her memory.", "Failed: reason not known", "Nora"],
     ["Looked back at 3 other things. Learned 1 thing.", "Arrived", "Nora"], ["Answered a message. Checked something else.", "Arrived", "Nora"], ["Something this version has no name for.", "Not known", "Nora"],
     ["Changed something that this version has no name for.", "Not known", "Theo"], ["Started to replace the key for Telegram.", "Not known", "Theo"], ["Replaced the key for Telegram.", "Done", "Not known"], ["Couldn't replace the key for Telegram.", "Failed: It didn't work out, and nothing was changed.", "Theo"],
+    // Nor is it said that anything was changed where that isn't known.
+    ["Something this version has no name for.", "Failed: It didn't work out, and nothing was changed.", "Theo"], ["Something this version has no name for.", "Under way", "Theo"],
   ]);
   expect(main().textContent).not.toMatch(/comet|stars/);
 });
