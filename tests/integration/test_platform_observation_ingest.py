@@ -29,6 +29,7 @@ from discord.raw_models import RawThreadDeleteEvent, RawThreadUpdateEvent
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_queue import StreamReader, stream_name
+from nora.config_reload import LivePolicy
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.domain.observations import Observation, SourceScope
 from nora.infra.sql.audit import SqlRecordStore
@@ -56,7 +57,7 @@ from nora.platform.discord.parser import (
     parse_discord_thread_delete,
     parse_discord_thread_update,
 )
-from nora.policy import Policy, load_policy, permissive_policy
+from nora.policy import Conversation, Policy, load_policy, permissive_policy
 from tests.integration.test_bridge_queue import (
     ACCOUNT,
     CONV,
@@ -285,8 +286,22 @@ class _HookExplodingStore:
 
 
 
+def _taken_away() -> LivePolicy:
+    """Listed as this process has it, and on record no more."""
+    room = Conversation(PLATFORM, frozenset({CONV}), None, primary_id=CONV, unit="unit-a")
+    held = LivePolicy(Policy((room,), _by_id={(PLATFORM, CONV): room}))
+    assert room.absorbed and held.conversation(PLATFORM, CONV) == room
+
+    async def record() -> None:
+        held.swap(Policy(conversations=()))
+    held.follow(record)
+    return held
+
+
+@pytest.mark.parametrize("allowlist", [Policy(conversations=()), _taken_away()],
+                         ids=["not listed", "taken away"])
 async def test_observation_only_scope_refused_is_intentional_skip(
-        bridge, redis_client, harness):
+        bridge, redis_client, harness, allowlist):
     """A room the allowlist does not absorb never persists evidence —
     `scope_refused` is a legitimate non-admission (intentional_skip),
     not a retained failure and not an implicit store."""
@@ -296,7 +311,7 @@ async def test_observation_only_scope_refused_is_intentional_skip(
     sid = await _produce(redis_client, stream, env)
     reader = _reader(redis_client, store, stream)
     runner = _runner(store, redis_client, harness,
-                     allowlist=Policy(conversations=()),
+                     allowlist=allowlist,
                      observations=SqlObservationStore(store._engine))
     await _register(reader, env, sid)
     await _claim_run(store, runner)

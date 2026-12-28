@@ -92,12 +92,10 @@ export function effective(stands: Stands, who: Who, places: Place[], place: Plac
   return { all, own: all.filter((s) => s.effect === "deny" || !cut.some((action) => action === s.action)) };
 }
 
-/** The management action over groups, servers and rooms, which the contract does not name yet. */
-const ROOMS = "manage_rooms" as Action;
 /** The two that stand on the instance and on nothing else. */
 const OF_INSTANCE = ["manage_settings", "manage_credentials"] as const satisfies readonly Action[];
 /** What can be given to somebody to look after a place by. All but the two of the instance reach into whatever is in it. `rooms`: whether this Nora knows the one over rooms. */
-export const keepsOn = ({ kind }: Pick<Place, "kind">, rooms: boolean): Action[] => ["manage_members", "manage_grants", ...(rooms ? [ROOMS] : []), ...(kind === "instance" ? OF_INSTANCE : []), "delegate"];
+export const keepsOn = ({ kind }: Pick<Place, "kind">, rooms: boolean): Action[] => ["manage_members", "manage_grants", ...(rooms ? ["manage_rooms" as const] : []), ...(kind === "instance" ? OF_INSTANCE : []), "delegate"];
 /** Whether Nora knows the action over rooms: she names it wherever the one who asks holds it. */
 export const knowsRooms = (places: Place[]) => places.some(managesRooms);
 /** Whether the one who asks holds all of them on the instance. */

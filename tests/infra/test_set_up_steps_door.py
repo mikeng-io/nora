@@ -162,6 +162,16 @@ async def _first(world: World) -> None:
     world.proofs.hold(_passkey("first"))
 
 
+async def test_groups_and_rooms_are_done_here_once_her_record_holds_them(
+    new: Door, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    await new.starts()
+    assert (await new.steps())["group"]["at_host"] and (await new.steps())["room"]["at_host"]
+    monkeypatch.setattr(type(new.world.topology), "record", object())
+    told = await new.steps()
+    assert not told["group"]["at_host"] and not told["room"]["at_host"]
+
+
 async def test_a_new_nora_tells_her_first_person_what_is_left_and_what_it_keeps(new: Door) -> None:
     await new.starts()
     told = await new.steps()

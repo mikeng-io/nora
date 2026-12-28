@@ -232,8 +232,9 @@ persons = ["{PRIVATE.id}"]
     ):
         for action in actions:
             result = await authority.check(scope=scope, person_id=ADMIN.id, permit=action)
-            # The instance's own two are held by nobody until somebody grants them.
-            assert result.allowed is (action not in INSTANCE_ACTIONS), (scope, action)
+            # The instance's own two and the rooms are held by nobody until somebody grants them.
+            assert result.allowed is (
+                action not in INSTANCE_ACTIONS | {Action.MANAGE_ROOMS}), (scope, action)
     assert (await authority.check(scope=PRIMARY, person_id=ADMIN.id, permit=Action.DIRECT)).allowed
     rooms = policy.rooms()
     assert any(room.discovered for room in rooms)

@@ -155,7 +155,8 @@ async def test_the_first_person_comes_in_with_the_link_and_looks_after_her(world
     assert await world.people() == ["Ada"]
     _, reach = await ada.browser.ask("GET", "/v1/management/resources")
     top = next(one for one in reach["payload"]["items"] if one["kind"] == "instance")
-    assert set(top["actions"]) == {action.value for action in MANAGEMENT_ACTIONS}
+    assert set(top["actions"]) == {
+        action.value for action in MANAGEMENT_ACTIONS - {Action.MANAGE_ROOMS}}  # a file holds those
     [proof] = await ada.browser.proofs()
     assert (proof["kind"], proof["removable"], proof["reason"]) == ("passkey", False, "last_proof")
     # Their passkey is their way in from now on, and is fresh proof for what they manage.
