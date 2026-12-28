@@ -342,6 +342,7 @@ async def _own_shared(
     except StartupError:
         raise PublicDoorError("[doctrine] dir holds doctrine that does not load") from None
     blobs = _blob_store(cfg, owned)
+    importlib.import_module("nora.memory").wire.tell_acquaintances(engine, managed.access)
     return SharedParts(managed=names_in_rooms(cfg, managed), doctrine=doctrine, blobs=blobs,
                        metrics=metrics, session=session, ory=ory)
 

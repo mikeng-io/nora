@@ -11,12 +11,18 @@ from .docker import StepError, docker, server
 from .record import Agent, Installation, RefusedError
 
 _ADMIN = "/rustfs/admin/v3"
+_WITHIN = 90.0  #: Longer than curl's own limit, so that only a Docker that hangs meets it.
 _ANSWER = "/tmp/.asked"  # noqa: S108 -- in the server's own container
+#: What is sent comes by the environment, never by the input: curl reads that to its end before its
+#: own time limit starts, so it would wait for ever where Docker doesn't tell it the end.
 _ASK = """\
 exec curl -sS -m 60 -o "$3" -w '%{http_code}' --aws-sigv4 aws:amz:us-east-1:s3 -K /dev/fd/3 \\
-  -X "$1" -H "x-minio-force-delete: $4" --data-binary @- "http://127.0.0.1:9000$2" 3<<END
+  -X "$1" -H "x-minio-force-delete: $4" --data-binary "${ASKED_WITH:+@/dev/fd/4}" \\
+  "http://127.0.0.1:9000$2" 3<<END 4<<BODY
 user = "${ASKED_AS:-$RUSTFS_ROOT_USER:$RUSTFS_ROOT_PASSWORD}"
 END
+$ASKED_WITH
+BODY
 """
 
 
@@ -29,11 +35,11 @@ class Objects:
 
     def _ask(self, method: str, path: str, body: str = "", *, user: tuple[str, str] | None = None,
              delete_all: bool = False, answer: str = "/dev/null") -> str:
-        env = {} if user is None else {"ASKED_AS": ":".join(user)}
+        env = {"ASKED_WITH": body} | ({} if user is None else {"ASKED_AS": ":".join(user)})
         flags = [word for name in env for word in ("-e", name)]
-        return docker("exec", "-i", *flags, self.container, "sh", "-c", _ASK, "sh", method, path,
-                      answer, "true" if delete_all else "false", given=body, env=env,
-                      step="ask the object store")
+        return docker("exec", *flags, self.container, "sh", "-c", _ASK, "sh", method, path,
+                      answer, "true" if delete_all else "false", env=env,
+                      step="ask the object store", within=_WITHIN)
 
     def _done(self, code: str, *also: str) -> None:
         if code not in ("200", "204", *also):

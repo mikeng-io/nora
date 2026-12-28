@@ -50,7 +50,7 @@ from tests.test_room_tools import MILES
 
 
 def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=None,
-          graph=True, content_checks=True):
+          graph=True, content_checks=True, embedder=None, model=None):
     member_account = "fixture-reader-account"
     people = replace(scenario.persons, index={
         **scenario.persons.index, ("signal", member_account): PERSON,
@@ -64,7 +64,7 @@ def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=Non
         tagger=None, self_ids=frozenset(),
     )
     graph_retrieval = wire.graph_read_tools(
-        scenario.engine, access, lineage, FakeQueryEmbedder(), None,
+        scenario.engine, access, lineage, embedder or FakeQueryEmbedder(), model,
     ) if graph else None
     built = build_tool_specs(
         store=None, conversation_id=room_id, conversation_type="group", room=room,
@@ -736,7 +736,7 @@ async def test_transcript_search_reads_whole_history_and_honours_hide_and_forget
 
 
 async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenario):
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.infra.sql.schema import MESSAGES
     from tests.infra.test_item_registration import _Writer
 
@@ -765,7 +765,7 @@ async def test_reduced_rows_render_inference_and_round_trip_short_handles(scenar
 
 
 async def test_literal_message_search_applies_sender_date_edit_and_delete(scenario):
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from tests.infra.test_item_registration import _Writer
 
     store = SqlRecordStore(scenario.engine, registration=_registration())

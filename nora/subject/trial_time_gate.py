@@ -50,9 +50,11 @@ _CLOCKLESS = {
     "managed_link_request",  # Existence from row history.
     "bridge_event_alias",  # Excluded from the snapshot.
     "connection", "credential", "host_connection",  # Likewise: a sandbox connects nothing.
+    "audit_log_target", "audit_log_count", "audit_log_usage",  # Likewise, with their entry.
 }
 # Numeric durations and counters whose names resemble epoch milliseconds.
 _NOT_CLOCKS = {
+    ("audit_log", "duration_ms"),
     ("model_call", "duration_ms"),
     ("presence_occupancy", "dwell_ms"),
     ("presence_place_rhythm", "duration_median_ms"),

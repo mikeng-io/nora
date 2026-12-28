@@ -248,6 +248,7 @@ def test_a_cascading_child_of_an_in_place_parent_keeps_history() -> None:
     unkept = sorted(
         (child, parent) for child, parent in cascades
         if parent in changing and child not in changing
+        and child not in {"audit_log", "audit_log_target"}  # they forget who a person was
     )
     assert not unkept, (
         "these tables' rows change when their parent's are deleted, with no "

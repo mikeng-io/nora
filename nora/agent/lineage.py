@@ -5,11 +5,21 @@ is deny: an unpredicated kind or an entry-less section shows only in its origin 
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any
 
+from ..domain.acquaintances import (
+    AcquaintanceLink,
+    Before,
+    LinksNotRead,
+    LinksUnreadError,
+    closed_to,
+)
+from ..domain.clearance import before_in
 from ..domain.lineage import (
+    ACQUAINTANCE,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -28,12 +38,17 @@ from ..domain.live import LiveMapping, LiveSequence
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..policy import Conversation, Policy
-from .whereis import Circle, DisclosureGuard
+from .whereis import Circle
+
+log = logging.getLogger("nora.agent.lineage")
 
 __all__ = [
     "PREDICATES",
     "LineagePolicy",
     "entry_permits",
+    "held_before",
+    "links_in",
+    "records_closed_to",
     "section_permits",
 ]
 
@@ -70,15 +85,10 @@ def _presence(entry: LineageEntry, target: RenderRoom) -> bool:
         return False
     if not target.content_checks:
         return any(entry.subject in members for members in target.circles)
-    if live.unnamed > 0:
+    if live.unnamed > 0 or not live.person_ids:
         return False
-    return any(
-        entry.subject in members
-        and DisclosureGuard(Circle(circle_id="", person_ids=members)).permits(
-            live.person_ids,
-        )
-        for members in target.circles
-    )
+    return any(entry.subject in members and live.person_ids <= members
+               for members in target.circles)
 
 
 def _listed(entry: LineageEntry, target: RenderRoom) -> bool:
@@ -105,6 +115,10 @@ def _face(entry: LineageEntry, target: RenderRoom) -> bool:
     return _listed(entry, target) and _reads(entry, target)
 
 
+def _acquaintance(entry: LineageEntry, target: RenderRoom) -> bool:
+    return before_in(target).permits((entry.subject,))
+
+
 #: kind -> predicate. A kind absent here is unknown, and `entry_permits`
 #: keeps it in the rooms named by the row and the entry.
 PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
@@ -114,6 +128,7 @@ PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
     SOCIAL: _listed,
     PLAY: _listed,
     PERCEPTION: _reads,
+    ACQUAINTANCE: _acquaintance,
 }
 
 
@@ -136,12 +151,44 @@ def entry_permits(entry: LineageEntry, target: RenderRoom, *, origin: str | None
 def section_permits(
     entries: Iterable[LineageEntry], target: RenderRoom, *, origin: str | None,
 ) -> bool:
-    """Every entry passes; a section with no entries is unknown, shown only in
+    """Every entry passes; a section that names no source is unknown, shown only in
     its origin room."""
     listed = tuple(entries)
-    if not listed:
-        return target.room is not None and target.room.is_room(origin)
+    if all(e.kind == ACQUAINTANCE for e in listed) and (
+            target.room is None or not target.room.is_room(origin)):
+        return False
     return all(entry_permits(e, target, origin=origin) for e in listed)
+
+
+async def links_in(
+    access: Any, unit: str,
+) -> tuple[AcquaintanceLink, ...] | LinksNotRead | None:
+    """Which acquaintance is whom in `unit`; None where nothing here can look."""
+    read = getattr(access, "acquaintance_links", None)
+    if read is None:
+        return None
+    try:
+        return tuple(await read(unit))
+    except Exception as exc:  # noqa: BLE001 - what tells of an acquaintance is closed then
+        log.error("acquaintance links were not read: %s", type(exc).__name__)
+        return LinksNotRead()
+
+
+async def held_before(access: Any, unit: str, person: str) -> Before:
+    """What was held in `unit` of one person before they joined, for the pages they alone look at.
+    Raises when it cannot be told who they are."""
+    ids = (person,) if access is None else await access.identity_ids(person)
+    if ids is None:
+        raise LookupError("nobody is known by this id")
+    return closed_to(await links_in(access, unit), frozenset((person, *ids)))
+
+
+async def records_closed_to(access: Any, person: str, units: Iterable[str]) -> frozenset[str]:
+    """The graph ids that are closed to one person in `units`. Raises when nobody could look."""
+    found = [await held_before(access, unit, person) for unit in sorted(units)]
+    if any(before.unread for before in found):
+        raise LinksUnreadError
+    return frozenset[str]().union(*(before.records for before in found))
 
 
 @dataclass(frozen=True)
@@ -216,6 +263,11 @@ class LineagePolicy:
             return self._portal(conversation_id)
         return self._by_id.get((platform, conversation_id))
 
+    def unit_of(self, platform: str, conversation_id: str) -> str | None:
+        """The unit a listed room is of, asked of the policy alone."""
+        room = self._room(platform, conversation_id)
+        return room.unit if room is not None else None
+
     def render_room(
         self, *, platform: str, conversation_id: str, live: LiveRoom | None = None,
     ) -> RenderRoom:
@@ -232,6 +284,15 @@ class LineagePolicy:
 
     async def read_room(
         self, *, platform: str, conversation_id: str, live: LiveRoom | None = None,
+    ) -> RenderRoom:
+        target = await self._read_people(
+            platform=platform, conversation_id=conversation_id, live=live)
+        if target.room is None:
+            return target
+        return replace(target, links=await links_in(self._access, target.room.unit))
+
+    async def _read_people(
+        self, *, platform: str, conversation_id: str, live: LiveRoom | None,
     ) -> RenderRoom:
         if self._access is None or self._access.is_file_backend or self.mode == "off":
             return self.render_room(platform=platform, conversation_id=conversation_id, live=live)
@@ -252,5 +313,6 @@ class LineagePolicy:
         result = RenderRoom(room, rooms=selected, circles=snapshot.circles,
                             aliases=snapshot.aliases,
                             mode=self.mode, content_checks=self.content_checks,
-                            unknown_members=snapshot.unknown)
+                            unknown_members=snapshot.unknown,
+                            circles_unread=snapshot.circles_unread)
         return result.with_live(live)

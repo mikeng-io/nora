@@ -21,9 +21,9 @@ import nora.app.composition_social as composition_social
 from nora.app.social_expiry import EmbeddedFrames, StoryMediaExpiry
 from nora.domain.social_stream import SocialItem
 from nora.infra.embedder import fingerprint
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
     COMPUTE_JOBS,

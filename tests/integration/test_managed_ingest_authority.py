@@ -26,10 +26,10 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.media import MediaRef
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.engagement.slots import ConversationSlots
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.ingest.pipeline import IngestPipeline
@@ -109,7 +109,7 @@ async def _pipeline(engine):
     room = Conversation("signal", frozenset({ROOM_ID}), frozenset(), unit="generated-unit")
     policy = Policy((room,), _by_id={("signal", ROOM_ID): room})
     pipeline = IngestPipeline(
-        audit=SqlRecordStore(engine),
+        record_store=SqlRecordStore(engine),
         policy=TriggerTextPolicy("nora.000"),
         allowlist=policy, access=access, metrics=Metrics(), spawn=lambda task: task.close(),
     )

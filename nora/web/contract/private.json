@@ -971,6 +971,7 @@
     "discriminator": {
      "mapping": {
       "drop_look": "#/components/schemas/live_passes.from_host.DropLook",
+      "face_named": "#/components/schemas/live_passes.from_host.FaceNamed",
       "heard_so_far": "#/components/schemas/live_passes.from_host.HeardSoFar",
       "line_ended": "#/components/schemas/live_passes.from_host.LineEnded",
       "look_up": "#/components/schemas/live_passes.from_host.LookUp",
@@ -1016,6 +1017,9 @@
       "$ref": "#/components/schemas/live_passes.from_host.OwnFace"
      },
      {
+      "$ref": "#/components/schemas/live_passes.from_host.FaceNamed"
+     },
+     {
       "$ref": "#/components/schemas/live_passes.from_host.Spent"
      }
     ]
@@ -1040,6 +1044,36 @@
      "id"
     ],
     "title": "DropLook",
+    "type": "object"
+   },
+   "live_passes.from_host.FaceNamed": {
+    "additionalProperties": false,
+    "description": "The person said who the one with this number is, whom she does not know.",
+    "properties": {
+     "name": {
+      "maxLength": 40,
+      "minLength": 1,
+      "pattern": "^[\\w '\u2019.\u00b7-]*[^\\W\\d_][\\w '\u2019.\u00b7-]*$",
+      "title": "Name",
+      "type": "string"
+     },
+     "number": {
+      "minimum": 1,
+      "title": "Number",
+      "type": "integer"
+     },
+     "type": {
+      "const": "face_named",
+      "default": "face_named",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "number",
+     "name"
+    ],
+    "title": "FaceNamed",
     "type": "object"
    },
    "live_passes.from_host.HeardSoFar": {
@@ -1344,6 +1378,7 @@
      "mapping": {
       "look_answer": "#/components/schemas/live_passes.from_pass.LookAnswer",
       "look_shown": "#/components/schemas/live_passes.from_pass.LookShown",
+      "name_refused": "#/components/schemas/live_passes.from_pass.NameRefused",
       "pass_ended": "#/components/schemas/live_passes.from_pass.PassEnded",
       "pass_opened": "#/components/schemas/live_passes.from_pass.PassOpened",
       "people_in_view": "#/components/schemas/live_passes.from_pass.PeopleInView",
@@ -1384,6 +1419,9 @@
       "$ref": "#/components/schemas/live_passes.from_pass.PictureFaces"
      },
      {
+      "$ref": "#/components/schemas/live_passes.from_pass.NameRefused"
+     },
+     {
       "$ref": "#/components/schemas/live_passes.from_pass.PassEnded"
      }
     ]
@@ -1411,6 +1449,11 @@
       ],
       "title": "Box",
       "type": "array"
+     },
+     "by_caller": {
+      "description": "Whether the name is only what `name_face` said, which can be said anew.",
+      "title": "By Caller",
+      "type": "boolean"
      },
      "joined": {
       "description": "How it was found to be the face of the picture before: it looks like it, or it is too turned to compare and is where that was.",
@@ -1492,6 +1535,7 @@
     "required": [
      "number",
      "name",
+     "by_caller",
      "box",
      "joined",
      "pictures",
@@ -1677,6 +1721,31 @@
      "words"
     ],
     "title": "LookShown",
+    "type": "object"
+   },
+   "live_passes.from_pass.NameRefused": {
+    "description": "What `name_face` said is not taken.",
+    "properties": {
+     "reason": {
+      "description": "`member`: somebody of the unit is called so, and only their own consent has her know them by face.",
+      "enum": [
+       "member",
+       "unavailable"
+      ],
+      "title": "Reason",
+      "type": "string"
+     },
+     "type": {
+      "const": "name_refused",
+      "default": "name_refused",
+      "title": "Type",
+      "type": "string"
+     }
+    },
+    "required": [
+     "reason"
+    ],
+    "title": "NameRefused",
     "type": "object"
    },
    "live_passes.from_pass.PassEnded": {

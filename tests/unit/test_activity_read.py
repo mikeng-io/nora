@@ -15,8 +15,9 @@ from nora.domain.access_contract import Action, Effect, Identity, Statement, aut
 from nora.domain.activity import MAX_TITLE_CHARS, Activity, Milestone, fold
 from nora.domain.activity_emission import disposition
 from nora.domain.blocks import ContextBlock
+from nora.domain.clearance import for_nobody
 from nora.domain.identity import Identifier
-from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, LiveRoom, RenderRoom, RoomFacts
+from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry, RoomFacts
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -28,7 +29,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
-from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits
+from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalScope
 from nora.obs.metrics import Metrics
 from nora.people.adapters.tools import _activity_tools
@@ -165,29 +166,6 @@ async def test_direct_floor_distinguishes_failed_hidden_and_idle():
     assert live.await_count == 4
 
 
-def test_play_requires_live_participants_and_a_single_dm_holder():
-    room = RoomFacts("signal", frozenset({"room"}), "unit", frozenset("ab"))
-
-    def permits(ids, live, direct=False):
-        lineage = Lineage.of({ROW: tuple(LineageEntry(PLAY, p) for p in ids)})
-        return _permits(
-            lineage.to_json(),
-            RenderRoom(room, live=live),
-            origin=None,
-            source="activity_session",
-            scope=RetrievalScope("unit", "room", direct, frozenset(), frozenset(), None, {},
-                                 unit_present=True),
-        )
-
-    both = LiveRoom(frozenset("ab"))
-    assert permits("ab", both)
-    assert not permits("ab", LiveRoom(frozenset("a")))
-    assert not permits("a", LiveRoom(frozenset("ab"), degraded=True))
-    assert not permits("a", LiveRoom(frozenset("ab"), available=False))
-    assert not permits("ab", both, direct=True)
-    assert not permits("a", both, direct=True)
-
-
 async def test_activity_titles_normalise_cap_and_screen_on_wake_floor():
     dirty = Activity("playing", "Line1\n\tLine2\x00\u202e\u200b\u009b " + "x" * 200)
     assert all(ch not in dirty.title for ch in ("\n", "\t", "\x00", "\u202e", "\u200b", "\u009b"))
@@ -227,15 +205,15 @@ async def test_activity_titles_normalise_cap_and_screen_on_wake_floor():
 
 
 def _unit_permits(scope, source, raw):
-    return _permits(raw, RenderRoom(None), origin=None, source=source, scope=scope)
+    return scope.clearance.permits(raw, origin=None, source=source)
 
 
 def test_unit_permits_requires_play_participants_in_shared_unit_audience():
     scope = RetrievalScope(
         "unit", "", False, frozenset(), frozenset(), None, {},
-        search_rooms=frozenset({"signal:room"}),
+        clearance=for_nobody(
+            frozenset({"signal:room"}), frozenset({"a", "b"})),
         whole_unit=True,
-        play_audience=frozenset({"a", "b"}),
     )
     shared = Lineage.of({ROW: (LineageEntry(PLAY, "a"),)}).to_json()
     dm_only = Lineage.of({ROW: (LineageEntry(PLAY, "d"),)}).to_json()
@@ -324,7 +302,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     target, scope, _ = await reader.authority(
         ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
     )
-    assert scope.play_audience == frozenset({"a", "old-a", "b"})
+    assert scope.clearance.players == frozenset({"a", "old-a", "b"})
     assert not target.unknown_members
     assert {"signal:g1", "signal:g-solo"} <= scope.document_rooms
     for address in (dm_active_id, dm_suspended_id):
@@ -348,7 +326,7 @@ async def test_managed_whole_unit_play_audience_requires_shared_viewable_room():
     degraded, degraded_scope, _ = await reader.authority(
         ReadingRoom("", "", expected_unit=unit.id, whole_unit=True), frozenset(), None,
     )
-    assert degraded_scope.play_audience == frozenset()
+    assert degraded_scope.clearance.players == frozenset()
     assert degraded.unknown_members
     assert degraded_scope.document_rooms == frozenset()
     assert not _unit_permits(

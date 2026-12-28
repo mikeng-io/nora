@@ -94,7 +94,7 @@ is in.
 - Work over a whole range (backfill, rebuild, restore, retention, export,
   replay coverage) is a declared job outside any pass, paged and measured as
   one; no pass invokes it.
-- Only code writes. Model proposals reach a table only through admission.
+- Only code writes, through [one store part](write-engine.md#the-store-part). Model proposals reach it only through admission.
 
 ## Why this shape
 

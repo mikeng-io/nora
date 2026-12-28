@@ -183,7 +183,7 @@ class SqlExchanges:
     async def _messages(
         conn: AsyncConnection, room: Room, beginning: Position | None, *, limit: int | None = None,
     ) -> list[sa.RowMapping]:
-        from nora.infra.sql.audit import _latest_edit
+        from nora.infra.sql.record_store import _latest_edit
 
         m, d = MESSAGES.c, MESSAGE_DELETE.c
         latest = _latest_edit()

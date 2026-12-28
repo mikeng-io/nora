@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Awaitable, Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from typing import Literal, Protocol
 
+from nora.domain.clearance import Clearance
 from nora.domain.lineage import LiveRoom, RenderRoom
 from nora.memory.domain.events import EventPlace, PartOfDay
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
@@ -60,14 +61,16 @@ class RetrievalScope:
     social_off: frozenset[str]
     as_of: datetime | None
     room_keys: Mapping[str, str]
-    #: References of every room whose people all of the readers are among: what may be used here.
-    search_rooms: frozenset[str] | None = None
-    search_dm_rooms: frozenset[str] = frozenset()  # of every private chat, whoever holds it
-    unit_present: bool = False  # everybody present is known and in the unit
+    #: What the readers may be shown; None for a reader that no clearance is about.
+    clearance: Clearance | None = None
     whole_unit: bool = False
     document_rooms: frozenset[str] = frozenset()
-    play_audience: frozenset[str] | None = None
     unsettled: frozenset[str] = frozenset()  # existing channels the unit has no room for now
+
+    @property
+    def search_rooms(self) -> frozenset[str] | None:
+        """References of every room a search may look in; None looks in all."""
+        return None if self.clearance is None else self.clearance.rooms
 
 
 @dataclass(frozen=True, slots=True)
@@ -101,6 +104,10 @@ class RetrievalBounds:
             raise ValueError("invalid graph ceiling")
 
 
+#: The places of what only a query's meaning found, beside the bound of rows: neither what its
+#: words found nor what is new about that loses a place to them, or takes one.
+NEAR_ROWS = 5
+
 ClaimShare = Literal["profiles", "situations", "lessons", "skills"]
 #: Each block's claims and their part of the row bound: no block's claims take another's places.
 #: Together they stay within the two bounds of rows one load opens.
@@ -124,6 +131,8 @@ class RetrievalAnchors:
     include_settled: bool = False
     #: Whoever searches named the time, which is a question of its own.
     by_time: bool = False
+    #: Only the messages of the room that is read, not of every room its readers are in.
+    this_room: bool = False
 
     @property
     def asks(self) -> bool:
@@ -253,6 +262,8 @@ class RetrievalResult:
     claims: RetrievalResult | None = None
     #: The claim shares that held more than their places.
     cut: frozenset[ClaimShare] = frozenset()
+    #: The rows found by meaning alone.
+    near: frozenset[str] = frozenset()
 
     def of_share(self, share: ClaimShare) -> RetrievalResult:
         """This claim read as the block showing `share` reports it."""
@@ -285,6 +296,10 @@ class SearchMatches:
     raw_fallback: bool
     filtered_overflow: bool = False
     unavailable_inputs: bool = False
+    #: Rows alike in meaning that no word matched: near, and no answer until whoever asked says so.
+    near: tuple[str, ...] = ()
+    #: Why no search by meaning was made though the query asks for one.
+    near_cause: str | None = None
 
 
 #: Causes of an unavailable read that say who may read could not be told, not that nobody may.
@@ -296,8 +311,12 @@ class RetrievalUnavailableError(Exception):
 
 
 class ScopedGraph(Protocol):
+    @property
+    def left_out(self) -> str | None:
+        """Why something that could be for the readers was left out so far, if it was."""
+
     async def search_matches(
-        self, request: RetrievalAnchors, embedding: list[float] | None,
+        self, request: RetrievalAnchors, vector: Awaitable[list[float]] | None,
     ) -> SearchMatches: ...
 
     async def recent_settled(self) -> Candidates: ...

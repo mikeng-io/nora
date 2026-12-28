@@ -414,7 +414,6 @@ async def test_the_prune_sweep_actually_prunes(clean_pg_url, monkeypatch):
 async def _swept_stores(env, monkeypatch) -> list[str]:
     """Which stores `App.run()` spawns a sweep for, whether or not a sweep works."""
     import asyncio
-    import contextlib
 
     import nora.__main__ as main_module
 
@@ -424,7 +423,7 @@ async def _swept_stores(env, monkeypatch) -> list[str]:
         await asyncio.sleep(3600)
 
     def _spy(store: object, *args: object, **kwargs: object) -> object:
-        swept.append("messages" if store is app.deps.audit
+        swept.append("messages" if store is app.deps.record_store
                      else "usage" if store is app.deps.usage else "other")
         return _never()
 
@@ -550,20 +549,20 @@ async def test_app_run_spawns_the_lazy_adoption_backfill(env, monkeypatch):
     app = await build_app(env)
     try:
         # Ingested while unmapped: person_id NULL, nothing ever fed.
-        row_id = await app.deps.audit.append(message=NormalizedMessage(
+        row_id = await app.deps.record_store.append(message=NormalizedMessage(
             "signal", "Z3JvdXA=", "group", "+852111", "Miles", 1, "congee", {}))
-        assert (await app.deps.audit.unattributed(limit=10))[0].id == row_id
+        assert (await app.deps.record_store.unattributed(limit=10))[0].id == row_id
 
         task = asyncio.create_task(app.run())
         for _ in range(100):
             await asyncio.sleep(0.02)
-            if not await app.deps.audit.unattributed(limit=10):
+            if not await app.deps.record_store.unattributed(limit=10):
                 break
         task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await task
 
-        assert await app.deps.audit.unattributed(limit=10) == [], (
+        assert await app.deps.record_store.unattributed(limit=10) == [], (
             "App.run() must spawn the lazy-adoption backfill"
         )
     finally:
@@ -736,8 +735,12 @@ class _Drafts:
         return 0
 
 
+class _AuditLog:
+    async def give_signs(self) -> None: ...
+
+
 @pytest.mark.parametrize("loop", [
-    "_Codes.send_forever", "_OwedReadings.run", "_Drafts.send_forever",
+    "_Codes.send_forever", "_AuditLog.give_signs", "_OwedReadings.run", "_Drafts.send_forever",
     "LinkNotices.send_forever", "say_where_forever", "prune_loop", "add_list_prices"])
 @pytest.mark.parametrize("driven", [False, True], ids=["live", "driven"])
 def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
@@ -747,8 +750,9 @@ def test_a_live_app_starts_its_clocks_and_a_driven_one_does_not(driven, loop):
                                bindings=None, links=None,
                                publication=SimpleNamespace(every_manager=None)),
                            link_holder=None,
-                           registry=SimpleNamespace(adapters={}), audit=None, doctrine_store=None,
-                           lapsed_files=object(), drafts=_Drafts(), slots=None, usage=object(),
+                           registry=SimpleNamespace(adapters={}), record_store=None,
+                           doctrine_store=None, lapsed_files=object(), drafts=_Drafts(),
+                           slots=None, usage=object(), audit_log=_AuditLog(),
                            dropped_history=object())
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="managed"),
@@ -781,7 +785,7 @@ def test_the_settings_are_kept_and_may_switch_her_on_only_where_the_database_hol
     deps = SimpleNamespace(
         background=_Kept(), metrics=Metrics(), graph_observe=None, otp=None, owed_readings=None,
         health_recorder=None, managed_services=None, lapsed_files=None, drafts=None, usage=None,
-        dropped_history=None,
+        audit_log=None, dropped_history=None,
         proactive_poller=_Poller(), revisions=SimpleNamespace(process_engine=None))
     cfg = SimpleNamespace(heartbeat=SimpleNamespace(enabled=False),
                           identity=SimpleNamespace(backend="file"))

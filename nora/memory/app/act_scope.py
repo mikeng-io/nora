@@ -13,8 +13,10 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Literal, Protocol
 
+from nora.domain.audit_log import Happening, Part, Place, begin, within
 from nora.domain.graph_stimuli import WakeKind
 from nora.domain.identity import room_handle
+from nora.domain.lineage import split_room
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import (
@@ -27,6 +29,7 @@ from nora.memory.domain.acts import (
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
+from nora.memory.domain.audit_kinds import PASS_KINDS, TOOL_USE, pass_end, tool_end
 from nora.memory.domain.threads import thread_address
 
 
@@ -111,6 +114,9 @@ class ActPass:
     deed_revisions: dict[str, int] = field(default_factory=dict)
     #: Whether a social act was done or tried, which may be all a pass nobody called is for.
     social_act: bool = False
+    #: The word this pass ended with, where it did not simply end.
+    ended_as: str | None = None
+    tools_logged: dict[str, Happening | None] = field(default_factory=dict)
     #: What new things it took up, how many of each kind. None: nothing told.
     woken_by: Mapping[WakeKind, int] | None = None
 
@@ -313,14 +319,57 @@ def act_event(
         _active_pass.reset(token)
 
 
+@contextmanager
 def act_pass(
     authority: ActAuthority, envelope: ActEnvelope | None = None,
     *, shown: frozenset[str] = frozenset(), handles: Mapping[str, str] | None = None,
-):
+) -> Iterator[ActPass]:
+    """A pass, from its entry in the audit log to the end of it."""
     context = authority.pass_context
     if context is None:
         raise ValueError("pass authority requires its provenance")
-    return act_event(context.pass_id, authority, envelope, shown=shown, handles=handles)
+    entry = _begin_entry(context, authority.intention)
+    with within(entry), act_event(
+        context.pass_id, authority, envelope, shown=shown, handles=handles,
+    ) as active:
+        broke: BaseException | None = None
+        try:
+            yield active
+        except BaseException as exc:
+            broke = exc
+            note_pass_end("cancelled" if isinstance(exc, asyncio.CancelledError) else
+                          "timeout" if isinstance(exc, TimeoutError) else "error")
+            raise
+        finally:
+            for tool in active.tools_logged.values():
+                if tool is not None:
+                    tool.end(*tool_end("cancelled"))
+            if entry is not None:
+                entry.end(*pass_end(active.ended_as), error=broke, shown=frozenset(active.shown))
+
+
+def _begin_entry(context: PassContext, intention: str | None) -> Happening | None:
+    kind = PASS_KINDS.get(context.occasion)
+    if kind is None:
+        return None
+    # What woke a reflection is counted from the stimuli it took on.
+    woke: dict[tuple[Part, str], int] = (
+        {("woke", "message"): 1} if context.occasion == "called" else
+        {("woke", "intention"): 1} if intention is not None else {})
+    return begin(kind, _place(context), cause=context.occasion, pass_id=context.pass_id,
+                 counts=woke)
+
+
+def _place(context: PassContext) -> Place:
+    platform, room = split_room(context.room) if context.room is not None else (None, "")
+    return Place(context.unit, None if platform is None else (platform, room), context.room_is_dm)
+
+
+def note_pass_end(word: str) -> None:
+    """Say how the pass ends, for its entry in the audit log. The first to say it knows best."""
+    active = _active_pass.get()
+    if active is not None and active.ended_as is None:
+        active.ended_as = word
 
 
 def pass_wake_writes() -> WakeWrites | None:
@@ -428,8 +477,24 @@ def record_commit_status(status: str) -> None:
 
 def begin_pass_tool(tool_use: dict[str, Any], *, native: bool = False) -> None:
     active = _active_pass.get()
-    if active is not None and active.envelope is not None:
+    context = active.authority.pass_context if active is not None else None
+    if active is None:
+        return
+    if context is not None:
+        active.tools_logged[tool_use["toolUseId"]] = begin(
+            TOOL_USE, _place(context), target=tool_use["name"],
+            counts={("size", "asked"): _size(tool_use.get("input"))})
+    if active.envelope is not None:
         active.running_tools[tool_use["toolUseId"]] = (tool_use, native, time.monotonic())
+
+
+def _size(value: object) -> int:
+    """How many characters there are in what a tool was asked or answered, pictures left out."""
+    if isinstance(value, Mapping):
+        return sum(map(_size, value.values()))
+    if isinstance(value, (list, tuple)):
+        return sum(map(_size, value))
+    return 0 if value is None or isinstance(value, bytes) else len(str(value))
 
 
 def _without_handoff_note(tool_use: dict[str, Any]) -> dict[str, Any]:
@@ -444,7 +509,12 @@ async def record_pass_tool(
     tool_use: dict[str, Any], status: str, result: object,
 ) -> None:
     active = _active_pass.get()
-    if active is None or active.envelope is None:
+    if active is None:
+        return
+    logged = active.tools_logged.pop(tool_use.get("toolUseId", ""), None)
+    if logged is not None:
+        logged.end(*tool_end(status), counts={("size", "answered"): _size(result)})
+    if active.envelope is None:
         return
     active.vetoed = status == "cancelled"
     _, native, started = active.running_tools.pop(
@@ -476,9 +546,11 @@ async def record_pass_expression(raw: object) -> None:
 
 async def record_pass_failure(
     *, timed_out: bool = False, veto: bool = False, reason: str | None = None,
+    or_else: str | None = None,
 ) -> None:
+    """`or_else`: how the pass ended where nothing here says it, for its entry alone."""
     active = _active_pass.get()
-    if active is None or active.envelope is None:
+    if active is None:
         return
     if reason is not None:
         chosen = reason
@@ -489,6 +561,11 @@ async def record_pass_failure(
     elif active.vetoed or veto:
         chosen = "veto"
     else:
+        if or_else is not None:
+            note_pass_end(or_else)
+        return
+    note_pass_end(chosen)
+    if active.envelope is None:
         return
     await active.envelope.record_failure(active.authority, chosen)
 
@@ -513,7 +590,9 @@ async def record_pass_lost_tools() -> int:
     return active.lost_tool_records
 
 
-async def settle_pass() -> None:
+async def settle_pass(ended_as: str | None = None) -> None:
+    if ended_as is not None:
+        note_pass_end(ended_as)
     active = _active_pass.get()
     if active is None or active.envelope is None:
         return
@@ -531,10 +610,11 @@ async def settle_pass() -> None:
         logging.getLogger(__name__).exception("Pass stimulus settlement unavailable")
 
 
-async def record_pass_silence() -> None:
+async def record_pass_silence(*, reason: str | None = None) -> None:
+    note_pass_end("silent")
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
-        await active.envelope.record_silence(active.authority)
+        await active.envelope.record_silence(active.authority, reason=reason)
 
 
 def pass_woken_by() -> Mapping[WakeKind, int] | None:

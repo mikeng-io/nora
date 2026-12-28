@@ -25,10 +25,10 @@ class QuoteWiring:
     quote_window: Any
 
 
-def quote(audit, cfg, metrics) -> QuoteWiring:
+def quote(record_store, cfg, metrics) -> QuoteWiring:
     # Share one resolver between tag and fire so both can extend the transcript to resolve quotes.
     quote_window = QuoteWindow(
-        audit=audit,
+        record_store=record_store,
         metrics=metrics,
         quote_margin=cfg.store.quote_margin,
         quote_window_multiplier=cfg.store.quote_window_multiplier,

@@ -128,5 +128,33 @@ func (q *Queue) Enqueue(ctx context.Context, envelopeJSON []byte, sourceKey, eve
 	return id, canon, nil
 }
 
+// mostPending bounds how many waiting entries are looked through; beyond it nobody is told what is
+// finished.
+const mostPending = 10_000
+
+// Reached tells the last entry Nora was given and those of them she has not finished; an empty id
+// when that cannot be told. In this order, or one given in between would look finished.
+func (q *Queue) Reached(ctx context.Context) (given string, waiting map[string]bool, err error) {
+	groups, err := q.client.XInfoGroups(ctx, q.stream).Result()
+	if err != nil {
+		return "", nil, err
+	}
+	for _, group := range groups {
+		if group.Name == q.group {
+			given = group.LastDeliveredID
+		}
+	}
+	pending, err := q.client.XPendingExt(ctx, &redis.XPendingExtArgs{
+		Stream: q.stream, Group: q.group, Start: "-", End: "+", Count: mostPending}).Result()
+	if err != nil || len(pending) >= mostPending {
+		return "", nil, err
+	}
+	waiting = map[string]bool{}
+	for _, one := range pending {
+		waiting[one.ID] = true
+	}
+	return given, waiting, nil
+}
+
 // Ping is the health probe.
 func (q *Queue) Ping(ctx context.Context) error { return q.client.Ping(ctx).Err() }

@@ -24,7 +24,7 @@ recorded, and able to close an intention the same way.
 | **destination** | the room, surface or system it affects |
 | **authority** | the pass and person on whose behalf it runs, and the intention it serves, if any |
 | **identity** | a stable id, so a retry recognises the same act |
-| **outcome** | an observed item reporting **done**, **failed** or **uncertain** |
+| **outcome** | an observed item reporting **done**, **failed** or **uncertain**; a failed delivery that **never left** says so: Nora held it back before its destination was asked |
 
 **Rules**
 
@@ -54,13 +54,16 @@ recorded, and able to close an intention the same way.
   own ledger, not as a graph item.
 
 **What identity guarantees.** Every act carries a stable identity, checked
-before it is invoked, so Nora never *invokes* the same act twice. Whether the
-outside effect happens once depends on the destination, and each executor
+before it is invoked, so Nora never *asks a destination* for the same act twice.
+A delivery that never left, because its hold on the room had ended or its turn was
+stopped, asked nobody: the turn's next run begins the same act again. Its outcome
+is uncertain from that moment until the new one is known, so an act in doubt is
+never begun again. Whether the outside effect happens once depends on the destination, and each executor
 declares which guarantee it provides:
 
 | guarantee | means | requires |
 |---|---|---|
-| **at-most-once invocation** | Nora never starts the same act twice | always |
+| **at-most-once invocation** | Nora never asks the destination for the same act twice; only one that never left is begun again | always |
 | **idempotent effect** | repeating the call adds no second effect | the destination accepts an idempotency key |
 | **read-back reconciliation** | an uncertain outcome is settled by reading the destination | the destination can be read back by identity |
 | **unknown** | neither: an uncertain outcome stays unknown and is never retried | — |

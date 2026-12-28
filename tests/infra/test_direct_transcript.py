@@ -19,9 +19,9 @@ from nora.conversation import SqlOwedTurns
 from nora.conversation.app.direct_transcript import DirectTranscriptReads
 from nora.domain.api import ReadOutcome
 from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.persons import load_persons

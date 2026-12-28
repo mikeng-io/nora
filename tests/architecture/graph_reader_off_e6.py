@@ -81,7 +81,7 @@ def _assess_cli_only(load: Callable[[str], str | None]) -> bool:
     return _reference_counts(targets) == Counter(dict.fromkeys(_ASSESS_CLI, 1)) and all(
         node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
             ("nora.app.cli", "cmd_assess_run_nightly", "c4a3fc4ea3d5c5ae8e68"),
-            ("nora.app.cli", "add_subcommands", "9e93ace4fd18d3d6a6a1"),
+            ("nora.app.cli", "add_subcommands", "33246f5b1da2e303fbe4"),
             ("nora.__main__", "build_parser", "d46dc0e56581f0ca10c8"),
             ("nora.__main__", "main", "b0abfdb6560eeceee2d5"),
         )
@@ -144,7 +144,7 @@ def _snapshot_cli_only(load: Callable[[str], str | None]) -> bool:
         dict.fromkeys(links, 1),
     ) and all(node_fingerprint(module, symbol, load) == proof for module, symbol, proof in (
         ("nora.app.cli", "cmd_snapshot", "d4ccb7d76a2cfbc0f559"),
-        ("nora.app.cli", "add_subcommands", "9e93ace4fd18d3d6a6a1"),
+        ("nora.app.cli", "add_subcommands", "33246f5b1da2e303fbe4"),
         ("nora.__main__", "build_parser", "d46dc0e56581f0ca10c8"),
         ("nora.__main__", "main", "b0abfdb6560eeceee2d5"),
     ))
@@ -158,12 +158,12 @@ def _tool_log_has_no_recent_caller(load: Callable[[str], str | None]) -> bool:
     if node_fingerprint(module, "SqlToolCallLogStore.recent", load) != "dea87150c2a4ce03d969":
         return False
     transcript = "nora.agent.toolkit.transcript"
-    if node_fingerprint(transcript, "_read_window", load) != "1ae277da89b4a6da293e":
+    if node_fingerprint(transcript, "_read_window", load) != "61e131a48b868f52f737":
         return False
     for caller, _, tree in production_modules(("recent",)):
         calls = {node.func: node for node in ast.walk(tree) if isinstance(node, ast.Call)}
         activity_fields = set()
-        if caller == "nora.infra.sql.audit":
+        if caller == "nora.infra.sql.record_store":
             for owner, name in _symbols(tree):
                 if (name == "SqlRecordStore.room_activity"
                         and _fingerprint(owner) == "b0052690dbe400c67a92"):

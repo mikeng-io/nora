@@ -39,7 +39,7 @@ class Event:
     attached_urls: tuple[str, ...] = ()
     # Media code attaches to the turn's message itself (`LinkCarry.carry_media`): a finished
     # video clip's bytes, already kept in the library (`media_blobs` names its custody handle,
-    # so the audit row records it as Nora-held). The model is told it is attached.
+    # so the message row records it as Nora-held). The model is told it is attached.
     attachments: tuple[OutboundAttachment, ...] = ()
     media_blobs: tuple[MediaBlob, ...] = ()
     # The brief's intent (`tell`/`ask`, nora.domain.cognition_remind.INTENTS) when the occasion has

@@ -159,7 +159,7 @@ async def test_an_eval_turn_carries_the_unit_and_person_accounts_as_of_then(
             room=source.room, policy=source.policy, identity=source.identity,
             now=NOW,
         )) as live:
-            await live.deps.audit.append(
+            await live.deps.record_store.append(
                 message=tag, person_id="miles_novak")
         async with engine.connect() as conn:
             row_id, item_id = (await conn.execute(sa.text(

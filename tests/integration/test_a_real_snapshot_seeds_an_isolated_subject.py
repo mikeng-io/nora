@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from nora.domain.identity import sender_handle
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.audit import SqlRecordStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
 from nora.subject import (
@@ -110,7 +110,7 @@ async def _seed(subject: Subject, source: Source) -> Any:
 
 
 async def _rows(subject: Subject) -> list[Any]:
-    return await subject.deps.audit.recent(conversation_id=subject.room[1], limit=50)
+    return await subject.deps.record_store.recent(conversation_id=subject.room[1], limit=50)
 
 
 # --- the copy, at the moment's own clock -------------------------------------

@@ -29,6 +29,7 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
+from nora.memory.adapters.query_engine_refusals import hides_somebody
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
 from nora.memory.adapters.query_engine_reuse import RetrievalReadReuse, read_contents
@@ -51,11 +52,12 @@ from nora.memory.adapters.query_engine_search import (
     vector_ids,
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
-from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, read_cause
+from nora.memory.adapters.retrieval_scope import opted_out_rows, read_cause
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     EntityGraphKey,
     GraphEdge,
     GraphReadBudget,
@@ -113,6 +115,7 @@ class SqlGraphRead:
         self._social: dict[str, bool] = {}
         self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
+        self._links_missed = 0  # Rows left out while nobody could look who is whom.
 
     def reuse_retrieval_work(self) -> None:
         if self._time.system_at is None:
@@ -123,11 +126,16 @@ class SqlGraphRead:
     def unit(self) -> str:
         return self._unit
 
+    @property
+    def left_out(self) -> str | None:
+        return LINKS_UNREAD if self._links_missed else None
+
     def shows_origin(self, origin: str | None) -> bool:
-        """A row grounded in a direct room shows only in its holder's direct rooms."""
-        a = self._audience
-        return a is not None and (
-            origin not in a.dm_rooms or origin in (a.scope.search_rooms or a.aliases))
+        """A row grounded in a private chat shows only in its holder's own ones."""
+        if self._audience is None:
+            return False
+        clearance = self._audience.scope.clearance
+        return clearance is None or clearance.names(origin)
 
     def close(self) -> None:
         self._closed = True
@@ -246,7 +254,7 @@ class SqlGraphRead:
         requested = tuple(dict.fromkeys(islice(graph_ids, cap)))
         if not requested:
             return GraphReadResult("ok")
-        started = monotonic()
+        started, missed = monotonic(), self._links_missed
         deadline = asyncio.timeout_at(self._deadline)
         try:
             async with deadline:
@@ -265,6 +273,8 @@ class SqlGraphRead:
         if len(graph_ids) > cap:
             bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
             return GraphReadResult("partial", selected, GraphStop("open", bound))
+        if self._links_missed > missed:
+            return GraphReadResult("unavailable", selected, cause=LINKS_UNREAD)
         return GraphReadResult("ok", selected)
 
     async def resolve_rows(
@@ -721,9 +731,12 @@ class SqlGraphRead:
         # The address of a private chat may be nobody's any more: what it was then still holds.
         if social_blocked or (image.get("conversation_type") == "dm" and not scope.is_dm):
             return False
-        return _permits(
-            image.get("lineage"), audience.target, origin=image.get("origin_room"),
-            source=route.source, scope=scope, pointer=image.get("pointer_kind") is not None,
+        if scope.clearance is None:
+            return False
+        self._links_missed += hides_somebody(scope.clearance.before, route.source, image)
+        return scope.clearance.permits(
+            image.get("lineage"), origin=image.get("origin_room"), source=route.source,
+            pointer=image.get("pointer_kind") is not None, record=route.graph_id,
         )
 
     def _project(

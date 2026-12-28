@@ -15,7 +15,7 @@ from nora.domain.in_view import PersonInView, WhoIsInView
 
 def _face(name: str | None, box=(0.4, 0.4, 0.2, 0.3)) -> FaceInView:
     return FaceInView(number=3, name=name, box=box, joined="new", pictures=1, steady=None,
-                      likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
+                      by_caller=False, likeness=None, score=0.9, turn=0.0, sharpness=90.0, size=80)
 
 
 def _plain() -> bytes:
@@ -57,6 +57,8 @@ ADA, BEN, WHO = PersonInView(1, "Ada"), PersonInView(4, "Ben"), PersonInView(2, 
 @pytest.mark.parametrize(("who", "words"), [
     (WhoIsInView(False), "You cannot tell who is in view now."),
     (WhoIsInView(True), "Nobody is in view."),
+    (WhoIsInView(True, (PersonInView(3, "Paul", by_caller=True),)),
+     "In view: Paul (marked 3; the person you are talking with told you who it is)."),
     (WhoIsInView(True, left=("Ada",)), "Nobody is in view. Ada left."),
     (WhoIsInView(True, (ADA,)), "In view: Ada (marked 1)."),
     (WhoIsInView(True, (ADA, WHO, BEN)), "In view, from left to right: Ada (marked 1); one "

@@ -69,15 +69,14 @@ class RoomRounds:
             await self._sleep(READ_ROOMS_SECONDS)
 
     async def once(self) -> None:
-        """One round. A server is read once, through one channel, for its list is one."""
+        """One round. Each channel of a server is read, for its list says who may read it."""
         read: set[tuple[str, str]] = set()
         for room in self._policy.rooms():
             source = self._rosters.get(room.platform)
             chat = room.primary_id or min(room.ids, default="")
-            whole = chat.partition("/")[0] if room.platform == _DISCORD else chat
-            if source is None or not chat or (room.platform, whole) in read:
+            if source is None or not chat or (room.platform, chat) in read:
                 continue
-            read.add((room.platform, whole))
+            read.add((room.platform, chat))
             try:
                 await source.roster(conversation_id=chat)
             except Exception as exc:  # noqa: BLE001 — the other rooms are still read

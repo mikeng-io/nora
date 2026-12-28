@@ -1,5 +1,150 @@
 # Changelog
 
+## [8.0.76](https://github.com/mikeng-io/nora/compare/v8.0.75...v8.0.76) (2026-12-28)
+
+
+### Features
+
+* **clearance:** close to somebody what was held of them before they joined ([b1b1026](https://github.com/mikeng-io/nora/commit/b1b102664f9488060bc9f482c5e5b5dca8b2b0ce))
+* **clearance:** leave what is closed to somebody out of the talk of their room ([812b86e](https://github.com/mikeng-io/nora/commit/812b86e5bc2aa96c6d6b8dc16c36facd2e485e37))
+
+
+### Bug Fixes
+
+* **clearance:** close what was held of somebody in the readers that were missed ([2737ac3](https://github.com/mikeng-io/nora/commit/2737ac3bc1f5e33cd37a1336e46d78ac0aa6404f))
+* **memory:** say that nobody could look when one row is asked for alone ([f1d1086](https://github.com/mikeng-io/nora/commit/f1d1086b80fff9bf038b044e20c032d157ca3a1d))
+
+## [8.0.75](https://github.com/mikeng-io/nora/compare/v8.0.74...v8.0.75) (2026-12-28)
+
+
+### Bug Fixes
+
+* **access:** let Nora herself say who may link WhatsApp again ([f43050f](https://github.com/mikeng-io/nora/commit/f43050fc8cca0d3d19e43ae963019f20c3bd9b43))
+* **access:** let only who manages credentials link WhatsApp again ([2e97c70](https://github.com/mikeng-io/nora/commit/2e97c70f3ab78ae27fa0bfd869bfb6a5549db127))
+* **access:** tell of linking again beside what else is offered ([4c473d6](https://github.com/mikeng-io/nora/commit/4c473d6877d7389f073c61b97682b75b511880a8))
+* **engagement:** limit the tries of a turn that loses its room each time ([405a766](https://github.com/mikeng-io/nora/commit/405a766651def04c93a50a1bd041654fca1ef9f4))
+* **engagement:** send a reply once after her hold ran out before the send ([bd55107](https://github.com/mikeng-io/nora/commit/bd551072e8deb9f01d8e0d3410f059ec85e1fe40))
+* **memory:** begin only a failed act again that never left ([d43b9ed](https://github.com/mikeng-io/nora/commit/d43b9ed342fb2c6016f20fd58061d6669dfef9b4))
+* **portal:** ask how WhatsApp stands once it is linked again ([c8ed979](https://github.com/mikeng-io/nora/commit/c8ed9796cfc4f53c87beb6582fcb1926eaee71a8))
+* **portal:** offer to link WhatsApp again only to who may ([be86481](https://github.com/mikeng-io/nora/commit/be86481a0743018227a3a2c5062118c3ed0f5c9a))
+
+## [8.0.74](https://github.com/mikeng-io/nora/compare/v8.0.73...v8.0.74) (2026-12-28)
+
+
+### Features
+
+* **memory:** find what lies near the meaning of a question, and say so ([2758157](https://github.com/mikeng-io/nora/commit/275815783a41a7c3a4dfbf0d3739b2221a84cf4c))
+
+
+### Bug Fixes
+
+* **memory:** the words of a question and its meaning take no place from each other ([e2a0379](https://github.com/mikeng-io/nora/commit/e2a03793a46ff3d055d5ee4dc051b3845593091a))
+* **people:** find somebody by their first name where only the full one is known ([7e5812c](https://github.com/mikeng-io/nora/commit/7e5812cfd711b04c3082faa198ada93bbcaa24b8))
+* **people:** never tell people apart by an internal id ([9effa66](https://github.com/mikeng-io/nora/commit/9effa6698a9b9c370a221e25db1f05733a5b56e1))
+* **people:** take a part of a name only to read, and only of who may be named ([d826ff0](https://github.com/mikeng-io/nora/commit/d826ff090f986e16688fc946e8e746a226e09373))
+
+## [8.0.73](https://github.com/mikeng-io/nora/compare/v8.0.72...v8.0.73) (2026-12-28)
+
+
+### Bug Fixes
+
+* **memory:** hide a message where the next release dropped the old index ([4c6f324](https://github.com/mikeng-io/nora/commit/4c6f324ad98257548ca95ced58ebaf89fcda75eb))
+* **memory:** no fault in the old index keeps a deleted message in sight ([d441427](https://github.com/mikeng-io/nora/commit/d441427d09b92896e7f75ea1ef9de64e9928ec0b))
+* **memory:** take a deleted message's words out of the old index until it goes ([e385f67](https://github.com/mikeng-io/nora/commit/e385f67f5e27f0519364b1277355de9751d10692))
+* **memory:** take a hidden message's old index lines with their edges ([0ba6da2](https://github.com/mikeng-io/nora/commit/0ba6da2f0f4c8a13b5b5f75ad4aed62646899fb8))
+
+## [8.0.72](https://github.com/mikeng-io/nora/compare/v8.0.71...v8.0.72) (2026-12-28)
+
+
+### Bug Fixes
+
+* **instance:** prepare a release host whose own files lie over the web app or Ory ([e759a1b](https://github.com/mikeng-io/nora/commit/e759a1b56fb18606be19305acb79b6a7e5d210ef))
+
+## [8.0.71](https://github.com/mikeng-io/nora/compare/v8.0.70...v8.0.71) (2026-12-28)
+
+
+### Features
+
+* **cli:** count the files only a bridge holds as a command of nora ([87d93b7](https://github.com/mikeng-io/nora/commit/87d93b7646a8370839ee9f5cdf53cfd2b94aab8e))
+* **cognition:** bring Clearance back, to go in with the Discord repair ([ee94a75](https://github.com/mikeng-io/nora/commit/ee94a7571e35ee62c89febf2d17efec8a9f4df86))
+* **location:** where somebody is asks Clearance as a note does ([b46d7a1](https://github.com/mikeng-io/nora/commit/b46d7a143e7469c967db33fdaca0eda12e3f847f))
+
+
+### Bug Fixes
+
+* **bridges:** clear nothing before it is allowed, and count by age what only a bridge has ([f8471fe](https://github.com/mikeng-io/nora/commit/f8471fe290c07b42ea2e299f1f83b6986a74066b))
+* **bridges:** count every file a bridge holds, and never fill the disk with a copy ([58a226f](https://github.com/mikeng-io/nora/commit/58a226f2c581a00fcd4a5a1f469f9f1400f5f126))
+* **bridges:** let go of what Nora has finished with after seven days ([1b9d524](https://github.com/mikeng-io/nora/commit/1b9d524edb2acd383d21c0793d71995f72f5ff7a))
+* **deploy:** keep the passwords of Redis out of its command ([5814296](https://github.com/mikeng-io/nora/commit/5814296ccb222692ae193420bb5eaca59c475aed))
+* **discord:** mention only who may read the channel ([b78fcbf](https://github.com/mikeng-io/nora/commit/b78fcbfc724c71c5c06308e24e3acf0fde163149))
+* **discord:** tell who may read a channel, not who is on its server ([e7feef4](https://github.com/mikeng-io/nora/commit/e7feef4194aa21ee6d615a8382b1a0afaacc57eb))
+* **location:** say that a list could not be read, and ask before a saved place is named ([4aed937](https://github.com/mikeng-io/nora/commit/4aed93796db86c5fb0cee843dc1cafc7983310df))
+* **location:** the tools say so when they could not read who is here ([e1c6b0b](https://github.com/mikeng-io/nora/commit/e1c6b0bf8f5675a7810b82920564338aec67b440))
+* **platform:** ask of one room who is in it, everywhere a list is used ([0004699](https://github.com/mikeng-io/nora/commit/000469905b82eb218448d5e6a2856b918c101568))
+* **whatsapp-bridge:** measure and read the journal through one open file ([f3b9845](https://github.com/mikeng-io/nora/commit/f3b98456d2b3783e8b9abbcdfd9d726a5d116980))
+* **whatsapp-bridge:** write the journal's copy through one open file ([8e13a58](https://github.com/mikeng-io/nora/commit/8e13a58cc861d581313a3d1a5c8a54f21d30c947))
+
+## [8.0.70](https://github.com/mikeng-io/nora/compare/v8.0.69...v8.0.70) (2026-12-28)
+
+
+### Features
+
+* **calls:** name a face Nora does not know, for the call only ([338eace](https://github.com/mikeng-io/nora/commit/338eace1338497fe0f03d9419b87ea0fa29cc8fa))
+
+
+### Bug Fixes
+
+* **calls:** compare a name with the caller's own unit alone ([d6c8609](https://github.com/mikeng-io/nora/commit/d6c8609c92713c439d1ab8d9b4e118778a221a72))
+* **calls:** keep another name off a face that may be the caller's own ([d2d0ea0](https://github.com/mikeng-io/nora/commit/d2d0ea0e471d95eeeb4f14f290f36dbdc400f01f))
+
+## [8.0.69](https://github.com/mikeng-io/nora/compare/v8.0.68...v8.0.69) (2026-12-28)
+
+
+### Bug Fixes
+
+* **calls:** count how late a page is only from a line that sounded ([8122923](https://github.com/mikeng-io/nora/commit/8122923fded47a9c6d02bd82bc601c6642e1c096))
+* **calls:** keep a slow disk out of her voice in a live call ([2f91fa1](https://github.com/mikeng-io/nora/commit/2f91fa1caf17ea70d24360b0f15024f5f3f94b5e))
+* **calls:** show words that were read before their sound came ([2d4909c](https://github.com/mikeng-io/nora/commit/2d4909c6117ebd4fa008f5f6ce998f842afbb3ef))
+
+## [8.0.68](https://github.com/mikeng-io/nora/compare/v8.0.67...v8.0.68) (2026-12-28)
+
+
+### Bug Fixes
+
+* **cognition:** take Clearance back out of every read until Discord is right ([8effe5a](https://github.com/mikeng-io/nora/commit/8effe5a5b7b860be45fa2de26c03d0fc36537a6c))
+
+## [8.0.67](https://github.com/mikeng-io/nora/compare/v8.0.66...v8.0.67) (2026-12-28)
+
+
+### Features
+
+* **memory:** the graph asks Clearance who may know what ([cff9653](https://github.com/mikeng-io/nora/commit/cff96532c53882e28894ce7af5a1e12e87375033))
+
+
+### Bug Fixes
+
+* **memory:** a person whose two identities were just joined keeps their whole web chat ([ba45924](https://github.com/mikeng-io/nora/commit/ba45924eaceac87cca9d3c42f0df97e0575aa3e9))
+* **memory:** a suspended person's chat stays private, and a former id opens one's own ([e748b56](https://github.com/mikeng-io/nora/commit/e748b5651833947919cc112028c9f2e544aad98c))
+* **memory:** people nobody registered close no location, and a room's address says if it is private ([7d3e4cf](https://github.com/mikeng-io/nora/commit/7d3e4cf44ba31ffa425f52f435c6e1e624ca644f))
+* **memory:** where somebody is counts as something they said in their groups ([3a0b921](https://github.com/mikeng-io/nora/commit/3a0b921105edfabcafedbee8c574a32c9a8c612a))
+* **memory:** who is in a room is never taken from who may look at it ([4c9ea5d](https://github.com/mikeng-io/nora/commit/4c9ea5d9d399ca11a6f08c4221ca60cb09fc2103))
+
+## [8.0.66](https://github.com/mikeng-io/nora/compare/v8.0.65...v8.0.66) (2026-12-28)
+
+
+### Features
+
+* **registry:** name groups, servers and rooms by an id nobody chose ([1805c8a](https://github.com/mikeng-io/nora/commit/1805c8abb7cd39d714b4dbfcfd8629d01f3b054b))
+
+
+### Bug Fixes
+
+* **instance:** ask the object store without waiting for the end of an input ([50313d3](https://github.com/mikeng-io/nora/commit/50313d3bedf386b7bf4581ae0109b1ec0ffca16f))
+* **portal:** cure what no part of the web app's work took ([25b8c99](https://github.com/mikeng-io/nora/commit/25b8c994690c16fb0e855f3588718c9590c1f3bd))
+* **portal:** make button names hold the words on the button ([1c5a1aa](https://github.com/mikeng-io/nora/commit/1c5a1aa381a3d8b26658cbdeb00ce4048cdf2250))
+* **portal:** name the panel menu as a landmark and skip no heading level ([df2ca7f](https://github.com/mikeng-io/nora/commit/df2ca7fa73e3b2e5e80aeb7e61b59a8135e83799))
+* **registry:** keep one id through a copy, and ask for PostgreSQL 18 ([3886387](https://github.com/mikeng-io/nora/commit/38863877f8ab8f3f8d7df466c1184ef783b7f773))
+
 ## [8.0.65](https://github.com/mikeng-io/nora/compare/v8.0.64...v8.0.65) (2026-12-28)
 
 

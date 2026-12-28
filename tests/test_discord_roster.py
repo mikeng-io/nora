@@ -1,25 +1,17 @@
-"""`DiscordRoster` — the guild members read the room-scoped tools resolve in.
+"""A Discord server's list through REST, and who of a held list may read one channel.
 
-The shared behaviour lives in `tests/contract/test_roster_source_contract.py`,
-which this implementation passes alongside `SignalRoster` and the fake.
-What is here is what only Discord has: four distinct REFUSAL branches, each of
-which must answer `available=False` rather than an empty roster.
-
-That distinction is the whole safety property. `Roster.available` exists
-because an unreachable source and an empty room would otherwise be the same
-value, and every room-scoped tool would answer «there is nobody here» when the
-truth is «I could not look». Under R-5 the second is the only honest answer,
-and it is the one an operator can act on.
-
-The fake below answers like the REAL endpoint, including its wrong-call shapes
-— 403 for a missing privileged intent, 404 for a guild the bot is not in, 500
-for an outage — rather than one status for everything.
+Each of four refusals must answer unavailable rather than an empty list: every room-scoped tool
+would answer «there is nobody here» when the truth is «I could not look». The fake answers like the
+real endpoint, wrong calls too: 403 for a missing privileged intent, 404 for a server the bot is
+not in, 500 for an outage.
 """
 
 from __future__ import annotations
 
 import logging
+from types import SimpleNamespace
 
+import discord
 import pytest
 from aiohttp import web
 
@@ -30,10 +22,16 @@ from nora.platform.discord.listener import DiscordListener
 from nora.platform.discord.roster import (
     MAX_MEMBERS_PER_PAGE,
     DiscordRoster,
+    HeldRoster,
+    channel_readers,
     held_member_rows,
-    held_roster,
 )
-from tests.fakes import FakeDiscordClient, FakeDiscordGuild, FakeDiscordMember
+from tests.fakes import (
+    FakeDiscordChannel,
+    FakeDiscordClient,
+    FakeDiscordGuild,
+    FakeDiscordMember,
+)
 
 GUILD = "100000000000000203"
 CHANNEL = "100000000000000204"
@@ -70,33 +68,16 @@ def _roster(server) -> DiscordRoster:
     return DiscordRoster("tok", base_url=str(server.make_url("")).rstrip("/"))
 
 
-async def test_the_guild_half_of_the_conversation_id_is_what_is_read(api):
-    """`conversation_id` is `"<guild_id>/<channel_id>"`. Discord exposes no
-    per-channel membership endpoint, so the GUILD is what can be read — and
-    addressing the channel id here would 404 against a guild route."""
-    api.state["members"] = [{"user": {"id": "1"}}]
-
-    roster = await _roster(api).roster(conversation_id=ROOM)
-
-    assert roster.available is True
-    assert api.state["calls"] == [GUILD], "the guild half, not the channel half"
-
-
-async def test_one_frozenset_per_member_holding_the_snowflake(api):
-    """One id form per account, and it is the immutable snowflake. The username
-    is deliberately absent — it is not a matchable identity on any platform,
-    because its owner can change it."""
+async def test_a_servers_list_is_its_member_rows(api):
     api.state["members"] = [
         {"user": {"id": "100000000000000001", "username": "someone"}},
         {"user": {"id": "100000000000000002", "username": "other"}},
     ]
 
-    roster = await _roster(api).roster(conversation_id=ROOM)
+    rows = await _roster(api).guild_members(GUILD)
 
-    assert set(roster.members) == {
-        frozenset({"100000000000000001"}),
-        frozenset({"100000000000000002"}),
-    }
+    assert rows == api.state["members"]
+    assert api.state["calls"] == [GUILD]
 
 
 async def test_a_forbidden_read_names_the_missing_intent_in_the_log(api, caplog):
@@ -107,10 +88,9 @@ async def test_a_forbidden_read_names_the_missing_intent_in_the_log(api, caplog)
     api.state["status"] = 403
 
     with caplog.at_level(logging.ERROR, logger="nora.discord.roster"):
-        roster = await _roster(api).roster(conversation_id=ROOM)
+        rows = await _roster(api).guild_members(GUILD)
 
-    assert roster.available is False
-    assert roster.members == ()
+    assert rows is None
     assert any(
         "roster read forbidden" in r.message and "GUILD_MEMBERS" in r.message
         for r in caplog.records
@@ -120,47 +100,40 @@ async def test_a_forbidden_read_names_the_missing_intent_in_the_log(api, caplog)
 async def test_an_http_error_is_unavailable_not_an_empty_room(api):
     api.state["status"] = 500
 
-    roster = await _roster(api).roster(conversation_id=ROOM)
+    rows = await _roster(api).guild_members(GUILD)
 
-    assert roster.available is False
-    assert roster.members == ()
+    assert rows is None
 
 
 async def test_a_server_repeating_the_same_full_page_refuses_the_whole_read(api):
     """A server ignoring the cursor cannot establish a complete roster."""
     api.state["members"] = [{"user": {"id": str(i + 1)}} for i in range(MAX_MEMBERS_PER_PAGE)]
 
-    roster = await _roster(api).roster(conversation_id=ROOM)
+    rows = await _roster(api).guild_members(GUILD)
 
-    assert roster.available is False
-    assert roster.members == ()
+    assert rows is None
 
 
 @pytest.mark.parametrize("bad", [
-    "", "no-slash", "/100000000000000205", "100000000000000203/",
-    f"../users/@me/{CHANNEL}", f"{GUILD}?limit=1/{CHANNEL}", f"{GUILD}%2F..%2Fx/{CHANNEL}",
-    f"\u0661\u0662/{CHANNEL}", f"+{GUILD}/{CHANNEL}",
+    "", "no-id", "../users/@me", f"{GUILD}?limit=1", f"{GUILD}%2F..%2Fx", "\u0661\u0662",
+    f"+{GUILD}",
 ])
-async def test_a_malformed_conversation_id_is_unavailable_and_never_reaches_the_network(
+async def test_a_malformed_server_id_is_unavailable_and_never_reaches_the_network(
     api, bad,
 ):
-    """A wiring fault, not an empty room — and it must not be attempted: a guild
-    half that is not a snowflake never becomes part of a request path."""
-    roster = await _roster(api).roster(conversation_id=bad)
+    """An id that is not a snowflake never becomes part of a request path."""
+    rows = await _roster(api).guild_members(bad)
 
-    assert roster.available is False
+    assert rows is None
     assert api.state["calls"] == []
     assert api.state["stray"] == []
 
 
 async def test_an_unreachable_api_never_raises():
-    """`RosterSource.roster` is documented never to raise: the caller is a tool
-    inside a live turn, and an exception there has nobody to report to."""
-    roster = await DiscordRoster("tok", base_url="http://127.0.0.1:1", timeout_seconds=0.2).roster(
-        conversation_id=ROOM
-    )
+    roster = DiscordRoster("tok", base_url="http://127.0.0.1:1", timeout_seconds=0.2)
+    rows = await roster.guild_members(GUILD)
 
-    assert roster.available is False
+    assert rows is None
 
 
 async def test_a_non_list_body_is_unavailable(api):
@@ -168,9 +141,9 @@ async def test_a_non_list_body_is_unavailable(api):
     not an empty guild."""
     api.state["body"] = {"message": "unexpected"}
 
-    roster = await _roster(api).roster(conversation_id=ROOM)
+    rows = await _roster(api).guild_members(GUILD)
 
-    assert roster.available is False
+    assert rows is None
 
 
 async def test_a_member_row_with_no_usable_id_is_reported_not_silently_dropped(api, caplog):
@@ -183,10 +156,9 @@ async def test_a_member_row_with_no_usable_id_is_reported_not_silently_dropped(a
     ]
 
     with caplog.at_level(logging.ERROR, logger="nora.discord.roster"):
-        roster = await _roster(api).roster(conversation_id=ROOM)
+        rows = await _roster(api).guild_members(GUILD)
 
-    assert roster.available is False
-    assert roster.members == ()
+    assert rows is None
     assert any("malformed member rows" in r.message for r in caplog.records)
 
 
@@ -201,6 +173,7 @@ BOT = "100000000000000002"
 
 def _guild(**overrides) -> FakeDiscordGuild:
     guild = FakeDiscordGuild(int(GUILD))
+    guild.channels.append(FakeDiscordChannel(int(CHANNEL), "general", guild, 0))
     guild.add_member(FakeDiscordMember(int(ALICE))).nick = "Alice"
     guild.add_member(FakeDiscordMember(int(BOT))).bot = True
     for name, value in overrides.items():
@@ -219,12 +192,61 @@ async def _connected(client: FakeDiscordClient) -> DiscordListener:
     return listener
 
 
+async def _held(client, listener, room):
+    return await HeldRoster(lambda: client, lambda: listener).roster(conversation_id=room)
+
+
+async def test_whoever_may_not_read_a_channel_is_on_the_servers_list_and_not_in_it():
+    guild = _guild()
+    guild.channels[0].closed_to.add(int(BOT))
+    gateway = FakeDiscordClient([guild])
+
+    roster = await _held(gateway, await _connected(gateway), ROOM)
+
+    assert set(roster.members) == {frozenset({ALICE}), frozenset({BOT})}
+    assert roster.outside == {BOT}
+
+
+@pytest.mark.parametrize("fault", ["private thread", "of another server", "its channel not held"])
+async def test_a_channel_whose_readers_cannot_be_told_has_no_list(fault):
+    guild = _guild()
+    [channel] = guild.channels
+    gateway = FakeDiscordClient([guild])
+    if fault == "private thread":
+        channel.type.value = 12
+    elif fault == "of another server":
+        channel.guild = FakeDiscordGuild(int(GUILD) + 1)
+    else:
+        def unheld(_member):
+            raise discord.ClientException("Parent channel not found")
+
+        channel.permissions_for = unheld
+
+    listener = await _connected(gateway)
+    assert channel_readers(gateway, listener, ROOM) is None
+    assert (await _held(gateway, listener, ROOM)).available is False
+
+
+async def test_a_role_is_waited_for_until_it_is_there_or_was_deleted():
+    """Its members keep a deleted role in what the client holds, for as long as it runs."""
+    guild = _guild()
+    guild.channels[0].closed_to.add(int(BOT))
+    guild.get_member(int(BOT))._roles = (77,)
+    gateway = FakeDiscordClient([guild])
+    listener = await _connected(gateway)
+    assert (await _held(gateway, listener, ROOM)).available is False
+
+    await gateway._handlers["on_guild_role_delete"](SimpleNamespace(id=77))
+
+    assert (await _held(gateway, listener, ROOM)).outside == {BOT}
+
+
 async def test_a_loaded_guild_answers_its_members_from_the_held_list():
     gateway = FakeDiscordClient([_guild()])
 
-    roster = held_roster(gateway, await _connected(gateway), ROOM)
+    roster = await _held(gateway, await _connected(gateway), ROOM)
 
-    assert roster.available is True
+    assert roster.available is True and roster.outside == frozenset()
     assert set(roster.members) == {frozenset({ALICE}), frozenset({BOT})}
 
 
@@ -263,7 +285,7 @@ async def test_a_held_list_that_is_not_the_whole_guild_is_unavailable(guild):
     gateway = FakeDiscordClient([guild])
     listener = await _connected(gateway)
 
-    assert held_roster(gateway, listener, ROOM).available is False
+    assert (await _held(gateway, listener, ROOM)).available is False
     assert held_member_rows(gateway, listener, GUILD) is None
 
 
@@ -272,10 +294,10 @@ async def test_a_disconnected_gateway_is_unavailable_until_it_resumes():
     listener = await _connected(gateway)
 
     await gateway._handlers["on_disconnect"]()
-    assert held_roster(gateway, listener, ROOM).available is False
+    assert (await _held(gateway, listener, ROOM)).available is False
 
     await gateway._handlers["on_resumed"]()
-    assert held_roster(gateway, listener, ROOM).available is True
+    assert (await _held(gateway, listener, ROOM)).available is True
 
 
 async def test_a_guild_outage_is_stale_until_the_next_full_ready():
@@ -285,24 +307,25 @@ async def test_a_guild_outage_is_stale_until_the_next_full_ready():
 
     await gateway._handlers["on_guild_unavailable"](_guild())
     await gateway._handlers["on_resumed"]()
-    assert held_roster(gateway, listener, ROOM).available is False
+    assert (await _held(gateway, listener, ROOM)).available is False
     assert held_member_rows(gateway, listener, GUILD) is None
 
     await gateway._handlers["on_ready"]()
-    assert held_roster(gateway, listener, ROOM).available is True
+    assert (await _held(gateway, listener, ROOM)).available is True
 
 
 @pytest.mark.parametrize(
     "conversation_id",
     [pytest.param(GUILD, id="no-channel-half"),
-     pytest.param(f"100000000000000999/{CHANNEL}", id="guild-not-held")],
+     pytest.param(f"100000000000000999/{CHANNEL}", id="guild-not-held"),
+     pytest.param(f"{GUILD}/100000000000000998", id="channel-not-held")],
 )
 async def test_a_room_the_held_list_cannot_name_is_unavailable(conversation_id):
     gateway = FakeDiscordClient([_guild()])
 
-    assert held_roster(gateway, await _connected(gateway), conversation_id).available is False
+    assert (await _held(gateway, await _connected(gateway), conversation_id)).available is False
 
 
-def test_no_client_or_listener_is_unavailable():
-    assert held_roster(None, None, ROOM).available is False
+async def test_no_client_or_listener_is_unavailable():
+    assert (await _held(None, None, ROOM)).available is False
     assert held_member_rows(FakeDiscordClient([_guild()]), None, GUILD) is None

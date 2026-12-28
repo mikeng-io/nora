@@ -18,7 +18,7 @@ from nora.testing import FakeRecordStore
 
 @dataclass
 class _FakeDeps:
-    audit: FakeRecordStore = field(default_factory=FakeRecordStore)
+    record_store: FakeRecordStore = field(default_factory=FakeRecordStore)
     persons: Persons = field(default_factory=lambda: Persons(by_person={}, index={}))
 
 
@@ -44,7 +44,7 @@ async def test_know_seeds_roster_senders_for_production_name_projection() -> Non
         Message("other platform", name="Elsewhere", person="no_account"),
         Message("historical person id", name="Old Profile", person="ada_before"),
     )))  # type: ignore[arg-type]
-    rows = await subject.deps.audit.recent(conversation_id="g1", limit=10)
+    rows = await subject.deps.record_store.recent(conversation_id="g1", limit=10)
     named = subject.deps.persons.name_transcript(rows, platform="signal")
     assert named[0].sender_id == "+85222222222"
     assert named[0].person_name == "Ada Roster"

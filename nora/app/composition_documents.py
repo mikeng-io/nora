@@ -23,7 +23,7 @@ class ServiceWiring:
 
 
 def service(
-    allowlist: Any, audit: Any, cfg: Any, clock: Any,
+    allowlist: Any, record_store: Any, cfg: Any, clock: Any,
     cognition_context_screen: Any, cognition_shared_document_room: Any, content_checks: Any,
     documents_store: Any, media_objects: Any, metrics: Any, persons: Any,
     route_client: Any, engine: Any, access: Any = None, managed: Any = None,
@@ -34,7 +34,7 @@ def service(
     registration = engine.get_execution_options()["item_registration"]
     document_service = DocumentService(
         store=documents_store,
-        records=audit,
+        records=record_store,
         media=media_objects,
         media_window=cfg.store.context_window + TRANSCRIPT_READ_MAX,
         room_ids=_room_ids_of(allowlist),

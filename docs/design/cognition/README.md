@@ -90,7 +90,7 @@ They are joined, and the joins make it a mind:
 |---|---|---|
 | **Cognitive Graph** | the state: beliefs, desires, intentions and the events under them, as rows and edges, each with a basis, a scope and provenance | [graph](graph.md), [claims](claims.md), [storage](storage.md) |
 | **Cognitive Cycle** | how the state moves: what happens lands among what is held, is understood, leads to an act, and returns | [Cognitive Cycle](cycle.md) |
-| **loops** | the process that runs the cycle: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [query engine](query-engine.md), [retrieval](retrieval.md), [surface](surface.md) |
+| **loops** | the process that runs the cycle: the engagement and reflection loops, each running the OODAS stages as passes | [loops](loop.md), [context](context.md), [observation](observation.md), [query engine](query-engine.md), [write engine](write-engine.md), [retrieval](retrieval.md), [surface](surface.md) |
 | **executors** | the runtimes that run passes and actions | [execution](execution.md) |
 | **doctrine** | authored law, seed and practice, outside the graph | [boundaries](boundaries.md) |
 
@@ -104,16 +104,19 @@ part is [emergence](emergence.md).
 | [graph](graph.md) | basis and scope, the planes, five kinds, intentions, edges, presentations |
 | [claims](claims.md) | profile parts, situations, how a claim ends, the belief and its label, what something new does, support and precedence, disputes and decay |
 | [Cognitive Cycle](cycle.md) | the movements, initiative, where her wants come from, growing, the area |
-| [relations](relations.md) | what is between people: how it is held, learned by trying, and comes to mind before she speaks |
+| [relations](relations.md) | what is between entities, shown for people, where it is hardest to see: how it is held, learned by trying, and comes to mind before she speaks |
+| [acquaintances](acquaintances.md) | people she knows of who are not registered: how one is held, who may know it, what happens when they join |
 | [expecting](expecting.md) | what a belief expects, how she finds out by herself that she was wrong, and how far a correction reaches |
+| [the story](story.md) | what both loops are given: every source in one account, what it is made of, orientation, knowing and saying |
 | [reflection](reflection.md) | how one reflection runs the cycle: gather, notice, think, settle; looking around by herself; putting her own mind in order |
 | [acts](acts.md) | the act envelope; delegated work |
+| [write engine](write-engine.md) | the store part every writer uses, and the checks for what Nora proposes and people ask |
 | [storage](storage.md) | per-kind tables with shared planes and one edge table, as the truth |
 | [loops](loop.md) | OODAS, the engagement and reflection loops, what Nora will, can and did do, actions, passes, what a pass leaves, following up across passes, what keeps them open |
 | [context](context.md) | the four context layers and the presentation blocks for both loops |
 | [observation](observation.md) | sources, aggregates, deeds, stimuli |
 | [query engine](query-engine.md) | the one component every graph read goes through, and what a read may cost |
-| [retrieval](retrieval.md) | one read semantics for prefetch and read tools |
+| [retrieval](retrieval.md) | one read semantics for prefetch and read tools; the walk and nearness |
 | [surface](surface.md) | the instruction, tool classes, tools per pass, admission |
 | [execution](execution.md) | executors, tool calls and their wait window, waking, replay, time, settlement, tracing |
 | [wake policy](wake-policy.md) | canonical intake emission dispositions and per-source wake rules shared by live evaluation and replay |
@@ -123,6 +126,8 @@ part is [emergence](emergence.md).
 
 ## Invariants
 
+- **The graph is about entities, and a person is one kind of entity** beside a place, a project, a game or a matter. All are
+  held, walked and asked about in the same way. Only who may know something is decided by people.
 - Every row carries one basis and one scope; nothing else classifies it.
 - Each stage writes only its own basis; study's two bases have two writers.
 - The model proposes inferred and committed rows; code admits them. Code

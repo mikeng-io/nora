@@ -36,11 +36,10 @@ from nora.agent.toolkit.transcript import (
 from nora.agent.turn_recording import record_requirement
 from nora.domain.graph_registration import may_disclose
 from nora.domain.identity import room_handle
+from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
-    LiveRoom,
     room_key,
 )
-from nora.domain.lineage import message as message_lineage
 from nora.domain.observations import (
     UNSUPPORTED_KINDS,
     SourceEvent,
@@ -178,6 +177,7 @@ async def _read_other_transcript(deps, room, limit, before, kind, room_source_ev
         chat=(deps.room.platform, deps.bound_conversation_id),
         limit=limit,
         before=before,
+        closed_lines=deps.closed_lines,
         display_name=deps.display_name,
         media_join=deps.media_join,
         metrics=deps.metrics,
@@ -492,10 +492,7 @@ async def _room_profiles(c) -> tuple[dict[str, str], ...]:
     view = await c.room.scope()
     scope = c.pass_scope
     reading = scope.room if scope is not None else ReadingRoom(
-        c.room.platform, c.bound_conversation_id,
-        LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                 view.available, view.degraded),
-    )
+        c.room.platform, c.bound_conversation_id, view.live())
     subjects: dict[tuple[PointerKind, str], str] = {
         ("room", room_key(r.platform, r.conversation_id)): room_key(r.platform, r.conversation_id)
         for r in c.unit.rooms
@@ -638,6 +635,7 @@ async def _other_transcript__unit(c):
             before_ts=c.before_ts,
             as_of_ms=c.as_of_ms,
             kind=c.kind,
+            closed=await c.closed_lines(),
         )
         c.rows = await _name_rows(c.persons, c.identity_room, c.rows, platform=c.target.platform,
                                   conversation_id=c.target.conversation_id)

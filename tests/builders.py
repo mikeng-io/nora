@@ -9,9 +9,12 @@ from __future__ import annotations
 
 import re
 import shutil
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.config import (
     Config,
     LimitsConfig,
@@ -19,8 +22,29 @@ from nora.config import (
     TracingConfig,
 )
 from nora.config import load as _load_config
+from nora.policy import Conversation, Policy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def room_lineage(
+    persons: Any, conversation_id: str, *, circles: Iterable[Any] = (), location: bool = True,
+    people: Iterable[str] | None = None, platform: str = "signal", unit: str = "unit",
+    elsewhere: Iterable[str] = (),
+) -> LineagePolicy:
+    """What the tools of one group ask Clearance with: its people are those of `circles` unless
+    named, and `location` is its switch. `elsewhere` are in a second group, where it is on."""
+    circles = tuple(circles)
+    listed = (people if people is not None
+              else {person for circle in circles for person in circle.person_ids})
+    room = Conversation(platform, frozenset({conversation_id}), frozenset(listed),
+                        primary_id=conversation_id, unit=unit, location=location)
+    second = Conversation(platform, frozenset({"second"}), frozenset(elsewhere),
+                          primary_id="second", unit=unit, location=True)
+    rooms = (room, second) if second.persons else (room,)
+    policy = Policy(rooms, _by_id={(platform, r.primary_id): r for r in rooms}, _primary=unit)
+    return LineagePolicy.from_policy(
+        policy, circles=circles, access=IdentityAccess.for_files(persons, policy))
 
 
 def _with(obj: Any, path: str, value: Any) -> Any:

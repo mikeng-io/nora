@@ -30,13 +30,13 @@ class EnabledWiring:
 
 
 def enabled(
-    allowlist: Any, audit: Any, cfg: Any, dreamer_instructions: Any,
+    allowlist: Any, record_store: Any, cfg: Any, dreamer_instructions: Any,
     metrics: Any, model_client_for: Any, persons: Any, reasoning_strip_store: Any,
     registry: Any, rosters: Any, route_model: Any, tier: Any, tool_registry: Any,
     access: Any = None,
 ) -> EnabledWiring:
     rt = _dreamer_runtime(
-        allowlist=allowlist, audit=audit, cfg=cfg,
+        allowlist=allowlist, record_store=record_store, cfg=cfg,
         metrics=metrics, model_client_for=model_client_for,
         persons=persons, access=access,
         reasoning_strip_store=reasoning_strip_store, registry=registry,
@@ -88,7 +88,7 @@ def dreamer_model_source(cfg: Any, tier: Any, dream_model: str, client: Any) -> 
 
 
 def _dreamer_runtime(
-    allowlist: Any, audit: Any, cfg: Any,
+    allowlist: Any, record_store: Any, cfg: Any,
     metrics: Any, model_client_for: Any, persons: Any,
     reasoning_strip_store: Any, registry: Any, rosters: Any, route_model: Any,
     tier: Any, tool_registry: Any, access: Any,
@@ -97,7 +97,7 @@ def _dreamer_runtime(
     dream_model = route_model("dreamer", cfg.dreamer_model())
     dream_models = dreamer_model_source(cfg, tier, dream_model, model_client_for("dreamer"))
     dream_tools = _dream_tool_source(
-        allowlist=allowlist, audit=audit, cfg=cfg,
+        allowlist=allowlist, record_store=record_store, cfg=cfg,
         metrics=metrics, persons=persons,
         registry=registry, rosters=rosters, tool_registry=tool_registry, access=access,
     )

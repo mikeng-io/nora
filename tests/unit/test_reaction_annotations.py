@@ -26,7 +26,7 @@ from nora.domain.models import (
     fold_reactions,
     states_from_standing,
 )
-from nora.infra.sql.audit import reaction_states
+from nora.infra.sql.record_store import reaction_states
 from nora.testing import FakeRecordStore
 
 NOW = datetime(2026, 10, 31, 12, 0, tzinfo=UTC)
@@ -235,9 +235,9 @@ async def test_the_reaction_read_reduces_in_sql_and_bounds_what_it_transfers(
     by arrival id), the metadata is grouped beside the targets, and the
     standing read is capped: a target the cap reached reads `partial` with
     its REAL recorded count, its counts withheld — never a folded prefix."""
-    import nora.infra.sql.audit as audit
+    import nora.infra.sql.record_store as record_store
 
-    monkeypatch.setattr(audit, "REACTION_STATES_MAX", 3)
+    monkeypatch.setattr(record_store, "REACTION_STATES_MAX", 3)
     conn = _Conn([[
         SimpleNamespace(tag="m", mid=1, a=4, b=30, c=3, d=0),
         SimpleNamespace(tag="s", mid=1, a=1, b=30, c=100, d=0, e="a", f="👍"),

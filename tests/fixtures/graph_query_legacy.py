@@ -271,7 +271,7 @@ async def _legacy_consumer_cases(world):
     from nora.domain.models import Quote
     from nora.engagement.context import TranscriptInjection
     from nora.engagement.graph_context import EngagementGraph
-    from nora.infra.sql.audit import SqlRecordStore
+    from nora.infra.sql.record_store import SqlRecordStore
     from nora.infra.sql.schema import MESSAGES
     from nora.memory import ActAuthority, act_pass, wire
     from nora.memory.domain.pass_declarations import declaration
@@ -296,7 +296,7 @@ async def _legacy_consumer_cases(world):
     people = replace(world.persons, index=index)
     access = IdentityAccess.for_files(people, world.policy)
     context_reader = TranscriptInjection(
-        audit=SqlRecordStore(world.engine), persons=people, context_window=10,
+        record_store=SqlRecordStore(world.engine), persons=people, context_window=10,
         metrics=Metrics(), policy=world.policy, access=access,
     )
     incoming = replace(

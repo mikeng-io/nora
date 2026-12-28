@@ -11,7 +11,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.ports import ToolSpec
-from nora.agent.room import Room, RoomView, find_by_name
+from nora.agent.room import Room, RoomView, who_is_meant
 from nora.agent.security import scan_identifiers
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import (
@@ -21,7 +21,7 @@ from nora.agent.toolkit.results import (
     _with_note,
 )
 from nora.agent.toolkit.spec import _spec
-from nora.domain.lineage import LiveRoom, RoomFacts, room_key
+from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
 from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
@@ -100,10 +100,7 @@ class GraphReadTools:
         if scope is None and (room is None or view is None):
             return {"status": "unavailable", "note": "The graph reader is unavailable."}
         reading = scope.room if scope is not None else ReadingRoom(
-            room.platform, conversation_id,
-            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                     view.available, view.degraded),
-        )
+            room.platform, conversation_id, view.live())
         concerns = scope.concerns if scope is not None else frozenset()
         subject_note = ""
         identity_id = None
@@ -204,7 +201,8 @@ class GraphReadTools:
                 or room.platform != held.reading.platform
                 or not here.is_room(conversation_id) or not view.available):
             raise RetrievalUnavailableError("person_lookup_unavailable")
-        matches = tuple(p for p in view.people if p.person_id == name) or view.find(name)
+        matches = tuple(p for p in view.people if p.person_id == name) or who_is_meant(
+            view.people, name)
         if here.persons is not None or here.unnamed:
             members = {target.canonical(member) for member in here.persons or here.in_room}
             matches = tuple(p for p in matches if target.canonical(p.person_id) in members)
@@ -214,7 +212,6 @@ class GraphReadTools:
         self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
         here: Sequence[PersonRef] = (),
     ) -> tuple[PersonRef, ...]:
-        matches = {}
         groups = [here]
         try:
             for facts in rooms:
@@ -222,12 +219,11 @@ class GraphReadTools:
                     groups.append(await self._access.room_refs(facts.platform, facts.primary_id))
         except Exception as exc:
             raise RetrievalUnavailableError(read_cause(exc)) from exc
-        for people in groups:
-            for person in people:
-                if person.person_id == name:
-                    return (person,)
-            matches.update((person.person_id, person) for person in find_by_name(people, name))
-        return tuple(matches.values())
+        everyone = [person for people in groups for person in people]
+        for person in everyone:
+            if person.person_id == name:
+                return (person,)
+        return tuple({p.person_id: p for p in who_is_meant(everyone, name)}.values())
 
     async def transcript_history(
         self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime,
@@ -241,10 +237,7 @@ class GraphReadTools:
         now = clock or now
         view = await room.scope()
         reading = scope.room if scope is not None else ReadingRoom(
-            room.platform, conversation_id,
-            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                     view.available, view.degraded),
-        )
+            room.platform, conversation_id, view.live())
         concerns = scope.concerns if scope is not None else frozenset()
         if not words.strip():
             return {
@@ -254,7 +247,7 @@ class GraphReadTools:
         try:
             start = datetime.fromtimestamp(0, tz=UTC)
             bounds = RetrievalBounds(0, 1, 20, start, now)
-            anchors = RetrievalAnchors(exact_terms=(words,), kind="message")
+            anchors = RetrievalAnchors(exact_terms=(words,), kind="message", this_room=True)
             time = GraphReadTime(now, clock, historical, SeedWindow(start, now))
             budget = GraphReadBudget(
                 anchors=32, candidates=128, revision_hops=8, edges=256, rows=128,
@@ -267,6 +260,7 @@ class GraphReadTools:
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:
                     exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
+                    scan_complete = scan_complete and not read.left_out
                     selected = exact[: bounds.rows]
                     rows = await load_selected(
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
@@ -279,7 +273,7 @@ class GraphReadTools:
                 "partial" if not output_complete else
                 "ok" if rows else "nothing_found",
                 bounds, rows,
-                cause="aggregate_input_revoked" if missing else None,
+                cause="aggregate_input_revoked" if missing else read.left_out,
                 match_count=count if output_complete else None,
                 match_count_at_least=None if output_complete else count,
                 coverage=coverage,
@@ -405,6 +399,11 @@ def _read_payload(
         note += " Some computed rows depend on evidence that is no longer available."
     if result.raw_fallback:
         note += " Showing items because no derived row matched."
+    if near := [handles[row.graph_id] for row in selected if row.graph_id in result.near]:
+        note += (
+            f" Found by a near meaning and not by the words: {', '.join(near)}. Read what each"
+            " says before you take it for an answer; if none answers, you found nothing."
+        )
     omitted = len(result.rows) - len(selected)
     if already_in_pass:
         note += f" {sum(not row.already_shown for row in selected)} rows are new to this pass."

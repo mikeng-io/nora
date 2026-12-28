@@ -51,14 +51,14 @@ class ClassedRows:
     versions: dict[str, tuple[Mapping[str, Any], bool]] = field(default_factory=dict)
     classes: dict[str, str] = field(default_factory=dict)
 
-    def heads(self, unsent: set[str]) -> dict[str, str]:
-        """By each id the one row that is decided for all of its class. A sighting and a row
-        with no version are decided alone: what they turn on is not in their image."""
+    def heads(self, unsent: set[str], closed: frozenset[str] = frozenset()) -> dict[str, str]:
+        """By each id the one row that is decided for all of its class. A sighting, a row with no
+        version and one closed by its id are decided alone: that is not in their image."""
         first: dict[tuple[object, ...], str] = {}
         found = {}
         for key, route in self.routes.items():
             image, revoked = self.versions.get(key, (None, False))
-            alone = image is None or image.get("part") == SIGHTING_PART
+            alone = image is None or image.get("part") == SIGHTING_PART or key in closed
             found[key] = key if alone else first.setdefault(
                 (route.source, self.classes[key], route.tombstoned, route.revoked, revoked,
                  key in unsent), key)

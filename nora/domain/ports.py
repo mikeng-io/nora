@@ -1,6 +1,5 @@
-"""Domain ports and their value types. Keep parameters keyword-only so callers can
-survive added options. Live reads distinguish unavailable sources from successful
-empty results."""
+"""Domain ports and their value types. Keep parameters keyword-only so callers can survive added
+options. Live reads distinguish unavailable sources from successful empty results."""
 
 from __future__ import annotations
 
@@ -78,13 +77,13 @@ class SendResult:
     uncertain: bool = False
     platform_message_id: str | None = None
     platform_message_ids: tuple[str, ...] = ()
-    #: False when the platform has no such effect: refused before anything was sent.
-    supported: bool = True
+    supported: bool = True  # False when the platform has no such effect: nothing was sent
+    never_left: bool = False  # refused before anybody was asked, so it may be tried again
 
 
 @dataclass(frozen=True)
 class OutboundQuote:
-    """Thread replies only onto audited rows. Neither the model nor a sender-supplied quote proves
+    """Thread replies only onto recorded rows. Neither the model nor a sender-supplied quote proves
     the parent. Send unthreaded if the platform cannot represent it."""
 
     ts: int
@@ -220,15 +219,18 @@ class EngagementRequest:
 
 @dataclass(frozen=True)
 class Roster:
-    """Current platform room membership, or an unavailable read. An available roster can be empty.
-    ID forms such as a phone number and an ACI stay grouped as one member. The names are the
-    platform's own for the room and its server, "" where it did not say."""
+    """Who is in a room, or an unavailable read. One member's id forms stay grouped."""
 
     available: bool
     members: tuple[frozenset[str], ...] = ()
     member_names: Mapping[str, tuple[str, ...]] = field(default_factory=dict, hash=False)
+    outside: frozenset[str] = frozenset()  # ids of `members`, on a server's list, not in the room
     room_name: str = field(default="", compare=False)
     server_name: str = field(default="", compare=False)
+
+    @property
+    def readers(self) -> tuple[frozenset[str], ...]:  # who is in the room: ask it, not `members`
+        return tuple(account for account in self.members if not account & self.outside)
 
 
 @dataclass(frozen=True)
@@ -438,6 +440,9 @@ class RecordStore(Protocol):
     async def stats(self) -> dict[str, Any]: ...  # Physical counts and schema revision.
 
     async def aclose(self) -> None: ...
+
+
+@runtime_checkable
 
 
 @runtime_checkable

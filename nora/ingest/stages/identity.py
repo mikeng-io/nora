@@ -1,6 +1,6 @@
-"""Resolve in memory before audit to avoid a second write per message. Continue on missing mappings
-but count them because the display-name fallback can conceal a failure. The row preserves the person
-ID across counter resets on restart. A rejected reload keeps the old mapping."""
+"""Resolve in memory before storing to avoid a second write per message. Continue on missing
+mappings but count them because the display-name fallback can conceal a failure. The row preserves
+the person ID across counter resets on restart. A rejected reload keeps the old mapping."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ async def run(
     person = await access.resolve_ref(message.platform, message.sender_id)
     if person is None:
         metrics.inc("nora_unmapped_senders_total", platform=message.platform)
-        # Redacted: the raw id is already in the audit row's `raw_json`, and
+        # Redacted: the raw id is already in the message row's `raw_json`, and
         # `nora persons pending` is where the operator gets a pasteable copy.
         # Logs are a separate exposure surface and do not need it.
         log.warning(

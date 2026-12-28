@@ -12,6 +12,8 @@ owns:
   - due: "the day something has to be done by, kept apart from the day it takes place"
   - quiet: "what is said of a matter that is still open and has left the list, because a month passed since its day, the day it was due and the last word about it"
   - reviser: "the upkeep that gives a stored claim the parts of its label its writer left out, and changes nothing else"
+  - request: "something asked of somebody who has said neither yes nor no; a question, and never yet owed"
+  - decision: "what was settled by those it was theirs to settle, with why, held as a fact; one of Nora's own is an intention"
   - culture: "a room's or unit's profile: the observed collective practice of how they talk and decide, never an average of its members"
 area: cognition
 links:
@@ -80,6 +82,17 @@ that day as its span like any plan.
 **Who owes it to whom** is said where somebody gave their word or has to do it for somebody. Nobody
 owes what they were only asked.
 
+**Asked, taken on and settled are three things**, for anybody and not only for Nora:
+
+| | is held as | is open until | among friends | at work |
+|---|---|---|---|---|
+| **request** | a question about who asked and who was asked | somebody says yes or no | "can all of us go?" | "can you look at the draft?" |
+| **taken on** | a plan or something ongoing, with who owes it to whom; Nora's own is an [intention](graph.md#intentions) | it is done, or let go | Ben books by Thursday | Tom sends it by Friday |
+| **decision** | a fact of the group or the matter, with why | what it rested on changes | always on a Friday | reviews are on Thursdays |
+
+A yes makes of a request something that is owed; silence is no yes, and "we should all go some time" is a wish. The claim says what was
+taken on, why, and what is still open, as far as it was said.
+
 ### How a claim ends
 
 This table is the one place that says it. Whoever else speaks of an end links here. What an old
@@ -130,6 +143,14 @@ also when it was told, so it can be taken back. It says nothing new, so it wakes
 was drawn from the situation is not weighed again; only an end that is still ahead wakes one when it
 comes. **An open plan written without its day** is given it the same way, only where its own words
 name the day. A day that is past, or that could be read as two, is left alone.
+
+### As few words as possible
+
+**A claim is written only for what rows and edges do not already say.** That Ana and Ben ate at the grill on Friday is an
+episode with its people and its place; a claim about it adds nothing and hides that nothing was understood. Words are for
+everything else that is worth holding: a fact, what somebody or something is like, a plan, a request, what is wanted, owed or
+settled, what was only told of, why something may be so, and what one thing has to do with another. One short sentence, about
+everything it joins.
 
 ## Three layers
 
@@ -263,7 +284,7 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
   as far as they are among the people of each room it was drawn from
   ([principles](../principles.md#one-check)): what was said where they are not, in another
   person's direct room or in a room of others, is not shown, hinted at or counted. A source is shown only to someone who may view the room it was said
-  in, now. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
+  in, now. What was held of them [before they joined](acquaintances.md#what-was-said-of-them-before) is not shown either. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
 - A dispute or forget request from the claim's subject hides it from rendering
   and retrieval at once; a later revision renders only if it no longer makes
   the disputed claim. Another person's dispute marks it awaiting weighing.

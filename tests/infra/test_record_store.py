@@ -10,9 +10,9 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 
 from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage
 from nora.domain.observations import Observation, ReactionPayload, SourceScope
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.observations import SqlObservationStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGE_EDIT, PLATFORM_OBSERVATION
 from tests.fixtures.receipt import received_when_sent
 

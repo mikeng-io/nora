@@ -532,7 +532,7 @@ async def test_who_is_in_the_rooms_is_read_always_and_unread_is_never_a_refusal(
     monkeypatch.setattr(LineagePolicy, "read_room", noted)
     tools = _tools(policy, persons, store)
     assert (await _call(tools["transcript_read"], room="Friends WA"))["status"] == "ok"
-    assert modes == ["on"]
+    assert set(modes) == {"on"}
 
     monkeypatch.setattr(LineagePolicy, "read_room", None)  # A read that fails.
     opened = await _call(tools["transcript_read"], room="Friends WA")

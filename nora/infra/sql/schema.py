@@ -29,6 +29,7 @@ from nora.domain.computer_tasks import (
 )
 from nora.domain.decision_log import REASON_MAX_CHARS, VERDICTS, WRITERS
 from nora.infra.sql.metadata import METADATA as METADATA
+from nora.infra.sql.schema_audit_log import AUDIT_LOG as AUDIT_LOG
 from nora.infra.sql.schema_documents import (
     DOCUMENT_OPERATION as DOCUMENT_OPERATION,
 )
@@ -63,9 +64,7 @@ from nora.infra.sql.schema_managed import (
 from nora.infra.sql.schema_managed import (
     MANAGED_LINK_REQUEST as MANAGED_LINK_REQUEST,
 )
-from nora.infra.sql.schema_memory_operation import (
-    MEMORY_OPERATION as MEMORY_OPERATION,
-)
+from nora.infra.sql.schema_memory_operation import MEMORY_OPERATION as MEMORY_OPERATION
 from nora.infra.sql.schema_notified_devices import NOTIFIED_DEVICE as NOTIFIED_DEVICE
 from nora.infra.sql.schema_notified_devices import (
     NOTIFIED_DEVICE_OPERATION as NOTIFIED_DEVICE_OPERATION,

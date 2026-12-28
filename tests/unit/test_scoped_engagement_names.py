@@ -69,7 +69,7 @@ async def _managed_person(
 
 def _managed_assembler(store: FakeRecordStore, access) -> TranscriptInjection:
     return TranscriptInjection(
-        audit=store,
+        record_store=store,
         persons=Persons(by_person={}, index={}),   # unused under managed
         context_window=10, metrics=Metrics(), access=access)
 

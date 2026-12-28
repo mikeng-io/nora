@@ -29,7 +29,7 @@ async function show(what: () => ReactNode) {
   const router = createRouter({ routeTree: top.addChildren([at]), history: createMemoryHistory() });
   await act(async () => { await router.load(); (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><RouterProvider router={router as never} /></QueryClientProvider>); });
 }
-const sees = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); }, { timeout: 5_000 });
+const sees = (what: () => void) => vi.waitFor(async () => { await act(async () => {}); what(); });
 const button = (name: string) => [...box.querySelectorAll("button")].find((b) => b.textContent === name);
 const press = (name: string) => act(async () => { const b = button(name)!; b.focus(); b.click(); });
 const headings = () => [...box.querySelectorAll("h2")].map((h) => h.textContent);

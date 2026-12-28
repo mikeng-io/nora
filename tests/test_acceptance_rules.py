@@ -186,7 +186,7 @@ RULE_TESTS = {
     "R-33": "test_a_stored_image_is_read_only_within_scope_and_screened_on_serve",
     # Saved-place resolution is subset-scoped and falls through, never refuses: a room outside the
     # verified circle resolves no household place name, so even the name's existence stays private.
-    "R-35": "test_a_non_subset_room_resolves_no_saved_place",
+    "R-35": "test_the_circles_places_are_named_where_its_people_may_be_located",
     # The heartbeat makes a reminder eligible at its due tick.
     "R-36": "test_the_graph_clock_does_not_publish_a_future_delivery",
     # R-44 and R-45 are retired; the numbers are not reused.
@@ -564,7 +564,7 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
     it in. The pair is the rule.
     """
     blob = MediaBlob(sha256=_R90_SHA, media_type="image/png", size=len(_R90_BYTES))
-    audit = FakeRecordStore()
+    record_store = FakeRecordStore()
     source = FakeMediaSource({"att1": _R90_BYTES})
 
     stored = await media_stage.run(
@@ -579,14 +579,14 @@ async def test_r90_the_body_carries_the_handle_and_the_render_carries_the_readin
     handle = blob.sha256[:6]
     assert stored.body == f"睇下 [image {handle}]", "the body is a label and a handle"
 
-    await audit.append(message=stored)
+    await record_store.append(message=stored)
     media = FakeMediaObjectStore([MediaObject(
         sha256=blob.sha256, media_type="image/png", size=4, source="inbound",
         title="a plate of noodles", description="a bowl of wonton noodles",
         content="生記粥麵", created_at_ms=1,
     )])
     assembler = TranscriptInjection(
-        audit=audit, persons=_R90_PERSONS,
+        record_store=record_store, persons=_R90_PERSONS,
         context_window=10, metrics=Metrics(),
         # The SHARED join, with the REAL screen — the same object every other
         # transcript builder is handed (`tests/architecture/

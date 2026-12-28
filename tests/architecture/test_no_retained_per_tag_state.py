@@ -97,16 +97,16 @@ class _ReplyingRunner:
 
 
 def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
-    audit = FakeRecordStore()
+    record_store = FakeRecordStore()
     metrics = Metrics()
     background = BackgroundTasks()
     persons = Persons(by_person={}, index={})
     assembler = TranscriptInjection(
-        audit=audit, persons=persons, context_window=10, metrics=metrics,
+        record_store=record_store, persons=persons, context_window=10, metrics=metrics,
     )
     pipeline = EngagementPipeline(
         adapters={"signal": _FakeAdapter()},
-        audit=audit, persons=persons,
+        record_store=record_store, persons=persons,
         doctrine_store=_FakeDoctrineStore(), context_assembler=assembler,
         runner=_ReplyingRunner(), tool_registry=ToolRegistry(),
         policy=permissive_policy(),

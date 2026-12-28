@@ -734,6 +734,7 @@ async def test_admission_emits_span_and_refusal_metrics(traced_spans):
 @pytest.mark.asyncio
 async def test_retrieval_emits_cognition_query_span_and_status_metrics(traced_spans):
     class _EmptyGraph:
+        left_out = None
         async def seed_anchors(self, *_a, **_k):
             return Candidates()
 

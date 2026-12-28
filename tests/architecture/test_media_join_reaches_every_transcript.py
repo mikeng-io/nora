@@ -160,13 +160,10 @@ _NOT_A_RAW_READER = {
     "nora/memory/adapters/subject_claims.py": (
         "the subject portal reads individually authorized citations for a browser display"
     ),
-    # `nora/infra/sql/audit.py` DEFINES `recent`/`since`/`since_including_nora`/
-    # `unattributed` — it is the thing `_discovered_readers` finds callers of,
-    # not a caller bypassing them. Its own `MESSAGES.c.body` selects are the
-    # store's storage, not a second transcript rendered for a model.
-    "nora/infra/sql/audit.py": "defines the record store's own reads, is not a caller of them",
-    # The Record read behind `record_query`, a store like `audit.py`. Its one caller, the tool in
-    # `nora/agent/tools.py`, runs the rows through the shared `MediaJoin`.
+    # It defines the reads whose callers are looked for; its own selects render nothing for a model.
+    "nora/infra/sql/record_store.py": "defines the store's own reads, is not a caller of them",
+    # The read behind `record_query`. Its one caller, the tool in `nora/agent/tools.py`, runs the
+    # rows through the shared `MediaJoin`.
     "nora/infra/sql/transcript_history.py": (
         "a store read; its one caller, record_query, joins the rows it returns"
     ),
@@ -202,11 +199,8 @@ def _discovered_raw_message_readers(root: pathlib.Path | None = None) -> set[str
     base = root if root is not None else ROOT
     found: set[str] = set()
     for rel, tree in trees("MESSAGES", "transcript_select", root=base):
-        # OR a call of `transcript_select`, the store's own column set
-        # exported for the snapshot's as-of read. It selects `MESSAGES.c.body`
-        # INSIDE `audit.py`, so a module building a transcript through it reads
-        # bodies with its own SQL while naming no `body` column at all; without
-        # this clause such a module would silently fall out of the set.
+        # `transcript_select` selects the body inside `record_store.py`, so a module that calls it
+        # reads bodies without naming the column.
         if _reads_messages(tree) or any(
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)

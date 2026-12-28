@@ -193,7 +193,7 @@ test("while a price is on its way its fields are held, and where somebody else s
   await press(radio("Nothing, for a flat plan"));
   (await import("../api/demo")).demo.next.set("slow");
   await save();
-  await vi.waitFor(() => expect(main().querySelector(".cp-noted")).not.toBeNull(), { timeout: 4_000, interval: 10 });
+  await vi.waitFor(() => expect(main().querySelector(".cp-noted")).not.toBeNull(), { interval: 10 });
   expect(main().querySelector("[role=radiogroup]")!.getAttribute("aria-readonly")).toBe("true");
   await saved();
   await press(radio("Every call on record"));

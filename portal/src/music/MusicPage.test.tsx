@@ -71,7 +71,7 @@ test("with notices the list is read again only while a device plays, because not
   expect(await reads()).toBe(0);
   player = { person: { id: "theo", name: "Theo" }, quiet: false, id: "p" } as unknown as Music["player"];
   expect(await reads()).toBe(1);
-}, 20_000);
+});
 
 test("what was played says how long it is, whose it is and who added it, and a press adds it again", async () => {
   const songs = [{ id: "a", title: "Paper Boats", artist: "The Low Tide", seconds: 48, added_by: { id: "theo", name: "Theo" } }, { id: "b", title: "Kettle", artist: null, seconds: 65, added_by: null }];
@@ -301,7 +301,7 @@ test.each([0, 60, 200])("two presses of the page's Skip %i ms apart pass over on
   await page.rest();
   expect([nora.passed, title(), nora.sounds()]).toEqual([1, second.title, `/${second.song}`]);
   await end();
-}, 60_000);
+});
 
 test("while a skip waits for Nora another does nothing, and the page never says that nothing is left", async () => {
   const { nora, page, title, skipKey, end } = await playingHere();
@@ -321,7 +321,7 @@ test("while a skip waits for Nora another does nothing, and the page never says 
   await page.rest();
   expect([nora.passed, title(), nora.sounds(), line()]).toEqual([2, third!.title, `/${third!.song}`, []]);
   await end();
-}, 60_000);
+});
 
 test("on another phone too, two presses of Skip close together are one", async () => {
   player = { device: "other", person: { id: "theo", name: "Theo" }, quiet: false } as unknown as Music["player"];
@@ -334,7 +334,7 @@ test("on another phone too, two presses of Skip close together are one", async (
   await press(600);
   expect(vi.mocked(change).mock.calls.length).toBe(2);
   await page.end();
-}, 60_000);
+});
 
 test("another group's music can be chosen on the page as it was opened, with no group in the address", async () => {
   player = null;
@@ -348,7 +348,7 @@ test("another group's music can be chosen on the page as it was opened, with no 
   expect([errors, at.querySelectorAll(".mus-now").length]).toEqual([[], 1]);
   await act(async () => root.unmount());
   at.remove();
-}, 60_000);
+});
 
 test("when a group's music is not found, neither the search box nor an add button is offered", async () => {
   absent = true;

@@ -403,6 +403,9 @@ A new release can migrate the database, and there is no way back from that but a
 may want to undo,** disable `nora-release-poll` before the release is published, take and prove a backup, then
 run `DeployStack`.
 
+From a release whose bridges kept everything, the bridges wait after the upgrade until you [allow their first
+clearing](bridge-operations.md#what-a-bridge-keeps-and-its-first-clearing).
+
 Six upgrades need extra care before deploying:
 
 - **With a PostgreSQL of your own that is older than 18:** upgrade the server first. The least version is **18**. On an

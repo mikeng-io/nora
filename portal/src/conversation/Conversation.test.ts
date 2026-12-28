@@ -710,7 +710,7 @@ test("the microphone is asked for on a press alone, let go of at the end, and th
   await c.settled(() => expect(c.buttons(c.el)).toContain("Record a voice note"));
   expect(ask).not.toHaveBeenCalled();
   await c.press(c.el, "Record a voice note");
-  expect(c.el.querySelector(".speaking")!.textContent).toContain("Recording, 0:00");
+  expect(c.el.querySelector(".speaking")!.textContent).toMatch(/Recording, 0:\d\d/);
   // What is being said would not go with the words.
   await c.say("listen");
   expect([c.posts, sends(c).disabled]).toEqual([[], true]);

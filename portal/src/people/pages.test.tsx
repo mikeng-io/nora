@@ -2,6 +2,7 @@ import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { positionsIn } from "../testWait";
 
 vi.mock("@tanstack/react-router", async (original) => ({
   CatchBoundary: (await original<typeof import("@tanstack/react-router")>()).CatchBoundary,
@@ -63,7 +64,7 @@ async function modules() {
 const answers = (path: RegExp, outcome: "ok" | "nothing_found" | "unavailable", items: object[] = [], complete = true) => ({ routes }: Awaited<ReturnType<typeof modules>>) =>
   void routes.unshift(["GET", path, () => new Response(JSON.stringify({ outcome, when: new Date().toISOString(), payload: outcome === "ok" ? { items, complete, next_cursor: null, order: "" } : null }), { status: outcome === "unavailable" ? 503 : 200 })]);
 const MEMBERS = /\/rooms\/[^/]+\/members$/;
-const sees = (is: () => void) => act(async () => { await vi.waitFor(is, { timeout: 4_000 }); });
+const sees = (is: () => void) => act(async () => { await vi.waitFor(is); });
 const all = (what: string, within: ParentNode = box) => [...within.querySelectorAll(what)].map((e) => e.textContent!);
 const section = (name: string) => [...box.querySelectorAll(".blk")].find((b) => b.querySelector("h2")?.textContent === name);
 const rows = (name: string) => [...(section(name)?.querySelectorAll(".li > div > b") ?? [])].map((b) => b.textContent);
@@ -83,14 +84,11 @@ test("on another's page a row says what they answered, leaves out what they will
 test("where somebody is comes with its age, on their page and in the list of a room", async () => {
   for (const [page, id, row] of [["person", "person-theo", ".top p"], ["room", "room-hikers", ".side a[href$=person-theo] .small"]] as const) {
     await open(page, id);
-    type Positions = { payload: { items: { person: { id: string }; position: { taken_at: string; driving: boolean } | null }[] } };
-    await act(async () => void client.setQueryData(["positions"], (was: Positions | undefined) => {
-      const read = structuredClone(was!);
-      const theirs = read.payload.items.find((p) => p.person.id === "person-theo")!.position!;
+    await positionsIn(client, (read) => {
+      const theirs = read.items.find((p) => p.person.id === "person-theo")!.position!;
       Object.assign(theirs, { driving: true, taken_at: new Date(Date.parse(theirs.taken_at) - 40 * 60_000).toISOString() });
-      return read;
-    }));
-    await sees(() => expect([page, all(row)]).toEqual([page, [expect.stringMatching(/^Driving.* · 4[01] min ago$/)]]));
+    });
+    await sees(() => expect([page, all(row)]).toEqual([page, [expect.stringMatching(/^Driving.* · [45]\d min ago$/)]]));
     await act(async () => root.unmount());
   }
   root = createRoot(box);

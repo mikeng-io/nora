@@ -2,6 +2,7 @@
 // for she is drawn in light (docs/design/appearance/motion.md).
 import { Button } from "@portal/ui/button";
 import { Dialog, DialogContent, DialogTitle } from "@portal/ui/dialog";
+import { Input } from "@portal/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Toggle } from "@portal/ui/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
@@ -9,8 +10,8 @@ import { Captions, CaptionsOff, Mic, MicOff, PhoneOff, ScanFace, SwitchCamera, U
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from "react";
 import { listed, t, tn, type MessageKey } from "../i18n";
 import { onStill, still } from "../thread/pace";
-import { call, choose, hangUp, kept, OWN, start, stay, thatsMe, turnCamera, turnMic, turnVoice, type Call, type Own, type Refusal } from "./calling";
-import { Marks, Readings, usePast } from "./Faces";
+import { asName, askWho, call, choose, hangUp, itIs, kept, OWN, start, stay, thatsMe, turnCamera, turnMic, turnVoice, type Call, type Own, type Refusal } from "./calling";
+import { Marks, Readings, Unknown, usePast } from "./Faces";
 import { Her } from "./Her";
 
 export default function CallPage({ back }: { /** What was pressed, which the keyboard goes back to. */ back: RefObject<HTMLElement | null> }) {
@@ -59,9 +60,10 @@ function During({ now }: { now: Call }) {
   return (
     <div className="calling" data-own={shown || undefined}>
       <div className="callher"><Her key={String(held)} still={held} mood={now.mood} seeking={now.seeking} foot={foot} corner={shown && shown !== "beside" ? corner : null} /></div>
-      {now.camera && <Yours ref={corner} camera={now.camera} own={own} view={now.view} faces={now.faces} nerd={nerd} />}
+      {now.camera && <Yours ref={corner} camera={now.camera} own={own} view={now.view} faces={now.faces} nerd={nerd} who={now.who} />}
       <div className="callfoot" ref={foot}>
         <Notices now={now} />
+        {now.who?.state === "asking" && <Who key={now.who.number} />}
         <p className="callmood" data-mood={now.seeking ? "thinking" : now.mood}>{t(moodOf(now))}</p>
         {read && <Lines said={now.said} />}
         {/* Heard aloud already where her voice is on, so a screen reader says her lines only where it is off. */}
@@ -114,18 +116,21 @@ function moodOf({ step, mood, seeking, mic }: Call): MessageKey {
 }
 
 /** Their own picture, as it is sent: always the same element, for a picture that is taken out of the page stops. That it is sent is said however it is shown. */
-function Yours({ ref, camera: { view, back }, own, view: seen, faces, nerd }: { ref: RefObject<HTMLDivElement | null>; camera: NonNullable<Call["camera"]>; own: Own; view: Call["view"]; faces: Call["faces"]; nerd: boolean }) {
-  const box = useRef<HTMLDivElement>(null), past = usePast(faces);
+function Yours({ ref, camera: { view, back }, own, view: seen, faces, nerd, who }: { ref: RefObject<HTMLDivElement | null>; camera: NonNullable<Call["camera"]>; own: Own; view: Call["view"]; faces: Call["faces"]; nerd: boolean; who: Call["who"] }) {
+  const box = useRef<HTMLDivElement>(null), past = usePast(faces), ratio = view.videoWidth / view.videoHeight || 4 / 3;
+  const shown = own === "hidden" ? null : faces;
   useEffect(() => { box.current!.append(view); void view.play().catch(() => {}); return () => view.remove(); }, [view]);
   return (
     <div className="callyours" data-own={own} data-back={back || undefined} ref={ref}>
       <div className="callview" aria-hidden={own === "hidden" || undefined}>
         <div ref={box} role="img" aria-label={t("call.view")} />
-        {faces && own !== "hidden" && <Marks faces={faces} past={past} back={back} ratio={view.videoWidth / view.videoHeight || 4 / 3} nerd={nerd} />}
+        {shown && <Marks faces={shown} past={past} back={back} ratio={ratio} nerd={nerd} />}
+        {shown && <Unknown faces={shown} back={back} ratio={ratio} asked={who?.number ?? null} />}
       </div>
       {faces && nerd && own === "beside" && <Readings faces={faces} past={past} />}
       <p className="callsends"><i aria-hidden="true" />{t("call.camera.sends")}</p>
       <p className="callseen" role="status">{seen && seenBy(seen)}</p>
+      {shown?.faces.some((f) => f.name === null) && <p className="soft">{t("call.who.how")}</p>}
     </div>
   );
 }
@@ -136,13 +141,28 @@ export function seenBy({ status, names, others }: NonNullable<Call["view"]>): st
   return names.length || others ? listed([...names, ...(others ? [tn("call.seen.others", others)] : [])]) : t("call.seen.nobody");
 }
 
-function Notices({ now: { quiet, asked, me, micRefused, cameraRefused } }: { now: Call }) {
+/** Who the face is that they pressed. */
+function Who() {
+  const [name, setName] = useState("");
+  return (
+    <form className="callwho" onSubmit={(e) => { e.preventDefault(); itIs(name); }}>
+      <label htmlFor="call-who">{t("call.who")}</label>
+      <Input id="call-who" value={name} maxLength={40} onChange={(e) => setName(asName(e.target.value))} autoComplete="off" autoFocus required />
+      <Button type="submit" disabled={!/\p{L}/u.test(name)} focusableWhenDisabled>{t("call.who.say")}</Button>
+      <Button type="button" variant="ghost" onClick={() => askWho(null)}>{t("call.before.not")}</Button>
+      <p className="soft">{t("call.who.kept")}</p>
+    </form>
+  );
+}
+
+function Notices({ now: { quiet, asked, me, who, micRefused, cameraRefused } }: { now: Call }) {
   const states = Object.values(asked), waits = states.includes("waiting"), last = states.at(-1);
   return (
     <div className="callnotes">
       {quiet !== null && <Quiet until={quiet} />}
       <p role="status">{waits ? t("call.asked.waiting") : last && <span className="callpassing" key={states.length + last}>{t(`call.asked.${last}`)}</span>}</p>
       <p role="status">{me && t(`call.me.${me}`)}</p>
+      <p role="status">{who && who.state !== "asking" && t(`call.who.${who.state}`, { name: who.name })}</p>
       {micRefused && <p className="callwarn" role="alert">{t(micRefused === "none" ? "call.mic.gone" : MIC_WHY[micRefused])}</p>}
       {cameraRefused && <p className="callwarn" role="alert">{t(CAMERA_WHY[cameraRefused])}</p>}
     </div>

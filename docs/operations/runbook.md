@@ -338,8 +338,8 @@ transport twin of signal-cli: same private network, same no-published-ports
 posture, session on `./state/whatsapp` (chmod 700, never commit). It is only
 relevant when `[platforms.whatsapp] enabled = true`.
 
-**Linking again in the web app:** when WhatsApp signed the account out, whoever looks
-after the primary unit opens *Control panel → Connections* and presses *Link again*
+**Linking again in the web app:** when WhatsApp signed the account out, whoever may
+[manage credentials](../design/identity/access.md#the-access-model) opens *Control panel → Connections* and presses *Connect again*
 ([how it works](../design/platform/whatsapp.md#linking-again)). The new session is kept in
 `state/whatsapp/linked-<number>/`, named by `state/whatsapp/link.json`, and the bridge
 restarts once with it. The first pairing, or an account whose earlier number the

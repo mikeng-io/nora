@@ -6,15 +6,14 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.room import Room
-from nora.domain.lineage import LiveRoom
-from nora.domain.ports import Roster
-from nora.infra.sql.room_roster import ROOM_ROSTER
+from nora.app.audience import RecordedRosterAt
 from nora.infra.sql.schema import MESSAGES
 from nora.people import SqlRecognitionChoice, answered
 
@@ -28,37 +27,6 @@ class RecognitionCheck:
 
     rooms: Mapping[str, Counter[str]] = field(default_factory=dict)
     people: Counter[str] | None = None
-
-
-class _LastSeen:
-    """Each chat's member list as Nora last recorded it. Discord lists a whole server, so any
-    channel of the server answers for the others."""
-
-    def __init__(self, platform: str, lists: Mapping[str, Roster]) -> None:
-        self.platform = platform
-        self._lists = lists
-
-    async def roster(self, *, conversation_id: str) -> Roster:
-        return self._lists.get(_list_key(self.platform, conversation_id), Roster(available=False))
-
-
-def _list_key(platform: str, conversation_id: str) -> str:
-    return conversation_id.partition("/")[0] if platform == "discord" else conversation_id
-
-
-async def _member_lists(engine: AsyncEngine) -> dict[str, dict[str, Roster]]:
-    r = ROOM_ROSTER.c
-    async with engine.connect() as conn:
-        rows = (await conn.execute(sa.select(
-            r.platform, r.conversation_id, r.status, r.members, r.observed_at, r.id,
-        ).distinct(r.platform, r.conversation_id).order_by(
-            r.platform, r.conversation_id, r.observed_at.desc(), r.id.desc()))).all()
-    found: dict[str, dict[str, Roster]] = {}
-    for row in sorted(rows, key=lambda row: (row.observed_at, row.id)):  # The newest is kept.
-        found.setdefault(row.platform, {})[_list_key(row.platform, row.conversation_id)] = Roster(
-            available=row.status == "ok",
-            members=tuple(frozenset(member) for member in row.members or ()))
-    return found
 
 
 async def _chats(engine: AsyncEngine) -> tuple[list[Chat], dict[str, frozenset[str]]]:
@@ -78,7 +46,6 @@ async def _chats(engine: AsyncEngine) -> tuple[list[Chat], dict[str, frozenset[s
 
 async def _rooms(engine: AsyncEngine, access: Any) -> dict[str, Counter[str]]:
     chats, own = await _chats(engine)
-    lists = await _member_lists(engine)
     counts: dict[str, Counter[str]] = {}
     for platform, chat in chats:
         count = counts.setdefault(platform, Counter())
@@ -93,10 +60,9 @@ async def _rooms(engine: AsyncEngine, access: Any) -> dict[str, Counter[str]]:
             continue
         view = await Room(
             platform=platform, conversation_id=chat, access=access,
-            roster_source=_LastSeen(platform, lists.get(platform, {})),
+            roster_source=RecordedRosterAt(engine, platform, lambda: datetime.now(UTC)),
             self_ids=own.get(platform, frozenset())).scope()
-        if LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                    view.available, view.degraded).everybody_known:
+        if view.live().everybody_known:
             count["everybody known"] += 1
         else:
             count["unregistered account" if view.unnamed else "list unread"] += 1

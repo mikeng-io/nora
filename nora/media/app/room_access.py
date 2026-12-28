@@ -4,7 +4,7 @@ view now, and their own direct lines. When somebody joined a room is never asked
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Collection, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
 
 from nora.domain.api import NamedRoom
@@ -41,13 +41,14 @@ class ViewerRooms(Protocol):
 @dataclass(frozen=True)
 class Authority:
     """Who may see what, asked anew at every call. `ids` is every id of a person, None when unknown;
-    `people` those who may be named; `line_keys` the file keys of the direct lines somebody is
-    shown, by row; `primary_room` and `room_label` what a room is listed under."""
+    `line_keys` the keys of the direct lines somebody is shown, by row; `closed` the graph ids of
+    the messages in these units that are closed to somebody."""
 
     rooms: Callable[[str], Awaitable[ViewerRooms | CheckResult]]
     ids: Callable[[str], Awaitable[Collection[str] | None]]
     people: Callable[[Collection[str]], Awaitable[Mapping[str, Named]]]
     line_keys: Callable[[str, Collection[int]], Awaitable[Mapping[int, tuple[str, ...]]]]
+    closed: Callable[[str, Collection[str]], Awaitable[frozenset[str]]]
     primary_room: Callable[[str, str], str]
     room_label: Callable[[str, str], str]
 
@@ -57,10 +58,15 @@ class Authority:
         ids = await self.ids(viewer)
         if isinstance(found, CheckResult) or ids is None:
             raise Unsettled
+        try:
+            closed = await self.closed(viewer, found.units)
+        except Exception as error:
+            raise Unsettled from error
         return FileScope(
             rooms=frozenset(Room(*room, unit) for room, unit in found.room_units.items()
                             if unit in found.units),
             direct_units=found.direct_units & found.units, owners=frozenset({viewer, *ids}),
+            closed=closed,
         ), found.units
 
     async def twice(
@@ -77,11 +83,11 @@ class Authority:
         """The part of `scope` in one unit, and in one room when it is named."""
         rooms = frozenset(r for r in scope.rooms if r.unit == unit)
         if room is None:
-            return FileScope(rooms, scope.direct_units & {unit}, scope.owners)
+            return replace(scope, rooms=rooms, direct_units=scope.direct_units & {unit})
         chosen = frozenset(r for r in rooms if self.named(r).id == room)
         if not chosen:
             raise NotVisible
-        return FileScope(chosen, frozenset(), scope.owners)
+        return replace(scope, rooms=chosen, direct_units=frozenset())
 
     def named(self, room: Room) -> NamedRoom:
         return NamedRoom.of(

@@ -7,11 +7,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence, Set
 from copy import copy
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..domain.documents import DocumentAuthority
-from ..domain.lineage import PORTAL
+from ..domain.lineage import PORTAL, LiveRoom
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..domain.models import PersonRef, TranscriptRow
@@ -27,7 +27,7 @@ _WRAPPERS = "「」『』《》〈〉“”‘’\"'()（）[]【】 \t　"  # n
 
 def _key(name: str) -> str:
     """The one normalisation both sides of a name match go through."""
-    return str(name).strip(_WRAPPERS).strip().casefold()
+    return " ".join(str(name).strip(_WRAPPERS).split()).casefold()
 
 
 @dataclass(frozen=True)
@@ -39,6 +39,13 @@ class RoomView:
     people: tuple[PersonRef, ...] = ()
     unnamed: int = 0
     degraded: bool = False
+    #: Every id of the unnamed accounts, for code alone; None where they were only counted.
+    accounts: frozenset[str] | None = field(default=None, repr=False)
+
+    def live(self) -> LiveRoom:
+        """Who is here, as a clearance is asked with."""
+        return LiveRoom(frozenset(p.person_id for p in self.people), self.unnamed,
+                        self.available, self.degraded, accounts=self.accounts)
 
     def find(self, name: str) -> tuple[PersonRef, ...]:
         """Return all exact matches because guessing a shared nickname could attach memory to the
@@ -47,11 +54,19 @@ class RoomView:
 
 
 def find_by_name(people, name: str) -> tuple[PersonRef, ...]:
-    """Apply the same name matching to any caller-supplied population."""
+    """Everyone of `people` who has that whole name. What acts on somebody asks this one."""
     wanted = _key(name)
     if not wanted:
         return ()
     return tuple(p for p in people if wanted in _names_of(p))
+
+
+def who_is_meant(people: Sequence[PersonRef], name: str) -> tuple[PersonRef, ...]:
+    """For a read: whoever has that whole name, or with nobody, whose name has its words in a row,
+    as a first name. Give in one call all who may be meant and may be named to the reader."""
+    if (whole := find_by_name(people, name)) or not (wanted := _key(name)):
+        return whole
+    return tuple(p for p in people if any(f" {wanted} " in f" {n} " for n in _names_of(p)))
 
 
 def tell_apart(
@@ -63,7 +78,8 @@ def tell_apart(
     for p in matches:
         full = " ".join(n for n in (p.first_name, p.last_name) if n)
         label = next(
-            (c for c in (full, *p.aliases) if c and find_by_name(among, c) == (p,)),
+            (c for c in (full, p.name, *p.aliases)
+             if c and c != p.person_id and find_by_name(among, c) == (p,)),
             p.person_id if by_id else None,
         )
         out.append(label)
@@ -202,7 +218,7 @@ class Room:
             *(p for p in view.people if p.person_id in owners),
         ):
             found.setdefault(ref.person_id, ref)
-        return tuple(found.values())
+        return tuple(found.values()) or who_is_meant(view.people, bare)
 
     async def scope(self) -> RoomView:
         """Narrow an unreadable roster to the known tagger to prevent broader disclosure."""
@@ -245,8 +261,8 @@ class Room:
         if not roster.available or (self._access is None and self._persons is None):
             return RoomView(available=False)
         people: dict[str, PersonRef] = {}
-        unnamed = 0
-        for account in roster.members:
+        unnamed, accounts = 0, set[str]()
+        for account in roster.readers:
             if account & self._self_ids:
                 continue                      # Nora is in the room; she is not a member of it
             ref = None
@@ -255,6 +271,7 @@ class Room:
                     break
             if ref is None:
                 unnamed += 1
+                accounts |= account
                 continue
             # Keyed by person_id: one human holding two accounts in the same
             # group is one person in the room, not two.
@@ -263,5 +280,5 @@ class Room:
         return RoomView(
             available=True,
             people=tuple(sorted(people.values(), key=lambda p: (p.name, p.person_id))),
-            unnamed=unnamed,
+            unnamed=unnamed, accounts=frozenset(accounts),
         )

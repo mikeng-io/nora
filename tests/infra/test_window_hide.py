@@ -20,7 +20,6 @@ from nora.analytics.units import PersonScope
 from nora.config import AnalyticsConfig
 from nora.domain.lineage import LiveRoom
 from nora.domain.models import DeliveryStatus, PersonRef
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_EXCHANGE,
@@ -30,6 +29,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_exchanges import SqlExchanges
 from nora.infra.sql.graph_revocation_schema import GRAPH_AGGREGATE_REVOCATION
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.rollups import UnitRooms
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,

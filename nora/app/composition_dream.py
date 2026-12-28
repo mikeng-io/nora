@@ -15,14 +15,14 @@ log = logging.getLogger("nora.app.composition")
 
 
 def _dream_tool_source(
-    allowlist: Any, audit: Any, cfg: Any,
+    allowlist: Any, record_store: Any, cfg: Any,
     metrics: Any, persons: Any, registry: Any,
     rosters: Any, tool_registry: Any, access: Any,
 ) -> Any:
     """The registry-backed tool source every Dreamer session speaks through."""
     return RegistryToolSource(
         registry=tool_registry,
-        store=audit, access=access,
+        store=record_store, access=access,
         persons=persons,
         metrics=metrics,
         ai_peer=cfg.agent.name,

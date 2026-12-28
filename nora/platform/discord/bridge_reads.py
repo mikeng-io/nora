@@ -38,14 +38,17 @@ def _halves(room: str) -> tuple[str, str]:
 
 class DiscordReads:
     """`BridgeReads` over the bridge's client. `account` is Nora's id and handle, None before the
-    gateway told them; `member_rows` a server's whole list, None unless it is held whole."""
+    gateway told them; `member_rows` a server's whole list and `readers` who of it may read a room,
+    each None unless it is held whole."""
 
     def __init__(
         self, *, client: Callable[[], Any], account: Callable[[], tuple[str, str | None] | None],
-        member_rows: Callable[[str], list[dict] | None], channels: ClientChannelDirectory,
+        member_rows: Callable[[str], list[dict] | None],
+        readers: Callable[[str], frozenset[str] | None], channels: ClientChannelDirectory,
         presence: DiscordPresence, voice: DiscordVoicePresence,
     ) -> None:
         self._client, self._account, self._member_rows = client, account, member_rows
+        self._readers = readers
         self._channels, self._presence, self._voice = channels, presence, voice
 
     async def own_accounts(self) -> Sequence[OwnAccountItem] | None:
@@ -102,18 +105,19 @@ class DiscordReads:
             server=server)]
 
     async def members(self, query: PlatformMembersQuery) -> Sequence[PlatformMemberItem] | None:
-        """The members of the server, also for a room: Discord tells who may read a channel only
-        by its permissions, and one too many never lets anybody read more."""
+        """The members of the server. Asked of a room, each says whether they may read it."""
         guild_id = _halves(query.room)[0] if query.room is not None else str(query.within)
         rows = self._member_rows(guild_id)
-        if rows is None:
+        readers = None if query.room is None else self._readers(query.room)
+        if rows is None or (query.room is not None and readers is None):
             return None
         told = []
         for row in rows:
             user, names = row["user"], member_names(row)
             told.append(PlatformMemberItem(
                 id=user["id"], name=names[0] if names else None, names=list(names),
-                accounts=[user["id"]], bot=bool(user["bot"] or user["system"])))
+                accounts=[user["id"]], bot=bool(user["bot"] or user["system"]),
+                in_room=None if readers is None else user["id"] in readers))
         return told
 
     async def activity(self, query: PlatformActivityQuery) -> Sequence[PlatformActivityItem] | None:

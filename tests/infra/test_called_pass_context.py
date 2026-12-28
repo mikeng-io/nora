@@ -17,7 +17,6 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.models import Quote
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_store import pointer_id
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -25,6 +24,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
     item_graph_id,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.memory import wire
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.app.act_scope import graph_handles
@@ -115,7 +115,7 @@ async def build_called_context(scenario, *, clock=None, stored_row=None):
         stored_row = await records.append(message=msg, person_id=PERSON)
         await write_edge(scenario, "room-claim", ROOM_ENTITY, "about")
     assembler = TranscriptInjection(
-        audit=records, persons=persons, context_window=10,
+        record_store=records, persons=persons, context_window=10,
         metrics=Metrics(), policy=scenario.policy, access=access,
     )
     ctx = await assembler.assemble(request=_request(msg))

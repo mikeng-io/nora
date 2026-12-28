@@ -21,9 +21,9 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.models import PersonRef
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.memory import AnchorItem, CalledInput, ReviewInput, WakeInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler

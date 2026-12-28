@@ -13,7 +13,6 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import NormalizedMessage
 from nora.domain.prompt import HKT
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_store import GraphWriteError, SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import (
@@ -21,6 +20,7 @@ from nora.infra.sql.item_registration import (
     RuntimeRevisions,
     SqlItemRegistration,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActRefused, WakeClaim, WakeClosed, WakeFailed, declare_act, wire
 from nora.memory.adapters.admission_rows import SqlAdmissionRows

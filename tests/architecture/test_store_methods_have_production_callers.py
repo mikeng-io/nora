@@ -49,6 +49,14 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         )
         for key in (("computer_exports.py", "list_shared"), ("documents.py", "list_visible"))
     },
+    **{
+        ("audit_log_reads.py", name): _Pin(
+            "deferred_consumer",
+            "The page of what happened still reads the older tables. It changes over to these in "
+            "the step after the log has been written for a while.",
+        )
+        for name in ("logged_entries", "logged_entry", "logged_pass")
+    },
     ("cognitive_graph_store.py", "revise"): _Pin(
         "deferred_consumer",
         "Revises a graph kind row through the phase one store. Admission owns "
@@ -65,7 +73,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "check. Production ingestion updates the heads in the write transaction.",
     ),
     # `assess.py`'s `recent` needs no pin: `recent` is already ambiguous
-    # (audit.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
+    # (record_store.py/decision_log.py/tag_traces.py/tool_call_log.py all define one),
     # so `_ambiguous` skips it before the pin table is ever consulted.
     ("computer_events.py", "orphaned_starts"): _Pin(
         "read_back_affordance",
@@ -74,7 +82,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
         "or a restart. The operator's query, pinned by the contract suite; no "
         "daemon consumer is designed (a reaper or an alert is S2b-2's).",
     ),
-    ("audit.py", "since_including_nora"): _Pin(
+    ("record_store.py", "since_including_nora"): _Pin(
         "read_back_affordance",
         "Contract-tested room history read including Nora rows.",
     ),
@@ -241,7 +249,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "aggregate_crossings.py", "aggregate_writes.py", "cognitive_graph_store.py",
         "graph_revocations.py", "graph_stimuli.py", "item_registration.py",
         "mobility_writes.py", "observation_heads.py", "social_item_writes.py",
-        "assess.py", "audit.py", "bridge_store.py",
+        "assess.py", "audit_log.py", "audit_log_reads.py", "record_store.py", "bridge_store.py",
         "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
         "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",

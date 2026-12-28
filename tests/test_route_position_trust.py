@@ -13,6 +13,7 @@ from nora.domain.presence import PresenceFix, SavedPlace, WireState
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeReverseGeocoder, FakeRosterSource
+from tests.builders import room_lineage
 
 GROUP = "g1"
 FUNG_PHONE = "+85298765432"
@@ -76,6 +77,7 @@ def _tools(*, location_trusted: bool, address: str | None = "Tsuen Wan Road", **
         persons=persons, deliverer=None, metrics=Metrics(),
         room=room, route_source=client,
         presence_source=_CannedPresence(), presence_circles=(circle,),
+        lineage=room_lineage(persons, GROUP, circles=(circle,)),
         location_trusted=location_trusted, geocoder=FakeReverseGeocoder(address),
         question="幾點翻到屋企", context_window=40, **build,
     )
@@ -197,6 +199,7 @@ async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_ref
         persons=persons, deliverer=None, metrics=Metrics(),
         room=room, route_source=client,
         presence_source=_CannedPresence(), presence_circles=(circle,),
+        lineage=room_lineage(persons, GROUP, circles=(circle,)),
         location_trusted=False, geocoder=FakeReverseGeocoder("Tsuen Wan Road"),
         question="幾點翻到屋企", context_window=40, mobility=_Mobility(),
         clock=lambda: datetime(2026, 10, 14, 4, 0, tzinfo=UTC),

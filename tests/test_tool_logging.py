@@ -125,7 +125,7 @@ def wiring(tmp_path, restore_logging):
     metrics = Metrics()
     sink = SinkSender()
     deliverer = Deliverer(
-        store=_FakeAudit(), adapter=sink,
+        store=_FakeRecordStore(), adapter=sink,
         target=ConversationTarget("signal", GROUP, "group"), doctrine=doctrine,
         canary="C", tag_id="t1", nora_sender_id="nora",
         message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="tag", metrics=Metrics(),
@@ -145,7 +145,7 @@ def wiring(tmp_path, restore_logging):
             "sink": sink}
 
 
-class _FakeAudit:
+class _FakeRecordStore:
     async def append(self, **kwargs) -> int:
         return 1
 

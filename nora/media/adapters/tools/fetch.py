@@ -99,7 +99,7 @@ def _make_media_fetch(deps):
             story_code=None,
             _keep_fetched_media=deps._keep_fetched_media,
             _media_window=deps._media_window,
-            _now_ms=deps._now_ms,
+            _now_ms=deps._now_ms, closed_lines=deps.closed_lines,
             _serve_media=_make__serve_media(deps),
             _shared_file_by_code=deps._shared_file_by_code,
             _shared_file_bytes=deps._shared_file_bytes,
@@ -332,6 +332,7 @@ async def _media_fetch__resolve_handle(c):
             now_ms=c._now_ms(),
             window=c._media_window,
             media=c.media_store,
+            closed=await c.closed_lines(),
         )
         c.seen = c.reach.sightings
     except Exception:
@@ -378,7 +379,7 @@ async def _media_fetch__resolve_handle(c):
             }
     c.links = await resolve_file_code(
         c.store, code=c.hex_handle, platform=c.room.platform,
-            conversation_id=c.bound_conversation_id, now_ms=c._now_ms()
+            conversation_id=c.bound_conversation_id, now_ms=c._now_ms(), closed=c.closed_lines
     )
     if c.links.status == "unavailable" and (not c.matches):
         _record_media(c.metrics, "unavailable", reason="store")

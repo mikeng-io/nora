@@ -3,18 +3,27 @@ as the list of threads and what is coming tell it, and as a later pass is shown 
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
-from nora.domain.prompt import HKT
 from nora.memory.adapters.matters import open_matters
 from tests.infra.test_graph_propose import about, claim_payload, propose, wake_scope
 from tests.infra.test_graph_threads import UNIT, A, B
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_graph_threads_matters import _note, _opened
-from tests.infra.test_plan_days import DAY, NEXT, TODAY, _claims, _coming, _end, _start, _threads
+from tests.infra.test_plan_days import (
+    DAY,
+    NEXT,
+    NOW,
+    TODAY,
+    _claims,
+    _coming,
+    _end,
+    _start,
+    _threads,
+)
 
-LONG_AGO = datetime.now(UTC) - timedelta(days=40)
+LONG_AGO = NOW - timedelta(days=40)
 
 
 async def test_reflection_says_who_owes_what_to_whom_and_a_revision_keeps_it(scenario):
@@ -73,17 +82,17 @@ async def test_the_list_tells_what_is_due_and_overdue_and_who_owes_it(world):
     assert told["The trip"].owed is None
     assert sorted(await _coming(world)) == ["Book the table", "The slip", "The trip"]
     done = await _note(world, "claim:done", "Done", "plan", due=late,
-                       valid_to=datetime.now(UTC) - timedelta(hours=1))
+                       valid_to=NOW - timedelta(hours=1))
     assert (await _opened(world, done)).event.overdue is False
 
 
 async def test_a_pass_is_told_what_is_due_before_what_has_no_day(world):
-    await _note(world, "claim:slip", "The slip", "ongoing", due=DAY)
-    await _note(world, "claim:soon", "Soon", "plan", valid_to=_end(TODAY))
-    await _note(world, "claim:someday", "Some day", "plan")
+    await _note(world, "claim:slip", "The slip", "ongoing", due=DAY, asserted_at=NOW)
+    await _note(world, "claim:soon", "Soon", "plan", valid_to=_end(TODAY), asserted_at=NOW)
+    await _note(world, "claim:someday", "Some day", "plan", asserted_at=NOW)
     async with world.scenario.engine.connect() as conn:
         told = [(one.title, one.due) for one in await open_matters(
-            conn, UNIT, datetime.now(HKT), 9)]
+            conn, UNIT, NOW, 9)]
     assert told == [("Soon", None), ("The slip", DAY), ("Some day", None)]
 
 

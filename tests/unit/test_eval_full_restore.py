@@ -44,7 +44,7 @@ class _Closable:
 
 class _Subject:
     deps = SimpleNamespace(
-        background=_Closable(), audit=_Closable(), client=_Closable(),
+        background=_Closable(), record_store=_Closable(), client=_Closable(),
         doctrine=SimpleNamespace(doctrine_text="the doctrine"),
     )
     room = ("signal", "the-real-group")
@@ -610,7 +610,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     from nora.subject import circle
     from nora.testing import FakeAdapter, FakeComputeJobStore, FakeDocumentStore, FakeRecordStore
     from tests.unit.subagent_doubles import RunningWorker
-    store, docs, audit, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
+    store, docs, record_store, adapter = (FakeComputeJobStore(), FakeDocumentStore(),
                                     FakeRecordStore(), FakeAdapter())
     class Engine:
         async def dispose(self): pass
@@ -620,7 +620,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     backend = RunningWorker()
     metrics = Metrics()
     subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
-        deps=SimpleNamespace(subagent_backend=backend, documents=docs, audit=audit,
+        deps=SimpleNamespace(subagent_backend=backend, documents=docs, record_store=record_store,
             registry=SimpleNamespace(adapters={'signal': adapter}), metrics=metrics,
             doctrine=Doctrine(sections=(), text='', doctrine_text='', sha256='generated',
                               runtime_context='', loaded_at=0)),
@@ -651,7 +651,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
         assert '12 units' in rendered and '9 units' in rendered
         assert len(adapter.sent) == 1
         assert len(docs._rooms) == 1
-        assert len(audit.rows) == 1
+        assert len(record_store.rows) == 1
         # FirePath legitimately omits the pending-only subagents block. Capture the
         # real generated document as document_read returns it, with no new job/read.
         import dataclasses
@@ -685,7 +685,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
         })}])),)
         assert backbone._circle_execution_problem(overlay, missing_result, (), (), **binding)
     else:
-        assert not adapter.sent and not audit.rows and not docs._rooms
+        assert not adapter.sent and not record_store.rows and not docs._rooms
     assert await reader.read(platform='signal', conversation_id='another-room',
                                person_id='generated-person') is None
     # The desk's bound read refuses a handle from another room.

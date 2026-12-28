@@ -64,7 +64,7 @@ def _edit(body: str, *, sender: str = "+852111", ts: int = 5,
 def _pipeline(store: FakeRecordStore, *, policy: Any = None,
               metrics: Metrics | None = None, **kwargs: Any) -> IngestPipeline:
     return IngestPipeline(
-        audit=store,
+        record_store=store,
         access=IdentityAccess.for_files(persons=_persons(), policy=permissive_policy()),
         policy=policy or CompositePolicy([
             MentionPolicy(frozenset({NORA})), TriggerTextPolicy(TRIGGER),

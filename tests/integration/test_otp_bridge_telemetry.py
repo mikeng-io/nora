@@ -13,8 +13,8 @@ from nora.domain.actions import ActionOwner
 from nora.domain.audience import ONE_TIME_CODE
 from nora.domain.ports import ConversationTarget
 from nora.engagement.stages import deliver
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.bridge_store import request_hash
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_ACTION
 from nora.obs.metrics import Metrics
 from tests.infra.test_otp_sender import every_row

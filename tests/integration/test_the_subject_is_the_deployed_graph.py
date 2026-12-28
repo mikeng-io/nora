@@ -95,7 +95,8 @@ async def test_obtain_returns_the_production_graph(spec, clean_pg_url, cognition
     fields = {f.name for f in dataclasses.fields(Dependencies)}
     added = {"graph_observe", "wake_poller",
              "recognition_loop", "area_loops", "owed_readings", "model_answers", "lapsed_files",
-             "job_results", "computer", "usage", "link_holder", "custody", "dropped_history"}
+             "job_results", "computer", "usage", "link_holder", "custody", "audit_log",
+             "dropped_history"}
     retired = {
         "dream_adaptors", "dream_schedule_clock", "dream_schedules", "language_scopes",
         "language_store", "memory", "profile_cited", "unit_scopes", "wake_evaluator",

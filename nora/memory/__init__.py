@@ -14,6 +14,7 @@ from nora.memory.app.act_scope import internal_corpus as internal_corpus
 from nora.memory.app.act_scope import internal_rows as internal_rows
 from nora.memory.app.act_scope import mark_pass_do_not_share as mark_pass_do_not_share
 from nora.memory.app.act_scope import mark_social_act as mark_social_act
+from nora.memory.app.act_scope import note_pass_end as note_pass_end
 from nora.memory.app.act_scope import pass_deed_revision as pass_deed_revision
 from nora.memory.app.act_scope import pass_shown as pass_shown
 from nora.memory.app.act_scope import pass_social_act as pass_social_act
@@ -52,6 +53,7 @@ from nora.memory.app.reviser import ClaimToRevise as ClaimToRevise
 from nora.memory.app.reviser import RevisionReport as RevisionReport
 from nora.memory.app.reviser import batches as batches
 from nora.memory.app.reviser import revise_batch as revise_batch
+from nora.memory.domain.acts import NEVER_LEFT as NEVER_LEFT
 from nora.memory.domain.acts import Act as Act
 from nora.memory.domain.acts import ActAuthority as ActAuthority
 from nora.memory.domain.acts import Outcome as Outcome
@@ -191,6 +193,7 @@ from nora.memory.domain.wake import SourceWakeRule as SourceWakeRule
 from nora.memory.domain.wake import WakeClaim as WakeClaim
 from nora.memory.domain.wake import WakeClosed as WakeClosed
 from nora.memory.domain.wake import WakeFailed as WakeFailed
+from nora.memory.domain.wake import WakeFailure as WakeFailure
 from nora.memory.domain.wake import WakeGroup as WakeGroup
 from nora.memory.domain.wake import WakeOutcome as WakeOutcome
 from nora.memory.domain.wake import WakePass as WakePass

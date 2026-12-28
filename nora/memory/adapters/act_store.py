@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any, cast
@@ -37,6 +38,7 @@ from nora.memory.adapters.thread_stops import withdrawn
 from nora.memory.app.act_scope import ActRefused
 from nora.memory.app.acts import PassItem
 from nora.memory.domain.acts import (
+    NEVER_LEFT,
     Act,
     ActAuthority,
     ActIdentity,
@@ -101,6 +103,7 @@ class SqlActStore:
         )
 
     async def reserve(self, act: Act) -> bool:
+        """Whether the caller begins this act: it is new, or it never left when it was kept."""
         identity, authority = act.identity, act.authority
         require_full_room(authority)
         stmt = insert(ACT).values(
@@ -132,7 +135,8 @@ class SqlActStore:
             inserted = (await conn.execute(stmt.values(**planes).returning(ACT.c.id))).scalar()
             if inserted is None:
                 await attempt.rollback()
-        return inserted is not None
+        # In doubt again before it is begun: only a try that never left either lets another follow.
+        return inserted is not None or await self.observe(act, Outcome("uncertain"), again=True)
 
     def _owned(self, act: Act) -> sa.ColumnElement[bool]:
         return sa.and_(
@@ -140,8 +144,9 @@ class SqlActStore:
             ACT.c.guarantee == act.guarantee, ACT.c.idempotency_key == act.key,
         )
 
-    async def latest(self, act: Act) -> Outcome | None:
-        async with self._engine.connect() as conn:
+    async def latest(self, act: Act, *, on: AsyncConnection | None = None) -> Outcome | None:
+        """`on`: the connection that holds the act's lock, where the caller does."""
+        async with nullcontext(on) if on else self._engine.connect() as conn:
             row = (await conn.execute(
                 sa.select(OUTCOME.c.verdict, OUTCOME.c.result)
                 .select_from(ACT.outerjoin(OUTCOME, ACT.c.id == OUTCOME.c.act_id))
@@ -151,17 +156,26 @@ class SqlActStore:
             return None
         return Outcome(cast(Verdict, row.verdict or "uncertain"), row.result)
 
-    async def observe(self, act: Act, outcome: Outcome) -> None:
+    async def observe(self, act: Act, outcome: Outcome, *, again: bool = False) -> bool:
+        """Whether the outcome was added: to an act in doubt or, `again`, to one that never left."""
         async with self._engine.begin() as conn:
             parent = (await conn.execute(
                 sa.select(ACT).where(self._owned(act)).with_for_update(),
-            )).mappings().one()
-            latest = (await conn.execute(
-                sa.select(OUTCOME.c.verdict).where(OUTCOME.c.act_id == parent["id"])
-                .order_by(OUTCOME.c.id.desc()).limit(1),
-            )).scalar()
-            if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
-                return
+            )).mappings().one_or_none()
+            if parent is None:
+                if again:
+                    return False
+                raise LookupError(act.identity.id)
+            if again:
+                if await self.latest(act, on=conn) != Outcome("failed", NEVER_LEFT):
+                    return False
+            else:
+                latest = (await conn.execute(
+                    sa.select(OUTCOME.c.verdict).where(OUTCOME.c.act_id == parent["id"])
+                    .order_by(OUTCOME.c.id.desc()).limit(1),
+                )).scalar()
+                if latest is not None and (latest != "uncertain" or outcome.verdict == latest):
+                    return False
             at = self._registration.semantic_now()
             settled_deed = (
                 await _settled_deed_id(conn, parent["unit"], parent["pass"])
@@ -191,6 +205,7 @@ class SqlActStore:
             elif parent["occasion"] in _RECOVERED:
                 await queue_recovery(conn, parent["unit"], parent["pass"], False,
                                       planes["occurred_at"])
+            return True
 
     async def append_pass(
         self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,

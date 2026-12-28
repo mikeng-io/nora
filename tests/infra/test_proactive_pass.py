@@ -28,7 +28,6 @@ from nora.domain.ports import SendResult
 from nora.domain.quote_window import QuoteWindow
 from nora.domain.tag_trace import TagTrace
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_DEED,
@@ -41,6 +40,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.item_registration import RegistrationScope
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import FETCHED_PAGES, SOCIAL_ITEM_STATE
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_tool, wire
 from nora.memory.adapters.act_store import recover_pass_stimuli
@@ -119,7 +119,7 @@ def setup(
     acts = ActEnvelope(act_store)
     scope = RegistrationScope(scenario.policy, scenario.persons)
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    audit = SqlRecordStore(
+    record_store = SqlRecordStore(
         scenario.engine, delivery_acts=DeliveryActs(acts, scope, services.revisions),
         direct_owner=access.direct_owner,
     )
@@ -133,9 +133,9 @@ def setup(
                             intention_admission=services.admission,
                             social_actions=social_actions)
     room = FireRoom(
-        access, audit, scenario.persons, QuoteWindow(audit=audit, metrics=metrics),
-        None, scenario.policy, {sender.platform: sender},
-        {sender.platform: roster} if roster is not None else {}, None, index,
+        access, record_store, scenario.persons,
+        QuoteWindow(record_store=record_store, metrics=metrics), None, scenario.policy,
+        {sender.platform: sender}, {sender.platform: roster} if roster else {}, None, index,
     )
     agent = FireAgent(
         runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
@@ -412,9 +412,14 @@ async def test_the_proactive_surface_matches_the_pinned_signal_grant(scenario):
 _SEND = ("message_send", {"text": "Generated reminder"})
 
 
+#: Is in the other room alone, where location is on too.
+ABSENT = "generated-absent"
+
+
 def _group_with_roster(scenario, members, *, listed=frozenset({PERSON})):
-    rooms = tuple(replace(room, persons=listed, location=True) if room.primary_id == ROOM
-                  else room for room in scenario.policy.rooms())
+    people_of = {ROOM: listed, OTHER_ROOM: frozenset({OTHER, ABSENT})}
+    rooms = tuple(replace(room, persons=people_of[room.primary_id], location=True)
+                  if room.primary_id in people_of else room for room in scenario.policy.rooms())
     people = replace(scenario.persons, index={
         **scenario.persons.index,
         ("signal", PERSON): PERSON,
@@ -434,16 +439,16 @@ async def _assert_delivery(scenario, worker, sender, runner, target, *, delivers
 
 @pytest.mark.parametrize("basis", [
     pytest.param(message(f"signal:{OTHER_ROOM}"), id="other-room-speech"),
-    pytest.param(LineageEntry(PRESENCE, OTHER, None), id="place"),
+    pytest.param(LineageEntry(PRESENCE, ABSENT, None), id="place"),
 ])
 @pytest.mark.parametrize("delivers", [True, False], ids=["allowed", "withheld"])
 async def test_a_delivery_follows_the_live_room(scenario, basis, delivers):
-    # Both rooms list OTHER. An unlisted PERSON in the destination changes the verdict.
+    # OTHER alone heard in the other room where somebody was. An unlisted PERSON is told nothing.
     members = (OTHER,) if delivers else (OTHER, PERSON)
     scenario, roster = _group_with_roster(scenario, members, listed=frozenset({OTHER}))
     await seed_due(scenario, lineage=Lineage.of({ROW: (basis,)}).to_json())
     runner = ScriptedRunner((_SEND,))
-    circle = Circle("fixture-circle", frozenset({OTHER}))
+    circle = Circle("fixture-circle", frozenset({OTHER, ABSENT}))
     worker, sender, _ = setup(scenario, runner, roster=roster, circles=(circle,))
     await _assert_delivery(scenario, worker, sender, runner,
                            ConversationTarget("signal", ROOM, "group"), delivers=delivers)

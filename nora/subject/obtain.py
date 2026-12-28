@@ -398,7 +398,7 @@ def surface_tool_names(subject: Subject, *, engagement: bool = False) -> set[str
         persons=deps.persons, access=deps.access,
     )
     surface = deps.engagement._tool_registry.surface(
-        store=deps.audit, conversation_id=subject.room[1], conversation_type="group",
+        store=deps.record_store, conversation_id=subject.room[1], conversation_type="group",
         persons=deps.persons, deliverer=None, metrics=deps.metrics, room=room,
         engagement=engagement,
     )

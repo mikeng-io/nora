@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 from nora.agent.egress import scan_identifiers
@@ -13,6 +13,7 @@ from nora.agent.security import PlaceLocator, screen_and_locate_place
 from nora.documents.check import Finding
 from nora.domain.media import code_matches, parse_media_type, resolve_room_media, room_sightings
 from nora.domain.ports import MediaObjectStore, RecordStore
+from nora.domain.quote_window import nothing_closed
 
 _HEX = re.compile(r"^[0-9a-f]{6,64}$")
 _SHA = re.compile(r"^[0-9a-f]{64}$")
@@ -81,6 +82,7 @@ async def sightings(
     platform: str,
     conversation_id: str,
     code: str,
+    closed: Callable[[str, str], Awaitable[frozenset[int]]],
 ) -> set[str] | None:
     """Return distinct matching hashes in this room. None signals a failed read or a truncated scan
     without matches."""
@@ -88,13 +90,13 @@ async def sightings(
     truncated = False
     try:
         ids = room_ids(platform, conversation_id) | {conversation_id}
-        now = now_ms()
+        now, left_out = now_ms(), await closed(platform, conversation_id)
         for cid in sorted(ids):
             # Share the sandbox resolver's recent window and 90-day room history keyed by message
             # row.
             seen = await room_sightings(
                 records, platform=platform, conversation_id=cid, now_ms=now, window=window,
-                media=media,
+                media=media, closed=left_out,
             )
             truncated = truncated or seen.truncated
             for sha, sighting in code_matches(seen.sightings, code).items():
@@ -131,6 +133,7 @@ async def resolve_media(
     conversation_id: str,
     document: dict[str, Any],
     room_unit: Callable[[str, str], str | None] | None = None,
+    closed: Callable[[str, str], Awaitable[frozenset[int]]] = nothing_closed,
 ) -> tuple[dict[str, Any], tuple[str, ...], list[Finding], bool]:
     """Rewrite every picture's code to its full sha256. Returns the rewritten
     document, the shas it names, the findings, and whether a store was down."""
@@ -155,7 +158,7 @@ async def resolve_media(
             seen = await sightings(
                 records=records, media=media, room_ids=room_ids, now_ms=now_ms,
                 window=window, platform=platform, conversation_id=conversation_id,
-                code=code,
+                code=code, closed=closed,
             )
             if seen is None:
                 return document, (), [], True

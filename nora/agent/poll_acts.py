@@ -3,11 +3,13 @@ every act of hers confirms."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from typing import Any
 
 from ..domain.actions import ActionOwner
+from ..domain.kept import kept
 from ..domain.models import DeliveryStatus, NormalizedMessage
 from ..domain.ports import SendResult
 from ..memory import STOPPED, ActRefused
@@ -59,6 +61,14 @@ class PollActs:
         self._last_outcome = "hold_unconfirmed"
         return False
 
+    async def _never_left(self, row_id: int) -> None:
+        """Close the row of a message nobody was asked to send: a bridge looks for the one open."""
+        # The turn is being stopped: an error here may not take the stop's place.
+        try:
+            await self._store.set_delivery_outcome(row_id=row_id, status=DeliveryStatus.FAILED)
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("a message that never left stays open", error)
+
     def _hold_lapsed(self) -> bool:
         """Whether a stall voided the hold (lost, not cancelled); otherwise this send speaks."""
         if self._hold is not None:
@@ -95,8 +105,9 @@ class PollActs:
                  "poll": {"question": question, "options": list(options), "multiple": multiple}},
         )
         try:
-            row_id = await self._store.append(
-                message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING)
+            row_id = await kept(self._store.append(
+                message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING),
+                self._never_left)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("poll audit_write_failed; staying silent", error)
             self._last_outcome = "audit_write_failed"
@@ -106,9 +117,13 @@ class PollActs:
             adapter = adapter.bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
         self.send_unresolved += 1  # stays up if a cancelled turn never learns the outcome
 
+        asked = False
+
         async def create() -> SendResult:
+            nonlocal asked
             if self._hold_lapsed():
-                return SendResult(ok=False)
+                return SendResult(ok=False, never_left=True)
+            asked = True
             return await adapter.poll(target=self._target, question=question,
                                       options=options, multiple=multiple)
 
@@ -117,6 +132,10 @@ class PollActs:
                 await self._delivery_acts.run("platform.poll", self._target, self._tag_id,
                                               self._attempts - 1, create, fulfils=True)
                 or SendResult(ok=False, uncertain=True)))
+        except asyncio.CancelledError:
+            if not asked:
+                await self._never_left(row_id)
+            raise
         except ActRefused as refusal:
             return await self._poll_settled(row_id, body, SendResult(ok=False), str(refusal))
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
@@ -128,7 +147,7 @@ class PollActs:
 
     async def _poll_settled(self, row_id: int, body: str, result: SendResult,
                             refusal: str) -> str:
-        """Settle the poll's audit row; only a confirmed create counts as delivered."""
+        """Settle the poll's message row; only a confirmed create counts as delivered."""
         status = ("withheld" if refusal == STOPPED else "sent" if result.ok
                   else "uncertain" if result.uncertain
                   else "failed" if result.supported else "unsupported")
@@ -176,8 +195,8 @@ class PollActs:
             return self._last_outcome
 
         async def cast() -> SendResult:
-            if self._hold is not None and not self._hold.alive():
-                return SendResult(ok=False)
+            if self._hold_lapsed():
+                return SendResult(ok=False, never_left=True)
             return await self._adapter.vote(target=self._target, poll=poll, options=options)
 
         self._votes += 1

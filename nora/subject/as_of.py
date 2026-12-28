@@ -112,7 +112,7 @@ async def render_tag_blocks(
                 ctx.transcript, sender_id=message.sender_id,
                 timestamp=message.timestamp),
         )
-        acts = getattr(subject.deps.audit, "delivery_acts", None)
+        acts = getattr(subject.deps.record_store, "delivery_acts", None)
         scope = nullcontext() if acts is None else acts.pass_scope(
             ctx, "called", "", subject.deps.doctrine_store.get(applies_to="tag").sha256,
         )

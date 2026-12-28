@@ -84,7 +84,7 @@ const cannot = () => new Response(JSON.stringify({ outcome: "unavailable", when:
 /** A read tells the page of its answer a tick after it has it. */
 const tick = () => act(async () => void (await new Promise((told) => setTimeout(told))));
 /** It gives up before the test does, or a wait that fails runs on into the tests after it. */
-const settles = (is: () => void) => vi.waitFor(async () => { await tick(); is(); }, { timeout: 3_000 });
+const settles = (is: () => void) => vi.waitFor(async () => { await tick(); is(); });
 
 afterEach(async () => {
   for (const own of put.splice(0)) routes.splice(routes.indexOf(own), 1);

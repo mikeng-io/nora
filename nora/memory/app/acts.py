@@ -12,8 +12,9 @@ from typing import Any, Generic, Protocol, TypeVar
 from uuid import UUID
 
 from nora.domain.documents import is_handle
+from nora.domain.kept import kept
 from nora.domain.story_reads import STORY_RECEIPT, asks_for_story, is_story_text
-from nora.memory.domain.acts import Act, ActAuthority, Outcome
+from nora.memory.domain.acts import NEVER_LEFT, Act, ActAuthority, Outcome
 from nora.memory.domain.authored_output import authored_text, without_reasoning
 
 T = TypeVar("T")
@@ -25,7 +26,7 @@ class ActStore(Protocol):
 
     async def latest(self, act: Act) -> Outcome | None: ...
 
-    async def observe(self, act: Act, outcome: Outcome) -> None: ...
+    async def observe(self, act: Act, outcome: Outcome) -> bool: ...
 
     async def by_key(self, executor: str, key: str) -> Act | None: ...
 
@@ -209,9 +210,20 @@ class ActEnvelope:
     async def invoke(
         self, act: Act, call: Callable[[str | None], Awaitable[ActInvocation[T]]],
     ) -> ActInvocation[T] | None:
-        if not await self._store.reserve(act):
+        if not await self._keep(act):
             return None
         return await self._attempt(act, call)
+
+    async def _keep(self, act: Act) -> bool:
+        """A delivery cancelled while it is kept says that it never left: only here is it known."""
+        if act.kind != "delivery":
+            return await self._store.reserve(act)
+
+        async def never_left(ours: bool) -> None:
+            if ours:
+                await self.record_act_outcome(act, Outcome("failed", NEVER_LEFT))
+
+        return await kept(self._store.reserve(act), never_left)
 
     async def perform(
         self, act: Act, call: Callable[[], Awaitable[T]], observe: Callable[[T], Outcome],

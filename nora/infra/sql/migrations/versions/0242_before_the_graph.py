@@ -14,7 +14,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "0242_before_the_graph"
-down_revision = "0239_generated_ids"
+down_revision = "0241_audit_log"
 branch_labels = None
 depends_on = None
 

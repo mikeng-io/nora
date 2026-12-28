@@ -30,11 +30,13 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.resource_registry import room_address
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
+from nora.infra.sql.registry_rows import SqlRegistryRecord
 from nora.infra.sql.schema_managed import (
     MANAGED_IDENTITY_HOLD,
     MANAGED_OPERATION,
 )
 from nora.infra.sql.statement_record import SqlStatementRecord
+from nora.people import RegistryFollower
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.adapters.managed_handoff import SqlAdmissionProbe
 from nora.people.app.managed_admission import FileAdmission, plan
@@ -159,6 +161,15 @@ async def test_probe_sees_everything_the_port_hides(engine, sources):
     outcome = await admission(engine).apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.DENIED
     assert outcome.detail == "foreign-journal"
+
+
+async def test_rows_of_groups_that_followed_the_file_are_no_foreign_journal(engine, sources):
+    identity_path, policy_path = sources
+    policy = load_policy(policy_path)
+    await RegistryFollower(SqlRegistryRecord(engine), lambda: policy, None)()
+    assert (await SqlRegistryRecord(engine).read()).rooms
+    outcome = await admission(engine).apply(identity_path, policy_path)
+    assert outcome.status is OutcomeStatus.COMPLETE
 
 
 async def test_apply_persists_people_accounts_aliases_and_memberships(

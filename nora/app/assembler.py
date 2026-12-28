@@ -41,7 +41,7 @@ def lineage_policy(
 def build_assembler(
     cfg: Config,
     *,
-    audit: RecordStore,
+    record_store: RecordStore,
     persons: Persons,
     metrics: Metrics,
     policy: Policy,
@@ -62,7 +62,7 @@ def build_assembler(
     asked_about: AboutReads | None = None,
 ) -> TranscriptInjection:
     return TranscriptInjection(
-        audit=audit, persons=persons,
+        record_store=record_store, persons=persons,
         context_window=cfg.store.context_window, metrics=metrics,
         prompt_window=cfg.store.effective_prompt_window,
         # Share quote window settings with fire turns. None uses the plain context window without

@@ -87,7 +87,7 @@
  },
  "nora/agent/guards.py": {
   "functions": {
-   "Deliverer.deliver": 222
+   "Deliverer.deliver": 213
   }
  },
  "nora/agent/registry.py": {
@@ -103,7 +103,7 @@
  },
  "nora/agent/whereis.py": {
   "functions": {
-   "Whereis.locate": 182
+   "Whereis.locate": 132
   }
  },
  "nora/app/bridge_queue.py": {
@@ -118,9 +118,9 @@
   }
  },
  "nora/app/composition.py": {
-  "file_lines": 1008,
+  "file_lines": 1006,
   "functions": {
-   "_compose_dependencies": 713
+   "_compose_dependencies": 711
   }
  },
  "nora/app/computer_queue.py": {
@@ -132,9 +132,9 @@
   }
  },
  "nora/app/fire.py": {
-  "file_lines": 914,
+  "file_lines": 912,
   "functions": {
-   "FirePath._invoke": 143,
+   "FirePath._invoke": 141,
    "FirePath._turn": 223
   }
  },
@@ -163,7 +163,7 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1276
+  "file_lines": 1281
  },
  "nora/domain/rollup.py": {
   "file_lines": 1034
@@ -175,7 +175,7 @@
  },
  "nora/engagement/pipeline.py": {
   "functions": {
-   "EngagementPipeline._run_turn": 350
+   "EngagementPipeline._run_turn": 348
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
@@ -183,20 +183,20 @@
    "XaiImageGenerator.generate": 138
   }
  },
- "nora/infra/sql/audit.py": {
+ "nora/infra/sql/migrations/env.py": {
+  "internal_docstrings": 1
+ },
+ "nora/infra/sql/record_store.py": {
   "file_lines": 946,
   "functions": {
    "reaction_states": 154
   }
  },
- "nora/infra/sql/migrations/env.py": {
-  "internal_docstrings": 1
- },
  "nora/infra/sql/schema.py": {
-  "file_lines": 1975
+  "file_lines": 1974
  },
  "nora/obs/metric_specs.py": {
-  "file_lines": 1479
+  "file_lines": 1450
  },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1377,
@@ -338,7 +338,7 @@
   "internal_docstrings": 2
  },
  "tests/architecture/test_media_join_reaches_every_transcript.py": {
-  "comment_blocks": 12,
+  "comment_blocks": 10,
   "internal_docstrings": 1
  },
  "tests/architecture/test_migration_revision_fits_version_column.py": {
@@ -432,10 +432,6 @@
   "comment_blocks": 3,
   "internal_docstrings": 1
  },
- "tests/contract/test_audit_store_contract.py": {
-  "file_lines": 1110,
-  "internal_docstrings": 1
- },
  "tests/contract/test_blob_store_contract.py": {
   "comment_blocks": 2
  },
@@ -465,7 +461,8 @@
  "tests/contract/test_reaction_contract.py": {
   "internal_docstrings": 1
  },
- "tests/contract/test_roster_source_contract.py": {
+ "tests/contract/test_record_store_contract.py": {
+  "file_lines": 1110,
   "internal_docstrings": 1
  },
  "tests/contract/test_search_provider_contract.py": {
@@ -502,9 +499,6 @@
   "comment_blocks": 2,
   "internal_docstrings": 3
  },
- "tests/infra/test_audit_store.py": {
-  "internal_docstrings": 1
- },
  "tests/infra/test_engine.py": {
   "comment_blocks": 1
  },
@@ -513,6 +507,9 @@
  },
  "tests/infra/test_pii_hooks.py": {
   "file_lines": 962
+ },
+ "tests/infra/test_record_store.py": {
+  "internal_docstrings": 1
  },
  "tests/infra/test_rollup_lineage.py": {
   "internal_docstrings": 1
@@ -586,9 +583,6 @@
  "tests/integration/test_platform_observation_ingest.py": {
   "comment_blocks": 1,
   "internal_docstrings": 5
- },
- "tests/integration/test_redis_acl_roles.py": {
-  "comment_blocks": 1
  },
  "tests/integration/test_rollup_builds.py": {
   "comment_blocks": 2,
@@ -745,7 +739,7 @@
  },
  "tests/test_location_query.py": {
   "comment_blocks": 2,
-  "file_lines": 916,
+  "file_lines": 915,
   "internal_docstrings": 1
  },
  "tests/test_logging.py": {
@@ -852,7 +846,7 @@
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1236
+  "file_lines": 1041
  },
  "tests/tool_helpers.py": {
   "comment_blocks": 3,

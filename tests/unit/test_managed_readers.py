@@ -22,7 +22,6 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.presence_circles import CircleUnavailableError
 from nora.engagement.context import TranscriptInjection
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
@@ -92,7 +91,7 @@ async def test_a_private_chats_computer_is_its_account_holders_and_never_the_lis
 async def test_what_a_platform_recorded_names_the_person_who_did_it():
     access = (await _world()).access
     assembler = TranscriptInjection(
-        audit=FakeRecordStore(), persons=access.persons_view(), context_window=10,
+        record_store=FakeRecordStore(), persons=access.persons_view(), context_window=10,
         metrics=Metrics(), access=access)
     name_of = _make__source_name_of(SimpleNamespace(
         persons=access.persons_view(),
@@ -103,29 +102,16 @@ async def test_what_a_platform_recorded_names_the_person_who_did_it():
     assert (name_of("telegram", PRIVATE), name_of("telegram", "100000199")) == (HELD, None)
 
 
-async def test_the_startup_check_holds_each_room_against_the_circles_shared_now(
-    monkeypatch, caplog,
-):
-    access, metrics = (await _world()).access, Metrics()
+async def test_the_startup_check_tells_of_somebody_unknown_and_where_they_are_registered(caplog):
+    access = (await _world()).access
 
-    async def circles():
-        return {"generated-circle": frozenset({OTHER})}
-
-    async def check(room: str, account: str) -> float:
+    async def check(account: str) -> None:
         await _presence_preflight(
-            POLICY, {"signal": FakeRosterSource(groups={room: (frozenset({account}),)})},
-            Persons({}, {}), (), metrics, access=access)
-        return metrics.get("nora_presence_circle_subset_ok", circle="generated-circle",
-                           platform="signal", conversation=room)
+            POLICY, {"signal": FakeRosterSource(groups={ROOM: (frozenset({account}),)})},
+            Persons({}, {}), access=access)
 
-    monkeypatch.setattr(access, "current_circles", circles)
-    assert await check(ROOM, "+85290000151") == 1.0
-    await check(ROOM, "+85290000199")  # nobody's account: the files are not where to name it
+    await check("+85290000151")
+    assert "unmapped" not in caplog.text
+    await check("+85290000199")  # nobody's account: the files are not where to name it
     assert "until the identity service has registered them" in caplog.text
     assert "identity.toml" not in caplog.text
-
-    async def unread():
-        raise CircleUnavailableError("generated")
-
-    monkeypatch.setattr(access, "current_circles", unread)
-    await check(ROOM, "+85290000151")  # the check is left out, and startup goes on

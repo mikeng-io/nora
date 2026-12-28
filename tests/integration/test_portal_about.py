@@ -436,7 +436,8 @@ async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, aske
 
 async def test_a_belief_from_ones_own_direct_room_is_shown(about):
     await about.send({"kind": "row", "id": await _belief(
-        about, room=DM[PERSON], identities=[PERSON])})
+        about, room=None, origin_room=(own := f"{PORTAL}:{PERSON}"), identities=[PERSON],
+        lineage=Lineage.of({ROW: (message(own),)}).to_json())})
 
     name, prompt = await about.name(), await about.prompt()
 
@@ -444,9 +445,11 @@ async def test_a_belief_from_ones_own_direct_room_is_shown(about):
     assert f'subject="{PERSON}"' in _head(prompt) and 'state="current"' in _head(prompt)
 
 
-async def test_a_belief_from_anothers_direct_room_is_not_shown(about):
+@pytest.mark.parametrize("room", [f"signal:{DM[OTHER]}", f"{PORTAL}:{OTHER}"])
+async def test_a_belief_from_anothers_direct_room_is_not_shown(about, room):
     await about.send({"kind": "row", "id": await _belief(
-        about, room=DM[OTHER], identities=[PERSON])})
+        about, room=None, origin_room=room, identities=[PERSON],
+        lineage=Lineage.of({ROW: (message(room),)}).to_json())})
 
     assert SAID not in _block(await about.prompt())
 

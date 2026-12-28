@@ -26,7 +26,6 @@ from nora.domain.documents import RevisionIn
 from nora.domain.media_join import MediaJoin
 from nora.domain.models import TranscriptRow
 from nora.infra.sql import create_readonly_sql_engine, create_sql_engine, history
-from nora.infra.sql.audit import transcript_row, transcript_select
 from nora.infra.sql.engine import create_sync_engine
 from nora.infra.sql.migrations_runner import (
     SourceRevisionMismatchError,
@@ -35,6 +34,7 @@ from nora.infra.sql.migrations_runner import (
     revision_is_known,
     run_migrations,
 )
+from nora.infra.sql.record_store import transcript_row, transcript_select
 from nora.infra.sql.room_roster import ROOM_ROSTER
 from nora.infra.sql.schema import MESSAGES
 from nora.persons import Persons
@@ -548,7 +548,7 @@ async def sandbox_from_snapshot(
     # judge grades against the same evidence. Label the judge's own read.
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
-        await subject.deps.audit.recent(
+        await subject.deps.record_store.recent(
             conversation_id=conversation_id, limit=len(transcript),
         ),
         path="judge_source",
@@ -641,7 +641,7 @@ async def restored_room(
     await verify_restored_cut(authority, subject.database_url, acquisition="restored_room")
     join: MediaJoin = subject.deps.media_join
     shown = await join.enrich(
-        await subject.deps.audit.recent(conversation_id=conversation_id, limit=len(held)),
+        await subject.deps.record_store.recent(conversation_id=conversation_id, limit=len(held)),
         path="judge_source",
     )
     return Sandboxed(

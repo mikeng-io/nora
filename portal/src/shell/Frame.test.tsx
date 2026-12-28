@@ -27,17 +27,17 @@ test("the menu says who is where beside every page but Circle, whose own list do
   const box = document.body.appendChild(document.createElement("div")), root = createRoot(box);
   await act(async () => { await router.load(); root.render(<QueryClientProvider client={newCache()}><RouterProvider router={router as never} /></QueryClientProvider>); });
   const menu = () => box.querySelector(".rail")!.textContent!;
-  const now = (there: boolean) => vi.waitFor(() => onceDone(() => expect([menu().includes("Theo"), !!box.querySelector(".now")]).toEqual([there, there])), 5_000);
+  const now = (there: boolean) => vi.waitFor(() => onceDone(() => expect([menu().includes("Theo"), !!box.querySelector(".now")]).toEqual([there, there])));
   await now(true);
   // Light or dark is loaded by itself.
-  await vi.waitFor(async () => { await act(async () => {}); expect([...box.querySelectorAll(".rail .schemes [aria-pressed]")].map((b) => b.textContent)).toEqual(["Auto", "Light", "Dark"]); }, 5_000);
+  await vi.waitFor(async () => { await act(async () => {}); expect([...box.querySelectorAll(".rail .schemes [aria-pressed]")].map((b) => b.textContent)).toEqual(["Auto", "Light", "Dark"]); });
   await act(async () => { await router.navigate({ to: "/circle" as never }); });
   await now(false);
   expect(menu()).toContain("Circle");
   await act(async () => { await router.navigate({ to: "/" as never }); });
   await now(true);
   // Whoever manages something of the whole of this one is led to the other agents by the name at the top.
-  await vi.waitFor(() => onceDone(() => expect(box.querySelector(".rail .mark .others b")?.textContent).toBe("NORA")), 5_000);
+  await vi.waitFor(() => onceDone(() => expect(box.querySelector(".rail .mark .others b")?.textContent).toBe("NORA")));
   await act(async () => box.querySelector<HTMLElement>(".rail .mark button")!.click());
   expect([...box.querySelectorAll(".rail .mark a")].map((a) => a.getAttribute("href"))).toEqual(["https://fern.example/"]);
   await act(async () => root.unmount());

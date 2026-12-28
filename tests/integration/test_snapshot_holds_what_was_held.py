@@ -17,7 +17,6 @@ import sqlalchemy as sa
 
 from nora.domain.media import MediaBlob
 from nora.infra.sql import create_sql_engine, graph_search_embed
-from nora.infra.sql.audit import SqlRecordStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     GRAPH_SEARCH,
@@ -32,6 +31,7 @@ from nora.infra.sql.migrations_runner import (
     prepare_graph_query_schema,
     run_migrations,
 )
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import EMBEDDING_DIMENSIONS, MESSAGES, ROW_HISTORY
 from nora.infra.sql.snapshot_at import SnapshotRefusedError, plan
 from nora.memory.adapters.graph_search import rebuild_graph_search

@@ -33,6 +33,7 @@ from nora.domain.documents import (
 )
 from nora.domain.lineage import room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
+from nora.domain.quote_window import nothing_closed
 from nora.memory import ActAuthority, EffectRecorder, Outcome
 from nora.policy import Policy
 
@@ -172,6 +173,8 @@ class DocumentService:
         # Looks a named place up for a `Map`. `None` while `[route]` is
         # off, and then a document with a Map is `unavailable`, never stored without one.
         self._place_locator = place_locator
+        #: Which lines of a room are closed to somebody there, set once that can be told.
+        self.closed: Callable[[str, str], Awaitable[frozenset[int]]] = nothing_closed
 
     # ------------------------------------------------------------------ media
     @property
@@ -454,6 +457,7 @@ class DocumentService:
             records=self._records, media=self._media, room_ids=self._room_ids,
             now_ms=self._now_ms, window=self._window, platform=platform,
             conversation_id=conversation_id, document=card, room_unit=self._room_unit,
+            closed=self.closed,
         )
         if down or findings:
             return None if down else (card, (), tuple(findings))
@@ -624,7 +628,7 @@ class DocumentService:
 
         rewritten, media, findings, down = await resolve_media(
             records=self._records, media=self._media, room_ids=self._room_ids,
-            now_ms=self._now_ms, window=self._window, platform=platform,
+            now_ms=self._now_ms, window=self._window, platform=platform, closed=self.closed,
             conversation_id=conversation_id, document=checked.document, room_unit=self._room_unit,
         )
         if down:

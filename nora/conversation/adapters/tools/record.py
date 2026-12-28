@@ -106,6 +106,7 @@ def _make_transcript_read(deps):
             limit=limit,
             before=before,
             kind=kind,
+            closed_lines=deps.closed_lines,
             display_name=deps.display_name,
             media_join=deps.media_join,
             metrics=deps.metrics,
@@ -201,6 +202,7 @@ async def _transcript_read__window(c):
             before_ts=c.before_ts,
             as_of_ms=c.as_of_ms,
             kind=c.kind,
+            closed=await c.closed_lines(),
         )
         c.rows = await _name_rows(c.persons, c.room, c.rows, platform=c.room.platform,
                                   conversation_id=c.bound_conversation_id)
