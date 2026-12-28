@@ -1,5 +1,26 @@
 # Changelog
 
+## [8.0.52](https://github.com/mikeng-io/nora/compare/v8.0.51...v8.0.52) (2026-12-28)
+
+
+### Features
+
+* start with nothing connected, and let a bridge without an account wait ([b764dd4](https://github.com/mikeng-io/nora/commit/b764dd47c1a06c3aaf96faecb024ad7da11eed9b))
+
+
+### Bug Fixes
+
+* **bridge:** a publisher takes an emptied policy for settings it cannot load ([cd41be5](https://github.com/mikeng-io/nora/commit/cd41be5e4610f9734408a85b85ff5b91ddc00023))
+* **bridge:** a waiting bridge answers unavailable for files and acts ([2044218](https://github.com/mikeng-io/nora/commit/20442188fb7e0aa5eee14b1b4723ac6117edfc07))
+* **bridge:** an account without its account key is refused, not sent to default ([5c11b79](https://github.com/mikeng-io/nora/commit/5c11b79c27154825897c931ad92c3fd7aebd5f1e))
+* **bridge:** the account key default starts, only an empty one is refused ([ac21160](https://github.com/mikeng-io/nora/commit/ac211600fb0124384138e9698206ff73b4e22b8a))
+* **deploy:** a release says whether an account was never there or is gone ([f717254](https://github.com/mikeng-io/nora/commit/f7172541fcbc466bb4f2eacf0d1a1b391696d139))
+* **platform:** a platform that loses its account is a fault, not one never set up ([8824f91](https://github.com/mikeng-io/nora/commit/8824f91b8800acc8c71fcf3552145cc1da3147f0))
+* **policy:** Nora does not start on an emptied policy that once had rooms ([5230496](https://github.com/mikeng-io/nora/commit/52304962fe4e586b79bd65f4d73180a96261f090))
+* **policy:** an emptied policy takes no room that was allowed before ([11330e6](https://github.com/mikeng-io/nora/commit/11330e61c7a762260bccab042899db915b24ee5f))
+* **status:** a platform nobody has set up is not on Status ([d7376e0](https://github.com/mikeng-io/nora/commit/d7376e01b48ac7e1c999c1e9e71f9f05ba2e94c7))
+* **status:** the setup page shows a platform never set up as off ([240aac9](https://github.com/mikeng-io/nora/commit/240aac9036c05e08933b2d6ba621a5aa7b7547d2))
+
 ## [8.0.51](https://github.com/mikeng-io/nora/compare/v8.0.50...v8.0.51) (2026-12-27)
 
 
