@@ -37,8 +37,8 @@ async def settle(
     held: RegistryTransaction, wanted: RegistryRows, unlisted: Collection[str] = (),
 ) -> RegistryRows:
     """`wanted`, and beside it what stands and is no longer in it, marked as removed. A room that
-    goes by another of its ids stays the same room. Rooms of an `unlisted` server stay as they are:
-    what is in it is not known now."""
+    goes by another of its ids stays the same room. Rooms of an `unlisted` server are not
+    called removed: what is in it is not known now."""
     names = {(row.platform, row.native_id): row for row in wanted.addresses}
     keys = {room.key for room in wanted.rooms}
     known = {room.key for room in held.standing.rooms}
@@ -65,8 +65,10 @@ async def settle(
         # A server takes its rooms along to another unit, also those that are gone.
         room = replace(room, unit_key=spaces[room.space_key].unit_key) if (
             room.space_key in spaces) else room
+        # The next home or voice room may be named already, while a removal waits for the listing.
+        room = replace(room, is_home=False, is_voice=False)
         if room.space_key not in unlisted:
-            room = replace(room, state="removed", waiting=None, is_home=False, is_voice=False)
+            room = replace(room, state="removed", waiting=None)
         if (room.unit_key, room.label) in labels:
             room = replace(room, label=None)
         labels.add((room.unit_key, room.label or ""))

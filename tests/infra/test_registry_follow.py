@@ -40,6 +40,7 @@ from tests.unit.registry_shape import (
     OBSERVED,
     PEOPLE,
     POLICY,
+    VOICE,
     directory,
     discovery,
     file_policy,
@@ -79,6 +80,13 @@ class Installed:
     async def rooms(self) -> dict:
         async with self.engine.connect() as conn:
             return {row.native_id: row for row in await conn.execute(IDS)}
+
+    async def marks(self) -> dict:
+        async with self.engine.connect() as conn:
+            return {row.native_id: tuple(row)[1:] for row in await conn.execute(sa.text(
+                "SELECT a.native_id, res.state, r.is_home, r.is_voice, r.label FROM room r "
+                "JOIN resource res USING (id) JOIN platform_address a "
+                "ON a.room_id = r.id AND a.is_main"))}
 
     async def count(self, table: str) -> int:
         async with self.engine.connect() as conn:
@@ -210,6 +218,29 @@ async def test_rooms_of_a_server_that_cannot_be_listed_are_not_called_removed(no
     assert {native: row.state for native, row in (await nora.rooms()).items()} == before
 
 
+async def test_a_home_and_voice_room_that_leaves_an_unlisted_server_makes_room_for_the_next(
+    nora, tmp_path, caplog,
+):
+    text = POLICY.replace('home_room = true\n[[conversations]]\nplatform = "whatsapp"',
+                          '[[conversations]]\nplatform = "whatsapp"')
+    assert text != POLICY
+    await nora.say(text.replace("voice = true", "voice = true\nhome_room = true"))
+    desk, ever = f"{CLUB}/{VOICE}", f"{CLUB}/100000000000009999"
+    assert (await nora.marks())[desk] == ("active", True, True, "Voice desk")
+    # The file names another one while Discord is away, and nothing is known of its channels.
+    (tmp_path / "policy.toml").write_text(text.replace(
+        desk, ever).replace("voice = true", "voice = true\nhome_room = true"))
+    away = ReloadFiles(
+        policy_path=tmp_path / "policy.toml", identity_path=tmp_path / "identity.toml",
+        ai_peer="nora", metrics=Metrics(), discovered_rooms=DiscoveredRooms(),
+        policy_channels=StaticChannelDirectory({}))
+    await RegistryFollower(nora.record, lambda: away.policy.current, away.discovered_rooms)()
+    marks = await nora.marks()
+    assert marks[ever] == ("active", True, True, "Voice desk")
+    assert marks[desk] == ("active", False, False, None)  # its removal waits for the listing
+    assert not caplog.records
+
+
 @pytest.mark.parametrize("change", [
     ('label = "Club server"', 'label = " "'), ('tools = ["weather"]', 'tools = [" "]'),
     ("Who cooks tonight", "x" * 300)])
@@ -272,8 +303,12 @@ async def test_with_the_rows_there_the_file_still_answers_everything(nora):
 
 def test_no_module_takes_the_rows_for_an_answer():
     """Whoever reads the tables of the registry is named here, with what for."""
-    reads = re.compile(r"\bSqlRegistryRecord\(|\bRecordedTree\(|schema_registry import|"
-                       r"(FROM|JOIN) (resource|room|space|unit)\b")
+    names = r"(public\.)?\"?(resource|room|space|unit)\b"  # words of a sentence as well
+    reads = re.compile(
+        r"\bSqlRegistryRecord\(|\bRecordedTree\(|\bschema_registry\b|"
+        r"platform_address|tool_permit\b|resource_tree|"
+        rf"\bselect\b(?:(?!\.\s).){{0,600}}?\bfrom\s+{names}|\bjoin\s+{names}",
+        re.IGNORECASE | re.DOTALL)
     found = {path.relative_to(ROOT / "nora").as_posix() for path in (ROOT / "nora").rglob("*.py")
              if "migrations" not in path.parts and reads.search(path.read_text("utf-8"))}
     assert found == {
@@ -281,6 +316,10 @@ def test_no_module_takes_the_rows_for_an_answer():
         "infra/sql/audit_log.py", "infra/sql/audit_log_reads.py",  # what an entry points at
         "infra/sql/managed_publication.py",  # for whom one waits, when two people become one
         "app/registry_cli.py", "app/composition_runtime.py",  # the import, and what follows
+        "infra/sql/schema_registry.py", "domain/registry_rows.py",  # what the tables and rows are
+        # These only list tables by name: for their history, a copy, and an eval's clock.
+        "infra/sql/history.py", "memory/domain/cutover_rules.py", "memory/domain/registration.py",
+        "subject/trial_time_gate.py",
     }
 
 
