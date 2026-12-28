@@ -207,9 +207,10 @@ away, what its list gave stays: its people keep the room, and a room with somebo
 another `scope` needs nothing for the rooms that the new scope still covers.
 
 To take the list away, send it once more, empty and whole, as the service that read it. Do it while the service still
-stands in `[identity.provisioning]` with that scope and no rule reads the list. Everybody who was let in by this list
-alone loses the room at once; whoever was let in by hand stays. `scope`, `collection` and `platform` are those of the
-rule, and `audience` is `room` for a room:
+stands in `[identity.provisioning]` with that scope and no rule reads that collection any more, at any scope: the empty
+list would stand for the other rule's until its next read. Everybody who was let in by this list alone loses the room at
+once; whoever was let in by hand stays. `scope`, `collection` and `platform` are those of the rule, and `audience` is
+`room` for a room. The token is the value of the variable that the service names under `token_env`:
 
 ```bash
 curl -sS http://127.0.0.1:9100/app/v1/management/rosters \
