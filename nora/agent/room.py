@@ -41,17 +41,21 @@ class RoomView:
     degraded: bool = False
 
     def find(self, name: str) -> tuple[PersonRef, ...]:
-        """Return all exact matches because guessing a shared nickname could attach memory to the
-        wrong person."""
+        """Return everyone the name fits, because guessing a shared nickname could attach memory to
+        the wrong person."""
         return find_by_name(self.people, name)
 
 
 def find_by_name(people, name: str) -> tuple[PersonRef, ...]:
-    """Apply the same name matching to any caller-supplied population."""
+    """Everyone of `people` with that whole name, or with none, whose name has its words: a first
+    name finds a person known only by their full one. Give all who may be meant in one call."""
     wanted = _key(name)
     if not wanted:
         return ()
-    return tuple(p for p in people if wanted in _names_of(p))
+    named = [(person, _names_of(person)) for person in people]
+    words = f" {' '.join(wanted.split())} "
+    return tuple(p for p, names in named if wanted in names) or tuple(
+        p for p, names in named if any(words in f" {' '.join(n.split())} " for n in names))
 
 
 def tell_apart(

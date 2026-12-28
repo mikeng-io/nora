@@ -214,7 +214,6 @@ class GraphReadTools:
         self, rooms: Sequence[RoomFacts], allowed: frozenset[str] | None, name: str,
         here: Sequence[PersonRef] = (),
     ) -> tuple[PersonRef, ...]:
-        matches = {}
         groups = [here]
         try:
             for facts in rooms:
@@ -222,12 +221,11 @@ class GraphReadTools:
                     groups.append(await self._access.room_refs(facts.platform, facts.primary_id))
         except Exception as exc:
             raise RetrievalUnavailableError(read_cause(exc)) from exc
-        for people in groups:
-            for person in people:
-                if person.person_id == name:
-                    return (person,)
-            matches.update((person.person_id, person) for person in find_by_name(people, name))
-        return tuple(matches.values())
+        everyone = [person for people in groups for person in people]
+        for person in everyone:
+            if person.person_id == name:
+                return (person,)
+        return tuple({p.person_id: p for p in find_by_name(everyone, name)}.values())
 
     async def transcript_history(
         self, room: Room, conversation_id: str, scope: PassScope | None, now: datetime,

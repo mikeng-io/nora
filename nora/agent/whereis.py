@@ -264,7 +264,7 @@ class Whereis:
         # The room gates the audience. Search both the circle and room so absent circle members
         # resolve and known outsiders get a missing-location answer instead of an unknown-person
         # answer.
-        matches = _dedupe(find_by_name(self._circle.people, person) + view.find(person))
+        matches = _dedupe(find_by_name((*self._circle.people, *view.people), person))
         if not matches:
             return {
                 "status": "not_found",

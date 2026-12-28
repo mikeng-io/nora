@@ -212,7 +212,7 @@ def _make__presence_audience(deps):
                 return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
             return refs, None
-        matches = _dedupe(find_by_name(circle.people, asked) + view.find(asked))
+        matches = _dedupe(find_by_name((*circle.people, *view.people), asked))
         if not matches:
             return (), {
                 "status": "not_found",

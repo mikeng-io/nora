@@ -9,7 +9,8 @@ from __future__ import annotations
 
 import pytest
 
-from nora.agent.room import Room, RoomView
+from nora.agent.room import Room, RoomView, find_by_name
+from nora.domain.models import PersonRef
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
 
@@ -216,6 +217,24 @@ async def test_two_people_sharing_a_nickname_come_back_as_both(persons, tmp_path
         members=(frozenset({"+85211111111"}), frozenset({"+85222222222"})),
     ).members()
     assert {p.person_id for p in view.find("阿星")} == {"a", "b"}
+
+
+_VALE, _PIKE, _HO = (PersonRef("a", "Rowan Vale"), PersonRef("b", "Rowan Pike"),
+                  PersonRef("c", "G", aliases=("Gale Ho",)))
+_LEE = PersonRef("e", "Mary Lee Tse")
+
+
+@pytest.mark.parametrize(("name", "found"), [
+    ("gale", (_HO,)), ("Ho", (_HO,)), ("Mary Lee", (_LEE,)), ("Mary Tse", ()),
+    ("Rowan", (_VALE, _PIKE)), ("rowan pike", (_PIKE,)), ("Row", ()), ("Rowan Ho", ()),
+    ("Gale Ho is here", ()),
+])
+def test_a_first_name_finds_whoever_is_known_only_by_a_full_one(name, found):
+    assert find_by_name((_VALE, _PIKE, _HO, _LEE), name) == found
+
+
+def test_a_whole_name_goes_before_a_part_of_another():
+    assert find_by_name((_PIKE, PersonRef("d", "Rowan")), "Rowan") == (PersonRef("d", "Rowan"),)
 
 
 async def test_an_empty_name_matches_nobody(persons):
