@@ -117,6 +117,15 @@ test("while she starts anew with her first model that is said, and no more once 
   expect(doing().querySelector(".cp-noted")).toBeNull();
 });
 
+test("a Nora who has a model and whose key is paused is not said to start anew", async () => {
+  await answering(({ steps, connections }) => ({
+    steps: () => ({ complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "model" ? "open" : "done" })) }),
+    connections: () => { const all = connections(); return { ...all, items: all.items.map((c) => (c.id === "models.openrouter" ? { ...c, state: "paused" } : c)) }; },
+  }));
+  await open("set-up");
+  expect([doing().querySelectorAll("[data-setting]").length, doing().textContent!.includes("Paused"), doing().querySelector(".cp-noted, .note.bad")]).toEqual([2, true, null]);
+});
+
 test("what is written to her before she has a model waits for one, and is answered once she runs with it", async () => {
   await anew();
   const { sampleSay, sampleLines } = await import("../api/sample/proposed"), { state } = await sample(), { announce } = await import("../api/sample/state");
@@ -130,7 +139,7 @@ test("what is written to her before she has a model waits for one, and is answer
 
 test("a step that is done elsewhere, in a chat or by somebody else, is seen without asking again", async () => {
   await anew();
-  const { client } = await open("set-up", { item: "own_account" }), read = () => client.getQueryState(["managed", "setup"])!.dataUpdatedAt, before = read();
+  const { client } = await open("set-up", { item: "own_account" }), read = () => client.getQueryState(["managed", "places"])!.dataUpdatedAt, before = read();
   (await sample()).state.claimed = true;
   await sees(() => expect([states()["Your own chat account"], left()]).toEqual(["Done", "Done: Your own chat account. 5 steps are left."]));
   // Whatever did it may have changed the rest as well.
@@ -211,8 +220,10 @@ test("a model that was chosen since she started is no use before the next start,
 
 test("what the settings say of the next start is asked for only by whoever may see them", async () => {
   await having({ answer: "open" });
-  const { client } = await open("set-up", { places: only("manage_credentials") });
-  expect([doing().textContent, client.getQueryState(["managed", "panel", "settings"])?.dataUpdatedAt ?? 0]).toEqual([expect.stringContaining("Write to Nora"), 0]);
+  const asked: string[] = [];
+  vi.resetModules();
+  await open("set-up", { places: only("manage_credentials"), real: (url) => { asked.push(url.pathname); return null; } });
+  expect([doing().textContent, asked.includes("/v1/management/set-up-steps"), asked.includes("/v1/management/settings")]).toEqual([expect.stringContaining("Write to Nora"), true, false]);
 });
 
 /* one's own account */

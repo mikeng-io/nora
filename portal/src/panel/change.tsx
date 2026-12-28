@@ -9,7 +9,7 @@ import { p, type Word } from "./words";
 
 /** Why Nora did not do it, where that is the same wherever it was asked. */
 const WHY: Partial<Record<string, Word>> = {
-  at_host: "why.at_host", stale_revision: "why.stale_revision", not_allowed: "why.not_allowed", no_such_setting: "why.gone", no_such_resource: "why.gone", operation_conflict: "why.stale_revision", lapsed: "why.lapsed", waiting: "why.waiting", not_carried_out: "why.not_carried_out",
+  at_host: "why.at_host", stale_revision: "why.stale_revision", not_allowed: "why.not_allowed", no_such_setting: "why.gone", no_such_resource: "why.gone", no_such_price: "why.gone", operation_conflict: "why.stale_revision", lapsed: "why.lapsed", waiting: "why.waiting", not_carried_out: "why.not_carried_out",
 };
 /** How long it takes at most until what is written down is in force and can be read, as a rule. */
 const SETTLES_MS = 4_000;

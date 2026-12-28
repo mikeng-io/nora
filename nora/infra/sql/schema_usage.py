@@ -53,6 +53,9 @@ MODEL_PRICE = sa.Table(
     sa.Column("input_per_million", sa.Numeric, nullable=False),
     sa.Column("cached_per_million", sa.Numeric, nullable=False),
     sa.Column("output_per_million", sa.Numeric, nullable=False),
+    # Which change set it. Empty where none was recorded, as of a list price. No foreign key: the
+    # price holds as long as it stands, whatever becomes of the record of who set it.
+    sa.Column("operation_id", sa.Text),
     sa.CheckConstraint("source IN ('listed', 'set')", name="ck_model_price_source"),
     sa.CheckConstraint("currency ~ '^[A-Z]{3}$'", name="ck_model_price_currency"),
     sa.CheckConstraint(

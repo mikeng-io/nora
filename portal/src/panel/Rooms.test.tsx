@@ -160,6 +160,10 @@ test("what somebody else changed after one had begun is told before anything is 
   await choose("Takes in", "Everything");
   await meanwhile("room-kyoto", { purpose: "Only the hotel", location_disclosure: true });
   await sees(() => expect(bar()!.querySelector("[role=status]")!.textContent).toBe("Somebody else changed this meanwhile.“What it is for” is “Only the hotel” now."));
+  // It is what stood when one began that counts, however much is typed after that.
+  await type(field("What it is for"), "Trains and temples, and tea");
+  await type(field("What it is for"), "Trains and temples");
+  expect(bar()!.querySelector("[role=status]")!.textContent).toContain("Somebody else changed this meanwhile.");
   // What nobody touched here stands as it is now, and there is no plain way to save any more.
   expect([row("Where people are").textContent, field("What it is for").value, button(main(), "Save"), sent()]).toEqual([expect.stringContaining("May be told"), "Trains and temples", undefined, []]);
   await overThem();

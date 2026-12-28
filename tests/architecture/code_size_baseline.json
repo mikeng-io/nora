@@ -111,6 +111,11 @@
    "Whereis.locate": 182
   }
  },
+ "nora/app/api.py": {
+  "functions": {
+   "public_operations": 121
+  }
+ },
  "nora/app/bridge_queue.py": {
   "file_lines": 999,
   "functions": {
@@ -145,7 +150,7 @@
  },
  "nora/app/public_door.py": {
   "functions": {
-   "_parts": 121
+   "_parts": 122
   }
  },
  "nora/app/social_poller.py": {

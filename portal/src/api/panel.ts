@@ -153,32 +153,17 @@ export type Tokens = { input: number | null; cached: number | null; output: numb
 type Group = { id: string; name: string | null };
 /** One pass. It tells nobody's words and nobody's name, and one of a private room has no row. */
 export type PassItem = Schemas["PassItem"];
-/** PROPOSED: GET management/passes/{id}, all that the record tells of one: the same, and each thing it did in its order. Never a word, an argument or a result. */
-export type PassWhole = PassItem & {
-  /** Each call of a model: for which job, which one answered, how long, how it ended and what it took. */
-  calls: { at: string; job: string; model: string; served_model: string | null; seconds: number; outcome: "ok" | "failed" | "timeout"; input_tokens: number | null; cached_tokens: number | null; output_tokens: number | null }[];
-  /** Each use of a tool, by its name and when. */
-  uses: { at: string; tool: string }[];
-  /** Each thing it did besides, `outside_tool` by a server that is not her own. */
-  acts: { at: string; act: "document" | "social" | "vote" | "music" | "voice" | "computer" | "helper" | "outside_tool"; state: "done" | "failed" | "uncertain" }[];
-  /** How much it wrote down that is still held, and nothing of what: what she took to be so, and what she means to do. */
-  kept: { claims: number; intentions: number };
-  /** Each thing it sent, and whether it arrived. `platform` is told only of what went to the room she was in. */
-  sendings: { at: string; platform: string | null; verdict: "arrived" | "not_arrived" | "uncertain" }[];
-  /** What its calls cost, as `usage` tells it. With any call of the two counts it is not whole. */
-  costs: Cost[]; calls_without_tokens: number; calls_without_price: number;
-};
+/** All that the record tells of one: the same, and each thing it did in its order. Never a word, an argument or a result. */
+export type PassWhole = Schemas["PassDetail"];
 /** The same as the list of what she did has it. */
 export type Pass = { id: string; what: "pass"; at: string; kind: PassItem["kind"]; group: Group; outcome: Outcome; of: PassItem };
 export const toPass = (of: PassItem): Pass => ({ id: of.id, what: "pass", at: of.began_at, kind: of.kind, group: { id: of.unit, name: of.unit_name }, outcome: of.outcome, of });
 /** PROPOSED: one act that stands by itself. */
 export type Act = { id: string; what: "act"; at: string; kind: "act"; group: Group; outcome: Outcome; act: "document_made" | "document_revised" | "picture_made" | "followed" | "liked" };
 export type Deed = Pass | Act;
-/** One change of how she is set up. Nora tells those of settings. PROPOSED: the rest of it, and an address for one, /{id}: a change of a connection, a price or a resource, or of who looks after her. The list and the one are the same. */
-export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "change" | "before" | "after"> & {
-  /** Of a price what was set, null where nothing was; of the rest a value. */
-  before: Value | SetRates | null; after: Value | SetRates | null;
-  change: Schemas["ConfigurationChangeItem"]["change"] | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "price" | "manager_given" | "manager_taken" | "version";
+/** One change of how she is set up. Nora tells those of settings and prices. PROPOSED: a change of a connection or a resource, or of who looks after her. The list and the one are the same. */
+export type ConfigurationChange = Omit<Schemas["ConfigurationChangeItem"], "change"> & {
+  change: Schemas["ConfigurationChangeItem"]["change"] | "feature" | "credential_given" | "credential_replaced" | "connected" | "paused" | "resumed" | "disconnected" | "room_added" | "room_changed" | "room_moved" | "room_removed" | "group_added" | "group_changed" | "manager_given" | "manager_taken" | "version";
 } & Partial<{
   group: Group | null; outcome: Outcome;
   /** What made it, where that was nobody. */
@@ -205,30 +190,16 @@ export type UsageItem = Schemas["UsageItem"];
 export type Cost = Schemas["Cost"];
 /** Of when usage is asked: a month, or the last days, today among them, of which `day` tells as many before as well. A day without calls has no row. What belongs to no unit is never told by days, so by them no answer is complete, and nothing has failed by that. */
 export type Span = string | Length;
-/** PROPOSED: GET management/prices, what a million tokens of each model cost that was used or priced. Decimal numbers as text. */
-export type Price = {
-  /** The model by the name that `usage` tells it under. */
-  id: string;
-  /** What holds now, or null where it has no price. */
-  price: Rates | null;
-  /** Whether that is its maker's list price, and not one that was set here. Null where it has none. */
-  list_price: boolean | null;
-  /** The maker's list price of this release, which holds again once what was set is taken back. */
-  listed: Rates | null;
-  /** What was set here, the latest first. One can count from later than now, and `since` null is for every call on record. Who set it and when is null where nobody wrote it down. */
-  own: { price: Rates; since: string | null; set_at: string | null; set_by: Person | null }[];
-  /** The name that what is set stands under. Where it is another one, a model answered by two names, and a change of one is one of both. */
-  set_as: string;
-  /** Another value for each change, which every operation names back. */
-  revision: string;
-};
-export type Rates = { currency: string; input: string; cached: string; output: string };
+/** What a million tokens of a model cost: what holds now, the list price of its maker, and what was set here, the latest first, of which one can count from later than now. */
+export type Price = Schemas["PriceItem"];
+/** Decimal numbers, as the text that they are. */
+export type Rates = Schemas["Rates"];
 /** As a change tells it, with from when it counts. */
-export type SetRates = Rates & { since: string | null };
-/** Sets one's own price of a model, zero for a flat plan. `from_now`: what is on record keeps its price, and what was set for later is taken back. `every_call`: it takes the place of all that was set. */
-export type SetPrice = { kind: "set_price"; subject: string; price: Rates; applies: "from_now" | "every_call"; revision: string };
+export type SetRates = Schemas["SetRates"];
+/** Sets one's own price of a model, zero for a flat plan: from now on, or in place of all that was set. */
+export type SetPrice = Omit<Schemas["price_operations.set_price"], "id">;
 /** Takes back all that was set for it, for calls of the past as well, so that the list price holds. */
-export type UnsetPrice = { kind: "unset_price"; subject: string; revision: string };
+export type UnsetPrice = Omit<Schemas["price_operations.unset_price"], "id">;
 /** What some calls took. `untold` counts those of which the provider told no tokens, and `unpriced` those whose model has no price, so that neither is taken for nothing. */
 export type Spent = Tokens & { calls: number; failed: number; untold: number; unpriced: number; cost: { amount: number; currency: string }[]; listed: boolean };
 
@@ -295,8 +266,8 @@ export const panel = {
   layers: queryOptions({ queryKey: ["managed", "panel", "layers"], queryFn: () => read(api.GET("/v1/management/doctrine-layers")) }),
   steps: queryOptions({ queryKey: ["managed", "panel", "steps"], queryFn: () => read(api.GET("/v1/management/set-up-steps")) }),
   passes: (narrowed: Narrowed) => listed("passes", narrowed, (cursor) => passes(narrowed, cursor)),
-  pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => ask((s): PassWhole | null => s.pass(id)) }),
-  change: (id: string) => queryOptions({ queryKey: ["managed", "panel", "change", id], queryFn: () => ask((s): Changed | null => s.change(id)) }),
+  pass: (id: string) => queryOptions({ queryKey: ["managed", "panel", "pass", id], queryFn: () => read(api.GET("/v1/management/passes/{id}", { params: { path: { id } } })) }),
+  change: (id: string) => queryOptions({ queryKey: ["managed", "panel", "change", id], queryFn: () => read(api.GET("/v1/management/configuration-changes/{id}", { params: { path: { id } } })).then(({ payload, ...told }) => ({ ...told, payload: payload && toChanged(payload) })) }),
   acts: (narrowed: Narrowed) => listed("acts", narrowed, (cursor) => ask((s) => s.acts(narrowed, cursor))),
   changed: (narrowed: Narrowed) => listed("changed", narrowed, (cursor) => changed(narrowed, cursor)),
   usage: (of: Span, grouping: Split) => queryOptions({
@@ -304,6 +275,6 @@ export const panel = {
     queryFn: () => read(api.GET("/v1/management/usage", { params: { query: { grouping, ...(typeof of === "string" ? { month: of } : { days: of }) } } })),
     /* Of other days nothing is shown as if it were of these. */ ...(typeof of === "string" && { placeholderData: keepPreviousData }),
   }),
-  prices: queryOptions({ queryKey: ["managed", "panel", "prices"], queryFn: () => ask((s): Whole<Price> => s.prices()), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
+  prices: queryOptions({ queryKey: ["managed", "panel", "prices"], queryFn: () => read(api.GET("/v1/management/prices")), refetchOnMount: "always", refetchOnWindowFocus: "always" }),
   counts: (days: Length) => queryOptions({ queryKey: ["managed", "panel", "counts", days], queryFn: () => counts(days) }),
 };

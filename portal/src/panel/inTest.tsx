@@ -1,5 +1,5 @@
 // For tests: one page of the panel beside its menu, over a fresh sample or over a Nora who answers otherwise.
-import { QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
 import { act, useSyncExternalStore, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, vi } from "vitest";
@@ -20,9 +20,9 @@ vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
 let root: Root | undefined;
 export let box: HTMLElement;
-type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL) => Response | null; oneGroup?: boolean };
+type Asks = { item?: string; search?: Record<string, string>; until?: string; places?: (all: Place[]) => Place[]; real?: (url: URL) => Response | null; oneGroup?: boolean; /** What was read on the page before. */ read?: QueryClient };
 /** One page of the panel beside its menu, over a fresh sample or, with `real`, over a Nora who answers as the sample but where that says otherwise. */
-export async function open(page: PageName, { item, search = {}, until = "h1, [data-sent]", places, real, oneGroup = false }: Asks = {}) {
+export async function open(page: PageName, { item, search = {}, until = "h1, [data-sent]", places, real, oneGroup = false, read }: Asks = {}) {
   vi.restoreAllMocks();
   at.search = search;
   at.went.length = 0;
@@ -36,7 +36,7 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   demo.oneGroup.set(oneGroup);
   if (places) { const all = standing.places; vi.spyOn(standing, "places").mockImplementation(() => places(all())); }
   session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
-  const client = newCache();
+  const client = read ?? newCache();
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);

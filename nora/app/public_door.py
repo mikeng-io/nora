@@ -51,6 +51,7 @@ from nora.app.installation_api import InstallationItem, installation_item
 from nora.app.page_faults_api import page_fault_sender, page_faults_route
 from nora.app.page_visits_api import page_visits_route
 from nora.app.plugins import plugin_rail_lines
+from nora.app.prices_api import DoorPrices
 from nora.app.room_names import RoomNames
 from nora.app.set_up_steps_api import SetUpSteps
 from nora.app.settings_api import DoorSettings
@@ -92,6 +93,7 @@ from nora.infra.sql.item_registration import (
     SqlItemRegistration,
 )
 from nora.infra.sql.managed_identity import PERSON_LOCKS, SqlBindingStore
+from nora.infra.sql.prices import SqlPrices
 from nora.infra.sql.relinks import SqlRelinks
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_holds import SqlRoomHolds
@@ -229,6 +231,7 @@ class DoorParts:
     features: SqlFeatures
     #: How she is set, and what is asked to be changed of it.
     settings: DoorSettings
+    prices: DoorPrices
     #: What is left between nothing and her first answer.
     steps: SetUpSteps
     database_url: str
@@ -525,6 +528,7 @@ def _parts(
                                 features=features, names=names_of),
         usage=UsageReads(SqlUsage(engine), cfg.cognition.timezone, policy.unit_name),
         settings=DoorSettings(cfg, SqlSettingReads(engine), SqlSettingRequests(engine), names_of),
+        prices=DoorPrices(SqlPrices(engine), names_of),
         steps=SetUpSteps.from_config(cfg, engine, shared.managed, proofs, connections),
         portal_origin=cfg.api.public.portal_origin, live_changes=cfg.api.public.live_changes,
         relinks=SqlRelinks(engine), features=features, fresh_proof_seconds=ory.fresh_proof_seconds,
@@ -605,7 +609,7 @@ def public_door(parts: DoorParts) -> web.Application:
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,
         installation=parts.installation, setup=parts.setup, people=parts.people,
-        features=parts.features, settings=parts.settings, usage=parts.usage,
+        features=parts.features, settings=parts.settings, usage=parts.usage, prices=parts.prices,
         connections=parts.connections, steps=parts.steps,
         notifications=parts.notifications,
         links=parts.links, social=parts.social, proofs=parts.proofs, places=parts.places,
@@ -631,7 +635,8 @@ def public_door(parts: DoorParts) -> web.Application:
         drafts=parts.drafts, cards_on=parts.cards_on,
         offers=offers, picks=parts.picks, gallery=gallery,
         relinks=parts.relinks, features=parts.features,
-        settings=parts.settings, connections=parts.connections, steps=parts.steps,
+        settings=parts.settings, prices=parts.prices, connections=parts.connections,
+        steps=parts.steps,
     )
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,

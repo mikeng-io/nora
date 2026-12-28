@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { answering, gone, main, open, press, rows, sees } from "./inTest";
 
 const steps = () => [...main().querySelectorAll(".cp-order > li")].map((li) => [...li.children].map((c) => c.textContent).filter(Boolean));
@@ -6,8 +6,6 @@ const facts = () => Object.fromEntries([...main().querySelectorAll(".told > div"
 const head = () => [main().querySelector("h1")!.textContent, main().querySelector(".top .soft")!.textContent, main().querySelector(".top .st")?.textContent];
 const now = () => main().querySelector(".cp-back-to ~ p .cp-go")?.getAttribute("href");
 const sample = () => import("../api/sample/panel");
-/** Nora herself, who has no route for one of them. */
-const real = () => null;
 
 test("a pass leads to an address of its own, with each thing that it did in its order and what its calls cost", async () => {
   await open("activity");
@@ -79,21 +77,32 @@ test("an address of something that is on no record says so", async () => {
   }
 });
 
-test("a Nora without a route for one tells what the list tells of it, also to whoever comes to its address first, and says what she can't", async () => {
+test("one that the list has already stands at once while all of it is read, and stays with a word where that can't be", async () => {
+  const real = (url: URL) => (url.pathname === "/v1/management/passes/0-0" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null);
   await open("activity", { item: "pass-0-0", real });
-  await sees(() => expect(head()).toEqual(["Answer", expect.stringContaining("Friends"), "Sent"]));
-  expect([facts()["Woken by"], facts().Cost, steps(), main().querySelector(".unserved")!.textContent]).toEqual(["A message to her", undefined, [], expect.stringContaining("What it did one after the other can't be shown here yet.")]);
+  expect([main().querySelector(".cp-order"), main().querySelector(".note.bad")!.textContent]).toEqual([null, expect.stringContaining("can't be read right now")]);
   await gone();
-  await open("activity", { item: "change-c1", real });
-  await sees(() => expect(head()[0]).toContain("Effort"));
+  const { client } = await open("activity", { real });
+  await gone();
+  await open("activity", { item: "pass-0-0", real, read: client });
+  await sees(() => expect([head(), facts()["Woken by"], facts().Cost, main().querySelector(".note.bad")?.textContent]).toEqual([["Answer", expect.stringContaining("Friends"), "Sent"], "A message to her", undefined, expect.stringContaining("What it did one after the other can't be read right now")]));
 });
 
-test("what doesn't stand first in that list either can't be shown by such a Nora, and that is said only once it was looked for", async () => {
-  const seen: string[] = [], watch = new MutationObserver(() => void seen.push(document.querySelector("main")?.textContent ?? ""));
-  let looked = 0;
-  watch.observe(document.body, { childList: true, subtree: true, characterData: true });
-  await open("activity", { item: "pass-nothing", real: (url) => { if (url.pathname === "/v1/management/passes") looked = seen.length; return null; } });
-  await sees(() => expect(main().textContent).toContain("What she did can't be shown here yet."));
-  watch.disconnect();
-  expect([looked > 0, seen.slice(0, looked).some((text) => text.includes("can't be shown here yet"))]).toEqual([true, false]);
+test("a change that the list has stands with a word where it can't be read again", async () => {
+  const real = (url: URL) => (url.pathname === "/v1/management/configuration-changes/c1" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null), { client } = await open("activity", { real });
+  await gone();
+  await open("activity", { item: "change-c1", real, read: client });
+  await sees(() => expect([head()[0], main().querySelector(".note.bad")?.textContent]).toEqual(["Changed a setting: Effort", expect.stringContaining("can't be read right now")]));
+});
+
+test("what she did and what was changed are asked for one at a time by their own ids, by the right to her settings alone", async () => {
+  const asked: string[] = [], real = (url: URL) => { asked.push(url.pathname); return null; };
+  await open("activity", { item: "pass-0-0", real });
+  expect([asked.includes("/v1/management/passes/0-0"), asked.includes("/v1/management/passes"), steps().length]).toEqual([true, false, 4]);
+  await gone();
+  await open("activity", { item: "change-c1", real });
+  expect([asked.includes("/v1/management/configuration-changes/c1"), head()[0]]).toEqual([true, "Changed a setting: Effort"]);
+  const { sampleFetch } = await import("../api/sample/fetch"), { standing } = await import("../api/sample/manage"), all = standing.places();
+  vi.spyOn(standing, "places").mockImplementation(() => all.map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_settings") })));
+  for (const path of ["passes/0-0", "configuration-changes/c1", "prices"]) expect([path, (await (await sampleFetch(new Request(`http://nora.test/v1/management/${path}`))).json() as { outcome: string }).outcome]).toEqual([path, "nothing_found"]);
 });

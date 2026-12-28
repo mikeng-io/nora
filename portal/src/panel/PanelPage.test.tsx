@@ -113,13 +113,14 @@ test("every value of a row carries its name for whoever hears it", async () => {
 });
 
 /** A Nora from before any of these routes. */
-const older = (url: URL) => (/\/management\/(settings|connections|doctrine-layers|configuration-changes|passes|pass-counts|usage)$/.test(url.pathname) ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null);
+const without = (...parts: string[]) => (url: URL) => (parts.some((part) => url.pathname === `/v1/management/${part}`) ? new Response(JSON.stringify({ error: "not_found" }), { status: 404 }) : null);
+const older = without("settings", "connections", "doctrine-layers", "configuration-changes", "passes", "pass-counts", "usage", "prices");
 test("where Nora has no route for a part yet the page says so in one quiet line, and shows the rest", async () => {
   await open("behaviour", { real: older });
   expect(main().textContent).toContain("Her settings can't be shown here yet.");
   expect(main().textContent).toContain("Talkingtalker-large");
   expect(main().querySelector("[role=switch]")).not.toBeNull();
-  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", ["What the models cost"], () => null], ["connections", ["Her accounts and keys"], older]] as const) {
+  for (const [page, says, real] of [["activity", ["What she did", "The things she did beside that", "What was changed"], older], ["activity", ["The things she did beside that"], () => null], ["usage", ["What it took"], older], ["usage", ["What the models cost"], without("prices")], ["connections", ["Her accounts and keys"], older]] as const) {
     await gone();
     await open(page, { real });
     expect([page, [...main().querySelectorAll(".unserved")].map((u) => u.textContent)]).toEqual([page, says.map((what) => `${what} can't be shown here yet.`)]);

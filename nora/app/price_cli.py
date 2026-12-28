@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import argparse
 from collections.abc import Awaitable, Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
+from uuid import uuid4
 
 from nora.config import Config
 from nora.infra.list_prices import Price
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.usage import SqlUsage
+from nora.infra.sql.prices import SqlPrices
 
 
 def add_price_subcommand(
@@ -20,12 +22,12 @@ def add_price_subcommand(
     config: Callable[[argparse.Namespace], Config], database_url: Callable[[Config], str],
 ) -> None:
     def on_the_record(
-        work: Callable[[SqlUsage, argparse.Namespace], Awaitable[int]],
+        work: Callable[[SqlPrices, argparse.Namespace], Awaitable[int]],
     ) -> Callable[[argparse.Namespace], Awaitable[int]]:
         async def run(args: argparse.Namespace) -> int:
             engine = create_sql_engine(database_url(config(args)))
             try:
-                return await work(SqlUsage(engine), args)
+                return await work(SqlPrices(engine), args)
             finally:
                 await engine.dispose()
         return run
@@ -42,7 +44,7 @@ def add_price_subcommand(
     price = verbs.add_parser(
         "set", parents=[parent],
         help="say what a model costs, by the name that `usage` tells it under; the same time "
-             "again corrects it",
+             "again corrects it, and the name it is held under is told",
     )
     price.add_argument("model")
     price.add_argument("--currency", type=_currency, required=True, help="such as USD")
@@ -56,32 +58,35 @@ def add_price_subcommand(
 
     gone = verbs.add_parser(
         "unset", parents=[parent],
-        help="take back all that was set for a model, for past calls as well")
+        help="take back all that was set under this very name, for past calls as well")
     gone.add_argument("model")
     gone.set_defaults(func=on_the_record(_unset))
 
 
-async def _list(record: SqlUsage, args: argparse.Namespace) -> int:
+async def _list(record: SqlPrices, args: argparse.Namespace) -> int:
     for held in await record.prices():
         if args.text.lower() in held.price.model.lower():
             _tell(held.price, held.source, held.valid_from)
     return 0
 
 
-async def _set(record: SqlUsage, args: argparse.Namespace) -> int:
+async def _set(record: SqlPrices, args: argparse.Namespace) -> int:
     price = Price(args.model, args.currency, args.input,
                   args.input if args.cached is None else args.cached, args.output)
-    await record.set_price(price, valid_from=args.valid_from)
-    _tell(price, "set", args.valid_from)
-    if not await record.meets_a_call(args.model):
+    done = await record.change_price(
+        args.model, price, since=args.valid_from, operation_id=f"price:{uuid4()}", actor=None)
+    # Another name for a model that something is set for already changes what is set there.
+    _tell(replace(price, model=done.set_as), "set", args.valid_from)
+    if not await record.meets_a_call(done.set_as):
         print("No recorded call goes by this name yet, so no cost is told by it.")
     return 0
 
 
-async def _unset(record: SqlUsage, args: argparse.Namespace) -> int:
-    gone = await record.unset_price(args.model)
-    print(f"{args.model}: {gone} taken back")
-    return 0 if gone else 1
+async def _unset(record: SqlPrices, args: argparse.Namespace) -> int:
+    done = await record.change_price(
+        args.model, None, operation_id=f"price:{uuid4()}", actor=None, exactly=True)
+    print(f"{args.model}: {'nothing was set' if done.refused else 'taken back'}")
+    return 1 if done.refused else 0
 
 
 def _tell(price: Price, source: str, since: datetime) -> None:

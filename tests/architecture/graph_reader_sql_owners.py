@@ -50,9 +50,13 @@ ENGINE_SQL_OWNERS = (
        ("nora.infra.sql.usage", "SqlUsage._rules"),
        ("nora.infra.sql.usage", "SqlUsage._facts_of"),
        ("nora.infra.sql.usage", "SqlUsage.pass_counts"),
-       ("nora.infra.sql.usage", "_verdict"),
        ("nora.infra.sql.usage", "_facts"),
-       ("nora.infra.sql.usage", "_facts.left")}
+       ("nora.infra.sql.usage", "_facts.left"),
+       ("nora.infra.sql.one_pass", "verdict_of"),
+       ("nora.infra.sql.one_pass", "tool_of"),
+       ("nora.infra.sql.one_pass", "pass_steps"),
+       # How many claims and intentions it left: the number alone.
+       ("nora.infra.sql.one_pass", "_kept")}
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a
     # message, and only messages that reads may see are counted.
     | {("nora.infra.sql.written_language", "SqlWrittenLanguage.__call__")}

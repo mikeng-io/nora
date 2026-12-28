@@ -285,8 +285,8 @@ test("where a key is given is said by what was read: at that connection, on her 
   await sees(() => expect(alert("Search service")).toBe("She has no key for Exa yet, and couldn't start with it. The key is given on her own machine."));
   expect(row("Search service").querySelector(".cp-ask a")).toBeNull();
   const { whereKeys } = await import("./Connections"), read = { items: [{ id: "exa" }], data: {}, unserved: null, others: false } as never;
-  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: {}, unserved: null, others: true } as never, true)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa")])
-    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, "host", "others", "others", null]);
+  expect([whereKeys(read, true)("exa"), whereKeys(read, true)(null), whereKeys(read, true)("brave"), whereKeys(read, false)("exa"), whereKeys({ items: [], data: {}, unserved: null, others: true } as never, true)("exa"), whereKeys({ items: [], data: undefined, unserved: null } as never, true)("exa"), whereKeys({ items: [], data: {}, unserved: {}, others: false } as never, true)(null)])
+    .toEqual([{ to: "/panel/connections/exa" }, { to: "/panel/connections" }, "host", "others", "others", null, "host"]);
 });
 
 test("what was read of her settings is on the page no more once the right to them is gone, though the page stays", async () => {
@@ -294,6 +294,8 @@ test("what was read of her settings is on the page no more once the right to the
   const { client } = await open("behaviour", { places: (every) => (all ? every : every.map((x) => (x.kind === "instance" ? { ...x, actions: ["manage_credentials"] as never } : x))) });
   expect(row("Effort")).toBeDefined();
   all = false;
+  // What was read is thrown away then, but the page goes by the right alone, and not by that.
+  vi.spyOn(client, "removeQueries").mockImplementation(() => {});
   await act(async () => { await client.invalidateQueries({ queryKey: ["managed", "places"] }); });
   await sees(() => expect([main().querySelectorAll(".cp-sets > li, dl.told dt").length > 0 && row("Effort"), main().querySelector("h1")!.textContent, main().textContent!.includes("What she goes by")]).toEqual([undefined, "Behaviour", false]));
 });

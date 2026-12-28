@@ -128,12 +128,13 @@ test("chosen back to what holds there is nothing to save, and Leave it takes it 
   expect([says(), chosen(), document.activeElement]).toEqual([undefined, ["The maker's list price"], radio("The maker's list price")]);
 });
 
-test("a Nora who serves no prices says so, and offers no change of any", async () => {
-  await open("usage", { real: () => null });
-  expect([table("What each model costs"), main().textContent]).toEqual([[], expect.stringContaining("What the models cost can't be shown here yet.")]);
+test("prices that can't be read are said to be that, and no change of any is offered", async () => {
+  const real = (url: URL) => (url.pathname === "/v1/management/prices" ? new Response(JSON.stringify({ outcome: "unavailable", when: "2026-12-28T08:00:00Z", payload: null }), { status: 503 }) : null);
+  await open("usage", { real });
+  expect([table("What each model costs"), main().textContent]).toEqual([[], expect.stringContaining("What the models cost can't be read right now")]);
   await gone();
-  await open("usage", { item: "talker-large", real: () => null });
-  expect([main().querySelector("form"), main().textContent]).toEqual([null, expect.stringContaining("What the models cost can't be shown here yet.")]);
+  await open("usage", { item: "talker-large", real });
+  expect([main().querySelector("form"), main().textContent]).toEqual([null, expect.stringContaining("What the models cost can't be read right now")]);
 });
 
 /** What was sent of prices, with the first of them answered so. */
