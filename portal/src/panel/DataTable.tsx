@@ -108,7 +108,7 @@ export function DataTable<Row extends RowData>({ label, columns, rows, part, id,
   const groups = seen.reduce<{ is: ReturnType<NonNullable<typeof group>> | null; of: Row[] }[]>((all, row) => { const is = (!sort && group?.(row)) || null, last = all.at(-1); if (last && last.is?.id === is?.id) last.of.push(row); else all.push({ is, of: [row] }); return all; }, []);
   const orders = bys.length > 0 && all.length > 1, clear = <Button variant="ghost" onClick={() => { if (typed) find!.onFind(""); if (chosen) filters!.onClear(); }}>{p(!typed ? "table.clearFilters" : chosen ? "table.clear" : "table.clearFind")}</Button>;
   const told = count ?? (narrowed && !part && pn("table.found", all.length)), turn = (next: number) => {
-    // A step of the address begins at the top by itself (../router.tsx).
+    // One in the address is a step, and that begins at the top of its table by itself (../router.tsx).
     if (alone) top.current?.scrollIntoView({ block: "start" });
     (part?.onPage ?? setPage)(next);
   };
@@ -117,7 +117,7 @@ export function DataTable<Row extends RowData>({ label, columns, rows, part, id,
     : <>{filters?.controls}{chosen > 0 && seen.length > 0 && clear}</>;
   const words = typed ? p(chosen ? "table.notFoundHere" : "table.notFound", { typed }) : p("table.none");
   return (
-    <div className="dt" ref={top}>
+    <div className="dt" ref={top} data-in-address={!alone || undefined}>
       {find ? <Finds {...find} says={told}>{bar}</Finds> : (filters || count || (phone && orders)) && <div className="cp-find">{bar}<span className="small soft" role="status">{told}</span></div>}
       <div className="dt-rows" aria-busy={busy}>{!seen.length ? (narrowed ? <div className="cp-empty"><p>{words}</p>{clear}</div> : empty)
         : phone ? groups.map(({ is, of }) => (

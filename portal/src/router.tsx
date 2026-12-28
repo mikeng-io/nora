@@ -239,7 +239,7 @@ const movedOn = ({ location }: { location: { href: string } }) => {
 };
 const panelPage = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page", beforeLoad: (to) => { movedOn(to); /* The prices stand on Usage, and have no page of their own. */ if (to.params.page === "prices") throw redirect({ to: "/panel/$page", params: { page: "usage" }, search: true, replace: true } as never); }, component: OfPanel });
 /** One thing of a page, such as a connection or something she did. */
-const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", /* Where a price was before, by the model's own name. */ beforeLoad: ({ params }) => { if (params.page === "usage") throw redirect({ to: "/panel/$page/$item", params: { page: "prices", item: priceName(params.item!) }, search: true, replace: true } as never); }, component: OfPanel });
+const panelItem = createRoute({ ...ofPanel, ...viewed, path: "/panel/$page/$item", /* Where a price was before, by the model's own name. */ beforeLoad: (to) => { movedOn(to); const { params } = to; if (params.page === "usage") throw redirect({ to: "/panel/$page/$item", params: { page: "prices", item: priceName(params.item!) }, search: true, replace: true } as never); }, component: OfPanel });
 /** On a phone the days before of one part open over the page, which its address says (./panel/over.ts). */
 const health = createRoute({ getParentRoute: () => frame, path: "/health", validateSearch: (s: Record<string, unknown>): { over?: string | undefined } => ({ over: typeof s.over === "string" && s.over ? s.over : undefined }), staticData: { called: "nav.health" }, loader: () => { toHealth(); return StatusPage.preload?.(); }, component: () => <StatusPage /> });
 
@@ -280,13 +280,14 @@ export const placeOf = (page: { pathname: string; search: object }) => left.get(
 /** The board of people, and on it one of them opened. */
 const BOARD = /^\/panel\/people(\/[^/]+)?$/;
 history.scrollRestoration = "manual";
-let turned = false;
+let turned = false, leafed = false;
 router.history.subscribe(({ action }) => { turned = action.type === "PUSH"; });
 router.subscribe("onBeforeLoad", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return;
   left.set(pageOf(fromLocation), scrollY);
-  // Turned to by its button a page of a table is read from its top, and by the browser's way back from where it was left.
-  if (turned && fromLocation.pathname === toLocation.pathname && (fromLocation.search as { page?: number }).page !== (toLocation.search as { page?: number }).page) left.delete(pageOf(toLocation));
+  // Turned to by its button a page of a table is read from the top of that table, and by the browser's way back from where it was left.
+  leafed = turned && fromLocation.pathname === toLocation.pathname && (fromLocation.search as { page?: number }).page !== (toLocation.search as { page?: number }).page;
+  if (leafed) left.delete(pageOf(toLocation));
   if (toLocation.pathname === "/graph" && fromLocation.pathname !== "/graph") before = fromLocation.pathname;
   if (fromLocation.pathname !== "/pictures" || toLocation.pathname !== "/pictures") return;
   // Whoever narrows the wall under their eyes stays where they are; a name on an opened picture leads to the top of another wall.
@@ -303,7 +304,8 @@ router.subscribe("onRendered", ({ fromLocation, toLocation }) => {
   if (!fromLocation) return putBack();
   // There a person opens in their own row: the address is theirs, and the page stays where it was.
   if (!onPhone.get() && BOARD.test(fromLocation.pathname) && BOARD.test(toLocation.pathname)) return;
-  scrollTo(0, placeOf(toLocation));
+  const table = leafed ? document.querySelector("[data-in-address]") : null;
+  if (table) table.scrollIntoView({ block: "start" }); else scrollTo(0, placeOf(toLocation));
   // Where it was left before the app was loaded anew, only the browser's step still knows.
   if (!left.has(pageOf(toLocation))) putBack();
   if (toLocation.pathname !== fromLocation.pathname && !own) arrive();
