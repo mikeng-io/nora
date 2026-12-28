@@ -23,7 +23,8 @@ export const behaviour = inEach({
     "set.none": "Not set. She needs one.",
     "set.host": "Held by the file on Nora's own machine",
     "set.ignored": "“{value}” is stored. This version of Nora doesn't take it, so {holds} holds.",
-    "set.back": "Back to the default",
+    "set.backTo": "Back to the default ({to})",
+    "set.unset": "Not set",
     "set.bounds": "From {least} to {most}",
     "set.atLeast": "At least {least}",
     "set.atMost": "At most {most}",
@@ -59,6 +60,8 @@ export const behaviour = inEach({
     "set.runsUntold": "What runs now isn't known until Nora has started again. What is shown is what is set.",
 
     "doctrine.since": "loaded {when}",
+
+    "doctrine.loaded": "Loaded {when}",
     "doctrine.untold": "Which versions run can't be told right now.",
 
     "set.everyStart": "It counts once all of Nora's services are started again. Until then she runs as she does now.",
@@ -99,7 +102,8 @@ export const behaviour = inEach({
     "set.none": "未設定。她需要這一項。",
     "set.host": "由 Nora 主機上的檔案決定",
     "set.ignored": "已儲存「{value}」，但這個版本的 Nora 不接受，所以現在用的是「{holds}」。",
-    "set.back": "回復預設",
+    "set.backTo": "回復預設（{to}）",
+    "set.unset": "未設定",
     "set.bounds": "{least} 至 {most}",
     "set.atLeast": "最少 {least}",
     "set.atMost": "最多 {most}",
@@ -135,6 +139,8 @@ export const behaviour = inEach({
     "set.runsUntold": "要等 Nora 重新啟動後，才知道現時運行的是甚麼。這裏顯示的是已設定的值。",
 
     "doctrine.since": "{when} 載入",
+
+    "doctrine.loaded": "{when} 載入",
     "doctrine.untold": "目前無法得知正在使用哪些版本。",
 
     "set.everyStart": "要等 Nora 的所有服務重新啟動後才生效，在此之前維持現狀。",
@@ -175,7 +181,8 @@ export const behaviour = inEach({
     "set.none": "未设置。她需要这一项。",
     "set.host": "由 Nora 主机上的文件决定",
     "set.ignored": "已保存“{value}”，但这个版本的 Nora 不接受，所以现在用的是“{holds}”。",
-    "set.back": "恢复默认",
+    "set.backTo": "恢复默认（{to}）",
+    "set.unset": "未设置",
     "set.bounds": "{least} 至 {most}",
     "set.atLeast": "最少 {least}",
     "set.atMost": "最多 {most}",
@@ -211,6 +218,8 @@ export const behaviour = inEach({
     "set.runsUntold": "要等 Nora 重新启动后，才知道现在运行的是什么。这里显示的是已设置的值。",
 
     "doctrine.since": "{when} 载入",
+
+    "doctrine.loaded": "{when} 载入",
     "doctrine.untold": "目前无法得知正在使用哪些版本。",
 
     "set.everyStart": "要等 Nora 的所有服务重新启动后才生效，在此之前保持现状。",

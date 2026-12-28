@@ -106,7 +106,7 @@ test("in the panel the box that goes anywhere goes to its pages, rooms, connecti
   await open("overview");
   const beside = await reached(), item = (name: string) => beside.get()?.items.find((i) => i.name === name);
   await sees(() => expect(["Usage", "#lifts", "Friends", "Telegram", "Effort", "talker-large"].map((name) => !!item(name))).toEqual(Array(6).fill(true)));
-  for (const [name, to] of [["Usage", "/panel/usage"], ["#lifts", "/panel/rooms/room-crag-lifts"], ["Telegram", "/panel/connections/telegram"], ["Effort", "/panel/behaviour/llm.reasoning_effort"], ["talker-large", "/panel/usage/talker-large"]] as const) {
+  for (const [name, to] of [["Usage", "/panel/usage"], ["#lifts", "/panel/rooms/room-crag-lifts"], ["Telegram", "/panel/connections/telegram"], ["Effort", "/panel/behaviour/reasoning-effort"], ["talker-large", "/panel/usage/talker-large"]] as const) {
     at.went.length = 0;
     await act(async () => item(name)!.go());
     expect(at.went).toEqual([to]);

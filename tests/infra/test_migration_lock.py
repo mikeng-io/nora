@@ -42,7 +42,7 @@ from nora.infra.sql.migrations_runner import (
     stamp_head,
     sync_url_for,
 )
-from tests.fakes import ends
+from tests.hang_guard import ends
 
 
 def _fresh_empty_database(pg_admin) -> tuple[str, str]:

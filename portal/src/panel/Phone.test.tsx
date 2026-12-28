@@ -202,8 +202,9 @@ test("one person has the page to themselves: what they may, place by place, unde
 });
 
 test("where there is room for the board, the address of one person opens their row in it", async () => {
-  await open("people", { item: "person-ada", until: "[data-sent]" });
-  expect(main().querySelector("[data-sent]")!.getAttribute("data-sent")).toBe("/panel/people");
+  await open("people", { item: "person-ada", until: ".where" });
+  const opened_ = [...main().querySelectorAll(".soul [aria-expanded=true]")].map((b) => b.closest(".soul")!.querySelector("b")!.textContent);
+  expect([opened_, main().querySelector("[data-sent]")]).toEqual([["Ada"], null]);
 });
 
 test("what is looked for among the settings leaves the rows that fit", async () => {
@@ -381,7 +382,10 @@ test("a step of the set-up has no page of its own, so the foot leads back to non
 /* what somebody may, place by place */
 
 const place = (name: string) => line(name, main().querySelector(".person1")!);
-const opened = async (name: string) => { await press(place(name).querySelector(".cp-over")); await sees(() => expect(below()).not.toBeNull()); };
+const opened = async (name: string) => {
+  for (const show of main().querySelectorAll(".cp-alike button")) await press(show);
+  await press(place(name).querySelector(".cp-over")); await sees(() => expect(below()).not.toBeNull());
+};
 const picks = (name: string) => press([...below()!.querySelectorAll("label")].find((l) => l.textContent!.startsWith(name))!.querySelector("[role=radio]"));
 const picked = () => below()!.querySelector("[role=radio][aria-checked=true]")?.closest("label")!.textContent;
 

@@ -62,6 +62,11 @@ const make = async (el: Element | null | undefined) => { await press(el); await 
 /** What was asked of Nora, each as the one statement that it writes or takes back. */
 const ops = (manage: { mock: { calls: [{ kind: string; effect: string; subject: string; actions: Action[]; resource: string }][] } }) => manage.mock.calls.map(([op]) => ({ kind: op.kind === "retract" ? `retract_${op.effect}` : op.effect, subject: op.subject, actions: op.actions, place: op.resource }));
 const row = (name: string) => [...box.querySelectorAll(".soul")].find((r) => r.querySelector("b")?.textContent === name)!;
+/** Opens somebody, and shows the places that have nothing of their own too: a test says of any of them. */
+const openUp = async (name: string) => {
+  await press(row(name).querySelector("button"));
+  for (const show of box.querySelectorAll(".cp-alike button")) await press(show);
+};
 /** What each room's knot says of somebody, and what the line through it says. */
 const knots = (name: string, what = "data-given") => [...row(name).querySelectorAll("td")].map((td) => td.getAttribute(what));
 /** The choice for one place in the opened row. */
@@ -119,7 +124,7 @@ test("everyone stands against every room with what was given there, and what was
 
 test("the first change asks for proof, goes on by itself once it is given, and is said not to be in force until it is", async () => {
   const { manage } = await open("people", unproven);
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   expect(knots("Jonas")[1]).toBe("none");
@@ -135,7 +140,7 @@ test("the first change asks for proof, goes on by itself once it is given, and i
 
 test("what goes on after the proof is what was read before it, once: where somebody else was first meanwhile, nothing is written over", async () => {
   const { manage, access } = await open("people", unproven);
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   await access.prove();
@@ -150,7 +155,7 @@ test("what goes on after the proof is what was read before it, once: where someb
 
 test("left when the proof is asked for half way, it is said that part of it was done", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => "unproven");
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
@@ -160,7 +165,7 @@ test("left when the proof is asked for half way, it is said that part of it was 
 
 test("without the proof nothing is changed, and nothing is said to have gone wrong", async () => {
   await open("people", unproven);
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[role=dialog]")).not.toBeNull());
   await press(button(box, "Leave it as it is"));
@@ -175,7 +180,7 @@ test("what a member list gives cannot be taken back: that is said first, and onl
   await act(async () => void (await access.change({ id: "given", kind: "grant", their_proofs: null, effect: "allow", subject: "person-lin", actions: ["speak"], resource: "room-flat", revision })));
   await sees(() => expect(row("Lin").querySelectorAll("td")[1]!.hasAttribute("data-pending")).toBe(false));
   manage.mockClear();
-  await press(row("Lin").querySelector("button"));
+  await openUp("Lin");
   await press(button(at("Flat 12"), "Not set"));
   expect(manage).not.toHaveBeenCalled();
   expect(at("Flat 12").textContent).toContain("comes from the room's member list");
@@ -192,10 +197,10 @@ test("what a member list gives cannot be taken back: that is said first, and onl
 
 test("where something else still allows what was taken back, that is said", async () => {
   await open();
-  await press(row("Ada").querySelector("button"));
+  await openUp("Ada");
   await make(button(at("#topos"), "Not set"));
   await sees(() => expect(at("#topos").textContent).toContain("Something else still allows: Look."));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await make(button(at("#lifts"), "Not set"));
   await sees(() => expect(knots("Jonas")).toEqual(NONE));
   expect(at("#lifts").querySelector("[role=status]")).toBeNull();
@@ -203,7 +208,7 @@ test("where something else still allows what was taken back, that is said", asyn
 
 test("what was chosen to be allowed again is not said to be allowed by something else", async () => {
   await open();
-  await press(row("Bo").querySelector("button"));
+  await openUp("Bo");
   await make(button(at("All of Friends"), "Talk"));
   await sees(() => expect(chosen("All of Friends")).toBe("Talk"));
   await sees(() => expect(box.querySelector("[aria-busy=true]")).toBeNull());
@@ -212,7 +217,7 @@ test("what was chosen to be allowed again is not said to be allowed by something
 
 test("shutting somebody out of all of a place is asked first", async () => {
   await open();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await press(button(at("All of Friends"), "Shut out"));
   expect(at("All of Friends").textContent).toContain("Nora stops answering Jonas in all of Friends");
   expect(knots("Jonas", "data-over")).toEqual(NONE);
@@ -224,7 +229,7 @@ test("shutting somebody out of all of a place is asked first", async () => {
 
 test("a change that gets no answer half way says that part of it was done and that the rest is not known", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => ({ outcome: "unavailable" }));
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(at("#general").querySelector("[role=alert]")?.textContent).toContain("it isn't known whether that was done too"));
@@ -232,7 +237,7 @@ test("a change that gets no answer half way says that part of it was done and th
 
 test("where the way to Nora is lost at a later step, that is said as well", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => { throw new TypeError("no way to Nora"); });
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(at("#general").querySelector("[role=alert]")?.textContent).toContain("it isn't known whether that was done too"));
@@ -258,7 +263,7 @@ test("whoever may only add people is told that the rest is not shown to them, an
   expect(box.querySelector(".note")!.textContent).toContain("What was given for Friends is shown only to those who decide it");
   expect(box.querySelectorAll(".soul td, .soul .i")).toHaveLength(0);
   expect(box.textContent).not.toContain("Nothing yet");
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(at("#lifts").textContent).toContain("Not shown to you");
   expect(box.querySelector(".person1")!.textContent).not.toContain("Looks after");
   expect(box.querySelectorAll(".person1 [aria-pressed], .person1 [role=switch]")).toHaveLength(0);
@@ -266,7 +271,7 @@ test("whoever may only add people is told that the rest is not shown to them, an
 
 test("whoever chooses who looks after it and nothing else reads the rest in words", async () => {
   await open("people", { places: (all) => all.map((p) => ({ ...p, actions: ["delegate"] })) });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(at("#lifts").querySelector(".st")!.textContent).toBe("Talk");
   expect(box.querySelectorAll(".person1 [aria-pressed]")).toHaveLength(0);
   // Three for the group, and for the whole of Nora the two besides that stand nowhere else.
@@ -396,7 +401,7 @@ test("whoever may only add people sees who is there and by which accounts, and n
   expect(souls()).toContain("Theo");
   expect(box.querySelectorAll(".soul td, .soul.any")).toHaveLength(0);
   expect(box.textContent).not.toContain("Nothing yet");
-  await press(row("Theo").querySelector("button"));
+  await openUp("Theo");
   expect([...box.querySelectorAll(".accounts li")].map((li) => li.textContent)).toEqual(["theo_k", "Theo K.", "ends in 4127"]);
   // What changed is not theirs to read either.
   expect(box.querySelector(".person1")!.textContent).not.toContain("What changed");
@@ -404,7 +409,7 @@ test("whoever may only add people sees who is there and by which accounts, and n
 
 test("a unit without a name is spoken of all the same", async () => {
   await open("people", { places: (all) => all.map((p) => (p.kind === "unit" ? { ...p, name: null } : p)) });
-  await press(row("Theo").querySelector("button"));
+  await openUp("Theo");
   expect(box.querySelector(".where")!.textContent).toContain("All of this place");
   expect(box.querySelector(".person1")!.textContent).toContain("Looks after this place");
 });
@@ -454,7 +459,7 @@ test("somebody is drawn only when what stands for them is read too", async () =>
 
 test("somebody shut out of a room who is let look there still may not talk, though they may in the rest of the server", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   await make(button(at("#general"), "Look"));
   await sees(() => expect(knots("Tobias")[2]).toBe("look"));
   expect(ops(manage).map((op) => [op.kind, op.actions])).toEqual([["allow", ["view"]], ["retract_deny", ["view"]]]);
@@ -474,7 +479,7 @@ test("the more that was given around a room is what its line shows, and a deny o
 
 test("nobody is said to be let in where all around it is shut, and of what is shut only in part the rest is said", async () => {
   await open("people", { statements: only({ "place-friends": both("Jonas", { effect: "deny" }), "room-flat": [...both("Jonas"), ...both("Lin")], "place-crag": [says("Lin", "speak", { effect: "deny" })], "room-crag-lifts": both("Lin") }) });
-  const told = async (name: string) => { await press(row(name).querySelector("button")); return [...box.querySelectorAll(".sum p")].map((p) => p.textContent); };
+  const told = async (name: string) => { await openUp(name); return [...box.querySelectorAll(".sum p")].map((p) => p.textContent); };
   expect(await told("Jonas")).toEqual(["Given in Flat 12, but shut out of everything around.", "Shut out of all of Friends."]);
   expect(await told("Lin")).toEqual(["Is in Flat 12, and may talk and look there.", "Shut out of talking in all of Crag club.", "Would also be let in to: #lifts in Crag club"]);
 });
@@ -483,7 +488,7 @@ test("a deny of one of the two is said as that, is not drawn as a shut-out, and 
   const { manage } = await open("people", { statements: only({ "room-flat": [says("Jonas", "speak", { effect: "deny" })], "room-kyoto": both("Jonas", { effect: "deny" }) }) });
   expect(knots("Jonas")).toEqual(["none", "mute", "none", "none", "none", "shut"]);
   expect([...row("Jonas").querySelectorAll("td > i")].map((i) => i.querySelector("svg")?.classList.contains("lucide-x") ?? null)).toEqual([null, false, null, null, null, true]);
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(at("Flat 12").textContent).toContain("Shut out of talking only");
   expect(chosen("Flat 12")).toBeUndefined();
   await make(button(at("Flat 12"), "Shut out"));
@@ -493,7 +498,7 @@ test("a deny of one of the two is said as that, is not drawn as a shut-out, and 
 test("what a list holds and is denied already is said to stay, and only what would be denied is asked about", async () => {
   const held: Partial<StatementItem> = { sources: [{ kind: "member_list", resource: null }] };
   const { manage } = await open("people", { statements: only({ "room-flat": both("Lin", held), "room-kyoto": [...both("Lin", held), ...both("Lin", { effect: "deny" })] }) });
-  await press(row("Lin").querySelector("button"));
+  await openUp("Lin");
   await press(button(at("Kyoto in March"), "Not set"));
   expect(at("Kyoto in March").querySelector("[role=alert]")!.textContent).toContain("They stay shut out here");
   expect(at("Kyoto in March").querySelector(".b.bad")).toBeNull();
@@ -508,7 +513,7 @@ test("what stands on the instance counts for the unit, and is not changed from h
   await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants"), says("Theo", "direct", { effect: "deny" })], "place-friends": [says("Theo", "direct")] }) });
   await sees(() => expect(box.textContent).toContain("Looked after by Theo"));
   expect(row("Theo").querySelector("b .i")).not.toBeNull();
-  await press(row("Theo").querySelector("button"));
+  await openUp("Theo");
   const kept = [...box.querySelectorAll(".kept")].map((k) => k.textContent!);
   expect(kept[0]).toMatch(/^Private messages with Nora.*No in all of this NoraNo$/);
   expect(kept[2]).toMatch(/^Decide who may do what.*Yes in all of this NoraYes$/);
@@ -517,7 +522,7 @@ test("what stands on the instance counts for the unit, and is not changed from h
 test("who looks after a server alone is said in the unit it is in, and can be taken back there", async () => {
   const { manage } = await open("people", { statements: only({ "place-crag": [says("Jonas", "manage_grants")] }) });
   expect(row("Jonas").querySelector("b .i")).toBeNull();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   const there = [...box.querySelectorAll(".kept")].find((k) => k.textContent!.includes("All of Crag club"))!;
   expect(there.textContent).toContain("Decide who may do whatAll of Crag clubGiven here");
   await make(there.querySelector("[role=switch]"));
@@ -527,11 +532,11 @@ test("who looks after a server alone is said in the unit it is in, and can be ta
 test("a management action is given only after it was said what it means, and one's own is given up only so", async () => {
   const { manage } = await open();
   const toggle = (action: string) => box.querySelector(`[role=switch][aria-labelledby^=k-${action}]`);
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   await press(toggle("delegate"));
   expect(box.querySelector(".person1 [role=alert]")!.textContent).toContain("Mei will choose who looks after Friends");
   await press(button(box, "Leave it"));
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   await press(toggle("delegate"));
   expect(box.querySelector(".person1 [role=alert]")!.textContent).toContain("This is your own, for Friends");
   expect(manage).not.toHaveBeenCalled();
@@ -541,7 +546,7 @@ test("a management action is given only after it was said what it means, and one
 
 test("before somebody looks after anything for the first time it is asked which of what they sign in with is theirs, and only that is sent", async () => {
   const { manage } = await open(), asks = () => box.querySelector(".person1 [role=alert]");
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
   await press(button(box, "Give it"));
   await sees(() => expect(asks()!.textContent).toContain("Ask Mei which of these they set up themselves."));
@@ -556,7 +561,7 @@ test("before somebody looks after anything for the first time it is asked which 
 
 test("arrows move along the choices and change nothing, and the place is not lost once a question is answered", async () => {
   const { manage } = await open();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   // Tab comes to what is chosen and to nothing else of the group.
   expect([...at("#lifts").querySelectorAll<HTMLElement>("[aria-pressed]")].map((b) => b.tabIndex)).toEqual([-1, -1, 0, -1]);
   // In a room nothing is asked first, so a choice made on the way would be done at once.
@@ -587,14 +592,14 @@ test("what is not in force yet is marked wherever it reaches, and said", async (
   expect(row("Jonas").querySelector("td")!.textContent).toBe("Shut out in all of Friends, Not in force yet");
   expect(knots("Lin", "data-pending")).toEqual([null, "true", null, null, null, null]);
   expect(box.querySelector(".manage-legend")!.textContent).toContain("Not in force yet");
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(box.querySelector(".kept")!.textContent).toContain("Not in force yet");
 });
 
 test("where only one of the two waits in a room, it is not said of the whole of it", async () => {
   await open("people", { statements: only({ "room-flat": [says("Lin", "view"), says("Lin", "speak", { in_force: false })] }) });
   expect(row("Lin").querySelector("td[data-pending]")!.textContent).toContain("Talking not in force yet");
-  await press(row("Lin").querySelector("button"));
+  await openUp("Lin");
   expect(box.querySelector(".person1 .sum")!.textContent).toContain("Talking is not in force yet.");
   expect(at("Flat 12").textContent).toContain("Talking not in force yet");
 });
@@ -607,7 +612,7 @@ test("the heading over the words for a room says no more than the words do", asy
 test("another unit has its own people, and takes nothing along that was begun in the first", async () => {
   const other: Place = { ...TOP, id: "place-other", kind: "unit", name: "Work", actions: ["delegate", "manage_grants", "manage_members"] };
   const { manage } = await open("people", { places: (all) => [...all, other], people: (all, within) => all.filter((m) => within !== "place-other" || ["Ines", "Lin"].includes(m.name!)) });
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   await press(box.querySelector("[role=switch][aria-labelledby^=k-delegate]"));
   expect(button(box, "Give it up")).toBeDefined();
   // Tab comes to the one that is looked at, wherever the arrows were.
@@ -622,7 +627,7 @@ test("another unit has its own people, and takes nothing along that was begun in
 test("a suspended person is said to be, and nothing of theirs is changed meanwhile", async () => {
   await open("people", { people: (all) => all.map((m) => ({ ...m, suspended: m.name === "Jonas" })) });
   expect(row("Jonas").textContent).toContain("Suspended");
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(box.querySelectorAll(".person1 [aria-pressed], .person1 [role=switch]")).toHaveLength(0);
 });
 
@@ -652,23 +657,23 @@ test("a server whose rooms cannot be listed says so, over the people and among t
 
 test("where another place's member list holds it, that place is named", async () => {
   await open("people", { statements: (all) => all.map((s) => ({ ...s, sources: [{ kind: "member_list", resource: "place-crag" }] })) });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(at("#lifts").textContent).toContain("From the member list of Crag club");
 });
 
 test("whoever cannot prove themselves yet is not given to look after it, and that is said", async () => {
   await open();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   const given = () => [...box.querySelectorAll<HTMLButtonElement>("[aria-labelledby^=k-manage], [aria-labelledby^=k-delegate]")];
   expect(given().map((s) => s.disabled)).toEqual(Array(10).fill(true));
   expect(box.querySelector(".person1")!.textContent).toContain("Jonas needs a passkey or an authenticator app first. They add it themselves");
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   expect(given().map((s) => s.disabled)).toEqual(Array(10).fill(false));
 });
 
 test("anyone at all can be let in to talk, is never shut out, and is shown a room only by a choice that says so", async () => {
   const { manage } = await open();
-  await press(row("Anyone else").querySelector("button"));
+  await openUp("Anyone else");
   expect([...at("#topos").querySelectorAll("[aria-pressed]")].map((b) => b.textContent)).toEqual(["Not set", "Talk"]);
   expect(chosen("#general")).toBe("Talk");
   // A large server is opened in one go, for whoever is in it.
@@ -687,12 +692,12 @@ test("anyone at all can be let in to talk, is never shut out, and is shown a roo
 
 test("what anyone may do in a room is said beside what stands for each person", async () => {
   await open("people", { statements: only({ "place-crag": [{ ...says("x", "view"), subject: "anyone" }], "room-crag-general": [{ ...says("x", "speak"), subject: "anyone" }] }) });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(at("#general").textContent).toContain("Anyone may talk hereEverybody Nora knows may look here");
   expect(at("#topos").textContent).not.toContain("Anyone may talk here");
   expect(at("#topos").textContent).toContain("Everybody Nora knows may look here");
   expect(at("Flat 12").textContent).not.toContain("may look here");
-  await press(row("Anyone else").querySelector("button"));
+  await openUp("Anyone else");
   expect(at("#general").textContent).not.toContain("Anyone may talk here");
 });
 
@@ -702,17 +707,17 @@ test("what anyone may do is not said of somebody it is denied or who is suspende
     people: (all) => all.map((m) => ({ ...m, suspended: m.name === "Lin" })),
     statements: only({ "place-friends": [anyone("speak")], "room-flat": [anyone("view", { in_force: false })], "room-kyoto": both("Jonas", { effect: "deny" }) }),
   });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(at("Kyoto in March").textContent).not.toContain("Anyone may talk here");
   expect(at("Flat 12").textContent).toContain("Anyone may talk hereEverybody Nora knows may look here, Not in force yet");
-  await press(row("Lin").querySelector("button"));
+  await openUp("Lin");
   expect(box.querySelector(".where")!.textContent).not.toContain("Anyone may");
 });
 
 test("what everybody may look at is ended there too, said of a wider place, and changed only by whoever may", async () => {
   const anyone: StatementItem = { ...says("x", "view"), subject: "anyone" }, shown = (place: string) => box.querySelector(`#k-view-${place}`)!.closest(".kept")!;
   const { manage } = await open("people", { statements: only({ "place-crag": [anyone], "room-flat": [anyone] }), places: (all) => all.map((p) => (p.id === "room-kyoto" ? { ...p, actions: ["delegate"] } : p.id === "room-crag-topos" ? { ...p, actions: ["manage_members"] } : p)) });
-  await press(row("Anyone else").querySelector("button"));
+  await openUp("Anyone else");
   expect(shown("room-crag-lifts").textContent).toContain("Yes in all of Crag clubYes");
   expect([shown("room-crag-lifts"), shown("room-kyoto")].map((k) => k.querySelector("[role=switch]"))).toEqual([null, null]);
   expect(box.querySelector("#k-view-room-crag-topos")).toBeNull();
@@ -722,7 +727,7 @@ test("what everybody may look at is ended there too, said of a wider place, and 
 
 test("what stands on the unit itself can be taken back though the instance gives it too, and keeps its place while that is done", async () => {
   const { manage } = await open("people", { places: under, statements: only({ "place-work": [says("Theo", "manage_grants")], "place-friends": [says("Theo", "manage_grants")] }) });
-  await press(row("Theo").querySelector("button"));
+  await openUp("Theo");
   const toggle = box.querySelector<HTMLButtonElement>("[role=switch][aria-labelledby^=k-manage_grants]")!;
   await act(async () => toggle.focus());
   await make(toggle);
@@ -758,7 +763,7 @@ test("a room that is gone is no column, and is said to be gone among the rooms",
 
 test("the row that was pressed stays where it was, though another above it closes", async () => {
   await open();
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   // An opened person takes much room, and only those above a row push it down.
   vi.spyOn(row("Mei"), "getBoundingClientRect").mockImplementation(() => ({ top: (row("Mei").compareDocumentPosition(box.querySelector(".person1")!) & Node.DOCUMENT_POSITION_PRECEDING ? 1_400 : 400) - box.querySelector(".reachw")!.scrollTop }) as DOMRect);
   const by = vi.fn();
@@ -766,11 +771,11 @@ test("the row that was pressed stays where it was, though another above it close
   let to = 1_000;
   // The board itself can go back so far and no further.
   Object.defineProperty(box.querySelector(".reachw"), "scrollTop", { get: () => to, set: (v: number) => { to = Math.max(0, Math.min(1_000, v)); } });
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   expect(to).toBe(0);
   to = 300;
-  await press(row("You").querySelector("button"));
-  await press(row("Mei").querySelector("button"));
+  await openUp("You");
+  await openUp("Mei");
   expect(by.mock.calls.map(([o]) => o.top)).toEqual([-700]);
 });
 
@@ -791,7 +796,7 @@ test("the commands to let somebody in are those Nora knows, in every language, a
 test("why Nora refused is said, and what stands is read again after every answer", async () => {
   let given = false;
   const { manage } = await open("people", { statements: (all, place) => (given && place === "room-flat" ? both("Jonas", { effect: "deny" }) : all) });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   manage.mockImplementationOnce(async () => { given = true; return { outcome: "rejected", reason: "stale_revision", revision: "other" }; });
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toBe("Somebody else changed this a moment ago. This is what stands now."));
@@ -803,7 +808,7 @@ test("why Nora refused is said, and what stands is read again after every answer
 
 test("what Nora has begun and finishes by herself is not asked for again", async () => {
   const { manage } = await open();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   manage.mockImplementationOnce(async () => ({ outcome: "incomplete" }));
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(at("Flat 12").querySelector("[role=alert]")?.textContent).toContain("finishes it by herself"));
@@ -813,7 +818,7 @@ test("what Nora has begun and finishes by herself is not asked for again", async
 
 test("where Nora finishes a step by herself and the rest was not sent, that is said", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "incomplete" }));
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(at("#general").querySelector("[role=alert]")?.textContent).toContain("The rest was not sent."));
@@ -825,7 +830,7 @@ const will = (place: string) => [...at(place).querySelectorAll(".will li")].map(
 
 test("before anything is sent it is said who gets or loses what and where, also what goes along with it", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   await press(button(at("#general"), "Talk"));
   expect(will("#general")).toEqual(["Give Tobias: Talk, Look · #general in Crag club", "No longer shut Tobias out of: Talk, Look · #general in Crag club"]);
   await press(button(at("All of Crag club"), "Look"));
@@ -843,7 +848,7 @@ test("what is asked is brought into sight, and leaving it leaves the page standi
   Element.prototype.scrollIntoView = scrolled as never;
   try {
     await open();
-    await press(row("Jonas").querySelector("button"));
+    await openUp("Jonas");
     await press(button(at("Flat 12"), "Talk"));
     expect(scrolled).toHaveBeenCalledWith(expect.objectContaining({ block: "nearest" }));
     await press(button(box, "Leave it"));
@@ -854,12 +859,12 @@ test("what is asked is brought into sight, and leaving it leaves the page standi
 test("what one saw goes with a change, and each step names what the one before left", async () => {
   const { manage } = await open(), { statementList } = await import("../api/sample/manage");
   const seen = statementList("room-crag-general").payload!.items.find((s) => s.subject !== "anyone")!.revision;
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "after the first" }));
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(manage).toHaveBeenCalledTimes(2));
   expect(manage.mock.calls.map(([op]) => op.revision)).toEqual([seen, "after the first"]);
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await make(button(at("Flat 12"), "Look"));
   await sees(() => expect(manage).toHaveBeenCalledTimes(3));
   expect(manage.mock.calls[2]![0].revision).toBe("nothing");
@@ -867,7 +872,7 @@ test("what one saw goes with a change, and each step names what the one before l
 
 test("a step is never taken blindly: where Nora did not name what stands now, it stops and says that part was done", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: null }));
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(at("#general").querySelector("[role=alert]")?.textContent).toContain("Only part of this was done"));
@@ -876,7 +881,7 @@ test("a step is never taken blindly: where Nora did not name what stands now, it
 
 test("what somebody else changed while it was being decided is not written over: it is shown, and has to be chosen anew", async () => {
   const { access, manage } = await open();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await press(button(at("Flat 12"), "Talk"));
   await act(async () => void (await access.change({ id: "theirs", kind: "grant", their_proofs: null, effect: "deny", subject: "person-jonas", actions: ["speak", "view"], resource: "room-flat", revision: "nothing" })));
   await sees(() => expect(knots("Jonas")[1]).toBe("shut"));
@@ -890,7 +895,7 @@ test("what somebody else changed while it was being decided is not written over:
 
 test("refused half way, both are said: that part was done, and why the rest was not", async () => {
   const { manage } = await open();
-  await press(row("Tobias").querySelector("button"));
+  await openUp("Tobias");
   manage.mockImplementationOnce(async () => ({ outcome: "complete", revision: "next" })).mockImplementationOnce(async () => ({ outcome: "rejected", reason: "stale_revision" }));
   await make(button(at("#general"), "Talk"));
   await sees(() => expect(at("#general").textContent).toContain("Part of this was done, and the rest was not."));
@@ -899,7 +904,7 @@ test("refused half way, both are said: that part was done, and why the rest was 
 
 test("one's own last right is given up only once that was said as well", async () => {
   const { manage } = await open();
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   manage.mockImplementationOnce(async () => ({ outcome: "rejected", reason: "own_last_management_action" }));
   await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
   await press(button(box, "Give it up"));
@@ -913,7 +918,7 @@ test("one's own last right is given up only once that was said as well", async (
 
 test("what is refused is said where the keyboard is, and leaving the second question gives it back to the switch", async () => {
   const { manage } = await open();
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   const lever = box.querySelector<HTMLElement>("[role=switch][aria-labelledby^=k-manage_members]")!;
   // As with a mouse, the press leaves the keyboard where it was.
   const giveUp = async () => { await act(async () => row("You").querySelector("button")!.focus()); await press(lever); await act(async () => button(box, "Give it up")!.focus()); await press(button(box, "Give it up")); };
@@ -931,7 +936,7 @@ test("what is refused is said where the keyboard is, and leaving the second ques
 
 test("where Nora finishes it by herself the control goes, and the keyboard is on what was said of it", async () => {
   const { manage } = await open();
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   manage.mockImplementationOnce(async () => ({ outcome: "incomplete" }));
   await act(async () => button(at("Flat 12"), "Talk")!.focus());
   await make(button(at("Flat 12"), "Talk"));
@@ -941,14 +946,14 @@ test("where Nora finishes it by herself the control goes, and the keyboard is on
 
 test("a change in one of two rooms of the same name says in which server it is", async () => {
   await open("people", { places: (all) => all.map((p) => (p.id === "room-flat" ? { ...p, name: "#lifts" } : p)) });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await press([...box.querySelectorAll(".where > li")].filter((li) => li.querySelector("b")!.textContent === "#lifts").map((li) => button(li, "Look")).at(-1));
   expect(box.querySelector(".will")!.textContent).toBe("Take back from Jonas: Talk · #lifts in Crag club");
 });
 
 test("somebody who looks after something already is not told to add their first passkey themselves", async () => {
   await open("people", { statements: only({ "place-crag": [says("Jonas", "manage_grants")] }), people: (all) => all });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(box.querySelector(".person1")!.textContent).toContain("whoever runs this Nora has to set up the first one with them");
 });
 
@@ -962,14 +967,14 @@ test("that it could not be told whether something still allows it is said after 
   const twice: Partial<StatementItem> = { sources: [{ kind: "member_list", resource: "room-flat" }, { kind: "authored", resource: null }] }, untold = "couldn't be told";
   const { manage } = await open("people", { statements: only({ "room-flat": both("Lin", twice), "room-crag-lifts": both("Jonas") }) });
   manage.mockImplementation(async () => ({ outcome: "complete", still: null, revision: "next" }));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await make(button(at("Flat 12"), "Talk"));
   await sees(() => expect(box.querySelector("[aria-busy=true]")).toBeNull());
   expect(box.textContent).not.toContain(untold);
   await make(button(at("#lifts"), "Not set"));
   await sees(() => expect(at("#lifts").textContent).toContain(untold));
   // After a deny it is certain that nothing does.
-  await press(row("Lin").querySelector("button"));
+  await openUp("Lin");
   await press(button(at("Flat 12"), "Not set"));
   await press(button(at("Flat 12"), "Shut them out"));
   await sees(() => expect(ops(manage).at(-1)!.kind).toBe("retract_allow"));
@@ -992,7 +997,7 @@ test("what is not in force yet is asked for again until it is, and what was give
 
 test("nobody is offered to give themselves a management action, not even one they gave up", async () => {
   await open("people", { statements: only({ "place-friends": [says("You", "manage_grants")] }) });
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   const kept = (action: string) => box.querySelector(`[id=k-${action}-place-friends]`)!.closest(".kept")!;
   expect(kept("manage_grants").querySelector("[role=switch]")).not.toBeNull();
   expect(kept("delegate").querySelector("[role=switch]")).toBeNull();
@@ -1001,7 +1006,7 @@ test("nobody is offered to give themselves a management action, not even one the
 
 test("what is about oneself is said to oneself", async () => {
   await open();
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   expect(box.querySelector(".person1")!.textContent).toContain("In the portal they are shown to you alone.");
   await press(button(at("All of Friends"), "Shut out"));
   expect(at("All of Friends").textContent).toContain("This is about you. Nora stops answering you in all of Friends");
@@ -1010,7 +1015,7 @@ test("what is about oneself is said to oneself", async () => {
 
 test("whoever has no proof strong enough for a change is told so once and given no control, and a place reached from around it is not said to have nothing", async () => {
   await real({ statements: only({ "place-crag": both("Jonas") }), people: (all) => all.map((p) => (p.id === "person-you" ? { ...p, ready: false } : p)) });
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(box.querySelectorAll(".person1 > .unserved")).toHaveLength(1);
   expect(box.querySelector(".person1 > .unserved")!.textContent).toContain("until you have a passkey or an authenticator app. Whoever runs this Nora has to set up the first one");
   expect(box.querySelectorAll(".person1 :is([data-slot=toggle-group], [role=switch])")).toHaveLength(0);
@@ -1061,7 +1066,7 @@ test("whoever looks after nothing gets a way to their own page", async () => {
 
 test("what changed for somebody is told newest first, a few at a time, what was done at once as one", async () => {
   await open();
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   const lines = () => [...box.querySelectorAll(".changes li")].map((li) => li.textContent);
   await sees(() => expect(lines()).toHaveLength(5));
   expect(lines()[0]).toContain("Taken back: TalkFlat 12, Tue");
@@ -1111,7 +1116,7 @@ test("what a search found is asked for again as well while it is not in force ye
 test("nobody moves when they are given something, whatever it is", async () => {
   await open();
   const first = souls();
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
   await press(button(box, "Give it"));
   await sees(() => expect(box.querySelector(".theirs input")).not.toBeNull());
@@ -1123,7 +1128,7 @@ test("nobody moves when they are given something, whatever it is", async () => {
 
 test("after one's own management action is given up the focus is on one's own row", async () => {
   await open();
-  await press(row("You").querySelector("button"));
+  await openUp("You");
   await press(box.querySelector("[role=switch][aria-labelledby^=k-manage_members]"));
   await act(async () => button(box, "Give it up")!.focus());
   await press(button(box, "Give it up"));
@@ -1148,7 +1153,7 @@ test("what was taken back at once is one change though its times are a little ap
     { kind: "given", changed_at: "2026-11-01T09:00:00Z", changed_by: { id: "person-theo", name: "Theo" } }, { kind: "given", action: "view", changed_at: "2026-11-01T08:00:00Z", changed_by: { id: "person-theo", name: "Theo" } },
     { kind: "taken_back", source: { kind: "member_list", resource: null }, changed_at: "2026-10-01T08:00:00Z" },
   ]) : null));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await sees(() => expect(lines()).toHaveLength(4));
   expect(lines()[0]).toMatch(/^Taken back: TalkFlat 12, (2 Nov|Nov 2)$/);
   expect(lines()[1]).toContain("Given: TalkFlat 12, by Theo");
@@ -1161,14 +1166,14 @@ test("what Nora says was one act is one change however far apart, and two acts o
     { kind: "taken_back", act: "b", changed_by: mei, changed_at: "2026-11-02T09:00:09Z" }, { kind: "taken_back", action: "direct", act: "b", changed_by: mei, changed_at: "2026-11-02T09:00:01Z" },
     { act: "a", changed_by: theo }, { action: "direct", act: "c", changed_by: theo },
   ]) : null));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await sees(() => expect(lines()).toHaveLength(3));
   expect(lines().map((line) => /^[^:]+/.exec(line!)![0] + / by \w+/.exec(line!)![0])).toEqual(["Taken back by Mei", "Given by Theo", "Given by Theo"]);
 });
 
 test("the changes beyond the first page are read when they are asked for, and one that goes on there is not told by half", async () => {
   await real({}, (url) => (!url.pathname.endsWith("/changes") ? null : url.searchParams.has("cursor") ? changed([{ action: "speak", changed_at: "2026-10-01T09:00:00Z" }]) : changed([{ kind: "taken_back" }, { action: "view", changed_at: "2026-10-01T09:00:00Z" }], "on")));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await sees(() => expect(lines()).toHaveLength(1));
   await press(button(box, "Show earlier"));
   await sees(() => expect(lines()).toHaveLength(2));
@@ -1178,7 +1183,7 @@ test("the changes beyond the first page are read when they are asked for, and on
 
 test("that changes cannot be read is said, and not that there are none", async () => {
   await real({}, (url) => (url.pathname.endsWith("/changes") ? new Response("", { status: 503 }) : null));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   await sees(() => expect(box.querySelector(".person1 .note.bad")!.textContent).toContain("What changed can't be read right now."));
   expect(box.textContent).not.toContain("No changes to show");
 });
@@ -1191,7 +1196,7 @@ test("that it is not known who has a passkey is said, and never as a no", async 
     return new Response(JSON.stringify({ ...said, from: { ...said.from, complete: false, failed: ["people.proofs"] }, payload: { ...said.payload, items: said.payload.items.map((p) => ({ ...p, ready: null })) } }), { headers: { "Content-Type": "application/json" } });
   });
   expect(box.textContent).toContain("Who has a passkey or an authenticator app can't be told right now.");
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(box.textContent).not.toContain("Jonas needs a passkey");
 });
 
@@ -1246,7 +1251,7 @@ test("nobody is drawn as having nothing because of somebody who came to be there
 
 test("somebody is said to be in the rooms they are in, and what they would only be let in to stands apart", async () => {
   await open("people", { statements: only({ "place-friends": both("Jonas"), "room-crag-lifts": both("Lin") }) });
-  const told = async (name: string) => { await press(row(name).querySelector("button")); return [...box.querySelectorAll(".sum p")].map((p) => [p.textContent, p.className]); };
+  const told = async (name: string) => { await openUp(name); return [...box.querySelectorAll(".sum p")].map((p) => [p.textContent, p.className]); };
   expect([row("Jonas"), row("Lin")].map((r) => r.querySelector("th .small")!.textContent)).toEqual(["Crag club", "Let in, but not there"]);
   expect(await told("Jonas")).toEqual([
     ["Is in Crag club, and may talk and look there.", ""],
@@ -1264,7 +1269,7 @@ test("what is given of the whole of Nora stands apart from the group, and is giv
   // Whoever holds one of them is not said to look after the group.
   expect(row("Mei").querySelector("svg[aria-label]")?.getAttribute("aria-label")).toBe("Looks after Nora");
   expect(box.querySelector(".top p")!.textContent).not.toContain("Mei");
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   expect(box.querySelector(".sum")!.textContent).toContain("Looks after Nora");
   const lever = (action: string) => box.querySelector(`[aria-labelledby=k-${action}-instance]`);
   expect(["manage_settings", "manage_credentials"].map((a) => [lever(a)!.getAttribute("aria-checked"), box.querySelector(`[aria-labelledby=k-${a}-place-friends]`)])).toEqual([["true", null], ["false", null]]);
@@ -1289,7 +1294,7 @@ test("somebody whose address is opened is looked for among all, and what they ho
 
 test("whoever may not choose who looks after Nora as a whole is told nothing of who does", async () => {
   await open("people", { places: (all) => all.map((p) => (p.id === "instance" ? { ...p, actions: ["manage_grants"] } : p)), statements: only({ instance: held("Mei", "manage_settings") }) });
-  await press(row("Mei").querySelector("button"));
+  await openUp("Mei");
   expect(box.querySelector("[id$=-instance]")).toBeNull();
 });
 
@@ -1299,9 +1304,40 @@ test("the row that the address names is open, and what is opened is told to it",
   Element.prototype.scrollIntoView = scrolled;
   await act(async () => root!.render(<QueryClientProvider client={client}><ManagePage view="people" who="person-mei" onWho={onWho} /></QueryClientProvider>));
   await sees(() => expect(row("Mei").querySelector("button")!.getAttribute("aria-expanded")).toBe("true"));
-  await press(row("Jonas").querySelector("button"));
+  await openUp("Jonas");
   expect(onWho.mock.calls).toEqual([["person-jonas"]]);
   // Without that end of the address it is read from its top.
   expect(scrolled).not.toHaveBeenCalled();
   delete (Element.prototype as Partial<Element>).scrollIntoView;
+});
+
+test("an opened person shows the places where something of their own stands, and the rest in one line that opens them", async () => {
+  await open();
+  await press(row("Jonas").querySelector("button"));
+  const places = () => [...box.querySelectorAll(".where > li b")].map((b) => b.textContent);
+  const few = places(), line = box.querySelector(".cp-alike")!;
+  expect(line.textContent).toMatch(/so what stands around them holds/);
+  await press(line.querySelector("button"));
+  expect([box.querySelector(".cp-alike"), places().length > few.length, few.every((p) => places().includes(p))]).toEqual([null, true, true]);
+  // The button is gone, so the keyboard is on the list that it filled.
+  expect(document.activeElement).toBe(box.querySelector(".where"));
+});
+
+test("a cell of the board says in words what stands there, to the pointer and to the keyboard, which the arrows lead into it", async () => {
+  await open();
+  const cell = row("Ada").querySelectorAll("td")[3]!;
+  expect([cell.getAttribute("title"), cell.getAttribute("tabindex")]).toEqual([null, "-1"]);
+  const name = row("Ada").querySelector("button")!;
+  const key = (at: Element, k: string) => act(async () => void at.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true })));
+  await act(async () => name.focus());
+  await key(name, "ArrowRight");
+  const first = row("Ada").querySelector("td")!;
+  expect(document.activeElement).toBe(first);
+  await key(first, "ArrowRight");
+  await key(document.activeElement!, "ArrowRight");
+  await key(document.activeElement!, "ArrowRight");
+  expect(document.activeElement).toBe(cell);
+  await sees(() => expect(document.querySelector("[data-slot=tooltip-content]")?.textContent).toMatch(/: .*Talk/));
+  await key(cell, "ArrowLeft");
+  expect(document.activeElement).toBe(row("Ada").querySelectorAll("td")[2]);
 });
