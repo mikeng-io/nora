@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, cast
 from nora._empty_persons import EmptyPersons, SocialPreferenceUnavailableError
 from nora._file_access import check_file_scope
 from nora._managed_addresses import Presented, direct_on, presented_by
-from nora._member_lists import member_lists, on_any_list
+from nora._member_lists import member_lists, on_any_list, rooms_with_unnamed
 from nora.domain.access_contract import Action
 from nora.domain.identity import BoundAccount, Identifier, listed_units
 from nora.domain.lineage import PORTAL, LineageSnapshot
@@ -743,18 +743,19 @@ class IdentityAccess:
         self, rooms: Sequence[tuple[str, str]],
     ) -> tuple[frozenset[str] | None, ...]:
         """The people each `(platform, conversation id)` room is for by name; None where anyone
-        may look. Raises when that cannot be told."""
+        may look or somebody listed is nobody she knows. Raises when that cannot be told."""
         if self._persons is not None:
             held = (cast(Policy, self._policy).conversation(*room) for room in rooms)
             return tuple(frozenset() if c is None else c.persons for c in held)
+        scopes = [Scope(ScopeKind.ROOM, room_scope_id(*room)) for room in rooms]
+        unnamed = await rooms_with_unnamed(self._bindings, self._topology, scopes)
         identities = await self._bindings.persons()
-        views = await self._views(
-            [Scope(ScopeKind.ROOM, room_scope_id(*room)) for room in rooms], identities)
+        views = await self._views(scopes, identities)
         if any(v.verdict is Verdict.UNAVAILABLE for view in views for v in view):
             raise AccessUnreadError("room access could not be checked")
-        return tuple(None if anyone.allowed else frozenset(
+        return tuple(None if anyone.allowed or scope in unnamed else frozenset(
             i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
-            for anyone, *known in views)
+            for scope, (anyone, *known) in zip(scopes, views, strict=True))
 
     async def lineage_snapshot(self, scopes: tuple[Scope, ...]) -> LineageSnapshot:
         """A read waits for no writer: no managed mutation lock is held. The grant store keeps
@@ -765,8 +766,10 @@ class IdentityAccess:
         except Exception:  # noqa: BLE001 — unavailable circles do not authorize presence
             circles = {}
         identities = await self._bindings.persons()
-        # A portal room is asked nothing: its people are its holder alone.
+        # A portal room is asked nothing: its people are its holder alone. The lists come before
+        # the people, because one that is just taken over lowers its count last.
         asked = tuple(s for s in scopes if split_room_scope_id(s.id)[0] != PORTAL)
+        listed_unnamed = await rooms_with_unnamed(self._bindings, self._topology, asked)
         views = iter(await self._views(asked, identities))
         aliases = {}
         for identity in identities:
@@ -791,5 +794,7 @@ class IdentityAccess:
             present[scope.id] = (members[scope.id] or frozenset()) & {
                 aliases.get(row.person_id, row.person_id)
                 for row in await self._bindings.members_of(scope)}
+        unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
-            members, present, tuple(p for p in circles.values() if p), aliases, unknown)
+            {**members, **dict.fromkeys(unnamed)}, present,
+            tuple(p for p in circles.values() if p), aliases, unknown, unnamed)

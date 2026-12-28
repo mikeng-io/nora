@@ -3,7 +3,9 @@ that cannot be placed now raises: it is not absent."""
 
 from __future__ import annotations
 
-from nora.domain.managed import MembershipState
+from collections.abc import Collection
+
+from nora.domain.managed import MembershipState, SourceObservation
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.management import Scope, ScopeKind
 
@@ -31,6 +33,45 @@ async def member_lists(
     """Every one of them, with the unit it belongs to."""
     return frozenset([(scope, unit) for scope in await _current(bindings, topology, canonical)
                       if (unit := await _unit_of(topology, scope)) is not None])
+
+
+async def rooms_with_unnamed(
+    bindings: BindingStore, topology: TopologySource, rooms: Collection[Scope],
+) -> frozenset[Scope]:
+    """Those of `rooms` whose own member list, or their server's, holds somebody who is nobody
+    Nora knows, or was never counted."""
+    marks = await bindings.member_list_marks()
+    closed = set()
+    for mark in marks:
+        if mark.unnamed == 0:
+            continue
+        # Read since for another scope, one source's list says of the same room who is on it now.
+        newer = [later for later in marks if later.unnamed == 0
+                 and (later.service, later.collection) == (mark.service, mark.collection)
+                 and later.observed_ms > mark.observed_ms]
+        for room in rooms:
+            if await _lists(topology, mark, room, unplaced=True) and not any(
+                    [await _lists(topology, later, room, unplaced=False) for later in newer]):
+                closed.add(room)
+    return frozenset(closed)
+
+
+async def _lists(
+    topology: TopologySource, mark: SourceObservation, room: Scope, *, unplaced: bool,
+) -> bool:
+    platform, _, chat = room.id.partition("/")
+    here = unplaced if mark.platform is None else mark.platform == platform
+    if here and mark.collection in (chat, chat.partition("/")[0]):
+        return True  # It was read of this room or of its server, wherever it lets people in.
+    if mark.scope.kind is ScopeKind.SPACE:
+        return room.id.startswith(f"{mark.scope.id}/")
+    if mark.scope.kind is not ScopeKind.ROOM:
+        return False
+    try:
+        return mark.scope == room or (
+            await topology.address_of(mark.scope) == await topology.address_of(room))
+    except Exception:  # noqa: BLE001 - it may be this room: the caller says what that means
+        return unplaced
 
 
 async def on_any_list(bindings: BindingStore, topology: TopologySource, canonical: str) -> bool:

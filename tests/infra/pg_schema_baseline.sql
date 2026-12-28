@@ -2115,7 +2115,8 @@ CONSTRAINT ck_managed_authority_block_subject_id CHECK (((subject_id IS NULL) OR
 CONSTRAINT ck_managed_link_delivery_side CHECK ((side = ANY (ARRAY['initiating'::text, 'receiving'::text])))
 CONSTRAINT ck_managed_membership_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
 CONSTRAINT ck_managed_membership_state CHECK ((state = ANY (ARRAY['member'::text, 'left'::text])))
-CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text])))
+CONSTRAINT ck_managed_observation_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text]))),
+CONSTRAINT ck_managed_observation_unnamed CHECK ((unnamed >= 0))
 CONSTRAINT ck_managed_operation_state CHECK ((state = ANY (ARRAY['pending'::text, 'incomplete'::text, 'complete'::text, 'blocked'::text])))
 CONSTRAINT ck_managed_person_lifecycle CHECK ((lifecycle = ANY (ARRAY['active'::text, 'suspended'::text])))
 CONSTRAINT ck_managed_scoped_name_scope_kind CHECK ((scope_kind = ANY (ARRAY['instance'::text, 'unit'::text, 'space'::text, 'room'::text])))
@@ -6951,6 +6952,7 @@ platform text NOT NULL,
 platform text NOT NULL,
 platform text,
 platform text,
+platform text,
 platform_message_id text,
 platform_message_ids_json jsonb,
 platform_ms bigint,
@@ -8251,6 +8253,7 @@ unit_key text,
 units text[] DEFAULT '{}'::text[] NOT NULL,
 units text[] NOT NULL,
 units text[],
+unnamed integer,
 unplayable boolean DEFAULT false NOT NULL,
 unprojected integer DEFAULT 0 NOT NULL,
 unsupported text[] DEFAULT '{}'::text[] NOT NULL,

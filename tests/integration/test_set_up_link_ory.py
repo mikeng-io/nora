@@ -235,26 +235,23 @@ async def test_of_two_who_hold_the_link_at_once_one_gets_in(world: World) -> Non
     ada = await world.someone()
     eve = await world.someone(ada.secret)
     await ada.begins("Ada"), await eve.begins("Eve")
-    # The database of a test's Kratos takes one writer. Two at once can cost one of them the
-    # challenge of their passkey, so they come to Kratos in turn and to the link together.
-    set_up, in_turn, together = world.process.parts.set_up, asyncio.Lock(), asyncio.Barrier(2)
-    links = type(set_up._links)
-    held, look_after = set_up._held, links.look_after
-
-    async def _held(*args: Any) -> Any:
-        await in_turn.acquire()
-        return await held(*args)
+    # They meet at the link, where one of them has to be second.
+    together, links = asyncio.Barrier(2), type(world.process.parts.set_up._links)
+    look_after = links.look_after
 
     async def _look_after(self: Any, *args: Any, **what: Any) -> Any:
-        in_turn.release()
         await together.wait()
         return await look_after(self, *args, **what)
 
-    with world.monkeypatch.context() as steps:
-        steps.setattr(set_up, "_held", _held)
-        steps.setattr(links, "look_after", _look_after)
-        async with asyncio.timeout(60):  # one that never comes to the link would hold the other
-            answers = await asyncio.gather(ada.finishes(), eve.finishes())
+    async def _comes(one: Someone) -> Answer:
+        try:
+            return await one.finishes()
+        finally:
+            await together.abort()  # whoever never came to the link holds nobody up there
+
+    with world.monkeypatch.context() as meeting:
+        meeting.setattr(links, "look_after", _look_after)
+        answers = await asyncio.gather(_comes(ada), _comes(eve))
     assert sorted(status for status, _ in answers) == [200, 409]
     first, second = (ada, eve) if answers[0][0] == 200 else (eve, ada)
     assert FIRST_WAS_ANOTHER in answers and second.browser.token is None

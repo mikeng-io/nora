@@ -1,6 +1,7 @@
 import { Pause, Play } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../i18n";
+import { useOnlyHere } from "../shell/onlyHere";
 import { spelt } from "./voice";
 
 /** The one that plays: another that begins stops it. */
@@ -10,6 +11,7 @@ let playing: HTMLAudioElement | null = null;
 export function Sound({ url, name, onLost }: { url: string; name: string; onLost?: () => void }) {
   const sound = useRef<HTMLAudioElement>(null);
   const [on, setOn] = useState(false), [at, setAt] = useState(0), [long, setLong] = useState(0);
+  useOnlyHere(on);
   useEffect(() => { const mine = sound.current; return () => { if (playing === mine) playing = null; }; }, []);
   const turn = () => { const mine = sound.current!; if (mine.paused) void mine.play().catch(() => {}); else mine.pause(); };
   return (

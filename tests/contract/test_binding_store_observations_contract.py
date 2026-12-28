@@ -14,10 +14,12 @@ def _observation(
     observed_ms: int, *, service: str = "generated-bridge",
     collection: str = "generated-guild", scope: Scope = ROOM,
     operation_id: str = "generated-op", effect: str = "generated-effect",
+    unnamed: int | None = None, platform: str | None = None,
 ) -> SourceObservation:
     return SourceObservation(
-        service=service, collection=collection, scope=scope,
-        observed_ms=observed_ms, operation_id=operation_id, effect=effect)
+        service=service, collection=collection, scope=scope, observed_ms=observed_ms,
+        operation_id=operation_id, effect=effect, unnamed=unnamed,
+        platform=platform)
 
 
 async def test_an_observation_mark_round_trips_per_source(store: _Store):
@@ -76,3 +78,18 @@ async def test_recording_an_observation_replaces_the_mark_whole(store: _Store):
         scope=ROOM)
     assert mark == _observation(
         2_000, operation_id="generated-op-2", effect="second")
+
+
+async def test_every_mark_is_told_with_its_count_and_platform(store: _Store):
+    assert await store.member_list_marks() == ()
+    told = {(collection, scope): _observation(
+        1_000, collection=collection, scope=scope, unnamed=unnamed, platform=platform)
+        for collection, scope, unnamed, platform in (
+            ("one", ROOM, 0, "signal"), ("one", Scope(ScopeKind.UNIT, "unit-a"), 2, None),
+            ("two", ROOM, None, "discord"))}
+    for mark in told.values():
+        await store.record_observation(mark)
+    assert {(m.collection, m.scope): m for m in await store.member_list_marks()} == told
+    later = _observation(2_000, collection="two", unnamed=0, platform="telegram")
+    await store.record_observation(later)
+    assert later in await store.member_list_marks()
