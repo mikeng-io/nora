@@ -509,7 +509,7 @@ _SERVICE_JOBS = {"ory", "ory-journey", "browser", "graph-reader-pins"}
 @pytest.mark.parametrize(("path", "selected"), [
     ("docs/operations/runbook.md", set()),
     ("deploy/ory/README.md", set()),
-    ("portal/src/main.tsx", set()),
+    ("portal/src/main.tsx", {"browser"}),  # the web app's check in a real browser
     ("tests/unit/test_blocks.py", set()),
     ("nora/agent/guards.py", {"graph-reader-pins"}),
     ("evals/run.py", {"graph-reader-pins"}),

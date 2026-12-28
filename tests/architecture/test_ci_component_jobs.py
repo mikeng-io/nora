@@ -17,6 +17,7 @@ from scripts import ci_plan
     ("docker-compose.yml", set()),
     ("assets/nora-crest.png", set()),
     ("assets/nora-emblem.svg", {"portal-static"}),
+    ("portal/src/styles.css", {"portal-static", "browser"}),
     ("deploy/portal/Caddyfile", {"portal-static", "aws"}),
     ("deploy/portal/Dockerfile", {"portal-static", "aws"}),
     (".release-please-manifest.json", {"portal-static"}),
