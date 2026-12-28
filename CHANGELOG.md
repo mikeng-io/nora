@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.72](https://github.com/mikeng-io/nora/compare/v8.0.71...v8.0.72) (2026-12-28)
+
+
+### Bug Fixes
+
+* **instance:** prepare a release host whose own files lie over the web app or Ory ([e759a1b](https://github.com/mikeng-io/nora/commit/e759a1b56fb18606be19305acb79b6a7e5d210ef))
+
 ## [8.0.71](https://github.com/mikeng-io/nora/compare/v8.0.70...v8.0.71) (2026-12-28)
 
 
