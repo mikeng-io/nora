@@ -14,6 +14,7 @@ from nora.app.connections_api import (
     manages_everything,
 )
 from nora.app.installation_api import InstallationItem, installations_route
+from nora.app.instances_api import instances_route
 from nora.app.set_up_steps_api import SetUpSteps, manages_instance, set_up_steps_route
 from nora.app.settings_api import DoorSettings, manages_settings, settings_routes
 from nora.app.setup_api import Setup, setups_route
@@ -100,9 +101,10 @@ def management_routes(
     if steps is not None:
         if topology is None or authority is None:
             raise ValueError("steps, topology and authority go together")
-        routes.append(set_up_steps_route(steps, by_management=functools.partial(
-            read_by_management, topology=topology, authority=authority,
-            manages=manages_instance)))
+        theirs = functools.partial(
+            read_by_management, topology=topology, authority=authority, manages=manages_instance)
+        routes.append(set_up_steps_route(steps, by_management=theirs))
+        routes.append(instances_route(steps.cfg.api.instances, by_management=theirs))
     if connections is not None:
         if topology is None or authority is None:
             raise ValueError("connections, topology and authority go together")
