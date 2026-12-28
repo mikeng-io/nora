@@ -74,6 +74,7 @@ STARTED_AT_HOME = Path(__file__).with_name("home_start_sites.txt")
 RUNS_AT_HOME = Counter({
     "Event.wait": 1,  # whether somebody gave her a first model
     "App._adopt_pending": 1, "App._record_revisions": 1, "App._update_last_event_age": 1,
+    "AuditLogRecord.give_signs": 1,
     "BridgeChannelDirectory.run": 1, "BridgeRuntime.inspect_forever": 1, "BridgeRuntime.run": 1,
     "ComputeJobPoller.run": 1, "Connecting.run": 1, "DigitalActivity._run": 1,
     "DigitalActivity.run": 1,
@@ -84,7 +85,7 @@ RUNS_AT_HOME = Counter({
     "StreamReader.run": 3, "SummonsConsumer.run": 1, "WakePoller.run": 1,
     "WorkRunner._claim_loop": 5, "WorkRunner.run": 1, "_persist_discovered_rooms": 1,
     "debounce_sweep_loop": 1, "event_loop_lag_loop": 1, "graph_embed_loop": 1, "heartbeat": 1,
-    "keep_leases": 1, "prune_loop": 3, "record_messages_forever": 1, "record_model_forever": 1,
+    "keep_leases": 1, "prune_loop": 4, "record_messages_forever": 1, "record_model_forever": 1,
     "supervise_adapter": 3,
 })
 
