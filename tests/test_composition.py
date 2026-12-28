@@ -94,6 +94,7 @@ async def test_build_dependencies_returns_the_wired_graph(cfg, tmp_path):
     assert deps.engagement is not None
     assert deps.dispatcher is not None
     assert deps.access.tells_faces.__module__ == "nora.agent.face_names", "else no chat is told"
+    assert deps.access.acquaintance_links is not None, "else what tells of one is closed to all"
 
 
 async def test_the_trigger_phrase_engages_by_default(cfg):

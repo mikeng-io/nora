@@ -59,6 +59,10 @@ ENGINE_SQL_OWNERS = (
     # Which language a unit or a direct room writes in: its name alone leaves the read, never a
     # message, and only messages that reads may see are counted.
     | {("nora.infra.sql.written_language", "SqlWrittenLanguage.__call__")}
+    # Which acquaintance is whom and the ids of what tells of them: Clearance is made of these, so
+    # they are read before there is one. No word leaves the read, and nobody is shown an id.
+    | {("nora.memory.adapters.acquaintance_links", "_ends"),
+       ("nora.memory.adapters.acquaintance_links", "_records")}
     # Whom the selected items show, opened again through the same audience.
     | {("nora.memory.adapters.query_engine_sightings", "sighted_people"),
        ("nora.memory.adapters.sighting_limits", "sighting_revoked"),

@@ -379,6 +379,7 @@ async def test_parts_handed_in_outlive_the_door_and_parts_it_built_are_closed(
     async with started(cfg) as own:
         built = own.parts.shared
     assert built.session.closed
+    assert built.managed.access.acquaintance_links is not None, "else it is closed to everybody"
 
     policy = load_policy(cfg.policy_file)
     engine = create_sql_engine(clean_pg_url)

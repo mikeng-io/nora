@@ -36,11 +36,10 @@ from nora.agent.toolkit.transcript import (
 from nora.agent.turn_recording import record_requirement
 from nora.domain.graph_registration import may_disclose
 from nora.domain.identity import room_handle
+from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
-    LiveRoom,
     room_key,
 )
-from nora.domain.lineage import message as message_lineage
 from nora.domain.observations import (
     UNSUPPORTED_KINDS,
     SourceEvent,
@@ -492,10 +491,7 @@ async def _room_profiles(c) -> tuple[dict[str, str], ...]:
     view = await c.room.scope()
     scope = c.pass_scope
     reading = scope.room if scope is not None else ReadingRoom(
-        c.room.platform, c.bound_conversation_id,
-        LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                 view.available, view.degraded),
-    )
+        c.room.platform, c.bound_conversation_id, view.live())
     subjects: dict[tuple[PointerKind, str], str] = {
         ("room", room_key(r.platform, r.conversation_id)): room_key(r.platform, r.conversation_id)
         for r in c.unit.rooms

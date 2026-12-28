@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from nora.domain.lineage import PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
+from nora.domain.lineage import ACQUAINTANCE, PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, read_live_structure
 
 if TYPE_CHECKING:
@@ -50,6 +50,12 @@ async def refused_for_good(read: SqlGraphRead, ids: tuple[str, ...]) -> frozense
     return frozenset(refused)
 
 
+def tells_of_somebody(image: Mapping[str, Any]) -> bool:
+    """Whether a row tells something of an acquaintance."""
+    return any(entry.kind == ACQUAINTANCE
+               for entry in Lineage.from_json(image.get("lineage")).entries())
+
+
 def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
     """Whether what refuses `image` may be a member, room or roster that is unknown just now."""
     scope, live = audience.scope, audience.reading.live
@@ -58,6 +64,9 @@ def _may_recover(audience: _Audience, image: Mapping[str, Any]) -> bool:
     kinds = {entry.kind for entry in entries}
     refs = tuple(ref for ref in (origin, *(entry.origin for entry in entries)) if ref)
     unit = scope.clearance is not None and scope.clearance.unit
+    if (scope.clearance is not None and scope.clearance.before.unread
+            and ACQUAINTANCE in kinds):
+        return True
     # What the unit's people decide: it opens once everybody here is known to be of the unit.
     of_unit = PLAY in kinds or (not unit and (not refs or SOCIAL in kinds))
     if audience.target.unknown_members or (of_unit and scope.unsettled) or (

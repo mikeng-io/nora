@@ -21,7 +21,7 @@ ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
-                    "breadth"]
+                    "breadth", "acquaintances"]
 #: `shape` is what a row is, when and whose, without its words: a member's range asks for it.
 ReadProjection = Literal["structure", "shape", "content"]
 OutsideSeedWindow = Literal["none", "witness", "unproved"]

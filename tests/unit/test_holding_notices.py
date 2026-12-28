@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from nora.domain.acquaintances import Before
 from nora.domain.api import ContractName
 from nora.domain.changes import Change, ChangeFeed, ChangeKind, decode_change
 from nora.memory.domain.holding_notices import HoldingsView, key_shown
@@ -203,3 +204,13 @@ async def test_a_hidden_holdings_change_never_moves_a_visible_one(order: str, hi
     shown = await _frames(_sequence(ORDERS[order], _change(SHOWN["a fact about them"])))
     assert notice_frame(ContractName.GRAPH, "holdings", ChangeKind.CONTENT_CHANGED) in b"".join(
         frame for _, frame in shown[0])
+
+
+def test_a_change_that_tells_of_the_viewer_before_they_joined_is_told_to_nobody_it_is_closed_to():
+    told = _key(_row(lineage=[["message", None, GROUP], ["acquaintance", "entity:ada", None]]))
+    joined = replace(SCOPE, before=Before(frozenset({"entity:ada"}), frozenset({"claim:note"})))
+    assert key_shown(SCOPE, told) and not key_shown(joined, told)
+    assert not key_shown(replace(SCOPE, before=Before(unread=True)), told)
+    was, now = HoldingsView({UNIT: SCOPE}), HoldingsView({UNIT: joined})
+    assert now.lost_since(was) and not was.lost_since(now), "their pages let go of it"
+    assert was.gained_since(now), "and have it again when the link is taken back"

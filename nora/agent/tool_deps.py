@@ -60,7 +60,6 @@ from nora.domain.external_files import (
     resolve_file_code,
 )
 from nora.domain.lineage import (
-    LiveRoom,
     RenderRoom,
     RoomFacts,
 )
@@ -390,12 +389,10 @@ class ToolDeps:
         """What whoever is here now may be shown, asked anew; None where nothing can tell it."""
         if self.lineage is None:
             return None
-        view = await self.room.scope()
+        live = (await self.room.scope()).live()
         access = getattr(self.room, "access", None) or self.lineage._access
         _, cleared = await Readers(access, self.lineage).clearance_for(
-            self.room.platform, self.bound_conversation_id,
-            LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
-                     view.available, view.degraded))
+            self.room.platform, self.bound_conversation_id, live)
         return cleared
 
     async def _lineage_target(
@@ -415,14 +412,7 @@ class ToolDeps:
             return None
         view = await self.room.scope()
         return (
-            target.with_live(
-                LiveRoom(
-                    person_ids=frozenset(p.person_id for p in view.people),
-                    unnamed=view.unnamed,
-                    available=view.available,
-                    degraded=view.degraded,
-                )
-            ),
+            target.with_live(view.live()),
             target.room,
             view,
         )

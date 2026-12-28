@@ -5,11 +5,15 @@ is deny: an unpredicated kind or an entry-less section shows only in its origin 
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol, TypeVar
 
+from ..domain.acquaintances import AcquaintanceLink
+from ..domain.clearance import before_in
 from ..domain.lineage import (
+    ACQUAINTANCE,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -31,6 +35,8 @@ from ..policy import Conversation, Policy
 from .room import Room
 from .whereis import Circle
 
+log = logging.getLogger("nora.agent.lineage")
+
 
 class _ProfileDisclosure(Protocol):
     @property
@@ -45,6 +51,7 @@ __all__ = [
     "PREDICATES",
     "LineagePolicy",
     "entry_permits",
+    "links_in",
     "section_permits",
 ]
 
@@ -111,6 +118,10 @@ def _face(entry: LineageEntry, target: RenderRoom) -> bool:
     return _listed(entry, target) and _reads(entry, target)
 
 
+def _acquaintance(entry: LineageEntry, target: RenderRoom) -> bool:
+    return before_in(target).permits((entry.subject,))
+
+
 #: kind -> predicate. A kind absent here is unknown, and `entry_permits`
 #: keeps it in the rooms named by the row and the entry.
 PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
@@ -120,6 +131,7 @@ PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
     SOCIAL: _listed,
     PLAY: _listed,
     PERCEPTION: _reads,
+    ACQUAINTANCE: _acquaintance,
 }
 
 
@@ -142,12 +154,25 @@ def entry_permits(entry: LineageEntry, target: RenderRoom, *, origin: str | None
 def section_permits(
     entries: Iterable[LineageEntry], target: RenderRoom, *, origin: str | None,
 ) -> bool:
-    """Every entry passes; a section with no entries is unknown, shown only in
+    """Every entry passes; a section that names no source is unknown, shown only in
     its origin room."""
     listed = tuple(entries)
-    if not listed:
-        return target.room is not None and target.room.is_room(origin)
+    if all(e.kind == ACQUAINTANCE for e in listed) and (
+            target.room is None or not target.room.is_room(origin)):
+        return False
     return all(entry_permits(e, target, origin=origin) for e in listed)
+
+
+async def links_in(access: Any, unit: str) -> tuple[AcquaintanceLink, ...] | None:
+    """Which acquaintance is whom in `unit`; None when nobody could look."""
+    read = getattr(access, "acquaintance_links", None)
+    if read is None:
+        return None
+    try:
+        return tuple(await read(unit))
+    except Exception as exc:  # noqa: BLE001 - what tells of an acquaintance is closed then
+        log.error("acquaintance links were not read: %s", type(exc).__name__)
+        return None
 
 
 @dataclass(frozen=True)
@@ -239,6 +264,15 @@ class LineagePolicy:
     async def read_room(
         self, *, platform: str, conversation_id: str, live: LiveRoom | None = None,
     ) -> RenderRoom:
+        target = await self._read_people(
+            platform=platform, conversation_id=conversation_id, live=live)
+        if target.room is None:
+            return target
+        return replace(target, links=await links_in(self._access, target.room.unit))
+
+    async def _read_people(
+        self, *, platform: str, conversation_id: str, live: LiveRoom | None,
+    ) -> RenderRoom:
         if self._access is None or self._access.is_file_backend or self.mode == "off":
             return self.render_room(platform=platform, conversation_id=conversation_id, live=live)
         rooms = tuple(self.rooms)
@@ -268,11 +302,7 @@ async def profile_lines_for(
 ) -> tuple[_ProfileItem, ...]:
     """Apply the location boundary, reading the roster only if needed."""
     if any(line.location for line in lines):
-        view = await room.scope()
-        target = target.with_live(LiveRoom(
-            person_ids=frozenset(p.person_id for p in view.people),
-            unnamed=view.unnamed, available=view.available, degraded=view.degraded,
-        ))
+        target = target.with_live((await room.scope()).live())
     def permitted(line: _ProfileItem) -> bool:
         if not line.location:
             return True

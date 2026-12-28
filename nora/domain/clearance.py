@@ -8,7 +8,9 @@ from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from nora.domain.acquaintances import Before, closed_to
 from nora.domain.lineage import (
+    ACQUAINTANCE,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -23,7 +25,7 @@ from nora.domain.lineage import (
     unresolved,
 )
 
-__all__ = ["Clearance", "for_nobody", "for_oneself", "for_room"]
+__all__ = ["Clearance", "before_in", "for_nobody", "for_oneself", "for_room"]
 
 #: What somebody gave to the whole unit, in rows that name no room.
 _GIVEN_TO_THE_UNIT = frozenset({
@@ -56,6 +58,8 @@ class Clearance:
     #: Whether a list it rests on could not be read: what is closed may be open, so a refusal
     #: says that nobody could look, and never that there is nothing.
     unread: bool = False
+    #: What was held of one of the readers before they joined, which is closed to them.
+    before: Before = field(default_factory=Before)
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
 
     def _person(self, person: str) -> str:
@@ -72,11 +76,16 @@ class Clearance:
 
     def permits(
         self, raw: Any, *, origin: str | None, source: str, pointer: bool = False,
+        record: str | None = None,
     ) -> bool:
         """Whether the readers may know every source of a record: `raw` is its lineage as it is
-        stored, `origin` the room it was written in and `source` its table."""
+        stored, `origin` the room it was written in, `source` its table and `record` its id."""
         lineage = Lineage.from_json(raw, origin=origin)
         entries = tuple(lineage.entries())
+        if not self.before.permits(
+                (e.subject for e in entries if e.kind == ACQUAINTANCE), record):
+            return False
+        entries = tuple(e for e in entries if e.kind != ACQUAINTANCE)
         if not isinstance(raw, list | tuple | dict | None) or any(
                 not held for _, held in lineage.sections):
             entries += (unresolved(origin),)
@@ -139,6 +148,24 @@ def _told(target: RenderRoom, rooms: Iterable[RoomFacts]) -> tuple[frozenset[str
         for room in rooms if room.location)
 
 
+def before_in(target: RenderRoom) -> Before:
+    """What was held of somebody who may look at one room or is in it now."""
+    here, live = target.room, target.live
+    if here is None:
+        return closed_to(target.links, frozenset())
+    told = live is not None and live.available and not live.degraded
+    accounts = live.accounts if live is not None and told else None
+    # Where anyone may look, that is everybody Nora knows.
+    people = None if here.persons is None and not here.unnamed else _known(here, target)
+    if people is not None and live is not None:
+        people |= frozenset(map(target.canonical, live.person_ids))
+    return closed_to(
+        target.links, people, canonical=target.canonical,
+        accounts=frozenset((here.platform, account) for account in accounts or ()),
+        untold=accounts is None and (
+            not told or here.unnamed or (live is not None and live.unnamed > 0)))
+
+
 def _unread(target: RenderRoom) -> bool:
     return target.unknown_members or target.circles_unread
 
@@ -171,7 +198,7 @@ def for_room(target: RenderRoom) -> Clearance:
         located[0] & _known(room, target) for room in groups)
     return Clearance(
         here.references, _references(open_), unit=unit, groups=_references(groups),
-        located=located, told_here=told_here, aliases=target.aliases,
+        located=located, told_here=told_here, aliases=target.aliases, before=before_in(target),
         unread=_unread(target) or live is None or not live.available or live.degraded
         or not (live.person_ids or live.unnamed))
 
@@ -183,7 +210,9 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
     mine = tuple(room for room in groups if identity in _known(room, target))
     return Clearance(own, own | _references(mine), unit=bool(mine), located=_told(target, mine),
                      groups=_references(groups if mine else ()), oneself=identity,
-                     unread=_unread(target), aliases=target.aliases)
+                     unread=_unread(target), aliases=target.aliases,
+                     before=closed_to(target.links, frozenset({identity}),
+                                      canonical=target.canonical))
 
 
 def for_nobody(groups: frozenset[str], players: frozenset[str] | None = None) -> Clearance:

@@ -100,6 +100,10 @@ async def test_a_member_who_maps_to_nobody_is_counted_never_named(persons):
     view = await _room(persons, members=(MILES_PERSONAL, STRANGER, NORA)).members()
     assert [p.name for p in view.people] == ["Miles Novak"]
     assert view.unnamed == 1
+    # Code alone may ask which accounts those are; what is only counted is not told of none.
+    assert view.accounts == view.live().accounts and view.accounts
+    assert not any(account in repr((view, view.live())) for account in view.accounts)
+    assert RoomView(True, unnamed=1).live().accounts is None
 
 
 async def test_an_unreadable_roster_is_unavailable_not_an_empty_room(persons):
