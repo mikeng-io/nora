@@ -62,6 +62,11 @@ class LivePolicy(_Live[Policy], Policy):
         """`record` swaps in what is on record whenever that is another than what is held."""
         object.__setattr__(self, "_record", record)
 
+    @property
+    def on_record(self) -> bool:
+        """Whether Nora's record says what the policy is, and no file."""
+        return self._record is not None
+
     async def refresh(self) -> None:
         if self._record is not None:
             await self._record()
@@ -257,6 +262,8 @@ class ReloadFiles:
         if discovered_rooms is None and policy_channels is not None:
             discovered_rooms = DiscoveredRooms()
         self.discovered_rooms = discovered_rooms
+        #: Runs after each look at the files, for what follows them. It never raises.
+        self.after: Callable[[], Awaitable[object]] | None = None
         self.platforms_on = platforms_on
 
         def policy_loader(path: Path, source: bytes | None = None) -> Policy:
@@ -325,6 +332,12 @@ class ReloadFiles:
     async def apoll(self) -> None:
         for file in self.files:
             await file.apoll()
+        await self.follow()
+
+    async def follow(self) -> None:
+        """Have the registry's rows say what the file says now, while the file is what counts."""
+        if self.after is not None and not self.policy.on_record:
+            await self.after()
 
     def status(self) -> dict[str, dict[str, object]]:
         return {file.path.stem: file.status() for file in self.files}

@@ -13,10 +13,12 @@ from nora.config_reload import POLL_SECONDS
 from nora.domain.connections import model_service
 from nora.domain.model_answers import ModelAnswers
 from nora.engagement.slots import ConversationSlots
+from nora.infra.sql.registry_rows import SqlRegistryRecord
 from nora.infra.sql.resource_registry import SqlResourceRegistryStore
 from nora.infra.sql.room_holds import SqlRoomHolds
 from nora.infra.sql.tag_debounce import SqlTagDebounceStore
 from nora.obs.health import LLMState
+from nora.people import RegistryFollower
 from nora.platform.discord.bridge_control import BridgeChannelDirectory
 from nora.policy import Policy
 from nora.tag import Debounce
@@ -50,6 +52,11 @@ async def tasks(
         store = SqlResourceRegistryStore(engine, reload_files.discovered_rooms)
         await store.hydrate()
         background.loop(_persist_discovered_rooms(reload_files.policy, store))
+    if engine.get_execution_options().get("semantic_clock") is None:  # a replay follows nothing
+        reload_files.after = RegistryFollower(
+            SqlRegistryRecord(engine), lambda: reload_files.policy.current,
+            reload_files.discovered_rooms)
+        await reload_files.follow()  # before the first pass, whose entry names its room
     background.loop(reload_files.run())
     if isinstance(channel_directory, BridgeChannelDirectory):
         # The bridge-mode directory's TTL snapshot only stays live while
