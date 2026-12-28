@@ -1,13 +1,34 @@
+import ts from "typescript";
 import { expect, test, vi } from "vitest";
 
 const files = import.meta.glob<string>(["./**/*.test.{ts,tsx}", "./panel/inTest.tsx", "!./testWaits.test.ts"], { query: "?raw", import: "default", eager: true });
-/** A wait or a whole test that is given a time of its own. */
-const OWN = /\btimeout: ?[\d_]+|waitFor\(.*\}, ?[\d_]{4,}\)|^\}, ?[\d_]{4,}\);$/gm;
+
+/** Each wait, test and hook that is given a time of its own: a number after what it runs, or a named limit. */
+function own(file: string, text: string): string[] {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true), found: string[] = [];
+  /** What a call is given after the thing it runs. */
+  const after = ({ expression, arguments: given }: ts.CallExpression) =>
+    /\bwaitFor$/.test(expression.getText()) ? given.slice(1)
+      : /^(test|it|describe|(before|after)(All|Each))\b/.test(expression.getText()) ? given.slice(given.findIndex(ts.isFunctionLike) + 1 || given.length) : [];
+  const look = (node: ts.Node) => {
+    const named = ts.isPropertyAssignment(node) && /^(test|hook)?timeout$/i.test(node.name.getText());
+    const timed = ts.isCallExpression(node) && after(node).some((given) => !ts.isObjectLiteralExpression(given));
+    if (named || timed) found.push(`${file}:${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`);
+    ts.forEachChild(node, look);
+  };
+  look(source);
+  return found;
+}
+
+test.each([
+  "vi.waitFor(is, { timeout: 4_000 });", "vi.waitFor(is, 5_000);", "vi.waitFor(() => { is(); }, LONG);", "vi.setConfig({ testTimeout: 30_000 });",
+  'test("it", async () => {}, 60_000);', 'test("it", { timeout: 9 }, () => {});', 'test.each([1])("it", () => {}, 9);', "beforeAll(() => is(), 30_000);",
+])("a time of its own is seen in %s", (text) => expect(own("a.ts", text)).toEqual(["a.ts:1"]));
 
 test("no test sets how soon a thing must come", () => {
-  expect("}, 20_000);\nvi.waitFor(is, { timeout: 4_000 });\nvi.waitFor(() => { is(); }, 5_000);".match(OWN)).toHaveLength(3);
+  expect(own("a.ts", 'test("it", () => vi.waitFor(() => is(), { interval: 5 })); setTimeout(() => {}, 9);')).toEqual([]);
   expect(Object.keys(files).length).toBeGreaterThan(100);
-  expect(Object.entries(files).flatMap(([file, text]) => (text.match(OWN) ?? []).map((own) => `${file}: ${own}`))).toEqual([]);
+  expect(Object.entries(files).flatMap(([file, text]) => own(file, text))).toEqual([]);
 });
 
 test("a wait outlasts the time it was given", async () => {

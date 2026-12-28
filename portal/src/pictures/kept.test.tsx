@@ -65,9 +65,9 @@ async function comesUpon({ jump, client, go }: Awaited<ReturnType<typeof open>>,
   await vi.waitFor(() => onceDone(() => expect([box.querySelector("main h1")?.textContent, box.querySelectorAll("main").length]).toEqual([there ? "Pictures" : "There is no page here", 1])));
 }
 
-test("over the sample the gallery can be come upon", async () => comesUpon(await open("sample"), true), 60_000);
+test("over the sample the gallery can be come upon", async () => comesUpon(await open("sample"), true));
 
-test.each([["is switched on", ["gallery"], true], ["is switched off, or its record cannot be read", [], false], ["is told by a Nora that knows no features", undefined, false]] as const)("over Nora, where the gallery %s", async (_, features, there) => comesUpon(await open("api", features), there), 60_000);
+test.each([["is switched on", ["gallery"], true], ["is switched off, or its record cannot be read", [], false], ["is told by a Nora that knows no features", undefined, false]] as const)("over Nora, where the gallery %s", async (_, features, there) => comesUpon(await open("api", features), there));
 
 test("where nothing can be told of the installation there is no gallery, nor while it is asked again", async () => {
   // Only what is done again and again goes by this clock.
