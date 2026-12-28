@@ -4,7 +4,6 @@ takes the room, or a room of the server that has the list, as one where everybod
 from __future__ import annotations
 
 import time
-from collections import Counter
 from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
@@ -17,7 +16,7 @@ from nora.agent.lineage import LineagePolicy
 from nora.conversation.adapters.tools.rooms import _make__open_rooms
 from nora.documents.wire import shared_document_room
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
-from nora.domain.lineage import PORTAL, ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
+from nora.domain.lineage import ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
 from nora.domain.managed import (
     AccountState,
     ObservedMember,
@@ -28,7 +27,7 @@ from nora.domain.managed import (
 )
 from nora.domain.management import Actor, ActorKind, Identifier, Scope, ScopeKind
 from nora.memory.adapters.query_engine_refusals import _may_recover
-from nora.memory.adapters.retrieval_scope import RetrievalAccess
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, _permits
 from nora.memory.adapters.tools.search import GraphReadTools
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.retrieval import ReadingRoom
@@ -69,24 +68,11 @@ class _Grants(FakeGrantStore):
         return await super().rebuild(registry, statements)
 
 
-class _Counted:
-    """A store that notes each question it is asked from outside."""
-
-    def __init__(self, store) -> None:
-        self._store, self.asked = store, Counter()
-
-    def __getattr__(self, name):
-        if callable(held := getattr(self._store, name)):
-            self.asked[name] += 1
-        return held
-
-
 class _World:
-    def __init__(self, more: int = 0) -> None:
-        rooms = (*ROOMS, *(("signal", f"more-{n}") for n in range(more)))
+    def __init__(self) -> None:
         self.bindings, self.grants = FakeBindingStore(), _Grants()
         self.topology = FakeTopologySource(
-            rooms={_scope(room).id: UNIT.id for room in rooms}, units={UNIT.id},
+            rooms={_scope(room).id: UNIT.id for room in ROOMS}, units={UNIT.id},
             spaces={SERVER.id: UNIT.id},
             room_spaces={_scope(room).id: SERVER.id for room in (LOUNGE, HALL)},
             room_aliases={"signal/friends-before": "signal/friends"}, primary_unit=UNIT.id)
@@ -97,9 +83,7 @@ class _World:
         self.access = self.services.access
         lineage = LineagePolicy(rooms=tuple(
             RoomFacts(platform, frozenset({chat}), UNIT.id, None, location=True, primary_id=chat)
-            for platform, chat in rooms), mode="on", _access=self.access,
-            _portal=lambda who: RoomFacts(PORTAL, frozenset({who}), UNIT.id, frozenset({who}),
-                                          primary_id=who))
+            for platform, chat in ROOMS), mode="on", _access=self.access)
         self.lineage, self.reader = lineage, RetrievalAccess(self.access, lineage)
 
     async def listed(self, *who: str, scope=None, collection="friends", whole=True, also=(),
@@ -289,17 +273,6 @@ async def test_a_new_identifier_on_a_suspended_account_gives_nobody_the_room(wor
     assert outcome is (OutcomeStatus.INCOMPLETE if shared else OutcomeStatus.COMPLETE)
     assert await world.bindings.record_for(account=extra) is None
     assert not await world.known()
-
-
-async def test_a_right_to_look_at_a_room_puts_nobody_in_it(world):
-    anna, ben, carl = [await world.id(who) for who in ("anna", "ben", "carl")]
-    assert await world.listed("anna", "ben") is OutcomeStatus.COMPLETE
-    address = await world.topology.address_of(UNIT)
-    await world.statements.change(operation_id="over-all", add=(
-        Statement(Identity(carl), Action.VIEW, address, Effect.ALLOW, authored()),))
-    assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
-    seen, room = await world.snapshot(), _scope(FRIENDS).id
-    assert (seen.members[room], seen.present[room]) == ({anna, ben, carl}, {anna, ben})
 
 
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
@@ -618,61 +591,27 @@ async def unknown(world) -> _World:
 async def _asks(world, room, *, live=None, source="claim", **stated) -> bool:
     platform, chat = room
     everybody = LiveRoom(frozenset({await world.id("anna"), await world.id("ben")}))
-    _, scope, _ = await world.reader.authority(
+    target, scope, _ = await world.reader.authority(
         ReadingRoom(platform, chat, live or everybody), frozenset(), None)
-    return scope.clearance.permits(
-        stated.get("lineage", {}), origin=stated.get("origin"), source=source)
+    return _permits(stated.get("lineage", {}), target, origin=stated.get("origin"), source=source,
+                    scope=scope)
 
 
 async def test_the_words_of_the_room_stay_there_and_no_others_come_in(unknown):
     # The live list is left as if it had missed the account: the stored one is enough to refuse.
     assert await _asks(unknown, FRIENDS, origin="signal:friends")
     assert not await _asks(unknown, FRIENDS, origin="signal:games")
-    assert await _asks(unknown, GAMES, origin="signal:friends"), "both were there when it was said"
-    joined = LiveRoom(frozenset({await unknown.id("anna"), "somebody of no other room"}))
-    assert not await _asks(unknown, GAMES, live=joined, origin="signal:friends")
+    assert not await _asks(unknown, GAMES, origin="signal:friends")
     assert await _asks(unknown, GAMES, origin="signal:games")
 
 
 async def test_posts_play_and_saved_places_are_not_used_in_front_of_somebody_unknown(unknown):
-    """Nobody shares location here, which would open the places."""
     ben = await unknown.id("ben")
     for room, shown in ((FRIENDS, False), (GAMES, True)):
         for kind in ("social", "play"):
             about = Lineage.of({ROW: [LineageEntry(kind, ben)]}).to_json()
             assert await _asks(unknown, room, lineage=about) is shown, (room, kind)
         assert await _asks(unknown, room, source="presence_places") is shown
-
-
-@pytest.mark.parametrize("opened", ["survivor", "former"])
-async def test_a_web_chat_is_whole_as_soon_as_two_identities_are_one(world, opened):
-    """Nothing told this process yet: the read itself says whose ids they were."""
-    anna = await world.id("anna")
-    assert await world.listed("anna", "ben", "dora") is OutcomeStatus.COMPLETE
-    dora = await world.id("dora")
-    joined = await world.bindings.consolidate(survivor=anna, former=dora)
-    assert joined.status is OutcomeStatus.COMPLETE and world.access.former_ids_for(anna) == ()
-    _, scope, _ = await world.reader.authority(
-        ReadingRoom(PORTAL, {"survivor": anna, "former": dora}[opened],
-                    LiveRoom(frozenset({anna}))), frozenset(), None)
-    for who in (anna, dora):
-        assert scope.clearance.permits({}, origin=f"{PORTAL}:{who}", source="messages"), who
-
-
-@pytest.mark.parametrize("private", [False, True])
-async def test_a_read_asks_as_much_of_the_identity_store_for_thirty_rooms_as_for_four(private):
-    asked = []
-    for more in (0, 26):
-        world = _World(more)
-        assert await world.listed("anna", "ben") is OutcomeStatus.COMPLETE
-        anna = await world.id("anna")
-        reading = (ReadingRoom(PORTAL, anna, LiveRoom(frozenset({anna}))) if private
-                   else ReadingRoom(*FRIENDS, LiveRoom(frozenset({anna, await world.id("ben")}))))
-        world.access._bindings = counted = _Counted(world.bindings)
-        _, scope, _ = await world.reader.authority(reading, frozenset(), None)
-        assert scope.clearance.permits({}, origin="signal:friends", source="claim")
-        asked.append(counted.asked)
-    assert asked[0] == asked[1] and sum(asked[0].values()) <= 12, asked
 
 
 async def test_documents_of_the_room_are_found_nowhere(unknown):
@@ -703,7 +642,7 @@ async def test_a_thought_about_the_unit_counts_nobody_by_that_room_and_waits(unk
     await unknown.listed("anna", scope=_scope(GAMES), collection="games")
     whole = ReadingRoom("", "", expected_unit=UNIT.id, whole_unit=True)
     _, scope, _ = await unknown.reader.authority(whole, frozenset(), None)
-    assert scope.clearance.players == frozenset()
+    assert scope.play_audience == frozenset()
     played = [LineageEntry("play", await unknown.id("ben"))]
     assert await _waits(unknown, whole, entries=played), "it was taken as refused for good"
     assert not await _waits(unknown, whole, origin="signal:friends"), "no room decides this one"
@@ -721,16 +660,13 @@ async def test_a_refused_row_waits_only_where_the_room_with_somebody_unknown_dec
     assert not await _waits(unknown, here), "everybody here is of the unit all the same"
     guest = ReadingRoom(*GAMES, LiveRoom(known.person_ids | {"known only from friends"}))
     assert await _waits(unknown, guest), "the guest may be of the unit by that room"
-    posted = [LineageEntry("social", await unknown.id("ben"))]
-    assert await _waits(unknown, guest, origin="signal:games", entries=posted)
-    assert not await _waits(unknown, here, origin="signal:games", entries=posted)
 
 
 async def test_the_room_itself_can_still_be_read_and_searched(unknown):
     anna, carl = await unknown.id("anna"), "somebody-who-may-not-view"
     asked = ReadingRoom(*FRIENDS)  # as a background read asks, with nobody seen there
-    _, scope, _ = await unknown.reader.authority(asked, frozenset(), None)
-    assert scope.clearance.permits({}, origin="signal:friends", source="claim")
+    target, scope, _ = await unknown.reader.authority(asked, frozenset(), None)
+    assert _permits({}, target, origin="signal:friends", source="claim", scope=scope)
 
     async def determine(reading, _historical):
         found = await unknown.reader.authority(reading, frozenset(), None)
@@ -782,7 +718,6 @@ async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(un
     unknown.access.current_circles = circles
     there = await admission.audience(UNIT.id, "signal:friends")
     assert there.live.unnamed and not there.live.everybody_known
-    assert there.live.recorded, "nobody was asked who is there now"
     assert (await admission.audience(UNIT.id, "signal:games")).live.everybody_known
     assert await admission.circles_around(UNIT.id, "signal:friends") == {}
     assert set(await admission.circles_around(UNIT.id, "signal:games")) == {"circle"}

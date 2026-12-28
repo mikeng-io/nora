@@ -300,8 +300,6 @@ class LiveRoom:
     unnamed: int = 0
     available: bool = True
     degraded: bool = False
-    #: Nobody was asked who is there: these are who may look at the room, by its records.
-    recorded: bool = False
 
     @property
     def everybody_known(self) -> bool:

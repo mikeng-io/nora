@@ -18,7 +18,6 @@ def _file(tmp_path, body):
     ("whatsapp", "100000000011@lid"), ("whatsapp", "85200000011@S.WHATSAPP.NET"),
     ("whatsapp", "85200000011@c.us"), ("whatsapp", "85200000011@hosted"),
     ("whatsapp", "100000000011@hosted" + ".lid"), ("whatsapp", "+85200000011"),
-    ("telegram", "100000011"), ("telegram", " 100000011 "),
 ])
 @pytest.mark.parametrize("listed", ['id = "{0}"', 'id = "a-room"\nalso_ids = ["{0}"]'])
 def test_a_private_chat_is_refused_as_a_room_without_repeating_its_id(

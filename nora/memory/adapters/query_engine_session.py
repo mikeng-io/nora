@@ -51,7 +51,7 @@ from nora.memory.adapters.query_engine_search import (
     vector_ids,
 )
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
-from nora.memory.adapters.retrieval_scope import opted_out_rows, read_cause
+from nora.memory.adapters.retrieval_scope import _permits, opted_out_rows, read_cause
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType, PointerKind
 from nora.memory.domain.pass_inputs import ReviewTarget
@@ -124,11 +124,10 @@ class SqlGraphRead:
         return self._unit
 
     def shows_origin(self, origin: str | None) -> bool:
-        """A row grounded in a private chat shows only in its holder's own ones."""
-        if self._audience is None:
-            return False
-        clearance = self._audience.scope.clearance
-        return clearance is None or clearance.names(origin)
+        """A row grounded in a direct room shows only in its holder's direct rooms."""
+        a = self._audience
+        return a is not None and (
+            origin not in a.dm_rooms or origin in (a.scope.search_rooms or a.aliases))
 
     def close(self) -> None:
         self._closed = True
@@ -722,9 +721,9 @@ class SqlGraphRead:
         # The address of a private chat may be nobody's any more: what it was then still holds.
         if social_blocked or (image.get("conversation_type") == "dm" and not scope.is_dm):
             return False
-        return scope.clearance is not None and scope.clearance.permits(
-            image.get("lineage"), origin=image.get("origin_room"), source=route.source,
-            pointer=image.get("pointer_kind") is not None,
+        return _permits(
+            image.get("lineage"), audience.target, origin=image.get("origin_room"),
+            source=route.source, scope=scope, pointer=image.get("pointer_kind") is not None,
         )
 
     def _project(

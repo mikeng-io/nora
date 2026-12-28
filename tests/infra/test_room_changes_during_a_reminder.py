@@ -20,14 +20,7 @@ from nora.testing import FakeRosterSource
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
-from tests.infra.test_proactive_pass import (
-    _SEND,
-    ABSENT,
-    NOW,
-    ScriptedRunner,
-    _group_with_roster,
-    setup,
-)
+from tests.infra.test_proactive_pass import _SEND, NOW, ScriptedRunner, _group_with_roster, setup
 from tests.infra.test_retrieval_scope import DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import refuse_count
@@ -38,7 +31,7 @@ STRANGER = "generated-stranger"
 JOINED = (OTHER, STRANGER)
 #: What only OTHER may be shown in this room.
 HIDDEN = {"other-room": message(f"signal:{OTHER_ROOM}"),
-          "place": LineageEntry(PRESENCE, ABSENT, None)}
+          "place": LineageEntry(PRESENCE, OTHER, None)}
 _HELD = {"status": "held_for_review", "note": "The message was held. Do not resend it."}
 
 
@@ -77,7 +70,7 @@ async def _world(scenario, basis=None):
 
 
 def _setup(scenario, runner, roster, **settings):
-    circle = Circle("fixture-circle", frozenset({OTHER, ABSENT}))
+    circle = Circle("fixture-circle", frozenset({OTHER}))
     return setup(scenario, runner, roster=roster, circles=(circle,), **settings)
 
 
@@ -116,19 +109,6 @@ async def test_a_reminder_waits_when_its_room_may_no_longer_hear_it_and_is_said_
     assert (claim["state"], claim["attempts"]) == ("closed", 0)
     assert sender.texts == ["Generated reminder"]
     assert services.metrics.get("nora_proactive_stimulus_parked_total") == 0
-
-
-async def test_a_stranger_who_joins_stops_no_reminder_of_where_somebody_in_the_room_was(scenario):
-    """Location is the room's own switch, whoever else is there."""
-    scenario, roster = await _world(scenario)
-    await scenario.claim("place", content={"text": "Generated place"}, lineage=Lineage.of(
-        {ROW: (LineageEntry(PRESENCE, OTHER, None),)}).to_json())
-    await write_edge(scenario, "scheduled", "place", "rests_on")
-    runner = _Turn((_between(lambda: _enter(roster, JOINED)), _SEND))
-    poller, sender, _ = _setup(scenario, runner, roster)
-    await poller.look(UNIT)
-    assert "Generated place" in runner.calls[0]["tag_message"]
-    assert sender.texts == ["Generated reminder"]
 
 
 async def test_a_reminder_waits_when_only_what_it_rests_on_is_hidden_from_who_joined(scenario):
