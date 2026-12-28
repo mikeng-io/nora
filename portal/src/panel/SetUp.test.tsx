@@ -117,6 +117,27 @@ test("while she starts anew with her first model that is said, and no more once 
   expect(doing().querySelector(".cp-noted")).toBeNull();
 });
 
+test("while she can't be asked it is not said that nothing has to be done, and after two minutes where to look", async () => {
+  const { nowMs } = await import("../now");
+  let away = false;
+  await answering(({ steps, settings }) => ({
+    steps: () => { if (away) throw new Error("no line"); return { complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "model" ? "open" : "done" })) }; },
+    settings: () => { const all = settings(); return { ...all, items: all.items.map((s) => (s.id.startsWith("llm.") ? { ...s, applies: "at_once", changed_at: new Date(nowMs() - 3_000).toISOString() } : s)) }; },
+  }));
+  await open("set-up");
+  await sees(() => expect(doing().querySelector(".cp-noted")?.textContent).toContain("nothing else has to be done"));
+  away = true;
+  const said = () => doing().querySelector(".cp-doing > [role=status]:is(.note, .soft)");
+  await sees(() => expect([said()?.textContent, said()?.className, doing().querySelector(".cp-noted")]).toEqual(["She isn't answering right now. She may be starting anew with this model.", "small soft", null]));
+  const real = Date.now;
+  vi.spyOn(Date, "now").mockImplementation(() => real() + 130_000);
+  await sees(() => expect([said()?.textContent, said()?.className]).toEqual(["She isn't answering yet. On her own machine it can be seen why.", "note bad"]));
+  // She is there again, and says herself how it stands.
+  away = false;
+  vi.mocked(Date.now).mockRestore();
+  await sees(() => expect(doing().querySelector(".cp-noted")).not.toBeNull());
+});
+
 test("a Nora who has a model and whose key is paused is not said to start anew", async () => {
   await answering(({ steps, connections }) => ({
     steps: () => ({ complete: true, items: steps().items.map((s) => ({ ...s, state: s.id === "model" ? "open" : "done" })) }),

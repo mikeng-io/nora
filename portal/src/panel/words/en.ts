@@ -963,4 +963,9 @@ export const en = {
   "deed.why.stale_revision": "Somebody else had changed this connection meanwhile, so nothing was changed.",
   "deed.why.not_connected": "It wasn't connected any more, so nothing was changed.",
   "deed.why.no_such_attempt": "That try was over by then, so nothing was changed.",
+
+  "price.laterThere": "Another price is set for later.",
+  "price.takeLater": "Take it back",
+  "step.model.away": "She isn't answering right now. She may be starting anew with this model.",
+  "step.model.silent": "She isn't answering yet. On her own machine it can be seen why.",
 };

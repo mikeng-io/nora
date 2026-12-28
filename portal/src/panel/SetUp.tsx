@@ -45,7 +45,7 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
   const open = all.find((s) => s.id === item && s.id !== from && s.state !== "done") ?? all.find((s) => s.state === "open");
   if (open?.id !== last?.id || open?.state !== last?.state) { setLast(open); if (passed) setOver({ step: passed, from }); else if (open?.id !== last?.id) setOver(null); }
   const gone = over?.step;
-  const { data: read } = useQuery({ ...panel.steps, refetchInterval: open ? LOOKS_MS : false });
+  const { data: read, dataUpdatedAt: at, isError: away } = useQuery({ ...panel.steps, refetchInterval: open ? LOOKS_MS : false });
   // With a step more or less stands differently than it was read: her rooms, or what she started with.
   useEffect(() => { if (gone) { settle(head.current); void client.invalidateQueries({ queryKey: ["managed"] }); } }, [client, gone]);
   return (
@@ -65,7 +65,7 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
                 {state === "done" && page && pages.includes(page[0].slice("/panel/".length) as PageName) && <Link to={page[0] as never} className="cp-go">{page[1]()}<ArrowRight className="i" aria-hidden="true" /></Link>}
                 {state === "done" ? <Is mood="ok">{p("step.done")}</Is> : state === "open" ? <Is mood="soft" mark={CircleDashed}>{p("step.open")}</Is> : <Is mood="soft" mark={CirclePause}>{p("step.aside")}</Is>}
               </div>
-              {on && <Doing key={state} step={open} asOf={read?.when} told={told} places={places} account={all.find((s) => s.id === "account")?.state === "done"} />}
+              {on && <Doing key={state} step={open} heard={{ when: read?.when, at, away }} told={told} places={places} account={all.find((s) => s.id === "account")?.state === "done"} />}
             </li>
           );
         })}
@@ -76,13 +76,15 @@ export function SetUp({ steps: all, item, told, pages, places }: { steps: Step[]
 }
 
 /** What one step takes, for whoever may do it, and that it can wait. */
-function Doing({ step: { id, state, at_host: atHost }, asOf, told, places, account }: { step: Step; /** When Nora last said how the steps stand. */ asOf: string | undefined; told: Told; places: Place[]; account: boolean }) {
+/** When Nora last said how the steps stand: by her own clock, and by that of whoever looks. `away`: whether she can't be asked since. */
+type Heard = { when: string | undefined; at: number; away: boolean };
+function Doing({ step: { id, state, at_host: atHost }, heard, told, places, account }: { step: Step; heard: Heard; told: Told; places: Place[]; account: boolean }) {
   const { ask, busy, says } = useChange(), box = useRef<HTMLDivElement>(null), top = places.find((x) => x.kind === "instance"), units = places.filter((x) => x.kind === "unit" && isHere(x)), rooms = units.filter(changes);
   const keys = onIt(places, "manage_credentials"), may = onIt(places, TAKES[id]), wait = (kind: "put_aside_step" | "take_up_step") => void ask({ kind, subject: id });
   if (state === "aside") return <div className="cp-doing" ref={box}><p className="soft">{p("step.asideNote")}</p>{says}{may && <div><Button variant="outline" disabled={busy} onClick={() => wait("take_up_step")}>{p("step.takeUp")}</Button></div>}</div>;
   const does: Record<Step["id"], () => ReactNode> = {
     passkey: () => <ToYou />,
-    model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} asOf={asOf} /> : null),
+    model: () => (keys && onIt(places, "manage_settings") ? <Model told={told} heard={heard} /> : null),
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
     own_account: () => (account ? <OwnAccount /> : <p className="note"><span>{p("own.noAccount")} <Link className="cp-go" to={addressOf("account") as never}>{p("own.toAccount")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
@@ -114,7 +116,7 @@ function One({ all, every, everything, label }: { all: Connection[]; every: Conn
 }
 
 /** A key first, and then the provider and the model that she is to think with. */
-function Model({ told, asOf }: { told: Told; asOf: string | undefined }) {
+function Model({ told, heard }: { told: Told; heard: Heard }) {
   const ways = useConnections(told), { items } = ways, models = items.filter((c) => c.kind === "models"), ready = models.filter((c) => c.credential), [more, setMore] = useState(false);
   const all = useQuery(panel.settings).data?.payload?.items ?? [], sets = all.filter((s) => s.id === "llm.provider" || s.id === "llm.model");
   const keyOf = (name: string) => { const way = models.find((c) => c.id === `models.${name}`); return way && !way.credential ? { how: "none" as const, at: null } : undefined; }, provider = sets.find((s) => s.id === "llm.provider")?.value;
@@ -126,7 +128,7 @@ function Model({ told, asOf }: { told: Told; asOf: string | undefined }) {
       {(!ready.length || more) && <One all={models.filter((c) => !c.credential)} every={items} everything={told.everything} label={p("step.model.provider")} />}
       {!!ready.length && !more && models.length > ready.length && <div className="cp-another"><Button variant="link" size="sm" onClick={() => setMore(true)}>{p("step.model.another")}</Button></div>}
       {!!ready.length && <><h3>{p("step.model.which")}</h3><ul className="cp-sets">{sets.map((s) => <SettingRow key={s.id} setting={s} all={all} sought={false} keyAt={whereKeys(ways, true)} {...(s.id === "llm.provider" && { keyOf })} />)}</ul></>}
-      {starts && <Starts sets={sets} asOf={asOf} />}
+      {starts && <Starts sets={sets} heard={heard} />}
     </>
   );
 }
@@ -134,9 +136,10 @@ function Model({ told, asOf }: { told: Told; asOf: string | undefined }) {
 /** How long she takes at most to start anew. */
 const STARTS_MS = 120_000;
 /** She has what she needs and is away for a moment. What was set is hers already, so the page has nothing to wait for but that she says so. */
-function Starts({ sets, asOf }: { sets: Setting[]; asOf: string | undefined }) {
-  // Both times are Nora's own: the clock of whoever looks may be another one.
-  const late = Date.parse(asOf ?? "") - Math.max(...sets.map((s) => Date.parse(s.changed_at ?? ""))) > STARTS_MS;
+function Starts({ sets, heard: { when, at, away } }: { sets: Setting[]; heard: Heard }) {
+  // Up to when she last answered it is counted by Nora's own clock, and from then on by that of whoever looks, for the two may differ. Each read that fails draws this anew.
+  const late = Date.parse(when ?? "") - Math.max(...sets.map((s) => Date.parse(s.changed_at ?? ""))) + (Date.now() - at) > STARTS_MS;
+  if (away) return <p className={late ? "note bad" : "small soft"} role="status">{p(late ? "step.model.silent" : "step.model.away")}</p>;
   return late ? <p className="note bad" role="status">{p("step.model.late")}</p> : <p className="small cp-noted" role="status"><LoaderCircle className="i" aria-hidden="true" />{p("step.model.starts")}</p>;
 }
 

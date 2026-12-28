@@ -964,4 +964,9 @@ export const hans: Said = {
   "deed.why.stale_revision": "期间有其他人更改了这项连接，所以没有任何改变。",
   "deed.why.not_connected": "当时它已经没有连接，所以没有任何改变。",
   "deed.why.no_such_attempt": "当时这次尝试已经结束，所以没有任何改变。",
+
+  "price.laterThere": "已为日后设置另一个价格。",
+  "price.takeLater": "取消这个价格",
+  "step.model.away": "她暂时没有回应，可能正在重新启动并使用这个模型。",
+  "step.model.silent": "她还没有回应。可以在她的主机上查看原因。",
 };

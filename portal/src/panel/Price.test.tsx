@@ -214,3 +214,68 @@ test("a change of a price says from what to what, and for which calls", async ()
   const facts = () => Object.fromEntries([...main().querySelectorAll("dl > div")].map((d) => [d.querySelector("dt")!.textContent, d.querySelector("dd")!.textContent]));
   await sees(() => expect(facts()).toMatchObject({ "From and to": "none set here to US$2.00 · US$1.00 · US$3.00", "For which calls": "It counts for every call on record." }));
 });
+
+test("a price whose answer was lost and that was stored all the same is not said to be somebody else's, however it was written", async () => {
+  await open("usage", { item: "looker-1" });
+  await proven();
+  const { api } = await import("../api/client"), sends = api.POST as never as (path: string, init: object) => Promise<unknown>;
+  // She takes it, and what she says to it gets lost.
+  vi.spyOn(api, "POST").mockImplementation((async (path: string, init: { body: object }) => { const came = await sends(path, init); if (path === "/v1/management/operations") throw new TypeError("no line"); return came; }) as never);
+  await press(radio("A price of its own"));
+  await type(field("Tokens in"), "1.50");
+  await type(field("Tokens out"), "02,0");
+  await save();
+  await sees(() => expect([says(), chosen()]).toEqual([undefined, ["A price of its own", "Those from now on"]]));
+  expect([field("Tokens in").value, field("In, from the cache").value, field("Tokens out").value, main().textContent!.includes("Somebody else")]).toEqual(["1.5", "1.5", "2", false]);
+});
+
+test("a number is typed on over one that is worth the same, also where somebody else sets that meanwhile, and one that was emptied stays empty", async () => {
+  await proven();
+  await open("usage", { item: "looker-1" });
+  const sets = (price: Rates) => act(async () => { (await sample()).changePrice({ kind: "set_price", subject: "looker-1", price, applies: "from_now", revision: (await held("looker-1")).revision }); (await import("../api/sample/state")).announce("manage"); });
+  await sets(usd("1.5", "0", "3"));
+  await sees(() => expect([chosen(), field("Tokens in").value]).toEqual([["A price of its own", "Those from now on"], "1.5"]));
+  await type(field("Tokens in"), "1.50");
+  expect(field("Tokens in").value).toBe("1.50");
+  await type(field("Tokens in"), "");
+  await sets(usd("0", "0", "3"));
+  await sees(() => expect(says()).toContain("Somebody else has set it to US$0.00 · US$0.00 · US$3.00 meanwhile."));
+  expect(field("Tokens in").value).toBe("");
+  await type(field("Tokens in"), "0.0");
+  expect(field("Tokens in").value).toBe("0.0");
+  // Back to what holds, letter by letter, there is nothing to save.
+  await type(field("Tokens in"), "0");
+  expect(says()).toBeUndefined();
+});
+
+test("what is on record is priced anew only where somebody chose that for the very price that is set", async () => {
+  await proven();
+  await open("usage", { item: "looker-1" });
+  await act(async () => { (await sample()).changePrice({ kind: "set_price", subject: "looker-1", price: usd("2", "1", "3"), applies: "every_call", revision: (await held("looker-1")).revision }); (await import("../api/sample/state")).announce("manage"); });
+  await sees(() => expect(chosen()).toEqual(["A price of its own", "Every call on record"]));
+  await type(field("Tokens in"), "4");
+  expect([chosen()[1], says()]).toEqual(["Those from now on", expect.stringMatching(/^From now on a million tokens cost US\$4\.00/)]);
+  // Back to what holds there is nothing that was chosen, and nothing to save.
+  await type(field("Tokens in"), "2");
+  expect([chosen()[1], says()]).toEqual(["Every call on record", undefined]);
+  await press(radio("Nothing, for a flat plan"));
+  expect(chosen()[1]).toBe("Those from now on");
+  await press(radio("A price of its own"));
+  await type(field("Tokens in"), "4");
+  await press(radio("Every call on record"));
+  await type(field("Tokens in"), "5");
+  expect([chosen()[1], says()]).toEqual(["Every call on record", expect.stringMatching(/^For all of its calls, past ones as well, a million tokens cost US\$5\.00/)]);
+});
+
+test("a price that counts only later is taken back also while the list price holds", async () => {
+  const { nowMs } = await import("../now"), since = new Date(nowMs() + 30 * 86_400_000).toISOString();
+  await answering(({ prices }) => ({ prices: () => { const all = prices(); return { ...all, items: all.items.map((x) => (x.id === "talker-large" && x.list_price ? { ...x, own: [{ price: usd("9", "9", "9"), since, set_at: null, set_by: null }] } : x)) }; } }));
+  await open("usage", { item: "talker-large" });
+  await proven();
+  const { api } = await import("../api/client"), post = vi.spyOn(api, "POST");
+  expect([chosen(), says(), main().querySelector(".cp-prices .note")!.textContent]).toEqual([["The maker's list price"], undefined, "Another price is set for later. Take it back"]);
+  await press(button(main(), "Take it back"));
+  expect([says(), document.activeElement, button(main(), "Take it back")]).toEqual(["The list price counts for all of its calls, past ones as well. What was set here is gone.", radio("The maker's list price"), undefined]);
+  await save();
+  await sees(() => expect(post.mock.calls.filter(([path]) => String(path) === "/v1/management/operations").map(([, init]) => (init as { body: object }).body)).toEqual([expect.objectContaining({ kind: "unset_price", subject: "talker-large" })]));
+});

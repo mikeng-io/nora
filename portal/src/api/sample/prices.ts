@@ -27,13 +27,15 @@ export function rateOn(model: string, day: number): { price: Rates; listed: bool
   return listed && { price: listed, listed: true };
 }
 const told = (one: Price["own"][number] | undefined): SetRates | null => (one ? { ...one.price, since: one.since } : null);
+/** A number as Nora keeps it: "1.50" is 1.5. */
+const plain = (n: string) => n.replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 export function changePrice(op: SetPrice | UnsetPrice) {
   const now = prices().items.find((p) => p.id === op.subject);
   if (!now || (op.kind === "unset_price" && !now.own.length)) return { reason: "no_such_price" };
   if (now.revision !== op.revision) return { reason: "stale_revision", revision: now.revision };
   turn++;
   const at = new Date(nowMs()).toISOString(), before = now.own.find((x) => from(x) <= nowMs());
-  if (op.kind === "set_price") own.set(op.subject, [{ price: op.price, since: op.applies === "every_call" ? null : at, set_at: at, set_by: people.you }, ...(op.applies === "every_call" ? [] : now.own.filter((x) => from(x) < nowMs()))]);
+  if (op.kind === "set_price") own.set(op.subject, [{ price: { ...op.price, input: plain(op.price.input), cached: plain(op.price.cached), output: plain(op.price.output) }, since: op.applies === "every_call" ? null : at, set_at: at, set_by: people.you }, ...(op.applies === "every_call" ? [] : now.own.filter((x) => from(x) < nowMs()))]);
   else own.delete(op.subject);
   record("price", op.subject, { before: told(before), after: told(own.get(op.subject)?.[0]) });
   return { reason: null };
