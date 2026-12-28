@@ -32,7 +32,8 @@ test("outside of a condition no plain name is laid out twice, for every page sha
   expect(shared(css + panel)).toEqual([]);
 });
 
-test("the question about faces is not seen beside a window that asks something else", () => {
+test("the question about faces is a row in the page, not an overlay, and is not seen beside another window", () => {
+  expect(rules(css).find(({ of }) => of.includes(".faceask"))?.sets).not.toMatch(/position\s*:\s*(sticky|fixed)/);
   expect(rules(css).find(({ of }) => of.includes(".faceask[data-under]"))?.sets).toContain("visibility: hidden");
 });
 

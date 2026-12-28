@@ -93,7 +93,7 @@ function FaceTold({ own, busy, onOff, onYes, onClose }: { own: Schemas["Recognit
   );
 }
 
-/** Asks once after signing in whether Nora may learn their face, over the foot of a page and in nobody's way. Closed or passed over it is no answer, and nothing is sent.
+/** Asks once after signing in whether Nora may learn their face, as a row in the page that can be put aside. Closed or passed over it is no answer, and nothing is sent.
  * Where they are recognised without being asked, or in more than they were asked of, it tells them so instead, until they closed it once on any device. */
 export function FacesAsked() {
   const { person } = session.use(), { data, isError } = useQuery(q.recognition), client = useQueryClient();
@@ -144,16 +144,14 @@ function Put({ stay, told, children }: { stay: string; told: boolean; children: 
   return room ? children : null;
 }
 
-/** Whether a window is open over the page. The page is also told that the card is there, to keep what is gone to clear of it: a style that looked for either from
-    the top of the page would have all of it styled anew whenever anything is added anywhere. */
+/** Whether a window is open over the page, so the row does not show beside another question. */
 function useUnder(): boolean {
   const [under, setUnder] = useState(false);
   useLayoutEffect(() => {
     const look = () => setUnder(!!document.querySelector("dialog[open]")), watch = new MutationObserver(look);
     watch.observe(document.body, { childList: true, subtree: true, attributeFilter: ["open"] });
     look();
-    document.documentElement.dataset.asks = "";
-    return () => { watch.disconnect(); delete document.documentElement.dataset.asks; };
+    return () => { watch.disconnect(); };
   }, []);
   return under;
 }

@@ -20,7 +20,7 @@ export function FileRow({ row, room, whose = false }: { row: Row; room?: string 
   const { icon: Icon, name } = KIND[kindOf(row.type)], names = useNames();
   return (
     <li>
-      <Link className="li" to={row.by ? "/files/$id" : "/artifacts/$id"} params={{ id: row.id }} viewTransition>
+      <Link className="li" to="/files/$id" params={{ id: row.id }} viewTransition>
         <span className="tile"><Icon className="i" aria-hidden="true" /></span>
         <div>
           <b className="filename" dir="auto">{row.name ?? t("file.unnamed")}</b>

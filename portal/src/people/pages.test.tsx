@@ -256,7 +256,7 @@ test("a room's documents and files are its own by its id, whatever it is called"
 
 test("a file of a room opens at its own page", async () => {
   await open("room", "room-hikers");
-  await sees(() => expect(["Documents", "Files"].map((name) => [...section(name)!.querySelectorAll("a")].map((l) => l.getAttribute("href")))).toEqual([["/documents/doc-hill"], ["/files/came-0", "/artifacts/file-trail", "/files/came-2", "/artifacts/file-view", "/files/came-4", "/documents?tab=files&room=room-hikers"]]));
+  await sees(() => expect(["Documents", "Files"].map((name) => [...section(name)!.querySelectorAll("a")].map((l) => l.getAttribute("href")))).toEqual([["/documents/doc-hill"], ["/files/came-0", "/files/file-trail", "/files/came-2", "/files/file-view", "/files/came-4", "/documents?tab=files&room=room-hikers"]]));
 });
 
 test("plans that cannot be read say so where what is coming would stand, on a room's page and a person's", async () => {
@@ -290,7 +290,15 @@ test("how somebody spent their days is summed for a week or for thirty, and a da
   expect(stat()).toMatch(/At home\d+ hOut\d+ h.*Flat 12.*Trips\d+Longest stay.*Most time withTheo/);
   // Each part is there on a day that was seen whole, however short it was.
   expect([...box.querySelectorAll(".stat-days li")].map((day) => day.querySelectorAll("i[class]").length)).toEqual([0, 3, 3, 3, 3, 3, 3]);
-  expect(stat()).toContain("Some of this time can't be read.");
+  expect(stat()).toMatch(/Some of this time can't be read, with nothing for \w+\./);
+  // Each linked place row is itself the link, including its duration and bar.
+  const placeLink = box.querySelector(".stat-bars a.stat-bar")!;
+  expect([placeLink.querySelector("span")?.textContent, placeLink.querySelector("b") !== null, placeLink.querySelector("i") !== null]).toEqual(["Flat 12", true, true]);
+});
+
+test("a room that is not there has a heading of its own", async () => {
+  await open("room", "room-unknown");
+  await sees(() => expect(all("h1")).toEqual(["This room is not there for you."]));
 });
 
 test("what is not known of somebody's time is left out, and never told as nothing", async () => {
