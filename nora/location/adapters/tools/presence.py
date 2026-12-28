@@ -185,7 +185,7 @@ def _make__presence_audience(deps):
             } if refusal == "unread" else {
                 "status": "refused",
                 "note": f"I can't share {people_phrase} in this conversation: location is off "
-                "here, or I know nobody who is here. Say so in one clause "
+                "here, or nobody I know here shares it. Say so in one clause "
                 "and do not hint at the pattern.",
             }
         # After the audience check, targets may come from the circle or room.

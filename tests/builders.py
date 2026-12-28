@@ -47,15 +47,19 @@ def make_gathering(
 def room_lineage(
     persons: Any, conversation_id: str, *, circles: Iterable[Any] = (), location: bool = True,
     people: Iterable[str] | None = None, platform: str = "signal", unit: str = "unit",
+    elsewhere: Iterable[str] = (),
 ) -> LineagePolicy:
     """What the tools of one group ask Clearance with: its people are those of `circles` unless
-    named, and `location` is its switch."""
+    named, and `location` is its switch. `elsewhere` are in a second group, where it is on."""
     circles = tuple(circles)
     listed = (people if people is not None
               else {person for circle in circles for person in circle.person_ids})
     room = Conversation(platform, frozenset({conversation_id}), frozenset(listed),
                         primary_id=conversation_id, unit=unit, location=location)
-    policy = Policy((room,), _by_id={(platform, conversation_id): room}, _primary=unit)
+    second = Conversation(platform, frozenset({"second"}), frozenset(elsewhere),
+                          primary_id="second", unit=unit, location=True)
+    rooms = (room, second) if second.persons else (room,)
+    policy = Policy(rooms, _by_id={(platform, r.primary_id): r for r in rooms}, _primary=unit)
     return LineagePolicy.from_policy(
         policy, circles=circles, access=IdentityAccess.for_files(persons, policy))
 

@@ -73,6 +73,8 @@ test.each<[what: string, is: Case, says: string | null, mark: string, rows: numb
 });
 
 /* the page */
+/** The rows of the table that has this caption. */
+const rowsOf = (name: string) => [...main().querySelectorAll("table")].filter((t) => t.caption?.textContent === name).flatMap((t) => [...t.querySelectorAll("tbody tr")]);
 
 test("a Nora of the first release, who has no route for the steps and the connections by themselves, says how she is all the same", async () => {
   const { demo } = await import("../api/demo");
@@ -272,7 +274,7 @@ test("all of what she did and what it took is of the days that are chosen", asyn
   const note = () => card("What it went to").querySelector("[data-slot=card-description]")!.textContent;
   expect(note()).toBe("Tokens in the last 14 days");
   await press(button(main(), "30 days"));
-  await sees(() => expect([figure("Messages answered")[1], note(), main().querySelectorAll('table[aria-label="What she did"] tbody tr').length]).toEqual([expect.stringContaining("in 29 full days"), "Tokens in the last 30 days", 30]));
+  await sees(() => expect([figure("Messages answered")[1], note(), rowsOf("What she did").length]).toEqual([expect.stringContaining("in 29 full days"), "Tokens in the last 30 days", 30]));
 });
 
 test("nothing is said to be more or less than days that were not recorded, and none of those is drawn as an idle one", async () => {
@@ -283,14 +285,14 @@ test("nothing is said to be more or less than days that were not recorded, and n
   await open("overview");
   for (const name of ["Messages answered", "Time to answer", "Cost at list price"]) expect([name, figure(name)[1]]).toEqual([name, expect.stringMatching(/Nothing to compare with yet$/)]);
   await press(button(card("What she did"), "Cost"));
-  await sees(() => expect(main().querySelectorAll('table[aria-label="Cost at list price"] tbody tr')).toHaveLength(8));
+  await sees(() => expect(rowsOf("Cost at list price")).toHaveLength(8));
 });
 
 test("today is not over, and is called so", async () => {
   await open("overview");
-  expect(main().querySelector('table[aria-label="What she did"] tbody tr:last-child th')!.textContent).toBe("Today, so far");
+  expect(rowsOf("What she did").at(-1)!.querySelector("th")!.textContent).toBe("Today, so far");
   // How a figure went ends with the last day that is over.
-  expect(main().querySelectorAll('table[aria-label="Messages answered"] tbody tr')).toHaveLength(13);
+  expect(rowsOf("Messages answered")).toHaveLength(13);
 });
 
 test("every chart can be read as a table, and no drawing is read out", async () => {
@@ -300,7 +302,7 @@ test("every chart can be read as a table, and no drawing is read out", async () 
   Element.prototype.getBoundingClientRect = measured;
   onTestFinished(() => { Element.prototype.getBoundingClientRect = own; });
   await open("overview");
-  const table = (name: string) => [...main().querySelectorAll(`table[aria-label="${name}"] tbody tr`)].map((r) => [...r.querySelectorAll("td")].map((c) => Number(c.textContent)));
+  const table = (name: string) => rowsOf(name).map((r) => [...r.querySelectorAll("td")].map((c) => Number(c.textContent)));
   const each = (c: (typeof days)[number] | (typeof units)[number]) => [c.answered, c.reflected, c.own, c.silent, c.failed];
   expect(table("What she did")).toEqual(days.slice(-14).map(each));
   expect(table("Groups")).toEqual(units.map(each));

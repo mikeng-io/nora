@@ -27,8 +27,7 @@ no group conversation, and nobody needs it to be answered by her.
 
 It adds no memory, no loop and no model. It reads the
 [graph's presentations](../cognition/graph.md#presentations) for one person, and
-what a person does in it is that person's own recorded act. Its look is
-[appearance](../appearance/README.md), desk register.
+what a person does in it is that person's own recorded act. Its look is [appearance](../appearance/README.md), desk register.
 
 ## Parts
 
@@ -294,6 +293,7 @@ requests belong together; she alone decides which trace that is, so no page can 
 | [gallery](gallery.md) | the pictures a person may see, who and what is named in them, and putting a name right |
 | [graph](graph.md) | what Nora holds as one picture along time, how a row is read in it, how one thing is told |
 | [control panel](control-panel.md), [manage](manage.md) | administering an instance: its pages and who sees each; what was given to whom in a unit and how that is changed |
+| [conventions](conventions.md) | how every page names, addresses and presents things |
 | [health](status.md) | whether every part of Nora works, what a fault means for people, who sees how much of it, the last ninety days |
 | [music](music.md) | the group's music: the device that plays, the remotes, whose song comes next, how it is drawn |
 | [sign-in](sign-in.md), [strong proofs at the host](host-proofs.md) | ways in, the session, fresh proof, what happens when sign-in is down, and what only the host can do |

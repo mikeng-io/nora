@@ -69,7 +69,7 @@ async def test_presence_subset_gate_discloses_the_saved_place():
     circle = Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({"miles"}))
     lineage = room_lineage(persons, "g1", circles=(circle,))
     live = LiveRoom(frozenset(p.person_id for p in view.people))
-    _, clearance = await Readers(lineage._access, lineage).clear("signal", "g1", live)
+    _, clearance = await Readers(lineage._access, lineage).clearance_for("signal", "g1", live)
     places = await resolvable_places(
         clearance=clearance, circles=(circle,), presence=CannedPresenceReader())
     assert [p.name for p in places] == ["返工"]

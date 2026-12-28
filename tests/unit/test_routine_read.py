@@ -251,7 +251,8 @@ async def test_a_person_known_only_to_a_later_circle_is_still_answered(persons):
         persons=persons, deliverer=None, metrics=Metrics(),
         room=_room(persons, members=(MILES, GRANT)),
         presence_circles=circles,
-        lineage=room_lineage(persons, "g", circles=circles),
+        lineage=room_lineage(persons, "g", circles=circles,
+                             elsewhere=("grant_carver", "miles_novak", "pat_ho")),
         mobility=_FakeMobility(stays=_history(6)),
         clock=lambda: NOW.astimezone(UTC),
     )

@@ -103,8 +103,9 @@ test.each(["kind=change", "outcome=failed"])("one thing of the audit log has an 
 test("what was kept of the old address leads on, with what was chosen there and for one thing too", async () => {
   await go("/panel/activity?outcome=failed");
   await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log?outcome=failed", "Audit log"]));
-  await go("/panel/activity/change-c7");
-  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual(["/panel/audit-log/change-c7", "Replaced the key for Google Maps."]));
+  const seventh = `change-${"7".padStart(32, "0")}`;
+  await go(`/panel/activity/${seventh}`);
+  await sees(() => expect([here(), main().querySelector("h1")?.textContent]).toEqual([`/panel/audit-log/${seventh}`, "Replaced the key for Google Maps."]));
 }, 30_000);
 
 test.each(["place-friends", "new-group", "new"])("the way back from what the head of the rooms leads to keeps the list as it was chosen: %s", async (to) => {

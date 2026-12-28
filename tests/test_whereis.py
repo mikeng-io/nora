@@ -84,18 +84,20 @@ def _room(persons, *, members, fail=False, tagger=None):
 
 def _whereis(persons, store, *, members, fail=False, tagger=None, metrics=None,
              refresher=None, geocoder=None, location=True, circle=None,
-             people=("miles_novak", "grant_carver", "pat_ho")):
+             people=("miles_novak", "grant_carver", "pat_ho"), elsewhere=()):
+    room = _room(persons, members=members, fail=fail, tagger=tagger)
     return _Asked(
-        persons, location, people, room=_room(persons, members=members, fail=fail, tagger=tagger),
-        circle=circle or CIRCLE, presence=store, refresher=refresher, geocoder=geocoder,
+        persons, location, people, elsewhere, room=room, circle=circle or CIRCLE,
+        presence=store, refresher=refresher, geocoder=geocoder,
         unit=PLACE_UNIT, metrics=metrics,
     )
 
 
 async def _cleared(persons, room, *, location=True, circles=(CIRCLE,),
-                   people=("miles_novak", "grant_carver", "pat_ho")):
+                   people=("miles_novak", "grant_carver", "pat_ho"), elsewhere=()):
     view = await room.scope()
-    lineage = room_lineage(persons, GROUP, circles=circles, location=location, people=people)
+    lineage = room_lineage(persons, GROUP, circles=circles, location=location, people=people,
+                           elsewhere=elsewhere)
     live = LiveRoom(frozenset(p.person_id for p in view.people), view.unnamed,
                     view.available, view.degraded)
     return (await Readers(lineage._access, lineage).clearance_for("signal", GROUP, live))[1]
@@ -104,12 +106,13 @@ async def _cleared(persons, room, *, location=True, circles=(CIRCLE,),
 class _Asked:
     """`Whereis` with the clearance of its room, asked for each question as the tool does."""
 
-    def __init__(self, persons, location, people, **parts):
-        self._persons, self._location, self._people, self._parts = persons, location, people, parts
+    def __init__(self, persons, location, people, elsewhere, **parts):
+        self._persons, self._parts = persons, parts
+        self._where = {"location": location, "people": people, "elsewhere": elsewhere}
 
     async def locate(self, person, **asked):
-        clearance = await _cleared(self._persons, self._parts["room"], location=self._location,
-                                   circles=(self._parts["circle"],), people=self._people)
+        clearance = await _cleared(
+            self._persons, self._parts["room"], circles=(self._parts["circle"],), **self._where)
         return await Whereis(clearance=clearance, **self._parts).locate(person, **asked)
 
 
@@ -274,12 +277,13 @@ async def test_a_stranger_closes_no_location_of_who_is_in_the_room(persons, stor
 
 @WITH_SOMEBODY
 async def test_whereis_refuses_to_disclose_outside_the_circle(persons, store, somebody):
-    """Grant shares with Miles and is not in the room: a stranger there is told what is said of
-    somebody without any position, and nobody is asked for a fresh one."""
+    """Grant tells it in another group of Miles: here, before a stranger, it is said what is said
+    of somebody without any position, and nobody is asked for a fresh one."""
     circle = Circle(CIRCLE_ID, CIRCLE.person_ids, (persons.by_person["grant_carver"],))
     await _record(store, person="grant_carver", ts=NOW)
     refresher = _FakeRefresher()
-    where = {"circle": circle, "people": ("miles_novak",)}
+    where = {"circle": circle, "people": ("miles_novak",),
+             "elsewhere": ("miles_novak", "grant_carver")}
     alone = await _whereis(persons, store, members=(MILES, NORA), **where).locate(
         "Grant", now_ms=NOW)
     out = await _whereis(persons, store, members=(MILES, somebody, NORA), refresher=refresher,
@@ -627,6 +631,9 @@ async def test_the_circles_places_are_named_where_its_people_may_be_located(pers
         assert await _places(persons, joined, store, location=False) == ()
     nobody = _room(persons, members=(GUEST, NORA))
     assert await _places(persons, nobody, store, people=()) == ()
+    unshared = _room(persons, members=(GRANT, GUEST, NORA))
+    alone = Circle(CIRCLE_ID, frozenset({"miles_novak"}))
+    assert await _places(persons, unshared, store, circles=(alone,)) == ()
     unread = _room(persons, members=(MILES, NORA), fail=True)
     assert await _places(persons, unread, store) == ()
 
@@ -951,31 +958,28 @@ async def test_a_place_list_ok_note_carries_the_rules_its_list_needs(persons, st
 
 
 # ---------------------------------------------------------------------------
-# R-47 — the circle is who may be ASKED ABOUT; the room is only the audience
+# Somebody who is not here may be asked about too
 # ---------------------------------------------------------------------------
 
 
+@pytest.mark.parametrize(("elsewhere", "status"), [
+    (("miles_novak", "grant_carver"), "ok"),
+    (("grant_carver",), "unavailable"),
+    ((), "unavailable"),
+], ids=["told where Miles heard it", "told where Miles is not", "told nowhere"])
 async def test_a_circle_member_who_is_not_in_the_room_can_still_be_asked_about(
-    persons, store,
+    persons, store, elsewhere, status,
 ):
-    """Only an identified person can use location_read, and may ask about anyone in the circle.
-
-    The whole room audience is checked first; the target then resolves against the circle, not
-    `RoomView.find`, so a friend outside THIS group never gets «nobody here goes by that»."""
-    circle = Circle(
-        circle_id=CIRCLE_ID,
-        person_ids=frozenset({"miles_novak", "grant_carver"}),
-        people=(persons.by_person["grant_carver"],),
-    )
+    """Grant is known by name, so it is never «nobody here goes by that». Where he is comes up
+    only if everybody here is in a group where he tells it: sharing it with Miles is not enough."""
+    circle = Circle(CIRCLE_ID, CIRCLE.person_ids, people=(persons.by_person["grant_carver"],))
     await _record(store, person="grant_carver", ts=NOW)
-    # A room WITHOUT Grant in it — only Nora and Miles.
-    whereis = _whereis(persons, store, members=(MILES, NORA), circle=circle)
+    whereis = _whereis(persons, store, members=(MILES, NORA), circle=circle,
+                       people=("miles_novak",), elsewhere=elsewhere)
 
     out = await whereis.locate("Grant", now_ms=NOW)
 
-    assert out["status"] == "ok", (
-        "a circle member must be askable about even when absent from the room"
-    )
+    assert out["status"] == status and ("lat" in out) is (status == "ok")
 
 
 async def test_somebody_in_the_room_but_outside_the_circle_still_resolves(

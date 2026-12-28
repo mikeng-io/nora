@@ -291,6 +291,17 @@ async def test_a_new_identifier_on_a_suspended_account_gives_nobody_the_room(wor
     assert not await world.known()
 
 
+async def test_a_right_to_look_at_a_room_puts_nobody_in_it(world):
+    anna, ben, carl = [await world.id(who) for who in ("anna", "ben", "carl")]
+    assert await world.listed("anna", "ben") is OutcomeStatus.COMPLETE
+    address = await world.topology.address_of(UNIT)
+    await world.statements.change(operation_id="over-all", add=(
+        Statement(Identity(carl), Action.VIEW, address, Effect.ALLOW, authored()),))
+    assert await world.services.authority.publish() == Outcome(OutcomeStatus.COMPLETE)
+    seen, room = await world.snapshot(), _scope(FRIENDS).id
+    assert (seen.members[room], seen.present[room]) == ({anna, ben, carl}, {anna, ben})
+
+
 async def test_a_later_owner_of_an_unbound_identifier_cannot_join_on_replay(world):
     await world.bindings.set_lifecycle(
         person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
@@ -623,13 +634,14 @@ async def test_the_words_of_the_room_stay_there_and_no_others_come_in(unknown):
     assert await _asks(unknown, GAMES, origin="signal:games")
 
 
-async def test_posts_and_play_are_not_used_in_front_of_somebody_unknown_and_places_are(unknown):
+async def test_posts_play_and_saved_places_are_not_used_in_front_of_somebody_unknown(unknown):
+    """Nobody shares location here, which would open the places."""
     ben = await unknown.id("ben")
     for room, shown in ((FRIENDS, False), (GAMES, True)):
         for kind in ("social", "play"):
             about = Lineage.of({ROW: [LineageEntry(kind, ben)]}).to_json()
             assert await _asks(unknown, room, lineage=about) is shown, (room, kind)
-        assert await _asks(unknown, room, source="presence_places"), "location is on in both"
+        assert await _asks(unknown, room, source="presence_places") is shown
 
 
 @pytest.mark.parametrize("opened", ["survivor", "former"])
@@ -770,6 +782,7 @@ async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(un
     unknown.access.current_circles = circles
     there = await admission.audience(UNIT.id, "signal:friends")
     assert there.live.unnamed and not there.live.everybody_known
+    assert there.live.recorded, "nobody was asked who is there now"
     assert (await admission.audience(UNIT.id, "signal:games")).live.everybody_known
     assert await admission.circles_around(UNIT.id, "signal:friends") == {}
     assert set(await admission.circles_around(UNIT.id, "signal:games")) == {"circle"}

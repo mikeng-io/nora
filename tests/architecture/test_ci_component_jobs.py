@@ -17,6 +17,7 @@ from scripts import ci_plan
     ("docker-compose.yml", set()),
     ("assets/nora-crest.png", set()),
     ("assets/nora-emblem.svg", {"portal-static"}),
+    ("portal/src/styles.css", {"portal-static", "browser"}),
     ("deploy/portal/Caddyfile", {"portal-static", "aws"}),
     ("deploy/portal/Dockerfile", {"portal-static", "aws"}),
     (".release-please-manifest.json", {"portal-static"}),
@@ -26,6 +27,8 @@ from scripts import ci_plan
     ("Makefile", {"python"}),
     ("plugins/hk/nora_hk/weather/records.py", {"python", "codeql-python"}),
     ("tests/fixtures/group_music.json", {"portal-static", "python"}),
+    ("nora/agent/catalog/entries/__init__.py",
+     {"portal-static", "python", "codeql-python", "graph-reader-pins"}),
     (".github/workflows/affected.yml", {"codeql-actions", "dependency-review"}),
     (".github/dependabot.yml", {"codeql-actions"}),
 ])

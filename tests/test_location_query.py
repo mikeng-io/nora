@@ -205,7 +205,7 @@ class _FakeFixes:
 def _location_query(
     persons, mobility, *, members, fail=False, content_checks=True,
     now_ms=NOW_MS, metrics=None, with_pat=False, tagger=None, fixes=None, supplied_unit=None,
-    location=True, people=None,
+    location=True, people=None, elsewhere=(),
 ):
     """The built `location_query` closure via `build_tool_specs`, wired as composition wires it."""
     specs = build_tool_specs(
@@ -216,7 +216,7 @@ def _location_query(
         supplied_unit=supplied_unit,
         presence_circles=(_circle(persons, with_pat=with_pat),),
         lineage=room_lineage(persons, GROUP, circles=(_circle(persons, with_pat=with_pat),),
-                             location=location, people=people),
+                             location=location, people=people, elsewhere=elsewhere),
         mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
         presence_source=fixes, content_checks=content_checks,
     )
@@ -280,11 +280,14 @@ async def test_location_query_degraded_room_is_unavailable_not_refused(persons):
 
 
 async def test_location_query_resolves_a_circle_member_outside_the_room(persons):
-    """R-47: who may be ASKED ABOUT resolves against the CIRCLE unioned with
-    the room — Grant is not in this room but shares the circle, so the
-    answer is his derived pattern, never «nobody here goes by that»."""
+    """Grant is not in this room and tells it in another group of Miles, so the answer is
+    his derived pattern. Told in no group that Miles is in, nothing of him is read."""
     mobility = _FakeMobility(places=[dict(MILES_PLACE)])
-    tool = _location_query(persons, mobility, members=(MILES,))
+    untold = await _location_query(persons, mobility, members=(MILES,), people=("miles_novak",))(
+        "places", name="Chi")
+    assert untold["status"] == "unavailable" and mobility.calls == []
+    tool = _location_query(persons, mobility, members=(MILES,), people=("miles_novak",),
+                           elsewhere=("miles_novak", "grant_carver"))
     out = await tool("places", name="Chi")
     assert out["status"] == "ok"
     assert out["people"][0]["person"] == "Grant Carver"

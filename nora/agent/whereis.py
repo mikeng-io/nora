@@ -117,14 +117,17 @@ async def resolvable_places(
     *, clearance: Clearance | None, circles: tuple[Circle, ...], presence: PresenceReader,
     unit: str | None = None,
 ) -> tuple[SavedPlace, ...] | None:
-    """Return () where nobody may be located, so guarded names look unsaved. None means that the
+    """Return () where they may not be named, so guarded names look unsaved. None means that the
     places, or who may hear of them, could not be read."""
     if clearance is None:
         return None
+    # They were given to the unit, by people who say where they are only where location is on.
+    named = clearance.located != () and clearance.permits(
+        None, origin=None, source="presence_places")
     try:
         out: list[SavedPlace] = []
         for circle in circles:
-            if clearance.located == () and clearance.oneself not in circle.person_ids:
+            if not named and clearance.oneself not in circle.person_ids:
                 continue
             out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
         return tuple(out)
@@ -156,7 +159,7 @@ def circles_from_persons(persons: Any) -> tuple[Circle, ...]:
 
 def may_locate(clearance: Clearance) -> bool:
     """Whether anybody's whereabouts may be told to these readers at all."""
-    return clearance.located is None or bool(clearance.located) or clearance.oneself is not None
+    return clearance.located is None or any(clearance.located) or clearance.oneself is not None
 
 
 def presence_refusal(
@@ -253,7 +256,7 @@ class Whereis:
             ) if refusal == "unread" else {
                 "status": "refused",
                 "note": "I can't share where people are in this conversation: location is off "
-                        "here, or I know nobody who is here. Say so in one clause "
+                        "here, or nobody I know here shares it. Say so in one clause "
                         "and do not hint at the location.",
             }
         # The room gates the audience. Search both the circle and room so absent circle members

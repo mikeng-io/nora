@@ -133,8 +133,8 @@ never stand in for each other.
 
 - **The provider's place** belongs to one location circle. The
   [collector](../presence/README.md#the-spatial-collector) refreshes it, and it is changed at
-  the provider. A name resolves against the operator's and the provider's places first, within
-  the room's permitted circle.
+  the provider. A name resolves against the operator's and the provider's places first, where
+  location is on and the unit's places are open to everybody in the conversation.
 - **A person's place** belongs to a unit. Whoever belongs to the unit saves one there through
   [Nora's API](../api/contracts.md), and everybody in it sees its name, note, point and who
   saved it, whether or not they share where they are. Nobody outside the unit learns that it

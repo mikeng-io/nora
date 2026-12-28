@@ -51,6 +51,7 @@ from tests.infra.registry_desk import (
     allow,
     inside,
     open_desk,
+    place_id,
     row_on,
     said,
 )
@@ -154,8 +155,8 @@ async def test_what_a_room_has_of_its_own_it_keeps_whatever_its_server_gets(desk
     await desk.ask("top", "change_resource", subject=DESK_ROOM, set={"tools": []})
     async with desk.engine.begin() as conn:  # as it is of a tool server that came later
         await conn.execute(sa.text(
-            "DELETE FROM tool_permit WHERE resource_key = :key AND tool_server = 'maps'"),
-            {"key": DESK_ROOM.key})
+            "DELETE FROM tool_permit WHERE resource_id = :id AND tool_server = 'maps'"),
+            {"id": await place_id(conn, DESK_ROOM)})
     assert said(await desk.ask("top", "change_resource", subject=CLUB_SERVER, set={
         "tools": ["weather", "trains", "maps"], "ambient": True, "name": "The server"})) == DONE
 
@@ -167,6 +168,14 @@ async def test_what_a_room_has_of_its_own_it_keeps_whatever_its_server_gets(desk
         "maps", "trains", "weather"]
 
 
+async def _forget(desk, room):
+    async with desk.engine.begin() as conn:
+        id_ = {"id": await place_id(conn, room)}
+        await conn.execute(sa.text("DELETE FROM platform_address WHERE room_id = :id"), id_)
+        await conn.execute(sa.text("DELETE FROM room WHERE id = :id"), id_)
+        await conn.execute(sa.text("DELETE FROM resource WHERE id = :id"), id_)
+
+
 async def test_a_channel_nobody_set_anything_on_can_be_set_and_only_it_is_written(desk):
     before = await desk.record.read()
     plans = room_address("discord", f"{CLUB}/100000000000003001")
@@ -176,12 +185,7 @@ async def test_a_channel_nobody_set_anything_on_can_be_set_and_only_it_is_writte
     assert {room.key for room in after.rooms ^ before.rooms} == {plans.key}
     # Two channels are called so. It keeps the label that told it apart.
     assert (await row_on(desk, plans)).label == "plans (Summer)"
-    async with desk.engine.begin() as conn:  # one that the listing gave since the import
-        for table in ("platform_address", "room"):
-            await conn.execute(sa.text(f"DELETE FROM {table} WHERE "  # noqa: S608 - two names above
-                                       f"{'room_key' if table != 'room' else 'key'} = :key"),
-                               {"key": TOPIC.key})
-        await conn.execute(sa.text("DELETE FROM resource WHERE key = :key"), {"key": TOPIC.key})
+    await _forget(desk, TOPIC)  # one that the listing gave since the import
     assert said(await desk.ask(
         "clubber", "change_resource", subject=TOPIC, set={"proactive": True})) == DONE
     assert (await row_on(desk, TOPIC)).proactive
@@ -189,12 +193,7 @@ async def test_a_channel_nobody_set_anything_on_can_be_set_and_only_it_is_writte
 
 @pytest.mark.parametrize("named", ["statement", "membership"])
 async def test_a_channel_that_came_later_and_is_named_somewhere_stops_no_change(desk, named):
-    async with desk.engine.begin() as conn:  # it is listed, and has no row since the import
-        for table in ("platform_address", "room"):
-            await conn.execute(sa.text(f"DELETE FROM {table} WHERE "  # noqa: S608 - two names above
-                                       f"{'room_key' if table != 'room' else 'key'} = :key"),
-                               {"key": TOPIC.key})
-        await conn.execute(sa.text("DELETE FROM resource WHERE key = :key"), {"key": TOPIC.key})
+    await _forget(desk, TOPIC)  # it is listed, and has no row since the import
     if named == "statement":
         await desk.give(allow("bo", Action.SPEAK, TOPIC))
     else:
@@ -599,8 +598,9 @@ async def test_an_operation_is_read_back_by_whoever_made_it_and_sent_twice_is_on
         assert (await response.json())["outcome"] == outcome
     async with desk.engine.connect() as conn:
         actor, recorded = (await conn.execute(sa.text(
-            "SELECT m.actor, m.kind FROM managed_operation m JOIN resource r USING (operation_id) "
-            "WHERE r.key = :key"), {"key": MATCH.key})).one()
+            "SELECT m.actor, m.kind FROM managed_operation m JOIN resource r "
+            "ON r.operation_id = m.id WHERE r.id = :id"),
+            {"id": await place_id(conn, MATCH)})).one()
     assert (actor, recorded) == ("clubber", "change_resource")
 
 

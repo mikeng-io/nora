@@ -102,7 +102,8 @@ async def _write(conn: Any, table: str, i: int) -> None:
         ))
     if table in ("unit", "space", "room"):
         await conn.execute(sa.insert(_table("resource")).values(
-            kind=table, key=row["key"], operation_id="generated-operation-0"))
+            id=row["id"], kind=table, slug=f"generated-{i}" if table == "unit" else None,
+            operation_id=ROWS["managed_operation"](0)["id"]))
     if table == "watch_result":
         await _seed_watch(conn, row["watch_edge"], i)
     aggregates = {
