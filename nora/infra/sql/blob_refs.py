@@ -28,7 +28,9 @@ from nora.infra.sql.schema_file_uploads import FILE_UPLOADS, KEPT
 from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.schema_group_music import MUSIC_SOUNDS
 
-__all__ = ["BLOB_KEY_COLUMNS", "NOT_BLOB_KEYS", "held_elsewhere"]
+__all__ = ["BLOB_KEY_COLUMNS", "NAMES_A_KEY_WHERE", "NOT_BLOB_KEYS", "held_elsewhere"]
+
+_STILL_KEPT = f"(t.begun_at)::timestamptz > clock_timestamp() - {KEPT.text}"
 
 #: Every `(table, column)` that names a blob key, as `held_elsewhere` reads it.
 #: A JSON column is matched as text, so a key under any field name counts.
@@ -58,6 +60,20 @@ BLOB_KEY_COLUMNS: frozenset[tuple[str, str]] = frozenset({
     # Bytes of its own, which go with the original they were made from.
     ("small_copy", "small_sha256"),
 })
+
+#: Which rows of such a column name a key, as a condition over the row `t`; every other column's do
+#: in each of them.
+NAMES_A_KEY_WHERE: Mapping[tuple[str, str], str] = {
+    ("messages", "raw_json"): f"t.platform = '{PORTAL}'",
+    ("file_uploads", "sha256"): _STILL_KEPT,
+    ("file_uploads", "read_sha256"): _STILL_KEPT,
+    ("small_copy", "small_sha256"): "t.state = 'kept'",
+    ("media_objects", "sha256"): f"t.source <> '{SOCIAL_MEDIA_SOURCE}'",
+    ("social_item", "media_ref"): (
+        "t.source_kind <> 'story_frame' OR NOT EXISTS (SELECT 1 FROM blob_tombstone b "
+        "WHERE strpos(t.media_ref::text, b.sha256) > 0 "
+        "AND b.deleted_at > (t.recorded_at)::timestamptz)"),
+}
 
 _COVERAGE = "sources, times and a conclusion; no media"
 _LINEAGE = "source lineage and disclosure predicates, never blob custody"
@@ -250,6 +266,9 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ),
     ("browser_tasks", "detail"): "live tab observation metadata; never blob custody",
     ("computer_sessions", "stopped_at_detail"): "why a computer session stopped",
+    ("unit_erasure", "stretches"): "which unit had a room when",
+    ("unit_erasure", "spelled"): "what a room is called in each table",
+    ("unit_erasure", "echoes"): "counts of rows by table",
     ("doctrine_revision", "files"): "doctrine file paths to their `revision_blob` hashes",
     ("assess_report", "results"): "an assessment's scores",
     ("event_revision", "field_meta"): "who set each typed field of an event",

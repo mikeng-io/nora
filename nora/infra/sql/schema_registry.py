@@ -191,6 +191,16 @@ UNIT_ERASURE = sa.Table(
     _texts("rooms"),
     _texts("chats"),
     _texts("guilds"),
+    # The registry's own keys, and what operations call them.
+    _texts("keys"),
+    _texts("handles"),
+    # Of places that another unit had too: who had each from when until when, what each is called,
+    # and the ids that a room of another platform has as well.
+    sa.Column("stretches", pg.JSONB, nullable=False),
+    sa.Column("spelled", pg.JSONB, nullable=False),
+    _texts("doubled"),
+    # How many rows of other units may repeat something, by their table.
+    sa.Column("echoes", pg.JSONB, nullable=False),
     # Of all bytes its rows named, whoever else may name them too.
     _texts("hashes", server_default="{}"),
     sa.Column("erased", sa.BigInteger, nullable=False, server_default="0"),

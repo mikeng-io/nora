@@ -5,17 +5,20 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import os
+import signal
 import tomllib
 from collections.abc import Callable, Collection, Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import redis.asyncio as aioredis
 from redis.exceptions import RedisError
 from sqlalchemy.exc import DBAPIError
 
-from nora.app.bridge_reader import stream_name
 from nora.app.file_store import check_bucket, files_client, media_cipher
 from nora.app.startup import StartupError
 from nora.config import Config
@@ -23,12 +26,25 @@ from nora.domain.computer import computer_unit_scope
 from nora.domain.ports import BlobStore
 from nora.infra.blobs import FilesystemBlobStore, RustfsBlobStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.unit_erasure import Erasing, ErasingElsewhereError, SqlUnitErasure
-from nora.platform.bridge.queue import forget_rooms, held_of_rooms
-from nora.policy import PolicyError, load_policy
+from nora.infra.sql.unit_erasure import ErasingElsewhereError, SqlUnitErasure
+from nora.infra.sql.unit_places import Erasing, arrivals_of
+from nora.platform.bridge.queue import forget_unit, held_of_unit, may_forget, stream_name
+from nora.policy import PolicyError, bound_in, load_policy
 
 #: A file that somebody sends again just now keeps its bytes.
 PUT_GRACE_SECONDS = 3600.0
+#: The password of the one Redis user that may delete arrivals. No process of hers is given it.
+ERASER_ENV = "NORA_REDIS_ERASER_PASSWORD"
+_ERASER = "nq-eraser"
+_GO_ON = "what went stays gone, run it again to go on"
+
+
+class _RefusedError(Exception):
+    """Why nothing may be erased, a sentence for each reason."""
+
+    def __init__(self, *reasons: str) -> None:
+        super().__init__(*reasons)
+        self.reasons = reasons
 
 
 def add_units_subcommand(
@@ -60,44 +76,67 @@ async def run_erase(
     asked: Callable[[str], str] = input,
 ) -> int:
     engine = create_sql_engine(url)
+    begun = False
+    queue: _Queue | None = None
     try:
-        erasure = SqlUnitErasure(engine)
-        try:
-            blobs, queue = await _blobs(cfg), _queue(cfg)
-        except StartupError as exc:
-            print(f"refused, nothing erased: {exc}")
+        erasure = SqlUnitErasure(engine, bound_in, _text_of(cfg.policy_file))
+        blobs, queue = await _blobs(cfg), _queue(cfg)
+        erasing = await erasure.names_of(unit)
+        if not await _tell(erasure, erasing, blobs, queue):
+            return 0
+        if reasons := await _refusals(cfg, config_path, erasure, erasing, queue):
+            raise _RefusedError(*reasons)
+        if not yes:
+            print("nothing erased; give --yes to erase")
+            return 0
+        if _typed(asked) != unit:
+            print("that is another key; nothing erased")
             return 1
-        try:
+        async with erasure.run_alone():
+            # Another run may have finished while the key was typed, and a room may have come back.
             erasing = await erasure.names_of(unit)
-            reasons = await _refusals(cfg, config_path, erasure, erasing)
-            if not await _tell(erasure, erasing, blobs, queue):
+            if not erasing.begun and not await erasure.count(erasing):
+                print(f"nothing is held of {unit} any more")
                 return 0
-            for reason in reasons:
-                print(f"refused: {reason}")
-            if reasons or not yes:
-                print("nothing erased" + ("" if reasons else "; give --yes to erase"))
-                return 1 if reasons else 0
-            if await asyncio.to_thread(asked, "Type the unit's key once more: ") != unit:
-                print("that is another key; nothing erased")
-                return 1
-            async with erasure.run_alone():
-                return await _erase(erasure, erasing, blobs, queue)
-        except ErasingElsewhereError:
-            print("refused: another run is erasing a unit now")
-            return 1
-        except DBAPIError as exc:
-            print(f"the database stopped a step ({type(exc.orig).__name__}); what went stays "
-                  "gone, run it again to go on")
-            return 1
-        except RedisError as exc:
-            print(f"the queue of what arrives does not answer ({type(exc).__name__}); what went "
-                  "stays gone, run it again to go on")
-            return 1
-        finally:
-            if queue is not None:
-                await queue.client.aclose()
+            if reasons := await _refusals(cfg, config_path, erasure, erasing, queue):
+                raise _RefusedError(*reasons)
+            begun = True
+            return await _erase(erasure, erasing, blobs, queue)
+    except _RefusedError as exc:
+        for reason in exc.reasons:
+            print(f"refused: {reason}")
+        print("nothing erased")
+    except StartupError as exc:
+        print(f"refused, nothing erased: {exc}")
+    except ErasingElsewhereError:
+        print("refused: another run is erasing a unit now")
+    except DBAPIError as exc:
+        print(f"the database stopped a step ({type(exc.orig).__name__}); {_GO_ON}")
+    except RedisError as exc:
+        print(f"the queue of what arrives does not answer ({type(exc).__name__}); {_GO_ON}")
+    except asyncio.CancelledError:
+        print(f"\nstopped; {_GO_ON}" if begun else "\nstopped; nothing erased")
+        return 130
     finally:
+        if queue is not None:
+            await queue.client.aclose()
         await engine.dispose()
+    return 1
+
+
+def _typed(asked: Callable[[str], str]) -> str:
+    # The loop's own way to take Ctrl+C would wait for the answer first.
+    before = signal.getsignal(signal.SIGINT)
+    with suppress(ValueError):  # not the main thread
+        signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        return asked("Type the unit's key once more: ")
+    except (KeyboardInterrupt, EOFError):
+        print()
+        return ""
+    finally:
+        with suppress(ValueError):
+            signal.signal(signal.SIGINT, before)
 
 
 async def _erase(
@@ -107,7 +146,7 @@ async def _erase(
     erasing = await erasure.begin(erasing)
     # What waits there would be written as new rows.
     if queue is not None:
-        print(f"queue: {await queue.forget(erasing.rooms)} arrivals")
+        print(f"queue: {await queue.forget(erasing)} arrivals")
     await erasure.quicken()
     gone: dict[str, int] = {}
 
@@ -117,10 +156,11 @@ async def _erase(
         gone[table] = gone.pop(table, 0) + rows
 
     settled = await erasure.erase_rows(erasing, told)
-    await erasure.drop_made(erasing.hashes, erasing)
-    kept = await _delete_bytes(erasure, erasing, blobs)
+    alone = await erasure.files_alone(erasing)
+    await erasure.drop_made(alone, erasing)
+    kept = await _delete_bytes(alone, len(erasing.hashes) - len(alone), blobs)
     left = await erasure.count(erasing)
-    waiting = 0 if queue is None else await queue.held(erasing.rooms)
+    waiting, unsure_waiting = (0, 0) if queue is None else await queue.held(erasing)
     if left or not settled or waiting or kept:
         for table, (rows, versions) in left.items():
             print(f"still there: {table}: {rows} rows, {versions} earlier versions")
@@ -131,22 +171,44 @@ async def _erase(
         print("not finished: run it again to go on")
         return 1
     await erasure.settle()
-    print(f"erased: {await erasure.finish(erasing, f'erase_unit:{uuid4()}')} rows and earlier "
-          "versions; nothing of the unit is left in the database")
+    unsure = await erasure.unclear(erasing)
+    if unsure_waiting:
+        unsure["the queue"] = unsure_waiting
+    rows = await erasure.finish(erasing, f"erase_unit:{uuid4()}", _untold(unsure, erasing.echoes))
+    print(f"erased: {rows} rows and earlier versions")
+    if unsure or erasing.echoes:
+        _tell_what_stays(unsure, erasing.echoes)
+        print("all that is certain to be the unit's is gone; the above is not")
+    else:
+        print("nothing of the unit is left in the database")
     return 0
 
 
-async def _delete_bytes(
-    erasure: SqlUnitErasure, erasing: Erasing, blobs: BlobStore | None,
-) -> int:
+async def _delete_bytes(alone: Collection[str], others: int, blobs: BlobStore | None) -> int:
     """Delete the files nobody else's row names, and tell how many of them are still there."""
-    alone = sorted(await erasure.alone_in(erasing.hashes))
     if blobs is None:
         return len(alone)
-    done = [await blobs.delete(key=key, idle_seconds=PUT_GRACE_SECONDS) for key in alone]
-    print(f"files: {done.count('deleted')} deleted, {len(erasing.hashes) - len(alone)} kept "
-          "because something else names them")
+    done = [await blobs.delete(key=key, idle_seconds=PUT_GRACE_SECONDS) for key in sorted(alone)]
+    print(f"files: {done.count('deleted')} deleted, {others} kept because something else names "
+          "them")
     return done.count("kept")
+
+
+def _untold(unsure: Mapping[str, int], echoes: Mapping[str, int]) -> dict[str, int]:
+    return {name: unsure.get(name, 0) + echoes.get(name, 0) for name in {**unsure, **echoes}}
+
+
+def _tell_what_stays(unsure: Mapping[str, int], echoes: Mapping[str, int]) -> None:
+    """Name what an erasing leaves although it may hold something of the unit."""
+    if unsure:
+        print("stays, because nobody can tell whether it is the unit's or another's that had the "
+              "same room or id:")
+        for table, rows in sorted(unsure.items()):
+            print(f"  {table}: {rows}")
+    if echoes:
+        print("stays, for it is another unit's or everybody's, and may repeat what was said here:")
+        for table, rows in sorted(echoes.items()):
+            print(f"  {table}: {rows}")
 
 
 async def _tell(
@@ -157,6 +219,10 @@ async def _tell(
     held = await erasure.count(erasing)
     if not held and not erasing.begun:
         print(f"nothing is held of {erasing.unit}")
+        if stayed := await erasure.erased_before(erasing.unit):
+            print("when it was erased, this stayed because nobody could tell it from others':")
+            for table, rows in sorted(stayed.items()):
+                print(f"  {table}: {rows}")
         return False
     rows = sum(rows for rows, _ in held.values())
     versions = sum(versions for _, versions in held.values())
@@ -168,11 +234,16 @@ async def _tell(
     where = "" if blobs is not None else ", but no file store is set up here"
     print(f"files: {own} of its own, at least {size} bytes{where}; "
           f"{shared} that others have too, which stay")
+    unsure = await erasure.unclear(erasing)
     if queue is not None:
-        print(f"queue: {await queue.held(erasing.rooms)} arrivals of its rooms")
-    if erasing.shared:
-        print(f"rooms that another unit has rows of too: {len(erasing.shared)}; there only what "
-              "says this unit goes")
+        arrivals, unsure_waiting = await queue.held(erasing)
+        print(f"queue: {arrivals} arrivals of its rooms")
+        if unsure_waiting:
+            unsure["the queue"] = unsure_waiting
+    if places := len(erasing.shared):
+        print(f"rooms and servers that another unit had too: {places}; there a row goes only when "
+              "it says this unit or was written while this unit had the place")
+    _tell_what_stays(unsure, (await erasure.with_echoes(erasing)).echoes)
     if cited := await erasure.cited_elsewhere(erasing):
         print(f"stays: {cited} things other units know that were also said in its rooms")
     print("stays: what a person is by themselves, that calls were made and what they cost, and "
@@ -185,18 +256,26 @@ async def _tell(
 
 async def _refusals(
     cfg: Config, config_path: Path, erasure: SqlUnitErasure, erasing: Erasing,
+    queue: _Queue | None,
 ) -> list[str]:
     reasons = []
     if not await erasure.may_erase():
         reasons.append("this database login does not own the tables; use the one that migrates")
     if await erasure.is_primary(erasing.unit):
         reasons.append("it is the primary unit")
+    if queue is not None and not await queue.may_forget():
+        reasons.append(
+            f"this login may not delete arrivals from the queue. Set {ERASER_ENV}, create "
+            "Redis anew and give the password to this command; the operations guide says how")
     if places := await erasure.places_in(erasing.unit):
-        reasons.append(f"{places} rooms or servers are still in it")
+        # The registry goes on having a room that only the file has lost.
+        reasons.append(f"{places} rooms or servers are still in it in the database, whatever "
+                       "policy.toml says. Remove them in the web app: Manage, the group, each "
+                       "room and server")
     if erasing.taken:
         reasons.append("since a run began, another unit was given a room or server of it")
-    reasons += [f"the setting {name} names it"
-                for name in await erasure.settings_naming(erasing.unit)]
+    if erasing.in_force:
+        reasons.append("Nora still runs with a policy.toml that has it; start her again first")
     if cfg.policy_file.expanduser().exists():
         try:
             policy = load_policy(cfg.policy_file)
@@ -212,6 +291,11 @@ async def _refusals(
             reasons += [f"{file.name} names it or a room of it at {where}"
                         for where in _naming(tomllib.loads(path.read_text("utf-8")), wanted)]
     return reasons
+
+
+def _text_of(file: Path) -> str:
+    path = file.expanduser()
+    return path.read_text("utf-8") if path.exists() else ""
 
 
 def _naming(value: object, wanted: set[str], at: str = "") -> Iterator[str]:
@@ -249,16 +333,24 @@ class _Queue:
     client: aioredis.Redis
     streams: tuple[str, ...]
 
-    async def held(self, rooms: Collection[str]) -> int:
-        return await held_of_rooms(self.client, self.streams, rooms)
+    async def may_forget(self) -> bool:
+        return await may_forget(self.client, self.streams)
 
-    async def forget(self, rooms: Collection[str]) -> int:
-        return await forget_rooms(self.client, self.streams, rooms)
+    async def held(self, erasing: Erasing) -> tuple[int, int]:
+        return await held_of_unit(self.client, self.streams, arrivals_of(erasing))
+
+    async def forget(self, erasing: Erasing) -> int:
+        return await forget_unit(self.client, self.streams, arrivals_of(erasing))
 
 
 def _queue(cfg: Config) -> _Queue | None:
     """None where bridges hand what arrives to Nora itself."""
-    url = cfg.credentials.get(cfg.bridges.redis_url_env, "")
+    url, password = cfg.credentials.get(cfg.bridges.redis_url_env, ""), os.environ.get(
+        ERASER_ENV)
+    if url and password:
+        server = urlsplit(url)
+        url = server._replace(
+            netloc=f"{_ERASER}:{password}@{server.netloc.rpartition('@')[2]}").geturl()
     return _Queue(aioredis.from_url(url), tuple(
         stream_name(platform, getattr(cfg.platforms, platform).account_key)
         for platform in type(cfg.platforms).model_fields)) if url else None

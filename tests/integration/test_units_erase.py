@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
+import signal
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import psycopg
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.exc import DBAPIError
@@ -21,9 +25,10 @@ from nora.platform.bridge.queue import (
     CONSUMER_GROUP,
     StreamProducer,
     ensure_group,
-    forget_rooms,
-    held_of_rooms,
+    forget_unit,
+    held_of_unit,
 )
+from nora.policy import bound_in
 from tests.infra.unit_rows import GOING, NEXT, pg_template, sha
 
 __all__ = ["pg_template"]
@@ -51,16 +56,14 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
             "UPDATE document_revision SET media = media || CAST(:more AS text) "
             "WHERE revision IN (11, 22)"), {"more": sha(PAPER)})
         await conn.execute(sa.text("DELETE FROM media_objects"))
-        for words in ("picture-going", BOTH):
+        for words in ("picture-wedding", BOTH):
             await conn.execute(sa.text(
                 "INSERT INTO media_objects (sha256, media_type, size, source, created_at_ms) "
                 "VALUES (:sha, 'image/png', 1, 'message', 1)"), {"sha": sha(words)})
         # The registry says that somebody took its places away.
-        await conn.execute(sa.text("UPDATE resource SET state = 'removed' WHERE key = 'going'"))
-        await conn.execute(sa.text(
-            "UPDATE setting SET text_value = 'x' WHERE text_value = 'going'"))
+        await conn.execute(sa.text("UPDATE resource SET state = 'removed' WHERE key = 'wedding'"))
     blobs = await units_cli._blobs(cfg)
-    for words in ("picture-going", "picture-next", BOTH, PAPER):
+    for words in ("picture-wedding", "picture-wedding-2", BOTH, PAPER):
         assert await blobs.put(data=words.encode()) == sha(words)
     stream = stream_name("signal", cfg.platforms.signal.account_key)
     for unit in (GOING, NEXT):
@@ -68,9 +71,10 @@ async def world(clean_pg_url: str, example_config_path: Path, redis_client, monk
             await redis_client.xadd(stream, {"e": json.dumps(
                 {"platform": "signal", "conversation_id": unit.chat, "text": unit.words})})
 
-    async def run(*, yes: bool = True, typed: str = "going", unit: str = "going") -> int:
+    async def run(*, yes: bool = True, typed: str = "wedding", unit: str = "wedding",
+                  asked=None) -> int:
         return await run_erase(cfg, clean_pg_url, example_config_path, unit, yes=yes,
-                               asked=lambda _: typed)
+                               asked=asked or (lambda _: typed))
 
     async def count(table: str) -> int:
         async with engine.connect() as conn:
@@ -87,8 +91,8 @@ async def test_it_counts_before_it_erases_and_asks_for_the_key(world, redis_clie
     assert "messages: 1 (and 2 earlier versions)" in told
     assert "files: 1 of its own" in told and "2 that others have too" in told
     assert "queue: 3 arrivals" in told
-    assert "words-of" not in told and "chat-going" not in told
-    assert await world(typed="next") == 1
+    assert "words-of" not in told and "chat-wedding." not in told
+    assert await world(typed="wedding-2") == 1
     assert await world.count("messages") == 3
     assert await redis_client.xlen(world.stream) == 6
 
@@ -98,17 +102,17 @@ async def test_the_files_and_arrivals_of_the_unit_go_and_what_others_have_stays(
 ) -> None:
     assert await world() == 0, capsys.readouterr().out
     held = {words: await world.blobs.get(key=sha(words)) is not None
-            for words in ("picture-going", "picture-next", BOTH, PAPER)}
-    assert held == {"picture-going": False, "picture-next": True, BOTH: True, PAPER: True}
+            for words in ("picture-wedding", "picture-wedding-2", BOTH, PAPER)}
+    assert held == {"picture-wedding": False, "picture-wedding-2": True, BOTH: True, PAPER: True}
     entries = await redis_client.xrange(world.stream)
     left = [json.loads(fields[b"e"]) for _, fields in entries]
-    assert {one["conversation_id"] for one in left} == {"chat-next"} and len(left) == 3
+    assert {one["conversation_id"] for one in left} == {"chat-wedding-2."} and len(left) == 3
     assert await world.count(f"media_objects WHERE sha256 = '{sha(BOTH)}'") == 1
     assert await world.count("media_objects") == 1
     assert "nothing of the unit is left" in capsys.readouterr().out
     # Once more there is nothing to do, and nothing more is recorded.
     assert await world() == 0
-    assert "nothing is held of going" in capsys.readouterr().out
+    assert "nothing is held of wedding" in capsys.readouterr().out
     assert await world.count("managed_operation WHERE kind = 'erase_unit'") == 1
 
 
@@ -121,15 +125,16 @@ async def test_a_file_that_cannot_be_deleted_now_is_said_and_goes_with_the_next_
     assert await world.count("messages") == 2
     monkeypatch.setattr(units_cli, "PUT_GRACE_SECONDS", 0.0)
     assert await world() == 0
-    assert await world.blobs.get(key=sha("picture-going")) is None
+    assert await world.blobs.get(key=sha("picture-wedding")) is None
 
 
 @pytest.mark.parametrize(("change", "why"), [
-    ("UPDATE unit SET is_primary = true WHERE key = 'going'", "it is the primary unit"),
-    ("UPDATE resource SET kind = 'room', state = 'active' WHERE key = 'going'; "
-     "UPDATE room SET key = 'going' WHERE unit_key = 'going'",
-     "1 rooms or servers are still in it"),
-    ("UPDATE setting SET text_value = 'going'", "the setting setting-11 names it"),
+    ("UPDATE unit SET is_primary = true WHERE key = 'wedding'", "it is the primary unit"),
+    ("UPDATE resource SET kind = 'room', state = 'active' WHERE key = 'wedding'; "
+     "UPDATE room SET key = 'wedding' WHERE unit_key = 'wedding'",
+     "1 rooms or servers are still in it in the database"),
+    ("UPDATE config_revision SET loaded_at = now() WHERE id = 11",
+     "Nora still runs with a policy.toml that has it"),
 ])
 async def test_it_refuses_a_unit_that_is_still_in_use(
     world, capsys, change: str, why: str,
@@ -144,8 +149,8 @@ async def test_it_refuses_a_unit_that_is_still_in_use(
 
 
 @pytest.mark.parametrize("text", [
-    '[units.going]\ntitle = "x"\n', '[[conversations]]\nid = "chat-going"\n',
-    '[[conversations]]\nid = "elsewhere"\nunit = "going"\n'])
+    '[units.wedding]\ntitle = "x"\n', '[[conversations]]\nid = "chat-wedding."\n',
+    '[[conversations]]\nid = "elsewhere"\nunit = "wedding"\n'])
 async def test_it_refuses_while_a_settings_file_names_the_unit_or_its_room(
     world, capsys, text: str,
 ) -> None:
@@ -156,14 +161,137 @@ async def test_it_refuses_while_a_settings_file_names_the_unit_or_its_room(
 
 
 async def test_it_refuses_to_go_on_once_another_unit_was_given_its_room(world, capsys) -> None:
-    erasure = SqlUnitErasure(world.engine)
-    await erasure.begin(await erasure.names_of("going"))
+    erasure = SqlUnitErasure(world.engine, bound_in)
+    await erasure.begin(await erasure.names_of("wedding"))
     async with world.engine.begin() as conn:
         await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
         await conn.execute(sa.text(
-            "UPDATE messages SET unit = 'next' WHERE conversation_id = 'chat-going'"))
+            "UPDATE messages SET unit = 'wedding-2' WHERE conversation_id = 'chat-wedding.'"))
     assert await world() == 1
     assert "another unit was given a room or server of it" in capsys.readouterr().out
+    assert await world.count("messages") == 3
+
+
+async def _moved_room(world, redis_client) -> None:
+    """A room that this unit had until 2000 and another has since 6000, and what is known there."""
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL session_replication_role = 'replica'"))
+        for number, (at, unit) in enumerate((
+                (1_000, "wedding"), (2_000, "wedding"), (6_000, "wedding-2")), 101):
+            await conn.execute(sa.text(
+                "INSERT INTO messages SELECT (jsonb_populate_record(m, jsonb_build_object("
+                "'id', CAST(:id AS int), 'ts', CAST(:at AS int), 'unit', CAST(:unit AS text), "
+                "'conversation_id', 'moved', 'graph_id', CAST(:id AS text), 'replaces', NULL, "
+                "'media_json', NULL))).* FROM messages m WHERE id = 33"),
+                {"id": number, "at": at, "unit": unit})
+        for whose, at in (("ours", 1.5), ("either", 4), ("theirs", 7)):
+            await conn.execute(sa.text(
+                "INSERT INTO reminders SELECT (jsonb_populate_record(r, jsonb_build_object("
+                "'id', gen_random_uuid(), 'conversation_id', 'moved', 'text', CAST(:id AS text), "
+                "'created_at', to_timestamp(:at)))).* FROM reminders r LIMIT 1"),
+                {"id": whose, "at": at})
+    for whose, at in (("ours", 1_500), ("either", 4_000), ("theirs", 7_000)):
+        await redis_client.xadd(world.stream, {"e": json.dumps({
+            "platform": "signal", "conversation_id": "moved", "received_ms": at, "text": whose})})
+
+
+async def test_what_cannot_be_told_apart_stays_is_counted_and_is_named(
+    world, redis_client, capsys,
+) -> None:
+    await _moved_room(world, redis_client)
+    assert await world(yes=False) == 0
+    before = capsys.readouterr().out
+    assert await world() == 0
+    told = capsys.readouterr().out
+
+    for said in (before, told):
+        stays = said.partition("nobody can tell")[2]
+        assert "  reminders: 1\n" in stays and "  the queue: 1\n" in stays
+    assert "nothing of the unit is left" not in told
+    entries = [json.loads(fields[b"e"]) for _, fields in await redis_client.xrange(world.stream)]
+    assert [one["text"] for one in entries if one["conversation_id"] == "moved"] == [
+        "either", "theirs"]
+    assert await world.count("reminders WHERE text = 'ours'") == 0
+    assert await world.count("reminders WHERE text IN ('either', 'theirs')") == 2
+    # Nothing is left that would tell it, so the record of the erasing does.
+    assert await world() == 0
+    again = capsys.readouterr().out
+    assert "nothing is held of wedding\n" in again and "  reminders: 1\n" in again
+
+
+async def test_what_changed_while_the_key_was_typed_is_seen_before_anything_goes(
+    world, capsys,
+) -> None:
+    url = world.engine.url.set(drivername="postgresql").render_as_string(hide_password=False)
+
+    def meanwhile(change: str):
+        def typed(_: str) -> str:
+            with psycopg.connect(url, autocommit=True) as conn:
+                conn.execute("SET session_replication_role = 'replica'")
+                conn.execute(change)
+            return "wedding"
+        return typed
+
+    assert await world(asked=meanwhile("UPDATE unit SET is_primary = true WHERE key = 'wedding'"
+                                       )) == 1
+    assert "it is the primary unit" in capsys.readouterr().out
+    assert await world.count("messages") == 3 and await world.count("unit_erasure") == 0
+    await world(asked=meanwhile("UPDATE unit SET is_primary = false"))
+    capsys.readouterr()
+
+
+async def test_two_runs_that_ask_at_once_erase_once_and_record_it_once(world, capsys) -> None:
+    def other_first(_: str) -> str:
+        with ThreadPoolExecutor(1) as apart:
+            assert apart.submit(lambda: asyncio.run(world())).result() == 0
+        return "wedding"
+
+    assert await world(asked=other_first) == 0
+    assert "nothing is held of wedding any more" in capsys.readouterr().out
+    assert await world.count("managed_operation WHERE kind = 'erase_unit'") == 1
+
+
+async def test_a_login_that_may_not_delete_arrivals_is_refused_before_anything_goes(
+    world, capsys, monkeypatch,
+) -> None:
+    async def no(*_) -> bool:
+        return False
+
+    monkeypatch.setattr(units_cli, "may_forget", no)
+    assert await world() == 1
+    assert "NORA_REDIS_ERASER_PASSWORD" in capsys.readouterr().out
+    assert await world.count("unit_erasure") == 0 and await world.count("messages") == 3
+
+
+@pytest.mark.parametrize("begun", [False, True])
+async def test_a_run_that_somebody_stops_says_how_to_go_on(
+    world, capsys, monkeypatch, begun: bool,
+) -> None:
+    at = asyncio.Event()
+
+    async def waits(*_, **__):
+        at.set()
+        await asyncio.Event().wait()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlUnitErasure, "erase_rows" if begun else "count", waits)
+        task = asyncio.create_task(world())
+        await at.wait()
+        task.cancel()
+        assert await task == 130
+    told = capsys.readouterr().out
+    assert told.endswith("stopped; what went stays gone, run it again to go on\n" if begun
+                         else "stopped; nothing erased\n")
+    assert await world() == 0
+
+
+async def test_a_question_that_is_ended_erases_nothing(world, capsys) -> None:
+    def ended(_: str) -> str:
+        signal.raise_signal(signal.SIGINT)
+        raise AssertionError("the question went on")
+
+    assert await world(asked=ended) == 1
+    assert "nothing erased" in capsys.readouterr().out
     assert await world.count("messages") == 3
 
 
@@ -192,19 +320,22 @@ async def test_a_bridge_that_sends_its_journal_again_brings_nothing_back(redis_c
             received_ms=1, queued_ms=1, time_quality="upstream", message=None)
 
     bridge = StreamProducer(redis_client, stream)
-    for chat in ("chat-going", "chat-next"):
+    for chat in ("chat-wedding.", "chat-wedding-2."):
         await bridge.enqueue(arrived(chat))
     # More than one page of them, taken by Nora or not.
     for number in range(600):
         await redis_client.xadd(stream, {"e": json.dumps(
-            {"platform": "signal", "conversation_id": "chat-going", "n": number})})
+            {"platform": "signal", "conversation_id": "chat-wedding.", "n": number})})
     await redis_client.xadd(stream, {"e": "not an envelope"})
     await ensure_group(redis_client, stream)
     await redis_client.xreadgroup(CONSUMER_GROUP, "nora", {stream: ">"}, count=300)
 
-    assert await held_of_rooms(redis_client, [stream], ["signal:chat-going"]) == 601
-    assert await forget_rooms(redis_client, [stream], ["signal:chat-going"]) == 601
-    await bridge.enqueue(arrived("chat-going"))
+    def whose(platform: str, chat: str, at: int | None) -> bool:
+        return (platform, chat) == ("signal", "chat-wedding.")
 
-    assert await held_of_rooms(redis_client, [stream], ["signal:chat-going"]) == 0
+    assert await held_of_unit(redis_client, [stream], whose) == (601, 0)
+    assert await forget_unit(redis_client, [stream], whose) == 601
+    await bridge.enqueue(arrived("chat-wedding."))
+
+    assert await held_of_unit(redis_client, [stream], whose) == (0, 0)
     assert await redis_client.xlen(stream) == 2

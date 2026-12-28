@@ -30,7 +30,7 @@ _LOAD = """\
 set -eu; umask 077; cd /data/agents
 [ "$2" = none ] && rm -f "$1.acl" || { cat > new; mv new "$1.acl"; }
 gather() {
-  { grep -E '^user (default|nq-(producer|consumer|inspector)) ' /run/acl/users.acl
+  { grep -E '^user (default|nq-(producer|consumer|inspector|eraser)) ' /run/acl/users.acl
     cat /data/agents/*.acl; } > /run/acl/next
   chown redis:redis /run/acl/next; mv /run/acl/next /run/acl/users.acl
   REDISCLI_AUTH=$(cat keeper) redis-cli --user nq-keeper --no-auth-warning ACL LOAD; }

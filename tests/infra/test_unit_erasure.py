@@ -13,6 +13,7 @@ from nora.infra.sql import unit_erasure
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.unit_erasure import ErasingElsewhereError, SqlUnitErasure
 from nora.infra.sql.unit_tables import ERASED, LOOSENED
+from nora.policy import bound_in
 from tests.infra.unit_rows import GOING, LAST, NEXT, everything, pg_template
 
 __all__ = ["pg_template"]
@@ -28,14 +29,14 @@ async def engine(clean_pg_url: str) -> AsyncIterator[AsyncEngine]:
 
 
 async def _erase(engine: AsyncEngine, unit: str = GOING.key) -> dict[str, int]:
-    erasure, gone = SqlUnitErasure(engine), {}
+    erasure, gone = SqlUnitErasure(engine, bound_in), {}
     erasing = await erasure.begin(await erasure.names_of(unit))
 
     def told(table: str, rows: int) -> None:
         gone[table] = gone.get(table, 0) + rows
 
     assert await erasure.erase_rows(erasing, told)
-    await erasure.drop_made(erasing.hashes, erasing)
+    await erasure.drop_made(await erasure.files_alone(erasing), erasing)
     assert await erasure.count(erasing) == {}
     await erasure.finish(erasing, "erase:one")
     return gone
@@ -44,23 +45,21 @@ async def _erase(engine: AsyncEngine, unit: str = GOING.key) -> dict[str, int]:
 async def test_nothing_of_the_unit_is_left_and_nothing_of_the_others_is_touched(engine) -> None:
     before = await everything(engine)
     held = {table for table, rows in before.items()
-            if any(mark in row for row in rows for mark in GOING.marks())}
+            if any(GOING.in_row(row) for row in rows)}
     # Its rows are numbers alone.
     assert {*ERASED, *LOOSENED} - held == {"presence_corridor_speed"}
 
     await _erase(engine)
 
     after = await everything(engine)
-    left = [row for rows in after.values() for row in rows
-            if any(mark in row for mark in GOING.marks())]
+    left = [row for rows in after.values() for row in rows if GOING.in_row(row)]
     # The record that it was erased, and the version of that.
     assert len(left) == 2 and all('"erase_unit"' in row for row in left), left
     assert {table: len(after[table]) for table in ERASED if len(after[table]) != 2} == {}
     for other in (NEXT, LAST):
         for table, rows in before.items():
-            own = [row for row in rows if any(mark in row for mark in other.marks())]
-            assert [row for row in after[table]
-                    if any(mark in row for mark in other.marks())] == own, table
+            own = [row for row in rows if other.in_row(row)]
+            assert [row for row in after[table] if other.in_row(row)] == own, table
     for table in before.keys() - {*ERASED, *LOOSENED, "row_history"}:
         assert after[table] == before[table], table
 
@@ -78,28 +77,29 @@ async def _values(engine: AsyncEngine, query: str) -> list:
 
 
 async def test_a_row_of_several_units_stays_and_no_longer_names_this_one(engine) -> None:
-    both = "ARRAY['next', 'going']"
+    both = "ARRAY['wedding-2', 'wedding']"
     await _run(
-        engine, f"UPDATE activity_head SET units = {both} WHERE units = ARRAY['next']",
-        f"UPDATE social_perception SET units = {both} WHERE units = ARRAY['next']",
+        engine, f"UPDATE activity_head SET units = {both} WHERE units = ARRAY['wedding-2']",
+        f"UPDATE social_perception SET units = {both} WHERE units = ARRAY['wedding-2']",
         f"UPDATE source_health SET units = {both}, "
-        "registrations = '{\"going\": \"1\", \"next\": \"2\"}' WHERE units = ARRAY['next']")
+        "registrations = '{\"wedding\": \"1\", \"wedding-2\": \"2\"}' "
+        "WHERE units = ARRAY['wedding-2']")
 
     await _erase(engine)
 
     for table in ("activity_head", "social_perception", "source_health"):
         assert sorted(await _values(engine, f"SELECT units::text FROM {table} "
-                                            "WHERE units <> '{}'")) == ["{last}", "{next}"]
+                                            "WHERE units <> '{}'")) == ["{last}", "{wedding-2}"]
     assert await _values(
-        engine, "SELECT registrations FROM source_health WHERE units = ARRAY['next']",
-    ) == [{"next": "2"}]
+        engine, "SELECT registrations FROM source_health WHERE units = ARRAY['wedding-2']",
+    ) == [{"wedding-2": "2"}]
     # What its calls cost is still in the sums.
     assert await _values(engine, "SELECT count(*) FROM model_call") == [3]
     assert await _values(engine, "SELECT count(*) FROM model_call WHERE unit_key IS NULL") == [1]
 
 
 async def test_a_name_that_is_spelled_as_the_key_is_somebody_elses(engine) -> None:
-    said = '{"scope": {"id": "next", "kind": "unit"}, "nickname": "going"}'
+    said = '{"scope": {"id": "wedding-2", "kind": "unit"}, "nickname": "wedding"}'
     await _run(engine, f"UPDATE managed_operation SET snapshot = '{said}' "
                        "WHERE operation_id = 'operation-22'")
 
@@ -109,7 +109,7 @@ async def test_a_name_that_is_spelled_as_the_key_is_somebody_elses(engine) -> No
         engine, "SELECT snapshot FROM managed_operation WHERE kind <> 'erase_unit' "
         "ORDER BY operation_id")
     assert kept[0] == {}
-    assert kept[1] == {"scope": {"id": "next", "kind": "unit"}, "nickname": "going"}
+    assert kept[1] == {"scope": {"id": "wedding-2", "kind": "unit"}, "nickname": "wedding"}
     assert len(kept) == 3
 
 
@@ -121,7 +121,7 @@ async def test_a_message_without_a_unit_goes_only_from_a_room_that_is_the_units_
             "'id', {id}, 'unit', {unit}, 'graph_id', {id}::text, 'replaces', NULL))).* "
             "FROM messages m WHERE id = 11")
     await _run(engine, copy.format(id=1, unit="NULL"),
-               *([copy.format(id=2, unit="'next'")] if shared else []))
+               *([copy.format(id=2, unit="'wedding-2'")] if shared else []))
 
     await _erase(engine)
 
@@ -130,23 +130,23 @@ async def test_a_message_without_a_unit_goes_only_from_a_room_that_is_the_units_
 
 
 async def test_what_is_append_only_goes_only_in_an_erasing_of_its_own_unit(engine) -> None:
-    erasure = SqlUnitErasure(engine)
-    mark = "SELECT set_config('nora.erasing_unit', 'going', true)"
+    erasure = SqlUnitErasure(engine, bound_in)
+    mark = "SELECT set_config('nora.erasing_unit', 'wedding', true)"
     refused = [
         # Nobody has begun one.
-        (mark, "DELETE FROM nora_act WHERE unit = 'going'"),
+        (mark, "DELETE FROM nora_act WHERE unit = 'wedding'"),
     ]
     once_begun = [
-        ("SELECT 1", "DELETE FROM nora_act WHERE unit = 'going'"),
-        *((mark, f"DELETE FROM {table} WHERE unit = 'next'") for table in (
+        ("SELECT 1", "DELETE FROM nora_act WHERE unit = 'wedding'"),
+        *((mark, f"DELETE FROM {table} WHERE unit = 'wedding-2'") for table in (
             "nora_act", "nora_act_outcome", "nora_pass_output", "graph_replay_receipt",
             "computer_events")),
-        (mark, "DELETE FROM computer_exports WHERE conversation_id = 'chat-next'"),
-        (mark, "UPDATE nora_act SET unit = 'next' WHERE unit = 'going'"),
-        (mark, "UPDATE computer_events SET tool = 'x' WHERE unit = 'going'"),
-        ("SELECT set_config('nora.erasing_unit', 'next', true)",
-         "DELETE FROM nora_act WHERE unit = 'next'"),
-        (f"{mark}; SET LOCAL ROLE a_process", "DELETE FROM nora_act WHERE unit = 'going'"),
+        (mark, "DELETE FROM computer_exports WHERE conversation_id = 'chat-wedding-2.'"),
+        (mark, "UPDATE nora_act SET unit = 'wedding-2' WHERE unit = 'wedding'"),
+        (mark, "UPDATE computer_events SET tool = 'x' WHERE unit = 'wedding'"),
+        ("SELECT set_config('nora.erasing_unit', 'wedding-2', true)",
+         "DELETE FROM nora_act WHERE unit = 'wedding-2'"),
+        (f"{mark}; SET LOCAL ROLE a_process", "DELETE FROM nora_act WHERE unit = 'wedding'"),
     ]
     async with engine.begin() as conn:
         await conn.execute(sa.text("DELETE FROM tool_call_log"))
@@ -162,7 +162,7 @@ async def test_what_is_append_only_goes_only_in_an_erasing_of_its_own_unit(engin
                     await conn.execute(sa.text(one))
                 with pytest.raises(sa.exc.DBAPIError, match="append-only"):
                     await conn.execute(sa.text(then))
-        await erasure.begin(await erasure.names_of("going"))
+        await erasure.begin(await erasure.names_of("wedding"))
 
 
 async def test_a_process_cannot_give_itself_the_right_with_a_table_of_its_own(engine) -> None:
@@ -172,17 +172,17 @@ async def test_a_process_cannot_give_itself_the_right_with_a_table_of_its_own(en
             "END $$", "GRANT SELECT, DELETE ON nora_act, unit_erasure TO a_process",
             "SET LOCAL ROLE a_process",
             "CREATE TEMP TABLE unit_erasure (unit text, names text[])",
-            "INSERT INTO pg_temp.unit_erasure VALUES ('going', '{}')",
-            "SELECT set_config('nora.erasing_unit', 'going', true)",
+            "INSERT INTO pg_temp.unit_erasure VALUES ('wedding', '{}')",
+            "SELECT set_config('nora.erasing_unit', 'wedding', true)",
         ):
             await conn.execute(sa.text(statement))
         with pytest.raises(sa.exc.DBAPIError, match="append-only"):
-            await conn.execute(sa.text("DELETE FROM nora_act WHERE unit = 'going'"))
+            await conn.execute(sa.text("DELETE FROM nora_act WHERE unit = 'wedding'"))
 
 
 async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
-    erasure = SqlUnitErasure(engine)
-    first = await erasure.begin(await erasure.names_of("going"))
+    erasure = SqlUnitErasure(engine, bound_in)
+    first = await erasure.begin(await erasure.names_of("wedding"))
 
     class Stopped(Exception):
         pass
@@ -196,7 +196,7 @@ async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
         await erasure.erase_rows(first, stop)
     assert await _values(engine, "SELECT id FROM messages") == [22, 33]
 
-    again = await erasure.names_of("going")
+    again = await erasure.names_of("wedding")
     assert (again.rooms, again.hashes) == (first.rooms, first.hashes)
     assert again.begun
     await _erase(engine)
@@ -206,27 +206,27 @@ async def test_a_run_that_was_stopped_goes_on_where_it_was(engine) -> None:
 
 
 async def test_a_stopped_run_sees_that_another_unit_was_given_its_room(engine) -> None:
-    erasure = SqlUnitErasure(engine)
-    await erasure.begin(await erasure.names_of("going"))
-    assert (await erasure.names_of("going")).taken == 0
-    await _run(engine, "UPDATE room SET unit_key = 'next' WHERE unit_key = 'going'")
-    assert (await erasure.names_of("going")).taken > 0
-    await _run(engine, "UPDATE room SET unit_key = 'going' WHERE key <> 'x' AND unit_key = 'next'",
-               "UPDATE messages SET unit = 'next' WHERE unit = 'going'")
-    assert (await erasure.names_of("going")).taken == 1
+    erasure = SqlUnitErasure(engine, bound_in)
+    await erasure.begin(await erasure.names_of("wedding"))
+    assert (await erasure.names_of("wedding")).taken == 0
+    await _run(engine, "UPDATE room SET unit_key = 'wedding-2' WHERE unit_key = 'wedding'")
+    assert (await erasure.names_of("wedding")).taken > 0
+    await _run(engine, "UPDATE room SET unit_key = 'wedding' WHERE unit_key = 'wedding-2'",
+               "UPDATE messages SET unit = 'wedding-2' WHERE unit = 'wedding'")
+    assert (await erasure.names_of("wedding")).taken == 1
 
 
 async def test_rows_that_point_at_each_other_go_together_however_many(engine, monkeypatch) -> None:
     one, two = "00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"
     copy = ("INSERT INTO note SELECT (jsonb_populate_record(n, jsonb_build_object('id', '{}', "
-            "'replaced_by', '{}'))).* FROM note n WHERE unit = 'going' AND id::text > '0001'")
+            "'replaced_by', '{}'))).* FROM note n WHERE unit = 'wedding' AND id::text > '0001'")
     await _run(engine, copy.format(one, two), copy.format(two, one))
     monkeypatch.setattr(unit_erasure, "_FOUND", 1)
     monkeypatch.setattr(unit_erasure, "_BATCH", 1)
 
     await _erase(engine)
 
-    assert await _values(engine, "SELECT unit FROM note ORDER BY unit") == ["last", "next"]
+    assert await _values(engine, "SELECT unit FROM note ORDER BY unit") == ["last", "wedding-2"]
 
 
 async def test_the_erasing_writes_no_version_of_what_it_erases(engine) -> None:
@@ -245,8 +245,8 @@ async def test_an_open_stay_goes_on_from_the_copies_of_a_persons_other_units(eng
            "wire_state) VALUES ({}, 'c', 'p', {}, 1, 1, 1, '{}', 'ok')")
     await _run(
         engine, "DELETE FROM presence_fixes", *(row.format(*fix) for fix in (
-            (101, 1, "going"), (102, 1, "next"), (103, 1, "last"), (104, 2, "going"),
-            (105, 3, "next"), (106, 4, "going"), (107, 4, "last"))),
+            (101, 1, "wedding"), (102, 1, "wedding-2"), (103, 1, "last"), (104, 2, "wedding"),
+            (105, 3, "wedding-2"), (106, 4, "wedding"), (107, 4, "last"))),
         "UPDATE rollup_fold_state SET window_fix_ids = ARRAY[101, 104, 105, 106]")
 
     await _erase(engine)
@@ -256,10 +256,10 @@ async def test_an_open_stay_goes_on_from_the_copies_of_a_persons_other_units(eng
 
 
 async def test_only_one_run_at_a_time(engine) -> None:
-    erasure = SqlUnitErasure(engine)
+    erasure = SqlUnitErasure(engine, bound_in)
     async with erasure.run_alone():
         with pytest.raises(ErasingElsewhereError):
-            async with SqlUnitErasure(engine).run_alone():
+            async with SqlUnitErasure(engine, bound_in).run_alone():
                 pass
     async with erasure.run_alone():
         pass
@@ -276,7 +276,7 @@ async def test_an_index_that_only_the_erasing_needs_goes_with_it(engine) -> None
         await (await conn.execution_options(isolation_level="AUTOCOMMIT")).execute(
             sa.text("ANALYZE platform_observation"))
     built = "SELECT relname FROM pg_class WHERE starts_with(relname, 'erasing_') ORDER BY 1"
-    erasure = SqlUnitErasure(engine)
+    erasure = SqlUnitErasure(engine, bound_in)
 
     assert await erasure.quicken() == 2
     assert await _values(engine, built) == [

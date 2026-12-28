@@ -30,6 +30,12 @@ ROLE_VARS = {
     "nq-consumer": "NORA_REDIS_CONSUMER_PASSWORD",
     "nq-inspector": "NORA_REDIS_INSPECTOR_PASSWORD",
 }
+#: Whoever runs Nora gives it a password only while a unit is erased.
+ERASER_VARS = {"nq-eraser": "NORA_REDIS_ERASER_PASSWORD"}
+
+
+#: Nobody logs in as it; Redis loads its own file with its rights.
+DEFAULT_USER = "'user default off ~* &* +@all'"
 
 
 def _env(event_id: str, *, account: str, conv: str, source: str) -> Envelope:
@@ -46,11 +52,11 @@ def _acl_lines() -> dict[str, str]:
     returned with a GENERATED password substituted for the `$$VAR`."""
     text = COMPOSE.read_text()
     out = {}
-    for name, var in ROLE_VARS.items():
+    for name, var in (ROLE_VARS | ERASER_VARS).items():
         m = re.search(rf'"user {name} on >\$\${var} ([^"]+)"', text)
         assert m, f"no `user {name}` ACL line in docker-compose.yml"
         out[name] = f"{name} on >{secrets.token_urlsafe(32)} {m.group(1)}"
-    assert "'user default off'" in text, "default user must be OFF"
+    assert DEFAULT_USER in text, "default user must be OFF"
     return out
 
 
@@ -64,6 +70,8 @@ def test_entrypoint_refuses_unsafe_password_charset():
     render = text.index("> /run/acl/users.acl")
     for var in ROLE_VARS.values():
         assert f'case "${var}"' in text, f"no charset guard for {var}"
+    # Told apart from the others, it is not put into the container's own arguments.
+    assert 'case "$$NORA_REDIS_ERASER_PASSWORD"' in text
     assert guard < render, "charset guard must precede the ACL file render"
 
 
@@ -193,48 +201,72 @@ async def test_consumer_claim_ack_inspect_and_denied_write(acl_redis):
     assert denied == ["DENIED", "DENIED"]
 
 
-async def test_only_the_consumer_clears_the_arrivals_of_an_erased_unit(acl_redis):
-    from nora.platform.bridge.queue import StreamProducer, forget_rooms, held_of_rooms
+async def test_only_the_eraser_clears_the_arrivals_of_an_erased_unit(acl_redis):
+    """Whoever runs her has that user, and no process of hers: it reads and deletes arrivals."""
+    from nora.platform.bridge.queue import (
+        StreamProducer,
+        forget_unit,
+        held_of_unit,
+        may_forget,
+    )
 
-    stream, room = "nq:in:signal:acl4", ["signal:room-4"]
+    stream = "nq:in:signal:acl4"
 
     async def seed(client):
         await StreamProducer(client, stream).enqueue(
             _env("v1:eee", account="acl4", conv="room-4", source="src-4"))
 
+    def whose(platform, chat, at):
+        return chat == "room-4"
+
     async def clear(client):
-        return await forget_rooms(client, [stream], room), await held_of_rooms(
-            client, [stream], room)
+        return await forget_unit(client, [stream], whose), await held_of_unit(
+            client, [stream], whose)
 
-    await _probe(acl_redis["nq-producer"], seed)
-    with pytest.raises(aioredis.ResponseError, match=r"(?i)permission"):
-        await _probe(acl_redis["nq-inspector"], clear)
-    assert await _probe(acl_redis["nq-consumer"], clear) == (1, 0)
-
-
-async def test_inspector_read_only(acl_redis):
-    async def seed(client):
-        from nora.platform.bridge.queue import StreamProducer
-        await StreamProducer(client, "nq:in:signal:acl3").enqueue(
-            _env("v1:ddd", account="acl3", conv="room-3", source="src-3"))
-
-    await _probe(acl_redis["nq-producer"], seed)
-
-    async def run(client):
-        stream = "nq:in:signal:acl3"
-        await client.xrange(stream, min="-", max="+", count=5)
-        await client.xlen(stream)
+    async def reach_further(client):
         denied = []
-        for coro in (client.xadd(stream, {"e": "{}"}),
-                     client.eval("return 1", 0)):
-            try:
-                await coro
-                denied.append("ALLOWED")
-            except aioredis.ResponseError:
-                denied.append("DENIED")
+        for call in (client.get("nq:dedupe:v1:eee"), client.xadd(stream, {"e": "{}"}),
+                     client.xrange("elsewhere"), client.delete(stream)):
+            with pytest.raises(aioredis.ResponseError, match=r"(?i)permission"):
+                await call
+            denied.append(True)
         return denied
 
-    assert await _probe(acl_redis["nq-inspector"], run) == ["DENIED", "DENIED"]
+    await _probe(acl_redis["nq-producer"], seed)
+    may = {name: await _probe(url, lambda client: may_forget(client, [stream]))
+           for name, url in acl_redis.items()}
+    assert may == {"nq-producer": False, "nq-consumer": False, "nq-inspector": False,
+                   "nq-eraser": True}
+    assert await _probe(acl_redis["nq-eraser"], clear) == (1, (0, 0))
+    assert await _probe(acl_redis["nq-eraser"], reach_further) == [True] * 4
+
+
+async def test_what_the_bridges_put_there_is_there_after_a_restart():
+    """Their script writes an entry with its two keys as one transaction, and Redis drops one at
+    its start that the default user could not have done."""
+    from nora.platform.bridge.queue import StreamProducer
+
+    stream = "nq:in:signal:acl5"
+    with RedisContainer(image_for_ci("redis:7.4-alpine")).with_command(
+        "redis-server --appendonly yes --appendfsync always --enable-debug-command yes",
+    ) as c:
+        spec = _acl_lines()["nq-producer"].split()
+        assert c.exec(["redis-cli", "ACL", "SETUSER", *spec])[0] == 0
+        assert c.exec(["redis-cli", "ACL", "SETUSER", "restarts", "on", ">x", "+@all"])[0] == 0
+        assert c.exec(["redis-cli", "ACL", "SETUSER", "default", "reset",
+                       *DEFAULT_USER.strip("'").split()[2:]])[0] == 0
+        url = (f"redis://nq-producer:{spec[2].removeprefix('>')}@{c.get_container_host_ip()}:"
+               f"{c.get_exposed_port(6379)}/0")
+
+        async def hand_over(client):
+            return await StreamProducer(client, stream).enqueue(
+                _env("v1:fff", account="acl5", conv="room-5", source="src-5"))
+
+        first = await _probe(url, hand_over)
+        code, said = c.exec(["redis-cli", "--user", "restarts", "--pass", "x", "DEBUG", "LOADAOF"])
+        assert code == 0 and b"OK" in said, said
+        # It is not taken for a new arrival.
+        assert await _probe(url, hand_over) == first
 
 
 async def test_default_user_is_off(acl_redis):

@@ -1,8 +1,10 @@
-"""Let a group be erased whole: the record of an erasing under way, and the one way past the
-triggers that refuse a DELETE on append-only tables. No row is changed."""
+"""Let a group be erased whole: the record of an erasing under way, the one way past the triggers
+that refuse a DELETE on append-only tables, and no other unit's reading retired by it. No row is
+changed."""
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from alembic import op
 
 revision = "0238_unit_erasure"
@@ -19,11 +21,34 @@ LANGUAGE sql STABLE AS $$
     SELECT EXISTS (
         SELECT 1 FROM public.unit_erasure e
         JOIN pg_catalog.pg_class c ON c.oid = 'public.unit_erasure'::regclass
-                                  AND c.relowner = current_user::regrole
+                                  AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
         WHERE e.unit = current_setting('nora.erasing_unit', true)
           AND CASE WHEN of_unit IS NULL THEN places && e.names ELSE of_unit = e.unit END)
 $$
 """
+
+
+# A message that is deleted retires every reading it was read for, whoever's. The unit's own went
+# before its messages; another's stands on what that unit knows, and each row would be looked for.
+_RETIRES = """                IF TG_OP = 'DELETE' THEN
+                    PERFORM extraction_retire(OLD.id);"""
+_RETIRES_BUT_FOR_THIS = """                IF TG_OP = 'DELETE' THEN
+                    IF EXISTS (SELECT 1 FROM public.unit_erasure e
+                               JOIN pg_catalog.pg_class c
+                                 ON c.oid = 'public.unit_erasure'::regclass
+                                AND pg_catalog.pg_get_userbyid(c.relowner) = current_user
+                               WHERE e.unit = current_setting('nora.erasing_unit', true)) THEN
+                        RETURN OLD;
+                    END IF;
+                    PERFORM extraction_retire(OLD.id);"""
+
+
+def _replace(before: str, after: str) -> None:
+    written = op.get_bind().scalar(sa.text(
+        "SELECT pg_get_functiondef('public.extraction_source_changed()'::regprocedure)"))
+    if written.count(before) != 1:
+        raise RuntimeError("extraction_source_changed() is not as an earlier migration left it")
+    op.get_bind().exec_driver_sql(written.replace(before, after))
 
 
 def _acts(erasable: str) -> str:
@@ -67,6 +92,12 @@ def upgrade() -> None:
             rooms text[] NOT NULL,
             chats text[] NOT NULL,
             guilds text[] NOT NULL,
+            keys text[] NOT NULL,
+            handles text[] NOT NULL,
+            stretches jsonb NOT NULL,
+            spelled jsonb NOT NULL,
+            doubled text[] NOT NULL,
+            echoes jsonb NOT NULL,
             hashes text[] NOT NULL DEFAULT '{}',
             erased bigint NOT NULL DEFAULT 0,
             begun_at timestamptz NOT NULL DEFAULT now()
@@ -78,6 +109,7 @@ def upgrade() -> None:
             END IF;
         END $$""")
     op.execute(_ERASING)
+    _replace(_RETIRES, _RETIRES_BUT_FOR_THIS)
     op.execute(_acts(_may("OLD.unit", "to_jsonb(OLD)->>'origin_room'")))
     room = "OLD.platform || ':' || OLD.conversation_id"
     op.execute(_computer("computer_events", _may("OLD.unit", "OLD.scope", room)))
@@ -85,6 +117,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    _replace(_RETIRES_BUT_FOR_THIS, _RETIRES)
     op.execute(_acts(""))
     op.execute(_computer("computer_events", ""))
     op.execute(_computer("computer_exports", ""))

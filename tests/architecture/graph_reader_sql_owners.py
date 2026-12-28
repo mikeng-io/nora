@@ -253,12 +253,14 @@ WRITE_SQL_OWNERS = {
       for name in ("_links", "_withdrawn", "_parents", "_edges")),
     # Whoever runs Nora erases a unit at the host: the places and hashes of its rows, for their
     # deletion alone. Only counts are printed; nothing reaches a model.
-    ("nora.infra.sql.unit_tables", "Held._with"),
+    *(("nora.infra.sql.unit_places", name) for name in (
+        "_registry", "_spoken_in", "_private", "_stretches", "_doubled")),
     *(("nora.infra.sql.unit_erasure", name) for name in (
-        "_named", "_shared", "_scalar", "_text", "_hashes", "_lead_over", "_drop_made",
+        "_scalar", "_text", "_hashes", "_lead_over", "_drop_made",
         "SqlUnitErasure._read", "SqlUnitErasure._versions", "SqlUnitErasure._work_off",
-        "SqlUnitErasure._drop", "SqlUnitErasure.quicken", "SqlUnitErasure.count",
-        "SqlUnitErasure._hashes_of", "SqlUnitErasure.files_held",
+        "SqlUnitErasure._drop", "SqlUnitErasure.quicken", "SqlUnitErasure._counts",
+        "SqlUnitErasure._echoes", "SqlUnitErasure._hashes_of", "SqlUnitErasure.files_alone",
+        "SqlUnitErasure.files_held",
         "SqlUnitErasure.cited_elsewhere", "SqlUnitErasure.names_of")),
     ("nora.infra.sql.activity", "_promote"),
     ("nora.infra.sql.activity", "SqlActivityStore._coplay"),

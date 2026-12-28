@@ -17,12 +17,24 @@ that belongs to their other units. Only the host can do it; no page, tool or cha
 
 ## Before
 
-1. **Take its rooms and servers away**, in the web app under Manage or in `policy.toml`, and take the unit itself out
-   of `policy.toml`, `identity.toml` and `config.toml`. Leave the chat with Nora's account as well: a room she is still in
-   may be given back to her by somebody.
+1. **Take its rooms and servers away.** Where the groups are in the database, that is in the web app: Manage, the group,
+   each room and server. After `nora registry import` it is not enough to take them out of `policy.toml`, and no command
+   of the host does it. Otherwise take them out of `policy.toml`. Take the unit itself out of `policy.toml`,
+   `identity.toml` and `config.toml` too. Leave the chat with Nora's account as well: somebody may give her a room back
+   that she is still in, and what she sends there stays in the bridges' tables.
 2. **Start Nora again**, so that nothing she still holds in memory writes for the unit.
 3. **[Make a backup](backup-and-upgrade.md#take-a-backup).** It is the only way back, and a restore brings back
    everything of that moment, not this unit alone.
+4. **Give this command a login of its own for the queue.** Nora's may not delete what arrived. Write a new password as
+   `NORA_REDIS_ERASER_PASSWORD` into `.env`, or into `secret.toml` on a release host, of the letters, digits, `-` and `_`
+   alone (`openssl rand -hex 32`). No release creates Redis anew, so do it by hand, with the Compose files of the release.
+   Bridges keep what arrives in those seconds:
+
+   ```bash
+   docker compose up -d --no-deps redis
+   ```
+
+   Look at Nora's log afterwards. If it repeats `NOPERM`, start Nora again.
 
 ## Erase it
 
@@ -33,21 +45,45 @@ docker exec -it nora uv run --no-sync python -m nora units erase <key>
 ```
 
 It tells per table how many rows and earlier versions there are, how many files are the unit's own and how many others
-have too, and why it would refuse: the primary unit, a unit with a room or server in it, or one that a setting still
-names. An installation with [a login for each process](configuration.md) gives this command the login that migrates
-(`docker exec -e DATABASE_URL=…`), because no other one gets past the tables that refuse a deletion. Then:
+have too, what stays, and why it would refuse: the primary unit, a unit with a room or server in it, one that a settings
+file still names, or a login that may not do all of it. An installation with [a login for each process](configuration.md)
+gives this command the login that migrates (`-e DATABASE_URL=…`), because no other one gets past the tables that refuse
+a deletion. Then, with the queue's password read from where you wrote it and not typed:
 
 ```bash
-docker exec -it nora uv run --no-sync python -m nora units erase <key> --yes
+export NORA_REDIS_ERASER_PASSWORD="$(sed -n 's/^NORA_REDIS_ERASER_PASSWORD=//p' .env)"
+docker exec -it -e NORA_REDIS_ERASER_PASSWORD nora uv run --no-sync python -m nora units erase <key> --yes
+unset NORA_REDIS_ERASER_PASSWORD
 ```
 
 It asks for the key once more. Nora goes on meanwhile: each step is a small transaction. Stop it whenever you like and
-repeat the command; it goes on from what is left. At the end it counts again, and says `nothing of the unit is left`
-only when that count is zero; otherwise it says what is still there and fails. A file somebody sent within the last
+repeat the command; it goes on from what is left. At the end it counts again. What is still there it says, and fails.
+`nothing of the unit is left in the database` it says only when that count is zero and nothing stays of which nobody can
+tell whose it is. A file somebody sent within the last
 hour is kept that long, so repeat the command later when it says so.
 
 500,000 rows with 800,000 earlier versions took three minutes on a laptop, and no single step longer than about two
 seconds.
+
+Afterwards take the password out again and create Redis anew once more, so that nobody can delete arrivals.
+
+## A room that was another unit's too
+
+There each row is looked at by itself. It goes when it says this unit, or when it was written while this unit had the room.
+That is known from what `policy.toml` said at each start, from the earlier versions of the rooms in the database and from
+the rows of the room that say a unit. A right or a setting of the room is of whoever has the room now.
+
+What nobody can tell apart stays. The command counts it and names its tables, before and at the end, and the entry of the
+erasing keeps those counts:
+
+- rows without a unit from between the last record of the one unit in the room and the first one of the other;
+- rows that say an id and no platform, where a room of another platform has the same id;
+- rows without a unit in the tables that refuse every deletion: what her computer did, and her acts, from before each of
+  them had its unit;
+- what another unit's answers and notes in that room may repeat: Nora read what had been said there before. Those rows are
+  the other unit's.
+
+To be rid of those as well, erase the other unit too, or delete the rows by hand with somebody who can tell them.
 
 ## What stays in the database and the queue
 
@@ -57,6 +93,9 @@ seconds.
 | what a person is by themselves: name, accounts, look, consent, faces they refused | it is no unit's |
 | that calls of models were made, when and what they cost, without the unit | the sums of the installation |
 | who changed what kind of thing and when, without what and where | it stays known that something was changed |
+| the settings files as they were when accounts were taken over from them, named as `managed_operation` | they are everybody's |
+| that a reaction or a pin of another unit was about a message, without which one | it is theirs, and the message is gone |
+| what somebody asked under a public Instagram post | no unit is known of it |
 | in the queue, that each of its messages arrived: a key of the platform's own ids of room, message and sometimes sender, and no text | so that a bridge that sends its journal again brings none of it back |
 | one entry that this key was erased, when and how many rows | so that somebody can know it later |
 
@@ -77,4 +116,5 @@ such things there are.
 - **The files of the database and the queue on the disk.** Both write over what was deleted by and by. `VACUUM FULL`
   does it at once, and stops Nora for as long as it takes.
 - **Backups.** The one from before holds everything. Delete it, and older ones, once nobody will ask for the unit back;
-  until then the unit is not gone.
+  until then the unit is not gone. A restore leaves one more copy in the database server, `nora_before_restore_…`:
+  drop that too.

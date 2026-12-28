@@ -25,11 +25,13 @@ services:
       - NORA_REDIS_PRODUCER_PASSWORD=${NORA_REDIS_PRODUCER_PASSWORD:?set NORA_REDIS_PRODUCER_PASSWORD in .env}
       - NORA_REDIS_CONSUMER_PASSWORD=${NORA_REDIS_CONSUMER_PASSWORD:?set NORA_REDIS_CONSUMER_PASSWORD in .env}
       - NORA_REDIS_INSPECTOR_PASSWORD=${NORA_REDIS_INSPECTOR_PASSWORD:?set NORA_REDIS_INSPECTOR_PASSWORD in .env}
+      # Only while a unit is erased: whoever runs her, and no process of hers, may delete arrivals.
+      - NORA_REDIS_ERASER_PASSWORD=${NORA_REDIS_ERASER_PASSWORD:-}
     # Scoped ACLs (docs/design/platform/README.md §04): one user per role, all held
     # to the `nq:*` queue namespace — producers may only enqueue/dedupe, the
     # consumer claims/acks/inspects, the inspector reads for telemetry and
-    # ops. `default` is OFF: nothing authenticates into the unrestricted user
-    # anymore, and the acl file lives on tmpfs (same pattern as
+    # ops. `default` is OFF: nobody can log in as it. Redis loads its own file as that user,
+    # though, and drops what its rights do not cover, so it keeps every right. The acl file lives on tmpfs (same pattern as
     # alertmanager's bearer file below), chowned to the `redis` user the
     # image entrypoint drops to. Rebuild the file from env on every boot;
     # there is no runtime ACL persistence to drift.
@@ -39,8 +41,7 @@ services:
     # startup XGROUP CREATE MKSTREAM; the app's StreamReader creates the
     # same group if it wins the race, then XREADGROUP/XACK/XAUTOCLAIM plus
     # the inspector reads (XINFO/XRANGE/XPENDING both forms — `xpending` is
-    # the command name; there is no `xpending_range` command). XDEL is for
-    # `nora units erase`, which clears an erased unit's arrivals. Passwords
+    # the command name; there is no `xpending_range` command). Passwords
     # must stay URL-safe (the generated token_urlsafe charset): they land in
     # `user:pass@host` URLs and after `>` in these ACL lines.
     # NORA_ADDED_AGENTS in .env, which `nora instance prepare` writes, adds the users of the agents
@@ -62,12 +63,17 @@ services:
         'nora-redis: NORA_REDIS_INSPECTOR_PASSWORD must match [A-Za-z0-9_-]+
         (the generated secrets.token_urlsafe charset): it lands in a
         redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac &&
+        case "$$NORA_REDIS_ERASER_PASSWORD" in *[!A-Za-z0-9_-]*) echo
+        'nora-redis: NORA_REDIS_ERASER_PASSWORD must match [A-Za-z0-9_-]*
+        (the generated secrets.token_urlsafe charset)' >&2; exit 1 ;; esac &&
         printf '%s\n'
-        'user default off'
+        'user default off ~* &* +@all'
         "user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +ping"
-        "user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xdel +xgroup|create +time +ping"
+        "user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping"
         "user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping"
-        > /run/acl/users.acl &&${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&}
+        > /run/acl/users.acl &&${NORA_REDIS_ERASER_PASSWORD:+ printf '%s\n'
+        "user nq-eraser on >$$NORA_REDIS_ERASER_PASSWORD ~nq:in:* ~nq-*:in:* +xrange +xdel +ping"
+        >> /run/acl/users.acl &&}${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&}
         chown redis:redis /run/acl/users.acl &&
         exec docker-entrypoint.sh redis-server
         --aclfile /run/acl/users.acl

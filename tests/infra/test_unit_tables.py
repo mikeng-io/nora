@@ -9,8 +9,10 @@ import sqlalchemy as sa
 
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.history import HISTORY_TABLES
-from nora.infra.sql.unit_erasure import Erasing, SqlUnitErasure
+from nora.infra.sql.unit_erasure import SqlUnitErasure
+from nora.infra.sql.unit_places import Erasing, Stretch
 from nora.infra.sql.unit_tables import BY_HASH, ERASED, LOOSENED, NOTHING, STAYS, WHOLE
+from nora.policy import bound_in
 
 pytestmark = pytest.mark.asyncio
 
@@ -83,7 +85,7 @@ async def test_what_points_at_a_row_goes_before_it(rows) -> None:
 async def test_a_row_is_known_through_another_only_while_that_one_is_there() -> None:
     order = list(ERASED)
     for table, held in ERASED.items():
-        read = {parent for _, parent, _ in held.through} | (
+        read = {one.parent for one in held.through} | (
             {"memory_node"} if "memory_node" in held.own else set())
         for parent in read:
             assert order.index(table) < order.index(parent), (table, parent)
@@ -99,14 +101,23 @@ async def test_every_deletion_that_is_refused_is_one_an_erasing_may_do(rows) -> 
 
 
 async def test_every_condition_finds_rows_and_their_versions(rows) -> None:
-    erasing = Erasing("one", ("one",), ("signal:g",), ("g",), ("s",))
-    assert await SqlUnitErasure(rows.engine).count(erasing) == {}
+    room = ("room", "signal", "h")
+    erasing = Erasing(
+        "one", ("one",), ("signal:g",), ("g",), ("s",), revisions=("0" * 64,), doubled=("i",),
+        stretches=(Stretch(room, 1, 2, True), Stretch(room, 4, 9, False)),
+        spelled={room: ("h", "signal:h")})
+    erasure = SqlUnitErasure(rows.engine, bound_in)
+    assert await erasure.count(erasing) == {} == await erasure.unclear(erasing)
+    assert (await erasure.with_echoes(erasing)).echoes == {}
 
 
 async def test_no_condition_reads_a_column_that_is_not_there(rows) -> None:
     # Of a version a missing column is only empty, so Postgres itself would say nothing.
     columns = await _columns(rows)
     for table in {*ERASED, *LOOSENED} & set(HISTORY_TABLES):
-        for held in filter(None, (ERASED.get(table), table in LOOSENED and LOOSENED[table].where)):
-            read = set(re.findall(r"\b[tj]\.(\w+)", held.own)) | {own for own, _, _ in held.through}
+        for held in filter(None, (
+                ERASED.get(table), *(one.where for one in LOOSENED.get(table, ())))):
+            read = set(re.findall(r"\b[tj]\.(\w+)", " ".join((
+                held.own, *(f"{at.where} {at.only} {at.when}" for at in held.at)))))
+            read |= {one.column for one in held.through}
             assert read <= columns[table], table

@@ -5,10 +5,11 @@ from __future__ import annotations
 
 import json
 import os
-from collections.abc import AsyncIterator, Collection, Iterable
+from collections.abc import AsyncIterator, Callable, Iterable
 from typing import Any
 
 import redis.asyncio as aioredis
+from redis.exceptions import AuthenticationError, NoPermissionError
 
 from .envelope import Envelope
 
@@ -91,41 +92,62 @@ async def ensure_group(client: aioredis.Redis, stream: str, group: str = CONSUME
             raise
 
 
+#: Whose an arrival is, by its platform, its room and when it came: true for what is to go, None
+#: where nobody can tell.
+Whose = Callable[[str, str, int | None], bool | None]
+
+
 async def _entries_of(
-    client: aioredis.Redis, streams: Iterable[str], rooms: Collection[str],
-) -> AsyncIterator[tuple[str, list[Any]]]:
-    """The entries of these rooms (`platform:conversation`), page by page."""
+    client: aioredis.Redis, streams: Iterable[str], whose: Whose,
+) -> AsyncIterator[tuple[str, list[Any], int]]:
+    """The entries that are to go, page by page, and how many more nobody can tell."""
     for stream in streams:
         after = "-"
         while page := await client.xrange(stream, min=after, count=500):
-            found = []
+            found, unsure = [], 0
             for entry_id, fields in page:
                 try:
                     said = json.loads((fields or {}).get(b"e") or (fields or {}).get("e") or "")
-                    room = f"{said['platform']}:{said['conversation_id']}"
-                except (ValueError, KeyError, TypeError):
+                    came = said.get("received_ms")
+                    its = whose(said["platform"], said["conversation_id"],
+                                came if isinstance(came, int) else None)
+                except (ValueError, KeyError, TypeError, AttributeError):
                     continue  # it is set aside unread, and names no room
-                if room in rooms:
+                if its:
                     found.append(entry_id)
-            yield stream, found
+                unsure += its is None
+            yield stream, found, unsure
             last = page[-1][0]
             after = f"({last.decode() if isinstance(last, bytes) else last}"
 
 
-async def held_of_rooms(
-    client: aioredis.Redis, streams: Iterable[str], rooms: Collection[str],
-) -> int:
-    """How many entries of these rooms the streams hold, taken or not."""
-    return sum([len(found) async for _, found in _entries_of(client, streams, frozenset(rooms))])
+async def held_of_unit(
+    client: aioredis.Redis, streams: Iterable[str], whose: Whose,
+) -> tuple[int, int]:
+    """How many entries the streams hold that are to go, taken or not, and how many nobody can
+    tell."""
+    held = unsure = 0
+    async for _, found, others in _entries_of(client, streams, whose):
+        held, unsure = held + len(found), unsure + others
+    return held, unsure
 
 
-async def forget_rooms(
-    client: aioredis.Redis, streams: Iterable[str], rooms: Collection[str],
-) -> int:
+async def may_forget(client: aioredis.Redis, streams: Iterable[str]) -> bool:
+    """Whether this login may read the streams and delete from them. It deletes nothing."""
+    try:
+        for stream in streams:
+            await client.xrange(stream, count=1)
+            await client.xdel(stream, "0-0")
+    except (NoPermissionError, AuthenticationError):
+        return False
+    return True
+
+
+async def forget_unit(client: aioredis.Redis, streams: Iterable[str], whose: Whose) -> int:
     """Delete them. The key that says each arrived stays, with the platform's ids and no text, so
     that a bridge which sends its journal again brings none of them back."""
     gone = 0
-    async for stream, found in _entries_of(client, streams, frozenset(rooms)):
+    async for stream, found, _ in _entries_of(client, streams, whose):
         if found:
             gone += int(await client.xdel(stream, *found))
     return gone

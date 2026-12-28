@@ -339,6 +339,23 @@ class _PolicyFile(BaseModel):
         return value
 
 
+def bound_in(text: str) -> tuple[frozenset[str], dict[tuple[str, str], str]]:
+    """The units a policy file has, and the unit of each room and server by platform and id. For a
+    text that was read before, so nothing is refused; one that is no policy binds nothing."""
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError:
+        return frozenset(), {}
+    entries, units = data.get("conversations"), data.get("units")
+    default = _ConversationEntry.model_fields["unit"].default
+    places = {
+        (str(entry.get("platform", "")), named): str(entry.get("unit", default))
+        for entry in (entries if isinstance(entries, list) else []) if isinstance(entry, dict)
+        for named in (entry.get("id"), entry.get("guild"), *(entry.get("also_ids") or ()))
+        if isinstance(named, str)}
+    return frozenset(units if isinstance(units, dict) else ()) | {*places.values()}, places
+
+
 def load_policy(
     path: Path, *, channels: ChannelDirectory | None = None,
     discovery: DiscoveredRooms | None = None, source: bytes | None = None,

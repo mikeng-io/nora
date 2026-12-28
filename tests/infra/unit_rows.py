@@ -22,8 +22,9 @@ from nora.infra.sql.history import HISTORY_TABLES
 from nora.infra.sql.unit_tables import ERASED, LOOSENED
 from tests.conftest import _pg_database
 
-#: Whose words, wherever a column says who somebody is: the same people are in every unit.
-PERSON = "person-of-all"
+#: Who somebody is, wherever a column says it: the same person is in every unit, and is called as
+#: the one that goes is.
+PERSON = "wedding"
 _PEOPLE = {"person_id", "person", "subject_id", "sender_id", "created_by", "requester_person_id"}
 #: Tables whose rows outlive the unit, so that no words in them are its own.
 _SHARED = {"source_health", "model_call", "managed_operation", "config_revision"}
@@ -44,24 +45,26 @@ class MadeUnit:
 
     @property
     def chat(self) -> str:
-        return f"chat-{self.key}"
+        return f"chat-{self.key}."
 
     @property
     def words(self) -> str:
-        return f"words-of-{self.key}"
+        return f"words-of-{self.key}."
 
     @property
     def guild(self) -> str:
-        return f"guild-{self.key}"
+        return f"guild-{self.key}."
 
     @property
     def picture(self) -> str:
         return sha(f"picture-{self.key}")
 
-    def marks(self) -> tuple[str, ...]:
-        """No text of any table may have one of these once the unit is erased."""
-        return (f'"{self.key}"', self.chat, self.words, self.guild, self.picture,
-                str(uuid.uuid5(uuid.NAMESPACE_URL, self.key)))
+    def in_row(self, row: str) -> bool:
+        """Whether a row says anything of the unit; that a person is called so does not count."""
+        said = json.dumps(_without_people(json.loads(row)))
+        return any(mark in said for mark in (
+            f'"{self.key}"', self.chat, self.words, self.guild, self.picture,
+            str(uuid.uuid5(uuid.NAMESPACE_URL, self.key))))
 
     def value(self, table: str, column: str, kind: str) -> Any:
         """What stands in one column, by its name first and else by its type."""
@@ -87,22 +90,34 @@ class MadeUnit:
                 "chat_platform": "signal", "timestamp": _AT[:19]}.get(kind)
 
 
+def _without_people(said: Any) -> Any:
+    if isinstance(said, dict):
+        return {name: _without_people(one) for name, one in said.items()
+                if not (name in _PEOPLE and one == PERSON)}
+    return [_without_people(one) for one in said] if isinstance(said, list) else said
+
+
 def _named(unit: MadeUnit, table: str, column: str) -> Any:
     if table == "managed_operation" and column in ("snapshot", "detail"):
         return unit.words if column == "detail" else {
             "scope": {"kind": "unit", "id": unit.key}, "nickname": unit.words}
     if table == "bridge_action" and column == "request":
-        return {"room": unit.chat, "text": unit.words}
+        return {"target": {"kind": "group", "id": unit.chat}, "text": unit.words}
+    if table == "bridge_event" and column == "payload":
+        return {"handoff": {"unit": unit.key}, "words": unit.words}
+    if table == "computer_tasks" and column == "origin":
+        return {"platform": "signal", "conversation_id": unit.chat}
     if table == "source_health" and column == "registrations":
         return {unit.key: "id-of-nobody"}
     if table == "revision_blob" and column == "content":
-        return f'[[conversations]]\nid = "{unit.chat}"\nunit = "{unit.key}" # {unit.words}'
+        return (f'[[conversations]]\nplatform = "signal"\nid = "{unit.chat}"\n'
+                f'unit = "{unit.key}" # {unit.words}')
     if (table, column) in (("space", "native_id"), ("platform_address", "native_id")):
         return unit.guild if table == "space" else unit.chat
     if (table, column) in (("config_revision", "content_sha256"), ("revision_blob", "sha256")):
         return sha(f"settings-{unit.key}")
-    if (table, column) == ("instagram_summons", "message_id"):
-        return unit.at
+    if (table, column) == ("config_revision", "file"):
+        return "policy.toml"
     if (table, column) in (("unit_place", "id"), ("place_operation", "subject")):
         return str(uuid.uuid5(uuid.NAMESPACE_URL, unit.key))
     if table == "resource" and column == "kind":
@@ -117,8 +132,6 @@ def _named(unit: MadeUnit, table: str, column: str) -> Any:
         return f"operation-{unit.at}"
     if column == "scope" and table.startswith(("computer", "browser")):
         return computer_unit_scope(unit.key)
-    if table == "setting" and column in ("name", "text_value"):
-        return unit.key if column == "text_value" else f"setting-{unit.at}"
     if column == "work":
         return unit.key
     return {
@@ -187,8 +200,8 @@ async def fill(engine: AsyncEngine, units: list[MadeUnit]) -> None:
                     f"'{op}', to_jsonb(t), now(), {until} FROM {table} t"))
 
 
-#: The unit that a test erases, and two others with the same people.
-GOING, NEXT, LAST = MadeUnit("going", 11), MadeUnit("next", 22), MadeUnit("last", 33)
+#: The unit that a test erases, one that begins with its name, and a third.
+GOING, NEXT, LAST = MadeUnit("wedding", 11), MadeUnit("wedding-2", 22), MadeUnit("last", 33)
 
 
 @pytest.fixture(scope="module")
