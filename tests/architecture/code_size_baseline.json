@@ -537,9 +537,6 @@
   "file_lines": 1051,
   "internal_docstrings": 1
  },
- "tests/contract/test_roster_source_contract.py": {
-  "internal_docstrings": 1
- },
  "tests/contract/test_search_provider_contract.py": {
   "comment_blocks": 1,
   "internal_docstrings": 1
@@ -666,7 +663,7 @@
   "internal_docstrings": 3
  },
  "tests/integration/test_latency.py": {
-  "comment_blocks": 2
+  "comment_blocks": 1
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
