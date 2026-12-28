@@ -101,7 +101,7 @@ followed face**, never to one picture.
 |---|---|---|
 | **find** | the live pass | [recognition](../media/recognition.md#on-the-camera-of-a-live-call) finds the faces of the newest picture, one picture at a time, compares them and asks for consent |
 | **follow** | the live pass | joins each face to the followed face it continues, or begins a new one |
-| **mark** | the call host | draws round each face of that same picture who it is, or that she does not know them |
+| **mark** | the call host | draws round each face of that same picture its number and who it is, or that she does not know them |
 | **tell** | the call host | gives the speech model the marked picture and, when who is there has changed, one line in words |
 
 The talk never waits for it. A picture that is not marked within a short bound goes on plain, never
@@ -109,9 +109,10 @@ with the marks of an earlier one, and a plain picture says nothing of who is the
 
 **Following a face**
 
-- A face continues a followed one when it is near where that was **and** like what that was a moment
-  ago. So somebody who turns their head stays who they are, and somebody else in the same
-  seat does not become them. Where that is in doubt, it is a new face.
+- A face continues a followed one when it is **like** what that was a moment ago. A face too turned or too
+  blurred to compare continues the one that was **in its place**. So somebody who turns their
+  head stays who they are, also before a moving camera, and somebody else in the same seat does not
+  become them. Where that is in doubt, it is a new face.
 - **A name needs a *sure* answer that holds over several pictures**, because a name said aloud
   cannot be taken back. After that a face too turned or too blurred to compare says nothing against it.
 - **The name goes, and must be won again,** when the face is seen clearly and is not like its person,
@@ -125,9 +126,8 @@ with the marks of an earlier one, and a plain picture says nothing of who is the
 
 - **The words are what counts, a mark only says which face they mean.** Anybody can hold up a sign with
   a name on it, so a name that the words do not give is only something written in the picture.
-- The line says who is there now and what changed: who came, who came back and who left, and where
-  they are when there are several. Somebody who was named before in this call *comes back* and is no
-  news to be greeted. A head turned away is no change.
+- The line says who is there now, from left to right, who came back and who left. Somebody who was
+  named before in this call *comes back* and is no news to be greeted. A head turned away is no change.
 - Everybody without a name is somebody she does not know, in the mark as in the words, and nothing says why.
   *Nobody is there*, *somebody she does not know* and *she could not look* are three different things to be told.
 - **Knowing is not announcing.** She speaks as anybody does who sees somebody they know come in,
@@ -138,6 +138,9 @@ with the marks of an earlier one, and a plain picture says nothing of who is the
 - **It has a switch of its own**, off until the operator turns it on, and recognises only
   whom [consent](../media/consent.md) lets it.
 - **The caller sees the same marks** on the page, over their own picture, so a mistake shows at once.
+  They may also have all that was measured shown there, to see or to show others how it works. Those
+  are the real numbers and none is made up, they reach that page alone, and of somebody without a
+  name they never say whom they are like.
 - **A face settles nothing.** It proves neither who speaks nor whose call it is. That
   somebody else is there never makes her freer. A caller chooses where they take a call, so what the
   call may use is theirs, as in any private chat.

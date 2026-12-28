@@ -14,6 +14,7 @@ from aiohttp import WSCloseCode, WSMsgType, web
 from pydantic import TypeAdapter, ValidationError
 
 from nora.calls.adapters.door import CALLS_PATH
+from nora.calls.adapters.marking import marked
 from nora.calls.app.host_call import REQUEST_TOOL, HostCall, Limits
 from nora.calls.app.page_stream import (
     FROM_PAGE,
@@ -110,7 +111,7 @@ class CallHost:
                 call = HostCall(
                     page=page, held=held, speech=speech, limits=self._limits,
                     recalls=any(look.name == _MEMORY for look in opened.looks),
-                    knows_faces=opened.knows_faces)
+                    knows_faces=opened.knows_faces, mark=marked)
                 began = asyncio.get_running_loop().time()
                 reason = await call.run()
                 lasted = asyncio.get_running_loop().time() - began

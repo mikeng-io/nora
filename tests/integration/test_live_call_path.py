@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import io
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager, suppress
@@ -15,6 +16,7 @@ from typing import Any
 import aiohttp
 import pytest
 from aiohttp import web
+from PIL import Image
 
 from nora.agent.registry import ToolRegistry
 from nora.app.api import build_private_door
@@ -68,6 +70,7 @@ class Voice:
     def __init__(self) -> None:
         self.says: asyncio.Queue[Any] = asyncio.Queue()
         self.told: list[Any] = []
+        self.pictures: list[bytes] = []
         self.instructions, self.tools = "", ()
         self.down = False
 
@@ -86,7 +89,7 @@ class Voice:
         self.told.append(sound)
 
     async def see(self, jpeg: bytes) -> None:
-        self.told.append(jpeg)
+        self.pictures.append(jpeg)
 
     async def tell(self, text: str, *, answer: bool) -> None:
         self.told.append(text)
@@ -282,7 +285,30 @@ async def test_who_says_that_the_face_in_view_is_theirs_is_known_by_it_for_the_c
         [f"name-of-{PERSON}"], 0, False)
 
     await path.says(TurnOver())
-    await _told(path, f"(camera) In view: name-of-{PERSON}.")
+    await _told(path, f"(camera) In view: name-of-{PERSON} (marked 1).")
+
+
+async def test_the_model_is_given_the_picture_with_its_faces_marked_and_the_page_gets_them(path):
+    await path.until("opened")
+    out = io.BytesIO()
+    Image.new("RGB", (1000, 800), (90, 90, 90)).save(out, "JPEG")
+    picture = out.getvalue()
+    path.faces.faces[picture] = (
+        FoundFace((300, 200, 200, 200), 0.99, 200, 500.0, 0.1, (1.0,) + (0.0,) * 127),)
+    await path.page.send_str(json.dumps({
+        "type": "picture", "jpeg": base64.b64encode(picture).decode()}))
+    [face] = (await path.until("faces"))["faces"]
+    assert (face["name"], face["box"], face["likeness"]) == (None, [0.3, 0.25, 0.2, 0.25], None)
+
+    async def given() -> list[bytes]:
+        return [told for told in path.voice.pictures if told != picture]
+
+    [marked] = await _in_time(given)
+    with Image.open(io.BytesIO(marked)) as drawn:
+        assert drawn.size == (1000, 800)
+        red, _, blue = drawn.getpixel((301, 300))
+    assert red > 200 and blue < 120  # the side of the box round somebody she does not know
+    assert picture not in path.voice.pictures
 
 
 async def _looked(path: Path, picture: bytes) -> bool:
