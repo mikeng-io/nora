@@ -19,10 +19,11 @@ async def member_called(access: Any, unit: str, name: str) -> bool:
     """Whether a member of the unit may be meant by a name, the one the unit calls them by
     included."""
     for ref in await access.person_refs():
+        if unit not in await access.member_units(ref.person_id):
+            continue  # asked first, so another unit's names change nothing here
         here = await access.person_ref(ref.person_id, scope=Scope(ScopeKind.UNIT, unit))
         names = {ref.name, *ref.aliases, *((here.name, *here.aliases) if here else ())}
-        if (any(may_mean(name, called) for called in names)
-                and unit in await access.member_units(ref.person_id)):
+        if any(may_mean(name, called) for called in names):
             return True
     return False
 

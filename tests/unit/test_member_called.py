@@ -44,3 +44,11 @@ async def test_the_name_a_unit_calls_a_member_by_is_theirs_too() -> None:
     assert await member_called(services.access, PRIMARY, "captain")
     assert not await member_called(services.access, "another-unit", "captain")
     assert not await member_called(services.access, PRIMARY, BEN)  # known, and no member here
+
+
+async def test_a_name_of_another_unit_is_never_compared(tmp_path, monkeypatch) -> None:
+    compared: list[str] = []
+    monkeypatch.setattr("nora.app.composition_live_call.may_mean", lambda _said, called: bool(
+        compared.append(called)))
+    assert not await member_called(_files(tmp_path), PRIMARY, "Paul")
+    assert set(compared) == {"Ada Example", "Addie"}

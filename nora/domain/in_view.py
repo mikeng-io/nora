@@ -74,4 +74,4 @@ def may_mean(said: str, called: str) -> bool:
 
 
 def _words(name: str) -> list[str]:
-    return re.findall(r"\w+", unicodedata.normalize("NFKC", name).casefold())
+    return re.findall(r"[^\W_]+", unicodedata.normalize("NFKC", name).casefold())

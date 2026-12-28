@@ -715,7 +715,8 @@ async def test_a_name_that_is_checked_while_the_camera_goes_off_is_past(camera) 
 
 @pytest.mark.parametrize(("said", "called", "may"), [
     ("ada", "Ada Example", True), ("Example", "Ada Example", True), ("Ada", "Ada", True),
-    ("A.d.a", "Ada", True), ("大文", "陳大文", True), ("ＡＤＡ", "Ada", True),
+    ("A.d.a", "Ada", True),
+    ("Ada_", "Ada", True), ("大文", "陳大文", True), ("ＡＤＡ", "Ada", True),
     ("Ada from work", "Ada", False), ("Adam", "Ada", False), ("Paul", "Ada Example", False),
     ("·", "Ada", False),
 ])
