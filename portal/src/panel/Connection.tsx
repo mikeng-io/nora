@@ -83,7 +83,7 @@ export function Connect({ way, all, everything, others = false }: { way: Way; al
       {said && <Ended how={said} way={way} />}
       {why && !trying && !said && <p className="note bad"><span>{why}</span></p>}
       {(state === "yet" || state === "unwatched") && !trying && <p className="note"><span>{p(state === "yet" ? yetOf(way) : "con.unwatched")}</span></p>}
-      {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "llm" : "search"}.provider` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
+      {state === "unused" && !trying && <p className="note"><span>{p("con.unused")} <Link className="cp-go" to={`/panel/behaviour/${kind === "models" ? "model-provider" : "search-service"}` as never}>{p("con.choose")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>}
       {apart && <p className="note" role="status"><span>{p("con.tried", { name })}</span></p>}
       {trying && <Making key={trying} id={trying} own={own} way={way} onEnd={ended} />}
       {begins && (way.way === "paste" ? <Give way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} /> : <Elsewhere way={way} onBegun={begun} onSaid={setSaid} onLeave={wants ? undefined : () => setGiving(false)} />)}

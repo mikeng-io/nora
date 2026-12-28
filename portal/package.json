@@ -10,6 +10,7 @@
     "dev": "npm run contract && vite",
     "check": "npm run contract && tsc --noEmit && vitest run",
     "build": "npm run contract && vite build",
+    "check:browser": "npm run contract && vite build --outDir node_modules/.sample-dist --emptyOutDir --logLevel warn && vitest run --config vite.browser.config.ts",
     "preview": "vite preview",
     "documents:emit": "node --experimental-strip-types scripts/emit-document-schema.mjs"
   },
@@ -59,8 +60,10 @@
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.1",
     "ajv": "8.20.0",
+    "axe-core": "4.14.1",
     "jsdom": "31.3.0",
     "openapi-typescript": "7.13.0",
+    "playwright-core": "1.63.0",
     "tailwindcss": "4.3.5",
     "tw-animate-css": "1.5.0",
     "typescript": "5.9.3",

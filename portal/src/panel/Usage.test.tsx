@@ -60,7 +60,7 @@ test("what cost less than the smallest coin is not said to have cost nothing", a
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return { ...page, items: page.items.map((i) => ({ ...i, calls_without_price: 0, costs: [{ currency: "USD", amount: i.value === "talking" ? "0.00035" : "0.005", list_price: true }] })) }; } }));
   await open("usage", { until: ".dt" });
   const cost = (name: string) => cellsOf(name).at(-1);
-  expect([cost("Answering people"), cost("Reflecting")]).toEqual([expect.stringMatching(/^under US\$0\.01/), expect.stringMatching(/^US\$0\.01/)]);
+  expect([cost("Answering people"), cost("Reflection")]).toEqual([expect.stringMatching(/^under US\$0\.01/), expect.stringMatching(/^US\$0\.01/)]);
 });
 
 test("on her first day a cost at another price than the list's is not said to be at that", async () => {
@@ -95,17 +95,17 @@ test("a month that was used in private rooms alone tells their sum, and one with
 
 test("the page begins with what the month cost, against the month before by the same day, and what most of it went to", async () => {
   await open("usage", { until: ".cp-said" });
-  expect(said()).toMatch(/^December so far cost US\$\d+\.\d\d\. Until yesterday it was about as much as November by then\. Reflecting took \d+% of it\.$/);
+  expect(said()).toMatch(/^December so far cost US\$\d+\.\d\d\. Until yesterday it was about as much as November by then\. Reflection took \d+% of it\.$/);
   // It stands above the figures that it is made of.
   expect(main().querySelector(".cp-said")!.compareDocumentPosition(main().querySelector(".cp-figures")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   await choose("Month", "November 2026");
-  await sees(() => expect(said()).toMatch(/^November cost US\$\d+\.\d\d, about as much a day as October\. Reflecting took \d+% of it\.$/));
+  await sees(() => expect(said()).toMatch(/^November cost US\$\d+\.\d\d, about as much a day as October\. Reflection took \d+% of it\.$/));
 });
 
 test("a month is held against the one before only where that one was recorded", async () => {
   await answering(({ usage }) => ({ usage: (...of: Parameters<typeof usage>) => { const page = usage(...of); return of[0] === "2026-11" ? { ...page, items: [] } : page; } }));
   await open("usage", { until: ".cp-said" });
-  expect(said()).toMatch(/^December so far cost US\$\d+\.\d\d\. Reflecting took \d+% of it\.$/);
+  expect(said()).toMatch(/^December so far cost US\$\d+\.\d\d\. Reflection took \d+% of it\.$/);
 });
 
 test("how one month stands to the one before is told of days that both have, and not of what can't be compared", async () => {

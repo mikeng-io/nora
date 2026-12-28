@@ -69,7 +69,7 @@ test("a table says by which column it stands, begins with the most, and what is 
   // The one beside it has an order of its own.
   const prices = tableOf("What each model costs");
   await press(over("Tokens out", prices));
-  expect([column("What each model costs", 0), at.search.sort]).toEqual([["talker-large", "thinker-small", "hearer-2", "looker-1"], "cost"]);
+  expect([column("What each model costs", 0), at.search.sort]).toEqual([["talker-large", "thinker-small", "hearer/2", "looker-1"], "cost"]);
 });
 
 test("how Usage and the Overview are shown stands in the address, and what is not there falls back to what they show by themselves", async () => {

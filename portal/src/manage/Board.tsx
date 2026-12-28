@@ -68,6 +68,7 @@ export function Board({ stands, people, anyone, unit, rooms, places, open, onOpe
     <div className="reachw" ref={box}>
       <TooltipProvider delay={150}>
       <table className="reach" style={{ "--n": rooms.length } as CSSProperties} onKeyDown={walk}>
+        <caption className="sr">{parts([t("manage.people"), nameOf(unit)])}</caption>
         <colgroup><col />{rooms.map((r) => <col key={r.id} className="per" />)}</colgroup>
         <thead>
           {servers.some((g) => g.server) && (

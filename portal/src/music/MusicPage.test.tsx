@@ -79,8 +79,8 @@ test("what was played says how long it is, whose it is and who added it, and a p
   const at = document.body.appendChild(document.createElement("div")), root = createRoot(at), add = vi.fn(async () => true);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { networkMode: "always" } } })}><Played unit="u" revision="" add={add} /></QueryClientProvider>));
   await act(async () => { await vi.advanceTimersByTimeAsync(20); });
-  const told = [...at.querySelectorAll("button")].map((b) => [b.getAttribute("aria-label"), document.getElementById(b.getAttribute("aria-describedby")!)!.textContent]);
-  expect(told).toEqual([["Add Paper Boats again", "The Low Tide0:48 · Theo"], ["Add Kettle again", "1:05 · Nora's pick"]]);
+  const told = [...at.querySelectorAll("button")].map((b) => [".sr", "b", ".small"].map((part) => b.querySelector(part)!.textContent));
+  expect(told).toEqual([["Add again", "Paper Boats", "The Low Tide0:48 · Theo"], ["Add again", "Kettle", "1:05 · Nora's pick"]]);
   await act(async () => at.querySelectorAll("button")[1]!.click());
   expect(add.mock.calls).toEqual([["b"]]);
   await act(async () => root.unmount());
