@@ -26,6 +26,7 @@ from tests.fakes import FixedModelSource
 from tests.unit.test_engagement_pipeline import _build_pipeline, _drain, _FakeAdapter, _request
 
 ANSWER = "今晚七點半得，**唔使**帶嘢"
+SENT = "今晚七點半得，唔使帶嘢"  # as the room gets it
 REFUSED = "佢喺 +85298765432 嗰邊"  # a phone number never leaves
 RETRY = factory.build_retry_policy(timeout_seconds=30.0)
 
@@ -217,14 +218,16 @@ def _time_ends_at(monkeypatch, there: asyncio.Event) -> list[float]:
 
     async def wait_for(call, limit):
         limits.append(limit)
-        sending, over = asyncio.ensure_future(call), asyncio.ensure_future(there.wait())
-        await asyncio.wait({sending, over}, return_when=asyncio.FIRST_COMPLETED)
-        over.cancel()
-        if sending.done():
-            return sending.result()
-        sending.cancel()
-        await asyncio.gather(sending, return_exceptions=True)
-        raise TimeoutError
+        async with asyncio.timeout(None) as time:
+            async def end() -> None:
+                await there.wait()
+                time.reschedule(asyncio.get_running_loop().time())
+
+            ending = asyncio.ensure_future(end())
+            try:
+                return await call
+            finally:
+                ending.cancel()
 
     monkeypatch.setattr(agent_runner, "asyncio", SimpleNamespace(
         **{**vars(asyncio), "wait_for": wait_for}))
@@ -259,15 +262,16 @@ async def test_a_call_that_waits_too_long_before_the_wire_leaves_the_words_to_re
     room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER))
     late.set()
     await asyncio.sleep(0.05)  # The call was ended: what it waited for sends nothing afterwards.
-    assert len(room.texts) == 1 and trace.outcome == "recovered"
+    assert room.texts == [SENT] and trace.outcome == "recovered"
     assert _made(metrics, "not_sent") == 1
     assert limits == [12.0 - agent_runner.SEND_SECONDS]  # recovery keeps the time of one send
 
 
 async def test_a_call_that_waits_within_its_time_sends_the_answer(monkeypatch):
     _slow_first(monkeypatch, partial(asyncio.sleep, 0.05))
+    monkeypatch.setattr(agent_runner, "seconds_left", lambda: 60.0)
     room, metrics, trace, _ = await _turn(ScriptedModel(ANSWER))
-    assert len(room.texts) == 1 and trace.outcome == TOOL_DELIVERY_OUTCOME
+    assert room.texts == [SENT] and trace.outcome == TOOL_DELIVERY_OUTCOME
     assert _made(metrics, "sent") == 1
 
 
@@ -276,7 +280,9 @@ async def test_a_call_ended_on_the_wire_is_not_repeated(monkeypatch):
 
     class Hanging(Room):
         async def send(self, **kwargs: Any) -> SendResult:
-            await super().send(**kwargs)
+            sent = await super().send(**kwargs)
+            if len(self.texts) > 1:
+                return sent
             on_the_wire.set()
             return await asyncio.Event().wait()
 
