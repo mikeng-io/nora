@@ -17,6 +17,15 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import HOT_TOOLS
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MediaDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import AdapterHealth
@@ -170,13 +179,22 @@ def _tools(policy, persons, store, *, reader=..., adapters=None, rosters=None,
     lineage = replace(lineage, _by_id={
         (facts.platform, cid): facts for facts in lineage.rooms for cid in facts.ids})
     tools = build_tools(
-        store=store, conversation_id=conversation_id,
-        conversation_type=conversation_type, persons=persons,
-        deliverer=SinkSender(), metrics=metrics or Metrics(),
-        room=room, rooms=reader, lineage=lineage,
-        clock=lambda: NOW,
-        profile_reader=profile_reader, media_join=media_join,
-    )
+                deps=ToolDeps(
+                        turn=TurnDeps(
+                                store=store, conversation_id=conversation_id,
+                                conversation_type=conversation_type, persons=persons,
+                                deliverer=SinkSender(), metrics=metrics or Metrics(), room=room,
+                            ),
+                        collaborators=ToolCollaborators(
+                                        media=MediaDeps(media_join=media_join),
+                                        memory=MemoryDeps(
+                                                    lineage=lineage, profile_reader=profile_reader,
+                                                ),
+                                        conversation=ConversationDeps(rooms=reader),
+                                        runtime=RuntimeDeps(clock=lambda: NOW),
+                                    ),
+                    ),
+            )
     return {t.tool_name: t for t in tools}
 
 

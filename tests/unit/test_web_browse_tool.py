@@ -18,6 +18,12 @@ from openai import AsyncOpenAI
 from nora.agent import web_browse
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.agent.web_browse import BrowseSettings, WebBrowseRunner
 from nora.app.computer_dispatch import ComputerToolDispatch
 from nora.app.computer_queue import ComputerAdmission, current_segment
@@ -45,12 +51,19 @@ ROOM = "generated-room"
 UNIT = "generated-unit"
 
 
-def registry_for(browser, manager, admission, *, unit=UNIT, **kwargs):
+def registry_for(browser, manager, admission, *, unit=UNIT):
     return ToolRegistry(
-        unit_for=lambda *_: unit, computer=FakeSandboxRuntime(),
-        blobs=FakeBlobStore(), computer_events=FakeComputerEventStore(),
-        computer_admission=admission, browser_manager=manager, browser=browser,
-        **kwargs,
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=FakeSandboxRuntime(),
+                computer_events=FakeComputerEventStore(),
+                computer_admission=admission,
+                browser_manager=manager,
+                browser=browser,
+            ),
+            runtime=RuntimeDeps(unit_for=lambda *_: unit),
+        ),
     )
 
 

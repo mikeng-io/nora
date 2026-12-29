@@ -17,6 +17,12 @@ import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    LocationDeps,
+    MediaDeps,
+    ToolCollaborators,
+)
 from nora.app.summons import SUMMONS_WEB_SEARCHES, SummonsOccasion
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.summons import MAX_ITEMS_SHOWN, SummonsCard
@@ -172,15 +178,25 @@ class World:
         identity.write_text(_IDENTITY)
         self.persons = load_persons(identity)
         self.doctrine = DoctrineStore(
-            DOCTRINE_DIR, canary="CANARY-7f3a", strict=True,
-            tool_names=ToolRegistry().tool_names(), metrics=self.metrics,
+            DOCTRINE_DIR,
+            canary="CANARY-7f3a",
+            strict=True,
+            tool_names=ToolRegistry().tool_names(),
+            metrics=self.metrics,
         )
         self.registry = ToolRegistry(
-            vision=self.vision, blobs=self.blobs, video_readings=self.videos,
-            descriptions=self.descriptions, media_store=self.media_objects,
-            describe_models={"image": "test/image-model", "video": "test/video-model"},
-            rooms=_Explode("room directory"),
-            relay=_relay(), mobility=_Explode("mobility store"),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(
+                    vision_source=self.vision,
+                    blob_store=self.blobs,
+                    video_readings=self.videos,
+                    media_store=self.media_objects,
+                    describe_models={"image": "test/image-model", "video": "test/video-model"},
+                ),
+                location=LocationDeps(mobility=_Explode("mobility store")),
+                conversation=ConversationDeps(rooms=_Explode("room directory"), relay=_relay()),
+            ),
+            descriptions=self.descriptions,
         )
         self.client = InstagramSummonsClient(base_url=url, timeout_seconds=5)
         self.seen: dict[str, Any] = {}
@@ -194,14 +210,22 @@ class World:
         status, body = self.fake.post
         self.fake.post = (status, {**body, "items": list(items)})
 
-    def occasion(self, *, media_read_seconds: float | None = None,
-                 media_item_seconds: float | None = None,
-                 clock: Any = None,
-                 turns: list[ScriptedTurn] | None = None) -> SummonsOccasion:
+    def occasion(
+        self,
+        *,
+        media_read_seconds: float | None = None,
+        media_item_seconds: float | None = None,
+        clock: Any = None,
+        turns: list[ScriptedTurn] | None = None,
+    ) -> SummonsOccasion:
         self.runner = FakeAgentRunner(
-            turns if turns is not None else [ScriptedTurn(
-                tool_calls=[("message_send", {"text": REPLY})],
-            )],
+            turns
+            if turns is not None
+            else [
+                ScriptedTurn(
+                    tool_calls=[("message_send", {"text": REPLY})],
+                )
+            ],
             on_call=self.seen.update,
         )
         extra: dict[str, float] = {}
@@ -210,13 +234,22 @@ class World:
         if media_item_seconds is not None:
             extra["media_item_seconds"] = media_item_seconds
         return SummonsOccasion(
-            client=self.client, ledger=self.ledger,
+            client=self.client,
+            ledger=self.ledger,
             summoners=PersonsSubjectIndex(self.persons, _Explode("room policy")),  # type: ignore[arg-type]
-            persons=self.persons, doctrine_store=self.doctrine, registry=self.registry,
-            runner=self.runner, metrics=self.metrics, canary="CANARY-7f3a",
-            handle="noraexample", mode="dry_run", max_age=timedelta(minutes=60),
+            persons=self.persons,
+            doctrine_store=self.doctrine,
+            registry=self.registry,
+            runner=self.runner,
+            metrics=self.metrics,
+            canary="CANARY-7f3a",
+            handle="noraexample",
+            mode="dry_run",
+            max_age=timedelta(minutes=60),
             limits={"turns": 8, "total_tokens": 64000, "output_tokens": 8000},
-            timeout_seconds=30, clock=clock or (lambda: NOW), **extra,
+            timeout_seconds=30,
+            clock=clock or (lambda: NOW),
+            **extra,
         )
 
     def post_block(self) -> str:
@@ -224,7 +257,9 @@ class World:
         every reading must be, and nowhere else."""
         text = self.seen["tag_message"]
         found = re.search(
-            r'<social_post source="the instagram post"[^>]*>(.*?)</social_post>', text, re.S,
+            r'<social_post source="the instagram post"[^>]*>(.*?)</social_post>',
+            text,
+            re.S,
         )
         assert found, text
         return found.group(1)

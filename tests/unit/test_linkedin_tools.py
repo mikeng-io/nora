@@ -13,6 +13,10 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.domain.models import PersonRef
 from nora.infra.social import SocialRouter
 from nora.obs.metrics import Metrics
@@ -60,7 +64,9 @@ def _specs(linkedin, **turn) -> tuple:
         persons=_Persons(),
         tagger=MILES,
     )
-    return ToolRegistry(social=linkedin).specs(
+    return ToolRegistry(
+            collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=linkedin)),
+        ).specs(
         store=_NoStore(),
         conversation_id="g1",
         conversation_type="group",
@@ -278,7 +284,13 @@ async def test_switched_off_is_not_set_up_and_sends_nothing(tool, kwargs):
         persons=_Persons(),
         tagger=MILES,
     )
-    specs = ToolRegistry(social=SocialRouter(default=x_only, linkedin_enabled=False)).specs(
+    specs = ToolRegistry(
+        collaborators=ToolCollaborators(
+            social_web=SocialWebDeps(
+                social_source=SocialRouter(default=x_only, linkedin_enabled=False)
+            ),
+        ),
+    ).specs(
         store=_NoStore(),
         conversation_id="g1",
         conversation_type="group",

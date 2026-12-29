@@ -7,6 +7,10 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.infra.social import (
     EXCEPTION_ROUTES,
     InstagramSocialClient,
@@ -607,7 +611,9 @@ async def test_an_unreadable_roster_makes_a_handle_story_unavailable(persons, br
         persons=persons,
         tagger=persons.by_person["p_quinn"],
     )
-    specs = ToolRegistry(social=router).specs(
+    specs = ToolRegistry(
+                collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=router)),
+            ).specs(
         store=_NoStore(),
         conversation_id="g1",
         conversation_type="group",

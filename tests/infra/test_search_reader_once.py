@@ -13,6 +13,13 @@ import pytest
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
@@ -105,11 +112,24 @@ class _World:
                 frozenset({f"account-{STAYS}"}), frozenset({f"account-{LEAVES}"}))}),
         )
         return {spec.name: spec.call for spec in build_tool_specs(
-            store=None, conversation_id=ROOM, conversation_type="group", room=room,
-            persons=self.access.persons_view(), deliverer=SinkSender(), metrics=Metrics(),
-            clock=lambda: NOW, pass_scope=scope, graph_retrieval=wire.graph_read_tools(
-                self.scenario.engine, self.access, _LINEAGE, FakeQueryEmbedder(), None),
-        )}
+                                                    deps=ToolDeps(
+                                                        turn=TurnDeps(
+                                                            store=None,
+                                                            conversation_id=ROOM,
+                                                            conversation_type="group",
+                                                            room=room,
+                                                            persons=self.access.persons_view(),
+                                                            deliverer=SinkSender(),
+                                                            metrics=Metrics(),
+                                                            pass_scope=scope,
+                                                        ),
+                                                        collaborators=ToolCollaborators(
+                                                            memory=MemoryDeps(graph_retrieval=wire.graph_read_tools(
+                self.scenario.engine, self.access, _LINEAGE, FakeQueryEmbedder(), None)),
+                                                            runtime=RuntimeDeps(clock=lambda: NOW),
+                                                        ),
+                                                    ),
+                                                )}
 
 
 @pytest.fixture

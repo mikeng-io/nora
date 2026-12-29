@@ -26,6 +26,7 @@ import pytest
 from nora.access import IdentityAccess
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import MemoryDeps, ToolCollaborators
 from nora.app.runtime import BackgroundTasks
 from nora.doctrine.loader import Doctrine
 from nora.domain.decision_log import DecisionLogRecorder
@@ -408,10 +409,9 @@ async def test_deferring_ships_the_hot_set_the_loader_and_the_catalogue():
     `ToolSurface`, so they cannot disagree about what was deferred."""
     from nora.agent.catalog.groups import HOT_TOOLS, LOADER_TOOL
 
-    registry = ToolRegistry(engagement_graph_retrieval=object(), intention_admission=object())
+    mem = MemoryDeps(engagement_graph_retrieval=object(), intention_admission=object())
     pipeline, _metrics, _record_store, background = _build_pipeline(
-        defer_tools=True, tool_registry=registry,
-    )
+        defer_tools=True, tool_registry=ToolRegistry(collaborators=ToolCollaborators(memory=mem)))
     await pipeline.run(_request())
     await _drain(background)
     call = pipeline._runner.calls[-1]

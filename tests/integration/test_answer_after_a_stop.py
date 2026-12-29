@@ -192,7 +192,7 @@ async def test_a_stop_while_the_note_is_written_is_kept_as_the_end_of_the_turn(s
 async def test_a_turn_that_did_something_elsewhere_is_not_run_again(scenes, monkeypatch, how):
     scene = await scenes("group", ({"text": "Fixture relay", "room": SECOND}, ANSWER))
     scene.model.hold.set()
-    relay = scene.nora.runner._engagement._tool_registry._relay
+    relay = scene.nora.runner._engagement._tool_registry._deps.conversation.relay
     await _ended(scene, how, _hang(monkeypatch, relay, "_speak", after=True))
     assert len(scene.relayed) == 1
 
@@ -377,7 +377,7 @@ async def test_a_turn_that_hung_until_its_deadline_is_not_run_again(scenes, room
 
 def _acts(monkeypatch: Any, scene: Scene) -> Any:
     """Something she does for good, by the tool that both rooms have."""
-    relay = scene.nora.runner._engagement._tool_registry._relay
+    relay = scene.nora.runner._engagement._tool_registry._deps.conversation.relay
 
     async def send(**_: Any) -> dict[str, str]:
         scene.relayed.append("generated")

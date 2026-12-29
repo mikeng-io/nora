@@ -12,6 +12,10 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.domain.models import PersonRef
 from nora.obs.metrics import Metrics
 from nora.testing import FakeSocialProvider
@@ -50,7 +54,9 @@ def _specs(social) -> tuple:
         persons=_Persons(),
         tagger=MILES,
     )
-    return ToolRegistry(social=social).specs(
+    return ToolRegistry(
+            collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=social)),
+        ).specs(
         store=_NoStore(),
         conversation_id="g1",
         conversation_type="group",

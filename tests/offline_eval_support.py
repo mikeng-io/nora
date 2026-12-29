@@ -215,15 +215,29 @@ def build_eval_tool_registry(
     extra: dict[str, Any] = {}
     if clock is not None:
         extra["clock"] = clock
+    from nora.agent.tool_deps import (
+        ConversationDeps,
+        LocationDeps,
+        RuntimeDeps,
+        SocialWebDeps,
+        ToolCollaborators,
+    )
+
     return ToolRegistry(
-        search=CannedSearchProvider(),
-        route=cast(Any, CannedRouteSource()),
-        presence=CannedPresenceReader(),
-        circles=(Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),),
-        # Production-shaped object reads distinguish an empty room from a missing store.
-        observations=observations,
+        collaborators=ToolCollaborators(
+            location=LocationDeps(
+                route_source=cast(Any, CannedRouteSource()),
+                presence_source=CannedPresenceReader(),
+                presence_circles=(
+                    Circle(circle_id=EVAL_CIRCLE_ID, person_ids=frozenset({_EVAL_PERSON_ID})),
+                ),
+            ),
+            social_web=SocialWebDeps(search_source=CannedSearchProvider()),
+            # Production-shaped object reads distinguish an empty room from a missing store.
+            conversation=ConversationDeps(observations=observations),
+            runtime=RuntimeDeps(**extra),
+        ),
         plugins=canned_plugin_tools(plugins),
-        **extra,
     )
 
 

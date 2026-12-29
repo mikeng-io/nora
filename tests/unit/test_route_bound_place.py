@@ -9,6 +9,14 @@ from datetime import UTC, datetime
 
 import pytest
 
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
 from nora.domain.mobility import DerivedPlace
@@ -49,17 +57,34 @@ class _Routes:
                 "distance_meters": 9000, "legs": [], "note": "Say the time."}
 
 
-def _turn(persons, routes, mobility, *, circles=None, members=(MILES, GRANT), people=None,
-          elsewhere=(), **more):
+def _turn(
+    persons, routes, mobility, *, circles=None, members=(MILES, GRANT), people=None,
+    elsewhere=(), unit_places=None, unit_for=None,
+):
     """One turn's tools, built once, so a read's names reach `route_search`."""
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=members),
-        presence_circles=circles or (_circle(persons),),
-        lineage=room_lineage(persons, "g", circles=circles or (_circle(persons),),
-                             people=people, elsewhere=elsewhere),
-        mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC), **more,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None, conversation_id="g", conversation_type="group",
+                persons=persons, deliverer=None, metrics=Metrics(),
+                room=_room(persons, members=members),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=circles or (_circle(persons),),
+                    mobility=mobility,
+                    route_source=routes,
+                    unit_places=unit_places,
+                ),
+                memory=MemoryDeps(
+                    lineage=room_lineage(
+                        persons, "g", circles=circles or (_circle(persons),),
+                        people=people, elsewhere=elsewhere,
+                    ),
+                ),
+                runtime=RuntimeDeps(unit_for=unit_for, clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     by = {s.name: s.call for s in specs}
     return by["routine_read"], by["route_search"]
@@ -221,12 +246,24 @@ async def test_the_words_are_matched_without_case_and_echoed_as_she_gave_them(pe
 
 def _location_query_turn(persons, routes, mobility):
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),),
-        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
-        mobility=mobility, route_source=routes, clock=lambda: NOW.astimezone(UTC),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=_room(persons, members=(MILES, GRANT)),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=(_circle(persons),), mobility=mobility, route_source=routes
+                ),
+                memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(_circle(persons),))),
+                runtime=RuntimeDeps(clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     by = {s.name: s.call for s in specs}
     return by["location_query"], by["route_search"]
@@ -266,14 +303,27 @@ async def test_a_saved_place_wins_over_a_bound_name_of_the_same_words(persons):
                             1.0, "Home", "l360-home")
     routes = _Routes()
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),),
-        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
-        mobility=_Mobility(places=[labelled], by_id={SECOND: labelled}),
-        route_source=routes, presence_source=_Presence(),
-        clock=lambda: NOW.astimezone(UTC),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=_room(persons, members=(MILES, GRANT)),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=(_circle(persons),),
+                    mobility=_Mobility(places=[labelled], by_id={SECOND: labelled}),
+                    route_source=routes,
+                    presence_source=_Presence(),
+                ),
+                memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(_circle(persons),))),
+                runtime=RuntimeDeps(clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     by = {s.name: s.call for s in specs}
     await by["routine_read"](TUESDAY, 19, 23, name="Chi")

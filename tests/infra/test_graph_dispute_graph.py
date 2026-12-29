@@ -9,6 +9,12 @@ every graph read sees (`visible_to_reads`).
 import sqlalchemy as sa
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, FORGET_REQUEST
@@ -29,15 +35,31 @@ from tests.test_room_tools import _call, _NullStore
 
 def _dispute(engine, *, speaker: str = _PERSON):
     room = Room(
-        platform="signal", conversation_id=_ROOM, roster_source=None,
+        platform="signal",
+        conversation_id=_ROOM,
+        roster_source=None,
         tagger=PersonRef(speaker, "Generated"),
     )
     built = build_tools(
-        store=_NullStore(), conversation_id=_ROOM, conversation_type="group",
-        persons=None, deliverer=SinkSender(), metrics=Metrics(), room=room,
-        question="", context_window=40,
-        supplied_unit=_UNIT, graph_retrieval=object(),
-        memory_intake=memory_intake(engine, _registration()),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=_NullStore(),
+                conversation_id=_ROOM,
+                conversation_type="group",
+                persons=None,
+                deliverer=SinkSender(),
+                metrics=Metrics(),
+                room=room,
+                question="",
+                context_window=40,
+                supplied_unit=_UNIT,
+            ),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(
+                    graph_retrieval=object(), memory_intake=memory_intake(engine, _registration())
+                ),
+            ),
+        ),
     )
     return {t.tool_name: t for t in built}["graph_dispute"]
 

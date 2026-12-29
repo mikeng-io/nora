@@ -8,6 +8,11 @@ from typing import Any
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.domain.models import PersonRef
 from nora.infra.search import FetchChain, FirecrawlFetcher
 from nora.obs.metrics import Metrics
@@ -91,14 +96,24 @@ class _FakePages:
         return [k for k in dict.fromkeys(keys) if k not in held]
 
 
-def _tools(*, search=None, metrics: Metrics | None = None,
-           fetch=None, blobs=None, pages=None, **turn) -> dict:
+def _tools(
+    *, search=None, metrics: Metrics | None = None, fetch=None, blobs=None, pages=None, **turn
+) -> dict:
     registry = ToolRegistry(
-        search=search, fetch=fetch, blobs=blobs, fetched_pages=pages)
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=blobs),
+            social_web=SocialWebDeps(search_source=search, fetch_source=fetch, fetched_pages=pages),
+        ),
+    )
     specs = registry.specs(
-        store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(MILES), deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=_room(), **turn,
+        store=_FakeStore(),
+        conversation_id="g1",
+        conversation_type="group",
+        persons=_FakePersons(MILES),
+        deliverer=SinkSender(),
+        metrics=metrics or Metrics(),
+        room=_room(),
+        **turn,
     )
     return {spec.name: spec.call for spec in specs}
 

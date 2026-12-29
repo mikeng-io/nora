@@ -30,10 +30,6 @@ from nora.agent.catalog.groups import (
 )
 from nora.agent.plugins import Plugin, extend_catalogue
 from nora.agent.tool_deps import (
-    COLLABORATOR_FIELD_ROUTES,
-    ComputerDeps,
-    ConversationDeps,
-    LocationDeps,
     MediaDeps,
     MemoryDeps,
     RuntimeDeps,
@@ -41,7 +37,6 @@ from nora.agent.tool_deps import (
     ToolCollaborators,
     ToolDeps,
     TurnDeps,
-    collaborators_from_kwargs,
 )
 from nora.agent.toolkit.clock import utc_now
 from nora.agent.tools import build_tool_specs
@@ -71,26 +66,6 @@ log = logging.getLogger("nora.agent.registry")
 # Exclude Strands-injected names from model argument checks. tool_context is fixed because the
 # adapter always passes context=True for that parameter.
 _SPECIAL_TOOL_PARAMS: frozenset[str] = frozenset({"self", "cls", "agent", "tool_context"})
-
-# Short constructor names accepted alongside the canonical per-area dataclass fields.
-_REGISTRY_ALIASES: Mapping[str, str] = {
-    "route": "route_source",
-    "vision": "vision_source",
-    "blobs": "blob_store",
-    "search": "search_source",
-    "fetch": "fetch_source",
-    "social": "social_source",
-    "presence": "presence_source",
-    "circles": "presence_circles",
-    "giphy": "giphy_source",
-    "reaction": "reaction_picker",
-}
-
-_REGISTRY_ATTR_MAP: Mapping[str, tuple[str, str]] = {
-    **{f"_{name}": route for name, route in COLLABORATOR_FIELD_ROUTES.items()},
-    **{f"_{alias}": COLLABORATOR_FIELD_ROUTES[target]
-       for alias, target in _REGISTRY_ALIASES.items()},
-}
 
 
 def _opening(description: str) -> str:
@@ -166,13 +141,6 @@ class ToolRegistry:
         self,
         *,
         collaborators: ToolCollaborators | None = None,
-        media: MediaDeps | None = None,
-        computer_deps: ComputerDeps | None = None,
-        location: LocationDeps | None = None,
-        memory: MemoryDeps | None = None,
-        social_web: SocialWebDeps | None = None,
-        conversation: ConversationDeps | None = None,
-        runtime: RuntimeDeps | None = None,
         # The enabled plugins' tools, `(plugin, sources)` (`nora.app.plugins.plugin_tools`).
         plugins: Sequence[tuple[Plugin, Any]] = (),
         descriptions: MediaDescriptionStore | None = None,
@@ -180,22 +148,12 @@ class ToolRegistry:
         mcp_tools: Mapping[str, McpToolGroup] | None = None,
         mcp_act_envelope: Any = None,
         budget_overrides: Mapping[str, int] | None = None,
-        **kwargs: Any,
     ) -> None:
-        raw = collaborators_from_kwargs(
-            collaborators=collaborators,
-            media=media,
-            computer_deps=computer_deps,
-            location=location,
-            memory=memory,
-            social_web=social_web,
-            conversation=conversation,
-            runtime=runtime,
-            aliases=_REGISTRY_ALIASES,
-            **kwargs,
+        deps = _normalize_collaborators(
+            collaborators if collaborators is not None else ToolCollaborators(),
+            descriptions=descriptions,
         )
-        deps = _normalize_collaborators(raw, descriptions=descriptions)
-        super().__setattr__("_deps", deps)
+        self._deps = deps
         self._budget_overrides = dict(budget_overrides or {})
         self._withheld = _compute_withheld(deps)
         self._plugins = tuple(plugins)
@@ -209,29 +167,6 @@ class ToolRegistry:
         if self._plugins:
             # Build the surface once now, so a plugin that emits a tool it may not stops startup.
             self.tool_param_names()
-
-    def __getattr__(self, name: str) -> Any:
-        route = _REGISTRY_ATTR_MAP.get(name)
-        if route is None:
-            raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
-        deps = self.__dict__.get("_deps")
-        if deps is None:
-            raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
-        group_name, field_name = route
-        return getattr(getattr(deps, group_name), field_name)
-
-    def __setattr__(self, name: str, value: Any) -> None:
-        route = _REGISTRY_ATTR_MAP.get(name)
-        if route is not None:
-            group_name, field_name = route
-            deps = self.__dict__["_deps"]
-            group = getattr(deps, group_name)
-            super().__setattr__(
-                "_deps",
-                replace(deps, **{group_name: replace(group, **{field_name: value})}),
-            )
-            return
-        super().__setattr__(name, value)
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()) -> Mapping[str, int]:
         """Admit only allowed MCP budgets because guard vetoes show the model every key."""

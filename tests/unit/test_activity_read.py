@@ -9,6 +9,10 @@ import pytest
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
+from nora.agent.tool_deps import (
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.app.wake_floor import WakeRoomFloor
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
@@ -60,15 +64,19 @@ async def test_unwired_or_unreadable_never_means_idle(failed):
     )
     metrics = Metrics()
     tools = build_tool_specs(
-        store=None,
-        conversation_id="room",
-        conversation_type="group",
-        persons=persons,
-        deliverer=None,
-        metrics=metrics,
-        room=room,
-        supplied_unit="generated",
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=None,
+                        conversation_id="room",
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=None,
+                        metrics=metrics,
+                        room=room,
+                        supplied_unit="generated",
+                    ),
+                ),
+            )
     for spec in tools:
         if spec.name not in {"activity_read", "activity_query"}:
             continue

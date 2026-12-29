@@ -5,6 +5,13 @@ from pathlib import Path
 
 import pytest
 
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.config import load
 from nora.doctrine.loader import DoctrineError, DoctrineStore, identity_name, parse_section
 from nora.obs.metrics import Metrics
@@ -167,9 +174,7 @@ async def test_transcript_search_names_the_speaker_and_read_uses_her_id(
         persons=persons,
         tagger=person,
     )
-    window = tuple(
-        await record.recent(conversation_id="generated-room", limit=10)
-    )
+    window = tuple(await record.recent(conversation_id="generated-room", limit=10))
     common = {
         "store": record,
         "conversation_id": "generated-room",
@@ -182,19 +187,26 @@ async def test_transcript_search_names_the_speaker_and_read_uses_her_id(
     }
     if builder == "registry":
         registry = ToolRegistry(
-            display_name=cfg.doctrine.display_name,
-            clock=lambda: now,
-            graph_retrieval=StaticTranscriptGraph(),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(graph_retrieval=StaticTranscriptGraph()),
+                runtime=RuntimeDeps(display_name=cfg.doctrine.display_name, clock=lambda: now),
+            ),
         )
         tools = {t.name: t.call for t in registry.specs(**common)}
     else:
         tools = {
             t.tool_name: t._tool_func
             for t in build_tools(
-                **common,
-                display_name=cfg.doctrine.display_name,
-                clock=lambda: now,
-                graph_retrieval=StaticTranscriptGraph(),
+                deps=ToolDeps(
+                    turn=TurnDeps(**common),
+                    collaborators=ToolCollaborators(
+                        memory=MemoryDeps(graph_retrieval=StaticTranscriptGraph()),
+                        runtime=RuntimeDeps(
+                            display_name=cfg.doctrine.display_name,
+                            clock=lambda: now,
+                        ),
+                    ),
+                ),
             )
         }
     said = await tools["transcript_search"](words="checked the venue")

@@ -34,6 +34,14 @@ import pytest
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.computer.adapters.tools.shared import _COMPUTER_BUSY_LIVE, _COMPUTER_OFF
 from nora.domain.computer import ComputerToolSettings, computer_unit_scope
@@ -138,13 +146,31 @@ def _tools(source, computer: _Computer, store=None, blobs=None) -> dict:
     room = Room(platform="signal", conversation_id=GROUP, roster_source=None,
                 persons=_NoPersons())
     specs = build_tool_specs(
-        unit_for=lambda platform, cid: cid,
-        store=store or FakeRecordStore(), conversation_id=GROUP, conversation_type="group",
-        persons=_NoPersons(), deliverer=None, metrics=Metrics(),
-        room=room, blob_store=blobs or FakeBlobStore(),
-        computer=computer.runtime, computer_events=computer.events,
-        computer_settings=computer.settings, computer_leases=computer.leases,
-        external_files=source, google_account="nora@example.org",
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=store or FakeRecordStore(),
+                conversation_id=GROUP,
+                conversation_type="group",
+                persons=_NoPersons(),
+                deliverer=None,
+                metrics=Metrics(),
+                room=room,
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(
+                    blob_store=blobs or FakeBlobStore(),
+                    external_files=source,
+                    google_account="nora@example.org",
+                ),
+                computer=ComputerDeps(
+                    computer=computer.runtime,
+                    computer_events=computer.events,
+                    computer_settings=computer.settings,
+                    computer_leases=computer.leases,
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+            ),
+        ),
     )
     return {s.name: s.call for s in specs}
 

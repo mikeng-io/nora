@@ -16,6 +16,10 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.config.social import SocialActionsConfig
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.social_actions import ActionOutcome, RateLimit, WriteCap
@@ -81,7 +85,9 @@ def _surface(example_config: Any, url: str, **grants: tuple[str, ...]) -> dict[s
     wired = clients(
         Policy(()), cfg, people, act_envelope=ActEnvelope(InMemoryActStore()), metrics=Metrics())
     text = f"like {_LINK}"
-    surface = ToolRegistry(social_actions=wired.social_actions).surface(
+    surface = ToolRegistry(
+                collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=wired.social_actions)),
+            ).surface(
         store=None, conversation_id="room-1", conversation_type="group", persons=people,
         deliverer=None, metrics=Metrics(),
         room=Room(

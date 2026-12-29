@@ -29,6 +29,12 @@ from typing import Any
 import pytest
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    LocationDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.summons import SummonsOccasion
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.summons import SummonsCard
@@ -95,10 +101,12 @@ def _relay() -> _Explode:
 
 def _registry(*, content_checks: bool = True) -> ToolRegistry:
     return ToolRegistry(
-        content_checks=content_checks,
-        rooms=_Explode("room directory"),
-        relay=_relay(), mobility=_Explode("mobility store"),
-    )
+            collaborators=ToolCollaborators(
+                location=LocationDeps(mobility=_Explode("mobility store")),
+                conversation=ConversationDeps(rooms=_Explode("room directory"), relay=_relay()),
+                runtime=RuntimeDeps(content_checks=content_checks),
+            ),
+        )
 
 
 class World:

@@ -6,6 +6,10 @@ import pytest
 
 from nora.agent.guards import Deliverer, ReplyGuard
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget, DeliveryStatus, TranscriptRow
 from nora.engagement.stages import indicate
@@ -25,7 +29,9 @@ def rig(*, fails=False, permitted=True, observer=None, cap=3, metrics=None, rela
                          canary='CANARY', tag_id='tag', nora_sender_id='nora',
                          message_cap=cap, audience='tag', metrics=metrics,
                          send_permitted=permitted, on_delivered=observer)
-    specs = ToolRegistry(relay=relay).specs(store=store, conversation_id='room',
+    specs = ToolRegistry(
+                collaborators=ToolCollaborators(conversation=ConversationDeps(relay=relay)),
+            ).specs(store=store, conversation_id='room',
                                 conversation_type='group', persons=None,
                                 deliverer=delivery, metrics=metrics,
                                 room=SimpleNamespace(platform='signal', conversation_id='room',

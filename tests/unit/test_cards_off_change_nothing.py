@@ -13,6 +13,10 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.config.api import CardsConfig, check_cards
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
@@ -57,7 +61,12 @@ CHOICES = {
 
 def _registry(drafts: object | None) -> ToolRegistry:
     return ToolRegistry(
-        relay=SimpleNamespace(drafts=drafts), observations=object())  # type: ignore[arg-type]
+        collaborators=ToolCollaborators(
+            conversation=ConversationDeps(
+                relay=SimpleNamespace(drafts=drafts), observations=object()
+            ),
+        ),
+    )  # type: ignore[arg-type]
 
 
 def _values(schema: Any) -> Iterator[str]:
@@ -102,7 +111,9 @@ def test_no_pass_hears_of_cards_while_cards_are_off(asked):
     told = _told(_registry(None), **asked)
     heard = " ".join((str([name for name, _ in told[0]]), told[1], str(told[2])))
     assert not [tool for tool in TOOLS if tool in heard]
-    assert told == _told(ToolRegistry(observations=object()), **asked)
+    assert told == _told(ToolRegistry(
+                            collaborators=ToolCollaborators(conversation=ConversationDeps(observations=object())),
+                        ), **asked)
 
 
 @pytest.mark.parametrize("asked", PASSES.values(), ids=PASSES)

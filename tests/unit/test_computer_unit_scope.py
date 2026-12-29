@@ -12,6 +12,14 @@ from uuid import uuid4
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import computer_scope, computer_unit_scope
 from nora.domain.computer_context import ComputerContextCaps
@@ -54,23 +62,31 @@ def kit(tmp_path):
             self_ids=frozenset(),
         )
         specs = build_tool_specs(
-            store=None,
-            conversation_id=cid,
-            conversation_type=kind,
-            persons=persons,
-            deliverer=None,
-            metrics=Metrics(),
-            room=room,
-            blob_store=FakeBlobStore(),
-            computer=runtime,
-            computer_events=events,
-            computer_sessions=sessions,
-            computer_leases=leases,
-            browser=browser,
-            unit_for=lambda p, c: ROOMS.get((p, c)),
-            question="work",
-            subagent_job=job,
-            dream_adaptor="test" if background else "",
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=None,
+                    conversation_id=cid,
+                    conversation_type=kind,
+                    persons=persons,
+                    deliverer=None,
+                    metrics=Metrics(),
+                    room=room,
+                    question="work",
+                    subagent_job=job,
+                    dream_adaptor="test" if background else "",
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(blob_store=FakeBlobStore()),
+                    computer=ComputerDeps(
+                        computer=runtime,
+                        computer_events=events,
+                        computer_sessions=sessions,
+                        computer_leases=leases,
+                        browser=browser,
+                    ),
+                    runtime=RuntimeDeps(unit_for=lambda p, c: ROOMS.get((p, c))),
+                ),
+            ),
         )
         return {s.name: s.call for s in specs if s.name.startswith(("computer_", "web_browse"))}
 

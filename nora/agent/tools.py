@@ -13,18 +13,7 @@ from nora.agent.catalog.groups import GRAPH_TOOLS
 from nora.agent.catalog.surface import _apply_link_owners
 from nora.agent.ports import ToolSpec, adapt
 from nora.agent.runtime_tools import build as _runtime_build
-from nora.agent.tool_deps import (
-    ComputerDeps,
-    ConversationDeps,
-    LocationDeps,
-    MediaDeps,
-    MemoryDeps,
-    RuntimeDeps,
-    SocialWebDeps,
-    ToolCollaborators,
-    ToolDeps,
-    TurnDeps,
-)
+from nora.agent.tool_deps import ToolDeps
 from nora.agent.turn_recording import in_room
 
 _AREAS = (
@@ -112,90 +101,24 @@ _ORDER = [
 ]
 
 
-def _resolve_deps(
-    *,
-    deps: ToolDeps | None,
-    turn: TurnDeps | None,
-    collaborators: ToolCollaborators | None,
-    media: MediaDeps | None,
-    computer_deps: ComputerDeps | None,
-    location: LocationDeps | None,
-    memory: MemoryDeps | None,
-    social_web: SocialWebDeps | None,
-    conversation: ConversationDeps | None,
-    runtime: RuntimeDeps | None,
-    flat: dict[str, Any],
-) -> ToolDeps:
-    """Resolve explicit `ToolDeps`, grouped bundles or flat kwargs into one `ToolDeps`."""
-    if deps is not None:
-        extras = [
-            name for name, value in (
-                ("turn", turn), ("collaborators", collaborators), ("media", media),
-                ("computer_deps", computer_deps), ("location", location), ("memory", memory),
-                ("social_web", social_web), ("conversation", conversation), ("runtime", runtime),
-            )
-            if value is not None
-        ] + sorted(flat)
-        if extras:
-            raise TypeError(
-                f"cannot pass both deps and additional argument(s): {', '.join(extras)}"
-            )
-        return deps
-    return ToolDeps.from_kwargs(
-        turn=turn,
-        collaborators=collaborators,
-        media=media,
-        computer_deps=computer_deps,
-        location=location,
-        memory=memory,
-        social_web=social_web,
-        conversation=conversation,
-        runtime=runtime,
-        **flat,
-    )
-
-
 def build_tool_specs(
     *,
-    deps: ToolDeps | None = None,
-    turn: TurnDeps | None = None,
-    collaborators: ToolCollaborators | None = None,
-    media: MediaDeps | None = None,
-    computer_deps: ComputerDeps | None = None,
-    location: LocationDeps | None = None,
-    memory: MemoryDeps | None = None,
-    social_web: SocialWebDeps | None = None,
-    conversation: ConversationDeps | None = None,
-    runtime: RuntimeDeps | None = None,
+    deps: ToolDeps,
     # The enabled plugins' tools: `(plugin, sources)`, each building its declared specs.
     plugins: Sequence[tuple[Any, Any]] = (),
-    **kwargs: Any,
 ) -> tuple[ToolSpec, ...]:
     """Build native specs closed over one turn's collaborators.
 
     transcript and lookup_window are the shown and quote-read windows; transcript_search
     instead reads recorded history through the scoped graph reader."""
-    resolved = _resolve_deps(
-        deps=deps,
-        turn=turn,
-        collaborators=collaborators,
-        media=media,
-        computer_deps=computer_deps,
-        location=location,
-        memory=memory,
-        social_web=social_web,
-        conversation=conversation,
-        runtime=runtime,
-        flat=kwargs,
-    )
     built: dict[str, ToolSpec] = {}
-    for spec in _runtime_build(resolved):
+    for spec in _runtime_build(deps):
         built[spec.name] = spec
     for area in _AREAS:
         _wire = importlib.import_module(area).wire
-        for spec in _wire.tool_specs(resolved):
+        for spec in _wire.tool_specs(deps):
             built[spec.name] = spec
-    order = _with_plugins(built, plugins, resolved)
+    order = _with_plugins(built, plugins, deps)
     if set(built) != set(order):
         raise RuntimeError(
             f"tool surface drifted: missing {sorted(set(order) - set(built))} "
@@ -207,17 +130,17 @@ def build_tool_specs(
             (
                 in_room(
                     spec,
-                    platform=resolved.room.platform,
-                    conversation_id=resolved.bound_conversation_id,
+                    platform=deps.turn.room.platform,
+                    conversation_id=deps.bound_conversation_id,
                 )
-                if resolved.room is not None
+                if deps.turn.room is not None
                 else spec
             )
             for spec in specs
-            if _on_surface(spec.name, resolved)
+            if _on_surface(spec.name, deps)
         ),
-        metrics=resolved.metrics,
-        unwired=resolved.unwired_owners,
+        metrics=deps.turn.metrics,
+        unwired=deps.unwired_owners,
     )
 
 
@@ -239,40 +162,17 @@ def _with_plugins(built: dict, plugins: Sequence[tuple[Any, Any]], deps: ToolDep
 
 
 def _on_surface(name: str, deps: ToolDeps) -> bool:
+    mem = deps.collaborators.memory
     if name == "graph_commit":
-        return deps.all_memory_surfaces or deps.intention_admission is not None
-    return (deps.all_memory_surfaces or deps.graph_retrieval is not None
+        return mem.all_memory_surfaces or mem.intention_admission is not None
+    return (mem.all_memory_surfaces or mem.graph_retrieval is not None
             or name not in GRAPH_TOOLS)
 
 
 def build_tools(
     *,
-    deps: ToolDeps | None = None,
-    turn: TurnDeps | None = None,
-    collaborators: ToolCollaborators | None = None,
-    media: MediaDeps | None = None,
-    computer_deps: ComputerDeps | None = None,
-    location: LocationDeps | None = None,
-    memory: MemoryDeps | None = None,
-    social_web: SocialWebDeps | None = None,
-    conversation: ConversationDeps | None = None,
-    runtime: RuntimeDeps | None = None,
+    deps: ToolDeps,
     plugins: Sequence[tuple[Any, Any]] = (),
-    **kwargs: Any,
 ) -> list[Any]:
     """Adapt native specs to Strands, deriving missing descriptions/schemas from callables."""
-    specs = build_tool_specs(
-        deps=deps,
-        turn=turn,
-        collaborators=collaborators,
-        media=media,
-        computer_deps=computer_deps,
-        location=location,
-        memory=memory,
-        social_web=social_web,
-        conversation=conversation,
-        runtime=runtime,
-        plugins=plugins,
-        **kwargs,
-    )
-    return [adapt(spec) for spec in specs]
+    return [adapt(spec) for spec in build_tool_specs(deps=deps, plugins=plugins)]

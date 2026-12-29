@@ -93,7 +93,7 @@ class Managed:
     def stores(self) -> dict[str, Any]:
         assert self.deps.social_poller is not None
         return {"collector": self.deps.social_poller._store,
-                "social_read": self.deps.engagement._tool_registry._social_items}
+                "social_read": self.deps.engagement._tool_registry._deps.social_web.social_items}
 
     async def captions(self, store: Any, *people: str) -> set[str]:
         items = await store.items_of(

@@ -20,6 +20,10 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import HOT_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.infra.social import InstagramSocialClient, PersonsSubjectIndex, SocialRouter
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
@@ -175,7 +179,9 @@ def _tools(
         persons=persons,
         tagger=persons.by_person["p_quinn"],
     )
-    specs = ToolRegistry(social=social).specs(
+    specs = ToolRegistry(
+                collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=social)),
+            ).specs(
         store=_NoStore(),
         conversation_id="g1",
         conversation_type="group",

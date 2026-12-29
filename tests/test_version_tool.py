@@ -5,6 +5,10 @@ import json
 import pytest
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.infra.version import VersionManifest
 from nora.obs.metrics import Metrics
 
@@ -26,7 +30,9 @@ def _tools(tmp_path, *, payload=STAMP, raw=None):
         path.write_text(raw, encoding="utf-8")
     elif payload is not None:
         path.write_text(json.dumps(payload), encoding="utf-8")
-    registry = ToolRegistry(versions=VersionManifest(path))
+    registry = ToolRegistry(
+                collaborators=ToolCollaborators(runtime=RuntimeDeps(versions=VersionManifest(path))),
+            )
     metrics = Metrics()
     specs = registry.specs(store=None, conversation_id="g1", conversation_type="group",
                            persons=None, deliverer=None, metrics=metrics, room=None)

@@ -16,6 +16,13 @@ from datetime import UTC, datetime
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
@@ -46,13 +53,20 @@ def world():
     return {"store": FakeRecordStore(), "media": FakeMediaObjectStore()}
 
 
-def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal", **extra):
+def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal"):
     specs = build_tool_specs(
-        store=world["store"], conversation_id=room_id, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=Room(platform=platform, conversation_id=room_id,
-                  roster_source=FakeRosterSource(groups={}), persons=persons),
-        media_store=world["media"], clock=lambda: NOW, **extra,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=world["store"], conversation_id=room_id, conversation_type="group",
+                persons=persons, deliverer=None, metrics=Metrics(),
+                room=Room(platform=platform, conversation_id=room_id,
+                          roster_source=FakeRosterSource(groups={}), persons=persons),
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(media_store=world["media"]),
+                runtime=RuntimeDeps(clock=lambda: NOW),
+            ),
+        ),
     )
     return next(s for s in specs if s.name == "media_search").call
 
@@ -270,13 +284,32 @@ def _fetch(persons, world, room_id: str = ROOM_B):
     blobs = FakeBlobStore()
     blobs.blobs[PNG_SHA] = RED_PNG
     specs = build_tool_specs(
-        store=world["store"], conversation_id=room_id, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id=room_id,
-                  roster_source=FakeRosterSource(groups={}), persons=persons),
-        media_store=world["media"], clock=lambda: NOW,
-        vision_source=CountingVision(), blob_store=blobs,
-        describe_models={"image": "test/image-model"}, context_window=40,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=world["store"],
+                conversation_id=room_id,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=Room(
+                    platform="signal",
+                    conversation_id=room_id,
+                    roster_source=FakeRosterSource(groups={}),
+                    persons=persons,
+                ),
+                context_window=40,
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(
+                    media_store=world["media"],
+                    vision_source=CountingVision(),
+                    blob_store=blobs,
+                    describe_models={"image": "test/image-model"},
+                ),
+                runtime=RuntimeDeps(clock=lambda: NOW),
+            ),
+        ),
     )
     return next(s for s in specs if s.name == "media_fetch").call
 

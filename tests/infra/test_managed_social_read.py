@@ -10,6 +10,14 @@ import pytest
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
@@ -63,38 +71,82 @@ async def world(clean_pg_url, tmp_path):
     await _registered(bindings, registry, FORMER, "+85290000171")
     await bindings.consolidate(survivor=PERSON, former=FORMER)
     await bindings.set_scoped_name(
-        person_id=PERSON, scope=ROOM, nickname="Generated Nick", operation_id="generated-nick")
+        person_id=PERSON, scope=ROOM, nickname="Generated Nick", operation_id="generated-nick"
+    )
     statements = FakeStatementRecord()
     services = ManagedServices(
-        bindings, statements, FakeGrantStore(),
-        FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)},
-                           units={"generated-unit"}),
-        registry, FakeLinkRequests())
-    await statements.change(add=(Statement(
-        Identity(PERSON), Action.VIEW, await services.topology.address_of(ROOM), Effect.ALLOW,
-        authored()),), operation_id="generated-view")
+        bindings,
+        statements,
+        FakeGrantStore(),
+        FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)}, units={"generated-unit"}),
+        registry,
+        FakeLinkRequests(),
+    )
+    await statements.change(
+        add=(
+            Statement(
+                Identity(PERSON),
+                Action.VIEW,
+                await services.topology.address_of(ROOM),
+                Effect.ALLOW,
+                authored(),
+            ),
+        ),
+        operation_id="generated-view",
+    )
     await services.authority.publish()
     access = services.access
     engine = create_sql_engine(clean_pg_url)
     store = social_store(engine, access.persons_view(), access.live_social_off)
     for person in (PERSON, FORMER):
         await store.insert_item(
-            SocialItem(network="instagram", item_id=f"item-{person}", account="10000001",
-                       kind="post", taken_at=NOW - timedelta(hours=1), expires_at=None,
-                       caption=f"by {person}", alt_text=None, media=()),
-            person=person, origin="poll", seen_at=NOW)
+            SocialItem(
+                network="instagram",
+                item_id=f"item-{person}",
+                account="10000001",
+                kind="post",
+                taken_at=NOW - timedelta(hours=1),
+                expires_at=None,
+                caption=f"by {person}",
+                alt_text=None,
+                media=(),
+            ),
+            person=person,
+            origin="poll",
+            seen_at=NOW,
+        )
     (tmp_path / "policy.toml").write_text(
         '[[conversations]]\nplatform = "signal"\nid = "generated-room"\n'
-        'label = "Generated Room"\nunit = "generated-unit"\npersons = "*"\n')
+        'label = "Generated Room"\nunit = "generated-unit"\npersons = "*"\n'
+    )
     policy = load_policy(tmp_path / "policy.toml")
     tools = build_tools(
-        store=FakeRecordStore(), conversation_id="generated-room", conversation_type="group",
-        persons=access.persons_view(), deliverer=SinkSender(), metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="generated-room", access=access,
-                  roster_source=FakeRosterSource(
-                      groups={"generated-room": (frozenset({PHONE}),)})),
-        clock=lambda: NOW, social_items=store,
-        lineage=LineagePolicy.from_policy(policy, access=access, mode="on"))
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=FakeRecordStore(),
+                conversation_id="generated-room",
+                conversation_type="group",
+                persons=access.persons_view(),
+                deliverer=SinkSender(),
+                metrics=Metrics(),
+                room=Room(
+                    platform="signal",
+                    conversation_id="generated-room",
+                    access=access,
+                    roster_source=FakeRosterSource(
+                        groups={"generated-room": (frozenset({PHONE}),)}
+                    ),
+                ),
+            ),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(
+                    lineage=LineagePolicy.from_policy(policy, access=access, mode="on")
+                ),
+                social_web=SocialWebDeps(social_items=store),
+                runtime=RuntimeDeps(clock=lambda: NOW),
+            ),
+        ),
+    )
     try:
         yield {t.tool_name: t for t in tools}["social_read"]._tool_func, registry
     finally:

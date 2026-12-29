@@ -14,6 +14,10 @@ from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.egress import internal_span
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.doctrine.loader import Doctrine
 from nora.domain.cards import Card, card_record
@@ -121,11 +125,27 @@ async def test_only_engagement_can_compose_a_delivery(reflection):
     )
     delivery, sink, metrics = _delivery(delivery_acts=DeliveryActs(ActEnvelope(store), scope, dict))
     persons = Persons(by_person={}, index={})
-    tools = {tool.name: tool.call for tool in build_tool_specs(
-        store=None, conversation_id="room", conversation_type="group", persons=persons,
-        deliverer=delivery, metrics=metrics,
-        room=Room(platform="signal", conversation_id="room", roster_source=None, persons=persons),
-    )}
+    tools = {
+        tool.name: tool.call
+        for tool in build_tool_specs(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=None,
+                    conversation_id="room",
+                    conversation_type="group",
+                    persons=persons,
+                    deliverer=delivery,
+                    metrics=metrics,
+                    room=Room(
+                        platform="signal",
+                        conversation_id="room",
+                        roster_source=None,
+                        persons=persons,
+                    ),
+                ),
+            ),
+        )
+    }
     with act_event("pass-1", _authority(reflection)):
         result = await tools["message_send"](text=PUBLIC)
         assert result["status"] == "unavailable"

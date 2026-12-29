@@ -13,6 +13,10 @@ import pytest
 
 from nora.agent.egress import scan_identifiers
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
@@ -92,11 +96,20 @@ def _build(
         tagger_card_injected=tagger_card_injected,
     )
     tools = build_tools(
-        store=_NullStore(), conversation_id=group_id, conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=metrics, room=room,
-        question=question, context_window=40,
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=_NullStore(),
+                        conversation_id=group_id,
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=SinkSender(),
+                        metrics=metrics,
+                        room=room,
+                        question=question,
+                        context_window=40,
+                    ),
+                ),
+            )
     return {t.tool_name: t for t in tools}
 
 

@@ -12,6 +12,7 @@ from typing import Any
 from nora.access import IdentityAccess
 from nora.agent import factory
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import RuntimeDeps, ToolCollaborators
 from nora.app.assembler import build_assembler
 from nora.app.dispatch import Dispatcher
 from nora.app.runtime import BackgroundTasks
@@ -128,9 +129,9 @@ def build_offline_pipeline(
     # Default: a registry with no external backends; the live routing gate passes canned ones so
     # routing is not masked by fallback. `budget_overrides` keeps production's ceilings
     # (`[llm.budgets]`); an injected registry brings its own wiring.
+    collabs = ToolCollaborators(runtime=RuntimeDeps(display_name=cfg.doctrine.display_name))
     tool_registry = tool_registry if tool_registry is not None else ToolRegistry(
-        display_name=cfg.doctrine.display_name,
-        budget_overrides=cfg.llm.budgets)
+        collaborators=collabs, budget_overrides=cfg.llm.budgets)
     slots = ConversationSlots(
         maxlen=cfg.engagement.queue.max_depth, spawn=background.spawn, holds=holds)
     engagement = EngagementPipeline(

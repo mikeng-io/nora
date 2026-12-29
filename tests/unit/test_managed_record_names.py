@@ -6,6 +6,14 @@ import pytest
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -63,21 +71,46 @@ async def _services(bindings=None):
 async def _tools(policy, *, on_rows=None, services=None):
     services = services or await _services()
     services.access.acquaintance_links = nobody_is_linked
-    room = Room(platform='signal', conversation_id=ROOM,
-                roster_source=FakeRosterSource(groups={ROOM: (frozenset({'+85200000001'}),)}),
-                access=services.access)
+    room = Room(
+        platform="signal",
+        conversation_id=ROOM,
+        roster_source=FakeRosterSource(groups={ROOM: (frozenset({"+85200000001"}),)}),
+        access=services.access,
+    )
     store = FakeRecordStore()
-    await store.append(message=NormalizedMessage(
-        'signal', ROOM, 'group', '+85200000001', 'Archived Platform Name',
-        int(NOW.timestamp() * 1000) - 3600000, 'we are going', {}),
-        person_id=PERSON, delivery_status=DeliveryStatus.SENT)
+    await store.append(
+        message=NormalizedMessage(
+            "signal",
+            ROOM,
+            "group",
+            "+85200000001",
+            "Archived Platform Name",
+            int(NOW.timestamp() * 1000) - 3600000,
+            "we are going",
+            {},
+        ),
+        person_id=PERSON,
+        delivery_status=DeliveryStatus.SENT,
+    )
     tools = build_tools(
-        store=store, conversation_id=ROOM, conversation_type='group',
-        persons=services.access.persons_view(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
-        clock=lambda: NOW,
-        rooms=PresenceReader(policy=policy, adapters={}), lineage=LineagePolicy.from_policy(policy),
-        on_rows=on_rows)
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=store,
+                conversation_id=ROOM,
+                conversation_type="group",
+                persons=services.access.persons_view(),
+                deliverer=SinkSender(),
+                metrics=Metrics(),
+                room=room,
+                on_rows=on_rows,
+            ),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(lineage=LineagePolicy.from_policy(policy)),
+                conversation=ConversationDeps(rooms=PresenceReader(policy=policy, adapters={})),
+                runtime=RuntimeDeps(clock=lambda: NOW),
+            ),
+        ),
+    )
     return services, {t.tool_name: t for t in tools}, room
 
 

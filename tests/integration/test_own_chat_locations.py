@@ -14,6 +14,13 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    LocationDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
 from nora.app.audience import AudienceHistory
@@ -74,39 +81,78 @@ async def world(clean_pg_url: str) -> AsyncIterator[World]:
 
 
 def _tools(
-    world: World, *, asker: str = "alice", store: Any = None, circles: Any = None,
-    mapped: bool = True, refresher: Any = None,
+    world: World,
+    *,
+    asker: str = "alice",
+    store: Any = None,
+    circles: Any = None,
+    mapped: bool = True,
+    refresher: Any = None,
     made: list[MapReads] | None = None,
 ) -> dict[str, Callable[..., Any]]:
     access = IdentityAccess(
-        bindings=world.bindings, authority=world.authority, topology=world.authority._topology,
-        registry=FakeIdentityRegistry())
+        bindings=world.bindings,
+        authority=world.authority,
+        topology=world.authority._topology,
+        registry=FakeIdentityRegistry(),
+    )
 
     async def current() -> Any:
         return dict(world.circles)
 
     async def places(_viewer: str, _admitted: Any) -> list[Any]:
-        return [SimpleNamespace(id="p", name="Harbour Library", lat=HERE[0], lng=HERE[1],
-                                radius_m=100.0)]
+        return [
+            SimpleNamespace(
+                id="p", name="Harbour Library", lat=HERE[0], lng=HERE[1], radius_m=100.0
+            )
+        ]
 
     reads = location_wire.map_reads(
         DaySources(
-            episodes=SqlPastDays(world.engine), audiences=AudienceHistory(world.engine),
-            timezone="Asia/Hong_Kong", kept=timedelta(days=30), poll_gap_ms=900_000,
-            together_radius_m=150.0, together_min_ms=600_000),
-        store=store or world.presence, bindings=world.bindings, current_circles=circles or current,
-        named_rooms=partial(named_viewable_rooms, topology=world.authority._topology,
-                            authority=world.authority),
-        location_unit=lambda p, room: world.loc_units.get((p, room)), grounds=places,
-        clock=lambda: NOW)
+            episodes=SqlPastDays(world.engine),
+            audiences=AudienceHistory(world.engine),
+            timezone="Asia/Hong_Kong",
+            kept=timedelta(days=30),
+            poll_gap_ms=900_000,
+            together_radius_m=150.0,
+            together_min_ms=600_000,
+        ),
+        store=store or world.presence,
+        bindings=world.bindings,
+        current_circles=circles or current,
+        named_rooms=partial(
+            named_viewable_rooms, topology=world.authority._topology, authority=world.authority
+        ),
+        location_unit=lambda p, room: world.loc_units.get((p, room)),
+        grounds=places,
+        clock=lambda: NOW,
+    )
     if made is not None:
         made.append(reads)
     room = Room(platform=PORTAL, conversation_id=asker, roster_source=None, access=access)
     specs = build_tool_specs(
-        store=None, conversation_id=asker, conversation_type="dm", persons=access.persons_view(),
-        deliverer=None, metrics=Metrics(), room=room, presence_source=world.presence,
-        presence_circles=(EVERYBODY,), map_reads=reads if mapped else None, refresher=refresher,
-        mobility=SimpleNamespace(), content_checks=False, clock=lambda: NOW)
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id=asker,
+                conversation_type="dm",
+                persons=access.persons_view(),
+                deliverer=None,
+                metrics=Metrics(),
+                room=room,
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_source=world.presence,
+                    presence_circles=(EVERYBODY,),
+                    map_reads=reads if mapped else None,
+                    refresher=refresher,
+                    mobility=SimpleNamespace(),
+                ),
+                runtime=RuntimeDeps(content_checks=False, clock=lambda: NOW),
+            ),
+        ),
+    )
     return {spec.name: spec.call for spec in specs}
 
 

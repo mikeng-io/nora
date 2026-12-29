@@ -96,15 +96,25 @@ def _parking_search(route_source, *, parking_source=None, street=None, presence=
     persons = Persons(by_person={"p_tyler": tyler}, index={})
     from nora_hk.sources import HkSources
 
+    from nora.agent.tool_deps import LocationDeps, ToolCollaborators, TurnDeps
+
     # The route fake answers both the place resolution and the nearby search.
     specs = hk_specs(
         HkSources(parking=parking_source, street_parking=street, nearby=route_source),
-        conversation_id="g1", persons=persons, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
-                  persons=persons),
-        route_source=route_source, presence_source=presence,
-        presence_circles=(Circle(circle_id="c1", person_ids=frozenset()),)
-        if presence is not None else (),
+        turn=TurnDeps(
+            store=None, conversation_id="g1", conversation_type="group",
+            persons=persons, deliverer=None, metrics=Metrics(),
+            room=Room(platform="signal", conversation_id="g1", roster_source=None,
+                      persons=persons),
+        ),
+        collaborators=ToolCollaborators(
+            location=LocationDeps(
+                route_source=route_source,
+                presence_source=presence,
+                presence_circles=(Circle(circle_id="c1", person_ids=frozenset()),)
+                if presence is not None else (),
+            ),
+        ),
     )
     return specs["parking_search"].call
 

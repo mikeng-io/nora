@@ -7,6 +7,13 @@ from nora.agent.catalog.groups import (
 )
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.media import GifCandidate, MediaBlob, MediaObject
@@ -35,18 +42,38 @@ def wiring_with(wiring):
     of `wiring` is the DEFAULT production shape — the one where a collaborator
     is absent — and several tests below depend on that being what they get.
     """
-    def _build(**extra):
+    def _build(
+        *,
+        collaborators: ToolCollaborators | None = None,
+        transcript=None,
+    ):
+        collabs = collaborators if collaborators is not None else ToolCollaborators()
+        runtime = collabs.runtime
+        if not runtime.display_name or runtime.unit_for is None:
+            from dataclasses import replace
+
+            runtime = replace(
+                runtime,
+                display_name=runtime.display_name or "Nora",
+                unit_for=runtime.unit_for or (lambda *_a: "ws-main"),
+            )
+            collabs = replace(collabs, runtime=runtime)
         tools = build_tools(
-            store=wiring["store"], conversation_id="g1",
-            conversation_type="group", persons=wiring["persons"],
-            deliverer=wiring["deliverer"],
-            metrics=wiring["metrics"], room=wiring["room"],
-            question="who is here", context_window=40,
-            # Several verbs are unit-scoped, so a fixture that did not
-            # name one would exercise only the no-unit refusal — which is
-            # a real path with its own test, and is not the path any of these
-            # are about.
-            **{"unit_for": lambda *_a: "ws-main", "display_name": "Nora", **extra},
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=wiring["store"],
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=wiring["persons"],
+                    deliverer=wiring["deliverer"],
+                    metrics=wiring["metrics"],
+                    room=wiring["room"],
+                    question="who is here",
+                    context_window=40,
+                    transcript=transcript,
+                ),
+                collaborators=collabs,
+            ),
         )
         return {t.tool_name: t for t in tools}
 
@@ -85,10 +112,22 @@ async def wiring(record_pg_url, tmp_path):
     # tests/test_room_tools.py is where the three room-scoped tools are
     # exercised against a real roster.
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
-    tools = build_tools(store=store, conversation_id="g1", conversation_type="group",
+    tools = build_tools(
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=store,
+                        conversation_id="g1",
+                        conversation_type="group",
                         persons=persons,
-                        deliverer=deliverer, metrics=metrics, room=room,
-                        question="who is here", context_window=40, display_name="Nora")
+                        deliverer=deliverer,
+                        metrics=metrics,
+                        room=room,
+                        question="who is here",
+                        context_window=40,
+                    ),
+                    collaborators=ToolCollaborators(runtime=RuntimeDeps(display_name="Nora")),
+                ),
+            )
     try:
         yield {"tools": {t.tool_name: t for t in tools}, "sink": sink,
                "deliverer": deliverer, "store": store, "metrics": metrics,
@@ -218,15 +257,33 @@ class _ImageGenerator:
         return self.result
 
 
-def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
-                      media_store=None, blob_store=None):
-    return {tool.tool_name: tool for tool in build_tools(
-        store=wiring["store"], conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"],
-        image_generator=generator, image_refs_allowed=refs_allowed,
-        media_store=media_store, blob_store=blob_store,
-    )}
+def _with_image_tools(
+    wiring, *, generator=None, refs_allowed=False, media_store=None, blob_store=None
+):
+    return {
+        tool.tool_name: tool
+        for tool in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=wiring["store"],
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=wiring["persons"],
+                    deliverer=wiring["deliverer"],
+                    metrics=wiring["metrics"],
+                    room=wiring["room"],
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        image_generator=generator,
+                        image_refs_allowed=refs_allowed,
+                        media_store=media_store,
+                        blob_store=blob_store,
+                    ),
+                ),
+            ),
+        )
+    }
 
 
 # ---- media_search / media_send -------------------------------------------
@@ -285,13 +342,31 @@ def _deliverer(wiring, *, adapter=None, send_permitted: bool = True) -> Delivere
     )
 
 
-def _tools_over(wiring, deliverer, **extra) -> dict:
-    return {t.tool_name: t for t in build_tools(
-        store=wiring["store"], conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=deliverer,
-        metrics=Metrics(), room=wiring["room"],
-        **extra,
-    )}
+def _tools_over(
+    wiring,
+    deliverer,
+    *,
+    collaborators: ToolCollaborators | None = None,
+    relay_turn: bool = False,
+) -> dict:
+    return {
+        t.tool_name: t
+        for t in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=wiring["store"],
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=wiring["persons"],
+                    deliverer=deliverer,
+                    metrics=Metrics(),
+                    room=wiring["room"],
+                    relay_turn=relay_turn,
+                ),
+                collaborators=collaborators if collaborators is not None else ToolCollaborators(),
+            ),
+        )
+    }
 
 
 class _RaisingGenerator:
@@ -322,17 +397,33 @@ def _held_tools(wiring):
     """The same tool set, over a Deliverer that holds every send."""
     store, doctrine = wiring["store"], wiring["doctrine"]
     held = Deliverer(
-        store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
-        canary="C", tag_id="t-held", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="summons",
-        metrics=Metrics(), send_permitted=False,
+        store=store,
+        adapter=SinkSender(),
+        target=TARGET,
+        doctrine=doctrine,
+        canary="C",
+        tag_id="t-held",
+        nora_sender_id="nora",
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"],
+        audience="summons",
+        metrics=Metrics(),
+        send_permitted=False,
     )
     tools = build_tools(
-        store=store, conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=held,
-        metrics=Metrics(), room=wiring["room"],
-        question="who is here",
-        context_window=40, unit_for=lambda *_a: "ws-main",
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=store,
+                conversation_id="g1",
+                conversation_type="group",
+                persons=wiring["persons"],
+                deliverer=held,
+                metrics=Metrics(),
+                room=wiring["room"],
+                question="who is here",
+                context_window=40,
+            ),
+            collaborators=ToolCollaborators(runtime=RuntimeDeps(unit_for=lambda *_a: "ws-main")),
+        ),
     )
     return {t.tool_name: t for t in tools}, held
 

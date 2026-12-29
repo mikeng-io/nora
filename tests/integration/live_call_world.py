@@ -14,6 +14,11 @@ import sqlalchemy as sa
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.live import LiveCall, LivePasses, Opening
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
@@ -81,8 +86,12 @@ async def live_calls(clean_pg_url: str, tmp_path: Path) -> AsyncIterator[Calls]:
         graph=EngagementGraph(access, memory_wire.message_graph_ids(world.engine, *reads),
                               memory_wire.pass_assembler(
                                   world.engine, *reads, FakeQueryEmbedder(), None)),
-        registry=ToolRegistry(display_name="Nora", graph_retrieval=tools,
-                              engagement_graph_retrieval=tools, content_checks=False),
+        registry=ToolRegistry(
+                    collaborators=ToolCollaborators(
+                        memory=MemoryDeps(graph_retrieval=tools, engagement_graph_retrieval=tools),
+                        runtime=RuntimeDeps(display_name="Nora", content_checks=False),
+                    ),
+                ),
         doctrine=world.doctrine, records=records, portal_lines=history,
         lines=SqlSpokenLines(records, world.engine, nora_sender="nora"),
         holds=SqlRoomHolds(world.engine), metrics=metrics, canary=world.cfg.doctrine.canary,

@@ -9,6 +9,17 @@ import pytest
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    LocationDeps,
+    MediaDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import ComputerToolSettings
 from nora.domain.models import PersonRef
@@ -148,29 +159,59 @@ def _world(*, content_checks=True):
     )
     room = Room(platform="discord", conversation_id="guild/room", roster_source=None,
                 persons=persons, tagger=PERSON)
-    tools = {tool.name: tool.call for tool in build_tool_specs(
-        store=FakeRecordStore(), conversation_id="guild/room", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(), room=room,
-        content_checks=content_checks,
-        unit_for=lambda *_: "unit",
-        route_source=SimpleNamespace(
-            route=calls["route"], place_read=calls["place"],
-        ),
-        fetch_source=SimpleNamespace(fetch=calls["fetch"]),
-        search_source=SimpleNamespace(search=calls["search"]),
-        social_source=SimpleNamespace(read=calls["social"]),
-        social_actions=SimpleNamespace(
-            engage=calls["engage"], relation=calls["relation"],
-            active_networks_for_tier=lambda _tier: ("instagram",),
-        ),
-        giphy_source=SimpleNamespace(search=calls["gifs"]),
-        music=MusicBridges(voice=SimpleNamespace(play=calls["play"])),
-        image_generator=SimpleNamespace(generate=calls["generate"], max_reference_images=0),
-        video=SimpleNamespace(create=calls["video"]),
-        vision_source=SimpleNamespace(), blob_store=FakeBlobStore(), external_files=files,
-        computer=FakeSandboxRuntime(), computer_events=FakeComputerEventStore(),
-        computer_settings=ComputerToolSettings(),
-    )}
+    tools = {
+        tool.name: tool.call
+        for tool in build_tool_specs(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=FakeRecordStore(),
+                    conversation_id="guild/room",
+                    conversation_type="group",
+                    persons=persons,
+                    deliverer=None,
+                    metrics=Metrics(),
+                    room=room,
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        image_generator=SimpleNamespace(
+                            generate=calls["generate"], max_reference_images=0
+                        ),
+                        video=SimpleNamespace(create=calls["video"]),
+                        vision_source=SimpleNamespace(),
+                        blob_store=FakeBlobStore(),
+                        external_files=files,
+                    ),
+                    computer=ComputerDeps(
+                        computer=FakeSandboxRuntime(),
+                        computer_events=FakeComputerEventStore(),
+                        computer_settings=ComputerToolSettings(),
+                    ),
+                    location=LocationDeps(
+                        route_source=SimpleNamespace(
+                            route=calls["route"],
+                            place_read=calls["place"],
+                        )
+                    ),
+                    social_web=SocialWebDeps(
+                        fetch_source=SimpleNamespace(fetch=calls["fetch"]),
+                        search_source=SimpleNamespace(search=calls["search"]),
+                        social_source=SimpleNamespace(read=calls["social"]),
+                        social_actions=SimpleNamespace(
+                            engage=calls["engage"],
+                            relation=calls["relation"],
+                            active_networks_for_tier=lambda _tier: ("instagram",),
+                        ),
+                    ),
+                    conversation=ConversationDeps(
+                        giphy_source=SimpleNamespace(search=calls["gifs"]),
+                        music=MusicBridges(voice=SimpleNamespace(play=calls["play"])),
+                    ),
+                    runtime=RuntimeDeps(content_checks=content_checks, unit_for=lambda *_: "unit"),
+                ),
+            ),
+        )
+    }
     return tools, calls, files
 
 

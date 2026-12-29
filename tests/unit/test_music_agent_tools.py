@@ -5,6 +5,13 @@ from __future__ import annotations
 
 from nora.agent.room import Room
 from nora.agent.surface import ToolScope
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.models import PersonRef
 from nora.domain.ports import MusicAsker, MusicBridges, MusicToolOutcome
@@ -80,11 +87,22 @@ def _specs(*, platform: str, persons=None, music=None, group=None, tagger=None,
         persons=persons or _FakePersons(), tagger=tagger,
     )
     specs = build_tool_specs(
-        store=None, conversation_id="g1/c1", conversation_type=chat,
-        persons=persons or _FakePersons(), deliverer=None,
-        metrics=Metrics(), room=room,
-        music=MusicBridges(voice=music, group=group), unit_for=lambda *_: unit,
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=None,
+                        conversation_id="g1/c1",
+                        conversation_type=chat,
+                        persons=persons or _FakePersons(),
+                        deliverer=None,
+                        metrics=Metrics(),
+                        room=room,
+                    ),
+                    collaborators=ToolCollaborators(
+                        conversation=ConversationDeps(music=MusicBridges(voice=music, group=group)),
+                        runtime=RuntimeDeps(unit_for=lambda *_: unit),
+                    ),
+                ),
+            )
     return {s.name: s.call for s in specs}
 
 

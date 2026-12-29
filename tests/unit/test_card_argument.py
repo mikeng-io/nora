@@ -16,6 +16,10 @@ from nora.agent.guards import Deliverer
 from nora.agent.links import LinkCarry
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.app.documents_service import DocumentService
 from nora.config.api import CardsConfig, check_cards
 from nora.conversation.adapters.tools.cards import with_cards
@@ -79,7 +83,9 @@ class Turn:
             target=ConversationTarget(PORTAL, ADA, "dm"), doctrine=_doctrine(), canary="CANARY",
             tag_id="t1", nora_sender_id="nora", message_cap=6, audience="tag", metrics=Metrics(),
             links=links, content_checks=content_checks)
-        [self.send] = [t for t in told(ToolRegistry(cards=self.ground), deliverer,
+        [self.send] = [t for t in told(ToolRegistry(
+                                        collaborators=ToolCollaborators(conversation=ConversationDeps(cards=self.ground)),
+                                    ), deliverer,
                                        engagement=True).tools if t.tool_name == "message_send"]
 
     async def __call__(self, given: Any = None, text: str | None = WORDS, **more: Any) -> dict:
@@ -124,7 +130,9 @@ def _specs(registry: ToolRegistry, **asked: Any) -> tuple[dict[str, Any], str]:
 @pytest.mark.parametrize("asked", PASSES.values(), ids=PASSES)
 def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else(asked, platform):
     off, catalogue = _specs(ToolRegistry(), platform=platform, **asked)
-    on, on_catalogue = _specs(ToolRegistry(cards=object()), platform=platform, **asked)
+    on, on_catalogue = _specs(ToolRegistry(
+                                collaborators=ToolCollaborators(conversation=ConversationDeps(cards=object())),
+                            ), platform=platform, **asked)
     called = asked.get("engagement", False) and not asked.get("fire_turn", False)
     if platform == PORTAL and called:
         taken = on["message_send"]["inputSchema"]["json"]["properties"].pop("card")
@@ -137,7 +145,9 @@ def test_the_setting_adds_one_argument_to_a_portal_turn_and_changes_nothing_else
 
 
 def test_the_guard_takes_the_argument_only_where_it_is_offered():
-    on, off = ToolRegistry(cards=object()), ToolRegistry()
+    on, off = ToolRegistry(
+                collaborators=ToolCollaborators(conversation=ConversationDeps(cards=object())),
+            ), ToolRegistry()
     assert on.param_names_in(PORTAL)["message_send"] - off.param_names_in(PORTAL)[
         "message_send"] == {"card"}
     assert on.param_names_in("signal") == off.param_names_in("signal") == off.tool_param_names()

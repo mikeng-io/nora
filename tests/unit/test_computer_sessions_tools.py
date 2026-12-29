@@ -23,6 +23,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import ComputerToolSettings, RunResult, SandboxStatus, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
@@ -56,23 +64,52 @@ class Clock:
         return self.at
 
 
-def _tools(persons, *, runtime, events, sessions, leases=None, question="",
-           dream_adaptor="", fire_turn=False, clock=None, metrics=None):
+def _tools(
+    persons,
+    *,
+    runtime,
+    events,
+    sessions,
+    leases=None,
+    question="",
+    dream_adaptor="",
+    fire_turn=False,
+    clock=None,
+    metrics=None,
+):
     room = Room(
-        platform="signal", conversation_id=GROUP,
+        platform="signal",
+        conversation_id=GROUP,
         roster_source=FakeRosterSource(groups={GROUP: ()}),
-        persons=persons, self_ids=frozenset({"+85290000100"}),
+        persons=persons,
+        self_ids=frozenset({"+85290000100"}),
     )
     specs = build_tool_specs(
-        unit_for=lambda platform, cid: cid,
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
-        room=room, blob_store=FakeBlobStore(),
-        question=question, fire_turn=fire_turn, dream_adaptor=dream_adaptor,
-        computer=runtime, computer_events=events,
-        computer_settings=ComputerToolSettings(),
-        computer_sessions=sessions, computer_leases=leases, clock=clock,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id=GROUP,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=metrics if metrics is not None else Metrics(),
+                room=room,
+                question=question,
+                fire_turn=fire_turn,
+                dream_adaptor=dream_adaptor,
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=FakeBlobStore()),
+                computer=ComputerDeps(
+                    computer=runtime,
+                    computer_events=events,
+                    computer_settings=ComputerToolSettings(),
+                    computer_sessions=sessions,
+                    computer_leases=leases,
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid, clock=clock),
+            ),
+        ),
     )
     return {s.name: s.call for s in specs if s.name.startswith("computer_")}
 

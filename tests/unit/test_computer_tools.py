@@ -24,6 +24,14 @@ from datetime import UTC, datetime, timedelta
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import (
     ComputerToolSettings,
@@ -58,26 +66,52 @@ def persons(tmp_path):
 _UNSET = object()
 
 
-def _tools(persons, *, computer=None, events=None, settings=None, metrics=None,
-           conversation_id=GROUP, blobs=_UNSET, tagger=None, fire_turn=False,
-           dream_adaptor=""):
+def _tools(
+    persons,
+    *,
+    computer=None,
+    events=None,
+    settings=None,
+    metrics=None,
+    conversation_id=GROUP,
+    blobs=_UNSET,
+    tagger=None,
+    fire_turn=False,
+    dream_adaptor="",
+):
     """The four closures. `blobs` defaults to a fresh `FakeBlobStore` whenever
     a runtime is given (the computer runs only with its full audit wired)."""
     if blobs is _UNSET:
         blobs = FakeBlobStore() if computer is not None else None
     room = Room(
-        platform="signal", conversation_id=conversation_id,
+        platform="signal",
+        conversation_id=conversation_id,
         roster_source=FakeRosterSource(groups={conversation_id: ()}),
-        persons=persons, self_ids=frozenset({"+85290000100"}), tagger=tagger,
+        persons=persons,
+        self_ids=frozenset({"+85290000100"}),
+        tagger=tagger,
     )
     specs = build_tool_specs(
-        unit_for=lambda platform, cid: cid,
-        store=None, conversation_id=conversation_id, conversation_type="group",
-        persons=persons, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
-        room=room, blob_store=blobs,
-        fire_turn=fire_turn, dream_adaptor=dream_adaptor,
-        computer=computer, computer_events=events, computer_settings=settings,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id=conversation_id,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=metrics if metrics is not None else Metrics(),
+                room=room,
+                fire_turn=fire_turn,
+                dream_adaptor=dream_adaptor,
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=blobs),
+                computer=ComputerDeps(
+                    computer=computer, computer_events=events, computer_settings=settings
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+            ),
+        ),
     )
     return {s.name: s.call for s in specs if s.name in TOOLS}
 

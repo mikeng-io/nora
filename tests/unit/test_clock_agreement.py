@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from nora.agent import clock, prefill
 from nora.agent import runtime_tools as tools_module
 from nora.agent.room import Room
+from nora.agent.tool_deps import RuntimeDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.agent.tools import build_tool_specs
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -23,13 +24,18 @@ from nora.persons import Persons
 _INSTANT = datetime(2026, 9, 23, 23, 7, tzinfo=timezone(timedelta(hours=8), "HKT"))
 
 
-def _clock_read(**kw):
+def _clock_read(*, clock=None):
     persons = Persons(by_person={}, index={})
-    specs = build_tool_specs(**kw,
-        store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
-                  persons=persons),
+    specs = build_tool_specs(
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None, conversation_id="g1", conversation_type="group",
+                persons=persons, deliverer=None, metrics=Metrics(),
+                room=Room(platform="signal", conversation_id="g1", roster_source=None,
+                          persons=persons),
+            ),
+            collaborators=ToolCollaborators(runtime=RuntimeDeps(clock=clock)),
+        ),
     )
     return next(s for s in specs if s.name == "clock_read")
 

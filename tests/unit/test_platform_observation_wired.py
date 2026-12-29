@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from nora.agent import tool_deps as td
 from nora.agent.dreamer import AdaptorBudget
 from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
@@ -151,16 +152,13 @@ def _prompt(ctx: Any, *, display_name: str = "Nora") -> str:
 
 def _tools(record_store: FakeRecordStore, store: Any, cid: str = CID,
            platform: str = "signal") -> dict[str, Any]:
-    tools = build_tools(
-        store=record_store, conversation_id=cid, conversation_type="group",
-        persons=PERSONS, deliverer=SinkSender(),
-        metrics=Metrics(),
-        room=AgentRoom(platform=platform, conversation_id=cid,
-                       roster_source=None, persons=PERSONS),
-        clock=lambda: NOW,
-        lineage=LineagePolicy(rooms=(), mode="off"),
-        observations=store)
-    return {t.tool_name: t for t in tools}
+    room = AgentRoom(platform=platform, conversation_id=cid, roster_source=None, persons=PERSONS)
+    turn = td.TurnDeps(store=record_store, conversation_id=cid, conversation_type="group",
+                       persons=PERSONS, deliverer=SinkSender(), metrics=Metrics(), room=room)
+    c = td.ToolCollaborators(memory=td.MemoryDeps(lineage=LineagePolicy(rooms=(), mode="off")),
+                             conversation=td.ConversationDeps(observations=store),
+                             runtime=td.RuntimeDeps(clock=lambda: NOW))
+    return {t.tool_name: t for t in build_tools(deps=td.ToolDeps(turn=turn, collaborators=c))}
 
 
 async def _call(tools: dict[str, Any], name: str, **args: Any) -> dict:

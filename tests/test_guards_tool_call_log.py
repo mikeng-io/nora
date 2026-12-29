@@ -6,6 +6,10 @@ from nora.agent.guards import ReplyGuard, ToolCallLog, _unwrap_tool_status
 from nora.agent.ports import adapt
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    LocationDeps,
+    ToolCollaborators,
+)
 from nora.domain.models import PersonRef
 from nora.language.context_render import render_graph_result
 from nora.obs.metrics import Metrics
@@ -250,7 +254,9 @@ async def _run_the_chain(*, tool_call_log_clock=None) -> tuple[Metrics, FakeTool
     # No clock override, as in production; a naive `datetime.now` reproduces the failure.
     metrics = Metrics()
     store = FakeToolCallLogStore()
-    registry = ToolRegistry(route=_FakeRoute())
+    registry = ToolRegistry(
+                collaborators=ToolCollaborators(location=LocationDeps(route_source=_FakeRoute())),
+            )
     specs = registry.specs(
         store=_FakeStore(), conversation_id=CONVERSATION, conversation_type="group",
         persons=_FakePersons(MILES), deliverer=SinkSender(),

@@ -7,6 +7,10 @@ import pytest
 from aiohttp import web
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.infra.releases import GithubReleases
 from nora.infra.version import VersionManifest
 from nora.obs.metrics import Metrics
@@ -52,15 +56,40 @@ async def github(aiohttp_server):
     state["resume"].set()
 
 
-def tools(tmp_path, github, *, running='v0.0.1', timeout=5):
-    path = tmp_path / 'stamp.json'
+def tools(tmp_path, github, *, running="v0.0.1", timeout=5):
+    path = tmp_path / "stamp.json"
     if running is not None:
-        path.write_text(json.dumps({"version": running, "versions": [
-            {"version": running, "commit": "synthetic-running-sha", "notes": "Baked notes"}]}))
-    registry = ToolRegistry(versions=VersionManifest(path),
-                           releases=GithubReleases(base_url=github['url'], timeout_seconds=timeout))
-    specs = registry.specs(store=None, conversation_id='room', conversation_type='group',
-                           persons=None, deliverer=None, metrics=Metrics(), room=None)
+        path.write_text(
+            json.dumps(
+                {
+                    "version": running,
+                    "versions": [
+                        {
+                            "version": running,
+                            "commit": "synthetic-running-sha",
+                            "notes": "Baked notes",
+                        }
+                    ],
+                }
+            )
+        )
+    registry = ToolRegistry(
+        collaborators=ToolCollaborators(
+            runtime=RuntimeDeps(
+                versions=VersionManifest(path),
+                releases=GithubReleases(base_url=github["url"], timeout_seconds=timeout),
+            ),
+        ),
+    )
+    specs = registry.specs(
+        store=None,
+        conversation_id="room",
+        conversation_type="group",
+        persons=None,
+        deliverer=None,
+        metrics=Metrics(),
+        room=None,
+    )
     return {s.name: s.call for s in specs}, path
 
 

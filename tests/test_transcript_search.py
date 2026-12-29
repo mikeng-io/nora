@@ -8,6 +8,13 @@ import pytest
 
 from nora.agent.egress import scan_identifiers
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.models import TranscriptRow
 from nora.obs.metrics import Metrics
@@ -100,11 +107,25 @@ def _build(persons, *, graph=None, metrics=None, store=None, clock=None):
     store = store if store is not None else _StoreWithOlderRows()
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
-        store=store, conversation_id=CONV, conversation_type="group", persons=persons,
-        deliverer=SinkSender(), metrics=metrics, room=room,
-        display_name="Nora", question="邊個話收隊", context_window=40, transcript=WINDOW,
-        clock=clock, graph_retrieval=graph,
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=store,
+                        conversation_id=CONV,
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=SinkSender(),
+                        metrics=metrics,
+                        room=room,
+                        question="邊個話收隊",
+                        context_window=40,
+                        transcript=WINDOW,
+                    ),
+                    collaborators=ToolCollaborators(
+                        memory=MemoryDeps(graph_retrieval=graph),
+                        runtime=RuntimeDeps(display_name="Nora", clock=clock),
+                    ),
+                ),
+            )
     return {t.tool_name: t for t in tools}, metrics, store
 
 

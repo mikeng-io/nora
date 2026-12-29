@@ -22,6 +22,7 @@ import pytest
 from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
+from nora.agent.tool_deps import MediaDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.media import MediaBlob, MediaObject
@@ -122,18 +123,28 @@ async def wiring(tmp_path, record_pg_url):
         describe_models = (
             {"image": "test/image-model"} if describe_models is None else describe_models
         )
+        media_kwargs: dict = {
+            "vision_source": vision_source,
+            "blob_store": blob_store,
+            "vision_cache": vision_cache,
+            "describe_models": describe_models,
+            "describe_providers": describe_providers,
+            "media_store": media_store,
+            "video_readings": video_readings,
+        }
+        if video_max_chunks is not None:
+            media_kwargs["video_max_chunks"] = video_max_chunks
+        if video_chunk_seconds is not None:
+            media_kwargs["video_chunk_seconds"] = video_chunk_seconds
         tools = build_tools(
-            store=store, conversation_id="g1", conversation_type="group",
-            persons=persons, deliverer=deliverer, metrics=metrics,
-            room=room,
-            vision_source=vision_source, blob_store=blob_store, vision_cache=vision_cache,
-            describe_models=describe_models,
-            describe_providers=describe_providers,
-            question="what is in the photo", context_window=40,
-            media_store=media_store, video_readings=video_readings,
-            **({} if video_max_chunks is None else {"video_max_chunks": video_max_chunks}),
-            **({} if video_chunk_seconds is None
-               else {"video_chunk_seconds": video_chunk_seconds}),
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=store, conversation_id="g1", conversation_type="group",
+                    persons=persons, deliverer=deliverer, metrics=metrics,
+                    room=room, question="what is in the photo", context_window=40,
+                ),
+                collaborators=ToolCollaborators(media=MediaDeps(**media_kwargs)),
+            ),
         )
         return {t.tool_name: t for t in tools}["media_fetch"]
 
@@ -142,15 +153,22 @@ async def wiring(tmp_path, record_pg_url):
         builder, so its media join is reachable only through the full registry."""
         cid = kw.pop("conversation_id", "g1")
         tools = build_tools(
-            store=store, conversation_id=cid, conversation_type="group",
-            persons=persons, deliverer=deliverer,
-            metrics=metrics,
-            room=Room(platform="signal", conversation_id=cid, roster_source=None,
-                      persons=persons),
-            vision_source=vision, blob_store=blobs, vision_cache=cache,
-            describe_models={"image": "test/image-model"},
-            question="what is in the photo", context_window=40,
-            **kw,
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=store, conversation_id=cid, conversation_type="group",
+                    persons=persons, deliverer=deliverer, metrics=metrics,
+                    room=Room(platform="signal", conversation_id=cid, roster_source=None,
+                              persons=persons),
+                    question="what is in the photo", context_window=40,
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        vision_source=vision, blob_store=blobs, vision_cache=cache,
+                        describe_models={"image": "test/image-model"},
+                        **kw,
+                    ),
+                ),
+            ),
         )
         return {t.tool_name: t for t in tools}
 

@@ -8,6 +8,12 @@ from unittest.mock import AsyncMock
 import pytest
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.composition_helpers import _note_unit_of
 from nora.app.computer_dispatch import ComputerToolDispatch
 from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner, current_segment
@@ -97,12 +103,15 @@ async def test_dispatch_anonymous_revocation_and_empty_grant(tmp_path, origin_ex
     store, runtime = FakeComputerTaskStore(), FakeSandboxRuntime()
     admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(), clock=lambda: NOW)
     registry = ToolRegistry(
-        unit_for=_note_unit_of(policy),
-        blobs=FakeBlobStore(),
-        computer=runtime,
-        computer_events=FakeComputerEventStore(),
-        computer_admission=admission,
-        clock=lambda: NOW,
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=runtime,
+                computer_events=FakeComputerEventStore(),
+                computer_admission=admission,
+            ),
+            runtime=RuntimeDeps(unit_for=_note_unit_of(policy), clock=lambda: NOW),
+        ),
     )
     row = (
         await admission.submit(
@@ -154,13 +163,16 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
     manager = SimpleNamespace(close_task=AsyncMock(return_value=1))
     runtime = FakeSandboxRuntime()
     registry = ToolRegistry(
-        unit_for=lambda *a: "generated-unit",
-        blobs=FakeBlobStore(),
-        computer=runtime,
-        computer_events=FakeComputerEventStore(),
-        computer_admission=admission,
-        browser_manager=manager,
-        clock=lambda: NOW,
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=runtime,
+                computer_events=FakeComputerEventStore(),
+                computer_admission=admission,
+                browser_manager=manager,
+            ),
+            runtime=RuntimeDeps(unit_for=lambda *a: "generated-unit", clock=lambda: NOW),
+        ),
     )
     room = Room(
         platform="signal", conversation_id="generated-room", persons=persons, roster_source=None

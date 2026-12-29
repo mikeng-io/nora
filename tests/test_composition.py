@@ -603,7 +603,10 @@ async def test_composition_wires_graph_and_observation_reads(cfg, no_build_stamp
     deps = await build_dependencies(cfg)
     try:
         registry = deps.engagement._tool_registry
-        assert registry._graph_retrieval is not None and registry._observations is not None
+        assert (
+            registry._deps.memory.graph_retrieval is not None
+            and registry._deps.conversation.observations is not None
+        )
         assert {"graph_search", "observation_query"}.isdisjoint(registry._withheld)
     finally:
         await deps.background.cancel_all()
@@ -643,7 +646,7 @@ async def test_subagent_on_registers_its_backend_under_its_kind_and_the_poller_r
 
         registry = deps.engagement._tool_registry
         assert registry._withheld.isdisjoint(SUBAGENT_TOOLS)
-        assert registry._subagent._worker is deps.subagent_backend
+        assert registry._deps.runtime.subagent._worker is deps.subagent_backend
         (poller,) = _spawned(deps, "ComputeJobPoller.run")
         assert dict(poller._backends) == {"subagent": deps.subagent_backend}
     finally:
@@ -656,7 +659,7 @@ async def test_video_off_builds_nothing_and_withholds_the_tool(cfg, no_build_sta
     deps = await build_dependencies(cfg)
     try:
         registry = deps.engagement._tool_registry
-        assert "video_create" in registry._withheld and registry._video is None
+        assert "video_create" in registry._withheld and registry._deps.media.video is None
     finally:
         await deps.background.cancel_all()
 
@@ -672,7 +675,7 @@ async def test_video_on_without_its_key_boots_and_withholds_the_tool(
     deps = await build_dependencies(on)
     try:
         registry = deps.engagement._tool_registry
-        assert "video_create" in registry._withheld and registry._video is None
+        assert "video_create" in registry._withheld and registry._deps.media.video is None
         assert _spawned(deps, "ComputeJobPoller.run") == []
     finally:
         await deps.background.cancel_all()
@@ -689,7 +692,7 @@ async def test_video_on_with_its_key_registers_its_backend_under_its_kind(
     deps = await build_dependencies(on)
     try:
         registry = deps.engagement._tool_registry
-        assert "video_create" not in registry._withheld and registry._video is not None
+        assert "video_create" not in registry._withheld and registry._deps.media.video is not None
         (poller,) = _spawned(deps, "ComputeJobPoller.run")
         assert isinstance(poller._backends["video"], MiniMaxVideoBackend)
     finally:
