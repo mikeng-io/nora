@@ -26,7 +26,7 @@ from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
-from nora.app.wake_pass import NamesThings, WakePassRunner, WakeRooms
+from nora.app.wake_pass import NamesEntities, WakePassRunner, WakeRooms
 from nora.app.wake_poller import Upkeep, WakePoller
 from nora.app.wake_rooms import hold_room
 from nora.config import Config
@@ -92,9 +92,9 @@ def build_wake(
             replaying=replaying, direct_rooms=floor.direct_rooms, may_read=floor.may_read,
         ),
         replaying=replaying, acts=memory.wire.act_envelope(engine),
-        naming=None if asked is None else memory.wire.thing_naming(
-            engine, access, lineage, policy, admission, asked(agent_name="thing-naming"), metrics,
-            screen, lambda: instructions.objective_body("name-things")),
+        naming=None if asked is None else memory.wire.entity_naming(
+            engine, access, lineage, policy, admission, asked(agent_name="entity-naming"), metrics,
+            screen, lambda: instructions.objective_body("name-entities")),
     )
     review_pass = None
     if review is not None:
@@ -144,7 +144,7 @@ def build_wake_runner(
     revisions: Callable[[], Mapping[str, str | None]], model: str,
     clock: Callable[[], datetime] | None = None,
     lookups: WakeLookups | None = None, replaying: bool = False,
-    acts: memory.ActEnvelope | None = None, naming: NamesThings | None = None,
+    acts: memory.ActEnvelope | None = None, naming: NamesEntities | None = None,
 ) -> WakePassRunner:
     return WakePassRunner(
         rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,

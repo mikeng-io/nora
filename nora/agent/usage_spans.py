@@ -16,7 +16,7 @@ from nora.domain.usage import Measured, UsageJob
 JOB_OF_AGENT: Mapping[str, UsageJob] = {
     "wake": "remembering", "session": "remembering", "cognition": "remembering",
     "dreamer": "remembering", "review": "reviewing", "lesson-check": "checking",
-    "claim-reviser": "revising", "thing-naming": "remembering",
+    "claim-reviser": "revising", "entity-naming": "remembering",
     "reaction": "reacting", "speech-format": "phrasing",
     "subagent": "helping", "structured": "other",
 }

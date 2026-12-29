@@ -14,7 +14,8 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import ROW, Lineage, LiveRoom
+from nora.domain.lineage import message as said_in
 from nora.domain.media import MediaObject
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
@@ -260,6 +261,8 @@ def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH
     ("SELECT pg_sleep(60)", SEARCH, "questions_time"),
     ("SELECT 1/0", SEARCH, "question_unread"),
     ("SELECT 1/0", "SELECT graph_search.embedding", "question_unread"),
+    ("SELECT pg_sleep(60)", "alike AS", "questions_time"),
+    ("SELECT 1/0", "alike AS", "question_unread"),
 ])
 async def test_a_slow_or_failing_question_costs_the_wake_nothing_it_had(
     home, does, before, cause,
@@ -401,6 +404,65 @@ async def test_talks_take_turns_and_lose_none_to_rows_that_are_shown(home):
     _, result = await _add(home, "asks-0-message", "asks-1-message", rows=9)
     found = [key.partition("-")[0] for key in _keys(result) if key.startswith(("oven", "ferry"))]
     assert sorted(found) == ["ferry", "ferry", "oven", "oven"]
+
+
+async def _name(home, talk: str, thing: str, room: str = ROOM) -> None:
+    """Join the talk to its group's own entry of the thing, as the naming before a wake does."""
+    limits = {"origin_room": f"signal:{room}", "lineage": Lineage.of(
+        {ROW: (said_in(f"signal:{room}"),)}).to_json()}
+    async with home.engine.connect() as conn:
+        held = await conn.scalar(sa.select(REGISTRY.c.id).where(REGISTRY.c.id == f"{room}-{thing}"))
+    if held is None:
+        await home.entity(f"{room}-{thing}", name=thing, basis="inferred", reasoning="told",
+                          confidence="high", **limits)
+    await write_edge(home, talk, f"{room}-{thing}", "about", **limits)
+
+
+async def test_a_talk_with_nothing_but_a_thing_in_common_is_shown(home):
+    await home.exchange("earlier", "it was closed", room=OTHER_ROOM, person=OTHER, at=EARLIER)
+    await home.exchange("now", OVEN)
+    await _embed(home, without="earlier")
+    assert "earlier" not in (await _wake(home)).shown
+    await _name(home, "earlier", "Cedar Hall", OTHER_ROOM)
+    await _name(home, "now", "cedar hall")
+    result = await _wake(home)
+    related = next(b for b in result.blocks if b.name == "connected_records")
+    assert "earlier" in result.shown and "it was closed" in str(related.body)
+    # It asks so without a vector of its own as well, and that it had none is told.
+    await _embed(home)
+    async with home.engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_SEARCH).values(embedding=None))
+    result = await _wake(home)
+    assert "earlier" in result.shown and result.cause == "question_without_vector"
+
+
+async def test_what_another_group_named_is_not_shown_in_a_private_wake(home):
+    await home.exchange("earlier", "it was closed", at=EARLIER)
+    await home.exchange("secret", "a surprise party", room=DM, dm=True, person=OTHER)
+    await _name(home, "earlier", "Cedar Hall")
+    await _name(home, "secret", "Cedar Hall", DM)
+    private = PassScope(ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))), UNIT)
+    assert "earlier" not in (await _wake(home, _message("secret", DM, OTHER), scope=private)).shown
+    # Nor does the wake of the whole unit learn what the private chat named.
+    await home.exchange("now", OVEN)
+    await _name(home, "now", "Cedar Hall")
+    shown = (await _wake(home)).shown
+    assert "earlier" in shown and "secret" not in shown
+
+
+async def test_what_is_alike_and_what_names_the_same_take_turns(home):
+    await home.entity("start")
+    await home.exchange("now", "oven door")
+    await _name(home, "now", "Cedar Hall")
+    for turn in range(5):
+        await home.claim(f"alike-{turn}", content={"text": "oven door"})
+        await home.exchange(f"named-{turn}", "it was closed", at=EARLIER + timedelta(days=turn))
+        await _name(home, f"named-{turn}", "Cedar Hall")
+    await _embed(home)
+    _, result = await _add(home, "now-message", rows=9)
+    found = [key for key in _keys(result) if key.startswith(("alike", "named"))]
+    assert Counter(key.partition("-")[0] for key in found) == {"alike": 2, "named": 2}
+    assert {"named-4", "named-3"} < set(found)  # the newest
 
 
 async def test_of_too_many_talks_the_newest_ask_and_that_is_told(home):

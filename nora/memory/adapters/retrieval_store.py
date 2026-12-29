@@ -12,7 +12,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.memory.adapters.named_things import read_alike
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_evidence import later_evidence
@@ -108,7 +107,6 @@ class _EngineRetrieval:
         self._bounds = bounds
         self._model = model
         self._claim_keys: set[str] = set()
-        self._things: set[str] = set()
         self._identity_seeds: set[str] = set()
         self._context_read = False
 
@@ -282,8 +280,6 @@ class _EngineRetrieval:
             and row.event_time is not None and row.event_time <= self._bounds.until
         ) or (exact and row.source == "presence_derived_places" and self._current(row)))
         self._claim_keys.update(row.graph_id for row in rows if row.kind == "claim")
-        self._things.update(row.graph_id for row in rows if row.kind == "entity" and (
-            row.pointer is None or row.pointer[0] == "source"))
         return Candidates(accepted[:limit], len(accepted) != len(rows), cause)
 
     async def resolve_exact_seeds(self, graph_ids: tuple[str, ...]) -> Candidates:
@@ -327,15 +323,9 @@ class _EngineRetrieval:
             return {}
         links, rows = await self._read.edge_batch(frontier)
         cause = _cause(links)
+        if not links.values:
+            return {anchor: Candidates(cause=cause) for anchor in frontier}
         by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
-        if things := tuple(key for key in frontier if key in self._things):
-            try:
-                onward, found = await read_alike(self._read, things, self._bounds.fan_out + 1)
-            except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError) as exc:
-                raise RetrievalUnavailableError("named_things_unavailable") from exc
-            rows = {**rows, **found}
-            for thing, keys in onward.items():
-                by_anchor[thing].update(keys - seen)
         # A conversation meets a learned skill only through its skill catalogue.
         whole_unit = self._read._audience is not None and self._read._audience.scope.whole_unit
         for candidate in links.values:

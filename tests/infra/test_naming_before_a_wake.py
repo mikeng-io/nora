@@ -4,8 +4,10 @@ reads along the new links and goes on without them. The people, rooms and things
 from __future__ import annotations
 
 import asyncio
+import re
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -15,13 +17,10 @@ from nora.app import wake_pass
 from nora.domain import usage
 from nora.domain.provenance import instruction_sha256
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY
-from nora.memory.app import named_things
+from nora.memory.app import named_entities
 from nora.obs.metrics import Metrics
-from tests.infra import test_things_talks_name as things
-from tests.infra.test_graph_propose import WAKE
-from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
-from tests.infra.test_retrieval_scope import scenario as scenario
-from tests.infra.test_things_talks_name import (
+from tests.infra import test_entities_talks_name as talks
+from tests.infra.test_entities_talks_name import (
     ALONE,
     ASKS,
     COURT,
@@ -32,16 +31,19 @@ from tests.infra.test_things_talks_name import (
     _about,
     _forget,
     _linked,
+    _met,
     _name,
     _naming,
     _picture,
-    _reached,
     _say_privately,
     _talk,
     _went,
     _written,
 )
-from tests.infra.test_things_talks_name import world as world
+from tests.infra.test_entities_talks_name import world as world
+from tests.infra.test_graph_propose import WAKE
+from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
+from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
 
 
@@ -81,7 +83,7 @@ async def test_what_is_too_short_or_a_sticker_or_holds_a_secret_is_not_asked_abo
 async def test_a_run_asks_so_much_and_no_more_and_a_groups_first_before_anothers_second(
     world, monkeypatch,
 ) -> None:
-    monkeypatch.setattr(named_things, "MOST_ITEMS", 2)
+    monkeypatch.setattr(named_entities, "MOST_ITEMS", 2)
     for index in range(5):
         await world.exchange(f"talk-{index}", f"group {index}", at=AT + timedelta(hours=index))
     await world.exchange("small-talk", "small one", room=SMALL)
@@ -95,9 +97,9 @@ async def test_a_run_asks_so_much_and_no_more_and_a_groups_first_before_anothers
 
 @pytest.mark.parametrize(("said", "outcome"), [
     ("no list", "unreadable"),
-    ({"items": [{"n": 7, "things": [{"kind": "place", "name": HALL}]}]}, "nothing"),
-    ({"items": [{"n": 1, "things": "Cedar Hall"}]}, "nothing"),
-    ({"items": [{"n": 1, "things": [
+    ({"items": [{"n": 7, "entities": [{"kind": "place", "name": HALL}]}]}, "nothing"),
+    ({"items": [{"n": 1, "entities": "Cedar Hall"}]}, "nothing"),
+    ({"items": [{"n": 1, "entities": [
         {"kind": "person", "name": "Paul"}, {"kind": "place", "name": "「」"}, "Cedar Hall",
         {"kind": "place", "name": 3}, {"kind": "place", "name": "x" * 90}]}]}, "nothing"),
     (ConnectionError("generated"), "failed"),
@@ -152,6 +154,12 @@ async def test_what_changed_while_the_model_thought_is_not_named_by_what_it_said
     assert not await _about(world, talk)
 
 
+def test_the_instruction_tells_the_kinds_an_answer_may_name() -> None:
+    told = Path("nora/prompts/reflection/checks/name-entities.md").read_text()
+    [kinds] = re.findall(r"^- `kind` is (.*?)\.", told, re.M)
+    assert tuple(re.split(", | or ", kinds)) == named_entities.KINDS
+
+
 async def test_no_more_than_four_names_of_one_text_are_kept(world) -> None:
     await world.exchange("first-talk")
     assert len(await _linked(world, "first-talk", *(f"Thing {n}" for n in range(6)))) == 4
@@ -184,9 +192,9 @@ async def test_two_groups_meet_by_what_else_a_thing_is_called(world) -> None:
     await world.exchange("group-talk")
     await world.exchange("small-talk", room=SMALL)
     await _linked(world, "group-talk", f"{HALL}|香柏樓")
-    [theirs] = await _linked(world, "small-talk", "香柏樓")
-    assert {theirs, "small-talk"} <= await _reached(world, "group-talk", FEW)
-    assert not {theirs, "small-talk"} & await _reached(world, "group-talk")
+    await _linked(world, "small-talk", "香柏樓")
+    assert await _met(world, "group-talk", FEW) == ["small-talk"]
+    assert await _met(world, "group-talk") == []
 
 
 async def test_texts_of_one_request_share_a_thing_by_any_name(world) -> None:
@@ -228,7 +236,7 @@ async def test_only_two_fit_other_names_are_kept(world, also, kept) -> None:
     class Also(Model):
         async def complete(self, *, system: str, prompt: str) -> Any:
             return self.answer({"items": [
-                {"n": 1, "things": [{"kind": "place", "name": HALL, "also": also}]}]})
+                {"n": 1, "entities": [{"kind": "place", "name": HALL, "also": also}]}]})
 
     assert await _name(world, Also(lambda _: []), "first-talk") == {"named": 1}
     async with world.engine.connect() as conn:
@@ -249,13 +257,13 @@ async def _wake(world: Any, model: Any, *came_in: str, **options: Any) -> tuple[
     metrics, pass_ = Metrics(), WakeModel([])
     wake = claim(*(replace(observation(key), eligible_at=AT) for key in came_in))
     closed = await runner(world, pass_, naming=model and _naming(world, model, metrics),
-                          **options).run(wake)
+                          embedding_model="generated-model", **options).run(wake)
     return closed, pass_.prompt(), _went(metrics), wake.pass_id
 
 
 @pytest.mark.parametrize("replaying", [False, True], ids=["live", "over-history"])
 @pytest.mark.parametrize("room", [ROOM, SMALL], ids=["held-thing", "new-thing"])
-async def test_a_wake_reads_along_the_link_that_was_just_made(world, room, replaying) -> None:
+async def test_a_wake_asks_by_the_link_that_was_just_made(world, room, replaying) -> None:
     """The older talk is reached by the thing both name, whether this group had named it or not."""
     async def connected(model: Any) -> str:
         nonlocal went, pass_id
@@ -297,7 +305,7 @@ async def test_a_wake_goes_on_the_same_when_nothing_could_be_named(
     if how == "slow":
         monkeypatch.setattr(wake_pass, "NAMING_SECONDS", 0.2)
     if how == "no-instruction":
-        monkeypatch.setattr(things, "ASKS", None)
+        monkeypatch.setattr(talks, "ASKS", None)
     closed, read, went, _ = await _wake(world, Bad(lambda _: []), said)
     assert (closed, read) == plain[:2] and closed.state == "closed"
     assert went == {{"slow": "timeout", "nonsense": "unreadable"}.get(how, "failed"): 1}
@@ -305,7 +313,7 @@ async def test_a_wake_goes_on_the_same_when_nothing_could_be_named(
 
 
 async def test_a_wake_sends_three_requests_and_a_given_list_eight(world, monkeypatch) -> None:
-    monkeypatch.setattr(named_things, "MOST_ITEMS", 1)
+    monkeypatch.setattr(named_entities, "MOST_ITEMS", 1)
     said = [await world.exchange(f"talk-{n}", f"Generated text {n}", at=AT - timedelta(hours=n))
             for n in range(10)]
     model = Model(lambda _: [])

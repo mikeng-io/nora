@@ -114,7 +114,7 @@ def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None,
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
     lookup_source=None, replaying=False, adapters=None, positions=None, acts=None,
-    access=None, naming=None,
+    access=None, naming=None, embedding_model=None,
 ):
     access = access or IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -155,7 +155,7 @@ def runner(
     )
     return WakePassRunner(
         rooms=rooms if rooms is not None else floor,
-        assembler=wire.pass_assembler(scenario.engine, access, lineage, None, None),
+        assembler=wire.pass_assembler(scenario.engine, access, lineage, None, embedding_model),
         surface=surface, agent=DreamerAgentRunner(
             runtime=runtime, metrics=metrics, bound_tool_arguments=True,
         ),

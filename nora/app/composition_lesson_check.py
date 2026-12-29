@@ -44,7 +44,7 @@ def reviser_client(
     cfg: Config, connection: factory.ModelConnection, *, model: str, temperature: float,
     timeout_seconds: float, agent_name: str = "claim-reviser",
 ) -> _SourceCompletionClient | _StructuredCompletionClient:
-    """The reflection's own model, asked for a claim's missing parts or for the things in a talk.
+    """The reflection's own model, asked for a claim's missing parts or for the entities in a talk.
     That takes little thought, whatever effort the reflection itself is set to."""
     return completion_client(
         connection, model=model, max_tokens=cfg.cognition.reviser.max_tokens,

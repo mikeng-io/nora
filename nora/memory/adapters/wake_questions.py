@@ -1,4 +1,5 @@
-"""What a wake finds by meaning: each talk, picture and post that came in asks for its like."""
+"""What a wake finds beside its walk: each talk, picture and post that came in asks for its like in
+meaning, and for what names the same entities."""
 
 import asyncio
 import logging
@@ -10,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.memory.adapters.named_entities import naming_alike
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exchange_rows
@@ -24,7 +26,7 @@ from nora.memory.domain.retrieval import (
 
 log = logging.getLogger("nora.memory.query")
 
-#: Each question is one search by meaning.
+#: Each question is one search by meaning and one by the entities that are named.
 MAX_QUESTIONS = 6
 
 
@@ -101,13 +103,16 @@ class SqlWakeQuestions:
                     break
                 vector = await stored_vector(
                     read._conn, read.unit, time, self._model, graph_id)
+                near: list[str] = []
                 if vector is None:
                     cause = cause or "question_without_vector"
-                    continue
-                near = await read.vector(vector, self._model)
-                if near.status == "unavailable":
-                    cause = cause or "question_unread"
-                lists.append([row.graph_id for row in near.values if row.graph_id not in known])
+                else:
+                    like = await read.vector(vector, self._model)
+                    if like.status == "unavailable":
+                        cause = cause or "question_unread"
+                    near = [row.graph_id for row in like.values]
+                named = await naming_alike(read, graph_id, bounds.fan_out + 1)
+                lists += [[key for key in keys if key not in known] for keys in (near, named)]
             turns = dict.fromkeys(key for turn in zip_longest(*lists) for key in turn if key)
             found = await load_selected(
                 read, dict.fromkeys(tuple(turns)[:places], 0), frozenset(), fan_out=bounds.fan_out)

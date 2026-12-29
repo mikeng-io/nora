@@ -758,7 +758,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
                  "Model calls of the reviser, by outcome (ok / failed).", ("outcome",)),
     _CounterSpec("nora_claim_reviser_tokens_total",
                  "Estimated tokens of its calls, by direction (in / out).", ("direction",)),
-    _CounterSpec("nora_thing_naming_total", "Requests to name things, by outcome.", ("outcome",)),
+    _CounterSpec("nora_entity_naming_total", "Requests for entities, by outcome.", ("outcome",)),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
     _CounterSpec("nora_wake_stimulus_unreadable_total",

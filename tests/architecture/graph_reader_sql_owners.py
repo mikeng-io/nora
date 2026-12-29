@@ -30,11 +30,11 @@ ENGINE_SQL_OWNERS = (
        ("nora.memory.adapters.matters", "_parts"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
-    # Things by their names. The walk's step keeps only links that the read's own Clearance admits;
+    # Entities by their names. A wake's question keeps only links that its Clearance admits;
     # the text to name is of rows admitted so; a name already held is asked for by its limits.
-    | {("nora.memory.adapters.named_things", name)
-       for name in ("_called", "_alike", "read_alike", "SqlThingsToName.to_name",
-                    "SqlThingsToName.held")}
+    | {("nora.memory.adapters.named_entities", name)
+       for name in ("_called", "_naming_alike", "naming_alike", "SqlEntitiesToName.to_name",
+                    "SqlEntitiesToName.held")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
        ("nora.memory.adapters.subject_claims", "SqlSubjectClaims._links")}

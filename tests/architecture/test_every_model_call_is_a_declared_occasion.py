@@ -88,7 +88,7 @@ EXEMPT = {
         "a command the operator runs over stored notes: one authored instruction and a batch of "
         "Nora's own notes, with no occasion, room or conversation to assemble",
     ),
-    "nora/memory/app/named_things.py":
+    "nora/memory/app/named_entities.py":
         "one authored question before a wake reads about a batch of one group's texts, with the "
         "names that group uses: the wake assembles its own context afterwards",
 }

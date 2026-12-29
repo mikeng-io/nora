@@ -43,7 +43,7 @@ from nora.obs.tracing import current_trace_id
 
 log = logging.getLogger(__name__)
 
-#: What naming the things in what came in may take of a wake. The rest waits until it comes again.
+#: What naming entities in what came in may take of a wake. The rest waits until it comes again.
 NAMING_SECONDS, NAMING_REQUESTS = 30.0, 3
 
 # Read in this order: who is here and what is known of them, what she already holds,
@@ -117,7 +117,7 @@ class WakeLookupTools(Protocol):
     async def proactive_summary(self, scope: PassScope, now: datetime) -> str: ...
 
 
-class NamesThings(Protocol):
+class NamesEntities(Protocol):
     async def name(
         self, context: PassContext, room: ReadingRoom, came_in: Sequence[str], *, now: datetime,
         most: int, seconds: float,
@@ -131,7 +131,7 @@ class WakePassRunner:
         model: str, revisions: Callable[[], Mapping[str, str | None]],
         clock: Callable[[], datetime] | None = None,
         lookups: WakeLookupTools | None = None, replaying: bool = False,
-        acts: ActEnvelope | None = None, naming: NamesThings | None = None,
+        acts: ActEnvelope | None = None, naming: NamesEntities | None = None,
     ) -> None:
         self._naming = naming
         self._rooms = rooms
@@ -176,7 +176,7 @@ class WakePassRunner:
             ceiling=now if self._replaying else None,
         )
         if self._naming is not None:
-            # Before it reads, so that it can walk from what came in to where else a thing is named.
+            # Before it reads, so that what came in can ask for what else names its entities.
             await self._naming.name(
                 context, reading, [id_ for one in claimed.stimuli
                                    for id_ in (one.graph_id, *one.item_refs)],

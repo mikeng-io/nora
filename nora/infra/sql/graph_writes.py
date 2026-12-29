@@ -96,8 +96,8 @@ async def written_at(conn: AsyncConnection, at: datetime | None) -> datetime:
 
 
 async def unlink_withdrawn(conn: AsyncConnection, unit: str, withdrawn: Sequence[str]) -> None:
-    """Take back what was withdrawn rows' own: the links to the things that they, the talk they
-    were said in or their pictures named, and each thing that nothing its own readers may know of
+    """Take back what was withdrawn rows' own: the links to the entities that they, the talk they
+    were said in or their pictures named, and each entity that nothing its own readers may know of
     is about."""
     e, link, m, n, r = EDGE.c, EDGE.alias("link").c, MESSAGES.c, ENTITY.c, REGISTRY.c
     ids = sa.func.unnest(sa.cast(list(withdrawn), ARRAY(sa.Text)))
@@ -122,7 +122,7 @@ async def unlink_withdrawn(conn: AsyncConnection, unit: str, withdrawn: Sequence
             e.unit == unit, e.src_id.in_(made), e.dst_id.in_(rows), e.type == "cites",
             e.state == "live",
         ).values(state="retired"))
-        for thing in (await conn.scalars(sa.select(n.id).where(
+        for entity in (await conn.scalars(sa.select(n.id).where(
             n.unit == unit, n.id.in_(named), n.basis == "inferred", n.state == "admitted",
             ~sa.exists().where(
                 link.unit == unit, link.dst_id == n.id, link.state == "live",
@@ -132,4 +132,4 @@ async def unlink_withdrawn(conn: AsyncConnection, unit: str, withdrawn: Sequence
         ))).all():
             # Its name was theirs too.
             await SqlCognitiveGraph(conn.engine).tombstone_in(
-                conn, ENTITY, row_id=thing, unit=unit, content_hash=thing)
+                conn, ENTITY, row_id=entity, unit=unit, content_hash=entity)

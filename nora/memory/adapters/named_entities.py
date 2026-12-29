@@ -1,10 +1,8 @@
-"""The things of a unit by what they are called: to name them, to join a talk, picture or post to
-them, and to walk between them."""
+"""The entities of a unit by what they are called: to name them, to join a talk, picture or post to
+them, and to find what else names the same."""
 
 from __future__ import annotations
 
-import asyncio
-from collections import defaultdict
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
@@ -15,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.room import _WRAPPERS
 from nora.domain.media import HANDLE_CHARS
-from nora.infra.sql.activity_schema import SESSION
+from nora.infra.sql.activity_schema import COPLAY, EVENT, SESSION
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
@@ -26,9 +24,9 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_matches import exchange_rows
-from nora.memory.adapters.query_engine_rows import GraphReadError, _entity_has_successor
+from nora.memory.adapters.query_engine_rows import _entity_has_successor
 from nora.memory.domain.admission_proposals import RowFacts
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow
+from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RETRIEVAL_TIMEOUT_SECONDS, ReadingRoom
 
 if TYPE_CHECKING:
@@ -42,18 +40,24 @@ def _key(name: Any) -> Any:
     return sa.func.lower(sa.func.btrim(sa.func.regexp_replace(bare, "[\\s\u3000]+", " ", "g")))
 
 
+#: Of the kinds, those that meet by name: no member, and nobody who is an acquaintance.
+_MEET_BY_NAME = (
+    ENTITY.c.pointer_kind.is_(None),
+    sa.func.strpos(sa.cast(ENTITY.c.lineage, sa.Text), ENTITY.c.id) == 0)
+
+
 def _called(unit: str, *which: sa.ColumnElement[bool]) -> sa.Select[Any]:
-    """The current things of a unit, once for each of their names. A person is none."""
+    """The current entities of a unit that meet by name, once for each of their names."""
     n = ENTITY.c
     name = sa.func.unnest(sa.func.array_prepend(n.name, n.aliases)).column_valued(
         "called", joins_implicitly=True)
     return sa.select(n.id, _key(name).label("key")).where(
         n.unit == unit, n.state == "admitted", n.exposure != "operator",
-        n.pointer_kind.is_(None), sa.func.strpos(sa.cast(n.lineage, sa.Text), n.id) == 0,
-        visible_to_reads(ENTITY), ~_entity_has_successor(ENTITY), _key(name) != "", *which)
+        *_MEET_BY_NAME, visible_to_reads(ENTITY), ~_entity_has_successor(ENTITY), _key(name) != "",
+        *which)
 
 
-class SqlThingsToName:
+class SqlEntitiesToName:
     def __init__(
         self, engine: AsyncEngine, reads: SqlGraphQueryEngine,
         rows: Callable[[str, frozenset[str]], Awaitable[Mapping[str, RowFacts]]],
@@ -105,12 +109,13 @@ class SqlThingsToName:
             ).order_by(sa.func.count(e.id).desc(), n.asserted_at, n.id))).tuples().all()
 
 
-def _alike(
-    unit: str, things: tuple[str, ...], rooms: Collection[str] | None, until: datetime | None,
-    cap: int,
+def _naming_alike(
+    read: SqlGraphRead, source: str, rooms: Collection[str] | None, cap: int,
 ) -> sa.Select[Any]:
-    """The newest that names one of `things`, or another thing of the unit by a name of it."""
+    """For each entity `source` names, the newest that names it or another by a name of it."""
     n, e, r, s, p = ENTITY.c, EDGE.c, REGISTRY.c, GRAPH_SEARCH.c, SESSION.c
+    unit, until = read.unit, read._time.event_ceiling
+    own = EDGE.alias("own").c
     # What a reader may not know takes no place. Clearance then judges what is left.
     here = sa.true() if rooms is None else sa.or_(
         n.origin_room.is_(None), n.origin_room.in_(sorted(rooms)))
@@ -122,41 +127,37 @@ def _alike(
         n.unit == unit, n.pointer_kind == "source", n.pointer_ref.startswith('["activity"'))
     called = _called(unit, here).union_all(games).cte("called")
     mine = called.alias("mine")
-    alike = sa.select(mine.c.id.label("thing"), called.c.id.label("other")).distinct().where(
-        mine.c.id.in_(things), mine.c.key == called.c.key).cte("alike")
+
+    def held(edge: Any) -> sa.ColumnElement[bool]:
+        there = sa.true() if until is None else (
+            sa.func.coalesce(edge.occurred_at, edge.asserted_at) <= until)
+        return sa.and_(edge.unit == unit, edge.type == "about", edge.state == "live", there)
+
+    alike = sa.select(own.id.label("own"), called.c.id.label("entity")).distinct().where(
+        held(own), own.src_id == source, own.dst_id == mine.c.id, mine.c.key == called.c.key,
+    ).cte("alike")
     at = sa.func.coalesce(s.occurred_at, e.occurred_at, e.asserted_at)
-    play = sa.func.coalesce(r.table_name, "") == "activity_session"
+    play = sa.func.coalesce(r.table_name, "").in_((EVENT.name, SESSION.name, COPLAY.name))
     links = sa.select(
-        alike.c.thing, alike.c.other, e.id.label("edge"), e.src_id.label("by"),
-        play.label("play"), sa.func.row_number().over(
-            partition_by=(alike.c.thing, play), order_by=(at.desc(), e.id)).label("place"),
-    ).join(EDGE, sa.and_(e.unit == unit, e.dst_id == alike.c.other)).join(
+        alike.c.own, e.id.label("edge"), e.src_id.label("by"), at.label("at"), play.label("play"),
+        sa.func.row_number().over(
+            partition_by=(alike.c.own, play), order_by=(at.desc(), e.id)).label("place"),
+    ).join(EDGE, sa.and_(held(e), e.dst_id == alike.c.entity, e.src_id != source)).join(
         REGISTRY, sa.and_(r.unit == e.unit, r.id == e.src_id),
     ).outerjoin(GRAPH_SEARCH, sa.and_(s.unit == e.unit, s.graph_id == e.src_id)).where(
-        e.type == "about", e.state == "live", r.state == "live",
-        r.kind.in_(("item", "aggregate")), *(() if until is None else (at <= until,)),
+        r.state == "live", r.kind.in_(("item", "aggregate")),
     ).subquery()
-    return sa.select(links).where(links.c.place <= cap).order_by(links.c.place)
+    return sa.select(links).where(links.c.place <= cap).order_by(links.c.at.desc(), links.c.by)
 
 
-async def read_alike(
-    read: SqlGraphRead, things: tuple[str, ...], cap: int,
-) -> tuple[Mapping[str, set[str]], dict[str, GraphRow]]:
-    """Where the walk goes on from each of `things`: to what names it or another thing of its name,
-    and to that one, as far as this reader may know of both."""
-    if read._closed:
-        raise GraphReadError("snapshot_closed")
-    if read._time.system_at is not None:
-        return {}, {}
+async def naming_alike(read: SqlGraphRead, source: str, cap: int) -> list[str]:
+    """What else names the entities `source` names, the newest first, as far as this reader may know
+    of both and of each link. Of the play of a game only the last is told."""
     rooms = None if read._audience is None else read._audience.scope.search_rooms
-    async with asyncio.timeout_at(read._deadline):
-        found = (await read._conn.execute(_alike(
-            read.unit, things, rooms, read._time.event_ceiling, cap,
-        ).limit(min(read._budget.rows, read._budget.edges // 2)))).all()
-        links, ends = await read._admit_with_endpoints(tuple({row.edge for row in found}))
-    onward: dict[str, set[str]] = defaultdict(set)
-    for row in found:
-        # That a game is played here shows only to whoever may know of some play of it.
-        if row.edge in links:
-            onward[row.thing].update((row.other,) if row.play else (row.other, row.by))
-    return onward, read._structural_rows(ends)
+    found = (await read._conn.execute(_naming_alike(read, source, rooms, cap).limit(
+        read._budget.rows))).all()
+    links, _ = await read._admit_with_endpoints(tuple({
+        key for row in found for key in (row.own, row.edge)}))
+    named = [row for row in found if row.own in links and row.edge in links]
+    last = next((row.by for row in named if row.play), None)
+    return list(dict.fromkeys(row.by for row in named if not row.play or row.by == last))
