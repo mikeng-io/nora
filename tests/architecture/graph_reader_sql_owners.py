@@ -30,10 +30,11 @@ ENGINE_SQL_OWNERS = (
        ("nora.memory.adapters.matters", "_parts"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
-    # The things of a unit by name, before a talk is joined to one: code asks Clearance about each
-    # before anything is made of it, and who asked learns nothing of one that is closed.
-    | {("nora.memory.adapters.named_things", "talk_of"),
-       ("nora.memory.adapters.named_things", "things_called")}
+    # Things by their names. The walk's step keeps only links that the read's own Clearance admits;
+    # the text to name is of rows admitted so; a name already held is asked for by its limits.
+    | {("nora.memory.adapters.named_things", name)
+       for name in ("_called", "_alike", "read_alike", "SqlThingsToName.to_name",
+                    "SqlThingsToName.held")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
        ("nora.memory.adapters.subject_claims", "SqlSubjectClaims._links")}
@@ -133,8 +134,7 @@ ENGINE_SQL_OWNERS = (
         for name in ("_presence", "_social", "_watch", "item_keys")
     }
     | {("nora.memory.adapters.query_engine_edges", name)
-       for name in ("adjacent_ids", "naming_ids", "adjacent_structure", "read_edges",
-                    "read_naming_edges", "successor_keys")}
+       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
@@ -294,6 +294,8 @@ WRITE_SQL_OWNERS = {
     ("nora.infra.sql.media_items", "_raise_stimuli"),
     # Resolves the visible post placements for recording its first reading stimulus.
     ("nora.infra.sql.social_item_writes", "SocialItemWrites._raise_reading"),
+    # The keys of a removed post's copies, to take back what only it named.
+    ("nora.infra.sql.social_item_writes", "SocialItemWrites.record_state"),
     ("nora.infra.sql.held_media", "social_item_hidden"),
     # Whether a cited post was ever place-tagged; one boolean limits the citing row.
     ("nora.infra.sql.social_item_writes", "held_place"),

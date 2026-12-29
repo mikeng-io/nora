@@ -24,6 +24,7 @@ from nora.app.plan_places import PlanPlaces
 from nora.app.plugins import plugin_place_search
 from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
+from nora.app.thing_naming import WakeThings
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
 from nora.app.wake_pass import WakePassRunner, WakeRooms
@@ -55,7 +56,7 @@ def build_wake(
     content_checks: bool, media_join: MediaJoin | None,
     *, lookup_source: DreamToolSource, positions: PresenceStore | None = None,
     review: tuple[CognitionAgentRunner, str] | None = None, replaying: bool = False,
-    reviser: memory.AskedToRevise | None = None,
+    asked: Callable[..., memory.AskedToRevise] | None = None,
 ) -> WakePoller:
     try:
         instructions.for_objective("wake")
@@ -112,9 +113,9 @@ def build_wake(
         engine, access, lineage, hold_room=functools.partial(hold_room, policy), metrics=metrics)
     # A replay's clock is not the wall's, and its rows are to come from its passes alone.
     upkeep: list[Upkeep] = []
-    if reviser is not None and not replaying:
+    if asked is not None and cfg.cognition.reviser.enabled and not replaying:
         upkeep.append(ClaimReviser(
-            memory.wire.SqlClaimsToRevise(engine), reviser, screen, metrics,
+            memory.wire.SqlClaimsToRevise(engine), asked(), screen, metrics,
             language=lambda unit, room: written(unit, room, now=clock()),
             pause_seconds=cfg.cognition.reviser.pause_seconds))
     if not replaying and (search := plugin_place_search(cfg)) is not None:
@@ -123,6 +124,10 @@ def build_wake(
     return WakePoller(
         claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, upkeep=upkeep,
         holds=SqlRoomHolds(engine, work=True), nudges=nudges_of(engine),
+        after=None if asked is None else WakeThings(memory.wire.thing_naming(
+            engine, access, lineage, policy, admission, asked(agent_name="thing-naming"), metrics,
+            screen,
+        ), instructions, metrics).name,
     )
 
 

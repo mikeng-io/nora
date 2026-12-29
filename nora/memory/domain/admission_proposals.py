@@ -271,23 +271,6 @@ class AddEdge(ProposalFields):
     target: str
 
 
-@dataclass(frozen=True, slots=True)
-class Thing:
-    """What a talk, picture or post names, as its writer calls it."""
-
-    name: str
-    aliases: tuple[str, ...] = ()
-    game: bool = False
-
-
-@dataclass(frozen=True, slots=True, kw_only=True)
-class LinkThings(ProposalFields):
-    """Joins one talk, picture or post to the things it names, each held already or made now."""
-
-    source: str
-    things: tuple[Thing, ...]
-
-
 Create = CreateClaim | CreateEntity | CreateIntention | AddEdge
 
 
@@ -348,4 +331,4 @@ class MergeEntities(ProposalFields):
     survivor: str
 
 
-Proposal = Create | Revise | Retire | MergeEntities | CloseIntention | AnswerDeed | LinkThings
+Proposal = Create | Revise | Retire | MergeEntities | CloseIntention | AnswerDeed

@@ -15,8 +15,8 @@ from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, MEDIA_ITEM, REGISTRY
-from nora.infra.sql.cognitive_graph_store import dependent_claims
+from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, MEDIA_ITEM, REGISTRY
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, dependent_claims
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import EDGES, basis_legal
@@ -97,7 +97,8 @@ async def written_at(conn: AsyncConnection, at: datetime | None) -> datetime:
 
 async def unlink_withdrawn(conn: AsyncConnection, unit: str, withdrawn: Sequence[str]) -> None:
     """Take back what was withdrawn rows' own: the links to the things that they, the talk they
-    were said in or their pictures named, and each thing that nothing else is about."""
+    were said in or their pictures named, and each thing that nothing its own readers may know of
+    is about."""
     e, link, m, n, r = EDGE.c, EDGE.alias("link").c, MESSAGES.c, ENTITY.c, REGISTRY.c
     ids = sa.func.unnest(sa.cast(list(withdrawn), ARRAY(sa.Text)))
     # A talk goes on without the message, and nobody knows which message named what.
@@ -121,8 +122,14 @@ async def unlink_withdrawn(conn: AsyncConnection, unit: str, withdrawn: Sequence
             e.unit == unit, e.src_id.in_(made), e.dst_id.in_(rows), e.type == "cites",
             e.state == "live",
         ).values(state="retired"))
-        await conn.execute(sa.update(ENTITY).where(
+        for thing in (await conn.scalars(sa.select(n.id).where(
             n.unit == unit, n.id.in_(named), n.basis == "inferred", n.state == "admitted",
-            ~sa.exists().where(link.unit == unit, link.dst_id == n.id, link.state == "live",
-                               link.type != "merged_into"),
-        ).values(state="retired"))
+            ~sa.exists().where(
+                link.unit == unit, link.dst_id == n.id, link.state == "live",
+                link.type != "merged_into", link.lineage.contained_by(n.lineage),
+                ~sa.exists().where(CLAIM.c.unit == unit, CLAIM.c.id == link.src_id,
+                                   CLAIM.c.state.not_in(("live", "awaiting_weighing")))),
+        ))).all():
+            # Its name was theirs too.
+            await SqlCognitiveGraph(conn.engine).tombstone_in(
+                conn, ENTITY, row_id=thing, unit=unit, content_hash=thing)

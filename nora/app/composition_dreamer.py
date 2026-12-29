@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import logging
 from dataclasses import dataclass
 from typing import Any
@@ -26,7 +27,7 @@ class EnabledWiring:
     dreamer_runtime: Any
     dream_tools: Any
     review: Any = None
-    reviser: Any = None  # asks for a claim's missing parts; None while it is off
+    asked: Any = None  # makes who asks the reflection's own model one short question
 
 
 def enabled(
@@ -46,12 +47,12 @@ def enabled(
     review = build_review_runner(
         cfg, dreamer_instructions, rt.dream_tools, model_client_for, metrics,
     )
-    reviser = None if not cfg.cognition.reviser.enabled else reviser_client(
-        cfg, model_client_for("dreamer"), model=rt.dream_model, temperature=tier.temperature,
-        timeout_seconds=tier.timeout_seconds)
+    asked = functools.partial(
+        reviser_client, cfg, model_client_for("dreamer"), model=rt.dream_model,
+        temperature=tier.temperature, timeout_seconds=tier.timeout_seconds)
     return EnabledWiring(
         dreamer_runtime=rt.dreamer_runtime, dream_tools=rt.dream_tools, review=review,
-        reviser=reviser,
+        asked=asked,
     )
 
 

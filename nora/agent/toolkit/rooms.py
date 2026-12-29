@@ -3,7 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from nora.agent.room import Room, RoomView, _names_of, name_key, tell_apart
+from nora.agent.room import Room, RoomView, _key, _names_of, tell_apart
 from nora.agent.security import scan_identifiers
 from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import room_key, split_room
@@ -198,5 +198,5 @@ def _known_names(persons, access: Any = None) -> frozenset[str]:
 
 def _count_known_names(text: str, names: frozenset[str]) -> int:
     """How many distinct known person-names/aliases appear in `text`."""
-    key = name_key(text)
+    key = _key(text)
     return sum(1 for name in names if name in key)

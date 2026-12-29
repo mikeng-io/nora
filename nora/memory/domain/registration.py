@@ -51,10 +51,6 @@ PROTECTED_ITEM_SOURCES = frozenset({
     "nora_act", "nora_act_outcome", "nora_pass_output", "computer_events",
 })
 
-#: What people said or showed: a talk, a message, a picture and a post. Nora joins each to the
-#: things it names; what else is about a thing, code joined.
-NAMING_SOURCES = frozenset({"graph_exchange", "messages", "media_item", "social_item"})
-
 AggregateFamily = Literal["interval", "bucket", "head"]
 BACKFILL_AGGREGATE_FAMILIES: MappingProxyType[str, AggregateFamily] = MappingProxyType({
     "presence_stays": "interval",

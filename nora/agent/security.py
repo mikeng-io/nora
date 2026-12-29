@@ -10,7 +10,7 @@ from typing import Any, Protocol
 
 from .egress import scan_identifiers as scan_identifiers
 from .egress import scan_outside
-from .room import name_key
+from .room import _key
 
 log = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def trace_safe(text: str, *, content_checks: bool = True) -> tuple[str, str]:
 
 def _names_a_person(text: str, names: frozenset[str]) -> bool:
     """Match substrings because a person's name may be embedded in an address."""
-    key = name_key(text)
+    key = _key(text)
     return any(name in key for name in names)
 
 

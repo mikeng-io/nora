@@ -758,6 +758,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
                  "Model calls of the reviser, by outcome (ok / failed).", ("outcome",)),
     _CounterSpec("nora_claim_reviser_tokens_total",
                  "Estimated tokens of its calls, by direction (in / out).", ("direction",)),
+    _CounterSpec("nora_thing_naming_total", "Requests to name things, by outcome.", ("outcome",)),
     _CounterSpec("nora_wake_stimulus_parked_total",
                  "Reflection stimuli parked after repeated counted failures.", ()),
     _CounterSpec("nora_wake_stimulus_unreadable_total",
@@ -1419,8 +1420,7 @@ _HISTOGRAMS: tuple[_HistogramSpec, ...] = (
     ),
 )
 
-# Bounded `unavailable` series seeded at 0 on startup, so Prometheus `increase()` detects the very
-# first 0 -> 1 failure instead of missing an `absent -> 1` transition.
+# Seeded at 0 on startup, for Prometheus `increase()` misses a first failure from `absent` to 1.
 _PASS_NAMES: tuple[str, ...] = ("called", "proactive", "live", "wake", "review")
 _ADMISSION_KINDS: tuple[str, ...] = (
     "create_claim", "create_intention", "revise", "retire",

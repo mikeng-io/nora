@@ -31,8 +31,9 @@ from nora.domain.social_stream import (
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.gallery_notices import tell_media
-from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_revocations import graph_visible, lock_claim_unit
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.graph_writes import unlink_withdrawn
 from nora.infra.sql.held_media import readable, social_item_hidden
 from nora.infra.sql.item_registration import DEFAULT_EMISSION_POLICY, SqlItemRegistration
 from nora.infra.sql.schema import (
@@ -247,12 +248,20 @@ class SocialItemWrites:
     async def record_state(
         self, *, network: str, item_id: str, state: ItemState, reason: str | None = None,
     ) -> None:
-        """Append that an item is gone or hidden."""
+        """Append that an item is gone or hidden, and take back what it named."""
         async with self._engine.begin() as conn:
             await tell_media(conn, media_lost, *_the_item(network, item_id))
+            c = SOCIAL_ITEM.c
+            posts = (await conn.execute(sa.select(c.unit, c.graph_id).where(
+                c.network == network, c.item_id == item_id, c.graph_id.is_not(None),
+            ).order_by(c.unit))).all()
+            for unit, _ in posts:
+                await lock_claim_unit(conn, unit)
             await self._append_item_state(
                 conn, network, item_id, {"source_state": state, "reason": reason},
             )
+            for unit, post in posts:
+                await unlink_withdrawn(conn, unit, (post,))
 
     async def record_place(self, *, network: str, item_id: str, place: str | None) -> None:
         """Append the new place and refresh the projection together so searches lose stale tags.

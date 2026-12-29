@@ -88,7 +88,7 @@ class Scenario:
     async def item(
         self, graph_id: str, body: str = "Generated observation", *,
         unit: str = UNIT, room: str = ROOM, dm: bool = False,
-        person: str = PERSON, at: datetime = AT, **fields,
+        person: str = PERSON, at: datetime = AT, platform: str = "signal", **fields,
     ) -> None:
         token = str(uuid5(NAMESPACE_DNS, graph_id))
         # Received when sent: an as-of read leaves out what arrived after its instant.
@@ -96,7 +96,7 @@ class Scenario:
         async with self.engine.begin() as conn:
             await conn.execute(sa.insert(REGISTRY).values(id=graph_id, unit=unit, kind="item"))
             await conn.execute(sa.insert(MESSAGES).values(
-                graph_id=graph_id, unit=unit, platform="signal", conversation_id=room,
+                graph_id=graph_id, unit=unit, platform=platform, conversation_id=room,
                 conversation_type="dm" if dm else "group",
                 origin_room=fields.pop("origin_room", room),
                 sender_id=token, ts=int(at.timestamp() * 1000), occurred_at=at,
@@ -107,12 +107,13 @@ class Scenario:
     async def exchange(
         self, graph_id: str, body: str = "Generated observation", *,
         unit: str = UNIT, room: str = ROOM, dm: bool = False,
-        person: str = PERSON, at: datetime = AT, **fields,
+        person: str = PERSON, at: datetime = AT, platform: str = "signal", **fields,
     ) -> str:
         """Seed one live exchange and the delivered message it cites."""
         message_id = f"{graph_id}-message"
         await self.item(
-            message_id, body, unit=unit, room=room, dm=dm, person=person, at=at, **fields,
+            message_id, body, unit=unit, room=room, dm=dm, person=person, at=at,
+            platform=platform, **fields,
         )
         async with self.engine.begin() as conn:
             native, ts = (await conn.execute(sa.select(MESSAGES.c.id, MESSAGES.c.ts).where(
@@ -122,13 +123,14 @@ class Scenario:
                 id=graph_id, unit=unit, kind="aggregate", table_name="graph_exchange",
             ))
             await conn.execute(sa.insert(GRAPH_EXCHANGE).values(
-                graph_id=graph_id, unit=unit, platform="signal", conversation_id=room,
+                graph_id=graph_id, unit=unit, platform=platform, conversation_id=room,
                 first_ts=ts, first_id=native, last_ts=ts, last_id=native,
                 text=f"{fields.get('sender_name') or 'Unknown'}: {body}", members=[message_id],
-                kind="aggregate", basis="computed", writer="fixture", origin_room=room,
+                kind="aggregate", basis="computed", writer="fixture",
+                origin_room=fields.get("origin_room", room),
                 identities=[person],
                 lineage=fields.get(
-                    "lineage", Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json(),
+                    "lineage", Lineage.of({ROW: (message(f"{platform}:{room}"),)}).to_json(),
                 ), exposure=fields.get("exposure", "external"),
                 occurred_at=at, asserted_at=at, valid_from=at,
             ))

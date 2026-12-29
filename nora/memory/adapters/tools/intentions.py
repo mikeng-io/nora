@@ -13,7 +13,7 @@ from pydantic import PlainSerializer, WrapValidator
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.operation_list import operation_list
-from nora.memory.adapters.tools.shared import things_repair, what_is_left
+from nora.memory.adapters.tools.shared import what_is_left
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
@@ -175,7 +175,6 @@ _REFUSALS = {
     "unknown_tool": "Name only tools the cited deeds called, spelled exactly, such as web_fetch.",
     "shadows_authored_skill": "Choose a name that none of your skills already has.",
     "skill_exists": "A skill with that name exists. Revise it instead of adding another.",
-    "names_a_person": "Leave out who is a person here.",
 }
 
 #: A skill's notes for the reasons a lesson can also be refused for, chosen by part so a skill
@@ -373,7 +372,7 @@ def resolve_operation_handles(raw: object) -> object:
 async def submit_operations(
     operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
     parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
-    rediscover: Callable[..., Awaitable[dict]] | None = None,
+    rediscover: Callable[[str], Awaitable[dict]] | None = None,
     room_busy: Callable[[], None] | None = None, now: Callable[[], datetime] | None = None,
     weekday: bool = False,
 ) -> dict:
@@ -426,8 +425,10 @@ async def submit_operations(
                 keys.append(json.dumps((name, raw, bound), sort_keys=True))
         admission_outcomes = await writes.submit(admission, context, shown, keys, proposals)
     if rediscover is None:
-        shown.update(key for outcome in admission_outcomes if isinstance(outcome, Stored)
-                     for key in outcome.rows)
+        shown.update(
+            key for outcome in admission_outcomes if isinstance(outcome, Stored)
+            for key in (outcome.id, *outcome.other_deliveries)
+        )
     stored = iter(admission_outcomes)
     created = (
         pass_created_intentions()
@@ -451,13 +452,11 @@ async def submit_operations(
             result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
         if isinstance(outcome, Stored) and rediscover is not None:
-            # Of the things a talk names, only what was known before has anything else beside it.
-            shown.update(id_ for _, id_ in outcome.things)
-            if near := outcome.known if outcome.things else (outcome.id,):
-                result["neighbourhood"] = await rediscover(*near)
+            result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
                 result["other_neighbourhoods"] = {
-                    id_: await rediscover(id_) for id_ in outcome.other_deliveries}
+                    id_: await rediscover(id_) for id_ in outcome.other_deliveries
+                }
         if (isinstance(outcome, Refusal) and outcome.reason == "same_matter"
                 and outcome.citation and rediscover is not None):
             result["neighbourhood"] = await rediscover(outcome.citation)
@@ -732,7 +731,7 @@ def _event_repair(outcome: Refusal, raw: object) -> str | None:
 def _repair(
     outcome: Refusal, raw: dict, claim: bool, *, events: bool = False, asked: str | None = None,
 ) -> str:
-    if note := things_repair(outcome, raw) or (_event_repair(outcome, raw) if events else None):
+    if events and (note := _event_repair(outcome, raw)):
         return note
     if isinstance(raw, dict) and raw.get("part") == "skill" and (
         note := _SKILL_REFUSALS.get(outcome.reason)
@@ -792,8 +791,6 @@ def _entry(
             "note": _ENTRY_NOTES[reason],
         }
     admitted = {"status": "admitted", "id": outcome.id, "note": _ENTRY_NOTES["admitted"]}
-    if outcome.things:
-        return {**admitted, "things": [{"name": name, "id": id_} for name, id_ in outcome.things]}
     if outcome.other_deliveries:
         return {**admitted, "ids": [outcome.id, *outcome.other_deliveries]}
     return admitted

@@ -40,6 +40,8 @@ A list answers what is asked. A walk also finds what nobody asked for, because w
   [first wants](cycle.md#where-her-wants-come-from) are doctrine and start no walk; with them she reads what it brings.
 - **It starts from, passes and ends at any entity**: a person, a place, a project, a game, a matter. A way from one place by a dish to
   another place needs nobody on it.
+- **From a thing it goes on to its namesakes**: to each thing of the unit by a name of it, to the game people play under that name, and to
+  what names those, the newest first. [Clearance](../system/read-path.md) admits each as any other row.
 - **What belongs here is direct, indirect or related**: something names it, several hints together point to it, or it is joined to what
   was found that way. This is no mechanism, it is what a graph is.
 - **The nearest comes first, never ring by ring.** A way through something with few edges says more than one through a person who is

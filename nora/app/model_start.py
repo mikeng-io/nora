@@ -34,8 +34,7 @@ def _specs(cfg: Config) -> Iterator[tuple[str, ModelSpec]]:
         yield "summons", spec(
             cfg.endpoint("summons", llm.model)[2], llm.max_tokens, llm.reasoning_effort)
     yield "dreamer", spec(reflecting, long, cfg.dreamer.reasoning_effort or llm.reasoning_effort)
-    if cfg.cognition.reviser.enabled:
-        yield "dreamer", spec(reflecting, cfg.cognition.reviser.max_tokens, "low")
+    yield "dreamer", spec(reflecting, cfg.cognition.reviser.max_tokens, "low")
     yield "lesson_check", spec(judge, cfg.lessons.check_max_tokens, judging, temperature=0.0)
     yield "lesson_check", spec(judge, long, judging, temperature=0.0)
     if cfg.subagent.enabled:

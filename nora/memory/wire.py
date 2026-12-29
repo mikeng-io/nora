@@ -47,6 +47,7 @@ from nora.memory.adapters.memory_intake import (
     raise_dispute_dependency as raise_dispute_dependency,
 )
 from nora.memory.adapters.message_graph_ids import SqlMessageGraphIds
+from nora.memory.adapters.named_things import SqlThingsToName
 from nora.memory.adapters.note_cleaning import SqlHeadedNotes as SqlHeadedNotes
 from nora.memory.adapters.open_events import EventsToday as EventsToday
 from nora.memory.adapters.open_events import open_events as open_events
@@ -116,10 +117,12 @@ from nora.memory.app.holdings import HoldingReads
 from nora.memory.app.lesson_review import LessonReview
 from nora.memory.app.matters import find_joins as find_joins
 from nora.memory.app.matters import render_joins as render_joins
+from nora.memory.app.named_things import ThingNaming
 from nora.memory.app.plan_days import find_days as find_days
 from nora.memory.app.plan_days import render_days as render_days
 from nora.memory.app.read_turns import ReadTurns as ReadTurns
 from nora.memory.app.retrieval import RetrievalService
+from nora.memory.app.reviser import Asked
 from nora.memory.app.reviser import render_revision as render_revision
 from nora.memory.app.reviser import revise_claims as revise_claims
 from nora.memory.app.sightings import AdmittedSightings
@@ -245,6 +248,18 @@ def told_sightings(
     writes = SqlGraphWriteEngine(
         engine, SqlCognitiveGraph(engine), support=claim_support(engine, timezone=timezone))
     return SqlToldSightings(engine, rows, writes, registration.revisions)
+
+
+def thing_naming(
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
+    admission: AdmissionService, asked: Asked, metrics: Metrics,
+    screen: Callable[[str], str | None],
+) -> ThingNaming:
+    return ThingNaming(
+        SqlThingsToName(
+            engine, graph_query_engine(engine, access, lineage),
+            SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access)).read),
+        access, admission, asked, metrics, screen)
 
 
 def condition_matcher(

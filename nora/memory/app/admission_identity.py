@@ -4,15 +4,12 @@ from collections.abc import Collection, Iterable
 from dataclasses import replace
 
 from nora.access import IdentityAccess
-from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
 from nora.domain.access_contract import Action
-from nora.domain.clearance import for_the_units_own
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
     PORTAL,
-    PRESENCE,
     LiveRoom,
     RenderRoom,
     RoomFacts,
@@ -22,7 +19,6 @@ from nora.domain.lineage import (
 )
 from nora.domain.live import LiveSequence
 from nora.domain.managed import PersonLifecycle, Verdict
-from nora.domain.models import PersonRef
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import RoomReference, RowFacts
 from nora.memory.domain.retrieval import ReadingRoom
@@ -213,44 +209,6 @@ class AdmissionIdentity:
             return not subjects or not await self._access.social_off_ids(subjects)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-
-    async def open_to_readers_of(self, held: RowFacts, source: RowFacts) -> bool:
-        """Whether whoever may read `source`, a talk, picture or post, may read the entity `held`
-        too, by the rooms' lists as they are now. What tells where somebody was is never that: who
-        reads the talk elsewhere may be told of no place."""
-        if any(entry.kind == PRESENCE for entry in held.lineage.entries()):
-            return False
-        try:
-            clearance = for_the_units_own()
-            if source.origin_room is not None:
-                # Whoever reads a room's talk from another place is in the room as well.
-                room = await self.audience(source.unit, source.origin_room)
-                if room is None:
-                    return False
-                _, clearance = await Readers(self._access, self._lineage).clearance_for(
-                    room.platform, room.conversation_id, room.live)
-            if not clearance.permits(
-                held.lineage.to_json(), origin=held.origin_room, source="entity",
-                pointer=held.pointer_kind is not None, record=held.id,
-            ):
-                return False
-            subjects = social_subjects(held.lineage)
-            return not subjects or not await self._access.social_off_ids(subjects)
-        except AdmissionUnavailableError:
-            raise
-        except Exception as exc:
-            raise AdmissionUnavailableError(commit_uncertain=False) from exc
-
-    async def people_of(self, source: RowFacts) -> tuple[PersonRef, ...]:
-        """Whom a talk or picture is among: everybody of its room, or whoever posted it."""
-        try:
-            platform, room = split_room(source.origin_room) if source.origin_room else (None, "")
-            if platform is not None:
-                return await self._access.room_refs(platform, room)
-            found = [await self._access.person_ref(who) for who in source.identities if who]
-        except Exception as exc:
-            raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return tuple(person for person in found if person is not None)
 
     async def social_off(self, person: str) -> bool:
         """Whether this person switched off social reading: their posts are no longer recorded."""

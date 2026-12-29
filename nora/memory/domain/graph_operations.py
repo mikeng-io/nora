@@ -15,12 +15,10 @@ from nora.memory.domain.admission_proposals import (
     CreateClaim,
     CreateEntity,
     Link,
-    LinkThings,
     PassContext,
     Retire,
     Revise,
     Scope,
-    Thing,
 )
 from nora.memory.domain.claim_parts import claim_parts, stated_parts
 from nora.memory.domain.comes_back import RepeatsInput, read_repeats
@@ -41,9 +39,7 @@ from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored
 Sort = Literal["plan", "question", "ongoing", "noticed"]
 #: What an entry is made for. It is asked each time: a person's is closed to them once they join.
 Entry = Literal["person", "place", "game", "subject"]
-GraphOperationName = Literal[
-    "create_entity", "create_claim", "add_edge", "link_things", "revise", "retire",
-]
+GraphOperationName = Literal["create_entity", "create_claim", "add_edge", "revise", "retire"]
 WAKE_OPERATIONS: frozenset[GraphOperationName] = frozenset(get_args(GraphOperationName))
 
 
@@ -138,31 +134,14 @@ class EdgeInput(EvidenceInput):
     target: str
 
 
-class ThingInput(TypedDict):
-    what: Literal["place", "game", "subject"]
-    name: str
-    aliases: NotRequired[list[str]]
-
-
-class ThingsInput(TypedDict):
-    op: Literal["link_things"]
-    source: str
-    things: list[ThingInput]
-
-
-#: A talk is about a few things; more are the nouns in it.
-MOST_THINGS = 8
-
-GraphOperation = (
-    EntityInput | ClaimInput | ReviseClaimInput | RetireClaimInput | EdgeInput | ThingsInput)
-GraphProposal = CreateEntity | CreateClaim | AddEdge | LinkThings | Revise | Retire
+GraphOperation = EntityInput | ClaimInput | ReviseClaimInput | RetireClaimInput | EdgeInput
+GraphProposal = CreateEntity | CreateClaim | AddEdge | Revise | Retire
 _KEYS = {
     "create_entity": EntityInput.__annotations__.keys(),
     "create_claim": ClaimInput.__annotations__.keys(),
     "revise": ReviseClaimInput.__annotations__.keys(),
     "retire": RetireClaimInput.__annotations__.keys(),
     "add_edge": EdgeInput.__annotations__.keys(),
-    "link_things": ThingsInput.__annotations__.keys(),
 }
 
 
@@ -198,11 +177,6 @@ def parse_graph_operation(
         return Refusal("invalid_field", str(unexpected))
 
     try:
-        if op == "link_things":
-            # It says what a talk names, which the talk itself shows.
-            return LinkThings(
-                id=f"edge:{uuid4().hex}", basis="inferred", scope=Scope(context.unit),
-                source=_string(raw, "source"), things=_things(raw.get("things")))
         if "citations" not in raw:
             raise InvalidFieldError("citations")
         shared: ProposalEvidence = {
@@ -279,21 +253,6 @@ def parse_graph_operation(
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:
         return Refusal("invalid_field", str(exc))
-
-
-def _things(raw: object) -> tuple[Thing, ...]:
-    if not isinstance(raw, list) or not 0 < len(raw) <= MOST_THINGS:
-        raise InvalidFieldError("things")
-    kinds = get_args(ThingInput.__annotations__["what"])
-    try:
-        for one in raw:
-            if (not isinstance(one, Mapping) or one.get("what") not in kinds
-                    or not one.keys() <= ThingInput.__annotations__.keys()):
-                raise InvalidFieldError("things")
-        return tuple(Thing(_string(one, "name").strip(), _ids(one, "aliases"),
-                           game=one["what"] == "game") for one in raw)
-    except InvalidFieldError as exc:
-        raise InvalidFieldError("things") from exc
 
 
 def _due(raw: Mapping[str, object]) -> date | None:

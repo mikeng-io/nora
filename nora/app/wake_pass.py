@@ -221,7 +221,8 @@ class WakePassRunner:
                             writes = active.wake_writes
                             if writes is not None and await writes.confirmed():
                                 return WakeClosed(observed=assembled.observed, left_out=left_out,
-                                                  unreadable=unreadable,
+                                                  unreadable=unreadable, context=context,
+                                                  room=scope.room,
                                                   access_unread=assembled.access_unread)
                             return _failed("error")
                 except TimeoutError:

@@ -169,18 +169,6 @@ _WHAT = (
 )
 
 
-#: What `link_things` takes, for any talk: of friends, of a team, of a course.
-_THING_FIELDS = {
-    "source": "One talk, picture or post, by the ID of any message of the talk or its own ID.",
-    "things": (
-        "The particular things it is about, and those that come again: a place, a game, a dish, a "
-        "client, a document. A few at most, and no people: they are linked already."
-    ),
-    "name": "What people here call it, short and in their language, the same every time.",
-    "aliases": "What else they call it.",
-}
-
-
 def _describe_inputs(name: str, schema: dict) -> None:
     """Describe time formats and the graph rows each commitment field accepts."""
     definitions = schema.get("$defs", {})
@@ -193,11 +181,8 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 field["description"] = _PART_FIELDS[field_name]
                 if field_name == "attribute":
                     field["enum"] = [*ATTRIBUTES, SAME_PERSON]
-            if field_name == "what" and owner.get("title") == "EntityInput":
+            if field_name == "what":
                 field["description"] = _WHAT
-            if owner.get("title") in ("ThingsInput", "ThingInput") and (
-                    said := _THING_FIELDS.get(field_name)):
-                field["description"] = said
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "
@@ -326,18 +311,18 @@ class WakeToolSurface:
             content_checks=self._content_checks,
         )
 
-        async def rediscover(*ids: str) -> dict:
+        async def rediscover(id_: str) -> dict:
             return await self._graph.read(
                 room, reading.conversation_id, scope, read_now(),
-                anchors=RetrievalAnchors(graph_ids=ids), depth=1,
-                content_checks=self._content_checks)
+                anchors=RetrievalAnchors(graph_ids=(id_,)), depth=1,
+                content_checks=self._content_checks,
+            )
 
         async def graph_propose(operations: list[_ProposalInput]) -> dict:
             """Propose graph changes and read their neighbours. Call this when
             evidence supports a new entity, claim or connection, or changes a claim.
 
             A revise writes content, title and summary whole. What else it leaves out stays.
-            Use link_things for the things a talk, picture or post names. It needs no search.
             Use a batch-local entity ref as an about target on an evidenced sibling.
             Use fact for an attribute that still holds and situation for a one-off event.
             To promote a guess, create the trait with a ref and retire the guess with

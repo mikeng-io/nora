@@ -1,101 +1,167 @@
-"""Join a talk, picture or post to the things it names (docs/design/cognition/graph.md)."""
+"""Name what talks, pictures and posts are about, and join each to the things in it. One short
+request for each group of people who may read them (docs/design/cognition/loop.md, link)."""
 
 from __future__ import annotations
 
-from collections.abc import Awaitable, Callable
+import logging
+import re
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
+from datetime import datetime
+from itertools import batched
+from typing import TYPE_CHECKING, Protocol
 from uuid import uuid4
 
-from nora.agent.room import find_by_name
-from nora.memory.app.admission_identity import AdmissionIdentity
-from nora.memory.domain.admission import Refusal, row_lineage
-from nora.memory.domain.admission_ports import AdmissionStore, HeldThing, Stored, Unavailable
+from nora.agent.room import _key, find_by_name
+from nora.domain.blocks import ContextBlock, assemble, render_elements
+from nora.domain.composed import compose_body
+from nora.memory.app.reviser import Asked, answer_entries
+from nora.memory.domain.admission import Refusal, ResolvedReferences, decide_admission
+from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
     AddEdge,
     CreateEntity,
-    LinkThings,
     PassContext,
-    Proposal,
     RowFacts,
     Scope,
-    Thing,
 )
-from nora.memory.domain.registration import NAMING_SOURCES
-from nora.memory.domain.told_of import acquaintances_in
 
-Outcome = Stored | Refusal | Unavailable
-#: Admits one edge, with the entity it brings into being, for rows shown to the pass.
-Admit = Callable[[Proposal, set[str], tuple[Proposal, ...]], Awaitable[Outcome]]
+if TYPE_CHECKING:
+    from nora.access import IdentityAccess
+    from nora.memory.app.admission import AdmissionService
+    from nora.memory.domain.retrieval import ReadingRoom
+    from nora.obs.metrics import Metrics
 
+log = logging.getLogger("nora.memory.named_things")
 
-async def link_things(
-    proposal: LinkThings, context: PassContext, shown: set[str], *,
-    store: AdmissionStore, identity: AdmissionIdentity, admit: Admit,
-) -> Outcome:
-    """Each thing under its name: the one held, where all who may read the talk may know of it,
-    else one made for them. That another is held elsewhere is told to nobody."""
-    if proposal.source not in shown:
-        return Refusal("citation_not_shown", "source")
-    source = await store.talk_of(context.unit, proposal.source) or proposal.source
-    talk = (await store.read(context.unit, frozenset({source}))).get(source)
-    if talk is None or talk.table not in NAMING_SOURCES or talk.state != "live":
-        return Refusal("illegal_endpoints", "source")
-    people = await identity.people_of(talk)
-    for thing in proposal.things:
-        if any(find_by_name(people, name) for name in (thing.name, *thing.aliases)):
-            return Refusal("names_a_person", "things", thing.name)
-    things: list[tuple[str, str]] = []
-    known: list[str] = []
-    for thing in proposal.things:
-        held = await _held(thing, talk, context, store, identity)
-        outcome: Outcome | None = None
-        if held is None:
-            made = _entity(thing, source, context.unit)
-            things.append((thing.name, made.id))
-            outcome = await admit(_about(source, made.id, context.unit), shown | {source}, (made,))
-        else:
-            id_ = held.row.id
-            if id_ in acquaintances_in(held.row.lineage):
-                return Refusal("names_a_person", "things", thing.name)
-            things.append((thing.name, id_))
-            known.append(id_)
-            if not held.linked:
-                outcome = await admit(
-                    _about(source, id_, context.unit), shown | {source, id_}, ())
-        if isinstance(outcome, Unavailable):
-            # Sent again, it finds whatever was written, so nothing has to be read back first.
-            return replace(outcome, commit_uncertain=False)
-        if isinstance(outcome, Refusal):
-            return outcome
-    return Stored(source, things=tuple(things), known=tuple(known))
+#: In one request, and requests in one run: a group's first comes before any group's second.
+MOST_ITEMS, MOST_REQUESTS = 45, 8
+MOST_NAMES, MOST_KNOWN = 4, 60
+ITEM_CHARS, NAME_CHARS = 2000, 80
+#: Fewer characters than this, without who said them and the marks of files, are about nothing.
+FEWEST_CHARS = 6
+_NO_WORDS = re.compile(r"(?m)^[^:\n]{0,80}: |\[[^\]\n]*\]")
 
 
-async def _held(
-    thing: Thing, talk: RowFacts, context: PassContext, store: AdmissionStore,
-    identity: AdmissionIdentity,
-) -> HeldThing | None:
-    found = await store.things_called(context.unit, thing, talk.id)
-    for one in sorted(found, key=lambda one: not one.linked):
-        if _as_open(one.row, talk, context) or await identity.open_to_readers_of(one.row, talk):
-            return one
-    return None
+class ThingsToName(Protocol):
+    async def to_name(
+        self, room: ReadingRoom, came_in: tuple[str, ...], now: datetime,
+    ) -> Mapping[str, str]:
+        """The text of each talk, picture and post of `came_in`, the newest first, as `room` may
+        read it now. One that has not changed since it was joined is left out."""
+        ...
+
+    async def rows(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
+
+    async def held(self, like: RowFacts) -> Sequence[tuple[str, str, Sequence[str]]]:
+        """The things with the very limits of `like`, the most used first: the ID, the name and
+        what is joined to it. One with other limits may be known to others, and is none here."""
+        ...
 
 
-def _as_open(held: RowFacts, talk: RowFacts, context: PassContext) -> bool:
-    """Whether `held` has no source that the talk has not, as one made from the talk has none."""
-    sources = set(held.lineage.entries())
-    return bool(sources) and held.origin_room in (None, talk.origin_room) and sources <= set(
-        row_lineage(talk, unit_pass=context.room is None).entries())
+class ThingNaming:
+    def __init__(
+        self, things: ThingsToName, access: IdentityAccess, admission: AdmissionService,
+        asked: Asked, metrics: Metrics, screen: Callable[[str], str | None],
+    ) -> None:
+        self._things, self._access, self._screen = things, access, screen
+        self._admission, self._asked, self._metrics = admission, asked, metrics
+
+    async def name(
+        self, context: PassContext, room: ReadingRoom, came_in: tuple[str, ...], *,
+        instruction: str, now: datetime,
+    ) -> None:
+        """Ask about what of `came_in` is not joined yet and write what is named. How each request
+        went is counted, and none is sent again."""
+        texts = {id_: text for id_, text in (
+            await self._things.to_name(room, came_in, now)).items()
+            if len(_NO_WORDS.sub("", text).strip()) >= FEWEST_CHARS and self._screen(text) is None}
+        rows = await self._things.rows(context.unit, frozenset(texts))
+        groups: dict[tuple[object, ...], tuple[RowFacts, list[str]]] = {}
+        for id_ in texts:
+            if id_ in rows and (like := _limits(rows[id_], context)) is not None:
+                key = like.origin_room, like.exposure, like.lineage
+                groups.setdefault(key, (like, []))[1].append(id_)
+        asking = sorted(((turn, like, batch) for like, ids in groups.values()
+                         for turn, batch in enumerate(batched(ids, MOST_ITEMS))),
+                        key=lambda one: one[0])
+        for _, like, batch in asking[:MOST_REQUESTS]:
+            asked = {id_: texts[id_] for id_ in batch}
+            try:
+                outcome = await self._ask(context, instruction, like, asked, room, now)
+            except Exception as exc:  # noqa: BLE001 — another group's request may go through
+                log.warning("naming things: a request failed, error=%s", type(exc).__name__)
+                outcome = "failed"
+            self._metrics.inc("nora_thing_naming_total", outcome=outcome)
+
+    async def _ask(
+        self, context: PassContext, instruction: str, like: RowFacts, texts: Mapping[str, str],
+        room: ReadingRoom, now: datetime,
+    ) -> str:
+        ids = tuple(texts)
+        held = await self._things.held(like)
+        answer = await self._asked.complete(system=instruction, prompt=render_things_asked(
+            tuple(texts.values()), [name for _, name, _ in held[:MOST_KNOWN]]))
+        entries = answer_entries(answer, len(ids), key="items")
+        if entries is None:
+            return "unreadable"
+        people = await self._access.person_refs()
+        # What was forgotten or went on while the model thought is not named by what it said.
+        still = (await self._things.to_name(room, ids, now)).items() & texts.items()
+        known = {_key(name): (id_, joined) for id_, name, joined in reversed(held)}
+        joined = [await self._join(context, id_, name, known)
+                  for n, id_ in enumerate(ids, 1) if (id_, texts[id_]) in still
+                  for name in _names(entries.get(n, {}).get("things"))
+                  if not find_by_name(people, name)]
+        return "named" if any(joined) else "nothing"
+
+    async def _join(
+        self, context: PassContext, source: str, name: str,
+        known: dict[str, tuple[str, Sequence[str]]],
+    ) -> bool:
+        held, joined = known.get(_key(name), (None, ()))
+        if source in joined:
+            return False
+        edge, thing = _new(source, context.unit, name)
+        proposals = (thing, edge) if held is None else (replace(edge, target=held),)
+        result = await self._admission.admit(proposals, context, filter(None, (source, held)))
+        if stored := all(isinstance(outcome, Stored) for outcome in result.outcomes):
+            known.setdefault(_key(name), (thing.id, (source,)))
+        return stored
 
 
-def _entity(thing: Thing, source: str, unit: str) -> CreateEntity:
-    return CreateEntity(
+def _limits(source: RowFacts, context: PassContext) -> RowFacts | None:
+    """What a new thing that `source` names would be: only its limits count."""
+    edge, thing = _new(source.id, context.unit, "any thing")
+    choice = decide_admission(
+        edge, context, {source.id}, {source.id: source}, ResolvedReferences({}, {}),
+        topics=(thing,))
+    return None if isinstance(choice, Refusal) else choice.topics[0].row
+
+
+def _new(source: str, unit: str, name: str) -> tuple[AddEdge, CreateEntity]:
+    thing = CreateEntity(
         id=f"entity:{uuid4().hex}", basis="inferred", scope=Scope(unit, exposure=None),
-        reasoning="deduced", confidence="medium", citations=(source,), name=thing.name,
-        aliases=tuple(name for name in thing.aliases if name != thing.name))
-
-
-def _about(source: str, thing: str, unit: str) -> AddEdge:
+        reasoning="deduced", confidence="medium", citations=(source,), name=name)
     return AddEdge(
-        id=f"edge:{uuid4().hex}", basis="inferred", scope=Scope(unit, exposure=None),
-        reasoning="deduced", confidence="medium", type="about", source=source, target=thing)
+        id=f"edge:{uuid4().hex}", basis="inferred", scope=thing.scope, reasoning="deduced",
+        confidence="medium", type="about", source=source, target=thing.id), thing
+
+
+def _names(things: object) -> list[str]:
+    """The names an answer gives one text, as far as they are any."""
+    names = {_key(name): name.strip() for thing in (things if isinstance(things, list) else ())
+             if isinstance(thing, dict) and thing.get("kind") in ("place", "game", "subject")
+             and isinstance(name := thing.get("name"), str) and len(name) <= NAME_CHARS}
+    names.pop("", None)
+    return list(names.values())[:MOST_NAMES]
+
+
+def render_things_asked(texts: Sequence[str], known: Sequence[str]) -> str:
+    return assemble([
+        ContextBlock(name="known_things", order=1, body=compose_body(render_elements(
+            known, tag="thing", attrs=lambda name, _: (("name", name),), body=lambda _: None))),
+        ContextBlock(name="texts_to_name", order=2, body=compose_body(render_elements(
+            texts, tag="text", attrs=lambda _, n: (("n", str(n)),),
+            body=lambda text: text[:ITEM_CHARS]))),
+    ], sep="\n\n")

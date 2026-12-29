@@ -245,6 +245,7 @@
   "infra/sql/presence.py:PresenceStore.prune",
   "infra/sql/record_store.py:SqlRecordStore.append_delete",
   "infra/sql/social_choice_store.py:SqlSocialChoiceStore._posters",
+  "infra/sql/social_item_writes.py:SocialItemWrites.record_state",
   "infra/sql/social_stream.py:SqlSocialStreamStore.frames_past_bound",
   "infra/sql/social_stream.py:SqlSocialStreamStore.item_state",
   "infra/sql/social_stream.py:SqlSocialStreamStore.live_frames",

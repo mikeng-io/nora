@@ -887,7 +887,7 @@ async def _compose_dependencies(
         graph_admission, graph_assembler, record_store, presence_reader, documents_context,
         document_service,
         cognition_context_screen, graph_reads, metrics, clock, rosters, registry, content_checks,
-        media_join, review=_dreamer_wiring.review, reviser=_dreamer_wiring.reviser,
+        media_join, review=_dreamer_wiring.review, asked=_dreamer_wiring.asked,
         lookup_source=_dreamer_wiring.dream_tools, replaying=clock is not wall_clock,
         positions=presence_store,
     )

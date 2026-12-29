@@ -1,19 +1,37 @@
-"""Reflection joins a talk, a picture and a post to the things they name. Through `graph_propose`,
-on real Postgres. The people, rooms and things are invented."""
+"""After a wake a talk, a picture and a post are joined to the things they name, one for each group
+of people, and a reader meets them by their name. With a scripted model, through admission and the
+ordinary retrieval, on real Postgres. The people, rooms and things are invented."""
 
 from __future__ import annotations
 
+import json
+import re
+from collections.abc import Callable, Sequence
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.domain.lineage import ACQUAINTANCE, PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, LiveRoom
+from nora.agent.lineage import LineagePolicy
+from nora.app.thing_naming import WakeThings
+from nora.domain.activity import Activity, ActivityObservation
+from nora.domain.lineage import (
+    ACQUAINTANCE,
+    PORTAL,
+    PRESENCE,
+    ROW,
+    Lineage,
+    LineageEntry,
+    LiveRoom,
+)
 from nora.domain.lineage import message as said_in
-from nora.infra.sql.activity import game_pointer
+from nora.domain.provenance import instruction_sha256
+from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,
@@ -22,20 +40,25 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.graph_exchanges import SqlExchanges
+from nora.infra.sql.item_registration import RegistrationScope, RuntimeRevisions
+from nora.infra.sql.item_registration import SqlItemRegistration as Registration
 from nora.infra.sql.item_retention import hide_message_in
-from nora.infra.sql.schema import MESSAGES, SOCIAL_ITEM
+from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOCIAL_ITEM
+from nora.infra.sql.social_stream import SqlSocialStreamStore
+from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActAuthority, ReadingRoom, act_pass, wire
+from nora.memory.adapters import retrieval_store
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
-from nora.memory.app.act_scope import pass_shown
-from nora.persons import Life360Membership
+from nora.memory.adapters.named_things import read_alike
+from nora.memory.app import named_things
+from nora.obs.metrics import Metrics
 from nora.policy import Conversation, Policy
-from tests.infra.test_graph_propose import WAKE, propose
+from tests.infra.test_graph_propose import WAKE, about, claim_payload, propose
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import SCOPE
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
-    DM,
     OTHER,
     OTHER_ROOM,
     PERSON,
@@ -45,52 +68,120 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_room_busy import service, slots
+from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
 
 SMALL = "retrieval-small"
 #: As the reflection runs: over the whole unit, with nobody there.
 ALONE = ReadingRoom("", "", expected_unit=UNIT, whole_unit=True)
 GROUP = ReadingRoom("signal", ROOM, LiveRoom(frozenset({PERSON, OTHER})))
-HALL = {"what": "place", "name": "Cedar Hall"}
+WITH_A_GUEST = replace(GROUP, live=LiveRoom(frozenset({PERSON, OTHER}), unnamed=1))
+FEW = ReadingRoom("signal", SMALL, LiveRoom(frozenset({PERSON})))
+#: The one private chat with Nora that a unit holds.
+PRIVATE = ReadingRoom(PORTAL, OTHER, LiveRoom(frozenset({OTHER})))
+HALL, COURT = "Cedar Hall", "Elm Court"
 INFERRED = {"basis": "inferred", "reasoning": "told", "confidence": "high"}
 
 
 @pytest.fixture
 def world(scenario: Any) -> Any:
-    """`ROOM` holds both people, `SMALL` one of them, `OTHER_ROOM` the other, `DM` is private."""
-    people = {ROOM: {PERSON, OTHER}, SMALL: {PERSON}, OTHER_ROOM: {OTHER}, DM: {OTHER}}
+    """`ROOM` holds both people, `SMALL` one of them and `OTHER_ROOM` the other."""
+    people = {ROOM: {PERSON, OTHER}, SMALL: {PERSON}, OTHER_ROOM: {OTHER}}
     rooms = tuple(
         Conversation("signal", frozenset({key}), frozenset(who), primary_id=key, unit=UNIT)
         for key, who in people.items())
-    scenario.policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
+    scenario.policy = Policy(rooms, dm_persons=frozenset({OTHER}), _primary=UNIT,
+                             _by_id={("signal", room.primary_id): room for room in rooms})
     return scenario
 
 
-async def _answer(
-    world: Any, source: str, *things: dict[str, Any], room: str | None = None,
-) -> dict[str, Any]:
-    """What `link_things` answers a pass over the unit, or one in a private chat."""
-    place = ALONE if room is None else ReadingRoom("signal", room, LiveRoom(frozenset({OTHER})))
-    context = replace(WAKE, room=None if room is None else f"signal:{room}")
+async def _say_privately(world: Any, talk: str, **fields: Any) -> None:
+    await world.exchange(talk, platform=PORTAL, room=OTHER, origin_room=f"{PORTAL}:{OTHER}",
+                         person=OTHER, dm=True, **fields)
+
+
+class Model:
+    """Answers each request with what `names` says of a text, and keeps what it was asked."""
+
+    def __init__(self, names: Callable[[str], Sequence[str]]) -> None:
+        self._names = names
+        self.prompts: list[str] = []
+
+    def texts(self) -> list[list[str]]:
+        return [re.findall(r'<text n="\d+">(.*?)</text>', prompt, re.S) for prompt in self.prompts]
+
+    async def complete(self, *, system: str, prompt: str) -> Any:
+        self.prompts.append(prompt)
+        return self.answer({"items": [
+            {"n": n, "things": [{"kind": "subject", "name": name} for name in self._names(text)]}
+            for n, text in enumerate(self.texts()[-1], 1)]})
+
+    @staticmethod
+    def answer(said: object, finish_reason: str = "stop") -> Any:
+        return SimpleNamespace(content=json.dumps(said), finish_reason=finish_reason,
+                               input_tokens=None, output_tokens=None)
+
+
+async def _name(
+    world: Any, model: Any, *came_in: str, private: bool = False, **context: Any,
+) -> dict[str, float]:
+    """What the step after a wake over the unit does, or after one in the private chat."""
     access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
     wire.tell_acquaintances(world.engine, access)
-    with act_pass(ActAuthority(UNIT, pass_context=context), shown=frozenset({source})):
-        answer = await propose(world, [
-            {"op": "link_things", "source": source, "things": list(things)},
-        ], replace(SCOPE, room=place), access=access)
-        [entry] = answer["operations"]
-        assert {one["id"] for one in entry.get("things", ())} <= pass_shown()
-    return entry
+    lineage, metrics = LineagePolicy.from_policy(world.policy, access=access), Metrics()
+    naming = wire.thing_naming(world.engine, access, lineage, world.policy,
+                               service(world, slots(world), access=access), model, metrics,
+                               lambda text: "secret" if "fixture-secret" in text else None)
+    room = f"{PORTAL}:{OTHER}" if private else None
+    await naming.name(
+        replace(WAKE, room=room, room_is_dm=private, **context), PRIVATE if private else ALONE,
+        came_in, instruction="Generated instruction", now=AT + timedelta(days=1))
+    return {outcome: count for outcome in ("named", "nothing", "unreadable", "failed")
+            if (count := metrics.get("nora_thing_naming_total", outcome=outcome))}
 
 
-async def _linked(world: Any, source: str, *things: dict[str, Any], **where: Any) -> list[str]:
-    entry = await _answer(world, source, *things, **where)
+async def _about(world: Any, source: str) -> dict[str, str]:
+    """What a talk, picture or post is joined to now: the ids by name."""
+    e, n = EDGE.c, ENTITY.c
+    async with world.engine.connect() as conn:
+        return dict((await conn.execute(sa.select(n.name, n.id).join(EDGE, sa.and_(
+            e.unit == n.unit, e.dst_id == n.id)).where(
+            e.src_id == source, e.type == "about", e.basis == "inferred", e.state == "live",
+        ).order_by(e.asserted_at))).tuples().all())
+
+
+async def _linked(world: Any, source: str, *names: str, **where: Any) -> list[str]:
+    """The ids of the things `source` is joined to once it was named so."""
+    before = await _about(world, source)
+    # What is joined already is asked about again only once it has gone on.
+    model = Model(lambda _: names)
+    if before:
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.update(EDGE).where(EDGE.c.src_id == source).values(
+                asserted_at=AT - timedelta(days=1)))
+    await _name(world, model, source, **where)
+    assert len(model.prompts) == 1
+    return list((await _about(world, source)).values())[-len(names):]
+
+
+async def _told(world: Any, source: str, thing: str, *, private: bool = False) -> str:
+    """A claim about `thing` that rests on `source`, from a pass over the unit or a private one."""
+    context = replace(WAKE, room=f"{PORTAL}:{OTHER}" if private else None)
+    access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
+    with act_pass(ActAuthority(UNIT, pass_context=context), shown=frozenset({source, thing})):
+        answer = await propose(
+            world, [claim_payload(citations=[source], about=[about(thing)])],
+            replace(SCOPE, room=PRIVATE if private else ALONE), access=access)
+    [entry] = answer["operations"]
     assert entry["status"] == "admitted", entry
-    assert [one["name"] for one in entry["things"]] == [one["name"] for one in things]
-    return [one["id"] for one in entry["things"]]
+    return entry["id"]
 
 
 async def _reached(world: Any, start: str, room: ReadingRoom = GROUP, **bounds: Any) -> set[str]:
-    result = await world.service().retrieve(room, references(start), replace(BOUNDS, **bounds))
+    access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
+    wire.tell_acquaintances(world.engine, access)
+    result = await world.service(access=access).retrieve(
+        room, references(start), replace(BOUNDS, **bounds))
     assert result.status in ("ok", "partial"), result
     return {row.graph_id for row in result.rows}
 
@@ -116,91 +207,36 @@ async def test_two_talks_of_different_people_are_joined_by_the_thing_both_name(w
         assert {hall, other} <= await _reached(world, start)
 
 
-async def test_the_answer_shows_what_else_a_known_thing_is_in(world) -> None:
-    await world.exchange("first-talk", person=PERSON)
-    await world.exchange("second-talk", person=OTHER)
-    assert "neighbourhood" not in await _answer(world, "first-talk", HALL)
-    found = (await _answer(world, "second-talk", HALL))["neighbourhood"]
-    assert {"first-talk", "second-talk"} <= {id_ for _, id_ in found["keys"]}
-
-
 async def test_a_message_stands_for_the_talk_it_is_in(world) -> None:
     said = await world.exchange("first-talk", "Pizza at Cedar Hall?")
-    [hall] = await _linked(world, said, HALL)
-    assert await _linked(world, "first-talk", HALL) == [hall]
+    await _name(world, Model(lambda _: [HALL]), said, "first-talk")
     async with world.engine.connect() as conn:
-        assert list(await conn.scalars(sa.select(EDGE.c.src_id).where(
-            EDGE.c.dst_id == hall, EDGE.c.type == "about"))) == ["first-talk"]
+        assert list(await conn.scalars(sa.select(EDGE.c.src_id).join(
+            ENTITY, ENTITY.c.id == EDGE.c.dst_id).where(ENTITY.c.name == HALL))) == ["first-talk"]
 
 
-@pytest.mark.parametrize("again", [
-    {"what": "place", "name": "cedar  HALL"},
-    {"what": "place", "name": "the hall"},
-    {"what": "subject", "name": "Our place", "aliases": ["Cedar Hall"]},
-], ids=["other-letters", "its-alias", "an-alias-that-is-its-name"])
-async def test_a_thing_is_found_by_any_of_its_names(world, again) -> None:
+async def test_a_thing_is_found_whatever_its_case_quotes_and_spaces(world) -> None:
     await world.exchange("first-talk")
     await world.exchange("second-talk")
-    held = await _linked(world, "first-talk", {**HALL, "aliases": ["The Hall"]})
-    assert await _linked(world, "second-talk", again) == held
+    held = await _linked(world, "first-talk", HALL)
+    assert await _linked(world, "second-talk", "“cedar \u3000HALL”") == held
 
 
-async def test_asked_twice_nothing_is_written(world) -> None:
-    await world.exchange("first-talk")
-    things = HALL, {"what": "subject", "name": "The new logo"}
-    held = await _linked(world, "first-talk", *things)
+async def test_what_is_joined_is_asked_about_again_only_once_it_goes_on(world) -> None:
+    said = await world.exchange("first-talk")
+    await world.exchange("quiet-talk", at=AT - timedelta(hours=1))
+    model = Model(lambda _: [HALL, "The new logo"])
+    assert await _name(world, model, said, "quiet-talk") == {"named": 1}
     before = await _written(world)
-    assert await _linked(world, "first-talk", *things, HALL) == [*held, held[0]]
+    assert await _name(world, model, said, "quiet-talk") == {}
+    async with world.engine.begin() as conn:
+        later = sa.func.now() + timedelta(minutes=1)
+        await conn.execute(sa.update(GRAPH_EXCHANGE).where(
+            GRAPH_EXCHANGE.c.graph_id == "first-talk").values(asserted_at=later))
+    # Asked again, it is written once all the same.
+    assert await _name(world, model, said, "quiet-talk") == {"nothing": 1}
+    assert [len(asked) for asked in model.texts()] == [2, 1]
     assert await _written(world) == before
-
-
-@pytest.mark.parametrize("elsewhere", [DM, OTHER_ROOM], ids=["private-chat", "another-group"])
-async def test_a_thing_known_where_the_talks_people_are_not_is_neither_used_nor_told_of(
-    world, elsewhere,
-) -> None:
-    await world.exchange("their-talk", room=elsewhere, person=OTHER, dm=elsewhere == DM)
-    await world.exchange("first-talk")
-    await world.exchange("control-talk")
-    [theirs] = await _linked(
-        world, "their-talk", {**HALL, "aliases": ["the hideout"]},
-        **({"room": DM} if elsewhere == DM else {}))
-    ours, control = (await _answer(world, "first-talk", HALL),
-                     await _answer(world, "control-talk", {"what": "place", "name": "Elm Court"}))
-    [made] = [one["id"] for one in ours["things"]]
-    assert made != theirs
-    assert theirs not in str(ours) and "hideout" not in str(ours)
-    # It reads as the answer about a thing that nobody named before.
-    assert ours.keys() == control.keys() and ours["note"] == control["note"]
-    here, there = await _reached(world, "first-talk"), await _reached(
-        world, "their-talk", ReadingRoom("signal", elsewhere, LiveRoom(frozenset({OTHER}))))
-    assert made in here and not {theirs, "their-talk"} & here
-    assert theirs in there and "first-talk" not in there
-
-
-async def test_a_thing_of_a_group_is_used_by_fewer_of_its_people_and_not_the_other_way(
-    world,
-) -> None:
-    for talk, room in (("group-talk", ROOM), ("small-talk", SMALL), ("late-talk", ROOM)):
-        await world.exchange(talk, room=room)
-    [hall] = await _linked(world, "group-talk", HALL)
-    assert await _linked(world, "small-talk", HALL) == [hall]
-    [court] = await _linked(world, "small-talk", {"what": "place", "name": "Elm Court"})
-    assert await _linked(world, "late-talk", {"what": "place", "name": "Elm Court"}) != [court]
-    # The group learns nothing of the smaller room by the thing they share.
-    assert "small-talk" not in await _reached(world, hall)
-    assert "small-talk" in await _reached(
-        world, hall, ReadingRoom("signal", SMALL, LiveRoom(frozenset({PERSON}))))
-
-
-async def test_a_private_chat_joins_what_its_holder_may_know_and_shows_it_to_nobody(world) -> None:
-    await world.exchange("group-talk")
-    await world.exchange("private-talk", room=DM, dm=True, person=OTHER)
-    [hall] = await _linked(world, "group-talk", HALL)
-    assert await _linked(world, "private-talk", HALL, room=DM) == [hall]
-    assert "private-talk" not in await _reached(world, hall)
-    assert "private-talk" not in await _reached(world, hall, ALONE)
-    assert "group-talk" in await _reached(
-        world, "private-talk", ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))))
 
 
 async def test_a_new_thing_has_the_limits_of_its_talk_and_rests_on_it(world) -> None:
@@ -212,8 +248,42 @@ async def test_a_new_thing_has_the_limits_of_its_talk_and_rests_on_it(world) -> 
             EDGE.c.src_id == hall, EDGE.c.type == "cites"))) == ["small-talk"]
     assert (row.origin_room, row.basis, row.name) == (f"signal:{SMALL}", "inferred", "Cedar Hall")
     assert set(Lineage.from_json(row.lineage).entries()) == {said_in(f"signal:{SMALL}")}
-    refused = await world.service().retrieve(GROUP, references(hall), BOUNDS)
-    assert refused.status == "nothing_found"
+
+
+async def test_what_two_groups_name_meets_for_whoever_may_know_of_both(world) -> None:
+    await world.exchange("group-talk")
+    await world.exchange("small-talk", room=SMALL)
+    [ours], [theirs] = [await _linked(world, talk, HALL) for talk in ("group-talk", "small-talk")]
+    assert ours != theirs
+    for start, others in (("group-talk", {theirs, "small-talk"}), (theirs, {ours, "group-talk"})):
+        assert others <= await _reached(world, start, FEW)
+        assert others <= await _reached(world, start, ALONE)
+    # The group learns nothing of the smaller room, and those of a third room of neither.
+    assert not {theirs, "small-talk"} & await _reached(world, "group-talk")
+    third = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
+    await world.exchange("third-talk", room=OTHER_ROOM, person=OTHER)
+    await _linked(world, "third-talk", HALL)
+    assert not {theirs, "small-talk"} & await _reached(world, "third-talk", third)
+
+
+async def test_what_is_named_in_a_private_chat_meets_the_group_for_its_holder_alone(world) -> None:
+    await _say_privately(world, "private-talk")
+    for talk in ("group-talk", "late-talk"):
+        await world.exchange(talk)
+    [theirs] = await _linked(world, "private-talk", HALL, private=True)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(ENTITY).where(ENTITY.c.id == theirs).values(
+            aliases=["the hideout"]))
+    [hall] = await _linked(world, "group-talk", HALL)
+    [hideout] = await _linked(world, "late-talk", "the hideout")
+    for start in ("group-talk", hall, "late-talk", hideout):
+        for reader in (GROUP, ALONE):
+            reached = await _reached(world, start, reader, depth=4)
+            assert not {theirs, "private-talk"} & reached
+            # That both are one place only the private chat says.
+            assert not {"group-talk", "late-talk"} <= reached
+    assert {theirs, "private-talk"} <= await _reached(world, "group-talk", PRIVATE)
+    assert {"group-talk", "late-talk"} <= await _reached(world, "private-talk", PRIVATE)
 
 
 async def _talk(world: Any, *messages: str, hour: int = 0) -> str:
@@ -245,22 +315,75 @@ async def _withdraw(world: Any, key: str) -> None:
 async def test_what_only_a_forgotten_talk_named_goes_with_it(world, take, gone) -> None:
     talk = await _talk(world, "m1", "m2")
     other = await _talk(world, "n1", hour=1)
-    [hall, court] = await _linked(world, talk, HALL, {"what": "place", "name": "Elm Court"})
-    assert await _linked(world, other, {"what": "place", "name": "Elm Court"}) == [court]
+    [hall, court] = await _linked(world, talk, HALL, COURT)
+    assert await _linked(world, other, COURT) == [court]
     await take(world, gone)
-    assert await _state(world, ENTITY, ENTITY.c.id == hall) == {"retired"}
+    assert await _state(world, ENTITY, ENTITY.c.id == hall) == {"tombstoned"}
     assert await _state(world, ENTITY, ENTITY.c.id == court) == {"admitted"}
     assert await _state(world, EDGE, EDGE.c.src_id == talk, EDGE.c.basis == "inferred") == {
         "retired"}
     assert await _reached(world, court) == {court, other, "n1"}
-    # The next to name it finds nothing of what is gone.
+    # Its name is gone with it, and the next to name it finds nothing.
+    async with world.engine.connect() as conn:
+        assert await conn.scalar(sa.select(ENTITY.c.name).where(ENTITY.c.id == hall)) is None
     assert await _linked(world, other, HALL) != [hall]
+
+
+async def test_what_others_name_or_tell_of_a_thing_does_not_keep_it_in_the_group(world) -> None:
+    """The group's talk is forgotten: a private chat and a smaller room that go on naming the thing
+    keep their own, and nothing the group may not know keeps the group's."""
+    talk = await _talk(world, "m1")
+    await world.exchange("small-talk", room=SMALL)
+    await _say_privately(world, "private-talk")
+    [ours], [few], [private] = [
+        await _linked(world, talk, HALL), await _linked(world, "small-talk", HALL),
+        await _linked(world, "private-talk", HALL, private=True)]
+    await _told(world, "small-talk", ours)
+    await _told(world, "private-talk", ours, private=True)
+    await _forget(world, "m1")
+    assert await _state(world, ENTITY, ENTITY.c.id == ours) == {"tombstoned"}
+    assert await _state(world, ENTITY, ENTITY.c.id.in_((few, private))) == {"admitted"}
+    assert "private-talk" in await _reached(world, private, PRIVATE)
+
+
+async def test_what_the_group_itself_tells_of_a_thing_keeps_it(world) -> None:
+    talk = await _talk(world, "m1")
+    await world.exchange("other-talk")
+    [hall] = await _linked(world, talk, HALL)
+    told = await _told(world, "other-talk", hall)
+    await _forget(world, "m1")
+    assert await _state(world, ENTITY, ENTITY.c.id == hall) == {"admitted"}
+    assert told in await _reached(world, hall)
+
+
+@pytest.mark.parametrize("how", ["retired", "replaced", "merged"])
+async def test_only_the_entry_that_holds_now_is_used(world, how) -> None:
+    await world.exchange("first-talk")
+    await world.exchange("second-talk")
+    [hall] = await _linked(world, "first-talk", HALL)
+    fields = {**INFERRED, "name": "Cedar Hall", "lineage": Lineage.of(
+        {ROW: (said_in(f"signal:{SMALL}"),)}).to_json(), "origin_room": f"signal:{SMALL}"}
+    if how == "retired":
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.update(ENTITY).where(ENTITY.c.id == hall).values(state=how))
+    elif how == "replaced":
+        await world.entity("now", **fields, replaces=hall)
+    else:
+        await world.entity("now", **fields)
+        await write_edge(world, hall, "now", "merged_into")
+    [new] = await _linked(world, "second-talk", HALL)
+    assert new not in (hall, "now")
+    # Nor does the walk go on to one that holds no more.
+    assert hall not in await _reached(world, new)
 
 
 async def _picture(world: Any, key: str, said: str) -> None:
     async with world.engine.begin() as conn:
         message = (await conn.execute(sa.select(MESSAGES).where(
             MESSAGES.c.graph_id == said))).mappings().one()
+        await conn.execute(sa.insert(MEDIA_OBJECTS).values(
+            sha256="0" * 64, media_type="image/png", source="inbound", created_at_ms=0,
+            description="Generated tables under a tree"))
         await conn.execute(sa.insert(REGISTRY).values(
             id=key, unit=UNIT, kind="item", table_name="media_item"))
         await conn.execute(sa.insert(MEDIA_ITEM).values(
@@ -275,87 +398,94 @@ async def test_a_picture_is_joined_and_goes_with_its_message(world, delete_now) 
     await world.item("its-message")
     await _picture(world, "a-picture", "its-message")
     await world.exchange("first-talk")
-    [hall] = await _linked(world, "a-picture", HALL)
+    [hall, court] = await _linked(world, "a-picture", HALL, COURT)
+    assert await _linked(world, "first-talk", HALL) == [hall]
     assert "a-picture" in await _reached(world, hall)
-    [court] = await _linked(world, "a-picture", {"what": "place", "name": "Elm Court"})
-    await _linked(world, "first-talk", HALL)
     await _forget(world, "its-message", delete_now=delete_now)
-    assert await _state(world, ENTITY, ENTITY.c.id == court) == {"retired"}
+    assert await _state(world, ENTITY, ENTITY.c.id == court) == {"tombstoned"}
     assert await _reached(world, hall) == {hall, "first-talk", "first-talk-message"}
 
 
-async def test_a_post_and_a_talk_share_a_thing_until_its_author_wants_no_posts_read(world) -> None:
-    for post, who in (("their-post", OTHER), ("our-post", PERSON)):
-        await world.social(post, who)
-    for talk in ("first-talk", "second-talk"):
-        await world.exchange(talk)
-    [hall] = await _linked(world, "their-post", HALL)
-    assert await _linked(world, "our-post", HALL) == [hall]
-    assert await _linked(world, "first-talk", HALL) == [hall]
+async def test_a_post_meets_a_talk_until_its_author_wants_no_posts_read(world) -> None:
+    await world.social("their-post", OTHER)
+    await world.exchange("first-talk")
+    [theirs], [ours] = [await _linked(world, source, HALL)
+                        for source in ("their-post", "first-talk")]
+    assert {theirs, "their-post"} <= await _reached(world, "first-talk")
+    assert not {theirs, "their-post"} & await _reached(world, "first-talk", WITH_A_GUEST)
     world.persons = replace(world.persons, _social_off=frozenset({OTHER}))
-    assert await _linked(world, "second-talk", HALL) != [hall]
+    assert not {theirs, "their-post"} & await _reached(world, ours)
 
 
-async def test_a_thing_that_tells_where_somebody_was_is_not_used_for_a_talk(world) -> None:
-    # They share where they are with this room; a smaller one that reads its talk may be told less.
-    world.policy = Policy(tuple(replace(room, location=True) for room in world.policy.rooms()))
-    world.persons = replace(world.persons, life360=(
-        Life360Membership(PERSON, "generated-member", "generated-circle"),))
-    where = Lineage.of({ROW: (LineageEntry(SOCIAL, PERSON), LineageEntry(PRESENCE, PERSON))})
-    await world.entity("their-place", name="Cedar Hall", **INFERRED,
-                       lineage=where.to_json())
+@pytest.mark.parametrize("state", ["gone", "hidden"])
+async def test_what_only_a_removed_post_named_goes_with_it(world, state) -> None:
+    for post in ("a-post", "another-post"):
+        await world.social(post, PERSON)
+    [hall, court] = await _linked(world, "a-post", HALL, COURT)
+    assert await _linked(world, "another-post", COURT) == [court]
+    await SqlSocialStreamStore(world.engine, registration=_registration()).record_state(
+        network="instagram", item_id="a-post", state=state)
+    assert await _state(world, ENTITY, ENTITY.c.id == hall) == {"tombstoned"}
+    assert await _state(world, ENTITY, ENTITY.c.id == court) == {"admitted"}
+
+
+async def test_a_thing_that_tells_where_somebody_was_is_met_only_where_that_is_told(world) -> None:
+    where = Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)})
+    await world.entity("their-place", name="Cedar Hall", **INFERRED, lineage=where.to_json())
+    await world.social("their-post", PERSON, location="Cedar Hall")
+    await write_edge(world, "their-post", "their-place", "about")
     await world.exchange("first-talk")
-    assert await _linked(world, "first-talk", HALL) != ["their-place"]
-    # The same person's next post from there tells no more than the first did.
-    for post in ("first-post", "second-post"):
-        await world.social(post, PERSON, location="Cedar Hall")
-    assert await _linked(world, "first-post", HALL) == ["their-place"]
-    assert await _linked(world, "second-post", HALL) == ["their-place"]
+    [hall] = await _linked(world, "first-talk", HALL)
+    assert hall != "their-place"
+    assert "their-place" not in await _reached(world, "first-talk")
+    assert "their-place" in await _reached(world, "first-talk", ALONE)
 
 
-@pytest.mark.parametrize("named", [
-    {"what": "subject", "name": "Fixture other reader"},
-    {"what": "subject", "name": "The organiser", "aliases": ["fixture OTHER reader"]},
-], ids=["by-name", "by-alias"])
-async def test_the_name_of_a_person_is_refused_and_nothing_is_written(world, named) -> None:
+async def test_the_name_of_a_member_is_left_out_and_the_rest_is_kept(world) -> None:
     await world.exchange("first-talk")
-    before = await _written(world)
-    entry = await _answer(world, "first-talk", HALL, named)
-    assert (entry["status"], entry["reason"]) == ("refused", "names_a_person")
-    assert entry["note"].startswith(f"{named['name']} is a person here. Leave them out")
-    assert await _written(world) == before
+    await _name(world, Model(lambda _: ["fixture OTHER reader", HALL]), "first-talk")
+    assert list(await _about(world, "first-talk")) == [HALL]
 
 
-@pytest.mark.parametrize("room", [ROOM, OTHER_ROOM], ids=["known-here", "known-elsewhere"])
-async def test_somebody_who_is_no_member_is_a_person_only_where_they_are_known(world, room) -> None:
-    told = Lineage.of({ROW: (said_in(f"signal:{room}"), LineageEntry(ACQUAINTANCE, "entity:paul"))})
+async def test_somebody_who_is_no_member_is_no_thing_of_that_name(world) -> None:
+    told = Lineage.of({ROW: (said_in(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, "entity:paul"))})
     await world.entity("entity:paul", name="Paul", **INFERRED, lineage=told.to_json())
     await world.exchange("first-talk")
-    entry = await _answer(world, "first-talk", {"what": "subject", "name": "Paul"})
-    if room == ROOM:
-        assert entry["reason"] == "names_a_person"
-    else:
-        assert entry["status"] == "admitted" and "entity:paul" not in str(entry)
+    await world.exchange("of-paul", "Paul comes on Sunday")
+    await write_edge(world, "of-paul", "entity:paul", "about")
+    assert "entity:paul" in await _reached(world, "of-paul")
+    [boat] = await _linked(world, "first-talk", "Paul")
+    assert boat != "entity:paul"
+    assert not {"entity:paul", "of-paul"} & await _reached(world, boat)
 
 
-async def _game(world: Any, title: str) -> str:
-    key = game_pointer(UNIT, title)
-    await world.entity(key, pointer_kind="source", pointer_ref=key.partition("source:")[2])
-    return key
+async def _played(world: Any, person: str, title: str) -> str:
+    """A game somebody of the unit played, as the store of play records it."""
+    persons = replace(world.persons, index={**world.persons.index, ("ea", person): person})
+    clock = {"now": AT}
+    store = SqlActivityStore(world.engine, Registration(
+        RegistrationScope(world.policy, persons), RuntimeRevisions({}, world.policy, persons),
+        clock=lambda: clock["now"]))
+    for second in range(0, 1200, 60):
+        clock["now"] = AT + timedelta(seconds=second)
+        await store.record(ActivityObservation(
+            "ea", person, clock["now"], "observed", "online", (Activity("playing", title),), ()))
+    async with world.engine.connect() as conn:
+        return (await conn.scalars(sa.select(ENTITY.c.id).where(
+            ENTITY.c.pointer_kind == "source"))).one()
 
 
-async def test_a_game_that_code_knows_leads_to_what_names_it(world) -> None:
-    game = await _game(world, "Lantern Bay")
+async def test_a_game_that_is_played_meets_what_names_it_and_never_before_a_guest(world) -> None:
+    game = await _played(world, PERSON, "Lantern  Bay")
     said = await world.exchange("first-talk")
-    await world.exchange("second-talk")
     await _picture(world, "a-picture", said)
-    named = {"what": "game", "name": "lantern bay"}
-    for source in ("first-talk", "second-talk", "a-picture"):
-        assert await _linked(world, source, named) == [game]
-    assert {"first-talk", "second-talk", "a-picture"} <= await _reached(world, game)
-    assert {game, "second-talk"} <= await _reached(world, "a-picture")
-    # Only what is called a game is looked for among those that are played.
-    assert await _linked(world, "first-talk", {**named, "what": "subject"}) != [game]
+    named = "lantern bay"
+    [bay] = await _linked(world, "first-talk", named)
+    assert await _linked(world, "a-picture", named) == [bay] and bay != game
+    assert game in await _reached(world, "first-talk")
+    assert {bay, "first-talk", "a-picture"} <= await _reached(world, game)
+    # That somebody plays it is nothing for a guest, and neither is that it is known at all.
+    assert game not in await _reached(world, "first-talk", WITH_A_GUEST)
 
 
 async def test_a_picture_leads_to_nobody_it_is_from(world) -> None:
@@ -369,15 +499,53 @@ async def test_a_picture_leads_to_nobody_it_is_from(world) -> None:
     assert hall in reached and "somebody" not in reached
 
 
-async def test_a_thing_brings_no_more_than_the_walk_may_fan_out(world) -> None:
+@pytest.fixture
+async def alike(world: Any) -> Any:
+    """What the step by name brings from one thing, as `reader` may see it."""
+    async def step(thing: str, reader: ReadingRoom, cap: int) -> set[str]:
+        lineage = world.service()._reader
+        async with lineage.open_retrieval(reader, frozenset(), None, BOUNDS, AT) as graph:
+            onward, _ = await read_alike(graph._read, (thing,), cap)
+            return onward[thing]
+    return step
+
+
+async def test_the_step_by_name_brings_the_newest_talks_and_no_more_than_it_may(
+    world, alike,
+) -> None:
     talks = [f"talk-{index}" for index in range(6)]
     for index, talk in enumerate(talks):
         await world.exchange(talk, at=AT + timedelta(minutes=index))
-        await _linked(world, talk, HALL)
-    async with world.engine.connect() as conn:
-        hall = await conn.scalar(sa.select(ENTITY.c.id).where(ENTITY.c.name == "Cedar Hall"))
-    # The newest come first.
+    # The one that was linked first is the newest: its own time counts.
+    for talk in reversed(talks):
+        [hall] = await _linked(world, talk, HALL)
+    assert await alike(hall, GROUP, 2) == {hall, *talks[4:]}
     assert await _reached(world, hall, fan_out=3, depth=1) == {hall, *talks[3:]}
+    # What a reader may not know of takes no place of what they may.
+    for index in range(4):
+        await world.exchange(f"small-{index}", room=SMALL, at=AT + timedelta(hours=1 + index))
+        [few] = await _linked(world, f"small-{index}", HALL)
+    assert await alike(hall, GROUP, 2) == {hall, *talks[4:]}
+    assert await alike(hall, FEW, 2) == {few, "small-2", "small-3"}
+
+
+async def test_a_walk_that_meets_no_thing_asks_for_none(world, monkeypatch) -> None:
+    asked: list[tuple[str, ...]] = []
+
+    async def counted(read: Any, things: tuple[str, ...], cap: int) -> Any:
+        asked.append(things)
+        return await read_alike(read, things, cap)
+
+    monkeypatch.setattr(retrieval_store, "read_alike", counted)
+    await world.entity("somebody", pointer_kind="identity", pointer_ref=PERSON)
+    await world.exchange("first-talk")
+    await write_edge(world, "first-talk", "somebody", "about")
+    await _reached(world, "somebody")
+    await _reached(world, "first-talk")
+    assert not asked
+    [hall] = await _linked(world, "first-talk", HALL)
+    await _reached(world, "first-talk")
+    assert asked == [(hall,)]
 
 
 async def test_a_busy_person_beside_a_thing_does_not_hide_what_names_it(world) -> None:
@@ -407,19 +575,125 @@ async def test_a_busy_person_beside_a_thing_does_not_hide_what_names_it(world) -
     assert "second-talk" in await _reached(world, "first-talk", rows=16, fan_out=4)
 
 
-@pytest.mark.parametrize("things", [
-    [], [HALL] * 9, [{"what": "person", "name": "Paul"}], [{"what": "place"}], ["Cedar Hall"],
-    [{**HALL, "town": "Kyoto"}],
-], ids=["none", "too-many", "a-person", "no-name", "no-kind", "unknown-field"])
-async def test_things_that_cannot_be_read_are_sent_back_with_what_is_wanted(world, things) -> None:
+async def test_a_request_holds_one_groups_talks_and_the_names_of_that_group_alone(world) -> None:
+    await _say_privately(world, "private-talk", body="The surprise at Elm Court")
+    await world.exchange("small-talk", "Our plan for Birch House", room=SMALL)
+    await world.exchange("old-talk", "Again at Cedar Hall")
+    await _linked(world, "private-talk", COURT, private=True)
+    await _linked(world, "small-talk", "Birch House")
+    await _linked(world, "old-talk", HALL)
+    await _say_privately(world, "private-late", body="Something for the holder alone")
+    for talk, room in (("group-late", ROOM), ("small-late", SMALL)):
+        await world.exchange(talk, f"Generated words of {talk}", room=room)
+    model = Model(lambda _: [])
+    await _name(world, model, "group-late", "small-late", "private-late")
+    group, small = sorted(model.prompts, key=lambda prompt: "small-late" in prompt)
+    assert "group-late" in group and f'name="{HALL}"' in group
+    assert "small-late" in small and 'name="Birch House"' in small
+    for prompt, others in ((group, ("small-late", "Birch House")), (small, ("group-late", HALL))):
+        assert not [word for word in (*others, COURT, "holder alone", "surprise")
+                    if word in prompt]
+    # The holder's own chat is asked about by itself.
+    await _name(world, model, "private-late", private=True)
+    assert f'name="{COURT}"' in model.prompts[-1] and HALL not in model.prompts[-1]
+
+
+async def test_what_is_too_short_or_a_sticker_or_holds_a_secret_is_not_asked_about(world) -> None:
+    await world.exchange("secret-talk", "The key is fixture-secret", room=SMALL)
+    said = await world.exchange("short-talk", f"ok! [sticker {'0' * 6}]",
+                                sender_name="Generated Sender")
+    await _picture(world, "a-sticker", said)
+    model = Model(lambda _: [HALL])
+    assert await _name(world, model, "short-talk", said, "a-sticker", "secret-talk") == {}
+    assert not model.prompts
+
+
+async def test_a_run_asks_so_much_and_no_more_and_a_groups_first_before_anothers_second(
+    world, monkeypatch,
+) -> None:
+    monkeypatch.setattr(named_things, "MOST_ITEMS", 2)
+    monkeypatch.setattr(named_things, "MOST_REQUESTS", 2)
+    for index in range(5):
+        await world.exchange(f"talk-{index}", f"group {index}", at=AT + timedelta(hours=index))
+    await world.exchange("small-talk", "small one", room=SMALL)
+    model = Model(lambda _: [])
+    assert await _name(world, model, *(f"talk-{n}" for n in range(5)), "small-talk") == {
+        "nothing": 2}
+    # The newest are asked about first.
+    assert [[text.partition(": ")[2] for text in asked] for asked in model.texts()] == [
+        ["group 4", "group 3"], ["small one"]]
+
+
+@pytest.mark.parametrize(("said", "outcome"), [
+    ("no list", "unreadable"),
+    ({"items": [{"n": 7, "things": [{"kind": "place", "name": HALL}]}]}, "nothing"),
+    ({"items": [{"n": 1, "things": "Cedar Hall"}]}, "nothing"),
+    ({"items": [{"n": 1, "things": [
+        {"kind": "person", "name": "Paul"}, {"kind": "place", "name": "「」"}, "Cedar Hall",
+        {"kind": "place", "name": 3}, {"kind": "place", "name": "x" * 90}]}]}, "nothing"),
+    (ConnectionError("generated"), "failed"),
+], ids=["no-answer", "no-such-text", "no-names", "no-things", "away"])
+async def test_an_answer_that_says_nothing_of_use_writes_nothing(world, said, outcome) -> None:
     await world.exchange("first-talk")
-    entry = await _answer(world, "first-talk", *things)
-    assert (entry["status"], entry["field"]) == ("refused", "things")
-    assert "each with what (place, game or subject)" in entry["note"]
+    before = await _written(world)
+
+    class Odd(Model):
+        async def complete(self, *, system: str, prompt: str) -> Any:
+            self.prompts.append(prompt)
+            if isinstance(said, Exception):
+                raise said
+            return self.answer(said)
+
+    model = Odd(lambda _: [])
+    assert await _name(world, model, "first-talk") == {outcome: 1}
+    assert len(model.prompts) == 1 and await _written(world) == before
 
 
-async def test_only_what_people_said_or_showed_names_things(world) -> None:
-    await world.claim("a-note")
-    entry = await _answer(world, "a-note", HALL)
-    assert (entry["status"], entry["field"]) == ("refused", "source")
-    assert entry["note"] == "Give as source one talk, message, picture or post shown in this pass."
+@pytest.mark.parametrize("what", ["forgotten", "gone-on"])
+async def test_what_changed_while_the_model_thought_is_not_named_by_what_it_said(
+    world, what,
+) -> None:
+    talk = await _talk(world, "m1", "m2")
+
+    class Slow(Model):
+        async def complete(self, *, system: str, prompt: str) -> Any:
+            if what == "forgotten":
+                await _forget(world, "m2")
+            else:
+                await _talk(world, "m3")
+            return await super().complete(system=system, prompt=prompt)
+
+    assert await _name(world, Slow(lambda _: [HALL]), talk) == {"nothing": 1}
+    assert not await _about(world, talk)
+
+
+async def test_no_more_than_four_names_of_one_text_are_kept(world) -> None:
+    await world.exchange("first-talk")
+    assert len(await _linked(world, "first-talk", *(f"Thing {n}" for n in range(6)))) == 4
+
+
+async def test_only_what_came_in_with_a_wake_is_named(world) -> None:
+    """The write asks for a wake's authority again, as for any other write."""
+    await world.exchange("first-talk")
+    model = Model(lambda _: [HALL])
+    assert await _name(world, model, "first-talk", occasion="proactive") == {}
+    assert not model.prompts and not await _about(world, "first-talk")
+
+
+async def test_a_wake_that_ends_well_leaves_its_talk_joined_to_what_it_is_about(world) -> None:
+    said = await world.exchange("first-talk", "Pizza at Cedar Hall?")
+    wake = claim(observation(said))
+    closed = await runner(world, WakeModel([])).run(wake)
+    model, metrics = Model(lambda _: [HALL]), Metrics()
+    access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
+    naming = wire.thing_naming(
+        world.engine, access, LineagePolicy.from_policy(world.policy, access=access),
+        world.policy, service(world, slots(world), access=access), model, metrics, lambda _: None)
+    instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
+    await WakeThings(naming, instructions, metrics).name(wake, closed)
+    [hall] = (await _about(world, "first-talk")).values()
+    async with world.engine.connect() as conn:
+        row = (await conn.execute(sa.select(ENTITY).where(ENTITY.c.id == hall))).one()
+    # It is the wake's write, by an instruction of its own.
+    assert row._mapping["pass"] == wake.pass_id
+    assert row.rev_instruction == instruction_sha256(instructions.objective_body("name-things"))
