@@ -73,10 +73,12 @@ async def _asked(monkeypatch: Any, turn: int) -> tuple[vision.VisionResult, bool
 
 async def test_a_limit_holds_in_every_turn_of_a_connection(monkeypatch):
     lost, turn, asked_in_time = [], 0, False
-    while not asked_in_time:  # from the first turn to the one in which the model has the request
+    # From the first turn to the one in which the model has the request, well before 200.
+    while not asked_in_time and turn < 200:
         turn += 1
         result, asked_in_time = await _asked(monkeypatch, turn)
         if result.reason != "timeout":
             lost.append((turn, result))
+    assert asked_in_time, f"the model was never asked: {result}"
     assert lost == []
     assert turn > 5, "the limit never ended while the connection was being made"
