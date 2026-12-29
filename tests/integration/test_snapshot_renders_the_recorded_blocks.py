@@ -124,9 +124,9 @@ async def _graph_knowledge(engine: Any) -> SqlCognitiveGraph:
             await edge(f"{cid}:cites", "cites", cid, cite)
 
     # The pointers the pass's anchors resolve by (pointer_kind, pointer_ref):
-    # the room is a seed, the unit and Nora are subjects the walk must reach.
+    # the room is a seed, the unit and Nora are subjects the walk must reach. The unit's own came
+    # with its first message.
     await entity("nora:nora:nora", "Nora", pointer="nora", ref="nora")
-    await entity(UNIT_ENTITY, "nora", pointer="unit", ref="nora")
     # The folded position and the room's account.
     await claim("claim:situation:friday", "situation",
                 "they are deciding whether friday still works",

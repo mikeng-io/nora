@@ -112,6 +112,8 @@ class ActPass:
     saw_do_not_share: bool = False
     lost_tool_records: int = 0
     deed_revisions: dict[str, int] = field(default_factory=dict)
+    #: The deeds a reflection took up, by what for: it can answer no other. None: not said.
+    took_up: frozenset[tuple[str, str]] | None = None
     #: Whether a social act was done or tried, which may be all a pass nobody called is for.
     social_act: bool = False
     #: The word this pass ended with, where it did not simply end.
@@ -231,6 +233,13 @@ def remember_deed_revision(deed_id: str, revision: int) -> None:
 def pass_deed_revision(deed_id: str) -> int | None:
     active = _active_pass.get()
     return active.deed_revisions.get(deed_id) if active is not None else None
+
+
+def pass_may_answer(deed_id: str, *, left_over: bool) -> bool:
+    """Whether the active pass owes the deed an answer, as `owed_deed_revisions` reads it."""
+    took_up = active.took_up if (active := _active_pass.get()) is not None else None
+    return took_up is None or ("job_outcome", deed_id) in took_up or (
+        left_over and ("leftovers", deed_id) in took_up)
 
 
 async def record_pass_handoff_note(text: str) -> bool:

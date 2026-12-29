@@ -612,7 +612,7 @@
       "to": "excused",
       "reason": "Edit intake binds the exact parent ID, room, sender and owner before inserting the new edit.",
       "proof_kind": "structural-columns",
-      "owner": "c43ca88a720b71405e48"
+      "owner": "f5401789f8607ed8f709"
     },
     "excuse": "operational-metadata"
   },
@@ -1248,7 +1248,7 @@
     "symbol": "_insert_computed_query_in",
     "fingerprint": "c3c1f8899fb28f859a1b",
     "count": 1,
-    "owner": "332a5c17b875ff64b0b8",
+    "owner": "1737d4aea845cc404edc",
     "guard": "excused",
     "reachable_from": null,
     "proof": "Projects computed graph keys and bodies inside the registry and graph insert.",
@@ -1257,9 +1257,9 @@
   {
     "module": "nora.infra.sql.cognitive_graph_store",
     "symbol": "_insert_computed_query_in",
-    "fingerprint": "fe7c4ac1940b19ef351b",
+    "fingerprint": "8a790125c139751243f4",
     "count": 1,
-    "owner": "332a5c17b875ff64b0b8",
+    "owner": "1737d4aea845cc404edc",
     "guard": "excused",
     "reachable_from": null,
     "proof": "Projects computed graph keys and bodies inside the registry and graph insert.",

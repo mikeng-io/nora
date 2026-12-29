@@ -893,7 +893,7 @@ _COUNTERS: tuple[_CounterSpec, ...] = (
     _CounterSpec(
         "nora_cognition_admission_total",
         "Cognitive Graph admission proposals by proposal kind and outcome "
-        "(admitted / refused / unavailable).",
+        "(admitted / refused / unneeded / unavailable).",
         ("kind", "outcome"),
     ),
     _CounterSpec(

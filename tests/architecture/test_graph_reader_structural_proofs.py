@@ -236,7 +236,7 @@ _REGISTRATION_WRITES = {
     Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_query_in",
          "c3c1f8899fb28f859a1b"): "write-base",
     Site("nora.infra.sql.cognitive_graph_store", "_insert_computed_query_in",
-         "fe7c4ac1940b19ef351b"): "write-base",
+         "8a790125c139751243f4"): "write-base",
     Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs._load",
          "e20f888886d28e25b07a"): None,
     Site("nora.memory.adapters.stored_aggregate_inputs", "AggregateInputs.heads",

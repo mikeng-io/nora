@@ -19,6 +19,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
     fits_series,
+    when_sent,
 )
 from nora.memory.domain.conditions import (
     Op,
@@ -355,6 +356,8 @@ def parse_intention_operation(
     op = raw.get("op")
     if not isinstance(op, str) or op not in _KEYS:
         return Refusal("invalid_field", "op")
+    if op == "revise" and raw.get("rooms") == []:
+        raw = {key: value for key, value in raw.items() if key != "rooms"}
     if raw.get("ending", "dropped") != "dropped":
         return Refusal("invalid_field", "ending")
     keys = _KEYS[op]
@@ -486,14 +489,16 @@ def _intention(
     if timed and "delivery" not in raw:
         mode = "choose_moment"
     owner, owed_to = _principal(raw, "owner", context), _principal(raw, "owed_to", context)
-    reminder = (
-        timed and form == "achieve" and "condition" not in raw and raw.get("op") == "open")
+    unsaid = form == "achieve" and "condition" not in raw and raw.get("op") == "open"
+    reminder = timed and unsaid
     if reminder and owed_to == "nora":
         owner, owed_to = owed_to, owner  # she sends it, so it is for the other
+    # A plan of Nora's own comes back at its review. In a chat it is asked for, so she asks when.
+    own_plan = unsaid and mode == "when_it_comes_up" and context.occasion != "called" and (
+        raw.get("review_time") or raw.get("deadline"))
     condition: Condition | None
-    if reminder and owner == "nora":
-        # Done once Nora's own message is out: what a reminder waits for.
-        condition = Condition("act_event", {"own_delivery": True})
+    if (reminder or own_plan) and owner == "nora":
+        condition = when_sent()  # What a reminder waits for.
     elif raw.get("op") == "revise" and "condition" not in raw:
         condition = None  # admission keeps the one it holds
     else:

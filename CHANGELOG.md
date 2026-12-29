@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.0.90](https://github.com/mikeng-io/nora/compare/v8.0.89...v8.0.90) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** a call is counted under its tool, whatever was put right ([645a3e0](https://github.com/mikeng-io/nora/commit/645a3e055c5226ff9091a04c6f0ec99df73e588c))
+* **memory:** a plan keeps its end when it is revised in a chat ([da62d29](https://github.com/mikeng-io/nora/commit/da62d29757857bad598b525cd23a530abe3f6446))
+* **memory:** a sensible plan or note is not refused over its form ([511e03b](https://github.com/mikeng-io/nora/commit/511e03bd0c9ad5223d3ff59afdf5c787da79a50f))
+* **memory:** the first items of a unit no longer lock each other out ([12ac2cc](https://github.com/mikeng-io/nora/commit/12ac2ccbae42147029a78d8e69d5e55e8a4529c7))
+* **memory:** what code puts right never has fewer people or more readers ([e634273](https://github.com/mikeng-io/nora/commit/e634273426b8aef1bad345e6f2c4276fb519be75))
+
+## [8.0.89](https://github.com/mikeng-io/nora/compare/v8.0.88...v8.0.89) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** a time limit is no longer lost while a connection comes up ([a37f808](https://github.com/mikeng-io/nora/commit/a37f8089ad4f2fa0b6238ae34c0e49815021b025))
+
 ## [8.0.88](https://github.com/mikeng-io/nora/compare/v8.0.87...v8.0.88) (2026-12-29)
 
 

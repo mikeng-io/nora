@@ -561,12 +561,13 @@ async def test_wake_commit_refuses_non_person_unshown_and_unknown_principals(sce
     ]
 
 
-async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
+async def test_wake_commit_explains_rests_on_and_refuses_an_entity_target(scenario):
     from tests.infra.test_pass_leftovers import opening
 
     await scenario.item("observed-source")
+    await scenario.entity("entity-person", pointer_kind="identity", pointer_ref=PERSON)
     tools = {tool.tool_name: tool for tool in surface(scenario).bind(SCOPE, NOW, lambda: None)}
-    with wake_scope("observed-source"):
+    with wake_scope("observed-source", "entity-person"):
         proposed = await _call(tools["graph_propose"], operations=[claim_payload()])
         claim_op = proposed["operations"][0]
         assert claim_op["status"] == "admitted", proposed
@@ -575,8 +576,8 @@ async def test_wake_commit_explains_rests_on_and_refuses_item_target(scenario):
             if kind == "claim" and resolve_graph_handle(handle) == claim_op["id"]
         )
         refused = await _call(tools["graph_commit"], operations=[opening(
-            content="Follow up on the observed item.",
-            rests_on=["observed-source"], citations=["observed-source"],
+            content="Follow up on the person.",
+            rests_on=["entity-person"], citations=["observed-source"],
         ), opening(
             serves=["nora"], rests_on=[claim_handle], citations=["observed-source"],
         )])
@@ -603,7 +604,7 @@ async def test_unrooted_citation_names_only_the_rejected_handle(scenario):
     await scenario.claim(key)
     with wake_scope("observed-source", key):
         handle = f"[{graph_handles({key})[key]}]"
-        result = await propose(scenario, [claim_payload(citations=["observed-source", handle])])
+        result = await propose(scenario, [claim_payload(citations=[handle])])
     [refusal] = result["operations"]
     assert refusal["reason"] == "unrooted_citation"
     assert handle in refusal["note"] and key not in refusal["note"]

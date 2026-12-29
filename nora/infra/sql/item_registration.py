@@ -305,6 +305,7 @@ class RegistrationScope:
             "source_key": item.source_key,
         } for item in items]
         keys = {(item.unit, "identity", person) for item in items for person in item.people}
+        keys.update((item.unit, "unit", item.unit) for item in items)  # Its row; it gets no link.
         keys.update((item.unit, "room", item.room) for item in items if item.room is not None)
         keys.update((item.unit, "nora", "nora") for item in items if item.own)
         keys.update((item.unit, "source", item.source_key)

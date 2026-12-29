@@ -586,10 +586,10 @@ async def test_items_link_to_the_same_computed_author_and_room_pointers(
     assert len({row.graph_id for row in messages if row.graph_id is not None}) == 3
     expected = {
         ("identity", "reader", "computed"), ("identity", "writer", "computed"),
-        ("room", ROOM, "computed"),
+        ("room", ROOM, "computed"), ("unit", _UNIT, "computed"),
     }
     if not live:
-        expected |= {("unit", _UNIT, "computed"), ("nora", "nora", "computed")}
+        expected.add(("nora", "nora", "computed"))
     assert pointers == expected
     assert room_pointer is not None and ROOM not in room_pointer
     assert edges == {

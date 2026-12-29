@@ -86,7 +86,6 @@ async def _graph_accounts(engine: Any, item_id: str) -> None:
 
     for eid, unit, name, kind, ref in (
         (NORA_ENTITY, "nora", "Nora", "nora", "nora"),
-        (UNIT_ENTITY, "nora", "nora", "unit", "nora"),
         ("nora:room:signal:g1", "nora", "g1", "room", "signal:g1"),
         ("nora:identity:bo", "nora", "Bo", "identity", "bo"),
         ("elsewhere:nora:nora", "elsewhere", "Nora", "nora", "nora"),

@@ -8,11 +8,13 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, INTENTION
 from nora.memory import (
     ActAuthority,
     ActEnvelope,
     Outcome,
+    WakeClaim,
     WakeClosed,
     act_pass,
     record_pass_handoff_note,
@@ -42,6 +44,7 @@ from tests.infra.test_proactive_claims import claim_rows
 from tests.infra.test_retrieval_scope import AT, PERSON, ROOM, UNIT, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_claims import GROUP, POLICY
+from tests.infra.test_wake_runner import ScriptedTurn, WakeModel, observation, runner
 
 
 async def test_a_late_result_never_brings_back_a_deed_whose_folded_row_was_forgotten(scenario):
@@ -121,6 +124,30 @@ async def test_an_answer_names_only_rows_its_own_wake_wrote(scenario):
         assert await answer("wake-wrote") == "admitted"
 
 
+async def test_a_deed_asks_only_the_wake_that_took_it_up_for_an_answer(scenario):
+    _, store = wiring(scenario, clock=lambda: AT)
+    with act_pass(_pass_authority("pass-marked"), ActEnvelope(store)):
+        await record_pass_handoff_note("Check the job")
+        await settle_pass()
+    [deed] = await _all_deeds(scenario)
+    await scenario.item("other-news", body="Dinner was good.")
+    owed = GraphStimulus(
+        UNIT, "leftovers", deed["graph_id"], AT, "graph_deed", f"signal:{ROOM}", PERSON)
+
+    async def told(stimulus, *calls):
+        model = WakeModel([ScriptedTurn(tool_calls=list(calls))] if calls else [])
+        outcome = await runner(scenario, model).run(
+            WakeClaim(GROUP, (stimulus,), AT + timedelta(minutes=1), "wake:marked"))
+        assert "Check the job" in model.prompt()
+        return "Needs answer" in model.prompt(), outcome
+
+    assert await told(owed) == (True, WakeClosed())
+    answer = {"op": "answer_deed", "deed": deed["graph_id"], "revision": 1,
+              "dismissal_reason": "Handled."}
+    assert await told(observation("other-news"), ("graph_commit", {"operations": [answer]})) == (
+        False, WakeClosed())
+
+
 async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
     services, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
@@ -140,18 +167,21 @@ async def test_an_answer_closes_only_what_its_own_wake_was_shown(scenario):
         with act_pass(ActAuthority(UNIT, pass_context=context), envelope):
             seed_pass_shown({deed_id})
             remember_deed_revision(deed_id, shown)
-            [result] = (await submit_operations(
+            answered = await submit_operations(
                 [{"op": "answer_deed", "deed": graph_handles({deed_id})[deed_id],
                   "revision": revision, "dismissal_reason": "Handled."}],
                 services.admission, Metrics(), "graph_commit", _parse_wake_commit,
-            ))["operations"]
+            )
+            [result] = answered["operations"]
+            if result.get("reason") == "no_answer_due":  # Nothing is left to repair.
+                assert (answered["status"], result["status"]) == ("ok", "unneeded")
             return result.get("reason", result["status"])
 
     def wake_context(pass_id: str):
         return replace(CONTEXT, room=None, occasion="wake", writer="reflection",
                        pass_id=pass_id, trace="trace-split")
 
-    # A wake that never claimed the deed was never shown what it owes.
+    # A wake that never claimed the deed was never shown what it owes: nothing is left to do.
     assert await answer(wake_context("wake:unclaimed"), 1) == "no_answer_due"
     first = await claims.claim(GROUP, AT + timedelta(minutes=5), POLICY)
     assert first is not None

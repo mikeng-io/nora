@@ -301,10 +301,10 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
          "98382060a619131b8768"): "f49c11ae0e2384636782",
     Site(_WAKE, "wake_history", "08be5c9fd2cb6563929c"): "b5429b3dd7486b61a118",
     Site(_WAKE, "wake_history", "65a87d5bb5dfb3c0713d"): "b5429b3dd7486b61a118",
-    # The parent read is the same; word of a file the edit took off follows the insert, and a bot's
-    # edit wakes nobody.
+    # The parent read is the same, after the lock of its room; word of a file the edit took off
+    # follows the insert, and a bot's edit wakes nobody.
     Site("nora.infra.sql.record_store", "SqlRecordStore.append_edit",
-         "5dfd277b4e165e297d59"): "c43ca88a720b71405e48",
+         "5dfd277b4e165e297d59"): "f5401789f8607ed8f709",
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",

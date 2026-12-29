@@ -186,7 +186,7 @@ def _describe_inputs(name: str, schema: dict) -> None:
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
                     "Only shown claims or aggregates whose revision would change this decision. "
-                    "Omit for a message alone. Put message items in citations."
+                    "Omit for a message alone."
                 )
             if name == "graph_commit" and field_name == "serves":
                 field["description"] = "Parent intentions only. Put the person in owed_to."
@@ -359,11 +359,10 @@ class WakeToolSurface:
             platform, room, text}}, text their exact message.
             A reminder or recurring achieve is done when sent: act_event {own_delivery: true}.
             For when_it_comes_up, omit trigger and rooms. To look again yourself,
-            set review_time.
+            set review_time and omit condition.
             Use about to link an inferred subject, or a sibling entity by its ref.
             Cite evidence to move a trigger or deadline. Close and drop name the base.
-            Put messages in citations. Use rests_on only for shown claims or aggregates
-            and serves only for parent intentions.
+            Use serves only for parent intentions.
             Returns `status`: ok, refused or unavailable, with a `note`.
 
             Args:
