@@ -10,6 +10,7 @@ from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import discord
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExportResult
@@ -18,6 +19,8 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from nora.obs import bootstrap
 from nora.platform.bridge import serving
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, NeverSentError
+from nora.platform.discord.bridge_app import DiscordBridge
+from nora.web.v1.services import Services
 from tests.bridge_worlds import GOOD, GROUP, SENDER, WORLDS, SignalWorld, World, act, signal_wrapper
 from tests.ports import lease_port
 
@@ -188,6 +191,48 @@ async def test_what_discord_gave_is_captured_before_its_client_is_closed(
         await bridge.close()
         await capturing
     assert order[:2] == ["captured", "closed"]
+
+
+class _EndsSlowly:
+    """A journal publisher that is told to end and has something left to do."""
+
+    def __init__(self) -> None:
+        self.runs, self.told, self.may_end = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+    async def run(self) -> None:
+        self.runs.set()
+        try:
+            await asyncio.Event().wait()
+        finally:
+            self.told.set()
+            await self.may_end.wait()
+
+    def stop(self) -> None: ...
+
+
+async def test_a_stop_is_not_lost_while_discords_bridge_closes_to_connect_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """After a refused token the bridge closes and tries again for ever, so a stop that comes in
+    the middle of `close()` has to go through it."""
+    client, publisher = discord.Client(intents=discord.Intents.none()), _EndsSlowly()
+
+    async def _refused(_token: str) -> None:
+        raise discord.LoginFailure("made up")
+
+    monkeypatch.setattr(client, "start", _refused)
+    bridge = DiscordBridge(
+        services=Services(), account_key="acct-1", client=client, correlation_key=b"\x22" * 32,
+        projection=dict, publisher=publisher)
+    with pytest.raises(discord.LoginFailure):
+        await bridge.start("made-up")
+    await publisher.runs.wait()
+    closing = asyncio.create_task(bridge.close())
+    await publisher.told.wait()
+    closing.cancel()
+    publisher.may_end.set()
+    await asyncio.wait({closing})
+    assert closing.cancelled(), "the stop was swallowed"
 
 
 async def test_a_collector_that_never_answers_does_not_hold_the_end(

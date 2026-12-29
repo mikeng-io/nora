@@ -559,8 +559,8 @@ class DiscordBridge:
             self._publisher.stop()
         if task is not None:
             task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await task
+            # Not `await task`: a stop that comes meanwhile would look like the end of `task`.
+            await asyncio.wait({task})
 
     # ---- inbound capture (durable queue — core worker's wire, unchanged) ----
 
