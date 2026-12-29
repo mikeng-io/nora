@@ -3,7 +3,7 @@
 import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import datetime, timedelta
+from datetime import datetime
 from itertools import batched, chain, groupby
 from time import monotonic
 from typing import Any, cast
@@ -23,8 +23,10 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
 from nora.memory.adapters.query_engine_ranges import (
+    PAUSE,
     delivery_keys,
     enrichment_keys,
+    next_in_talk,
     occurrence_counts,
     own_words,
 )
@@ -44,7 +46,6 @@ from nora.memory.adapters.retrieval_load import (
 from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.events import PartOfDay, places_from_json
-from nora.memory.domain.exchanges import EXCHANGE_GAP_MS
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.matters import stored_day
 from nora.memory.domain.presentations import SETTLED_LIMIT
@@ -228,8 +229,8 @@ async def _load_rows(
     return tuple(rows)
 
 
-#: How long a stretch of talk may pause, and how much is told of one line.
-_PAUSE, _LINE_CHARS = timedelta(milliseconds=EXCHANGE_GAP_MS), 160
+#: How much is told of one line.
+_LINE_CHARS = 160
 
 
 async def _came_of(
@@ -291,16 +292,16 @@ def _followed(
         words = clip(words.replace("”", '"'), _LINE_CHARS)
         return key, f"{label}{who} {key} {f'“{words}”' if words else 'without words'}"
 
-    end, goes_on = lines[0].at, True
+    end, talk = lines[0].at, {line.line for line in next_in_talk(lines)}
     nobody = not emoji and not any(line.quotes for line in lines)
     silence = None, "Nobody quoted it, put an emoji on it or went on in that talk"
     yield said(sent, lines[0].word, end)
     if emoji:
         yield None, f"Emoji on it {emoji}"
     for line in lines:
-        near = line.line is not None and line.line_at - end <= _PAUSE and not line.quotes
+        near = line.line in talk
         # What is said later in the room is told only where the talk itself ended with the word.
-        if line.line is None or not (line.quotes or (goes_on and (near or nobody))):
+        if line.line is None or not (line.quotes or near or nobody):
             continue
         if nobody and not near:
             yield silence
@@ -308,9 +309,7 @@ def _followed(
         yield said("Quoting it" if line.quotes else "Then you said" if line.is_nora
                    else "Next in that talk" if near else "Next in that room",
                    line.line, None if near else line.line_at)
-        if not line.quotes and (line.is_nora or not line.gone):
-            goes_on, end = near and not line.is_nora, line.line_at
-    if nobody and until - end > _PAUSE:
+    if nobody and until - end > PAUSE:
         yield silence
 
 

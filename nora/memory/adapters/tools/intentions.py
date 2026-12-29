@@ -141,8 +141,10 @@ _REFUSALS = {
     "not_a_commit": "Use an intention operation here and graph_propose for claims.",
     "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
     "thin_evidence": "A lesson needs three settled verdicts from separate episodes or a direct "
-        "correction. For one episode, record only what happened as a deduced situation, citing the "
-        "items that prove it together. Leave out advice.",
+        "correction: a member's message that tags or quotes you, that was sent to you alone, or "
+        "that came next in the talk after something you sent for a plan. For one "
+        "episode, record only what happened as a deduced situation, citing the items that prove it "
+        "together. Leave out advice.",
     "echo": "Cite evidence from outside Nora's own output.",
     "too_short": "State the concrete behavior the lesson changes and when to apply it.",
     "too_long": "Shorten the lesson to the behavior and when it applies.",

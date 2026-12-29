@@ -106,6 +106,7 @@ def test_a_members_later_teaching_lets_one_deed_ground_a_skill():
 
 @pytest.mark.parametrize("cited", [
     message("chat", aimed=False),
+    replace(message("next-in-talk", aimed=False), after_own_word=True),
     message("outsider", member=False),
     message("ask-d0"),
     message("earlier", at=AT - timedelta(minutes=1)),

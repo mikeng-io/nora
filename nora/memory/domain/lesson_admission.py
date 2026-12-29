@@ -60,7 +60,8 @@ def lesson_form(
     verdicts = {row.id for row in evidence
                 if row.table == "intention_verdict" and row.verdict_ending != "unknown"}
     # An offhand remark aimed at Nora passes this floor. Its content is judged separately.
-    correction = any(is_member_correction(row) for row in evidence)
+    correction = any(is_member_correction(row) or (row.author_member and row.after_own_word)
+                     for row in evidence)
     if len(verdicts) < LESSON_MIN_EPISODES and not correction:
         return "thin_evidence", "citations"
     if not isinstance(body, str) or normalized_lesson_length(body) < LESSON_BODY_MIN_CHARS:
