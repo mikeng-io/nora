@@ -266,7 +266,12 @@ type = "forbidden"
 # nora.analytics serves neither agent nor app; keep it a substrate under both.
 # allow_indirect_imports checks only direct imports because nora.analytics.composition
 # imports nora.config, which holds one-way validation imports into nora.agent.
-source_modules = ["nora.analytics", "nora.domain.mobility", "nora.domain.mobility_forecast"]
+source_modules = [
+    "nora.analytics",
+    "nora.domain.mobility",
+    "nora.domain.mobility_habits",
+    "nora.domain.mobility_place_forecast",
+]
 forbidden_modules = [
     "nora.agent", "nora.app", "nora.platform", "nora.tag",
     "nora.doctrine", "nora.ingest", "nora.engagement", "nora.skills",

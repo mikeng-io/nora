@@ -10,7 +10,7 @@ from nora.infra.sql.metadata import METADATA
 PLATFORM_OBSERVATION = sa.Table(
     "platform_observation", METADATA,
     # Arrival order; the fold's honest fallback when no comparable source
-    # position exists (`nora.domain.observations.fold_observation`).
+    # position exists (`nora.domain.observation_fold.fold_observation`).
     sa.Column("id", sa.BigInteger, sa.Identity(always=False), primary_key=True),
     sa.Column("contract", sa.Integer, nullable=False),
     sa.Column("source_kind", sa.Text, nullable=False),

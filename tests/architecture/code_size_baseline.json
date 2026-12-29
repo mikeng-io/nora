@@ -108,7 +108,7 @@
   "internal_docstrings": 1
  },
  "nora/infra/sql/record_store.py": {
-  "file_lines": 946,
+  "file_lines": 942,
   "functions": {
    "reaction_states": 154
   }
@@ -119,8 +119,7 @@
   }
  },
  "plugins/hk/tests/test_transit.py": {
-  "comment_blocks": 6,
-  "file_lines": 802
+  "comment_blocks": 6
  },
  "scripts/affected_tests.py": {
   "comment_blocks": 1,
@@ -392,7 +391,7 @@
   "internal_docstrings": 2
  },
  "tests/infra/test_pii_hooks.py": {
-  "file_lines": 960
+  "file_lines": 959
  },
  "tests/infra/test_record_store.py": {
   "internal_docstrings": 1
@@ -625,7 +624,7 @@
  },
  "tests/test_location_query.py": {
   "comment_blocks": 2,
-  "file_lines": 915,
+  "file_lines": 914,
   "internal_docstrings": 1
  },
  "tests/test_logging.py": {
@@ -669,7 +668,7 @@
  },
  "tests/test_routes.py": {
   "comment_blocks": 2,
-  "file_lines": 810,
+  "file_lines": 808,
   "internal_docstrings": 1
  },
  "tests/test_scripted_agent_fidelity.py": {
@@ -732,10 +731,10 @@
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1041
+  "file_lines": 1037
  },
  "tests/tool_helpers.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "tests/unit/instagram_read_links_helpers.py": {
@@ -947,7 +946,7 @@
  },
  "tests/unit/test_platform_observation_fixtures.py": {
   "comment_blocks": 2,
-  "file_lines": 1116,
+  "file_lines": 1108,
   "internal_docstrings": 3
  },
  "tests/unit/test_platform_observation_journey.py": {
@@ -955,7 +954,7 @@
  },
  "tests/unit/test_platform_observation_wired.py": {
   "comment_blocks": 1,
-  "file_lines": 1054
+  "file_lines": 1051
  },
  "tests/unit/test_pr584_astra_readiness.py": {
   "internal_docstrings": 1
@@ -996,7 +995,7 @@
  },
  "tests/unit/test_scoped_computer.py": {
   "comment_blocks": 1,
-  "file_lines": 1686,
+  "file_lines": 1680,
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_assembly_goldens.py": {
