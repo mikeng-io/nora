@@ -300,11 +300,11 @@ class RetrievalService:
             if not walk.distances:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return "query_embedding_failed"
-        walk.collect(_fused(by_words, await graph.vector(vector)), 0)
+        walk.collect(fused(by_words, await graph.vector(vector)), 0)
         return None
 
 
-def _fused(*searches: Candidates) -> Candidates:
+def fused(*searches: Candidates) -> Candidates:
     """What the searches found, by reciprocal rank, so that none takes every place."""
     scores: dict[str, float] = {}
     for found in searches:

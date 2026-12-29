@@ -264,6 +264,9 @@ class RetrievalResult:
     cut: frozenset[ClaimShare] = frozenset()
     #: The rows found by meaning alone.
     near: frozenset[str] = frozenset()
+    #: Things that what came in may be about, each with what its newest notes are called; None
+    #: where they were not read.
+    entities: tuple[tuple[RetrievedRow, tuple[str, ...]], ...] | None = None
 
     def of_share(self, share: ClaimShare) -> RetrievalResult:
         """This claim read as the block showing `share` reports it."""

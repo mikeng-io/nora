@@ -13,6 +13,12 @@ GRAPH_TYPES: tuple[BlockType, ...] = (
         begins="when a plan begins", until="when it ends",
     ),
     _t(
+        "entities",
+        "Things on record that the new records may be about, each with the names of its newest "
+        "notes. No people are listed.",
+        store="cognitive_graph.entities",
+    ),
+    _t(
         "outcomes_and_corrections",
         "Messages addressed to you may correct an earlier record.",
         store="cognitive_graph.outcomes_and_corrections",

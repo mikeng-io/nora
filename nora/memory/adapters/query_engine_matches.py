@@ -441,6 +441,17 @@ async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[st
     return {member: available[key] for member, key in links.items() if key in available}
 
 
+async def notes_about(read: SqlGraphRead, entity: str, places: int) -> list[str]:
+    """The newest notes about an entity that the readers may be told."""
+    c, e = CLAIM.c, EDGE.c
+    notes = sa.select(c.id).join(EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id)).where(
+        e.unit == read.unit, e.dst_id == entity, e.type == "about", e.state == "live",
+        c.state == "live", sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
+        graph_visible(EDGE), graph_visible(CLAIM), not_about_sighting(e),
+    ).order_by(c.asserted_at.desc(), c.id)
+    return [row.graph_id for row in (await _told(read, notes, places)).rows[:places]]
+
+
 async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int) -> Candidates:
     """The claims about `subjects`, each share of them within its own places."""
     if not subjects:

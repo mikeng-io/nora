@@ -151,12 +151,15 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   workplaces current in its window, a few of each kind, never an unlabeled place
   and never a co-location member's; any other place is reached by search.
 - **wake, in parts**: each claimed change is an anchor of its own, and what the changes share makes them
-  a [gathering](reflection.md#gather). Its area is searched by the meaning of what came in; what has none, such as an
+  a [gathering](reflection.md#gather). Its area is searched by the meaning and the words of what came in; what has neither, such as an
   arrival, by its people, place and time. Each talk, picture and post is a question of its own, because one
   vector of four things means none of them. It asks with the vector the index already holds of it as it stood at the clock, so a
-  wake waits for no embedding; one that has none asks nothing, and the read says so. The questions are a read of their own after
-  the wake's, with a part of the time that is left: whatever happens in it, the wake keeps what it read. What they find takes at
-  most half the places the anchors left, those of what the walk reached last, and nothing walks on from it. [Looking around](reflection.md#looking-around) starts from a view of how
+  wake waits for no embedding; one that has none asks by its words alone, and the read says so. The questions are a read of their own after
+  the wake's, with a part of the time that is left: whatever happens in it, the wake keeps what it read. The nearest notes and
+  intentions they find lead on to the talks, pictures and posts these cite, one step and no further. What several searches agree on comes
+  first, and no question outweighs another. What they find takes at most half the places the anchors left, those of what the walk
+  reached last. Beside it, and in no row's place, a few **entities** near to what came in are shown, no people among them, each with
+  what its newest notes are called, so that a note can name what is there already. [Looking around](reflection.md#looking-around) starts from a view of how
   things stand and not from a search, and what is taken up from it is an anchor like any other.
 - **what is in mind** in each of these: every open intention, and everything others owe, that names somebody, something, a place or a day
   that is here now is brought whatever else is; no promise waits for a lucky walk.

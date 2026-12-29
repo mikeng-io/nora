@@ -8,7 +8,7 @@ from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.identity import room_handle
 from nora.domain.lineage import RoomFacts
-from nora.domain.prompt import one_line, stamp
+from nora.domain.prompt import escape, one_line, stamp
 from nora.memory.adapters.graph_row_render import (
     from_direct_room,
     origin_marker,
@@ -149,6 +149,17 @@ class GraphPresentationBlocks:
                 body=lambda one: ". ".join(said for said in (
                     one.title, one_line(one.summary or one.text)[:SUMMARY_CHARS]) if said),
             )))
+
+    def entities_block(
+        self, entities: Sequence[tuple[RetrievedRow, tuple[str, ...]]] | None,
+    ) -> ContextBlock:
+        status = "unavailable" if entities is None else "" if entities else "empty"
+        lines = self.graph_rows([row for row, _ in entities or ()]).split("\n")
+        return ContextBlock(
+            name="entities", when_empty="self_close", attrs=(("status", status),) if status else (),
+            body=compose_body("\n".join(
+                line + (f" Its newest notes: {escape('; '.join(notes))}." if notes else "")
+                for line, (_, notes) in zip(lines, entities or (), strict=False))))
 
     def standing_block(
         self, result: RetrievalResult, room: str, room_entities: Mapping[str, str],

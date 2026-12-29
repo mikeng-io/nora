@@ -3,17 +3,22 @@ every script, and words and meaning share the places."""
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry, message
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
+from nora.domain.media import MediaObject
+from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.graph_words import words_of
+from nora.infra.sql.media_items import write_media_items
+from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.infra.test_graph_read_tools import specs
+from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -78,6 +83,26 @@ async def test_a_long_talk_finds_the_earlier_talk_about_the_same(scenario, searc
     await _everyday(scenario)
     await scenario.exchange("talk:kayak", EARLIER, at=AT - timedelta(days=9))
     assert (await searched(scenario, LATER))[0] == "talk:kayak"
+
+
+async def test_at_a_clock_a_picture_is_found_by_its_own_words_and_not_by_those_of_others(scenario):
+    await _everyday(scenario, 9)
+    store, pictures = SqlMediaObjectStore(scenario.engine), {}
+    for title in ("a cracked kayak", "a late lunch"):
+        key, sha = title.split()[-1], blob(title).sha256
+        async with scenario.engine.begin() as conn:
+            native = await visual_message(conn, title, at=AT, stimulus=None)
+            await write_media_items(conn, native, (blob(title),))
+            pictures[key] = await conn.scalar(sa.select(MEDIA_ITEM.c.graph_id).where(
+                MEDIA_ITEM.c.sha256 == sha))
+        await store.save(obj=MediaObject(sha, "image/jpeg", 1, "inbound", "", created_at_ms=1))
+        assert await store.comprehend(
+            sha256=sha, title=title, description="", content="", model="fixture")
+    at_the_clock = replace(BOUNDS, ceiling=await scenario.now())
+    found = await scenario.service().retrieve(
+        READ, RetrievalAnchors(query="kayak"), at_the_clock)
+    keys = {row.graph_id for row in found.rows}
+    assert pictures["kayak"] in keys and pictures["lunch"] not in keys
 
 
 async def test_the_longer_of_two_rows_with_a_word_comes_after(scenario):

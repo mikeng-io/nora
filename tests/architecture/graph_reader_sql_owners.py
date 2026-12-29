@@ -193,7 +193,7 @@ ENGINE_SQL_OWNERS = (
         for name in (
             "_indexed", "_messages", "_exchange_citations", "_kind_statement",
             "exact_matches", "ranked_matches", "_claims_about", "exchange_rows",
-            "time_matches", "_of_time",
+            "notes_about", "time_matches", "_of_time",
         )
     }
     # The member's holdings range, each row admitted under the member rule on the same snapshot;
