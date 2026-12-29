@@ -87,7 +87,7 @@ every intention that rests on it is due for reconsideration.
 - **What a row names is an edge and not only a word or a field**, for every source alike: a talk, a picture, a post, a game, a stay. What
   names it for certain, such as a game or a saved place, code joins; what people or a picture name, Nora joins with `about`, once it is
   particular or comes again. What only a forgotten or withdrawn row named goes with it.
-- **A thing has one entity for each group of people who may know of it**, with the limits of what names it. Those of one name meet in the
+- **A thing has one entity for each group of people who may know of it**, with the limits of what names it. Those that share any name meet in the
   [walk](retrieval.md#the-walk), for a reader who may know of both. Nothing that is stored says they are one.
 - **Two edges say where an episode lies, and code derives both**: **at**, from an episode to its place, and **part of**, from a
   talk, a picture or an episode to the larger episode it lies in, by who and when. Each carries the limits of both its ends

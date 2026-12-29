@@ -24,10 +24,9 @@ from nora.app.plan_places import PlanPlaces
 from nora.app.plugins import plugin_place_search
 from nora.app.review_pass import ReviewPass
 from nora.app.startup import StartupError
-from nora.app.thing_naming import WakeThings
 from nora.app.wake_floor import WakeRoomFloor
 from nora.app.wake_lookups import WakeLookups
-from nora.app.wake_pass import WakePassRunner, WakeRooms
+from nora.app.wake_pass import NamesThings, WakePassRunner, WakeRooms
 from nora.app.wake_poller import Upkeep, WakePoller
 from nora.app.wake_rooms import hold_room
 from nora.config import Config
@@ -93,6 +92,9 @@ def build_wake(
             replaying=replaying, direct_rooms=floor.direct_rooms, may_read=floor.may_read,
         ),
         replaying=replaying, acts=memory.wire.act_envelope(engine),
+        naming=None if asked is None else memory.wire.thing_naming(
+            engine, access, lineage, policy, admission, asked(agent_name="thing-naming"), metrics,
+            screen, lambda: instructions.objective_body("name-things")),
     )
     review_pass = None
     if review is not None:
@@ -124,10 +126,6 @@ def build_wake(
     return WakePoller(
         claims, runner, metrics, clock, config=cfg.cognition, review=review_pass, upkeep=upkeep,
         holds=SqlRoomHolds(engine, work=True), nudges=nudges_of(engine),
-        after=None if asked is None else WakeThings(memory.wire.thing_naming(
-            engine, access, lineage, policy, admission, asked(agent_name="thing-naming"), metrics,
-            screen,
-        ), instructions, metrics).name,
     )
 
 
@@ -146,7 +144,7 @@ def build_wake_runner(
     revisions: Callable[[], Mapping[str, str | None]], model: str,
     clock: Callable[[], datetime] | None = None,
     lookups: WakeLookups | None = None, replaying: bool = False,
-    acts: memory.ActEnvelope | None = None,
+    acts: memory.ActEnvelope | None = None, naming: NamesThings | None = None,
 ) -> WakePassRunner:
     return WakePassRunner(
         rooms=rooms, assembler=assembler, surface=surface, instructions=instructions,
@@ -154,5 +152,5 @@ def build_wake_runner(
                                  result_caps=TOOL_RESULT_CAPS, bound_tool_arguments=True),
         budget=pass_budget(cfg),
         model=model, revisions=revisions, clock=clock,
-        lookups=lookups, replaying=replaying, acts=acts,
+        lookups=lookups, replaying=replaying, acts=acts, naming=naming,
     )

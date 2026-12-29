@@ -87,7 +87,9 @@ class SqlThingsToName:
             ).order_by(sa.func.coalesce(s.occurred_at, s.asserted_at).desc(), s.graph_id),
             )).tuples().all())
 
-    async def held(self, like: RowFacts) -> Sequence[tuple[str, str, Sequence[str]]]:
+    async def held(
+        self, like: RowFacts,
+    ) -> Sequence[tuple[str, str, Sequence[str] | None, Sequence[str]]]:
         n, e = ENTITY.c, EDGE.c
         these = _called(
             like.unit, n.origin_room.is_not_distinct_from(like.origin_room),
@@ -95,11 +97,11 @@ class SqlThingsToName:
         ).with_only_columns(n.id)
         async with self._engine.connect() as conn:
             return (await conn.execute(sa.select(
-                n.id, n.name, sa.func.array_agg(e.src_id),
+                n.id, n.name, n.aliases, sa.func.array_agg(e.src_id),
             ).select_from(ENTITY.outerjoin(EDGE, sa.and_(
                 e.unit == n.unit, e.dst_id == n.id, e.type == "about", e.state == "live",
             ))).where(n.unit == like.unit, n.id.in_(these)).group_by(
-                n.id, n.name, n.asserted_at,
+                n.id, n.name, n.aliases, n.asserted_at,
             ).order_by(sa.func.count(e.id).desc(), n.asserted_at, n.id))).tuples().all()
 
 

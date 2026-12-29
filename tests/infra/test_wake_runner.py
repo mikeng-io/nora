@@ -114,7 +114,7 @@ def runner(
     scenario, model, *, turns=4, offered=wire.WAKE_TOOLS, admission=None,
     rooms=None, prompt_window=20, media_join=None, roster=None, tagger=None, transcripts=None,
     lookup_source=None, replaying=False, adapters=None, positions=None, acts=None,
-    access=None,
+    access=None, naming=None,
 ):
     access = access or IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     lineage = LineagePolicy.from_policy(
@@ -165,7 +165,7 @@ def runner(
         lookups=(WakeLookups(lookup_source, floor.shared_rooms, direct_rooms=floor.direct_rooms,
                              may_read=floor.may_read)
                  if lookup_source is not None else None),
-        replaying=replaying, acts=acts,
+        replaying=replaying, acts=acts, naming=naming,
     )
 
 

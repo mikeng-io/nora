@@ -15,8 +15,6 @@ from nora.domain.graph_stimuli import (
     SourceBrake,
     WakeDisposition,
 )
-from nora.memory.domain.admission_proposals import PassContext
-from nora.memory.domain.retrieval import ReadingRoom
 
 WakeReason = Literal["settled", "strong_cue", "batch", "max_age", "clock"]
 WakeBrake = (
@@ -51,9 +49,6 @@ class WakeClosed:
     unreadable: tuple[GraphStimulus, ...] = ()
     #: Some membership could not be read, so what was left out spends no attempt.
     access_unread: bool = False
-    #: What it wrote with and read as, for the step that names things after it.
-    context: PassContext | None = field(default=None, compare=False)
-    room: ReadingRoom | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)

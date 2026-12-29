@@ -89,8 +89,8 @@ EXEMPT = {
         "Nora's own notes, with no occasion, room or conversation to assemble",
     ),
     "nora/memory/app/named_things.py":
-        "one authored question after a wake about a batch of one group's texts, with the names "
-        "that group uses: the wake has assembled its context and ended",
+        "one authored question before a wake reads about a batch of one group's texts, with the "
+        "names that group uses: the wake assembles its own context afterwards",
 }
 
 #: Runs a prompt that other named modules build: rel -> (builders, how).

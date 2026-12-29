@@ -2,7 +2,7 @@
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
 from time import monotonic
 from typing import Protocol, TypeVar
@@ -17,7 +17,6 @@ from nora.engagement.slots import RoomHold
 from nora.memory import (
     SourceWakeRule,
     WakeClaim,
-    WakeClosed,
     WakeFailed,
     WakeGroup,
     WakeOutcome,
@@ -99,9 +98,7 @@ class WakePoller:
         mono: Callable[[], float] = monotonic,
         startup_grace_seconds: float | None = None, holds: RoomHolds | None = None,
         nudges: LoopNudges | None = None,
-        after: Callable[[WakeClaim, WakeClosed], Awaitable[None]] | None = None,
     ) -> None:
-        self._after = after
         self._nudges = nudges or LoopNudges(clock)
         self._pause = self._nudges.pause(WorkKind.REFLECTION)
         self._turned_away: set[str] = set()  # units that found no place while passes ran
@@ -341,8 +338,6 @@ class WakePoller:
             parked = await self._store.settle(claim, outcome, self._clock())
             if parked:
                 self._metrics.inc("nora_wake_stimulus_parked_total", value=parked)
-        if self._after is not None and isinstance(outcome, WakeClosed):
-            await self._after(claim, outcome)
 
     async def _run(self, claim: WakeClaim) -> WakeOutcome:
         CURRENT_HOLD.set(None)  # a unit's hold confirms no message; only a room's does

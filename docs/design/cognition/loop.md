@@ -65,7 +65,7 @@ poller and the condition matcher. Every other stage runs inside a pass.
 | orient | **prefetch** | code | brings back the [area](cycle.md#the-area) that the pass's input lands in, from its anchors, and composes the [story](story.md) |
 | | **notice** | model | in a wake, tells what of it deserves thought ([reflection](reflection.md#notice)) |
 | | **discover** | model | through its read tools finds in the graph what is related to the story, whatever it is about, and makes the picture fuller ([story](story.md#what-the-graph-adds)) |
-| | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange, a picture and a play session reach the same thing; code admits them. When a wake has ended, one short request for each group of people names what the talks, pictures and posts that came in are about, and code joins it to those things |
+| | **link** | model → code | proposes entities (a game, a place, a topic), claims and `about` edges from items of every kind and from exchanges, so a chat exchange, a picture and a play session reach the same thing; code admits them. Before a wake reads, one short request for each group of people names what the talks, pictures and posts that came in are about, each thing with its other names, and code joins it to those things; without an answer in time the wake goes on |
 | | **rediscover** | code → model | brings back the area each admitted row lands in; discovery continues from it |
 | decide | **deliberate** | model | weighs the situation against open intentions, due ones, ones whose rests-on changed, and track records |
 | | **commit** | model → code | proposes intentions; code admits them with a receipt |

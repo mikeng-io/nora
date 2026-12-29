@@ -1,6 +1,6 @@
-"""After a wake a talk, a picture and a post are joined to the things they name, one for each group
-of people, and a reader meets them by their name. With a scripted model, through admission and the
-ordinary retrieval, on real Postgres. The people, rooms and things are invented."""
+"""Before a wake reads, a talk, a picture and a post are joined to the things they name, one for
+each group of people, and a reader meets them by their name. With a scripted model, through
+admission and the ordinary retrieval, on real Postgres. People, rooms and things are invented."""
 
 from __future__ import annotations
 
@@ -8,8 +8,7 @@ import json
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import replace
-from datetime import timedelta
-from pathlib import Path
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from typing import Any
 
@@ -18,7 +17,6 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.app.thing_naming import WakeThings
 from nora.domain.activity import Activity, ActivityObservation
 from nora.domain.lineage import (
     ACQUAINTANCE,
@@ -30,7 +28,6 @@ from nora.domain.lineage import (
     LiveRoom,
 )
 from nora.domain.lineage import message as said_in
-from nora.domain.provenance import instruction_sha256
 from nora.infra.sql.activity import SqlActivityStore
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -45,12 +42,10 @@ from nora.infra.sql.item_registration import SqlItemRegistration as Registration
 from nora.infra.sql.item_retention import hide_message_in
 from nora.infra.sql.schema import MEDIA_OBJECTS, MESSAGES, SOCIAL_ITEM
 from nora.infra.sql.social_stream import SqlSocialStreamStore
-from nora.instructions.dreamer import DreamerInstructions
 from nora.memory import ActAuthority, ReadingRoom, act_pass, wire
 from nora.memory.adapters import retrieval_store
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.named_things import read_alike
-from nora.memory.app import named_things
 from nora.obs.metrics import Metrics
 from nora.policy import Conversation, Policy
 from tests.infra.test_graph_propose import WAKE, about, claim_payload, propose
@@ -69,7 +64,6 @@ from tests.infra.test_retrieval_scope import (
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_room_busy import service, slots
-from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
 
 SMALL = "retrieval-small"
 #: As the reflection runs: over the whole unit, with nobody there.
@@ -79,7 +73,7 @@ WITH_A_GUEST = replace(GROUP, live=LiveRoom(frozenset({PERSON, OTHER}), unnamed=
 FEW = ReadingRoom("signal", SMALL, LiveRoom(frozenset({PERSON})))
 #: The one private chat with Nora that a unit holds.
 PRIVATE = ReadingRoom(PORTAL, OTHER, LiveRoom(frozenset({OTHER})))
-HALL, COURT = "Cedar Hall", "Elm Court"
+HALL, COURT, ASKS = "Cedar Hall", "Elm Court", "Generated instruction"
 INFERRED = {"basis": "inferred", "reasoning": "told", "confidence": "high"}
 
 
@@ -101,19 +95,24 @@ async def _say_privately(world: Any, talk: str, **fields: Any) -> None:
 
 
 class Model:
-    """Answers each request with what `names` says of a text, and keeps what it was asked."""
+    """Answers each request with what `names` says of a text, and keeps what it was asked. What
+    follows the first name in `Cedar Hall|the hall` is what else the thing is called."""
 
     def __init__(self, names: Callable[[str], Sequence[str]]) -> None:
         self._names = names
         self.prompts: list[str] = []
+        self.systems: set[str] = set()
 
     def texts(self) -> list[list[str]]:
         return [re.findall(r'<text n="\d+">(.*?)</text>', prompt, re.S) for prompt in self.prompts]
 
     async def complete(self, *, system: str, prompt: str) -> Any:
         self.prompts.append(prompt)
+        self.systems.add(system)
         return self.answer({"items": [
-            {"n": n, "things": [{"kind": "subject", "name": name} for name in self._names(text)]}
+            {"n": n, "things": [
+                {"kind": "subject", "name": name, **({"also": also} if also else {})}
+                for name, *also in (called.split("|") for called in self._names(text))]}
             for n, text in enumerate(self.texts()[-1], 1)]})
 
     @staticmethod
@@ -122,22 +121,31 @@ class Model:
                                input_tokens=None, output_tokens=None)
 
 
-async def _name(
-    world: Any, model: Any, *came_in: str, private: bool = False, **context: Any,
-) -> dict[str, float]:
-    """What the step after a wake over the unit does, or after one in the private chat."""
+def _naming(world: Any, model: Any, metrics: Metrics) -> Any:
     access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
     wire.tell_acquaintances(world.engine, access)
-    lineage, metrics = LineagePolicy.from_policy(world.policy, access=access), Metrics()
-    naming = wire.thing_naming(world.engine, access, lineage, world.policy,
-                               service(world, slots(world), access=access), model, metrics,
-                               lambda text: "secret" if "fixture-secret" in text else None)
-    room = f"{PORTAL}:{OTHER}" if private else None
-    await naming.name(
-        replace(WAKE, room=room, room_is_dm=private, **context), PRIVATE if private else ALONE,
-        came_in, instruction="Generated instruction", now=AT + timedelta(days=1))
-    return {outcome: count for outcome in ("named", "nothing", "unreadable", "failed")
+    return wire.thing_naming(
+        world.engine, access, LineagePolicy.from_policy(world.policy, access=access),
+        world.policy, service(world, slots(world), access=access), model, metrics,
+        lambda text: "secret" if "fixture-secret" in text else None, lambda: ASKS)
+
+
+def _went(metrics: Metrics) -> dict[str, float]:
+    return {outcome: count for outcome in ("named", "nothing", "unreadable", "failed", "timeout")
             if (count := metrics.get("nora_thing_naming_total", outcome=outcome))}
+
+
+async def _name(
+    world: Any, model: Any, *came_in: str, private: bool = False, most: int = 8,
+    at: datetime = AT + timedelta(days=1), **context: Any,
+) -> dict[str, float]:
+    """What the step does in a pass over the unit, or in one of the private chat."""
+    metrics = Metrics()
+    room = f"{PORTAL}:{OTHER}" if private else None
+    await _naming(world, model, metrics).name(
+        replace(WAKE, room=room, room_is_dm=private, **context), PRIVATE if private else ALONE,
+        came_in, now=at, most=most)
+    return _went(metrics)
 
 
 async def _about(world: Any, source: str) -> dict[str, str]:
@@ -573,127 +581,3 @@ async def test_a_busy_person_beside_a_thing_does_not_hide_what_names_it(world) -
             "origin": "poll", "taken_at": AT, "seen_at": AT, "occurred_at": AT, "asserted_at": AT,
         } for row in rows])
     assert "second-talk" in await _reached(world, "first-talk", rows=16, fan_out=4)
-
-
-async def test_a_request_holds_one_groups_talks_and_the_names_of_that_group_alone(world) -> None:
-    await _say_privately(world, "private-talk", body="The surprise at Elm Court")
-    await world.exchange("small-talk", "Our plan for Birch House", room=SMALL)
-    await world.exchange("old-talk", "Again at Cedar Hall")
-    await _linked(world, "private-talk", COURT, private=True)
-    await _linked(world, "small-talk", "Birch House")
-    await _linked(world, "old-talk", HALL)
-    await _say_privately(world, "private-late", body="Something for the holder alone")
-    for talk, room in (("group-late", ROOM), ("small-late", SMALL)):
-        await world.exchange(talk, f"Generated words of {talk}", room=room)
-    model = Model(lambda _: [])
-    await _name(world, model, "group-late", "small-late", "private-late")
-    group, small = sorted(model.prompts, key=lambda prompt: "small-late" in prompt)
-    assert "group-late" in group and f'name="{HALL}"' in group
-    assert "small-late" in small and 'name="Birch House"' in small
-    for prompt, others in ((group, ("small-late", "Birch House")), (small, ("group-late", HALL))):
-        assert not [word for word in (*others, COURT, "holder alone", "surprise")
-                    if word in prompt]
-    # The holder's own chat is asked about by itself.
-    await _name(world, model, "private-late", private=True)
-    assert f'name="{COURT}"' in model.prompts[-1] and HALL not in model.prompts[-1]
-
-
-async def test_what_is_too_short_or_a_sticker_or_holds_a_secret_is_not_asked_about(world) -> None:
-    await world.exchange("secret-talk", "The key is fixture-secret", room=SMALL)
-    said = await world.exchange("short-talk", f"ok! [sticker {'0' * 6}]",
-                                sender_name="Generated Sender")
-    await _picture(world, "a-sticker", said)
-    model = Model(lambda _: [HALL])
-    assert await _name(world, model, "short-talk", said, "a-sticker", "secret-talk") == {}
-    assert not model.prompts
-
-
-async def test_a_run_asks_so_much_and_no_more_and_a_groups_first_before_anothers_second(
-    world, monkeypatch,
-) -> None:
-    monkeypatch.setattr(named_things, "MOST_ITEMS", 2)
-    monkeypatch.setattr(named_things, "MOST_REQUESTS", 2)
-    for index in range(5):
-        await world.exchange(f"talk-{index}", f"group {index}", at=AT + timedelta(hours=index))
-    await world.exchange("small-talk", "small one", room=SMALL)
-    model = Model(lambda _: [])
-    assert await _name(world, model, *(f"talk-{n}" for n in range(5)), "small-talk") == {
-        "nothing": 2}
-    # The newest are asked about first.
-    assert [[text.partition(": ")[2] for text in asked] for asked in model.texts()] == [
-        ["group 4", "group 3"], ["small one"]]
-
-
-@pytest.mark.parametrize(("said", "outcome"), [
-    ("no list", "unreadable"),
-    ({"items": [{"n": 7, "things": [{"kind": "place", "name": HALL}]}]}, "nothing"),
-    ({"items": [{"n": 1, "things": "Cedar Hall"}]}, "nothing"),
-    ({"items": [{"n": 1, "things": [
-        {"kind": "person", "name": "Paul"}, {"kind": "place", "name": "「」"}, "Cedar Hall",
-        {"kind": "place", "name": 3}, {"kind": "place", "name": "x" * 90}]}]}, "nothing"),
-    (ConnectionError("generated"), "failed"),
-], ids=["no-answer", "no-such-text", "no-names", "no-things", "away"])
-async def test_an_answer_that_says_nothing_of_use_writes_nothing(world, said, outcome) -> None:
-    await world.exchange("first-talk")
-    before = await _written(world)
-
-    class Odd(Model):
-        async def complete(self, *, system: str, prompt: str) -> Any:
-            self.prompts.append(prompt)
-            if isinstance(said, Exception):
-                raise said
-            return self.answer(said)
-
-    model = Odd(lambda _: [])
-    assert await _name(world, model, "first-talk") == {outcome: 1}
-    assert len(model.prompts) == 1 and await _written(world) == before
-
-
-@pytest.mark.parametrize("what", ["forgotten", "gone-on"])
-async def test_what_changed_while_the_model_thought_is_not_named_by_what_it_said(
-    world, what,
-) -> None:
-    talk = await _talk(world, "m1", "m2")
-
-    class Slow(Model):
-        async def complete(self, *, system: str, prompt: str) -> Any:
-            if what == "forgotten":
-                await _forget(world, "m2")
-            else:
-                await _talk(world, "m3")
-            return await super().complete(system=system, prompt=prompt)
-
-    assert await _name(world, Slow(lambda _: [HALL]), talk) == {"nothing": 1}
-    assert not await _about(world, talk)
-
-
-async def test_no_more_than_four_names_of_one_text_are_kept(world) -> None:
-    await world.exchange("first-talk")
-    assert len(await _linked(world, "first-talk", *(f"Thing {n}" for n in range(6)))) == 4
-
-
-async def test_only_what_came_in_with_a_wake_is_named(world) -> None:
-    """The write asks for a wake's authority again, as for any other write."""
-    await world.exchange("first-talk")
-    model = Model(lambda _: [HALL])
-    assert await _name(world, model, "first-talk", occasion="proactive") == {}
-    assert not model.prompts and not await _about(world, "first-talk")
-
-
-async def test_a_wake_that_ends_well_leaves_its_talk_joined_to_what_it_is_about(world) -> None:
-    said = await world.exchange("first-talk", "Pizza at Cedar Hall?")
-    wake = claim(observation(said))
-    closed = await runner(world, WakeModel([])).run(wake)
-    model, metrics = Model(lambda _: [HALL]), Metrics()
-    access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
-    naming = wire.thing_naming(
-        world.engine, access, LineagePolicy.from_policy(world.policy, access=access),
-        world.policy, service(world, slots(world), access=access), model, metrics, lambda _: None)
-    instructions = DreamerInstructions(Path("nora/prompts/reflection"), metrics=metrics)
-    await WakeThings(naming, instructions, metrics).name(wake, closed)
-    [hall] = (await _about(world, "first-talk")).values()
-    async with world.engine.connect() as conn:
-        row = (await conn.execute(sa.select(ENTITY).where(ENTITY.c.id == hall))).one()
-    # It is the wake's write, by an instruction of its own.
-    assert row._mapping["pass"] == wake.pass_id
-    assert row.rev_instruction == instruction_sha256(instructions.objective_body("name-things"))

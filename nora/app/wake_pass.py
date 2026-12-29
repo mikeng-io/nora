@@ -26,6 +26,7 @@ from nora.memory import (
     PassContext,
     PassName,
     PassScope,
+    ReadingRoom,
     WakeClaim,
     WakeClosed,
     WakeFailed,
@@ -41,6 +42,9 @@ from nora.memory import (
 from nora.obs.tracing import current_trace_id
 
 log = logging.getLogger(__name__)
+
+#: What naming the things in what came in may take of a wake. The rest waits until it comes again.
+NAMING_SECONDS, NAMING_REQUESTS = 30.0, 3
 
 # Read in this order: who is here and what is known of them, what she already holds,
 # what changed and what it connects to, then what she can use.
@@ -113,6 +117,13 @@ class WakeLookupTools(Protocol):
     async def proactive_summary(self, scope: PassScope, now: datetime) -> str: ...
 
 
+class NamesThings(Protocol):
+    async def name(
+        self, context: PassContext, room: ReadingRoom, came_in: Sequence[str], *, now: datetime,
+        most: int, seconds: float,
+    ) -> None: ...
+
+
 class WakePassRunner:
     def __init__(
         self, *, rooms: WakeRooms, assembler: WakeAssembler, surface: WakeSurface,
@@ -120,8 +131,9 @@ class WakePassRunner:
         model: str, revisions: Callable[[], Mapping[str, str | None]],
         clock: Callable[[], datetime] | None = None,
         lookups: WakeLookupTools | None = None, replaying: bool = False,
-        acts: ActEnvelope | None = None,
+        acts: ActEnvelope | None = None, naming: NamesThings | None = None,
     ) -> None:
+        self._naming = naming
         self._rooms = rooms
         self._assembler = assembler
         self._surface = surface
@@ -163,6 +175,12 @@ class WakePassRunner:
             revs.get("rev_identity") or "", revs.get("rev_policy") or "",
             ceiling=now if self._replaying else None,
         )
+        if self._naming is not None:
+            # Before it reads, so that it can walk from what came in to where else a thing is named.
+            await self._naming.name(
+                context, reading, [id_ for one in claimed.stimuli
+                                   for id_ in (one.graph_id, *one.item_refs)],
+                now=now, most=NAMING_REQUESTS, seconds=NAMING_SECONDS)
         authority = ActAuthority(context.unit, room=context.room, pass_context=context)
         busy = False
 
@@ -221,8 +239,7 @@ class WakePassRunner:
                             writes = active.wake_writes
                             if writes is not None and await writes.confirmed():
                                 return WakeClosed(observed=assembled.observed, left_out=left_out,
-                                                  unreadable=unreadable, context=context,
-                                                  room=scope.room,
+                                                  unreadable=unreadable,
                                                   access_unread=assembled.access_unread)
                             return _failed("error")
                 except TimeoutError:

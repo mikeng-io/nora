@@ -253,13 +253,13 @@ def told_sightings(
 def thing_naming(
     engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy, policy: Policy,
     admission: AdmissionService, asked: Asked, metrics: Metrics,
-    screen: Callable[[str], str | None],
+    screen: Callable[[str], str | None], instruction: Callable[[], str],
 ) -> ThingNaming:
     return ThingNaming(
         SqlThingsToName(
             engine, graph_query_engine(engine, access, lineage),
             SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access)).read),
-        access, admission, asked, metrics, screen)
+        access, admission, asked, metrics, screen, instruction)
 
 
 def condition_matcher(
