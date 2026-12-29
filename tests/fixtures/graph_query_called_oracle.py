@@ -25,7 +25,7 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
 
     async def capture_retrieval(self, room, anchors, bounds, **kwargs):
         result = await retrieve(self, room, anchors, bounds, **kwargs)
-        calls.append((anchors, bounds, result))
+        calls.append((anchors, bounds, result, kwargs.get("follows_links", False)))
         return result
 
     async def capture_exact(self, graph_ids):
@@ -72,7 +72,7 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
     ):
         await invoke()
 
-    (anchors, bounds, result), = calls
+    (anchors, bounds, result, context), = calls
     lex_ids, vec_ids, lexical_breadth, vector_breadth = await _ranked_seeds(
         engine, unit, model, anchors.query, bounds, remaining,
     )
@@ -82,15 +82,22 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
     assert seeds["lexical"].cause == ("lexical_breadth" if lexical_breadth else None)
     assert seeds["vector"].cause == ("vector_candidates" if vector_breadth else None)
     ranked = tuple(dict.fromkeys((*seeds["exact"].ids, *_joined(lex_ids, vec_ids))))
-    saturated = len(ranked) >= bounds.rows
+    if context:
+        # What its links lead to takes no place of a search.
+        elsewhere = {row.graph_id for row in result.rows if row.distance}
+        ranked = tuple(key for key in ranked if key not in elsewhere)
+    found = tuple(row.graph_id for row in result.rows if not row.distance)
+    saturated = len(ranked) > len(found) if context else len(ranked) >= bounds.rows
     if saturated:
-        assert tuple(row.graph_id for row in result.rows) == ranked[:bounds.rows], result
+        assert len(result.rows) == bounds.rows, result
+        assert found == ranked[:len(found) if context else bounds.rows], result
+        assert len(found) >= bounds.rows // 2, result
         assert "rows" in result.limits and result.status == "partial", result
         _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh_reads)
         if linked is not None:
             assert any(linked in candidate.ids for frontier in walk_frontiers
                        for candidate in frontier.values()), (linked, walk_frontiers)
-            assert linked not in {row.graph_id for row in result.rows}, (linked, result)
+            assert (linked in {row.graph_id for row in result.rows}) is context, (linked, result)
     return result, saturated
 
 
@@ -144,8 +151,8 @@ def _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh
     # Derive the service limits in the order it encounters them.
     limits = {}
     cause = None
-    selected = set(ranked[:bounds.rows])
-    if len(ranked) > bounds.rows:
+    selected = {row.graph_id for row in result.rows}
+    if any(key not in selected for key in ranked):
         limits["rows"] = None
     for seed in seeds.values():
         cause = seed.cause or cause

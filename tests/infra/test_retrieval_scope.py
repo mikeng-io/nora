@@ -132,7 +132,7 @@ class Scenario:
                 ), exposure=fields.get("exposure", "external"),
                 occurred_at=at, asserted_at=at, valid_from=at,
             ))
-        await write_edge(self, graph_id, message_id, "cites")
+        await write_edge(self, graph_id, message_id, "cites", writer="SqlExchanges")
         return message_id
 
     async def social(self, graph_id: str, person: str, *, location: str | None = None) -> None:

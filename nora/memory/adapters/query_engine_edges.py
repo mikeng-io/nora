@@ -3,9 +3,10 @@
 import asyncio
 from collections.abc import Mapping
 from time import monotonic
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, get_args
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, INTENTION, REGISTRY
@@ -31,7 +32,8 @@ def adjacent_ids(
     cap: int,
     *,
     selected: bool = False,
-) -> sa.CompoundSelect[Any]:
+    walk: bool = False,
+) -> sa.Select[Any] | sa.CompoundSelect[Any]:
     c = EDGE.c
     # A sighting is read beside its item. Its person may have hundreds, which would spend the
     # edge budget of every read that starts from them.
@@ -49,6 +51,8 @@ def adjacent_ids(
         at = sa.func.coalesce(c.occurred_at, c.asserted_at)
         in_window = at.between(time.seed_window.since, time.seed_window.until)
         filters.append(sa.or_(~item_index, in_window))
+    if walk:
+        return _newest_links(keys, cap, filters)
     # Keep the endpoints with the bounded edge keys. Reading them in a second
     # join lets the planner hash the entire edge table for a small frontier.
     adjacent = sa.select(c.id, c.src_id, c.dst_id).where(*filters)
@@ -62,8 +66,37 @@ def adjacent_ids(
     return sa.union(by_source, by_target).order_by("id").limit(cap + 1)
 
 
+def _newest_links(keys: tuple[str, ...], cap: int, filters: list[Any]) -> sa.Select[Any]:
+    """The newest link of each of `keys` before the second of any: no hub spends all places."""
+    c, said = EDGE.c, EDGE.alias("said")
+    at, about, dated = c.occurred_at, c.type == "about", c.occurred_at.is_not(None)
+    start = sa.func.unnest(sa.bindparam(None, [*keys], ARRAY(sa.Text))).table_valued(
+        sa.column("key", sa.Text)).render_derived(name="adjacent_keys")
+    to, own, member = c.dst_id == start.c.key, *(
+        sa.and_(e.type == "cites", e.writer == "SqlExchanges") for e in (c, said.c))
+    parts = []
+    # A hub has very many dated links: read by themselves, the index by time ends their read.
+    for source, by, *which in (
+        (EDGE, sa.func.coalesce(at, c.asserted_at), c.src_id == start.c.key, ~own),
+        (EDGE, at, to, about, dated), (EDGE, c.asserted_at, to, about, ~dated),
+        (EDGE, c.asserted_at, to, c.type.in_(sorted({*get_args(EdgeType)} - {"about"}))),
+        # What cites a message may be a link of its talk; whose message it is, is asked later.
+        (sa.join(EDGE, said, (said.c.unit == c.unit) & (said.c.dst_id == c.dst_id)),
+         c.asserted_at, said.c.src_id == start.c.key, member, c.type == "cites", ~own),
+    ):
+        newest = by.desc(), c.id.desc()
+        turn = sa.func.row_number().over(order_by=newest).label("turn")
+        links = sa.select(c.id, c.src_id, c.dst_id, turn).select_from(source).where(
+            *filters, *which).order_by(*newest).limit(cap + 1).lateral()
+        parts.append(sa.select(links).select_from(sa.join(start, links, sa.true())))
+    found = sa.union_all(*parts).subquery("adjacent").c
+    return sa.select(found.id, found.src_id, found.dst_id).group_by(
+        found.id, found.src_id, found.dst_id,
+    ).order_by(sa.func.min(found.turn), found.id).limit(cap + 1)
+
+
 async def adjacent_structure(
-    conn: AsyncConnection, unit: str, keys: sa.CompoundSelect[Any], cap: int,
+    conn: AsyncConnection, unit: str, keys: sa.Select[Any] | sa.CompoundSelect[Any], cap: int,
     time: GraphReadTime | None = None,
 ) -> tuple[tuple[str, ...], dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     candidates = keys.cte("adjacent_graph_edges").prefix_with("MATERIALIZED", dialect="postgresql")
@@ -172,9 +205,10 @@ async def read_edges(
         # The selected set is fixed. Reserve two endpoint slots per edge.
         cap = min(read._budget.edges // 2, max(anchors, len(keys) * load_fan_out))
         row_limit = cap
+    walk = read.follows_links and not types and load_fan_out is None
     reuse = read._reuse
     if (
-        reuse is not None and len(endpoints) <= anchors
+        reuse is not None and not walk and len(endpoints) <= anchors
         and (cached := reuse.edges(keys, types, row_limit)) is not None
     ):
         return cached
@@ -182,7 +216,8 @@ async def read_edges(
     try:
         async with deadline:
             statement = adjacent_ids(
-                read._unit, keys, types, read._time, cap, selected=load_fan_out is not None,
+                read._unit, keys, types, read._time, cap - walk, selected=load_fan_out is not None,
+                walk=walk,
             )
             if read._time.system_at is None:
                 ids, routes, versions = await adjacent_structure(
@@ -211,10 +246,13 @@ async def read_edges(
     rows = visible[:row_limit]
     used = {key for row in rows if row.edge for key in (row.edge.source, row.edge.target)}
     endpoint_rows = read._structural_rows({key: connected[key] for key in used})
-    if len(ids) > cap or len(endpoints) > anchors:
+    if len(ids) > cap - walk or len(endpoints) > anchors:
         return GraphReadResult("partial", rows, GraphStop("edges", "edges")), endpoint_rows
     if len(visible) > row_limit:
         return GraphReadResult("partial", rows, GraphStop("edges", "rows")), endpoint_rows
     if reuse is not None and not types and load_fan_out is None:
+        # The walk leaves out what a talk is made of, so a talk's links are not all here.
+        keys = tuple(key for key in keys if not walk or (
+            key in endpoint_rows and endpoint_rows[key].source != "graph_exchange"))
         reuse.remember_edges(keys, len(ids), rows, endpoint_rows)
     return GraphReadResult("ok", rows), endpoint_rows

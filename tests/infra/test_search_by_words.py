@@ -27,6 +27,7 @@ from tests.infra.test_retrieval_scope import (
     ROOM,
     SPOKEN,
     UNIT,
+    write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -192,13 +193,20 @@ async def test_a_question_in_another_language_keeps_its_place_beside_many_words(
     assert len(keys) == BOUNDS.rows and "claim:meant" in keys
 
 
+@pytest.mark.parametrize("context", (False, True))
 @pytest.mark.parametrize("talks", (4, 40))
-async def test_the_order_is_the_one_worked_out_apart_from_the_search(scenario, talks):
+async def test_the_order_is_the_one_worked_out_apart_from_the_search(scenario, talks, context):
     said = ("the kayak repair is done", "the kayak keys are lost again near the gate",
             "a repair came late", "tea with May")
     for turn in range(talks):
         await scenario.exchange(f"talk:{turn}", f"{said[turn % 4]} {turn}",
                                 at=AT - timedelta(hours=1 + turn))
+    await scenario.entity("ben", pointer_kind="identity", pointer_ref=PERSON)
+    # A note about him, which a context shows beside the read, and one that only a link leads to.
+    for key, about in (("beside", "ben"), ("linked", "talk:3-message")):
+        await scenario.claim(key, content={
+            "text": "the kayak repair" if key == "beside" else "Unlike"})
+        await write_edge(scenario, key, about, "about" if key == "beside" else "cites")
     s = GRAPH_SEARCH.c
     async with scenario.engine.begin() as conn:
         for turn in range(talks):
@@ -208,7 +216,10 @@ async def test_the_order_is_the_one_worked_out_apart_from_the_search(scenario, t
     asked = RetrievalAnchors(graph_ids=("talk:3",), query="when is the kayak repair")
 
     async def gather():
-        await scenario.service(model=MODEL).retrieve(READ, asked, BOUNDS, now=AT)
+        await scenario.service(model=MODEL).retrieve(
+            READ, asked, BOUNDS, now=AT, follows_links=context,
+            claim_subjects=("ben",) if context else ())
 
-    _, full = await check_seed_walk_budget(scenario.engine, gather, UNIT, MODEL)
+    _, full = await check_seed_walk_budget(
+        scenario.engine, gather, UNIT, MODEL, linked="linked" if context else None)
     assert full == (talks == 40)
