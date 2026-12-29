@@ -42,6 +42,7 @@ from nora.infra.sql.schema import (
     ROLLUP_OUTING,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.domain.conditions import OwnDelivery
 from nora.memory.domain.matters import MATTERS, PLAN, SILENT_FOR
 from nora.memory.domain.registration import ITEM_SOURCES
@@ -556,11 +557,12 @@ async def own_words(
     until: datetime,
 ) -> tuple[sa.Row[Any], ...]:
     """What Nora sent for `plans` in `rooms`, oldest first, once for each line that followed it
-    there, those that quote it before others. No edge leads from an act to its message: the
-    message's own record names the pass."""
+    there, those that quote it before others. `gone` is one taken back or forgotten: something was
+    said. The message's own record names the pass, for no edge leads from an act to it."""
     a, m = NORA_ACT.c, MESSAGES.c
     there = (m.unit == unit, m.origin_room.in_(rooms), m.conversation_type == "group",
-             m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent())
+             m.occurred_at <= until, sa.not_(never_sent(m)))
+    stands = sa.and_(visible_message_parent(), _stands(m.id, until))
     sent = sa.select(
         a.authority_intention.label("plan"), m.id, m.graph_id.label("word"), m.origin_room, m.ts,
         m.occurred_at.label("at"), sa.func.dense_rank().over(
@@ -570,11 +572,11 @@ async def own_words(
         m.occurred_at.between(a.asserted_at - _BESIDE, a.asserted_at + _BESIDE),
         sa.func.strpos(m.raw_json, sa.func.concat('"tag_id": "', a["pass"], '"')) > 0,
     ))).where(a.unit == unit, a.authority_intention.in_(plans), a.act_kind == "delivery",
-              graph_visible(NORA_ACT), *there).subquery("sent")
+              graph_visible(NORA_ACT), stands, *there).subquery("sent")
     quotes = sa.func.coalesce((m.quoted_ts == sent.c.ts) & (m.is_nora == 0), sa.false())
     line = sa.select(
         m.graph_id.label("line"), m.occurred_at.label("line_at"), m.is_nora,
-        quotes.label("quotes"),
+        quotes.label("quotes"), sa.not_(stands).label("gone"),
     ).where(m.origin_room == sent.c.origin_room, m.occurred_at > sent.c.at,
             m.occurred_at <= sent.c.at + _LATER, *there,
             ).order_by(quotes.desc(), m.occurred_at, m.id).limit(_LINES).lateral("line")

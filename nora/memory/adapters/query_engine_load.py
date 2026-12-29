@@ -255,7 +255,8 @@ async def _came_of(
             emoji = await reaction_states(read._conn, sorted({row.id for row in found}),
                                           before_ms=int(until.timestamp() * 1000))
         opened = await _linked_rows(read, tuple(dict.fromkeys(
-            key for row in found for key in (row.word, row.line) if key)), references=True)
+            key for row in found for key in (row.word, None if row.gone else row.line)
+            if key)), references=True)
         rows = {row.graph_id: row for row in opened if row.state == "live" and row.image
                 and row.exposure == "external" and not row.image.get("edit_withheld")}
     except (sa.exc.SQLAlchemyError, RetrievalUnavailableError):
@@ -307,7 +308,7 @@ def _followed(
         yield said("Quoting it" if line.quotes else "Then you said" if line.is_nora
                    else "Next in that talk" if near else "Next in that room",
                    line.line, None if near else line.line_at)
-        if not line.quotes:
+        if not line.quotes and (line.is_nora or not line.gone):
             goes_on, end = near and not line.is_nora, line.line_at
     if nobody and until - end > _PAUSE:
         yield silence

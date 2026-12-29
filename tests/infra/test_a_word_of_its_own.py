@@ -15,7 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS_CLAIM,
     REGISTRY,
 )
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 from nora.memory import ActAuthority, ActEnvelope, Outcome, ReadingRoom, act_pass, settle_pass
 from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.domain.acts import Act, ActIdentity
@@ -118,6 +118,16 @@ async def edited(scenario, key, **fields):
             **fields))
 
 
+async def deleted(scenario, key, at):
+    async with scenario.engine.begin() as conn:
+        native = await conn.scalar(sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == key))
+        await conn.execute(sa.insert(REGISTRY).values(id=f"{key}-gone", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            graph_id=f"{key}-gone", unit=UNIT, message_id=native, sender_id="fixture",
+            ts=int(at.timestamp() * 1000), origin_room=f"signal:{ROOM}", occurred_at=at,
+            asserted_at=at))
+
+
 async def test_a_settled_plan_says_what_was_sent_and_how_the_talk_went_on(scenario):
     await settled(scenario)
     await spoke(scenario, "plan")
@@ -196,6 +206,62 @@ async def test_what_may_not_be_read_is_told_as_unread(scenario, hidden):
         await edited(scenario, "kept", exposure="internal")
     line = (await told(scenario, "plan"))["plan"]
     assert line.endswith(f"“{WORD}” Next in that talk: could not be read.")
+
+
+UNREAD = "could not be read"
+
+
+@pytest.mark.parametrize("quoted", [False, True])
+async def test_a_deleted_answer_is_told_as_unread_and_never_as_silence(scenario, quoted):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    fields = {"quoted_ts": int(AT.timestamp() * 1000)} if quoted else {}
+    await said(scenario, "answer", REPLY, after(8), **fields)
+    await said(scenario, "late", "Who has the umbrella", after(15))
+    await deleted(scenario, "answer", after(20))
+    line = (await told(scenario, "plan"))["plan"]
+    how = "Quoting it at 2026-11-01T12:08+00:00" if quoted else "Next in that talk"
+    assert line.endswith(f"“{WORD}” {how}: {UNREAD}.")
+
+
+async def test_a_deleted_answer_stands_beside_one_that_was_kept(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "answer", REPLY, after(8))
+    await said(scenario, "kept", "Thanks", after(9))
+    await deleted(scenario, "answer", after(20))
+    assert (await told(scenario, "plan"))["plan"].endswith(
+        f"“{WORD}” Next in that talk: {UNREAD}. Next in that talk, {PERSON} kept “Thanks”")
+
+
+async def test_a_deleted_line_of_noras_still_ends_the_talk(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "second", "Rain tomorrow", after(2), person=None, is_nora=1,
+               delivery_status="sent")
+    await said(scenario, "reply", "Thanks", after(5))
+    await deleted(scenario, "second", after(20))
+    assert (await told(scenario, "plan"))["plan"].endswith(f"Then you said: {UNREAD}.")
+
+
+async def test_a_deletion_changes_no_read_of_a_moment_before_it(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "answer", REPLY, after(5))
+    await deleted(scenario, "answer", after(90))
+    await deleted(scenario, "plan-word", after(120))
+    assert (await told(scenario, "plan", now=after(80)))["plan"].endswith(f"answer “{REPLY}”")
+    then = (await told(scenario, "plan", now=after(100)))["plan"]
+    assert then.endswith(f"“{WORD}” Next in that talk: {UNREAD}.")
+    now = (await told(scenario, "plan"))["plan"]
+    assert not [trace for trace in ("Sent", "Next", UNREAD, "Nobody") if trace in now]
+
+
+async def test_a_forgotten_answer_is_no_silence(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "answer", REPLY, after(5), hidden_at=1)
+    assert (await told(scenario, "plan"))["plan"].endswith(f"Next in that talk: {UNREAD}.")
 
 
 async def test_no_message_can_end_its_own_quotation(scenario):
