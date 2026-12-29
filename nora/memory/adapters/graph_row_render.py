@@ -560,10 +560,8 @@ def _line(
         when(row.occurred_at, now) != when(row.asserted_at, now)
     ):
         parts.append(f"Recorded at {when(row.asserted_at, now)}")
-    # The records of a deed whose words are told say no more than the words.
-    told = row.source == "graph_deed" and row.came_of
-    citations = {} if told else {h.graph_id: h.deleted_source for h in row.evidence}
-    for edge in () if told else sorted(row.edges, key=lambda e: (e.type, e.source, e.target)):
+    citations = {h.graph_id: h.deleted_source for h in row.evidence}
+    for edge in sorted(row.edges, key=lambda e: (e.type, e.source, e.target)):
         if edge.source == row.graph_id and (
             (edge.type == "rests_on" and row.state == "ended")
             or (edge.type == "cites" and edge.target in citations)
@@ -575,13 +573,12 @@ def _line(
             handles[key] + (" (deleted source)" if deleted else "")
             for key, deleted in sorted(citations.items())
         ))
-    for ref in (*sorted(row.references, key=lambda r: (r.label, r.graph_id or "")), *row.came_of):
-        said = ref.label[:1].upper() + ref.label[1:]
-        label = "Closing evidence" if ref.label == "witness" else said
+    for ref in sorted(row.references, key=lambda r: (r.label, r.graph_id or "")):
+        label = "Closing evidence" if ref.label == "witness" else ref.label.capitalize()
         if ref.withheld:
             parts.append(f"{label} withheld")
         elif ref.graph_id is None:
-            parts.append("No record closed this intention" if ref.label == "witness" else said)
+            parts.append("No record closed this intention")
         else:
             value = render_graph_content(ref.content, now)
             private_ref = _other_dm(ref.source_rooms, room, dm_rooms)
@@ -595,8 +592,7 @@ def _line(
                            direct=any(source in dm_rooms for source in ref.source_rooms))
             reference = f"{label} {handles[ref.graph_id]}"
             if value or ref.label == "intention":
-                reference += f" “{value}”" if ref in row.came_of else (
-                    f" ({value or 'content unknown'})")
+                reference += f" ({value or 'content unknown'})"
                 if value and private_ref:
                     reference += " from a private conversation, do not share"
             parts.append(reference)
@@ -607,6 +603,7 @@ def _line(
             mark_pass_do_not_share()
             if isinstance(note.get("text"), str):
                 remember_internal(mask_coordinates(note["text"]), row.graph_id)
+    parts.extend(said for _, said in row.came_of)
     return _masked(f"{handle} {_sentences(parts)}", handles)
 
 

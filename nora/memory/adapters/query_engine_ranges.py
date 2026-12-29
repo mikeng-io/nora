@@ -546,59 +546,38 @@ async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -
     return set(await conn.scalars(_unsent(), {"unsent_unit": unit, "unsent_keys": list(keys)}))
 
 
-#: How far a message's own time may lie from that of the act that sent it.
-_BESIDE_ITS_ACT = timedelta(minutes=10)
+#: The words of a plan that are told, the newest; the lines that are told after each; how long
+#: after a word they may come; and how far a message's own time may lie from its act's.
+_WORDS, _LINES, _LATER, _BESIDE = 3, 4, timedelta(days=1), timedelta(minutes=10)
 
 
 async def own_words(
-    conn: AsyncConnection, unit: str, deeds: tuple[str, ...], plans: tuple[str, ...],
-    rooms: tuple[str, ...] | None,
+    conn: AsyncConnection, unit: str, plans: tuple[str, ...], rooms: tuple[str, ...],
+    until: datetime,
 ) -> tuple[sa.Row[Any], ...]:
-    """What the passes Nora began herself sent, for these deeds or for these plans, in `rooms` or
-    anywhere. No edge leads from a deed to its message: the message's own record names the pass."""
-    d, a, m = GRAPH_DEED.c, NORA_ACT.c, MESSAGES.c
-    said = sa.select(
-        d.graph_id.label("deed"), d.intention_id, m.id, m.graph_id, m.platform,
-        m.conversation_id, m.ts, m.occurred_at,
-    ).distinct().select_from(GRAPH_DEED.join(
-        NORA_ACT, (a.unit == d.unit) & (a["pass"] == d.pass_id) & (a.act_kind == "delivery"),
-    ).join(MESSAGES, sa.and_(
-        m.unit == d.unit, m.origin_room == a.destination, m.is_nora == 1,
-        m.occurred_at.between(a.asserted_at - _BESIDE_ITS_ACT, a.asserted_at + _BESIDE_ITS_ACT),
-        sa.func.strpos(m.raw_json, sa.func.concat('"tag_id": "', d.pass_id, '"')) > 0,
-    ))).where(
-        d.unit == unit, d.occasion == "proactive", d.state == "live", visible_to_reads(GRAPH_DEED),
-        d.graph_id.in_(deeds) | d.intention_id.in_(plans),
-        m.delivery_status == "sent", visible_message_parent(),
-        *(() if rooms is None else (m.origin_room.in_(rooms),)),
-    ).order_by(m.occurred_at, m.id)
-    return tuple(await conn.execute(said))
-
-
-async def words_after(
-    conn: AsyncConnection, unit: str, said: Collection[sa.Row[Any]], until: datetime, each: int,
-) -> tuple[tuple[str, bool, str], ...]:
-    """Up to `until`, each message that quotes one of these and the next `each` lines of its room,
-    as (the message, whether it is quoted, the other one)."""
-    m, before = MESSAGES.c, MESSAGES.alias("before")
-    keys = {(row.platform, row.conversation_id, row.ts): row.graph_id for row in said}
-    if not keys:
-        return ()
-    shown = (m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent())
-    line = sa.select(m.graph_id, m.occurred_at, m.id).where(
-        m.unit == before.c.unit, m.origin_room == before.c.origin_room,
-        m.occurred_at > before.c.occurred_at, *shown,
-    ).order_by(m.occurred_at, m.id).limit(each).correlate(before).lateral("line")
-    lines = await conn.execute(sa.select(before.c.graph_id, line.c.graph_id).select_from(
-        before.join(line, sa.true()),
-    ).where(before.c.unit == unit, before.c.id.in_({row.id for row in said})).order_by(
-        line.c.occurred_at, line.c.id))
-    quotes = await conn.execute(sa.select(
-        m.platform, m.conversation_id, m.quoted_ts, m.graph_id,
-    ).where(
-        m.unit == unit, m.is_nora == 0, *shown, m.ts >= min(row.ts for row in said),
-        m.conversation_id.in_({row.conversation_id for row in said}),
-        sa.tuple_(m.platform, m.conversation_id, m.quoted_ts).in_(sorted(keys)),
-    ).order_by(m.occurred_at, m.id))
-    return (*((keys[platform, room, ts], True, key) for platform, room, ts, key in quotes),
-            *((message, False, key) for message, key in lines))
+    """What Nora sent for `plans` in `rooms`, oldest first, once for each line that followed it
+    there, those that quote it before others. No edge leads from an act to its message: the
+    message's own record names the pass."""
+    a, m = NORA_ACT.c, MESSAGES.c
+    there = (m.unit == unit, m.origin_room.in_(rooms), m.conversation_type == "group",
+             m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent())
+    sent = sa.select(
+        a.authority_intention.label("plan"), m.id, m.graph_id.label("word"), m.origin_room, m.ts,
+        m.occurred_at.label("at"), sa.func.dense_rank().over(
+            partition_by=a.authority_intention, order_by=(m.occurred_at.desc(), m.id)).label("nth"),
+    ).distinct().select_from(NORA_ACT.join(MESSAGES, sa.and_(
+        m.is_nora == 1, m.origin_room == a.destination,
+        m.occurred_at.between(a.asserted_at - _BESIDE, a.asserted_at + _BESIDE),
+        sa.func.strpos(m.raw_json, sa.func.concat('"tag_id": "', a["pass"], '"')) > 0,
+    ))).where(a.unit == unit, a.authority_intention.in_(plans), a.act_kind == "delivery",
+              graph_visible(NORA_ACT), *there).subquery("sent")
+    quotes = sa.func.coalesce((m.quoted_ts == sent.c.ts) & (m.is_nora == 0), sa.false())
+    line = sa.select(
+        m.graph_id.label("line"), m.occurred_at.label("line_at"), m.is_nora,
+        quotes.label("quotes"),
+    ).where(m.origin_room == sent.c.origin_room, m.occurred_at > sent.c.at,
+            m.occurred_at <= sent.c.at + _LATER, *there,
+            ).order_by(quotes.desc(), m.occurred_at, m.id).limit(_LINES).lateral("line")
+    return tuple(await conn.execute(sa.select(sent, line).select_from(
+        sent.outerjoin(line, sa.true()),
+    ).where(sent.c.nth <= _WORDS).order_by(sent.c.at, sent.c.id, line.c.line_at)))
