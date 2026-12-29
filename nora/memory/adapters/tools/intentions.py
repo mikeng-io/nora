@@ -351,8 +351,9 @@ def resolve_operation_handles(raw: object) -> object:
     if not isinstance(raw, dict):
         return raw
     raw = _read_times(raw)
-    refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed"}
-    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where"}
+    refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed", "same_as"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where",
+             "entities"}
     # An item match compares graph IDs: a place, and the entity a watch is about.
     if raw.get("field") == "place":
         refs.add("value")
@@ -449,6 +450,7 @@ async def submit_operations(
                 and isinstance(raw, dict) and raw.get("op") == "open" and (day := _bare_day(raw))):
             result["note"] += f" Also: {day}"
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
+            shown.update(id_ for _, id_ in outcome.entities if id_ is not None)
             result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
         if isinstance(outcome, Stored) and rediscover is not None:
@@ -791,6 +793,8 @@ def _entry(
             "note": _ENTRY_NOTES[reason],
         }
     admitted = {"status": "admitted", "id": outcome.id, "note": _ENTRY_NOTES["admitted"]}
+    if named := [{"name": name, "id": id_} for name, id_ in outcome.entities if id_]:
+        admitted["entities"] = named
     if outcome.other_deliveries:
         return {**admitted, "ids": [outcome.id, *outcome.other_deliveries]}
     return admitted

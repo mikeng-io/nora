@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.memory.domain.admission_proposals import CreateClaim, Revise
+from nora.memory.domain.admission_proposals import CreateClaim, NamedEntity, Revise
 from nora.memory.domain.attributes import ATTRIBUTES, CORE, OTHER
 from nora.memory.domain.claim_parts import unknown_attribute
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
@@ -63,6 +63,20 @@ def test_only_a_word_the_vocabulary_lacks_is_counted_as_unknown():
     words = ("shoe size", " Status ", "other", "", None, 7)
     assert [unknown_attribute({"attribute": word}) for word in words] == [
         True, False, False, False, False, False]
+
+
+@pytest.mark.parametrize("said, kept", [
+    ("Cedar Hall", []), ([None, "Cedar Hall", {}], []), ([{"what": "place"}], []),
+    ([{"what": "person", "name": "Paul"}, {"name": "tea"}], []),
+    ([{"what": "subject", "name": "n" * 81}], []),
+    ([{"what": "subject", "name": " the\n logo ", "aliases": "標誌", "same_as": 7}],
+     [NamedEntity("the logo")]),
+    ([{"what": "game", "name": "go", "aliases": ["圍棋", 3, "", "圍棋", "baduk"], "same_as": "e"}],
+     [NamedEntity("go", ("圍棋", "baduk"), "e")]),
+])
+def test_a_named_thing_that_does_not_fit_is_left_out_and_its_claim_is_kept(said, kept):
+    claim = _parsed(entities=said)
+    assert isinstance(claim, CreateClaim) and [*claim.entities] == kept
 
 
 def test_a_lesson_is_given_no_part_people_would_read():

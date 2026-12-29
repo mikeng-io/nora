@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import replace
 from datetime import UTC, datetime
 from functools import partial
@@ -53,6 +53,7 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
+from nora.memory.adapters.named_entities import call_it_too, entity_called, links_given_up
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_inventory
@@ -282,6 +283,7 @@ class SqlGraphWriteEngine:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
+        joined: dict[str, str | None] = {}
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
@@ -307,8 +309,9 @@ class SqlGraphWriteEngine:
         async def after_write(conn: AsyncConnection) -> None:
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
+            given_up = await _join_entities(conn, decision, write_context, joined)
             for type_ in carried if base is not None else ():
-                await _carry_inferred(conn, base.id, decision.row, write_context, type_)
+                await _carry_inferred(conn, base.id, decision.row, write_context, type_, given_up)
             if derive_about:
                 for part in (decision, *decision.deliveries):
                     await _computed_about(conn, part.row, write_context)
@@ -358,7 +361,7 @@ class SqlGraphWriteEngine:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
         except DeliveryReadError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return replace(stored, trigger=row.get("trigger"))
+        return replace(stored, trigger=row.get("trigger"), entities=tuple(joined.items()))
 
 
 async def _weakened(
@@ -413,18 +416,55 @@ def _carried_links(proposal: Proposal) -> tuple[str, ...]:
         return ()
     named = {link.type for link in data.links}
     hangs = isinstance(data, CreateClaim) and data.part == DATED_PART and HANGS_BY not in named
-    about = not data.replace_about and "about" not in named
+    # What a claim is no longer about is for `links_given_up` to say.
+    about = isinstance(data, CreateClaim) or (not data.replace_about and "about" not in named)
     return (*(("about",) if about else ()), *((HANGS_BY,) if hangs else ()))
+
+
+async def _join_entities(
+    conn: AsyncConnection, decision: Admitted, context: PassContext, joined: dict[str, str | None],
+) -> Collection[str]:
+    """Link a claim to what it names, each ID into `joined`. Returns what a revision gives up."""
+    claim, row = fields(decision.proposal), decision.row
+    linked = {link.target for link in decision.links}
+    said: dict[str, Any] = {
+        "basis": "inferred", "reasoning": claim.reasoning, "confidence": claim.confidence}
+    for one in decision.entities:
+        joined.setdefault(one.name, None)
+        known = None if one.refused else await entity_called(conn, row, one)
+        if one.refused or (not known.thing if known else not one.cites):
+            continue
+        # A new one has the limits of the claim and cites what the claim cites.
+        joined[one.name] = id_ = known.id if known else f"entity:{uuid4().hex}"
+        links = [] if known else [Link(type="cites", source=id_, target=c, **said)
+                                  for c in one.cites]
+        if id_ not in linked:
+            links.append(Link(type="about", source=row.id, target=id_, **said))
+        entity, edges = _serialize(Admitted(
+            CreateEntity(id=id_, scope=claim.scope, name=one.name, aliases=one.aliases, **said),
+            replace(row, id=id_, kind="entity", state="admitted", identities=()), tuple(links),
+        ), context)
+        if known:
+            await call_it_too(conn, row.unit, known, one)
+        else:
+            await register(conn, [entity])
+            await conn.execute(sa.insert(ENTITY).values(entity))
+        await write_edges(conn, edges, {row.id: row.kind, id_: "entity"})
+        linked.add(id_)
+    if isinstance(claim, CreateClaim) and decision.base is not None:
+        return await links_given_up(conn, claim, decision.base, linked)
+    return ()
 
 
 async def _carry_inferred(
     conn: AsyncConnection, base: str, head: RowFacts, context: PassContext, type_: str,
+    given_up: Collection[str] = (),
 ) -> None:
-    """Give a revision the inferred links of one type that the row it replaces had."""
+    """Give a revision the inferred links of one type that the row before had and it still has."""
     e = EDGE.c
     rows = await conn.execute(sa.select(EDGE).where(
         e.unit == head.unit, e.src_id == base, e.type == type_, e.state == "live",
-        e.basis == "inferred",
+        e.basis == "inferred", e.dst_id.not_in(given_up),
     ).with_for_update(read=True))
     head_scope = InputScope(cast(Exposure, head.exposure), head.lineage)
     edges = []

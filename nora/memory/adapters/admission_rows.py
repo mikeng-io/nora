@@ -30,6 +30,7 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_message_pare
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
+from nora.memory.adapters.named_entities import is_thing
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import (
@@ -275,6 +276,7 @@ def _about_nora_only(table: sa.Table) -> sa.ColumnElement[bool]:
     ).where(
         e.unit == table.c.unit, e.src_id == table.c.id, e.type == "about", e.state == "live",
         sa.or_(ent.pointer_kind.is_distinct_from("nora"), ent.pointer_ref.is_distinct_from("nora")),
+        ~is_thing(ent),  # What she did may name a place or a game and is hers alone all the same.
     ))
     return sa.and_(
         has_nora, ~has_other, sa.func.coalesce(sa.func.cardinality(table.c.identities), 0) == 0,

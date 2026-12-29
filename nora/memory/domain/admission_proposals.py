@@ -178,6 +178,17 @@ class Link:
     confidence: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class NamedEntity:
+    """What a claim is about besides people, by what people here call it."""
+
+    name: str
+    aliases: tuple[str, ...] = ()
+    same_as: str | None = None  # the shown entity that is the same thing
+    cites: tuple[str, ...] = ()  # what a new one would rest on, as admission found it
+    refused: bool = False
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProposalFields:
     id: str
@@ -202,6 +213,8 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
+    entities: tuple[NamedEntity, ...] = ()
+    replace_entities: bool = False
     #: The parts beside the content. What the claim a revision replaces was called and said is not
     #: said of it.
     title: str | None = None

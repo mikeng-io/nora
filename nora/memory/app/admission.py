@@ -14,6 +14,7 @@ from nora.agent.egress import (
     scan_identifiers,
     scan_reply,
 )
+from nora.agent.room import _key
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
 from nora.domain.lineage import PORTAL, split_room
@@ -53,6 +54,7 @@ from nora.memory.domain.admission_proposals import (
     CreateIntention,
     IdentityAuthor,
     MergeEntities,
+    NamedEntity,
     PassContext,
     Proposal,
     ProposalFields,
@@ -78,6 +80,7 @@ from nora.memory.domain.conditions import (
     trigger_identity,
     trigger_places,
 )
+from nora.memory.domain.deeds import is_self_act_record
 from nora.memory.domain.matters import MATTERS, same_company
 from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
@@ -414,7 +417,7 @@ class AdmissionService:
             return outcome, ()
         if isinstance(outcome, Unavailable):
             return outcome, related
-        return replace(stored, trigger=outcome.trigger), related
+        return replace(stored, trigger=outcome.trigger, entities=outcome.entities), related
 
     async def _same_matter(
         self, proposal: Proposal, choice: Admitted, context: PassContext,
@@ -511,7 +514,8 @@ class AdmissionService:
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
             )
             if isinstance(choice, Refusal) or choice.row.delivery_mode != "choose_moment":
-                return choice
+                return (choice if isinstance(choice, Refusal)
+                        else await self._with_entities(choice, shown, rows))
             data = fields(proposal)
             prior = choice.base.origin_room if choice.base is not None else context.room
             if data.scope.origin_room is not None:
@@ -546,6 +550,23 @@ class AdmissionService:
             destinations.add(destination.id)
             choices.append(choice)
         return replace(choices[0], deliveries=tuple(choices[1:]))
+
+    async def _with_entities(
+        self, choice: Admitted, shown: set[str], rows: Mapping[str, RowFacts],
+    ) -> Admitted:
+        """The claim with what it names; a person, or an ID not shown, is refused alone."""
+        claim = fields(choice.proposal)
+        named = (*claim.entities, *(NamedEntity(place.name) for place in claim.places)
+                 ) if isinstance(claim, CreateClaim) else ()
+        if not named:
+            return choice
+        people = await self._identity.members_called(
+            [name for one in named for name in (one.name, *one.aliases)], choice.row.unit)
+        cites = tuple(id_ for id_ in claim.citations if not is_self_act_record(rows[id_]))
+        return replace(choice, entities=tuple(replace(
+            one, cites=cites, aliases=tuple(name for name in one.aliases if name not in people),
+            refused=not _key(one.name) or one.name in people or one.same_as not in (None, *shown),
+        ) for one in named))
 
     async def _check_destination(
         self, choice: Admitted, destination: RoomReference, field: str,

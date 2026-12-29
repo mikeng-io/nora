@@ -39,6 +39,8 @@ class Stored:
     kept: tuple[str, str] | None = None
     #: Of a claim: who owes or is owed, where whoever its writer named is nobody known here.
     unknown_people: tuple[str, ...] = ()
+    #: What a claim names, each with the ID of the entity it is now linked to, or None.
+    entities: tuple[tuple[str, str | None], ...] = field(default=(), compare=False)
     #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
 

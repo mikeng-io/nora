@@ -143,6 +143,15 @@ _PART_FIELDS = {
         "it, without its town, such as Cedar Hall. town: the town it is in, such as Kyoto, so "
         "that a map can find it; leave it out for somebody's home and where it is not known."
     ),
+    "entities": (
+        "What it is about besides people, at most four places, games or subjects, such as a dish, "
+        "a project or a client; those in places are linked already. name: what people here call "
+        "it. same_as: its ID when it is among the entities shown, also under another name or in "
+        "another language. aliases: up to five other names for the very same thing, in the "
+        "languages used here, short, or as people spell it, such as bubble tea, 珍珠奶茶 and boba; "
+        "none for what is merely similar, for the kind it belongs to, or where one name is all. A "
+        "revise that leaves this out keeps them, one that gives it sets them anew."
+    ),
     "due": (
         "The day a situation has to be done by, such as 2026-10-02 for a bill, a slip or an "
         "answer. What is to be done on a day, and not by it, has that day as valid_from. It stays "
@@ -181,7 +190,7 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 field["description"] = _PART_FIELDS[field_name]
                 if field_name == "attribute":
                     field["enum"] = [*ATTRIBUTES, SAME_PERSON]
-            if field_name == "what":
+            if field_name == "what" and "person" in field["enum"]:
                 field["description"] = _WHAT
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (

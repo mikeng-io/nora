@@ -5,6 +5,7 @@ from dataclasses import replace
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy, section_permits
+from nora.agent.room import find_by_name
 from nora.agent.whereis import circles_from_persons
 from nora.domain.access_contract import Action
 from nora.domain.identity import room_handle
@@ -225,6 +226,15 @@ class AdmissionIdentity:
             return unit in await self._access.member_units(person)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def members_called(self, names: Iterable[str], unit: str) -> frozenset[str]:
+        """Which of `names` are the whole name of a member of the unit."""
+        try:
+            people = await self._access.person_refs()
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        return frozenset([name for name in names for person in find_by_name(people, name)
+                          if await self.is_active_member(person.person_id, unit)])
 
     def is_nora(self, platform: str | None, sender: str | None) -> bool:
         if platform is None or not sender:
