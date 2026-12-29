@@ -110,7 +110,8 @@ class SqlWakeQuestions:
         return replace(
             base, rows=(*(row for row in base.rows if row.graph_id not in far), *got.rows),
             status="partial" if got.cause or limits else base.status,
-            limits=tuple(dict.fromkeys(limits)), cause=base.cause or got.cause,
+            limits=tuple(dict.fromkeys(limits)),
+            cause=", ".join(filter(None, (base.cause, got.cause))) or None,
             new_count=base.new_count - len(far) + len(got.rows),
             # None there are is told only where everything was looked at.
             entities=got.things or (None if got.cause else ()),
@@ -136,10 +137,15 @@ class _Asked:
     rows: tuple[RetrievedRow, ...] = ()
     things: tuple[tuple[RetrievedRow, tuple[RetrievedRow, ...]], ...] = ()
     part: str = ""
-    cause: str | None = None
+    #: All that is missing: what one part lost says nothing of the others.
+    causes: dict[str, None] = field(default_factory=dict)
+
+    @property
+    def cause(self) -> str | None:
+        return ", ".join(self.causes) or None
 
     def missed(self, how: str = "unread") -> None:
-        self.cause = self.cause or f"{self.part}_{how}"
+        self.causes[f"{self.part}_{how}"] = None
 
     def take(self, found: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
         """The rows of a read, and in the cause that it could not read all it was to read."""
@@ -167,7 +173,7 @@ class _Asked:
         for key in self.lists:
             vector = await stored_vector(read._conn, read.unit, read._time, self.model, key)
             if vector is None:
-                self.cause = self.cause or "question_without_vector"
+                self.causes["question_without_vector"] = None
             else:
                 self.vectors[key] = vector
 
