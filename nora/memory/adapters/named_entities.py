@@ -4,11 +4,11 @@ from collections.abc import Collection
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.agent.room import _key
-from nora.domain.lineage import ACQUAINTANCE
+from nora.domain.graph_registration import InputScope, covers
+from nora.domain.lineage import ACQUAINTANCE, Lineage
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.query_engine_rows import _entity_has_successor
@@ -26,31 +26,45 @@ def _names(row: Any) -> set[str]:
     return {_key(name) for name in (row.name, *(row.aliases or ()))}
 
 
-async def entity_called(conn: AsyncConnection, like: RowFacts, one: NamedEntity) -> Any | None:
-    """Whom or what a note means, among the people and the current things with the very limits of
-    `like`: a person, else what it gave the ID of, else what has the name, else another name."""
+def _scope(row: Any) -> tuple[InputScope, str | None]:
+    lineage = row.lineage
+    if not isinstance(lineage, Lineage):
+        lineage = Lineage.from_json(lineage, origin=row.origin_room)
+    return InputScope(row.exposure, lineage), row.origin_room
+
+
+async def entities_called(
+    conn: AsyncConnection, like: RowFacts, one: NamedEntity,
+) -> tuple[Any | None, Any | None]:
+    """Whom or what a note means: a person, else a current thing that everybody who may know
+    `like` may know too, by the ID given, its name or another name. And the thing with the ID
+    given where not all of them may know it."""
     n, thing = ENTITY.c, is_thing(ENTITY.c)
-    held = await conn.execute(sa.select(n.id, n.name, n.aliases, thing.label("thing")).where(
+    held = await conn.execute(sa.select(
+        n.id, n.name, n.aliases, n.origin_room, n.exposure, n.lineage, thing.label("thing"),
+    ).where(
         n.unit == like.unit, n.state == "admitted", visible_to_reads(ENTITY),
-        ~_entity_has_successor(ENTITY), sa.case(
-            # One with other limits may be known to others, or not to all of these.
-            (thing, sa.and_(n.origin_room.is_not_distinct_from(like.origin_room),
-                            n.exposure == like.exposure,
-                            n.lineage == sa.cast(like.lineage.to_json(), JSONB))),
-            else_=sa.func.coalesce(n.pointer_kind, "nora").in_(("identity", "nora"))),
+        ~_entity_has_successor(ENTITY),
+        sa.or_(thing, sa.func.coalesce(n.pointer_kind, "nora").in_(("identity", "nora"))),
     ).order_by(n.asserted_at, n.id))
-    name = _key(one.name)
+    name, limits = _key(one.name), _scope(like)
     names = {name, *map(_key, one.aliases)}
-    return min((row for row in held if row.id == one.same_as
-                or (names if row.thing else {name}) & _names(row)), default=None,
-               key=lambda row: (row.thing, row.id != one.same_as, _key(row.name) != name))
+    called = [row for row in held if row.id == one.same_as
+              or (names if row.thing else {name}) & _names(row)]
+    known = min((row for row in called if not row.thing or covers(*_scope(row), *limits)),
+                default=None, key=lambda row: (
+                    row.thing, row.id != one.same_as, _key(row.name) != name,
+                    _scope(row) != limits))
+    return known, next((row for row in called if row.id == one.same_as and row is not known), None)
 
 
-async def call_it_too(conn: AsyncConnection, unit: str, row: Any, one: NamedEntity) -> None:
-    """Give an entity the names it lacks, in place: its row history keeps it as it was."""
-    if new := [name for name in (one.name, *one.aliases) if _key(name) not in _names(row)]:
+async def call_it_too(conn: AsyncConnection, like: RowFacts, row: Any, one: NamedEntity) -> None:
+    """Give an entity the names it lacks, in place: its row history keeps it as it was. One with
+    other limits than the note is known to more people, who may not be told the note's names."""
+    new = [name for name in (one.name, *one.aliases) if _key(name) not in _names(row)]
+    if new and _scope(row) == _scope(like):
         await conn.execute(sa.update(ENTITY).where(
-            ENTITY.c.unit == unit, ENTITY.c.id == row.id,
+            ENTITY.c.unit == like.unit, ENTITY.c.id == row.id,
         ).values(aliases=[*(row.aliases or ()), *new]))
 
 

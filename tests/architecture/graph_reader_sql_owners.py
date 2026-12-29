@@ -253,9 +253,9 @@ OPERATIONAL_HISTORY_OWNERS = {
 WRITE_SQL_OWNERS = {
     # Locks the inferred links of a row and copies them to the revision that replaces it.
     ("nora.memory.adapters.write_engine", "_carry_inferred"),
-    # Under the unit lock, the ids and names of the entities a claim names, only those with its own
-    # limits, and what the version before it was about. The one that is linked is told by its ID.
-    ("nora.memory.adapters.named_entities", "entity_called"),
+    # Under the unit lock, the entities a claim names, only those known to all who may know it or
+    # given by a shown ID, and what the version before it was about. Of these the ID is told.
+    ("nora.memory.adapters.named_entities", "entities_called"),
     ("nora.memory.adapters.named_entities", "links_given_up"),
     # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
     ("nora.app.recognition_check", "_chats"),

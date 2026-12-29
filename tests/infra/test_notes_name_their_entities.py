@@ -5,11 +5,13 @@ Postgres. People, rooms and things are invented."""
 from __future__ import annotations
 
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.lineage import LiveRoom
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -22,6 +24,7 @@ from nora.infra.sql.schema import ROW_HISTORY
 from nora.memory import ActAuthority, ReadingRoom, act_pass
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown
+from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.infra.test_graph_propose import (
     PERSON,
     SCOPE,
@@ -34,12 +37,14 @@ from tests.infra.test_graph_propose import (
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_retrieval_scope import (
     AT,
+    BOUNDS,
     DM,
     OTHER,
     OTHER_ROOM,
     ROOM,
     SPOKEN,
     UNIT,
+    references,
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -71,10 +76,12 @@ def _note(*things: dict[str, Any], cites: str = "in-group", **more: Any) -> dict
                             "entities": [*things], **more})
 
 
-async def _write(world: Any, *notes: dict[str, Any], shown: Any = SHOWN) -> list[dict[str, Any]]:
+async def _write(
+    world: Any, *notes: dict[str, Any], shown: Any = SHOWN, scope: Any = ALONE,
+) -> list[dict[str, Any]]:
     everywhere = ActAuthority(UNIT, pass_context=replace(WAKE, room=None))
     with act_pass(everywhere, shown=frozenset(shown)):
-        answer = (await propose(world, [*notes], ALONE))["operations"]
+        answer = (await propose(world, [*notes], scope))["operations"]
         named = {one["id"] for entry in answer for one in entry.get("entities", ())}
         assert named <= pass_shown()
     return answer
@@ -83,6 +90,12 @@ async def _write(world: Any, *notes: dict[str, Any], shown: Any = SHOWN) -> list
 def _ids(entry: dict[str, Any]) -> dict[str, str]:
     assert entry["status"] == "admitted", entry
     return {one["name"]: one["id"] for one in entry.get("entities", ())}
+
+
+def _both(entry: dict[str, Any]) -> list[tuple[str, str]]:
+    """Name and ID of each entity in the answer, where one name may stand for two."""
+    assert entry["status"] == "admitted", entry
+    return [(one["name"], one["id"]) for one in entry["entities"]]
 
 
 async def _all(world: Any, statement: Any) -> list[Any]:
@@ -169,19 +182,100 @@ async def test_a_name_an_entity_lacks_is_added_and_it_is_searched_by_all_of_them
     assert ["火鍋"] in [row.image.get("aliases") for row in kept]
 
 
-@pytest.mark.parametrize("cites, room", [("in-other", OTHER_ROOM), ("in-private", DM)])
-async def test_a_note_of_another_room_makes_its_own_and_learns_nothing(world, cites, room):
-    [first] = await _write(world, _note(_thing("pizza", "the usual")))
+PLACES = {"in-group": ROOM, "in-other": OTHER_ROOM, "in-private": DM}
+
+
+@pytest.mark.parametrize("held, cites", [
+    ("in-group", "in-other"), ("in-group", "in-private"), ("in-private", "in-group"),
+])
+async def test_a_note_of_another_room_makes_its_own_and_learns_nothing(world, held, cites):
+    [first] = await _write(world, _note(_thing("pizza", "the usual"), cites=held))
     pizza = _ids(first)["pizza"]
-    [by_name, by_id] = await _write(
-        world, _note(_thing("pizza", "slices"), cites=cites),
-        _note(_thing("皮薩", same_as=pizza), cites=cites), shown=SHOWN | {pizza})
+    [note] = await _write(world, _note(_thing("pizza", "slices"), cites=cites))
+    things, own = await _things(world), _ids(note)["pizza"]
+    assert {id_: (row.aliases, row.origin_room) for id_, row in things.items()} == {
+        pizza: (["the usual"], f"signal:{PLACES[held]}"),
+        own: (["slices"], f"signal:{PLACES[cites]}")}
+    assert await _about(world, note["id"]) == [own]
+
+
+async def test_a_note_on_two_rooms_uses_the_entry_of_one_and_tells_it_no_name(world):
+    [first] = await _write(world, _note(_thing("pizza")))
+    pizza = _ids(first)["pizza"]
+    wide = _note(_thing("pizza", "the secret order"), citations=["in-group", "in-other"])
+    [by_name] = await _write(world, wide)
+    [by_id] = await _write(world, {**wide, "entities": [_thing("皮薩", same_as=pizza)]},
+                           shown=SHOWN | {pizza})
+    assert _both(by_name) == [("pizza", pizza)] and _both(by_id) == [("皮薩", pizza)]
     things = await _things(world)
-    own, other = _ids(by_name)["pizza"], _ids(by_id)["皮薩"]
-    assert len({pizza, own, other}) == len(things) == 3
-    assert {id_: (row.name, row.aliases) for id_, row in things.items()} == {
-        pizza: ("pizza", ["the usual"]), own: ("pizza", ["slices"]), other: ("皮薩", [])}
-    assert {things[own].origin_room, things[other].origin_room} == {f"signal:{room}"}
+    assert [*things] == [pizza] and not things[pizza].aliases
+    # The other way round, what is known of both rooms is not for one of them.
+    [both] = await _write(world, {**wide, "entities": [_thing("wine")]})
+    [alone] = await _write(world, _note(_thing("wine"), cites="later"))
+    assert _ids(both)["wine"] != _ids(alone)["wine"]
+
+
+async def test_an_id_from_another_room_links_the_note_to_both(world):
+    """Nobody but who may know both follows the second link, and no name leaves its room."""
+    [first] = await _write(world, _note(_thing("hotpot", "steamboat")))
+    pot = _ids(first)["hotpot"]
+    [note] = await _write(world, _note(
+        _thing("火鍋", same_as=pot), cites="in-other", summary="They cooked at the table."),
+        shown=SHOWN | {pot})
+    [(name, own), (again, other)] = _both(note)
+    assert (name, again, other) == ("火鍋", "火鍋", pot) and own != pot
+    assert await _about(world, note["id"]) == sorted([own, pot])
+    assert {id_: (row.name, row.aliases) for id_, row in (await _things(world)).items()} == {
+        pot: ("hotpot", ["steamboat"]), own: ("火鍋", [])}
+    here, there = (["message", None, f"signal:{room}"] for room in (ROOM, OTHER_ROOM))
+    links = {row.dst_id: row.lineage for row in await _all(world, sa.select(EDGE).where(
+        EDGE.c.src_id == note["id"], EDGE.c.type == "about"))}
+    assert links[own] == [there] and sorted(links[pot]) == sorted([here, there])
+
+    service = world.service()
+
+    async def seen(reader: ReadingRoom, asked: RetrievalAnchors, how: str) -> tuple[set[str], str]:
+        more = {} if how == "retrieve" else {
+            "concerns": frozenset(), "as_of": None, "already_shown": frozenset(), "now": AT}
+        result = await getattr(service, how)(reader, asked, BOUNDS, **more)
+        return {row.graph_id for row in result.rows}, repr(result)
+
+    group = ReadingRoom("signal", ROOM, LiveRoom(frozenset({PERSON})))
+    others = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({OTHER})))
+    for reader, mine, not_mine, words in (
+        (others, {note["id"], own}, pot, ("hotpot", "steamboat")),
+        (group, {first["id"], pot}, own, ("火鍋",)),
+    ):
+        walked, text = await seen(reader, references(*mine), "retrieve")
+        assert mine <= walked and not_mine not in walked
+        assert not any(word in text for word in (*words, not_mine))
+        assert (await seen(reader, references(not_mine), "retrieve"))[0] == set()
+        found, _ = await seen(reader, RetrievalAnchors(exact_terms=words[:1]), "search")
+        assert not_mine not in found
+    # A pass that reads for the other room alone is answered with nothing of the group.
+    [answer] = await _write(
+        world, _note(_thing("火鍋", same_as=pot), cites="in-other"),
+        shown={"in-other", pot}, scope=replace(SCOPE, room=others))
+    assert len(_both(answer)) == 2 and "火鍋" in str(answer["neighbourhood"])
+    assert "hotpot" in str(note["neighbourhood"]), "the control: the whole unit may know both"
+    assert not any(word in str(answer) for word in ("hotpot", "steamboat"))
+    walked, _ = await seen(ALONE.room, references(note["id"]), "retrieve")
+    assert {own, pot} <= walked, "the control: who may know both is led from one to the other"
+
+
+@pytest.mark.parametrize("says, stays", [({}, 2), ({"entities": []}, 0)])
+async def test_a_revision_keeps_both_or_gives_up_both(world, says, stays):
+    [first] = await _write(world, _note(_thing("hotpot")))
+    pot = _ids(first)["hotpot"]
+    [note] = await _write(world, _note(_thing("火鍋", same_as=pot), cites="in-other"),
+                          shown=SHOWN | {pot})
+    change = _note(op="revise", base=note["id"], cites="in-other")
+    del change["entities"]
+    [again] = await _write(world, {**change, **says}, shown=SHOWN | {note["id"]})
+    links = await _all(world, sa.select(EDGE).where(
+        EDGE.c.src_id == again["id"], EDGE.c.type == "about"))
+    assert len(links) == stays
+    assert [len(row.lineage) for row in links if row.dst_id == pot] == [2] * (stays // 2)
 
 
 async def test_what_a_private_note_is_said_to_be_about_later_stays_private(world):
@@ -208,17 +302,50 @@ HELD = {"name": "pizza", "basis": "inferred", "reasoning": "deduced", "confidenc
         "exposure": "external", "origin_room": f"signal:{ROOM}", "lineage": SPOKEN}
 
 
-@pytest.mark.parametrize("other", [
-    {"origin_room": None}, {"exposure": "internal"},
-    {"lineage": [*SPOKEN, ["message", None, f"signal:{OTHER_ROOM}"]]},
-], ids=["room", "exposure", "lineage"])
-async def test_an_entry_that_differs_in_one_limit_alone_is_another_one(world, other):
+@pytest.mark.parametrize("other, used", [
+    ({"origin_room": None}, True),
+    ({"origin_room": f"signal:{OTHER_ROOM}"}, False),
+    ({"exposure": "internal"}, False),
+    ({"lineage": [*SPOKEN, ["message", None, f"signal:{OTHER_ROOM}"]]}, False),
+    ({"origin_room": None, "lineage": []}, False),
+], ids=["no room", "another room", "exposure", "lineage", "no source"])
+async def test_an_entry_is_used_where_no_limit_of_it_is_stricter(world, other, used):
     await world.entity("other", **{**HELD, **other})
-    [note] = await _write(
-        world, _note(_thing("pizza", "slices", same_as="other")), shown=SHOWN | {"other"})
+    [note] = await _write(world, _note(_thing("pizza", "slices")))
     things = await _things(world)
-    assert len(things) == 2 and _ids(note)["pizza"] != "other"
-    assert things["other"].aliases is None
+    assert (_ids(note)["pizza"] == "other") is used and len(things) == 2 - used
+    assert things["other"].aliases is None, "only one with the very same limits learns a name"
+
+
+async def test_an_internal_note_uses_an_entry_that_may_be_told_and_not_the_reverse(world):
+    await world.item("inside", person=PERSON, origin_room=f"signal:{ROOM}", exposure="internal")
+    [told] = await _write(world, _note(_thing("pizza")))
+    [inside] = await _write(world, _note(_thing("pizza"), _thing("wine"), cites="inside"),
+                            shown=SHOWN | {"inside"})
+    [again] = await _write(world, _note(_thing("wine"), cites="later"))
+    things = await _things(world)
+    assert _ids(inside)["pizza"] == _ids(told)["pizza"]
+    assert things[_ids(inside)["wine"]].exposure == "internal"
+    assert _ids(again)["wine"] != _ids(inside)["wine"]
+
+
+async def test_of_several_the_equal_one_is_taken_and_else_the_oldest(world):
+    for id_, days, more in (("b-older", 3, {"origin_room": None}), ("a-old", 2, {
+            "origin_room": None}), ("equal", 1, {})):
+        await world.entity(id_, **{**HELD, "asserted_at": AT - timedelta(days=days), **more})
+    [note] = await _write(world, _note(_thing("pizza")))
+    [wide] = await _write(world, _note(_thing("pizza"), citations=["in-group", "in-other"]))
+    assert _ids(note) == {"pizza": "equal"} and _ids(wide) == {"pizza": "b-older"}
+
+
+async def test_the_id_decides_before_the_name_and_the_name_before_another_name(world):
+    await world.entity("by-alias", **{**HELD, "name": "flatbread", "aliases": ["pizza"],
+                                      "asserted_at": AT - timedelta(days=1)})
+    await world.entity("by-name", **HELD)
+    [named] = await _write(world, _note(_thing("pizza")))
+    [given] = await _write(world, _note(_thing("pizza", same_as="by-alias")),
+                           shown=SHOWN | {"by-alias"})
+    assert (_both(named), _both(given)) == ([("pizza", "by-name")], [("pizza", "by-alias")])
 
 
 @pytest.mark.parametrize("how", ["replaced", "merged", "retired", "forgotten"])

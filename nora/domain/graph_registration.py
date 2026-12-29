@@ -9,7 +9,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
+from nora.domain.lineage import (
+    ACQUAINTANCE,
+    PLAY,
+    PRESENCE,
+    ROW,
+    SOCIAL,
+    Lineage,
+    LineageEntry,
+    message,
+    unresolved,
+)
 
 Exposure = Literal["external", "location", "internal", "operator"]
 SourceKind = Literal["page", "account", "place"]
@@ -84,6 +94,27 @@ def aggregate_graph_id(
 class InputScope:
     exposure: Exposure
     lineage: Lineage
+
+
+#: What is asked of its subject alone, wherever the row that carries it was written.
+_OF_ITS_SUBJECT = frozenset({PRESENCE, SOCIAL, PLAY, ACQUAINTANCE})
+
+
+def covers(held: InputScope, room: str | None, row: InputScope, its_room: str | None) -> bool:
+    """Whether everybody who may know `row`, written in `its_room`, may know `held`, written in
+    `room`. A `Clearance` asks for every room and every entry, so what asks for fewer is open to
+    all of them; what names no source, or one that only its own room can place, is not."""
+    if (held, room) == (row, its_room):
+        return True
+    entries = tuple(held.lineage.entries())
+    return (
+        EXPOSURE_ORDER.index(held.exposure) <= EXPOSURE_ORDER.index(row.exposure)
+        and room in {None, its_room, *(entry.origin for entry in row.lineage.entries())}
+        and row.lineage.union(held.lineage) == row.lineage
+        and any(entry.kind != ACQUAINTANCE for entry in entries)
+        and (room == its_room or all(
+            entry.origin is not None or entry.kind in _OF_ITS_SUBJECT for entry in entries))
+    )
 
 
 def inherited_scope(

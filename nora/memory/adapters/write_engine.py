@@ -53,7 +53,7 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
-from nora.memory.adapters.named_entities import call_it_too, entity_called, links_given_up
+from nora.memory.adapters.named_entities import call_it_too, entities_called, links_given_up
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_inventory
@@ -283,7 +283,7 @@ class SqlGraphWriteEngine:
         cited_by = data.source if isinstance(data, AddEdge) and data.type == "cites" else None
         support_claim = cited_by or (stored.id if decision.row.kind == "claim" else None)
         grade_target: RowData | None = None
-        joined: dict[str, str | None] = {}
+        joined: dict[str, list[str]] = {}
 
         async def before_write(conn: AsyncConnection) -> None:
             nonlocal grade_target
@@ -361,7 +361,8 @@ class SqlGraphWriteEngine:
             raise AdmissionUnavailableError(commit_uncertain=exc.commit_uncertain) from exc
         except DeliveryReadError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return replace(stored, trigger=row.get("trigger"), entities=tuple(joined.items()))
+        return replace(stored, trigger=row.get("trigger"), entities=tuple(
+            (name, id_) for name, ids in joined.items() for id_ in ids or (None,)))
 
 
 async def _weakened(
@@ -422,38 +423,54 @@ def _carried_links(proposal: Proposal) -> tuple[str, ...]:
 
 
 async def _join_entities(
-    conn: AsyncConnection, decision: Admitted, context: PassContext, joined: dict[str, str | None],
+    conn: AsyncConnection, decision: Admitted, context: PassContext, joined: dict[str, list[str]],
 ) -> Collection[str]:
-    """Link a claim to what it names, each ID into `joined`. Returns what a revision gives up."""
+    """Link a claim to what it names, the IDs into `joined`. Returns what a revision gives up."""
     claim, row = fields(decision.proposal), decision.row
     linked = {link.target for link in decision.links}
     said: dict[str, Any] = {
         "basis": "inferred", "reasoning": claim.reasoning, "confidence": claim.confidence}
     for one in decision.entities:
-        joined.setdefault(one.name, None)
-        known = None if one.refused else await entity_called(conn, row, one)
-        if one.refused or (not known.thing if known else not one.cites):
+        ids = joined.setdefault(one.name, [])
+        if one.refused:
             continue
-        # A new one has the limits of the claim and cites what the claim cites.
-        joined[one.name] = id_ = known.id if known else f"entity:{uuid4().hex}"
-        links = [] if known else [Link(type="cites", source=id_, target=c, **said)
-                                  for c in one.cites]
-        if id_ not in linked:
-            links.append(Link(type="about", source=row.id, target=id_, **said))
-        entity, edges = _serialize(Admitted(
-            CreateEntity(id=id_, scope=claim.scope, name=one.name, aliases=one.aliases, **said),
-            replace(row, id=id_, kind="entity", state="admitted", identities=()), tuple(links),
-        ), context)
+        known, given = await entities_called(conn, row, one)
+        if known and not known.thing:
+            continue
+        ends = [(end.id, InputScope(end.exposure, Lineage.from_json(end.lineage)))
+                for end in (known, given) if end]
         if known:
-            await call_it_too(conn, row.unit, known, one)
-        else:
+            await call_it_too(conn, row, known, one)
+        elif one.cites:  # A new one has the limits of the claim and cites what the claim cites.
+            id_ = f"entity:{uuid4().hex}"
+            entity, cites = _serialize(Admitted(
+                CreateEntity(id=id_, scope=claim.scope, name=one.name, aliases=one.aliases, **said),
+                replace(row, id=id_, kind="entity", state="admitted", identities=()),
+                tuple(Link(type="cites", source=id_, target=c, **said) for c in one.cites),
+            ), context)
             await register(conn, [entity])
             await conn.execute(sa.insert(ENTITY).values(entity))
-        await write_edges(conn, edges, {row.id: row.kind, id_: "entity"})
-        linked.add(id_)
+            await write_edges(conn, cites, {id_: "entity"})
+            ends.insert(0, (id_, InputScope(cast(Exposure, row.exposure), row.lineage)))
+        await write_edges(conn, [
+            _edge(row, Link(type="about", source=row.id, target=id_, **said), scope, context)
+            for id_, scope in ends if id_ not in linked], {row.id: row.kind})
+        ids.extend(id_ for id_, _ in ends if id_ not in ids)
+        linked.update(ids)
     if isinstance(claim, CreateClaim) and decision.base is not None:
         return await links_given_up(conn, claim, decision.base, linked)
     return ()
+
+
+def _edge(row: RowFacts, link: Link, held: InputScope, context: PassContext) -> dict[str, Any]:
+    """A link of `row`, with its limits and those that are `held` beside them."""
+    scope = inherited_scope((InputScope(cast(Exposure, row.exposure), row.lineage), held),
+                            build_lineage=Lineage(), minimum="external")
+    return {
+        **_stamp(context), **_link_values(link), "id": f"edge:{uuid4().hex}",
+        "unit": row.unit, "origin_room": row.origin_room, "identities": list(row.identities),
+        "exposure": scope.exposure, "lineage": scope.lineage.to_json(),
+    }
 
 
 async def _carry_inferred(
@@ -466,23 +483,11 @@ async def _carry_inferred(
         e.unit == head.unit, e.src_id == base, e.type == type_, e.state == "live",
         e.basis == "inferred", e.dst_id.not_in(given_up),
     ).with_for_update(read=True))
-    head_scope = InputScope(cast(Exposure, head.exposure), head.lineage)
-    edges = []
-    for old in rows.mappings():
-        old_scope = InputScope(old["exposure"], Lineage.from_json(old["lineage"]))
-        scope = inherited_scope(
-            (head_scope, old_scope), build_lineage=Lineage(), minimum="external",
-        )
-        link = Link(
-            type=type_, source=head.id, target=old["dst_id"], basis="inferred",
-            reasoning=old["reasoning"], confidence=old["confidence"],
-        )
-        edges.append({
-            **_stamp(context), **_link_values(link), "id": f"edge:{uuid4().hex}",
-            "unit": head.unit, "origin_room": head.origin_room, "identities": list(head.identities),
-            "exposure": scope.exposure,
-            "lineage": scope.lineage.to_json(),
-        })
+    edges = [_edge(head, Link(
+        type=type_, source=head.id, target=old["dst_id"], basis="inferred",
+        reasoning=old["reasoning"], confidence=old["confidence"],
+    ), InputScope(old["exposure"], Lineage.from_json(old["lineage"])), context)
+        for old in rows.mappings()]
     await write_edges(conn, edges, {head.id: head.kind})
 
 
