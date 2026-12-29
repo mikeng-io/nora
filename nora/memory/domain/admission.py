@@ -68,7 +68,7 @@ WriteRefusal = Literal[
     "untyped_condition", "duplicate_delivery", "already_delivered", "uncertain_prior",
     "not_this_delivery", "passive_commit_only", "citation_outside_pass", "no_later_delivery",
     "not_a_commit", "room_busy", "occasion_part", "no_answer_due", "not_written_here", "no_weekday",
-    "no_day", "asked_aloud",
+    "no_day", "asked_aloud", "names_a_person",
     LessonInventoryRefusal, "loosens_law", "check_unavailable", "already_graded", "private_words",
     skills.SkillEvidenceRefusal, skills.SkillInventoryRefusal, SightingRefusal, MatterRefusal,
 ]
@@ -181,7 +181,7 @@ def row_references(proposal: Proposal) -> frozenset[str]:
 def topic_targets(proposal: Proposal) -> tuple[str, ...]:
     data = fields(proposal)
     if not isinstance(data, (CreateClaim, CreateIntention)) or not data.citations:
-        return ()
+        return (data.target,) if isinstance(data, AddEdge) and data.type == "about" else ()
     return tuple(dict.fromkeys(
         link.target for link in data.links if link.type == "about" and link.source == data.id
     ))
@@ -217,12 +217,12 @@ def decide_admission(
         choices = []
         for topic in topics:
             topic_data = fields(topic)
-            if not isinstance(data, (CreateClaim, CreateIntention)) or (
-                not isinstance(topic_data, CreateEntity) or topic_data.id not in targets
-                or topic_data.id in available
-            ):
+            if (not isinstance(topic_data, CreateEntity) or topic_data.id not in targets
+                    or topic_data.id in available):
                 continue
-            evidence = admission._citations(data, data.kind)
+            evidence = (admission._get(data.source, "source", reason="illegal_endpoints"),) \
+                if isinstance(data, AddEdge) else admission._citations(
+                    data, cast(CreateClaim, data).kind)
             choice = admission.decide(topic, topic_evidence=evidence)
             choices.append(choice)
             available.add(choice.row.id)

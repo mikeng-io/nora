@@ -73,8 +73,8 @@ Three edge families never stand in for each other:
 | **draws on** | a claim or intention → another claim or intention | no: context or premise |
 
 An `about` edge is a retrieval index. It is computed with the row it indexes when code derives it from that row's identity
-pointers, and inferred when the model declares a subject: with a new row, or later in orient's link from an existing item or
-exchange to a row that already exists. Each stage's basis rule governs the row and its evidential and premise edges (`cites`,
+pointers, and inferred when the model declares a subject: with a new row, or in orient's link from an item or exchange to the
+things it names. Each stage's basis rule governs the row and its evidential and premise edges (`cites`,
 `draws on`, `rests on`, `serves`).
 
 **Support and dependency stay apart.** `cites` is evidential support: it gives a claim its strength and must trace to observed
@@ -84,18 +84,18 @@ every intention that rests on it is due for reconsideration.
 
 **The graph is only as good as its edges to every kind of entity.** Where all end at people and rooms, no matter leads to another.
 
-- **What a row names is an edge and not only a word or a field**, for every source alike: a talk, a picture, a post, a game, a
-  stay. What names it for certain, such as a game or a saved place, code joins; what people or a picture name, Nora joins with
-  `about`, once it is particular or comes again.
+- **What a row names is an edge and not only a word or a field**, for every source alike: a talk, a picture, a post, a game, a stay. What
+  names it for certain, such as a game or a saved place, code joins; what people or a picture name, Nora joins with `about`, once it is
+  particular or comes again. What only a forgotten or withdrawn row named goes with it.
+- **A thing is one entity for all who may know of it**, found by name or alias where [Clearance](../system/read-path.md) lets whoever may
+  read the row know of it. Else they get one of their own, and nobody is told of the other.
 - **Two edges say where an episode lies, and code derives both**: **at**, from an episode to its place, and **part of**, from a
   talk, a picture or an episode to the larger episode it lies in, by who and when. Each carries the limits of both its ends
   and is made again with its episode, so none outlives it.
-- **What one thing has to do with another is a claim about both**: that the question about the photo came of the dinner, or that
-  two delays have one cause. It is short, cites what shows it, can be wrong, and is a step of the [walk](retrieval.md#the-walk)
-  like any row.
+- **What one thing has to do with another is a claim about both**: that the question about the photo came of the dinner, or that two
+  delays have one cause. It is short, cites what shows it, can be wrong, and is a step of the [walk](retrieval.md#the-walk) like any row.
 
-The edge vocabulary is closed and reviewed: each type names its legal endpoint kinds. A new meaning is a reviewed edge type, never a
-new store.
+The edge vocabulary is closed and reviewed: each type names its legal endpoint kinds. A new meaning is a reviewed type, never a store.
 
 ## Scope
 

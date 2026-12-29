@@ -18,12 +18,14 @@ from nora.memory.adapters.admission_rows import GRAPH_TABLES, SqlAdmissionRows
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.adapters.matters import matters_like
+from nora.memory.adapters.named_things import talk_of, things_called
 from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
 from nora.memory.adapters.write_engine import SqlGraphWriteEngine, _lesson_inventory
 from nora.memory.domain.admission_ports import (
     AdmissionUnavailableError,
+    HeldThing,
     LessonChecker,
     NewMatter,
 )
@@ -31,6 +33,7 @@ from nora.memory.domain.admission_proposals import (
     CreateClaim,
     PassContext,
     RowFacts,
+    Thing,
 )
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory
@@ -65,6 +68,24 @@ class SqlAdmissionStore:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
         rows = await self.read(unit, frozenset(ids))
         return {id_: rows[id_] for id_ in ids if id_ in rows}
+
+    async def talk_of(self, unit: str, message: str) -> str | None:
+        try:
+            async with self._engine.connect() as conn:
+                return await talk_of(conn, unit, message)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def things_called(
+        self, unit: str, thing: Thing, source: str,
+    ) -> tuple[HeldThing, ...]:
+        try:
+            async with self._engine.connect() as conn:
+                found = await things_called(conn, unit, thing, source)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        rows = await self.read(unit, frozenset(found)) if found else {}
+        return tuple(HeldThing(rows[id_], linked) for id_, linked in found.items() if id_ in rows)
 
     async def waits_on_offer(self, unit: str, intention: str) -> bool:
         try:

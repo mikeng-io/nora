@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Collection, Iterable, Mapping
 from dataclasses import fields as data_fields
 from dataclasses import is_dataclass, replace
@@ -22,6 +23,7 @@ from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.events import IntentionEvents
 from nora.memory.app.lesson_review import LessonReview, SkillReview
+from nora.memory.app.named_things import link_things
 from nora.memory.domain.admission import (
     Admitted,
     Refusal,
@@ -52,6 +54,7 @@ from nora.memory.domain.admission_proposals import (
     CreateClaim,
     CreateIntention,
     IdentityAuthor,
+    LinkThings,
     MergeEntities,
     PassContext,
     Proposal,
@@ -94,6 +97,7 @@ _PROPOSAL_KINDS: dict[type, str] = {
     MergeEntities: "merge_entities",
     CloseIntention: "close_intention",
     AnswerDeed: "answer_deed",
+    LinkThings: "link_things",
 }
 
 
@@ -126,6 +130,7 @@ class AdmissionService:
             if lesson_review is not None and skill_rules is not None else None
         )
         self._metrics = metrics
+        self._naming = asyncio.Lock()  # Two calls at once would each make the same thing.
 
     @property
     def takes_events(self) -> bool:
@@ -256,7 +261,7 @@ class AdmissionService:
                         unknown.add(topic.base)
                     outcomes[pending.pop(topic.id)] = Unavailable(topic.id, commit_uncertain=True)
             if isinstance(outcome, Stored):
-                shown_ids.update((outcome.id, *outcome.other_deliveries))
+                shown_ids.update(outcome.rows)
                 for topic in related:
                     shown_ids.add(topic.id)
                     outcomes[pending.pop(topic.id)] = topic
@@ -315,9 +320,9 @@ class AdmissionService:
                 return Refusal("occasion_basis", "basis"), ()
             return await self._close(proposal, context, shown), ()
         if isinstance(proposal, AnswerDeed):
-            if context.occasion != "wake":
-                return Refusal("occasion_basis", "basis"), ()
             return await self._answer_deed(proposal, context, shown), ()
+        if isinstance(proposal, LinkThings):
+            return await self._link_things(proposal, context, shown, unknown), ()
         destinations = data.rooms if isinstance(data, CreateIntention) else ()
         if isinstance(data, CreateIntention) and destinations and (
             not isinstance(proposal, CreateIntention) or data.delivery_mode != "choose_moment"
@@ -415,6 +420,22 @@ class AdmissionService:
         if isinstance(outcome, Unavailable):
             return outcome, related
         return replace(stored, trigger=outcome.trigger), related
+
+    async def _link_things(
+        self, proposal: LinkThings, context: PassContext, shown: set[str], unknown: set[str],
+    ) -> Stored | Refusal | Unavailable:
+        async def admit(
+            edge: Proposal, may_name: set[str], made: tuple[Proposal, ...],
+        ) -> Stored | Refusal | Unavailable:
+            return (await self._try(edge, context, may_name, unknown, made))[0]
+
+        try:
+            async with self._naming:
+                return await link_things(
+                    proposal, context, shown, store=self._store, identity=self._identity,
+                    admit=admit)
+        except AdmissionUnavailableError:
+            return Unavailable(proposal.id, commit_uncertain=False)
 
     async def _same_matter(
         self, proposal: Proposal, choice: Admitted, context: PassContext,
@@ -614,6 +635,8 @@ class AdmissionService:
     async def _answer_deed(
         self, proposal: AnswerDeed, context: PassContext, shown: set[str],
     ) -> Stored | Refusal | Unavailable:
+        if context.occasion != "wake":
+            return Refusal("occasion_basis", "basis")
         if proposal.deed_id not in shown:
             return Refusal("citation_not_shown", "deed")
         for ref in proposal.written:

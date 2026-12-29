@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import Stored
 
 RECALL_LOOKUPS_DEFAULT = 10
@@ -120,3 +121,18 @@ def what_is_left(stored: Stored) -> str:
                   "that ID. If it is one of the people here, revise it with this ID as base and "
                   "give their person ID, or nora.")
     return " ".join(filter(None, (lacks, keeps, nobody)))
+
+
+def things_repair(outcome: Refusal, raw: object) -> str | None:
+    """What to do about a talk that could not be linked to its things."""
+    if not isinstance(raw, Mapping) or raw.get("op") != "link_things":
+        return None
+    if outcome.reason == "names_a_person":
+        return (f"{outcome.citation} is a person here. Leave them out and send the others again. "
+                "If it is a thing that shares their name, call it by its full name.")
+    if outcome.field == "source":
+        return "Give as source one talk, message, picture or post shown in this pass."
+    if outcome.reason == "invalid_field":
+        return ("Give source and things: one to eight, each with what (place, game or subject), "
+                "its name and, if people call it something else too, aliases.")
+    return None

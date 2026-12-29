@@ -374,11 +374,11 @@ class SqlMemoryIntake:
 async def _touches_of(
     conn: AsyncConnection, unit: str, targets: Sequence[str],
 ) -> tuple[str, ...]:
-    """The graph ids of the edits, reactions and deletion records of the targeted messages."""
+    """The graph ids of what hangs on the targeted messages, such as edits and pictures."""
     m = MESSAGES.c
     messages = sa.select(m.id).where(m.unit == unit, m.graph_id.in_(targets))
     found: list[str] = []
-    for source in TOUCH_SUPPORT_SOURCES:
+    for source in (*TOUCH_SUPPORT_SOURCES, "media_item"):
         c = METADATA.tables[source].c
         found += await conn.scalars(sa.select(c.graph_id).where(
             c.unit == unit, c.message_id.in_(messages), c.graph_id.is_not(None),

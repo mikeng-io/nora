@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Protocol
 
 from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
 from nora.memory.domain.admission import Refusal
-from nora.memory.domain.admission_proposals import CreateClaim, PassContext, RowFacts
+from nora.memory.domain.admission_proposals import CreateClaim, PassContext, RowFacts, Thing
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory
 from nora.memory.domain.skill_admission import DeedRecord, SkillInventory
@@ -41,6 +41,14 @@ class Stored:
     unknown_people: tuple[str, ...] = ()
     #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
+    #: Of a talk, picture or post: the things it is joined to now, by name and id, and those of
+    #: them that something else was about before.
+    things: tuple[tuple[str, str], ...] = ()
+    known: tuple[str, ...] = ()
+
+    @property
+    def rows(self) -> tuple[str, ...]:
+        return (self.id, *self.other_deliveries, *(id_ for _, id_ in self.things))
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +104,14 @@ class NewMatter:
     valid_to: datetime | None
 
 
+@dataclass(frozen=True, slots=True)
+class HeldThing:
+    """An entity that goes by a name, and whether a given talk is joined to it already."""
+
+    row: RowFacts
+    linked: bool
+
+
 class AdmissionStore(Protocol):
     @property
     def writes(self) -> GraphWriteEngine:
@@ -119,6 +135,17 @@ class AdmissionStore(Protocol):
     ) -> Mapping[str, RowFacts]:
         """The open matters of a unit that may be the same as a new one, the likeliest first, as of
         `at` or now."""
+        ...
+
+    async def talk_of(self, unit: str, message: str) -> str | None:
+        """The talk that holds a message now."""
+        ...
+
+    async def things_called(
+        self, unit: str, thing: Thing, source: str,
+    ) -> tuple[HeldThing, ...]:
+        """Every entity of the unit that goes by the name or an alias of `thing`, whoever may know
+        of it: first by its name, the oldest first. `source` is what is to be joined."""
         ...
 
     async def waits_on_offer(self, unit: str, intention: str) -> bool: ...

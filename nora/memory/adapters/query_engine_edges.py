@@ -62,6 +62,23 @@ def adjacent_ids(
     return sa.union(by_source, by_target).order_by("id").limit(cap + 1)
 
 
+def naming_ids(
+    unit: str, keys: tuple[str, ...], time: GraphReadTime, cap: int,
+) -> sa.Select[Any]:
+    """The newest links from talks, pictures and posts to the things among `keys`."""
+    c, thing, named = EDGE.c, ENTITY.c, REGISTRY.c
+    filters = [c.unit == unit, c.dst_id.in_(keys), c.type == "about", c.basis == "inferred",
+               c.state == "live", named.kind.in_(("item", "aggregate")),
+               sa.or_(thing.pointer_kind.is_(None), thing.pointer_kind == "source")]
+    at = sa.func.coalesce(c.occurred_at, c.asserted_at)
+    if time.event_ceiling is not None:
+        filters.append(at <= time.event_ceiling)
+    return sa.select(c.id).join(
+        ENTITY, sa.and_(thing.unit == c.unit, thing.id == c.dst_id),
+    ).join(REGISTRY, sa.and_(named.unit == c.unit, named.id == c.src_id),
+    ).where(*filters).order_by(at.desc(), c.id).limit(cap)
+
+
 async def adjacent_structure(
     conn: AsyncConnection, unit: str, keys: sa.CompoundSelect[Any], cap: int,
     time: GraphReadTime | None = None,
@@ -218,3 +235,24 @@ async def read_edges(
     if reuse is not None and not types and load_fan_out is None:
         reuse.remember_edges(keys, len(ids), rows, endpoint_rows)
     return GraphReadResult("ok", rows), endpoint_rows
+
+
+async def read_naming_edges(
+    read: "SqlGraphRead", endpoints: tuple[str, ...],
+) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
+    """What names the things among `endpoints`, for a read that was cut before it came to them."""
+    if read._time.system_at is not None:
+        return GraphReadResult("ok"), {}
+    started, deadline = monotonic(), asyncio.timeout_at(read._deadline)
+    try:
+        async with deadline:
+            ids = tuple(await read._conn.scalars(naming_ids(
+                read._unit, endpoints[:read._budget.anchors], read._time, read._budget.rows)))
+            admitted, connected = await read._admit_with_endpoints(ids)
+    except GraphReadError as exc:
+        return GraphReadResult("unavailable", cause=str(exc)), {}
+    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+        cause = statement_failure("read_naming_edges", exc, started, expired=deadline.expired())
+        return GraphReadResult("unavailable", cause=cause), {}
+    rows = tuple(read._structural_rows(admitted).values())
+    return GraphReadResult("ok", rows), read._structural_rows(connected)

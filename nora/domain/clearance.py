@@ -219,3 +219,9 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
 def for_nobody(groups: frozenset[str], players: frozenset[str] | None = None) -> Clearance:
     """For Nora thinking over one unit alone: its groups together, and no private chat."""
     return Clearance(groups, groups, unit=True, located=None, groups=groups, players=players)
+
+
+def for_the_units_own() -> Clearance:
+    """For whoever may be shown what was given to the whole unit, such as a post: no room, no place
+    and no play, for one of them may know of none."""
+    return Clearance(frozenset(), frozenset(), unit=True, players=frozenset())

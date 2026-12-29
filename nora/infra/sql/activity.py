@@ -15,6 +15,7 @@ from nora.domain.activity import (
     MAX_GAP_MS,
     MILESTONES_PER_HOUR,
     MIN_DURATION_SECONDS,
+    Activity,
     ActivityObservation,
     Event,
     Session,
@@ -35,6 +36,12 @@ from nora.infra.sql.source_health import SqlSourceHealthLog
 
 def digest(*parts: str) -> str:
     return hashlib.sha256(json.dumps(parts).encode()).hexdigest()
+
+
+def game_pointer(unit: str, title: str) -> str:
+    """The id of the entity that a unit's play of a game with this title is about."""
+    key = digest("playing", Activity("playing", title).canonical)
+    return pointer_id(unit, "source", json.dumps(("activity", key)))
 
 
 def instant(ms: int) -> datetime:

@@ -69,6 +69,7 @@
   {"module": "nora.infra.sql.graph_stimuli", "symbol": "_queue_replay_input", "action": "insert", "class": "running", "tables": {"graph_replay_ready_input": 1, "graph_replay_unknown_input": 1}},
   {"module": "nora.infra.sql.graph_stimuli", "symbol": "_queue_replay_input", "action": "update", "class": "running", "tables": {"graph_replay_unknown_input": 1}},
   {"module": "nora.infra.sql.graph_writes", "symbol": "register", "action": "insert", "class": "running", "tables": {"registry": 1}, "reason": "The store part. Moved with the write half of admission."},
+  {"module": "nora.infra.sql.graph_writes", "symbol": "unlink_withdrawn", "action": "update", "class": "running", "tables": {"edge": 2, "entity": 1}, "reason": "The store part. It takes back what only a forgotten or withdrawn row named."},
   {"module": "nora.infra.sql.graph_writes", "symbol": "write_edges", "action": "insert", "class": "running", "tables": {"edge": 1}, "reason": "The store part. Moved with the write half of admission."},
   {"module": "nora.infra.sql.history", "symbol": "copy_versions", "action": "insert", "class": "job", "tables": {"row_history": 1}},
   {"module": "nora.infra.sql.history", "symbol": "relink_versions", "action": "update", "class": "job", "tables": {"row_history": 1}},

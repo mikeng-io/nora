@@ -25,7 +25,7 @@ log = logging.getLogger("nora.agent.room")
 _WRAPPERS = "「」『』《》〈〉“”‘’\"'()（）[]【】 \t　"  # noqa: RUF001
 
 
-def _key(name: str) -> str:
+def name_key(name: str) -> str:
     """The one normalisation both sides of a name match go through."""
     return " ".join(str(name).strip(_WRAPPERS).split()).casefold()
 
@@ -55,7 +55,7 @@ class RoomView:
 
 def find_by_name(people, name: str) -> tuple[PersonRef, ...]:
     """Everyone of `people` who has that whole name. What acts on somebody asks this one."""
-    wanted = _key(name)
+    wanted = name_key(name)
     if not wanted:
         return ()
     return tuple(p for p in people if wanted in _names_of(p))
@@ -64,7 +64,7 @@ def find_by_name(people, name: str) -> tuple[PersonRef, ...]:
 def who_is_meant(people: Sequence[PersonRef], name: str) -> tuple[PersonRef, ...]:
     """For a read: whoever has that whole name, or with nobody, whose name has its words in a row,
     as a first name. Give in one call all who may be meant and may be named to the reader."""
-    if (whole := find_by_name(people, name)) or not (wanted := _key(name)):
+    if (whole := find_by_name(people, name)) or not (wanted := name_key(name)):
         return whole
     return tuple(p for p in people if any(f" {wanted} " in f" {n} " for n in _names_of(p)))
 
@@ -90,7 +90,7 @@ def _names_of(person: PersonRef) -> frozenset[str]:
     """Normalize aliases only within the caller's lookup scope."""
     full = " ".join(p for p in (person.first_name, person.last_name) if p)
     candidates = [person.name, person.first_name, person.last_name, full, *person.aliases]
-    return frozenset(key for c in candidates if (key := _key(c)))
+    return frozenset(key for c in candidates if (key := name_key(c)))
 
 
 def trigger_message_ids(
@@ -203,7 +203,7 @@ class Room:
     async def find(self, view: RoomView, name: str) -> tuple[PersonRef, ...]:
         """Resolve names and handles only within the room view. Count a person matched several ways
         once."""
-        bare = _key(name).removeprefix("@")
+        bare = name_key(name).removeprefix("@")
         owners: frozenset[str]
         if not bare:
             owners = frozenset()

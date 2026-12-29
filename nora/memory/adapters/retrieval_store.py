@@ -14,6 +14,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_edges import read_naming_edges
 from nora.memory.adapters.query_engine_evidence import later_evidence
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import (
@@ -34,6 +35,7 @@ from nora.memory.domain.query_engine import (
     GraphRow,
     SeedWindow,
 )
+from nora.memory.domain.registration import NAMING_SOURCES
 from nora.memory.domain.retrieval import (
     NEAR_ROWS,
     RETRIEVAL_TIMEOUT_SECONDS,
@@ -323,6 +325,11 @@ class _EngineRetrieval:
             return {}
         links, rows = await self._read.edge_batch(frontier)
         cause = _cause(links)
+        if links.stop is not None:
+            # People have so many edges that a read cut short may hold none of a thing beside them.
+            named, ends = await read_naming_edges(self._read, frontier)
+            _cause(named)
+            links, rows = replace(links, values=(*links.values, *named.values)), ends | rows
         if not links.values:
             return {anchor: Candidates(cause=cause) for anchor in frontier}
         by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
@@ -343,14 +350,16 @@ class _EngineRetrieval:
                     or rows[other].part == SIGHTING_PART  # Read beside its item.
                 ):
                     continue
-                # Item index edges connect the subject lookup to evidence.
-                # Walking them backwards from every item multiplies the frontier.
-                if edge.type == "about" and rows[start].kind == "item" and rows[other].pointer:
+                # Item index edges connect the subject lookup to evidence. Walking them backwards
+                # from every item multiplies the frontier, but for a game that a picture names.
+                if (edge.type == "about" and rows[start].kind == "item" and rows[other].pointer
+                        and not (rows[start].source in NAMING_SOURCES and _thing(rows[other]))):
                     continue
                 if rows[start].pointer is None or (
                     edge.target == start and edge.type == "about"
                     and (rows[other].kind in ("claim", "intention")
-                         or (start in self._identity_seeds and rows[other].kind == "item"))
+                         or (start in self._identity_seeds and rows[other].kind == "item")
+                         or (_thing(rows[start]) and rows[other].source in NAMING_SOURCES))
                 ):
                     by_anchor[start].add(other)
         return {
@@ -400,6 +409,11 @@ class _EngineRetrieval:
         return await load_selected(
             self._read, distances, already_shown, fan_out=self._bounds.fan_out,
         )
+
+
+def _thing(row: GraphRow) -> bool:
+    """Whether code made the entity for something people deal with, such as a game."""
+    return row.pointer is not None and row.pointer[0] == "source"
 
 
 def _cause(result: GraphReadResult) -> str | None:

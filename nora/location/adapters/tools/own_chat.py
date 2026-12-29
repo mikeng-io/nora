@@ -8,7 +8,7 @@ from functools import wraps
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nora.agent.room import _key, who_is_meant
+from nora.agent.room import name_key, who_is_meant
 from nora.agent.whereis import STALE_AFTER_MS, recorded_iso
 from nora.domain.api import MAX_PAGE_LIMIT, ReadOutcome
 from nora.domain.models import PersonRef
@@ -51,7 +51,7 @@ class _OwnChat:
         circles = await self._reader.read()
         viewer = await self._reader.viewer()
         people = {ref.person_id: ref for circle in circles for ref in circle.people}
-        name = _key(asked or "")
+        name = name_key(asked or "")
         if name in _ONESELF or name in self._deps._been_everyone:
             found = tuple(ref for ref in (people.get(viewer.person_id),) if ref is not None)
         else:
@@ -71,7 +71,7 @@ class _OwnChat:
 
     def _said_alone(self, asked: str | None, answer: dict[str, Any]) -> dict[str, Any]:
         """`answer`, and where everyone was asked about, that it is of the asker alone."""
-        if _key(asked or "") not in self._deps._been_everyone:
+        if name_key(asked or "") not in self._deps._been_everyone:
             return answer
         return {**answer, "note": (
             "This is of the person asking alone, not of everyone: say so. Somebody else is asked "

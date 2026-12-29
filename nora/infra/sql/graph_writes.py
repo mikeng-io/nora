@@ -11,13 +11,14 @@ from datetime import datetime
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.dialects.postgresql import ARRAY, insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.infra.sql.cognitive_graph_schema import EDGE, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, MEDIA_ITEM, REGISTRY
 from nora.infra.sql.cognitive_graph_store import dependent_claims
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema import MESSAGES
 from nora.memory import EDGES, basis_legal
 
 Row = Mapping[str, Any]
@@ -92,3 +93,36 @@ async def note_dependents(
 async def written_at(conn: AsyncConnection, at: datetime | None) -> datetime:
     """The time a write is at: the one it was given, or its transaction's."""
     return at or (await conn.execute(sa.select(sa.func.now()))).scalar_one()
+
+
+async def unlink_withdrawn(conn: AsyncConnection, unit: str, withdrawn: Sequence[str]) -> None:
+    """Take back what was withdrawn rows' own: the links to the things that they, the talk they
+    were said in or their pictures named, and each thing that nothing else is about."""
+    e, link, m, n, r = EDGE.c, EDGE.alias("link").c, MESSAGES.c, ENTITY.c, REGISTRY.c
+    ids = sa.func.unnest(sa.cast(list(withdrawn), ARRAY(sa.Text)))
+    # A talk goes on without the message, and nobody knows which message named what.
+    gone = sa.union(
+        sa.select(r.id).where(r.unit == unit, r.id.in_(sa.select(ids)),
+                              r.kind.in_(("item", "aggregate"))),
+        sa.select(e.src_id).where(e.unit == unit, e.dst_id.in_(sa.select(ids)),
+                                  e.type == "cites", e.writer == "SqlExchanges"),
+        sa.select(MEDIA_ITEM.c.graph_id).join(MESSAGES, m.id == MEDIA_ITEM.c.message_id).where(
+            m.unit == unit, m.graph_id.in_(sa.select(ids))),
+    ).cte("gone").prefix_with("MATERIALIZED", dialect="postgresql")
+    rows = tuple(await conn.scalars(sa.select(gone.c.id)))
+    named = set(await conn.scalars(sa.update(EDGE).where(
+        e.unit == unit, e.src_id.in_(rows), e.type == "about", e.basis == "inferred",
+        e.state == "live",
+    ).values(state="retired").returning(e.dst_id)))
+    if named:
+        # What stays, for something else names it too, leads no more to what is gone.
+        made = sa.select(n.id).where(n.unit == unit, n.id.in_(named), n.basis == "inferred")
+        await conn.execute(sa.update(EDGE).where(
+            e.unit == unit, e.src_id.in_(made), e.dst_id.in_(rows), e.type == "cites",
+            e.state == "live",
+        ).values(state="retired"))
+        await conn.execute(sa.update(ENTITY).where(
+            n.unit == unit, n.id.in_(named), n.basis == "inferred", n.state == "admitted",
+            ~sa.exists().where(link.unit == unit, link.dst_id == n.id, link.state == "live",
+                               link.type != "merged_into"),
+        ).values(state="retired"))

@@ -12,6 +12,7 @@ from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, CLAIM_SUPPORT, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.graph_writes import unlink_withdrawn
 from nora.infra.sql.schema import METADATA
 from nora.memory.adapters.support_revocation import claims_citing_revoked, derived_revoked
 from nora.memory.domain.graph import tally_claim_support
@@ -65,9 +66,10 @@ class SqlClaimSupport:
     async def rebuild_revoked(
         self, conn: AsyncConnection, unit: str, targets: Sequence[str], at: datetime,
     ) -> None:
-        """Recount direct and derived citations affected by an evidence revocation."""
+        """Recount what cites withdrawn evidence, and take back what it named."""
         for claim_id in await claims_citing_revoked(conn, unit, targets):
             await self.rebuild(unit=unit, claim_id=claim_id, at=at, conn=conn)
+        await unlink_withdrawn(conn, unit, targets)
 
 
 async def _cited_evidence(conn: AsyncConnection, unit: str, claim_id: str) -> list[RowData]:
