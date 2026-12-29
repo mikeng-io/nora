@@ -11,7 +11,7 @@ import aiohttp
 
 from nora.domain.media import MediaBytes, MediaRef
 from nora.domain.stream_read import read_limited
-from nora.platform.bridge.media import RefusedAddressError, get_bounded
+from nora.platform.bridge.media import fetch_bounded_media
 
 log = logging.getLogger("nora.platform.instagram.media")
 
@@ -73,32 +73,14 @@ class InstagramMediaSource:
         return await self._get(url)
 
     async def _get(self, url: str) -> MediaBytes:
-        try:
-            status, declared, data = await get_bounded(
-                url, allowed=lambda host: _host_allowed(host, self._host_suffixes),
-                timeout_seconds=self._timeout, max_bytes=self._max_bytes,
-            )
-            if status == 404:
-                return MediaBytes(available=False, reason="not_found")
-            if status != 200:
-                log.warning("instagram CDN: HTTP %s", status)
-                return MediaBytes(available=False, reason="unreachable")
-            if declared is not None and declared > self._max_bytes:
-                return MediaBytes(available=False, reason="too_large")
-        except RefusedAddressError:
-            log.warning("instagram CDN led to an address it may not be read from")
-            return MediaBytes(available=False, reason="bad_token")
-        except Exception as exc:                                   # noqa: BLE001
-            # Blind and narrowly scoped: every transport failure is the same
-            # answer to this caller, and the port forbids raising.
-            log.warning("instagram CDN unreachable: %s", type(exc).__name__)
-            return MediaBytes(available=False, reason="unreachable")
-
-        if len(data) > self._max_bytes:
-            # The declared length can be absent or wrong, so the real length is
-            # checked too.
-            return MediaBytes(available=False, reason="too_large")
-        return MediaBytes(available=True, data=data)
+        return await fetch_bounded_media(
+            url,
+            allowed=lambda host: _host_allowed(host, self._host_suffixes),
+            timeout_seconds=self._timeout,
+            max_bytes=self._max_bytes,
+            label="instagram CDN",
+            logger=log,
+        )
 
 
 async def _read_limited(stream: aiohttp.StreamReader, limit: int) -> bytes:

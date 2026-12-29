@@ -8,20 +8,15 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import dataclasses
-import json
 import logging
 import time
 from collections.abc import Callable, Iterable, Mapping
-from datetime import datetime
 from pathlib import Path
 from typing import Any, Protocol, cast
-from urllib.parse import urlsplit
 
-import aiohttp
 from aiohttp import web
 
 from nora.domain.models import ConversationTarget
-from nora.domain.observations import Operation
 from nora.domain.operation_records import OperationRecords
 from nora.domain.ports import (
     Mention,
@@ -30,63 +25,65 @@ from nora.domain.ports import (
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import telemetry as bt
-from nora.platform.bridge.admission import UnknownAccessDrops, admission_rev, unread_list
+from nora.platform.bridge.admission import UnknownAccessDrops, unread_list
 from nora.platform.bridge.custody import Custody, attached_file
-from nora.platform.bridge.envelope import (
-    Envelope,
-    canonical_source_key,
-    event_id,
-)
+from nora.platform.bridge.envelope import Envelope
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.operations import platform_effect
-from nora.platform.bridge.rehydrate import message_to_dict, observation_to_dict
-from nora.platform.bridge.service import (
-    ActionReply,
-    JournalPublisher,
-    admits_command,
-    commit_transition,
-    resolve_clockless_transition,
-)
+from nora.platform.bridge.service import ActionReply, JournalPublisher
 from nora.platform.bridge.serving import JOURNAL_BROKEN, Beside, bridge_part, health_parts
 from nora.web.v1 import HealthPart
 from nora.web.v1.services import Services
 
 from . import music_messages as m
 from .adapter import DiscordAdapter
+from .bridge_capture import (
+    MAX_ATTACHMENT_BYTES,
+    capture_attachments,
+    emit_observation,
+    journal_and_enqueue,
+    reaction_ledger_key,
+    upstream_identity,
+)
+from .bridge_observations import (
+    MAX_FRAME_FINGERPRINTS as _MAX_FRAME_FINGERPRINTS,
+)
+from .bridge_observations import (
+    emoji_key as _emoji_key,
+)
+from .bridge_observations import (
+    frame_key as _frame_key,
+)
+from .bridge_observations import (
+    iso_ms as _iso_ms,
+)
+from .bridge_observations import (
+    observation_events,
+    observation_identity,
+    pop_frame,
+    record_wire_frame,
+    wire_identity,
+)
 from .bridge_reads import DiscordReads
 from .channels import ClientChannelDirectory, Placement, event_channel
 from .command_acts import DiscordCommandActs
 from .discord_presence import DiscordPresence
 from .link_command import parse_discord_link_command
 from .listener import DiscordListener, token_refused
-from .media import DEFAULT_ATTACHMENT_HOSTS
 from .music_commands import people_in_voice, ready_step, resume_persisted_sessions
 from .music_commands import register as register_music_commands
 from .music_manager import MusicPlayerManager
 from .music_notify import ResolveMusicChannel
 from .music_tool_bridge import DiscordMusicToolBridge
 from .parser import (
-    parse_discord_channel_update,
     parse_discord_delete,
     parse_discord_edit,
-    parse_discord_member_add,
-    parse_discord_member_remove,
-    parse_discord_member_update,
     parse_discord_message,
     parse_discord_message_metadata,
     parse_discord_pin_message,
-    parse_discord_pins_update,
     parse_discord_poll_close,
     parse_discord_poll_definition,
-    parse_discord_poll_vote,
     parse_discord_reaction,
-    parse_discord_reaction_clear,
-    parse_discord_role_update,
-    parse_discord_scheduled_event,
-    parse_discord_scheduled_event_user,
-    parse_discord_thread_create,
-    parse_discord_thread_delete,
-    parse_discord_thread_update,
 )
 from .poll_action import create_poll
 from .react import DiscordReactor
@@ -101,141 +98,22 @@ OFFERS = frozenset({"send", "react", "edit", "show_typing", "poll"})
 #: The same as `OFFERS`, as the ledger's rows call them.
 ACTIONS = OFFERS - {"show_typing"} | {"typing"}
 
-# Inbound attachment custody: anything bigger than the capture pipeline would
-# accept anyway is not journaled bytes here.
-MAX_ATTACHMENT_BYTES = 32 * 1024 * 1024
-
-#: Cap on the wire-provenance fingerprint table — beyond it the buffer is cleared wholesale
-#: (provenance falls to the durable ledger) rather than grown without bound.
-_MAX_FRAME_FINGERPRINTS = 4096
 #: How long a close waits for what is being captured, such as a file that is still fetched.
 _CAPTURING_SECONDS = 2.0
 
-
-def _emoji_key(e: Any) -> str:
-    """Normalize raw and parsed emoji to name:id for custom or name for Unicode."""
-    if e is None:
-        return ""
-    if isinstance(e, Mapping):
-        name, eid = str(e.get("name") or ""), e.get("id")
-    else:
-        name, eid = str(getattr(e, "name", "") or ""), getattr(e, "id", None)
-    return f"{name}:{eid}" if eid else name
-
-
-def _iso_ms(value: Any) -> str:
-    """Use epoch milliseconds so wire timestamps match parsed callback times."""
-    try:
-        if hasattr(value, "timestamp"):
-            return str(int(value.timestamp() * 1000))
-        s = str(value or "")
-        if not s:
-            return ""
-        return str(int(datetime.fromisoformat(
-            s.replace("Z", "+00:00")).timestamp() * 1000))
-    except (ValueError, TypeError, OverflowError):
-        return ""
-
-
-def _frame_key(t: str, d: Mapping[str, Any]) -> tuple[str, ...] | None:
-    """Join parsed dispatches to raw frames by distinguishing fields in FIFO order."""
-    channel_id = str(d.get("channel_id") or "")
-    message_id = str(d.get("message_id") or "")
-    user_id = str(d.get("user_id") or "")
-    if t in ("MESSAGE_REACTION_ADD", "MESSAGE_REACTION_REMOVE"):
-        emoji = _emoji_key(d.get("emoji"))
-        if not (channel_id and message_id and user_id and emoji):
-            return None
-        rtype = d.get("type")
-        return (t, channel_id, message_id, user_id, emoji,
-                str(rtype if rtype is not None else 0))
-    if t in ("MESSAGE_POLL_VOTE_ADD", "MESSAGE_POLL_VOTE_REMOVE"):
-        answer = d.get("answer_id")
-        if not (channel_id and message_id and user_id and answer is not None):
-            return None
-        return (t, channel_id, message_id, user_id, str(answer))
-    if t == "MESSAGE_REACTION_REMOVE_ALL":
-        if not (channel_id and message_id):
-            return None
-        return (t, channel_id, message_id)
-    if t == "MESSAGE_REACTION_REMOVE_EMOJI":
-        emoji = _emoji_key(d.get("emoji"))
-        if not (channel_id and message_id and emoji):
-            return None
-        return (t, channel_id, message_id, emoji)
-    if t == "CHANNEL_PINS_UPDATE":
-        if not channel_id:
-            return None
-        return (t, channel_id, _iso_ms(d.get("last_pin_timestamp")))
-    if t == "MESSAGE_UPDATE":
-        mid = str(d.get("id") or "")
-        return (t, mid) if mid else None
-    if t == "THREAD_UPDATE":
-        oid = str(d.get("id") or "")
-        if not oid:
-            return None
-        meta = d.get("thread_metadata") or {}
-        return (t, oid, str(d.get("name") or ""),
-                str(meta.get("archived")), str(meta.get("locked")),
-                str(meta.get("auto_archive_duration")))
-    if t in ("THREAD_CREATE", "THREAD_DELETE"):
-        oid = str(d.get("id") or "")
-        return (t, oid) if oid else None
-    # Member, channel and role updates fold AFTER fields into the key, so a frame the SDK cache
-    # dropped is never claimed by a different-state update.
-    if t == "CHANNEL_UPDATE":
-        oid = str(d.get("id") or "")
-        if not oid:
-            return None
-        return (t, oid, str(d.get("name") or ""), str(d.get("topic") or ""),
-                str(d.get("position")), str(d.get("parent_id")))
-    if t in ("GUILD_MEMBER_ADD", "GUILD_MEMBER_REMOVE"):
-        uid = str((d.get("user") or {}).get("id") or "")
-        if not uid:
-            return None
-        return (t, str(d.get("guild_id") or ""), uid)
-    if t == "GUILD_MEMBER_UPDATE":
-        uid = str((d.get("user") or {}).get("id") or "")
-        if not uid:
-            return None
-        return (t, str(d.get("guild_id") or ""), uid,
-                str(d.get("nick") or ""),
-                ",".join(str(r) for r in d.get("roles") or ()))
-    if t == "GUILD_ROLE_UPDATE":
-        role = d.get("role") or {}
-        rid = str(role.get("id") or "")
-        if not rid:
-            return None
-        return (t, str(d.get("guild_id") or ""), rid,
-                str(role.get("name") or ""),
-                str(role.get("permissions") or ""))
-    if t in ("GUILD_SCHEDULED_EVENT_CREATE",
-             "GUILD_SCHEDULED_EVENT_DELETE"):
-        oid = str(d.get("id") or "")
-        return (t, oid) if oid else None
-    if t == "GUILD_SCHEDULED_EVENT_UPDATE":
-        oid = str(d.get("id") or "")
-        if not oid:
-            return None
-        # State-bearing like the other updates: fold the AFTER fields so a dispatch the SDK cache
-        # dropped is never claimed by a different update to the same event.
-        return (t, oid,
-                str(d.get("name") or ""),
-                str(d.get("status") or ""),
-                str(d.get("entity_type") or ""),
-                _iso_ms(d.get("scheduled_start_time")),
-                _iso_ms(d.get("scheduled_end_time")),
-                str(d.get("description") or ""),
-                str((d.get("entity_metadata") or {}).get("location") or ""),
-                str(d.get("channel_id") or ""))
-    if t in ("GUILD_SCHEDULED_EVENT_USER_ADD",
-             "GUILD_SCHEDULED_EVENT_USER_REMOVE"):
-        eid = str(d.get("guild_scheduled_event_id") or "")
-        uid = str(d.get("user_id") or "")
-        if not (eid and uid):
-            return None
-        return (t, eid, uid)
-    return None
+__all__ = [
+    "ACTIONS",
+    "MAX_ATTACHMENT_BYTES",
+    "OFFERS",
+    "PLATFORM",
+    "_MAX_FRAME_FINGERPRINTS",
+    "CaptureSink",
+    "DiscordBridge",
+    "DiscordRestActionService",
+    "_emoji_key",
+    "_frame_key",
+    "_iso_ms",
+]
 
 
 class CaptureSink(Protocol):
@@ -657,207 +535,42 @@ class DiscordBridge:
         async with self._capture_lock:
             await self._journal_and_enqueue(msg, payload)
 
-    # ---- Gateway wire provenance (`on_socket_raw_receive`) -------------------
+    # ---- Gateway wire provenance & capture delegation ------------------------
 
     async def _record_wire_frame(self, payload: Any) -> None:
         """Capture raw sequence numbers before the SDK strips them from parsed events."""
-        if isinstance(payload, (str, bytes)):
-            try:
-                payload = json.loads(payload)
-            except (ValueError, TypeError):
-                return
-        if not isinstance(payload, Mapping):
-            return
-        t = payload.get("t")
-        if not isinstance(t, str):
-            return
-        d = payload.get("d")
-        s = payload.get("s")
-        ws = getattr(self._client, "ws", None)
-        session = str(getattr(ws, "session_id", "") or "") if ws is not None else ""
-        if not isinstance(d, Mapping) or not isinstance(s, int) or not session:
-            return
-        fp = _frame_key(t, d)
-        if fp is None:
-            return
-        if len(self._frames) >= _MAX_FRAME_FINGERPRINTS:
-            # Losing provenance under a storm is honest — the events fall to
-            # the durable ledger; growing this dict without bound is not.
-            self._frames.clear()
-        # ScheduledEvent.user_count defaults to zero in discord.py even
-        # when the wire omitted it. Keep presence at the existing frame join.
-        frame = ((session, s, d.get("user_count"))
-                 if t.startswith("GUILD_SCHEDULED_EVENT_") else (session, s))
-        self._frames.setdefault(fp, []).append(frame)
+        record_wire_frame(self._frames, client=self._client, payload=payload)
 
-    def _pop_frame(
-        self, fp: tuple[str, ...] | None,
-    ) -> tuple[str, int] | None:
+    def _pop_frame(self, fp: tuple[str, ...] | None) -> tuple[str, int] | None:
         """Take the oldest matching frame or None if the socket missed it."""
-        if fp is None:
-            return None
-        queue = self._frames.get(fp)
-        if not queue:
-            return None
-        session, s, *_ = queue.pop(0)
-        if not queue:
-            self._frames.pop(fp, None)
-        return session, s
+        return pop_frame(self._frames, fp)
 
     def _wire_identity(self, kind: str, payload: Any) -> str | None:
         """Return the dispatch session and sequence, or None when no frame was captured."""
-        d = {
-            "channel_id": getattr(payload, "channel_id", None),
-            "message_id": getattr(payload, "message_id", None),
-            "user_id": getattr(payload, "user_id", None),
-            "emoji": getattr(payload, "emoji", None),
-            "type": getattr(getattr(payload, "type", 0), "value",
-                            getattr(payload, "type", 0)),
-        }
-        fp = _frame_key(
-            "MESSAGE_REACTION_REMOVE" if kind == "reaction_remove"
-            else "MESSAGE_REACTION_ADD", d)
-        frame = self._pop_frame(fp)
-        if frame is None:
-            return None
-        session, s = frame
-        return f"g:{session}:{s}"
-
-    # ---- upstream transition identity (docs/design/platform/README.md) ---------
+        return wire_identity(self._frames, kind, payload)
 
     def _reaction_ledger_key(self, msg: Any, raw: Any) -> str | None:
         """Return None for incomplete keys to avoid merging unrelated reactions."""
-        target = str(getattr(msg.touch.target, "message_id", "") or "")
-        emoji = str(getattr(msg.touch, "emoji", "") or "")
-        if not (target and emoji and msg.sender_id and msg.conversation_id):
-            return None
-        rtype = getattr(raw, "type", 0)
-        rtype = getattr(rtype, "value", rtype)
-        return (f"r:{msg.conversation_id}:{target}:{msg.sender_id}"
-                f":{emoji}:{rtype}")
+        return reaction_ledger_key(msg, raw)
 
     def _upstream_identity(
         self, kind: str, msg: Any, raw: Any,
     ) -> tuple[str | None, dict[str, Any] | None]:
         """Use proven revisions or durable state. Retain ambiguous events without guessing IDs."""
-        if msg.touch is not None:
-            if msg.touch.kind == "delete":
-                # A delete names the message it removes — the target IS the
-                # transition identity (it cannot fire twice legitimately).
-                return f"d:{msg.touch.target.message_id}", None
-            # Use Gateway sequence first because reactions carry no clock or revision themselves.
-            state = "remove" if msg.touch.removed else "add"
-            wire = self._wire_identity(
-                "reaction_remove" if msg.touch.removed else "reaction_add",
-                raw)
-            ledger_key = self._reaction_ledger_key(msg, raw)
-            if wire is not None:
-                if ledger_key is not None and self._journal is not None:
-                    # The wire revision IS the upstream identity; the ledger
-                    # records it so a later frame-less same-state callback
-                    # resolves to the identity this event committed under.
-                    return wire, commit_transition(
-                        self._journal, ledger_key, state, wire)
-                return wire, None
-            # Without a revision only same-state replay is identifiable. Changes may be delayed
-            # older transitions.
-            if ledger_key is not None and self._journal is not None:
-                identity, transition = resolve_clockless_transition(
-                    self._journal, ledger_key, state)
-                if identity is not None:
-                    return identity, transition
-                reason = ("no upstream sequence; cannot distinguish a new"
-                          " transition from reconnect replay")
-            else:
-                reason = ("no upstream sequence and no durable transition"
-                          " ledger")
-            return None, {
-                "kind": kind, "platform": PLATFORM,
-                "conversation_id": msg.conversation_id,
-                "target": str(getattr(
-                    msg.touch.target, "message_id", "") or ""),
-                "state": state, "received_ms": int(time.time() * 1000),
-                "reason": reason,
-            }
-        if msg.edit_of is not None:
-            # `parse_discord_edit` proves `edited_at` exists (it drops updates that carry none) —
-            # target + upstream edit timestamp is a real revision identity.
-            return f"e:{msg.edit_of.message_id}:{msg.timestamp}", None
-        return msg.message_id or f"{msg.sender_id}:{msg.timestamp}", None
+        return upstream_identity(
+            kind, msg, raw, frames=self._frames, journal=self._journal, platform=PLATFORM)
 
     async def _journal_and_enqueue(
         self, msg: Any, raw: Any, carried: Iterable[Any] = (),
     ) -> None:
         """Check room admission before custody so denied events leave no bytes."""
-        proj = self._projection()
-        self._unknown_access.judge(proj)
-        if not proj.get("enabled"):
-            return
-        if msg.conversation_id not in set(proj.get("rooms") or ()) and not admits_command(
-                proj, self._first_account, msg):
-            return
-        # No sink: drop the admitted event rather than write outside the durable collaborator.
-        if self._capture_sink is None:
-            return
-        kind = (
-            "message" if msg.edit_of is None and msg.touch is None
-            else ("edit" if msg.edit_of is not None else msg.touch.kind)
-        )
-        carried = list(carried)
-        # The ONE short producer root for this capture — created at the
-        # boundary, its context frozen onto the envelope BEFORE the
-        # journal append inside `capture` (docs/design/platform/README.md).
-        with bt.producer_span(PLATFORM, kind=kind) as carrier:
-            if self._custody_dir is not None:
-                with bt.operation_span("custody", platform=PLATFORM):
-                    await self._capture_attachments(msg, raw)
-            upstream, transition = self._upstream_identity(kind, msg, raw)
-            if upstream is None:
-                note = getattr(self._capture_sink, "note_ambiguous", None)
-                if note is not None:
-                    note(transition or {})
-                else:
-                    log.warning(
-                        "capture sink cannot retain an ambiguous event"
-                        " (kind=%s)", kind)
-                return
-            now = int(time.time() * 1000)
-            sk = canonical_source_key(
-                PLATFORM, self._account_key, msg.conversation_id, kind,
-                upstream)
-            env = Envelope(
-                platform=PLATFORM, account_key=self._account_key, kind=kind,
-                source_key=sk,
-                event_id=event_id(
-                    sk, key=self._correlation_key,
-                    key_version=self._key_version),
-                conversation_id=msg.conversation_id,
-                conversation_type=msg.conversation_type,
-                sender_id=msg.sender_id,
-                sender_name=msg.sender_name,
-                sent_ms=msg.timestamp or None,
-                received_ms=now, queued_ms=now,
-                time_quality="upstream" if msg.timestamp else "bridge_local",
-                message=message_to_dict(msg), attachments=(),
-                observation=(observation_to_dict(
-                    dataclasses.replace(carried[0], received_ms=now))
-                    if carried else None),
-                trace=dict(carrier),
-                admission_rev=admission_rev(proj))
-            # The transition ledger step commits ON this event's record.
-            ok = (await self._capture_sink.capture(
-                env, transition=transition) if transition is not None
-                else await self._capture_sink.capture(env))
-            # The envelope's message slot is taken — further observations this ONE source event
-            # produced travel obs-only under deterministic sub-keys of the event's proven identity.
-            for i, obs in enumerate(carried[1:], start=1):
-                await self._emit_observation(
-                    obs, upstream=f"{upstream}:obs:{i}",
-                    trace=dict(carrier), proj=proj)
-        if not ok:
-            log.warning("capture sink refused an admitted event (kind=%s)", kind)
-
-    # ---- platform observations (docs/design/platform/observations.md) ---------------
+        await journal_and_enqueue(
+            msg, raw, carried=carried, platform=PLATFORM, account_key=self._account_key,
+            correlation_key=self._correlation_key, key_version=self._key_version,
+            projection=self._projection, first_account=self._first_account,
+            unknown_access=self._unknown_access, capture_sink=self._capture_sink,
+            custody_dir=self._custody_dir, frames=self._frames, journal=self._journal,
+            logger=log)
 
     async def _emit_observation(
         self, obs: Any, *, upstream: str,
@@ -866,296 +579,27 @@ class DiscordBridge:
         proj: Mapping[str, Any] | None = None,
     ) -> bool:
         """Use message admission and journaling for observations, preserving guild scope."""
-        if proj is None:
-            proj = self._projection()
-            self._unknown_access.judge(proj)
-        if not proj.get("enabled") or self._capture_sink is None:
-            return False
-        conv = str(obs.scope.conversation_id)
-        rooms = {str(r) for r in (proj.get("rooms") or ())}
-        if "/" not in conv:
-            # The app admits configured conversations, not a new bare-guild
-            # room. Bind the native guild fact to each permitted room while
-            # preserving its guild object identity and declared source grain.
-            accepted = False
-            for room in sorted(r for r in rooms if r.startswith(f"{conv}/")):
-                scoped = dataclasses.replace(
-                    obs,
-                    scope=dataclasses.replace(obs.scope, conversation_id=room),
-                    coverage=dataclasses.replace(
-                        obs.coverage, covered=f"guild:{obs.coverage.covered}"))
-                sent = await self._emit_observation(
-                    scoped, upstream=upstream, transition=transition,
-                    trace=trace, proj=proj)
-                accepted = accepted or sent
-            return accepted
-        if conv not in rooms:
-            return False
-        now = int(time.time() * 1000)
-        o = dataclasses.replace(obs, received_ms=now)
-        sk = canonical_source_key(
-            PLATFORM, self._account_key, conv, obs.object_kind, upstream)
-        env = Envelope(
-            platform=PLATFORM, account_key=self._account_key,
-            kind=obs.object_kind, source_key=sk,
-            event_id=event_id(
-                sk, key=self._correlation_key,
-                key_version=self._key_version),
-            conversation_id=conv, conversation_type="group",
-            sender_id=obs.actor_id or "", sender_name=None,
-            sent_ms=obs.occurred_ms,
-            received_ms=now, queued_ms=now,
-            time_quality="upstream" if obs.occurred_ms else "bridge_local",
-            message=None,
-            observation=observation_to_dict(o), attachments=(),
-            trace=dict(trace or {}),
-            admission_rev=admission_rev(proj),
-        )
-        ok = (await self._capture_sink.capture(env, transition=transition)
-              if transition is not None
-              else await self._capture_sink.capture(env))
-        if not ok:
-            log.warning(
-                "capture sink refused an admitted event (kind=%s)",
-                obs.object_kind)
-        return ok
+        return await emit_observation(
+            obs, upstream=upstream, platform=PLATFORM, account_key=self._account_key,
+            correlation_key=self._correlation_key, key_version=self._key_version,
+            projection=self._projection, unknown_access=self._unknown_access,
+            capture_sink=self._capture_sink, logger=log,
+            transition=transition, trace=trace, proj=proj)
 
     def _observation_events(
         self, kind: str, payload: Any, parent: str | None = None,
     ) -> tuple[tuple[Any, dict[str, Any]], ...]:
         """Pair observations with frame fingerprints and durable transition keys."""
-        ak = self._account_key
-        if kind in ("poll_vote_add", "poll_vote_remove"):
-            added = kind == "poll_vote_add"
-            obs = parse_discord_poll_vote(
-                payload, own_id=self.self_id, account_key=ak, added=added,
-                room_channel_id=parent)
-            if obs is None:
-                return ()
-            fp = _frame_key(
-                "MESSAGE_POLL_VOTE_ADD" if added
-                else "MESSAGE_POLL_VOTE_REMOVE",
-                {"channel_id": getattr(payload, "channel_id", None),
-                 "message_id": getattr(payload, "message_id", None),
-                 "user_id": getattr(payload, "user_id", None),
-                 "answer_id": getattr(payload, "answer_id", None)})
-            ledger = (
-                f"pv:{obs.scope.conversation_id}"
-                f":{getattr(payload, 'message_id', '')}"
-                f":{getattr(payload, 'user_id', '')}"
-                f":{getattr(payload, 'answer_id', '')}")
-            return ((obs, {"fp": fp, "ledger_key": ledger,
-                           "state": "add" if added else "remove"}),)
-        if kind in ("reaction_clear_all", "reaction_clear_emoji"):
-            by_emoji = kind == "reaction_clear_emoji"
-            emoji = (str(getattr(payload, "emoji", "") or "")
-                     if by_emoji else "")
-            obs = parse_discord_reaction_clear(
-                payload, account_key=ak, emoji=emoji,
-                room_channel_id=parent)
-            if obs is None:
-                return ()
-            fp = _frame_key(
-                "MESSAGE_REACTION_REMOVE_EMOJI" if by_emoji
-                else "MESSAGE_REACTION_REMOVE_ALL",
-                {"channel_id": getattr(payload, "channel_id", None),
-                 "message_id": getattr(payload, "message_id", None),
-                 "emoji": getattr(payload, "emoji", None)})
-            ledger = (f"rc:{obs.scope.conversation_id}"
-                      f":{getattr(payload, 'message_id', '')}"
-                      f":{emoji or 'all'}")
-            return ((obs, {"fp": fp, "ledger_key": ledger,
-                           "state": "clear"}),)
-        if kind == "pins_update":
-            channel, last_pin = payload
-            obs = parse_discord_pins_update(
-                channel, last_pin, account_key=ak)
-            if obs is None:
-                return ()
-            fp = _frame_key("CHANNEL_PINS_UPDATE", {
-                "channel_id": getattr(channel, "id", None),
-                "last_pin_timestamp": last_pin})
-            cid = str(getattr(channel, "id", "") or "")
-            return ((obs, {"fp": fp,
-                           "fallback": f"u:pins:{cid}:{_iso_ms(last_pin)}"}),)
-        if kind == "thread_create":
-            obs = parse_discord_thread_create(payload, account_key=ak)
-            if obs is None:
-                return ()
-            tid = str(getattr(payload, "id", "") or "")
-            fp = _frame_key("THREAD_CREATE", {"id": tid})
-            return ((obs, {"fp": fp, "fallback": f"u:tcreate:{tid}"}),)
-        if kind == "thread_update":
-            data = getattr(payload, "data", None)
-            obs = parse_discord_thread_update(data, account_key=ak)
-            if obs is None:
-                return ()
-            fp = _frame_key("THREAD_UPDATE", data or {})
-            return ((obs, {"fp": fp,
-                           "fallback": ("u:" + "|".join(fp))
-                                      if fp else "u:tupdate:?"}),)
-        if kind == "thread_delete":
-            obs = parse_discord_thread_delete(payload, account_key=ak)
-            if obs is None:
-                return ()
-            tid = str(getattr(payload, "thread_id", "") or "")
-            fp = _frame_key("THREAD_DELETE", {"id": tid})
-            return ((obs, {"fp": fp, "fallback": f"u:tdelete:{tid}"}),)
-        if kind == "member_join":
-            obs = parse_discord_member_add(payload, account_key=ak)
-            if obs is None:
-                return ()
-            gid = str(getattr(getattr(payload, "guild", None), "id", "") or "")
-            uid = str(getattr(payload, "id", "") or "")
-            fp = _frame_key("GUILD_MEMBER_ADD",
-                            {"guild_id": gid, "user": {"id": uid}})
-            return ((obs, {"fp": fp, "ledger_key": f"member:{gid}:{uid}",
-                           "state": "join"}),)
-        if kind == "member_remove":
-            obs = parse_discord_member_remove(payload, account_key=ak)
-            if obs is None:
-                return ()
-            gid = str(getattr(payload, "guild_id", "") or "")
-            uid = str(getattr(getattr(payload, "user", None), "id", "") or "")
-            fp = _frame_key("GUILD_MEMBER_REMOVE",
-                            {"guild_id": gid, "user": {"id": uid}})
-            return ((obs, {"fp": fp, "ledger_key": f"member:{gid}:{uid}",
-                           "state": "leave"}),)
-        if kind == "member_update":
-            _before, after = payload
-            obs = parse_discord_member_update(after, account_key=ak)
-            if obs is None:
-                return ()
-            gid = str(getattr(getattr(after, "guild", None), "id", "") or "")
-            uid = str(getattr(after, "id", "") or "")
-            fp = _frame_key("GUILD_MEMBER_UPDATE", {
-                "guild_id": gid, "user": {"id": uid},
-                "nick": getattr(after, "nick", None) or "",
-                "roles": [str(getattr(r, "id", r)) for r in
-                          getattr(after, "roles", ()) or ()]})
-            return ((obs, {"fp": fp,
-                           "fallback": ("u:" + "|".join(fp))
-                                      if fp else f"u:mupdate:{uid}"}),)
-        if kind == "channel_update":
-            _before, after = payload
-            obs = parse_discord_channel_update(after, account_key=ak)
-            if obs is None:
-                return ()
-            fp = _frame_key("CHANNEL_UPDATE", {
-                "id": getattr(after, "id", None),
-                "name": getattr(after, "name", None),
-                "topic": getattr(after, "topic", None),
-                "position": getattr(after, "position", None),
-                "parent_id": getattr(after, "parent_id", None)})
-            return ((obs, {"fp": fp,
-                           "fallback": ("u:" + "|".join(fp))
-                                      if fp else "u:cupdate:?"}),)
-        if kind == "role_update":
-            _before, after = payload
-            obs = parse_discord_role_update(after, account_key=ak)
-            if obs is None:
-                return ()
-            gid = str(getattr(getattr(after, "guild", None), "id", "") or "")
-            fp = _frame_key("GUILD_ROLE_UPDATE", {
-                "guild_id": gid,
-                "role": {"id": getattr(after, "id", None),
-                         "name": getattr(after, "name", None),
-                         "permissions": str(getattr(
-                             getattr(after, "permissions", None),
-                             "value", "") or "")}})
-            return ((obs, {"fp": fp,
-                           "fallback": ("u:" + "|".join(fp))
-                                      if fp else "u:rupdate:?"}),)
-        if kind in ("scheduled_event_create", "scheduled_event_update",
-                    "scheduled_event_delete"):
-            after = payload[1] if kind == "scheduled_event_update" else payload
-            op: Operation = {"scheduled_event_create": "create",
-                             "scheduled_event_update": "revise",
-                             "scheduled_event_delete": "withdraw"}[kind]
-            eid = str(getattr(after, "id", "") or "")
-            t = {"scheduled_event_create": "GUILD_SCHEDULED_EVENT_CREATE",
-                 "scheduled_event_update": "GUILD_SCHEDULED_EVENT_UPDATE",
-                 "scheduled_event_delete": "GUILD_SCHEDULED_EVENT_DELETE"}[kind]
-            # Normalize SDK enum values and times like their wire counterparts so fingerprints
-            # match.
-            fp = _frame_key(t, {
-                "id": getattr(after, "id", None),
-                "name": getattr(after, "name", None),
-                "status": getattr(getattr(after, "status", None),
-                                  "value", None),
-                "entity_type": getattr(getattr(after, "entity_type", None),
-                                       "value", None),
-                "scheduled_start_time": getattr(after, "start_time", None),
-                "scheduled_end_time": getattr(after, "end_time", None),
-                "description": getattr(after, "description", None),
-                "entity_metadata": {
-                    "location": getattr(after, "location", None)},
-                "channel_id": getattr(after, "channel_id", None)})
-            frames = self._frames.get(fp) or []
-            count = frames[0][2] if frames and len(frames[0]) > 2 else None
-            obs = parse_discord_scheduled_event(
-                after, operation=op, account_key=ak, source_user_count=count)
-            if obs is None:
-                return ()
-            if op == "revise":
-                fallback = ("u:" + "|".join(fp)) if fp else f"u:se:revise:{eid}"
-            else:
-                fallback = f"u:se:{op}:{eid}"
-            return ((obs, {"fp": fp, "fallback": fallback}),)
-        if kind in ("scheduled_event_user_add", "scheduled_event_user_remove"):
-            ev, user = payload
-            obs = parse_discord_scheduled_event_user(
-                ev, user, added=kind == "scheduled_event_user_add",
-                account_key=ak)
-            if obs is None:
-                return ()
-            uid = str(getattr(user, "id", "") or "")
-            eid = str(getattr(ev, "id", "") or "")
-            t = ("GUILD_SCHEDULED_EVENT_USER_ADD"
-                 if kind == "scheduled_event_user_add"
-                 else "GUILD_SCHEDULED_EVENT_USER_REMOVE")
-            fp = _frame_key(t, {"guild_scheduled_event_id": getattr(ev, "id", None),
-                                "user_id": getattr(user, "id", None)})
-            return ((obs, {"fp": fp,
-                           "ledger_key": f"se:{eid}:{uid}",
-                           "state": "add" if "add" in kind else "remove"}),)
-        return ()
+        return observation_events(
+            kind, payload, own_id=self.self_id, account_key=self._account_key,
+            frames=self._frames, parent=parent)
 
     def _observation_identity(
         self, obs: Any, spec: dict[str, Any],
     ) -> tuple[str | None, dict[str, Any] | None, Any]:
         """A missing key retains ambiguous evidence rather than guessing a duplicate."""
-        frame = self._pop_frame(spec.get("fp"))
-        ledger_key = spec.get("ledger_key")
-        if frame is not None:
-            session, s = frame
-            upstream = f"g:{session}:{s}"
-            obs = dataclasses.replace(
-                obs, source_position=s,
-                revision_scope=f"discord.gateway_s.{session}",
-                source_revision=upstream)
-            if ledger_key and self._journal is not None:
-                return upstream, commit_transition(
-                    self._journal, ledger_key, spec["state"], upstream), obs
-            return upstream, None, obs
-        if ledger_key and self._journal is not None:
-            identity, transition = resolve_clockless_transition(
-                self._journal, ledger_key, spec["state"])
-            if identity is not None:
-                return identity, transition, obs
-            reason = ("no upstream sequence; cannot distinguish a new"
-                      " transition from reconnect replay")
-        elif ledger_key:
-            reason = "no upstream sequence and no durable transition ledger"
-        else:
-            return spec["fallback"], None, obs
-        return None, {
-            "kind": obs.object_kind, "platform": PLATFORM,
-            "conversation_id": obs.scope.conversation_id,
-            "target": str(getattr(obs.target, "message_id", "") or ""),
-            "state": spec.get("state", obs.operation),
-            "received_ms": int(time.time() * 1000),
-            "reason": reason}, obs
+        return observation_identity(
+            obs, spec, frames=self._frames, journal=self._journal, platform=PLATFORM)
 
     async def _capture_observation(self, kind: str, payload: Any) -> None:
         """Observation envelopes carry message=None and use frame or ledger identity."""
@@ -1197,35 +641,7 @@ class DiscordBridge:
 
     async def _capture_attachments(self, msg: Any, raw: Any) -> None:
         """Keep bounded, host-checked attachments by ID. Custody failure must not drop the event."""
-        if self._custody_dir is None:
-            return
-        for att in getattr(raw, "attachments", ()):
-            url = getattr(att, "url", "") or ""
-            if urlsplit(url).hostname not in DEFAULT_ATTACHMENT_HOSTS:
-                continue
-            size = getattr(att, "size", 0)
-            if isinstance(size, int) and size > MAX_ATTACHMENT_BYTES:
-                continue
-            key = str(getattr(att, "id", "") or "")
-            if not key:
-                continue
-            try:
-                async with (
-                    aiohttp.ClientSession(
-                        timeout=aiohttp.ClientTimeout(total=60)) as session,
-                    session.get(url) as resp,
-                ):
-                    if resp.status != 200:
-                        continue
-                    data = await resp.read()
-            except (TimeoutError, aiohttp.ClientError):
-                continue
-            if len(data) > MAX_ATTACHMENT_BYTES:
-                continue
-            try:
-                (self._custody_dir / key).write_bytes(data)
-            except OSError:
-                log.warning("attachment custody write failed for key %s", key)
+        await capture_attachments(self._custody_dir, raw, logger=log)
 
     # ---- HTTP surface --------------------------------------------------------
 
@@ -1374,4 +790,3 @@ class DiscordRestActionService:
         return OutboundQuote(
             ts=int(q.get("ts") or 0), author_id=str(q.get("author_id") or ""),
             platform_message_id=str(q["platform_message_id"]))
-

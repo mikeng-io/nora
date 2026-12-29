@@ -5,18 +5,16 @@ from __future__ import annotations
 
 import logging
 
-import aiohttp
-
 from ...domain.models import ConversationTarget
 from ...domain.ports import ReactionResult
+from .rpc import SignalRpcClient
 
 log = logging.getLogger("nora.signal.react")
 
 
 class SignalReactor:
     def __init__(self, base_url: str, *, timeout: float = 10.0) -> None:
-        self._base_url = base_url.rstrip("/")
-        self._timeout = aiohttp.ClientTimeout(total=timeout)
+        self._rpc_client = SignalRpcClient(base_url, timeout=timeout)
 
     async def react(
         self,
@@ -37,37 +35,30 @@ class SignalReactor:
             log.error("refusing to react without a target author and timestamp "
                       "(conversation=%s, id=%s)", target.conversation_id, request_id)
             return ReactionResult(ok=False)
-        payload = {
-            "jsonrpc": "2.0",
-            "method": "sendReaction",
-            "params": {
-                "groupId": target.conversation_id,
-                "emoji": emoji,
-                "targetAuthor": to_author,
-                "targetTimestamp": to_timestamp,
-                "remove": remove,
-            },
-            "id": request_id or "nora",
+        params = {
+            "groupId": target.conversation_id,
+            "emoji": emoji,
+            "targetAuthor": to_author,
+            "targetTimestamp": to_timestamp,
+            "remove": remove,
         }
-        return await self._rpc(
-            payload, target.conversation_id, request_id)
+        return await self._rpc(params, target.conversation_id, request_id)
 
     async def _rpc(
-        self, payload: dict, conversation_id: str, request_id: str,
+        self, params: dict, conversation_id: str, request_id: str,
     ) -> ReactionResult:
         """One JSON-RPC POST — `react` keeps the refusals and the payload."""
         conversation_id = conversation_id.replace("\r", "").replace("\n", "")
         request_id = request_id.replace("\r", "").replace("\n", "")
         try:
-            async with (
-                aiohttp.ClientSession(timeout=self._timeout) as session,
-                session.post(f"{self._base_url}/api/v1/rpc", json=payload) as resp,
-            ):
-                if resp.status != 200:
-                    log.warning("reaction failed: HTTP %s (conversation=%s, id=%s)",
-                                resp.status, conversation_id, request_id)
-                    return ReactionResult(ok=False)
-                body = await resp.json()
+            resp = await self._rpc_client.call(
+                "sendReaction", params, request_id=request_id or "nora",
+            )
+            if resp.status != 200:
+                log.warning("reaction failed: HTTP %s (conversation=%s, id=%s)",
+                            resp.status, conversation_id, request_id)
+                return ReactionResult(ok=False)
+            body = resp.body
         except Exception as exc:            # noqa: BLE001 — a reaction is decoration
             log.warning("reaction failed: %s (conversation=%s, id=%s)",
                         type(exc).__name__, conversation_id, request_id)

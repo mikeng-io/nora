@@ -368,6 +368,238 @@ def _target_author(fields: dict, *keys: str) -> str:
     return ""
 
 
+@dataclass(frozen=True)
+class _ObsContext:
+    scope: SourceScope
+    source: str
+    sent_ts: int
+    occurred: int | None
+    time_quality: TimeQuality
+
+    def make(self, **kwargs: Any) -> Observation:
+        # A sealed-sender event with all three source forms empty has no
+        # actor — `known` would demand an id there is not; the missing
+        # actor is explicit, never an empty-string identity.
+        return Observation(
+            scope=self.scope,
+            actor_id=self.source,
+            actor_status="known" if self.source else "not_supplied",
+            occurred_ms=self.occurred,
+            time_quality=self.time_quality,
+            **kwargs,
+        )
+
+    def poll_ref(self, author: str, target_ts: int) -> str:
+        if author:
+            return f"poll:{author}:{target_ts}"
+        return f"poll:unresolved:{self.source}:{self.sent_ts}:{target_ts}"
+
+
+def _positive_ts(value: Any) -> int | None:
+    """Require a positive integer timestamp for Signal target addressing."""
+    if isinstance(value, int) and not isinstance(value, bool) and value > 0:
+        return value
+    return None
+
+
+def _poll_observations(data: dict, ctx: _ObsContext) -> list[Observation]:
+    """Parse pollCreate, pollVote, and pollTerminate blocks from one Signal dataMessage."""
+    out: list[Observation] = []
+    poll = data.get("pollCreate")
+    if isinstance(poll, dict):
+        options = tuple(
+            (str(i), str(label) or "")
+            for i, label in enumerate(poll.get("options") or ())
+        )
+        if options and ctx.sent_ts:
+            out.append(ctx.make(
+                object_kind="poll", object_ref=ctx.poll_ref(ctx.source, ctx.sent_ts),
+                operation="create",
+                payload=PollPayload(
+                    question=str(poll.get("question") or ""),
+                    options=options,
+                    multi_select=bool(poll.get("allowMultiple")),
+                    anonymous=False, state="open",
+                    parent_ref=f"msg:{ctx.source}:{ctx.sent_ts}"),
+                target=EditTarget(sent_ts=ctx.sent_ts),
+                target_author_id=ctx.source))
+
+    vote = data.get("pollVote")
+    if isinstance(vote, dict):
+        target_ts = _positive_ts(vote.get("targetSentTimestamp"))
+        indexes = vote.get("optionIndexes")
+        # `voter_ref` is the envelope source — a vote with no voter
+        # identity is not a vote, whatever its target names.
+        if target_ts is not None and isinstance(indexes, list) and ctx.source:
+            author = _target_author(vote, "authorNumber", "authorUuid", "author")
+            out.append(ctx.make(
+                object_kind="poll", object_ref=ctx.poll_ref(author, target_ts),
+                operation="revise",
+                payload=PollPayload(
+                    voter_ref=ctx.source,
+                    selected=tuple(str(i) for i in indexes)),
+                target=EditTarget(sent_ts=target_ts),
+                target_author_id=author,
+                coverage=Coverage(
+                    complete=bool(author),
+                    gaps=() if author else ("target_author",),
+                    reason="" if author else "poll author not supplied")))
+
+    term = data.get("pollTerminate")
+    if isinstance(term, dict):
+        target_ts = _positive_ts(term.get("targetSentTimestamp"))
+        if target_ts is not None:
+            out.append(ctx.make(
+                object_kind="poll", object_ref=ctx.poll_ref(ctx.source, target_ts),
+                operation="revise",
+                payload=PollPayload(state="closed", close_ms=ctx.occurred),
+                target=EditTarget(sent_ts=target_ts),
+                target_author_id=ctx.source))
+    return out
+
+
+def _pin_observations(data: dict, ctx: _ObsContext) -> list[Observation]:
+    """Parse pinMessage and unpinMessage blocks from one Signal dataMessage."""
+    out: list[Observation] = []
+    for key, op in (("pinMessage", "add"), ("unpinMessage", "remove")):
+        pin = data.get(key)
+        if not isinstance(pin, dict):
+            continue
+        target_ts = _positive_ts(pin.get("targetSentTimestamp"))
+        if target_ts is None:
+            continue
+        duration = pin.get("pinDurationSeconds")
+        out.append(ctx.make(
+            object_kind="pin", object_ref="pin_set", operation=op,
+            payload=PinPayload(message=EditTarget(sent_ts=target_ts)),
+            target=EditTarget(sent_ts=target_ts),
+            target_author_id=_target_author(
+                pin, "targetAuthorNumber", "targetAuthorUuid", "targetAuthor"),
+            coverage=Coverage(
+                complete=duration is None,
+                gaps=("pin_duration_seconds",) if duration is not None else (),
+                reason=("pinDurationSeconds is delivered but the pin"
+                        " payload has no expiry slot")
+                if duration is not None else "")))
+    return out
+
+
+def _group_observations(data: dict, ctx: _ObsContext) -> list[Observation]:
+    """Parse adminDelete moderation and groupInfo UPDATE renames."""
+    out: list[Observation] = []
+    admin_delete = data.get("adminDelete")
+    if isinstance(admin_delete, dict):
+        target_ts = _positive_ts(admin_delete.get("targetSentTimestamp"))
+        if target_ts is not None:
+            author = _target_author(
+                admin_delete, "targetAuthorNumber", "targetAuthorUuid", "targetAuthor")
+            out.append(ctx.make(
+                object_kind="room", object_ref="group",
+                operation="revise",
+                payload=RoomPayload(fields={
+                    "moderation.admin_delete": {
+                        "target_sent_ts": target_ts,
+                        "target_author": author}}),
+                target=EditTarget(sent_ts=target_ts),
+                target_author_id=author))
+
+    group = data.get("groupInfo")
+    if isinstance(group, dict) and group.get("type") == "UPDATE":
+        name = group.get("groupName")
+        revision = group.get("revision")
+        if isinstance(name, str) and name:
+            positioned = isinstance(revision, int) and not isinstance(revision, bool)
+            out.append(ctx.make(
+                object_kind="room", object_ref="group",
+                operation="revise",
+                payload=RoomPayload(fields={"name": name}),
+                source_revision=str(revision) if positioned else None,
+                source_position=revision if positioned else None,
+                revision_scope="signal.group_revision" if positioned else ""))
+    return out
+
+
+def _contact_observations(data: dict, ctx: _ObsContext) -> list[Observation]:
+    """Parse shared contact cards without copying internal platform IDs."""
+    out: list[Observation] = []
+    for i, contact in enumerate(data.get("contacts") or ()):
+        if not isinstance(contact, dict):
+            continue
+        # signal-cli 0.14.7 supplies contact name components without a preassembled display
+        # field.
+        raw_name = contact.get("name")
+        contact_name = raw_name if isinstance(raw_name, dict) else {}
+        display = " ".join(
+            str(contact_name[k]) for k in
+            ("prefix", "given", "middle", "family", "suffix")
+            if isinstance(contact_name.get(k), str) and contact_name[k])
+        if not display:
+            nickname = contact_name.get("nickname")
+            display = nickname if isinstance(nickname, str) else ""
+        metadata: dict[str, Any] = {
+            k: v for k, v in (
+                ("display_name", display or None),
+                ("organization", contact.get("organization")))
+            if isinstance(v, str) and v}
+        # Keep shared phone and email fields on the card and exclude internal platform IDs.
+        phones = [str(p.get("value")) for p in contact.get("phone") or ()
+                  if isinstance(p, dict) and p.get("value")][:8]
+        if phones:
+            metadata["phones"] = phones
+        emails = [str(e.get("value")) for e in contact.get("email") or ()
+                  if isinstance(e, dict) and e.get("value")][:8]
+        if emails:
+            metadata["emails"] = emails
+        out.append(ctx.make(
+            object_kind="artifact",
+            object_ref=f"contact:{ctx.source}:{ctx.sent_ts}:{i}", operation="create",
+            payload=ArtifactPayload(
+                artifact_kind="contact", metadata=metadata, custody="declared"),
+            target=EditTarget(sent_ts=ctx.sent_ts),
+            target_author_id=ctx.source))
+    return out
+
+
+def _preview_observations(data: dict, ctx: _ObsContext) -> list[Observation]:
+    """Parse declared link previews attached to a Signal message."""
+    out: list[Observation] = []
+    for i, preview in enumerate(data.get("previews") or ()):
+        if not isinstance(preview, dict):
+            continue
+        metadata = {
+            k: v for k, v in (("url", preview.get("url")),
+                              ("title", preview.get("title")))
+            if isinstance(v, str) and v}
+        out.append(ctx.make(
+            object_kind="artifact",
+            object_ref=f"preview:{ctx.source}:{ctx.sent_ts}:{i}", operation="create",
+            payload=ArtifactPayload(
+                artifact_kind="link_preview", metadata=metadata,
+                custody="declared", preview=True),
+            target=EditTarget(sent_ts=ctx.sent_ts),
+            target_author_id=ctx.source))
+    return out
+
+
+def _message_metadata_observation(data: dict, ctx: _ObsContext) -> Observation | None:
+    """Parse disappearing-message timers and view-once flags."""
+    expires = data.get("expiresInSeconds")
+    expires_ms = (
+        expires * 1000
+        if isinstance(expires, int) and not isinstance(expires, bool) and expires > 0
+        else None
+    )
+    view_once = data.get("viewOnce") is True
+    if expires_ms is None and not view_once:
+        return None
+    return ctx.make(
+        object_kind="message_metadata",
+        object_ref=f"msg:{ctx.source}:{ctx.sent_ts}", operation="create",
+        payload=MessageMetadataPayload(
+            expires_in_ms=expires_ms,
+            view_once=True if view_once else None))
+
+
 def parse_observations(
     event: dict, *, own_account: str, account_key: str,
 ) -> ParsedObservations | None:
@@ -391,198 +623,25 @@ def parse_observations(
         sent_ts = _source_ts(env, data)
         occurred = sent_ts or None
         time_quality: TimeQuality = "upstream" if occurred is not None else "unknown"
-        scope = SourceScope(
-            platform="signal", account_key=account_key,
-            conversation_id=str(group_id))
-        out: list[Observation] = []
-
-        def _ts(value: Any) -> int | None:
-            """Require a positive integer timestamp for Signal target addressing."""
-            if isinstance(value, int) and not isinstance(value, bool) and value > 0:
-                return value
-            return None
-
-        def _obs(**kwargs: Any) -> None:
-            # A sealed-sender event with all three source forms empty has no
-            # actor — `known` would demand an id there is not; the missing
-            # actor is explicit, never an empty-string identity.
-            out.append(Observation(
-                scope=scope, actor_id=source,
-                actor_status="known" if source else "not_supplied",
-                occurred_ms=occurred, time_quality=time_quality, **kwargs))
-
-        def _poll_ref(author: str, target_ts: int) -> str:
-            if author:
-                return f"poll:{author}:{target_ts}"
-            return f"poll:unresolved:{source}:{sent_ts}:{target_ts}"
-
-        poll = data.get("pollCreate")
-        if isinstance(poll, dict):
-            options = tuple((str(i), str(label) or "")
-                            for i, label in enumerate(
-                                poll.get("options") or ()))
-            if options and sent_ts:
-                _obs(object_kind="poll", object_ref=_poll_ref(source, sent_ts),
-                     operation="create",
-                     payload=PollPayload(
-                         question=str(poll.get("question") or ""),
-                         options=options,
-                         multi_select=bool(poll.get("allowMultiple")),
-                         anonymous=False, state="open",
-                         parent_ref=f"msg:{source}:{sent_ts}"),
-                     target=EditTarget(sent_ts=sent_ts),
-                     target_author_id=source)
-
-        vote = data.get("pollVote")
-        if isinstance(vote, dict):
-            target_ts = _ts(vote.get("targetSentTimestamp"))
-            indexes = vote.get("optionIndexes")
-            # `voter_ref` is the envelope source — a vote with no voter
-            # identity is not a vote, whatever its target names.
-            if (target_ts is not None and isinstance(indexes, list)
-                    and source):
-                author = _target_author(
-                    vote, "authorNumber", "authorUuid", "author")
-                _obs(object_kind="poll", object_ref=_poll_ref(author, target_ts),
-                     operation="revise",
-                     payload=PollPayload(
-                         voter_ref=source,
-                         selected=tuple(str(i) for i in indexes)),
-                     target=EditTarget(sent_ts=target_ts),
-                     target_author_id=author,
-                     coverage=Coverage(
-                         complete=bool(author),
-                         gaps=() if author else ("target_author",),
-                         reason="" if author else "poll author not supplied"))
-
-        term = data.get("pollTerminate")
-        if isinstance(term, dict):
-            target_ts = _ts(term.get("targetSentTimestamp"))
-            if target_ts is not None:
-                _obs(object_kind="poll", object_ref=_poll_ref(source, target_ts),
-                     operation="revise",
-                     payload=PollPayload(state="closed", close_ms=occurred),
-                     target=EditTarget(sent_ts=target_ts),
-                     target_author_id=source)
-
-        for key, op in (("pinMessage", "add"), ("unpinMessage", "remove")):
-            pin = data.get(key)
-            if not isinstance(pin, dict):
-                continue
-            target_ts = _ts(pin.get("targetSentTimestamp"))
-            if target_ts is None:
-                continue
-            duration = pin.get("pinDurationSeconds")
-            _obs(object_kind="pin", object_ref="pin_set", operation=op,
-                 payload=PinPayload(message=EditTarget(sent_ts=target_ts)),
-                 target=EditTarget(sent_ts=target_ts),
-                 target_author_id=_target_author(
-                     pin, "targetAuthorNumber", "targetAuthorUuid",
-                     "targetAuthor"),
-                 coverage=Coverage(
-                     complete=duration is None,
-                     gaps=(("pin_duration_seconds",)
-                           if duration is not None else ()),
-                     reason=("pinDurationSeconds is delivered but the pin"
-                             " payload has no expiry slot")
-                     if duration is not None else ""))
-
-        admin_delete = data.get("adminDelete")
-        if isinstance(admin_delete, dict):
-            target_ts = _ts(admin_delete.get("targetSentTimestamp"))
-            if target_ts is not None:
-                author = _target_author(
-                    admin_delete, "targetAuthorNumber", "targetAuthorUuid",
-                    "targetAuthor")
-                _obs(object_kind="room", object_ref="group",
-                     operation="revise",
-                     payload=RoomPayload(fields={
-                         "moderation.admin_delete": {
-                             "target_sent_ts": target_ts,
-                             "target_author": author}}),
-                     target=EditTarget(sent_ts=target_ts),
-                     target_author_id=author)
-
-        group = data.get("groupInfo")
-        if isinstance(group, dict) and group.get("type") == "UPDATE":
-            name = group.get("groupName")
-            revision = group.get("revision")
-            if isinstance(name, str) and name:
-                positioned = isinstance(revision, int) and not isinstance(
-                    revision, bool)
-                _obs(object_kind="room", object_ref="group",
-                     operation="revise",
-                     payload=RoomPayload(fields={"name": name}),
-                     source_revision=(str(revision) if positioned else None),
-                     source_position=(revision if positioned else None),
-                     revision_scope=("signal.group_revision"
-                                     if positioned else ""))
-
-        for i, contact in enumerate(data.get("contacts") or ()):
-            if not isinstance(contact, dict):
-                continue
-            # signal-cli 0.14.7 supplies contact name components without a preassembled display
-            # field.
-            raw_name = contact.get("name")
-            contact_name = raw_name if isinstance(raw_name, dict) else {}
-            display = " ".join(
-                str(contact_name[k]) for k in
-                ("prefix", "given", "middle", "family", "suffix")
-                if isinstance(contact_name.get(k), str) and contact_name[k])
-            if not display:
-                nickname = contact_name.get("nickname")
-                display = nickname if isinstance(nickname, str) else ""
-            metadata: dict[str, Any] = {
-                k: v for k, v in (
-                    ("display_name", display or None),
-                    ("organization", contact.get("organization")))
-                if isinstance(v, str) and v}
-            # Keep shared phone and email fields on the card and exclude internal platform IDs.
-            phones = [str(p.get("value")) for p in
-                      contact.get("phone") or ()
-                      if isinstance(p, dict) and p.get("value")][:8]
-            if phones:
-                metadata["phones"] = phones
-            emails = [str(e.get("value")) for e in
-                      contact.get("email") or ()
-                      if isinstance(e, dict) and e.get("value")][:8]
-            if emails:
-                metadata["emails"] = emails
-            _obs(object_kind="artifact",
-                 object_ref=f"contact:{source}:{sent_ts}:{i}", operation="create",
-                 payload=ArtifactPayload(
-                     artifact_kind="contact", metadata=metadata,
-                     custody="declared"),
-                 target=EditTarget(sent_ts=sent_ts),
-                 target_author_id=source)
-
-        for i, preview in enumerate(data.get("previews") or ()):
-            if not isinstance(preview, dict):
-                continue
-            metadata = {
-                k: v for k, v in (("url", preview.get("url")),
-                                  ("title", preview.get("title")))
-                if isinstance(v, str) and v}
-            _obs(object_kind="artifact",
-                 object_ref=f"preview:{source}:{sent_ts}:{i}", operation="create",
-                 payload=ArtifactPayload(
-                     artifact_kind="link_preview", metadata=metadata,
-                     custody="declared", preview=True),
-                 target=EditTarget(sent_ts=sent_ts),
-                 target_author_id=source)
-
-        expires = data.get("expiresInSeconds")
-        view_once = data.get("viewOnce") is True
-        if (isinstance(expires, int) and not isinstance(expires, bool)
-                and expires > 0) or view_once:
-            _obs(object_kind="message_metadata",
-                 object_ref=f"msg:{source}:{sent_ts}", operation="create",
-                 payload=MessageMetadataPayload(
-                     expires_in_ms=(expires * 1000 if isinstance(
-                         expires, int) and not isinstance(expires, bool)
-                         and expires > 0 else None),
-                     view_once=True if view_once else None))
-
+        ctx = _ObsContext(
+            scope=SourceScope(
+                platform="signal", account_key=account_key,
+                conversation_id=str(group_id)),
+            source=source,
+            sent_ts=sent_ts,
+            occurred=occurred,
+            time_quality=time_quality,
+        )
+        out: list[Observation] = [
+            *_poll_observations(data, ctx),
+            *_pin_observations(data, ctx),
+            *_group_observations(data, ctx),
+            *_contact_observations(data, ctx),
+            *_preview_observations(data, ctx),
+        ]
+        meta = _message_metadata_observation(data, ctx)
+        if meta is not None:
+            out.append(meta)
         if not out:
             return None
         return ParsedObservations(

@@ -9,12 +9,11 @@ import re
 from collections.abc import Awaitable, Callable, Mapping
 from typing import Any
 
-import aiohttp
-
 from ...domain.models import ConversationTarget
 from ...domain.polls import LIMITS
 from ...domain.utf16 import utf16_len
 from ..bridge.service import ActionReply
+from .rpc import SignalRpcClient
 from .send import _sent_timestamp
 
 log = logging.getLogger("nora.signal.poll")
@@ -31,12 +30,11 @@ class SignalPolls:
         capture: Callable[[dict[str, Any]], Awaitable[None]],
         ledger: Any, account_key: str, timeout: float = 10.0,
     ) -> None:
-        self._base_url = base_url.rstrip("/")
+        self._rpc_client = SignalRpcClient(base_url, timeout=timeout)
         self._account = account
         self._capture = capture
         self._ledger = ledger
         self._account_key = account_key
-        self._timeout = aiohttp.ClientTimeout(total=timeout)
 
     async def __call__(
         self, op: str, target: ConversationTarget, r: Mapping[str, Any], action_id: str,
@@ -90,15 +88,11 @@ class SignalPolls:
         self, method: str, params: dict[str, Any], action_id: str,
     ) -> tuple[ActionReply, int | None]:
         """A 429 is a definite refusal; any other failure may still have been sent."""
-        payload = {"jsonrpc": "2.0", "method": method, "params": params, "id": action_id}
         try:
-            async with (
-                aiohttp.ClientSession(timeout=self._timeout) as session,
-                session.post(f"{self._base_url}/api/v1/rpc", json=payload) as resp,
-            ):
-                if resp.status == 429:
-                    return ActionReply("rejected", kind="rate_limited", message=method), None
-                body = await resp.json() if resp.status == 200 else None
+            resp = await self._rpc_client.call(method, params, request_id=action_id)
+            if resp.status == 429:
+                return ActionReply("rejected", kind="rate_limited", message=method), None
+            body = resp.body if resp.status == 200 else None
         except Exception as exc:  # noqa: BLE001 — the daemon may have sent before the answer broke
             log.error("%s failed: %s (id=%s)", method, type(exc).__name__, action_id)
             return ActionReply("uncertain", kind="transport", message=type(exc).__name__), None
