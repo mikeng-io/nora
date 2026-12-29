@@ -1,5 +1,6 @@
 """Exchange registration, citation, indexing and eviction on generated Postgres data."""
 
+import asyncio
 from datetime import UTC, datetime
 
 import pytest
@@ -200,6 +201,58 @@ async def test_an_edit_forgotten_by_its_own_id_leaves_its_exchanges_text(engine,
     assert f"Generated forgotten words {edits - 1}" not in text
     expected = "Generated first words" if edits == 1 else "Generated forgotten words 0"
     assert text.endswith(expected)
+
+
+class _WaitsAfterAnEdit:
+    """The registration, held after an edit's planes until a message waits for a lock."""
+
+    def __init__(self, registration, engine):
+        self._registration, self._engine = registration, engine
+        self.reached = asyncio.Event()
+
+    def __getattr__(self, name):
+        return getattr(self._registration, name)
+
+    async def planes(self, conn, table, **given):
+        planes = await self._registration.planes(conn, table, **given)
+        if table.name == "message_edit":
+            self.reached.set()
+            async with self._engine.connect() as watch:
+                while not await watch.scalar(sa.text(
+                    "SELECT count(*) FROM pg_stat_activity"
+                    " WHERE datname = current_database() AND wait_event_type = 'Lock'",
+                )):
+                    await watch.rollback()
+                    await asyncio.sleep(0.01)
+        return planes
+
+
+async def test_an_edit_and_a_message_never_lock_each_other_out(engine):
+    """In a unit whose messages are older than its own row, both write that row first."""
+    from dataclasses import replace
+
+    from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
+    from nora.infra.sql.record_store import SqlRecordStore
+
+    registration = _registration()
+    first = _Writer(engine, registration)._message()
+    store = SqlRecordStore(engine, registration=registration)
+    said = await store.append(message=first)
+    async with engine.begin() as conn:
+        row = await conn.scalar(sa.select(ENTITY.c.id).where(ENTITY.c.pointer_kind == "unit"))
+        await conn.execute(sa.delete(EDGE).where(EDGE.c.dst_id == row))
+        await conn.execute(sa.delete(ENTITY).where(ENTITY.c.id == row))
+        await conn.execute(sa.delete(REGISTRY).where(REGISTRY.c.id == row))
+    held = _WaitsAfterAnEdit(registration, engine)
+
+    async def beside():
+        await held.reached.wait()
+        await store.append(message=replace(first, timestamp=first.timestamp + 5000))
+
+    async with asyncio.timeout(30), asyncio.TaskGroup() as both:
+        both.create_task(beside())
+        both.create_task(SqlRecordStore(engine, registration=held).append_edit(
+            message_id=said, message=replace(first, timestamp=first.timestamp + 4000)))
 
 
 async def test_exchange_index_preserves_speaker_boundaries_and_byte_budget(engine):

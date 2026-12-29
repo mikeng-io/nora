@@ -1,4 +1,8 @@
-"""Registers the shared `harness` fixture used by every integration test."""
+"""The fixtures that integration tests share."""
+
+import http.server
+import threading
+from collections.abc import Iterator
 
 import pytest
 
@@ -34,3 +38,27 @@ async def harness_factory(tmp_path, monkeypatch, clean_pg_url):
     # is covered too, not just the first Harness a test gets back.
     for h in built:
         await h.aclose()
+
+
+class _Refuses(http.server.BaseHTTPRequestHandler):
+    """Discord's answer to a made-up token, whatever is asked."""
+
+    def do_GET(self) -> None:
+        said = b'{"message": "401: Unauthorized", "code": 0}'
+        self.send_response(401)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(said)))
+        self.end_headers()
+        self.wfile.write(said)
+
+    def log_message(self, *_args: object) -> None: ...
+
+
+@pytest.fixture
+def refusing_discord() -> Iterator[str]:
+    """Where Discord is for an entry: the real one, or a name server on the way to it, would decide
+    how long the entry takes to connect and to stop."""
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Refuses) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"http://127.0.0.1:{server.server_port}/api/v10"
+        server.shutdown()
