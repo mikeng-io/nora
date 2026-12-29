@@ -15,7 +15,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS_CLAIM,
     REGISTRY,
 )
-from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGE_REACTION, MESSAGES
 from nora.memory import ActAuthority, ActEnvelope, Outcome, ReadingRoom, act_pass, settle_pass
 from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.domain.acts import Act, ActIdentity
@@ -118,6 +118,16 @@ async def edited(scenario, key, **fields):
             **fields))
 
 
+async def deleted(scenario, key, at):
+    async with scenario.engine.begin() as conn:
+        native = await conn.scalar(sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == key))
+        await conn.execute(sa.insert(REGISTRY).values(id=f"{key}-gone", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(MESSAGE_DELETE).values(
+            graph_id=f"{key}-gone", unit=UNIT, message_id=native, sender_id="fixture",
+            ts=int(at.timestamp() * 1000), origin_room=f"signal:{ROOM}", occurred_at=at,
+            asserted_at=at))
+
+
 async def test_a_settled_plan_says_what_was_sent_and_how_the_talk_went_on(scenario):
     await settled(scenario)
     await spoke(scenario, "plan")
@@ -196,6 +206,22 @@ async def test_what_may_not_be_read_is_told_as_unread(scenario, hidden):
         await edited(scenario, "kept", exposure="internal")
     line = (await told(scenario, "plan"))["plan"]
     assert line.endswith(f"“{WORD}” Next in that talk: could not be read.")
+
+
+async def test_a_deleted_line_is_not_told_and_carries_no_talk_on(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "gone", "Taken back", after(8))
+    await said(scenario, "quote", "Also gone", after(9), quoted_ts=int(AT.timestamp() * 1000))
+    await said(scenario, "late", "Who has the umbrella", after(15))
+    await deleted(scenario, "gone", after(20))
+    await deleted(scenario, "quote", after(20))
+    line = (await told(scenario, "plan"))["plan"]
+    for trace in ("gone", "Taken back", "Also", "could not", "Next in that talk", "Quoting"):
+        assert trace not in line, trace
+    assert f"{NOBODY}. Next in that room at" in line
+    await deleted(scenario, "plan-word", after(21))
+    assert "Sent" not in (await told(scenario, "plan"))["plan"]
 
 
 async def test_no_message_can_end_its_own_quotation(scenario):
