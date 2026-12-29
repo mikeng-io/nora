@@ -14,9 +14,9 @@ from tests.infra.test_review_admission import changed_tally
 from tests.infra.test_situation_staleness import intention
 
 
-async def _blocks(scenario, kind, data) -> dict[str, str]:
+async def _shown(scenario, kind, data):
     result = await _assembler(scenario).assemble(kind, data, (), SCOPE, NOW)
-    return {block.name: str(block.body) for block in result.blocks}
+    return result, {block.name: str(block.body) for block in result.blocks}
 
 
 @pytest.mark.parametrize(("part", "about", "block", "kind", "source"), [
@@ -33,10 +33,10 @@ async def test_a_reflection_reads_what_woke_it_though_another_block_shows_it(
         await changed_tally(scenario, "a plan that did not work out")
     woken = GraphStimulus(UNIT, kind, "lesson", AT, source)
 
-    blocks = await _blocks(scenario, "wake", WakeInput((woken,)))
+    result, blocks = await _shown(scenario, "wake", WakeInput((woken,)))
 
     assert "Kayaks on Sunday" in blocks[block]
-    assert "Kayaks on Sunday" in blocks["changes"]
+    assert "Kayaks on Sunday" in blocks["changes"] and result.agenda_stimuli == (woken,)
 
 
 async def test_a_due_plan_is_shown_with_the_note_it_rests_on_though_the_profile_shows_it(scenario):
@@ -46,7 +46,7 @@ async def test_a_due_plan_is_shown_with_the_note_it_rests_on_though_the_profile_
     await intention(scenario, "plan", deadline=AT + timedelta(minutes=30))
     await write_edge(scenario, "plan", "note", "rests_on")
 
-    blocks = await _blocks(scenario, "proactive", ProactiveInput("plan", eligible_at=AT))
+    _, blocks = await _shown(scenario, "proactive", ProactiveInput("plan", eligible_at=AT))
 
     assert "Kayaks on Sunday" in blocks["profiles"]
     assert "Kayaks on Sunday" in blocks["intention_due_now"]
