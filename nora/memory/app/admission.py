@@ -282,7 +282,9 @@ class AdmissionService:
         """The rows, marked where an active member wrote a message that may teach Nora."""
         rows = await self._store.read(unit, ids)
         lesson = isinstance(data, CreateClaim) and data.part == "lesson"
-        after = await self._store.said_next(unit, tuple(rows)) if lesson else ()
+        plain = [key for key in data.citations if lesson and key in rows
+                 and rows[key].table == "messages" and not rows[key].aimed_at_nora]
+        after = await self._store.said_next(unit, plain) if plain else ()
         marked = dict(rows)
         for key, row in rows.items():
             author = row.author

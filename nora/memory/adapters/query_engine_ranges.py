@@ -561,9 +561,9 @@ async def own_words(
     until: datetime,
 ) -> tuple[sa.Row[Any], ...]:
     """What Nora sent for `plans` in `rooms`, oldest first, once for each line that followed it
-    there, those that quote it before others. No edge leads from an act to its message: the
-    message's own record names the pass."""
-    a, m = NORA_ACT.c, MESSAGES.c
+    there, those that quote it before others. A line that quotes another message belongs there and
+    is none. No edge leads from an act to its message: the message's own record names the pass."""
+    a, m, s = NORA_ACT.c, MESSAGES.c, GRAPH_STIMULUS.c
     there = (m.unit == unit, m.origin_room.in_(rooms), m.conversation_type == "group",
              m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent(),
              _stands(m.id))
@@ -580,9 +580,12 @@ async def own_words(
     quotes = sa.func.coalesce((m.quoted_ts == sent.c.ts) & (m.is_nora == 0), sa.false())
     line = sa.select(
         m.graph_id.label("line"), m.occurred_at.label("line_at"), m.is_nora,
-        quotes.label("quotes"),
+        quotes.label("quotes"), sa.exists().where(
+            s.unit == unit, s.kind.in_(("new_item", "strong_cue")), s.graph_id == m.graph_id,
+            s.occurrence == "").label("wakes"),
     ).where(m.origin_room == sent.c.origin_room, m.occurred_at > sent.c.at,
             m.occurred_at <= sent.c.at + _LATER, *there,
+            sa.or_(m.quoted_ts.is_(None), quotes, m.is_nora == 1),
             ).order_by(quotes.desc(), m.occurred_at, m.id).limit(_LINES).lateral("line")
     return tuple(await conn.execute(sa.select(sent, line).select_from(
         sent.outerjoin(line, sa.true()),
@@ -591,7 +594,8 @@ async def own_words(
 
 def next_in_talk(lines: Iterable[sa.Row[Any]]) -> Iterator[sa.Row[Any]]:
     """Of the lines `own_words` gives for one word, those that go on in its talk, up to and with
-    what Nora says next. A quotation says itself what it belongs to."""
+    what Nora says next. A quotation says itself what it belongs to, and a line that wakes nothing,
+    as a bot's, does not carry the talk on."""
     end = None
     for line in lines:
         if line.line is None or line.quotes:
@@ -601,13 +605,13 @@ def next_in_talk(lines: Iterable[sa.Row[Any]]) -> Iterator[sa.Row[Any]]:
         yield line
         if line.is_nora:
             return
-        end = line.line_at
+        end = line.line_at if line.wakes else end
 
 
 async def said_next(conn: AsyncConnection, unit: str, keys: Collection[str]) -> frozenset[str]:
-    """Those of these messages that somebody said next in the talk after a word Nora sent of its
-    own accord. One that quotes says what it answers, and what a bot says wakes nothing."""
-    a, m, s = NORA_ACT.c, MESSAGES.c, GRAPH_STIMULUS.c
+    """Those of these messages that somebody said next in the talk after what Nora sent for a
+    plan."""
+    a, m = NORA_ACT.c, MESSAGES.c
     lines = await conn.execute(sa.select(
         m.graph_id, m.origin_room, m.occurred_at,
         sa.func.array_agg(a.authority_intention.distinct()).label("plans"),
@@ -615,14 +619,12 @@ async def said_next(conn: AsyncConnection, unit: str, keys: Collection[str]) -> 
         a.unit == m.unit, a.destination == m.origin_room, a.act_kind == "delivery",
         a.authority_intention.is_not(None),
         a.asserted_at.between(m.occurred_at - _LATER - _BESIDE, m.occurred_at + _BESIDE),
-    ))).where(
-        m.unit == unit, m.graph_id.in_(keys), m.is_nora == 0, m.quoted_ts.is_(None),
-        sa.exists().where(s.unit == m.unit, s.graph_id == m.graph_id, s.source == "messages"),
-    ).group_by(m.graph_id, m.origin_room, m.occurred_at))
+    ))).where(m.unit == unit, m.graph_id.in_(keys), m.is_nora == 0).group_by(
+        m.graph_id, m.origin_room, m.occurred_at))
     found = set()
     for key, room, at, plans in lines.all():
         words = await own_words(conn, unit, tuple(plans), (room,), at)
-        if any(line.line == key for _, same in groupby(words, key=lambda row: row.id)
+        if any(line.line == key and line.wakes for _, same in groupby(words, key=lambda row: row.id)
                for line in next_in_talk(same)):
             found.add(key)
     return frozenset(found)

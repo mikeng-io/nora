@@ -135,7 +135,7 @@ asks is achieved when everybody has answered.
 ## Signals, strongest first
 
 1. A person's correction aimed at Nora, or what a member says next in the same talk after something
-   she said unasked: enough alone to ground a lesson about its case. That it came next is checked;
+   she sent for a plan: enough alone to ground a lesson about its case. That it came next is checked;
    whether it corrects anything is hers to understand.
    [How far it reaches](expecting.md#how-far-a-correction-reaches) stands in the lesson as likely.
 2. A verdict: whether what she set out to do happened.

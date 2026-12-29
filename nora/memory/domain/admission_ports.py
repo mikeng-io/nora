@@ -117,7 +117,7 @@ class AdmissionStore(Protocol):
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
 
     async def said_next(self, unit: str, ids: Collection[str]) -> frozenset[str]:
-        """Those of these messages that came next in a talk after a word of Nora's own accord."""
+        """Those of these messages that came next in a talk after what Nora sent for a plan."""
         ...
 
     async def repeated(self, context: PassContext, shown: set[str], row: Admitted,

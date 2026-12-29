@@ -142,7 +142,7 @@ _REFUSALS = {
     "lesson_not_about_nora": "Link the lesson to Nora with an inferred about relation.",
     "thin_evidence": "A lesson needs three settled verdicts from separate episodes or a direct "
         "correction: a member's message that tags or quotes you, that was sent to you alone, or "
-        "that came next in the talk after something you said unasked. For one "
+        "that came next in the talk after something you sent for a plan. For one "
         "episode, record only what happened as a deduced situation, citing the items that prove it "
         "together. Leave out advice.",
     "echo": "Cite evidence from outside Nora's own output.",

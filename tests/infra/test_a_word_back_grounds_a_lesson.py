@@ -1,4 +1,4 @@
-"""What a member says next in a talk after a word of Nora's own accord may ground a lesson."""
+"""What a member says next in a talk after what Nora sent for a plan may ground a lesson."""
 
 import json
 from dataclasses import replace
@@ -14,8 +14,17 @@ from nora.memory.app.admission import Stored, Unavailable
 from nora.memory.domain.acts import Act, ActIdentity
 from nora.memory.domain.admission import Refusal
 from nora.persons import Persons
-from tests.infra.test_a_word_of_its_own import after, edited, said, settled, spoke
-from tests.infra.test_lesson_admission import LessonChecker, admit, service
+from tests.infra.test_a_word_of_its_own import (
+    NOBODY,
+    after,
+    deleted,
+    edited,
+    said,
+    settled,
+    spoke,
+    told,
+)
+from tests.infra.test_lesson_admission import LessonChecker, admit, correction, service
 from tests.infra.test_lesson_admission import lesson_setup as lesson_setup
 from tests.infra.test_pass_leftovers import CONTEXT, wiring
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, OTHER_ROOM, PERSON, ROOM, UNIT
@@ -57,7 +66,7 @@ async def spoken(scenario):
 @pytest.mark.parametrize("wrong", [
     "an answer", "after an answer", "another talk", "minute eleven", "before it", "to another",
     "a bot", "a stranger", "one who left", "another room", "a private chat", "never arrived",
-    "nora",
+    "nora", "deleted", "after a deleted word",
 ])
 async def test_what_is_no_word_back_grounds_no_lesson(scenario, wrong):
     await scenario.entity("nora-pointer", pointer_kind="nora", pointer_ref="nora")
@@ -80,6 +89,8 @@ async def test_what_is_no_word_back_grounds_no_lesson(scenario, wrong):
         "a private chat": {"room": DM, "person": OTHER},
         "nora": {"is_nora": 1, "delivery_status": "sent"},
     }.get(wrong, {}))
+    if wrong in ("deleted", "after a deleted word"):
+        await deleted(scenario, "reply" if wrong == "deleted" else "plan-word", after(9))
     refused = await admit(svc, ("reply",))
     assert refused == (Refusal("echo", "citations") if wrong == "nora" else THIN)
     assert checker.calls == []
@@ -106,6 +117,50 @@ async def test_a_talk_goes_on_until_it_pauses_or_nora_speaks_again(scenario, spo
     keys = ("one", "two", "three", "four", "five", "six", "seven", "late")
     async with scenario.engine.connect() as conn:
         assert await said_next(conn, UNIT, keys) == set(keys[:6])
+
+
+@pytest.mark.parametrize(("between", "view"), [
+    ({"quoted_ts": int(after(3).timestamp() * 1000)}, f"{NOBODY}. Next in that room at "),
+    ({"bot": True}, "Next in that talk, "),
+    ("deleted", f"{NOBODY}. Next in that room at "),
+])
+async def test_what_is_no_part_of_the_talk_does_not_carry_it_on(
+        scenario, lesson_setup, spoken, between, view):
+    """Eight minutes after the word, and the member's own line seven after that."""
+    svc, checker = lesson_setup
+    await line(scenario, "between", 8, **(between if between != "deleted" else {}))
+    if between == "deleted":
+        await deleted(scenario, "between", after(9))
+    await line(scenario, "reply", 15)
+    assert await admit(svc, ("reply",)) == THIN
+    assert checker.calls == []
+    shown = (await told(scenario, "plan"))["plan"]
+    assert view in shown
+    assert ("between" in shown, "reply" in shown) == (
+        (True, False) if "bot" in between else (False, True))
+
+
+async def test_a_member_who_left_and_a_picture_carry_the_talk_on(scenario, spoken):
+    await line(scenario, "gone", 8, person="gone")
+    await line(scenario, "picture", 16, "")
+    await line(scenario, "reply", 24)
+    async with scenario.engine.connect() as conn:
+        assert await said_next(conn, UNIT, ("reply",)) == {"reply"}
+
+
+async def test_only_cited_plain_messages_are_looked_up(scenario, lesson_setup, monkeypatch):
+    svc, _ = lesson_setup
+    asked = []
+
+    async def said_next_of(self, unit, ids):
+        asked.append(tuple(ids))
+        return frozenset()
+
+    monkeypatch.setattr("nora.memory.adapters.admission_store.SqlAdmissionStore.said_next",
+                        said_next_of)
+    await correction(scenario)
+    assert isinstance(await admit(svc, ("correction",)), Stored)
+    assert asked == []
 
 
 async def test_what_comes_after_a_line_does_not_change_it(scenario, spoken):
