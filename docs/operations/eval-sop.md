@@ -185,6 +185,13 @@ account. Agents sharing that account must leave approval to the operator.
    that stays, because the case asks about it. Each must be a message Nora sent, in the
    window and in its unit, or the trial stops before a model is asked.
 
+   To compare instructions or models on real reflections, `python -m evals reflections
+   choose` writes a private corpus from the saved database: three a day, by size and id
+   alone. Each arm is a plan and a run of that corpus with its own
+   `--reflection-instruction FILE` and `--reflection-model NAME`; the run repeats the
+   plan's. `python -m evals reflections count ARM=RUN_DIRECTORY ...` prints one row per
+   reflection and arm. It judges nothing, so a trial's PASS says only that it ran.
+
    Set `NORA_EVAL_SOURCE_URL` and the required `NORA_EVAL_REVOCATION_AUTHORITY_URL`
    privately for plan, template builds, and run. The plan records the authority's
    driver, host, port, and database. Keep that identity consistent for build and run.
