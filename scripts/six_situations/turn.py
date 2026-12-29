@@ -30,7 +30,7 @@ from nora.testing.chat_completions import completion
 
 from .parts import measured, without
 from .story import Story, Talk
-from .world import Place, copy, drop, subject
+from .world import Place, copy, drop, keep, subject
 
 #: `wake` is a reflection that nobody asked for. A question is answered with what Nora finds, or
 #: with the talk that decides it put into the block of old talks, with who said each line.
@@ -274,6 +274,7 @@ async def _reflect(nora: Subject, clock: SemanticClock) -> dict[str, Any]:
 async def ask(
     place: Place, story: Story, condition: Condition, world: Mapping[str, Any],
     evidence: RunEvidence, out: Path, *, live: bool, left_out: tuple[str, ...] = (),
+    kept_as: str = "",
 ) -> dict[str, Any]:
     """Run Nora once in a copy of the world and write down all of it."""
     name = f"{story.id}-{condition}"
@@ -292,6 +293,9 @@ async def ask(
                                **model) as nora:
                 result = (await _reflect(nora, clock) if condition == "wake"
                           else await _answer(nora, story, condition))
+        if kept_as:
+            await keep(place, database, kept_as)
+            result["kept"] = {"database": kept_as, "at": clock().isoformat()}
     finally:
         await drop(place, database)
     events = evidence.since(cursor)

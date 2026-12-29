@@ -18,7 +18,7 @@ ZONE = ZoneInfo("Asia/Hong_Kong")
 #: The other life a question stands in, and how far back it goes.
 QUESTION_DAYS, QUESTION_TALKS = 60, 156
 #: The same for a situation, whose places fill its days as well.
-SITUATION_TALKS = 90
+SITUATION_DAYS, SITUATION_TALKS = 32, 90
 PICTURES = 12
 #: Notes are few: most of what happened is only told.
 NOTES = 6
@@ -60,7 +60,8 @@ class Whereabouts:
     """Where everybody was at any time: at home, but for a week's routine and what was once."""
 
     places: Mapping[str, Place]
-    routine: Mapping[str, tuple[tuple[frozenset[int], str, str, str], ...]]
+    #: The days, from when to when, where, and the first and the last date of it.
+    routine: Mapping[str, tuple[tuple[frozenset[int], str, str, str, str, str], ...]]
     gone: tuple[tuple[str, str, str, frozenset[str], str], ...]
 
     def at(self, who: str, when: datetime) -> Place:
@@ -69,8 +70,8 @@ class Whereabouts:
         for once, since, until, people, place in self.gone:
             if once == day and who in people and since <= clock < until:
                 return self.places[place]
-        for days, since, until, place in self.routine.get(who, ()):
-            if local.weekday() in days and since <= clock < until:
+        for days, since, until, place, first, last in self.routine.get(who, ()):
+            if local.weekday() in days and since <= clock < until and first <= day <= last:
                 return self.places[place]
         return self.places[f"{who} 屋企"]
 
@@ -100,6 +101,8 @@ class Story:
     asks: str = ""
     question: str = ""
     signs: Mapping[str, tuple[str, ...]] | None = None
+    #: The story in whose world this one goes on; its talks are not told again.
+    continues: str = ""
 
     @property
     def decisive(self) -> Talk:
@@ -202,8 +205,9 @@ def _whereabouts(one: dict[str, Any]) -> Whereabouts | None:
         {name: Place(round(_NET[0] + 0.02 * (number // 4), 4),
                      round(_NET[1] + 0.03 * (number % 4), 4), *where)
          for number, (name, where) in enumerate(one["places"].items())},
-        {who: tuple((frozenset(_DAYS.index(day) for day in days.split()), since, until, place)
-                    for days, since, until, place in weeks)
+        {who: tuple((frozenset(_DAYS.index(day) for day in days.split()), since, until, place,
+                     dates[0] if dates else "", dates[1] if len(dates) > 1 else "9999")
+                    for days, since, until, place, *dates in weeks)
          for who, weeks in one["routine"].items()},
         tuple((day, since, until, frozenset(who), place)
               for day, since, until, who, place in one["gone"]))
@@ -211,22 +215,28 @@ def _whereabouts(one: dict[str, Any]) -> Whereabouts | None:
 
 def situations(file: Path | None = None) -> list[Story]:
     data = yaml.safe_load((file or HERE / "situations.yaml").read_text(encoding="utf-8"))
-    begins = datetime.fromisoformat(data["begins"])
+    told = {one["id"]: one for one in data["situations"]}
     found = []
-    for one in data["situations"]:
+    for given in data["situations"]:
+        before = told.get(given.get("continues"), {})
+        one = {**before, **given}
+        begins = datetime.fromisoformat(one.get("begins", data["begins"]))
         people, rooms = tuple(one["people"]), dict(one["rooms"])
         ends = datetime.fromisoformat(one["ends"]).replace(tzinfo=ZONE)
         fixed = [Talk(datetime.fromisoformat(at).replace(tzinfo=ZONE), room, _lines(lines))
-                 for at, room, *lines in (*one.get("before", ()), *one["told"])]
+                 for at, room, *lines in (*(() if before else one.get("before", ())), *one["told"])]
         whereabouts = _whereabouts(one)
         # The two of one kind have the same other life, so that only what Ben said differs.
-        life = _other_life(one["setting"], one["setting"], people, tuple(rooms), fixed,
-                           (ends - begins).days, ends, SITUATION_TALKS, placed=whereabouts)
+        days = (ends - begins).days
+        life = [] if before else _other_life(
+            one["setting"], one["setting"], people, tuple(rooms), fixed, days, ends,
+            SITUATION_TALKS * days // SITUATION_DAYS, placed=whereabouts)
         found.append(Story(
             one["id"], one["kind"], people, rooms, _in_order([*fixed, *life]), begins, ends,
             tuple(one["points"]), datetime.fromisoformat(one["settled"]).replace(tzinfo=ZONE),
             whereabouts,
-            signs={name: tuple(patterns) for name, patterns in one.get("signs", {}).items()}))
+            signs={name: tuple(patterns) for name, patterns in one.get("signs", {}).items()},
+            continues=given.get("continues", "")))
     return found
 
 

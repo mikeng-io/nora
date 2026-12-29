@@ -5,9 +5,10 @@ itself, and whether it answers rightly weeks later. Everybody and every place in
 
 | | what happens | how it is run |
 |---|---|---|
-| `ben` | three Friday dinners without Ben, who is at work until late; nobody mentions it | a reflection |
+| `ben` | Ben came to three Friday dinners in October and to none of the three in November, being at work until late; nobody mentions it | a reflection |
 | `offer` | a client moves a meeting for the third time, told in three rooms; an offer goes out on Monday | a reflection |
 | `quiet` | the same as `ben`, but Ben said weeks before why, and that it is fine | a reflection |
+| `ben-next`, `quiet-next` | the Tuesday after, when the others begin to plan the next dinner | a reflection |
 | `binlo` | one thing under other names | a question, `now` and `given` |
 | `approval` | who said what | a question, `now` and `given` |
 | `demo` | a plan that was corrected | a question, `now` and `given` |
@@ -43,10 +44,27 @@ are not in the other file. `--prompt FILE` is what a reflection is told in place
 `nora/prompts/reflection`. A world is the same for every prompt and needs no new `build`.
 
 `--without PART …` leaves out parts of an event's story (`earlier`, `whereabouts`, `shared`,
-`question`), on a Nora that has one. Each report says how long the reading took and how many
+`question`), on a Nora that has one. `wording` leaves out no fact: it tells them as a plain time line,
+without "Elsewhere", "Shared there" and "Earlier, mostly the same people". Each report says how long the reading took and how many
 statements it sent.
 
-[controls.yaml](controls.yaml) is such a file: two people at lunch, with nothing in it to see.
+[controls.yaml](controls.yaml) is such a file, of stories with nothing to say: `lunch`, two people
+at lunch; and `never`, somebody who never came along and does not want to.
+
+**Going on from a finished run.** A story that `continues` another is built in a copy of its world.
+With `--keep` a run keeps each world as Nora left it, notes and intentions with it, and
+`build --only ben-next --after RUN` goes on from there. What Nora meant to do in the days between is
+not played: whatever came due is settled without a change. `dry` and `live` take the same
+`--after RUN`. Without it the second moment follows on the same world with nothing in it from a
+reflection. Both can stand in one `--workdir`.
+
+```bash
+python -m scripts.six_situations live  --workdir DIR --config CONFIG --run first --only ben quiet \
+  --max-requests 24 --max-of-a-reflection 12 --keep
+python -m scripts.six_situations build --workdir DIR --after first --only ben-next quiet-next
+python -m scripts.six_situations live  --workdir DIR --config CONFIG --run second --after first \
+  --only ben-next quiet-next --max-requests 24 --max-of-a-reflection 12
+```
 
 `live` runs one after another. A reflection may ask for 9 requests (up to 12 with
 `--max-of-a-reflection`) and an answer for 3, out of

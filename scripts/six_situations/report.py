@@ -9,7 +9,7 @@ from typing import Any
 
 from .story import Story
 
-_ORDER = ("ben", "offer", "quiet", "binlo", "approval", "demo")
+_ORDER = ("ben", "ben-next", "offer", "quiet", "quiet-next", "binlo", "approval", "demo")
 
 
 def _reports(out: Path) -> list[dict[str, Any]]:

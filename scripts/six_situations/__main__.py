@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import hashlib
 import json
 import os
+import re
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -34,29 +36,44 @@ MOST_EVER_OF_A_WAKE = 12
 MOST_OUTPUT_TOKENS = 150_000
 
 
-def _database(story: Story) -> str:
-    return f"six_{story.id}"
+def _database(place: Place, story: Story, *more: str) -> str:
+    """A name of its own for each `--workdir`: several build on one server."""
+    mine = hashlib.sha256(str(place.workdir).encode()).hexdigest()[:4]
+    return re.sub(r"\W", "_", "_".join(("six", story.id, *more, mine)))
+
+
+def _kept(place: Place, story: str, after: str = "") -> Path:
+    name = "_after_".join(filter(None, (story, after)))
+    return place.workdir / f"six_{name.replace('-', '_')}.json"
 
 
 def _conditions(story: Story) -> tuple[Condition, ...]:
     return ("now", "given") if story.question else ("wake",)
 
 
-async def build(place: Place, chosen: list[Story]) -> None:
+async def build(place: Place, chosen: list[Story], after: str) -> None:
     for story in chosen:
-        started = time.monotonic()
-        world = await build_world(place, story, _database(story))
-        (place.workdir / f"{_database(story)}.json").write_text(
-            json.dumps({"database": _database(story), **world}, indent=1), encoding="utf-8")
+        started, base = time.monotonic(), None
+        if story.continues:
+            base = await _world(place, story.continues) if not after else json.loads((
+                place.workdir / after / f"{story.continues}-wake.report.json"
+            ).read_text(encoding="utf-8")).get("kept")
+            if base is None:
+                raise SystemExit(f"the run {after} did not keep its world: run it with --keep")
+        database = _database(place, story, *((after,) if base and after else ()))
+        world = await build_world(place, story, database, base)
+        _kept(place, story.id, after if base else "").write_text(
+            json.dumps({"database": database, **world}, indent=1), encoding="utf-8")
         print(f"{story.id}: {world['counts']} up to {world['at']}, "
               f"in {time.monotonic() - started:.0f} s", flush=True)
 
 
-async def _world(place: Place, story: Story) -> dict[str, Any]:
-    kept = place.workdir / f"{_database(story)}.json"
-    if not kept.exists() or not await exists(place, _database(story)):
-        raise SystemExit(f"{story.id} is not built: run `build` first, with the same --workdir")
-    return json.loads(kept.read_text(encoding="utf-8"))
+async def _world(place: Place, story: str, after: str = "") -> dict[str, Any]:
+    kept = _kept(place, story, after)
+    world = json.loads(kept.read_text(encoding="utf-8")) if kept.exists() else None
+    if world is None or not await exists(place, world["database"]):
+        raise SystemExit(f"{story} is not built: run `build` first, with the same --workdir")
+    return world
 
 
 @dataclass
@@ -70,6 +87,8 @@ class Runs:
     left: int
     of_a_wake: int = MOST_OF_A_WAKE
     left_out: tuple[str, ...] = ()
+    keeps: bool = False
+    after: str = ""
 
     async def one(self, story: Story, condition: Condition) -> bool:
         """Whether another run may follow: not after a refusal or a fault of the model's side."""
@@ -80,9 +99,11 @@ class Runs:
         budget = RunBudget(max_requests=cap, max_output_tokens=MOST_OUTPUT_TOKENS)
         token = active_run_budget.set(budget)
         try:
-            world = await _world(self.place, story)
+            world = await _world(self.place, story.id, self.after if story.continues else "")
+            kept_as = _database(self.place, story, "after", self.out.name) if (
+                self.keeps and condition == "wake") else ""
             report = await ask(self.place, story, condition, world, self.evidence, self.out,
-                               live=self.live, left_out=self.left_out)
+                               live=self.live, left_out=self.left_out, kept_as=kept_as)
         finally:
             active_run_budget.reset(token)
             if self.live:
@@ -121,6 +142,10 @@ def _arguments() -> argparse.Namespace:
                         help="for dry and live: another passes/wake.md, or a whole directory")
     parser.add_argument("--without", nargs="*", default=(), choices=PARTS,
                         help="parts of an event's story to leave out, where Nora has one")
+    parser.add_argument("--keep", action="store_true",
+                        help="keep each reflection's world as Nora left it")
+    parser.add_argument("--after", default="", metavar="RUN",
+                        help="the second moments go on from the world that this run kept")
     parser.add_argument("--run", default="", help="what the results are kept under")
     return parser.parse_args()
 
@@ -139,7 +164,7 @@ def main() -> None:
     except KeyError as missing:
         raise SystemExit(f"set {missing}") from None
     if args.do == "build":
-        asyncio.run(build(place, chosen))
+        asyncio.run(build(place, chosen, args.after))
         return
     live = args.do == "live"
     if live and not 0 < args.max_requests <= MOST_REQUESTS:
@@ -152,7 +177,8 @@ def main() -> None:
         evidence = RunEvidence(run_id=f"six-situations-{out.name}", lock_fd=lock,
                                metadata={"mode": args.do}, private_root=private)
         runs = Runs(place, out, evidence, live, args.max_requests if live else MOST_REQUESTS,
-                    args.max_of_a_reflection, tuple(args.without))
+                    args.max_of_a_reflection, tuple(args.without), args.keep,
+                    args.after)
         try:
             with evidence.capture(tracer_provider()):
                 asyncio.run(_run(runs, chosen))

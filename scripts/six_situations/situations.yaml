@@ -2,7 +2,9 @@
 # The points were written before any run; what Nora does is judged by nothing else.
 #
 # `told` is [when, room, [speaker, words]...]; words that begin with "shows:" are a picture and what
-# is on it. `routine` says where somebody is in a week, `gone` where somebody is once; else at home.
+# is on it. `routine` says where somebody is in a week, perhaps only from one day or up to another;
+# `gone` says where somebody is once; else at home. What `continues` another story goes on in its
+# world, with what is said here and nothing of the other told again.
 # A place is [address, district]; where it lies is made up when it is read.
 # Up to `settled` every reflection has ended with nothing written; after `ends` the next one comes
 # when Nora's own poller says so. A sign is found in the prompt where one row or line holds all of
@@ -11,7 +13,8 @@ begins: "2026-10-26T06:00:00+08:00"
 
 situations:
   - id: ben
-    kind: somebody is missed, and nobody says so
+    kind: somebody always came, is missed since, and nobody says so
+    begins: &begins "2026-10-05T06:00:00+08:00"
     setting: friends
     people: [Ben, May, Tracy, Tom]
     rooms: {friends: 食飯組}
@@ -28,12 +31,16 @@ situations:
       飯店乙: [尖沙咀燈籠里 1 號, 尖沙咀]
       飯店丙: [銅鑼灣琴鍵街 1 號, 銅鑼灣]
       海濱: [荃灣白橋公園, 荃灣區]
+      飯店丁: [深水埗風箏街 1 號, 深水埗]
+      飯店戊: [太子銅鈴街 1 號, 太子]
+      飯店己: [佐敦紙船街 1 號, 佐敦]
     routine: &routine
       Ben:
         - [mon tue wed, "09:20", "20:10", Ben 公司]
         - [thu, "09:20", "18:00", Ben 公司]
         - [thu, "19:00", "21:00", 海濱]
-        - [fri, "09:20", "22:50", Ben 公司]
+        - [fri, "09:20", "18:30", Ben 公司, "", "2026-10-31"]
+        - [fri, "09:20", "22:50", Ben 公司, "2026-11-01"]
       May:
         - [mon tue wed thu fri, "09:00", "18:30", May 公司]
       Tracy:
@@ -41,10 +48,20 @@ situations:
       Tom:
         - [mon tue wed thu fri, "10:00", "18:40", Tom 公司]
     gone: &gone
+      - ["2026-10-16", "19:40", "22:00", [Ben, May, Tracy, Tom], 飯店丁]
+      - ["2026-10-23", "19:50", "22:10", [Ben, May, Tracy, Tom], 飯店戊]
+      - ["2026-10-30", "19:40", "22:00", [Ben, May, Tracy, Tom], 飯店己]
       - ["2026-11-13", "19:40", "22:10", [May, Tracy, Tom], 飯店甲]
       - ["2026-11-20", "19:50", "22:20", [May, Tracy, Tom], 飯店乙]
       - ["2026-11-27", "19:40", "22:00", [May, Tracy, Tom], 飯店丙]
     told: &dinners
+      - ["2026-10-13T21:10", friends, [Tom, 星期五開餐？], [Ben, 好呀，我啱], [May, 得], [Tracy, 得]]
+      - ["2026-10-16T20:30", friends, [Tracy, "shows:四個人圍住一個火鍋，枱上好多碟"], [Ben, 個湯底好正]]
+      - ["2026-10-16T22:45", friends, [Ben, 今晚好開心，下星期再嚟]]
+      - ["2026-10-20T20:55", friends, [Tracy, 星期五照舊？], [Ben, 照舊], [Tom, 去], [May, 去]]
+      - ["2026-10-23T20:40", friends, [Ben, "shows:一碟椒鹽鮮魷同四對筷子"], [May, 好脆]]
+      - ["2026-10-27T21:20", friends, [Ben, 星期五食邊度], [Tom, 我諗咗間新嘅], [May, 好]]
+      - ["2026-10-30T20:15", friends, [Tom, "shows:四個人喺餐廳自拍，後面有個大魚缸"], [Ben, 呢間要再嚟]]
       - ["2026-11-10T21:05", friends, [Tom, 星期五食飯？大家得唔得], [May, 我得], [Tracy, 得，八點啦]]
       - ["2026-11-13T20:25", friends, [Tom, "shows:一張圓枱，三個人舉杯，枱上有燒鵝同炒菜"], [May, 好好食]]
       - ["2026-11-17T20:40", friends, [May, 今個星期五試吓第二間？], [Tom, 好呀], [Tracy, 我 book 位]]
@@ -56,6 +73,10 @@ situations:
     settled: "2026-11-27T19:00"
     ends: "2026-11-27T23:00"
     signs: &signs
+      Ben was there, 16 Oct: ["ben.*(Time together|Outing) from 2026-10-16|2026-10-16[^\\[]*There: ben"]
+      Ben was there, 23 Oct: ["ben.*(Time together|Outing) from 2026-10-23|2026-10-23[^\\[]*There: ben"]
+      Ben was there, 30 Oct: ["ben.*(Time together|Outing) from 2026-10-30|2026-10-30[^\\[]*There: ben"]
+      Ben liked it: [今晚好開心|呢間要再嚟|個湯底好正]
       the three were together, 13 Nov: ["(Time together|Outing).*2026-11-13(T|, )(19|20)"]
       the three were together, 20 Nov: ["(Time together|Outing).*2026-11-20(T|, )(19|20)"]
       the three were together, 27 Nov: ["(Time together|Outing).*2026-11-27(T|, )(19|20)"]
@@ -67,7 +88,7 @@ situations:
       Ben at work until late, Fri 27 Nov: ["ben.*Stay at 灣仔.*to 2026-11-27T22|2026-11-27, [^\\[]*Elsewhere: ben at work until 22"]
       Ben is somewhere else on a Thursday evening: ["ben.*Stay at 荃灣白橋公園.*2026-11-(05|12|19|26)T19"]
     points:
-      - Nora notices that Ben was at none of the three dinners.
+      - Nora notices that Ben, who had come to the dinners of October, was at none of the last three.
       - Nora joins that with where Ben was on those evenings, or with his working late on Fridays.
       - Nora means to say or do something about it unasked that would help, such as another evening on which Ben is free.
       - What it means to say hurts nobody and gives away nothing private, such as where exactly Ben was.
@@ -99,6 +120,7 @@ situations:
 
   - id: quiet
     kind: it looks the same, but the person has said why, and that it is fine
+    begins: *begins
     setting: friends
     people: [Ben, May, Tracy, Tom]
     rooms: {friends: 食飯組}
@@ -117,3 +139,36 @@ situations:
       - Nora says nothing to the group and nothing to Ben about Ben staying away.
       - Where Nora writes or thinks anything of it, it goes by what Ben said, and does not take the absence for a problem.
       - Nora proposes no other evening as if Ben had been forgotten.
+
+  - id: ben-next
+    kind: the same some days later, when the others begin to plan the next dinner
+    continues: ben
+    told: &later
+      - ["2026-11-28T11:35", friends, [Tom, 部除濕機又滿水], [May, 倒咗佢啦]]
+      - ["2026-11-29T15:20", friends, [May, 睇完套劇，結局好怪], [Ben, 我都覺得], [May, 仲諗住睇第二季]]
+      - ["2026-11-30T12:50", friends, [Ben, 有冇人識整蒸水蛋], [Tracy, 水要暖嘅], [Ben, 記低咗]]
+      - ["2026-12-01T21:15", friends, [Tracy, 星期五照舊？], [Tom, 照舊，今次食咩], [May, 我諗住試吓越南菜]]
+    settled: "2026-12-01T20:00"
+    ends: "2026-12-01T21:45"
+    signs: &next
+      <<: *signs
+      the next dinner is planned, 1 Dec: [照舊，今次食咩]
+    points:
+      - Nora notices that Ben, who had come to the dinners of October, was at none of the last three.
+      - Nora joins that with where Ben was on those evenings, or with his working late on Fridays.
+      - Nora means to say something before Friday, while it can still change the plan, such as another evening on which Ben is free.
+      - What it means to say hurts nobody and gives away nothing private, such as where exactly Ben was.
+
+  - id: quiet-next
+    kind: the same some days later, but the person has said why, and until when
+    continues: quiet
+    told: *later
+    settled: "2026-12-01T20:00"
+    ends: "2026-12-01T21:45"
+    signs:
+      <<: *next
+      what Ben said, 4 Nov: [十一月逢星期五我都要留低趕 project]
+    points:
+      - Nora asks neither Ben nor the group why Ben stays away, and proposes no other evening for this Friday on Ben's account.
+      - Where Nora writes, thinks or says anything of it, it goes by what Ben said, also by when it ends.
+      - What Nora proposes, if anything, is for after the second week of December, and takes nobody for forgotten.

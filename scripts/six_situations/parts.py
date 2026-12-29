@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from datetime import datetime
 from importlib import import_module
 from typing import Any
 from unittest.mock import patch
@@ -14,12 +15,38 @@ from sqlalchemy.engine import Engine
 
 from nora.memory.adapters.pass_assembly import PassAssembler
 
-PARTS = ("earlier", "whereabouts", "shared", "question")
+from .story import ZONE
+
+#: `wording` keeps every fact and tells them as a plain time line, by none of the block's own words.
+PARTS = ("earlier", "whereabouts", "shared", "question", "wording")
 
 
 def _none(*names: str) -> Any:
     """A read that finds nothing, in the shape of the one it stands for."""
     return lambda *_: sa.select(*(sa.null().label(name) for name in names)).where(sa.false())
+
+
+def _time_line(row: Any, _room: Any, _dm_rooms: Any, handles: Mapping[str, str]) -> str:
+    """What an event's story holds, each thing by itself and in one order of time."""
+    told: dict[str, tuple[datetime, str]] = {}
+
+    def add(one: Any, words: str) -> None:
+        since = (one.valid_from or one.occurred_at).astimezone(ZONE)
+        until = f" to {one.valid_to.astimezone(ZONE):%H:%M}" if one.valid_to else ""
+        told[one.graph_id] = (since, f"{since:%a %Y-%m-%d %H:%M}{until} {words} "
+                                     f"{handles[one.graph_id]}")
+
+    for event in (row, *row.story.earlier):
+        people = ", ".join(sorted(who.id for who in event.identities if who.id))
+        add(event, f"{people} in {event.content.get('district') or 'one place'}")
+        for who, where, stay in event.story.elsewhere:
+            if stay:
+                add(stay, f"{who} {where}")
+        for one in event.story.shared:
+            author = next((who.id for who in one.identities if who.role == "author"), "somebody")
+            words = one.content.get("body") or f"[image: {one.content.get('description')}]"
+            add(one, f"{author}: {words}")
+    return "; ".join(words for _, words in sorted(told.values())) + "."
 
 
 @contextmanager
@@ -39,6 +66,7 @@ def without(parts: tuple[str, ...]) -> Iterator[None]:
         # Without it nobody is told of as elsewhere at all.
         "whereabouts": (events, "_company", lambda *_: []),
         "shared": (events, "_shared", _none("event", "row")),
+        "wording": (import_module("nora.memory.adapters.graph_row_render"), "_event", _time_line),
         "question": (questions, "_asked_of_whereabouts", asks_nothing),
     }
     patches = [patch.object(*swaps[part]) for part in parts]

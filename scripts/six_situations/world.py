@@ -169,6 +169,11 @@ async def drop(place: Place, name: str) -> None:
     await _on_server(place, f'DROP DATABASE IF EXISTS "{name}" WITH (FORCE)')
 
 
+async def keep(place: Place, name: str, as_: str) -> None:
+    await drop(place, as_)
+    await _on_server(place, f'ALTER DATABASE "{name}" RENAME TO "{as_}"')
+
+
 async def copy(place: Place, source: str, target: str) -> None:
     await drop(place, target)
     await _on_server(place, f'CREATE DATABASE "{target}" TEMPLATE "{source}"',
@@ -433,13 +438,21 @@ async def _until_due(writer: _Writer, clock: SemanticClock, story: Story) -> Non
     raise RuntimeError(f"{story.id}: no reflection was due within a day of it")
 
 
-async def build_world(place: Place, story: Story, database: str) -> dict[str, Any]:
-    """Write the story into a new database; answer when it stopped and what it holds."""
-    await _story_database(place, database)
-    clock = SemanticClock(story.begins, stepped=True)
+async def build_world(
+    place: Place, story: Story, database: str, base: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Write the story into a new database, or on into a copy of the world `base`; answer when it
+    stopped and what it holds."""
+    if base is None:
+        await _story_database(place, database)
+    else:
+        await copy(place, base["database"], database)
+    began = story.begins if base is None else datetime.fromisoformat(base["at"])
+    clock = SemanticClock(began, stepped=True)
     async with subject(place, story, database, clock, place.workdir / database) as nora:
         writer = _Writer(nora, clock, story)
-        await writer.ground()
+        if base is None:
+            await writer.ground()
 
         async def tell(talk: Talk) -> None:
             said = await writer.say(talk)
@@ -450,12 +463,13 @@ async def build_world(place: Place, story: Story, database: str) -> dict[str, An
         events: list[tuple[datetime, Callable[[], Awaitable[None]]]] = [
             (talk.at + timedelta(seconds=40 * len(talk.lines)), partial(tell, talk))
             for talk in story.talks]
-        at = story.begins
+        at = began
         while story.whereabouts is not None and at <= story.ends:
             events.append((at, writer.positions))
             at += _POLL
         if story.settled is not None:
-            at = story.begins + timedelta(days=1)
+            # In a world that goes on, what the last story ended with is settled first.
+            at = began + (timedelta(days=1) if base is None else _POLL)
             while at < story.settled:
                 # Weekly at first and daily in the last week, for the sake of time: a stay that
                 # was worked out later is the same stay.
