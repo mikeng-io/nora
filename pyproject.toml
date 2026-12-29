@@ -55,6 +55,9 @@ dependencies = [
     "opentelemetry-instrumentation-httpx>=0.66b2",
     "opentelemetry-instrumentation-urllib>=0.66b2",
     "opentelemetry-instrumentation-urllib3>=0.66b2",
+    # Used only by the HTTP clients under openai and httpx. An older one swallows a limit that ends
+    # in the turn a connection comes up, and the call goes on without one.
+    "anyio>=4.16.0",
 ]
 
 [project.optional-dependencies]
