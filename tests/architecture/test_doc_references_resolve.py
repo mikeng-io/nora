@@ -138,7 +138,7 @@ _PATH_TOKEN = re.compile(
     r"(?:::[\w.]+(?:::[\w.]+)*|:\d+(?:[-,:]\d+)*)?`"
 )
 
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_FENCE = re.compile(r"^\s*(?:(?:[-*+]|\d+[.)])\s+)?(`{3,}|~{3,})")
 _INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)*?\1", re.DOTALL)
 _URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 _MARKDOWN_LINK = re.compile(
@@ -253,10 +253,7 @@ def candidate_markdown_links(markdown: str, source_rel: str) -> list[tuple[int, 
     found: list[tuple[int, str]] = []
     parent = posixpath.dirname(source_rel)
     for start, lines in _paragraphs(_strip_fenced_code_blocks(markdown)):
-        paragraph_text = "\n".join(lines)
-        if any(marker in paragraph_text for marker in _HISTORICAL_MARKERS):
-            continue
-        masked = _mask_inline_code(paragraph_text)
+        masked = _mask_inline_code("\n".join(lines))
         for match in _MARKDOWN_LINK.finditer(masked):
             target_group = 1 if match.group(1) is not None else 2
             raw = match.group(target_group)
@@ -274,6 +271,22 @@ def candidate_markdown_links(markdown: str, source_rel: str) -> list[tuple[int, 
             lineno = start + masked[: match.start(target_group)].count("\n")
             found.append((lineno, normalized))
     return found
+
+
+def unresolved_in_document(
+    root: Path, rel: str, markdown: str, ignored: frozenset[str]
+) -> tuple[int, int, list[tuple[int, str]]]:
+    """`(backtick_count, link_count, unresolved)` for one Markdown document,
+    or zeros when the file carries a file-level DEPRECATED banner."""
+    if is_deprecated_file(markdown):
+        return 0, 0, []
+    candidates = candidate_references(markdown)
+    markdown_links = candidate_markdown_links(markdown, rel)
+    return (
+        len(candidates),
+        len(markdown_links),
+        unresolved(root, [*candidates, *markdown_links], ignored),
+    )
 
 
 def gitignore_literals(gitignore_path: Path) -> frozenset[str]:
@@ -431,15 +444,11 @@ def test_every_doc_reference_resolves_or_is_a_known_finding() -> None:
     total_candidates = 0
     total_markdown_links = 0
     for rel in _tracked_markdown_files():
-        path = ROOT / rel
-        markdown = path.read_text(encoding="utf-8")
-        if is_deprecated_file(markdown):
-            continue
-        candidates = candidate_references(markdown)
-        markdown_links = candidate_markdown_links(markdown, rel)
-        total_candidates += len(candidates)
-        total_markdown_links += len(markdown_links)
-        for lineno, ref in unresolved(ROOT, [*candidates, *markdown_links], ignored):
+        markdown = (ROOT / rel).read_text(encoding="utf-8")
+        n_refs, n_links, missing = unresolved_in_document(ROOT, rel, markdown, ignored)
+        total_candidates += n_refs
+        total_markdown_links += n_links
+        for lineno, ref in missing:
             found[(rel, ref)] = lineno
 
     # Positive control: a walk that stopped matching anything would report an
@@ -656,11 +665,14 @@ def test_markdown_links_in_fenced_and_inline_code_are_ignored() -> None:
         "~~~\n"
         "[tilde](missing-tilde.md)\n"
         "~~~\n"
+        "- ```markdown\n"
+        "  [list-fenced](missing-list.md)\n"
+        "  ```\n"
         "After fences: [live](../after.md).\n"
     )
     assert candidate_markdown_links(markdown, "docs/area/guide.md") == [
         (1, "docs/area/real.md"),
-        (8, "docs/after.md"),
+        (11, "docs/after.md"),
     ]
 
 
@@ -675,11 +687,25 @@ def test_markdown_link_escaping_repo_is_flagged_as_unresolved(tmp_path: Path) ->
     assert unresolved(repo, links, frozenset()) == links
 
 
-def test_multiline_and_historical_markdown_links_follow_existing_rules() -> None:
+def test_multiline_superpowers_and_historical_wording_markdown_links() -> None:
     markdown = (
         "See [wrapped\nlink](../target.md) and [old](../superpowers/spec.md).\n\n"
-        "DEPRECATED — [retired](../gone.md).\n"
+        "Never deleted from live docs: [still checked](../live.md).\n"
     )
     assert candidate_markdown_links(markdown, "docs/area/guide.md") == [
         (2, "docs/target.md"),
+        (4, "docs/live.md"),
     ]
+
+
+def test_unresolved_in_document_catches_broken_relative_markdown_link(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "exists.md").write_text("")
+    markdown = "See [ok](exists.md) and [broken](missing.md).\n"
+
+    n_refs, n_links, missing = unresolved_in_document(
+        tmp_path, "docs/guide.md", markdown, frozenset()
+    )
+    assert n_refs == 0
+    assert n_links == 2
+    assert missing == [(1, "docs/missing.md")]
