@@ -301,7 +301,7 @@ async def test_places_are_looked_up_before_access_is_asked_again(world, scenario
         assert (await read()).outcome is ReadOutcome.UNAVAILABLE
     # An answer that never comes withholds which place it is, and no thread.
     graph.scopes[A] = held
-    slow = _reads(graph, bindings=_Bindings(), place_ids=_never, read_timeout=4.0)
+    slow = _reads(graph, bindings=_Bindings(), place_ids=_never, read_timeout=2.2)
     assert [(p.id, p.name) for p in (await _event(slow, A, key)).places] == [
         (None, "Harbour Lane")]
 

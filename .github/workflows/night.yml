@@ -73,7 +73,7 @@ jobs:
           SHARDS: ${{ needs.plan.outputs.shards }}
           SHARD: ${{ matrix.shard }}
           NORA_TEST_CHROME_REQUIRED: '1'
-          NORA_TEST_SHORT_LIMITS: passed # tests/short_limits.py says what that finds
+          NORA_TEST_SHORT_LIMITS: passed # tests/limits.py says what that finds
         run: uv run python -m scripts.ci_night load python -m scripts.ci_night stops
           python -m scripts.ci_plan affected shard "$SHARD"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
