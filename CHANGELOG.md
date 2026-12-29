@@ -1,5 +1,19 @@
 # Changelog
 
+## [8.0.85](https://github.com/mikeng-io/nora/compare/v8.0.84...v8.0.85) (2026-12-29)
+
+
+### Features
+
+* **memory:** a search weighs rare words and joins them with meaning ([c0f6645](https://github.com/mikeng-io/nora/commit/c0f66454f57d0a35eaa715ef679de799b15de3fc))
+
+
+### Bug Fixes
+
+* **memory:** count the scope of a search once, and bring its oracle up to date ([7478c26](https://github.com/mikeng-io/nora/commit/7478c265bdde7db051313bf00eac1d3cb839764c))
+* **memory:** take the driver's faults from the one place that knows the driver ([d55511e](https://github.com/mikeng-io/nora/commit/d55511e2714967517ee4f6c2ac6b9be3c07075ce))
+* **memory:** weigh words in talks alone, so nothing kept back shows ([ecfeee3](https://github.com/mikeng-io/nora/commit/ecfeee30fe9bf3010bc5fdb52731c5e14b77b2dd))
+
 ## [8.0.84](https://github.com/mikeng-io/nora/compare/v8.0.83...v8.0.84) (2026-12-29)
 
 
