@@ -12,6 +12,7 @@ from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
+from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
 from nora.memory.adapters.tools.shared import repeats_note, what_is_left
 from nora.memory.app.act_scope import (
@@ -35,6 +36,7 @@ from nora.memory.domain.admission_proposals import (
     PassContext,
     Proposal,
     Revise,
+    when_sent,
 )
 from nora.memory.domain.conditions import MATCH_FAMILIES
 from nora.memory.domain.intention_operations import (
@@ -45,6 +47,7 @@ from nora.memory.domain.intention_operations import (
     limit_to_spoken,
     parse_intention_operation,
 )
+from nora.memory.domain.put_right import UNNEEDED
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 
@@ -108,12 +111,12 @@ _REFUSALS = {
     "closing_evidence_not_met": "An intention done when sent closes by itself after the send, so "
         "leave it open. For any other, cite the record that meets its closing condition, "
         "such as the person's answer.",
-    "no_answer_due": "This deed needs no answer from you. Leave it and go on.",
+    "no_answer_due": "This deed needs no answer from you, so nothing was stored. Go on.",
     "not_written_here": "In written, name only what you wrote or revised in this pass. If it was "
         "already recorded, leave out written and give a dismissal_reason that says so.",
     "untyped_condition": "Code cannot check this condition, so it cannot be closed. If what it "
         "waited for has happened, drop it and cite what shows that. Otherwise leave it open.",
-    "not_open": "This intention has already settled.",
+    "not_open": "This intention has already ended, so nothing changed. Go on.",
     "credential": "Remove credentials from the named field.",
     "doctrine": "Use only information safe to record here.",
     "content": "Remove protected content from the named field.",
@@ -121,7 +124,7 @@ _REFUSALS = {
     "unknown_edge_type": "Use a supported relation that describes the link between these rows.",
     "invalid_reasoning": "For an inferred claim use deduced, induced or abduced reasoning.",
     "invalid_confidence": "Give the inferred claim a supported confidence level.",
-    "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
+    "told_without_identity": "For told, cite a known person's own message, edit, reaction or talk. "
         "Use deduced, induced or abduced for what a photo, stay or trip shows.",
     "wrong_unit": "Use records and rooms available to you in this pass.",
     "unresolved_room": "Use one room ID shown in this pass.",
@@ -463,6 +466,8 @@ async def submit_operations(
             result["neighbourhood"] = await rediscover(outcome.citation)
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
             room_busy()
+        for what, how in outcome.put_right if isinstance(outcome, Stored) else ():
+            result["note"] += f" {graph_handles({what})[what]} was {how}."
         outcomes.append(result)
     statuses = {entry["status"] for entry in outcomes}
     if "unavailable" in statuses:
@@ -481,6 +486,7 @@ async def submit_operations(
     asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)
     return {"status": "ok", "operations": outcomes,
             "note": ("Use the operation results to repair what is left." if asks
+                     else "Nothing is left to repair." if "unneeded" in statuses
                      else "All operations were admitted.")}
 
 
@@ -490,7 +496,8 @@ def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
     if not isinstance(data, CreateIntention):
         return note
     if data.delivery_mode == "when_it_comes_up":
-        return f"{note} It waits until the subject comes up: nothing is sent at a set time."
+        ends = " Once you said it in passing, drop it." if data.condition == when_sent() else ""
+        return f"{note} It waits until the subject comes up: nothing is sent at a set time.{ends}"
     if (trigger := decode_time_trigger(stored)) is None:
         return note
     zone, rule, due = ZoneInfo(trigger.zone), trigger.recurrence, trigger.elapsed(now)
@@ -681,7 +688,8 @@ def _field_note(field: str, raw: dict) -> str:
                     if "condition" not in raw else
                     "Give the condition a form and a value, or leave it out to keep the one held.")
         return ("Give the condition a form and a value. Only a reminder you send at a time goes "
-                "without: its owner is nora. If they gave no time, ask them for it.")
+                "without, and in a reflection a plan with a review_time or deadline: its owner is "
+                "nora. If they gave no time, ask them for it.")
     if field == "drop_when":
         return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."
     if part in ("condition", "drop_when") and leaf == "value" and isinstance(form, str):
@@ -696,43 +704,10 @@ def _field_note(field: str, raw: dict) -> str:
     return _REFUSALS["invalid_field"]
 
 
-def _event_note(field: str) -> str:
-    return {
-        "event": "Give since, date or places, each only as somebody said it.",
-        "event.since": "Write since as a time with its hour. When no hour was said, give date.",
-        "event.until": "Give until with since, as a time after it.",
-        "event.date": "Write date as one day, such as 2026-10-02, and leave out since.",
-        "event.part_of_day": "Give part_of_day only with date.",
-        "event.places": "Name each place in a few words on one line, at most eight of them.",
-        "event.created_by": "Name the person whose own message you cite, or leave created_by out.",
-    }.get(field, "Use only since, until, date, part_of_day, places and created_by.")
-
-
-_EVENT_REFUSALS = {
-    ("missing_evidence", "event"): "Cite the message that says when or where it takes place.",
-    ("illegal_endpoints", "event"): "Put the event on the intention this one serves, the one that "
-        "stays open until it is over. This one, a step such as a reminder, carries none: leave "
-        "event out, or give null to remove one it holds.",
-    ("unresolved_identity", "event.created_by"): "For created_by use the identity ID or a shown "
-        "person's entity handle or full ID, or leave created_by out.",
-    ("illegal_transition", "event.created_by"): "Who asked for the event stays who it was. Leave "
-        "created_by out when you change the event.",
-}
-
-
-def _event_repair(outcome: Refusal, raw: object) -> str | None:
-    """The note for a refused event, where this pass was offered one."""
-    if not isinstance(raw, dict) or raw.get("op") not in ("open", "revise"):
-        return None
-    if outcome.reason == "invalid_field" and outcome.field.partition(".")[0] == "event":
-        return _event_note(outcome.field)
-    return _EVENT_REFUSALS.get((outcome.reason, outcome.field))
-
-
 def _repair(
     outcome: Refusal, raw: dict, claim: bool, *, events: bool = False, asked: str | None = None,
 ) -> str:
-    if events and (note := _event_repair(outcome, raw)):
+    if events and (note := event_repair(outcome, raw)):
         return note
     if isinstance(raw, dict) and raw.get("part") == "skill" and (
         note := _SKILL_REFUSALS.get(outcome.reason)
@@ -778,6 +753,8 @@ def _entry(
     outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
     events: bool = False, asked: str | None = None,
 ) -> dict:
+    if isinstance(outcome, Refusal) and outcome.reason in UNNEEDED:
+        return {"status": "unneeded", "reason": outcome.reason, "note": _REFUSALS[outcome.reason]}
     if isinstance(outcome, Refusal):
         repair = _repair(outcome, raw, claim, events=events, asked=asked)
         return {

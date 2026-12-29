@@ -43,6 +43,8 @@ class Stored:
     repeats: tuple[str, ...] = ()
     #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
+    #: What code changed in the proposal, by the ID or field it changed, and what it did with it.
+    put_right: tuple[tuple[str, str], ...] = field(default=(), compare=False)
 
 
 @dataclass(frozen=True, slots=True)

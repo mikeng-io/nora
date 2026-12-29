@@ -323,9 +323,11 @@ async def _insert_computed_query_in(
     }
     if historical:
         registry_values["registered_at"] = source.c.asserted_at
+    # A unit's own row first: whoever waits for it then holds nothing another writer waits for.
+    order = (source.c.pointer_kind != "unit",) if table is ENTITY else ()
     registered = pg_insert(REGISTRY).from_select(
         tuple(registry_values),
-        sa.select(*registry_values.values()).order_by(source.c.unit, source.c.id),
+        sa.select(*registry_values.values()).order_by(source.c.unit, *order, source.c.id),
     ).on_conflict_do_nothing().returning(REGISTRY.c.id, REGISTRY.c.unit).cte("registered")
     values = {
         **{key: source.c[key] for key in fields},

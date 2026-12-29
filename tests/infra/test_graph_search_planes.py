@@ -53,7 +53,7 @@ def _worker_state(row):
 async def test_graph_search_short_vector_tracks_worker_and_projection(engine, llama):
     _, url = llama
     gid = await _exchange(engine, await _message(engine))
-    assert await worker(engine, url).run_once() == 3
+    assert await worker(engine, url).run_once() == len(_POINTER_ROWS) + 1
     match = sa.text("""
         SELECT embedding_prefix = subvector(embedding, 1, 256)::halfvec(256)
           FROM graph_search WHERE unit = :unit AND graph_id = :id
@@ -148,7 +148,7 @@ async def test_deferred_forget_evicts_search_and_blocks_worker_inputs(engine, ll
             conn, "generated-model", unit=_UNIT, eligible_inputs={f"text:{sentinel}"},
         )
     good = await _exchange(engine, await _message(engine, "synthetic permitted control"))
-    assert await worker(engine, url).run_once() == 3
+    assert await worker(engine, url).run_once() == len(_POINTER_ROWS) + 1
     assert (await _graph_row(engine, good))["embedding"] is not None
 
 

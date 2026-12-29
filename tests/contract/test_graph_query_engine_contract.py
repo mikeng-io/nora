@@ -633,7 +633,8 @@ async def test_current_claim_revocation_applies_in_all_modes(
                 GRAPH_SEARCH.c.unit == UNIT,
             )
         )
-        assert set(indexed) == {_CONTROL, _DEPENDENT}
+        # The request to forget or dispute is the unit's first item, so its own row is there.
+        assert set(indexed) == {_CONTROL, _DEPENDENT, f"{UNIT}:unit:{UNIT}"}
 
     async with sandbox_as_of(
         clean_pg_url,
@@ -672,7 +673,7 @@ async def test_revision_appended_after_forgetting_predecessor_inherits_hide(scen
                 GRAPH_SEARCH.c.unit == UNIT,
             )
         )
-        assert set(indexed) == {_CONTROL}
+        assert set(indexed) == {_CONTROL, f"{UNIT}:unit:{UNIT}"}
 
 
 async def _scoped_message(scenario, backend, key, room, *, dm=False):

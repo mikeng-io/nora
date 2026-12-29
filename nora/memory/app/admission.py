@@ -81,6 +81,7 @@ from nora.memory.domain.conditions import (
     trigger_places,
 )
 from nora.memory.domain.matters import MATTERS, same_company
+from nora.memory.domain.put_right import UNNEEDED, put_right
 from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.memory.domain.write_engine import WriteContext
@@ -188,6 +189,8 @@ class AdmissionService:
             if isinstance(outcome, Stored):
                 admitted += 1
                 label = "admitted"
+            elif isinstance(outcome, Refusal) and outcome.reason in UNNEEDED:
+                label = "unneeded"
             elif isinstance(outcome, Refusal):
                 refused += 1
                 label = "refused"
@@ -352,7 +355,7 @@ class AdmissionService:
                     identities[ref] = ("nora" if row.pointer_kind == "nora" else
                                        await self._identity.identity(row.pointer_ref))
             proposal, unknown = with_owed(proposal, identities, rows)
-            proposal = with_what_it_keeps(proposal, rows)
+            proposal, fixed = put_right(with_what_it_keeps(proposal, rows), rows, shown, context)
             busy: dict[str, bool] = {}
             place, base = context, None
             if from_elsewhere(rows.get(changed_row(proposal)), context):
@@ -416,7 +419,7 @@ class AdmissionService:
             return outcome, ()
         if isinstance(outcome, Unavailable):
             return outcome, related
-        return replace(stored, trigger=outcome.trigger), related
+        return replace(stored, trigger=outcome.trigger, put_right=fixed), related
 
     async def _keep_limits(
         self, choice: Admitted, context: PassContext, shown: set[str],

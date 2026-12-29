@@ -453,6 +453,7 @@ async def test_close_uses_the_named_message_and_writes_one_closed_by_edge(engine
     with _pass(base, _WITNESS):
         closed = await tool([{"op": "close", "base": base, "closing_evidence": _WITNESS}])
     assert closed["operations"][0]["reason"] == "not_open"
+    assert (closed["status"], closed["operations"][0]["status"]) == ("ok", "unneeded")
     edges = (await _rows(engine, EDGE)).values()
     assert [(r["src_id"], r["dst_id"]) for r in edges if r["type"] == "closed_by"] == [
         (base, _WITNESS),
