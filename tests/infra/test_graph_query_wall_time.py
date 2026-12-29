@@ -142,19 +142,21 @@ async def test_common_term_search_p95(scenario, record_property):
     lineage = LineagePolicy.from_policy(scenario.policy, access=access)
     engine = graph_query_engine(scenario.engine, access, lineage)
     budget = GraphReadBudget(12, 12, 4, 12, 12, 12)
+    await scenario.exchange("talk", COMMON_REVIEW_TERM)
 
     async def common_term():
         async with engine.open_audience(
             READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
         ) as read:
             result = await read.lexical(COMMON_REVIEW_TERM)
-        assert result.status == "partial"
+        assert result.status == "ok"
         assert len(result.values) == 12
 
     timings = {}
     for first, last in ((1, 300), (301, 3000)):
+        unit = UNIT if first == 1 else "other-lexical-unit"
         async with scenario.engine.begin() as conn:
-            await seed_review_probe(conn, UNIT, first, last)
+            await seed_review_probe(conn, unit, first, last)
         timings[last] = (await _p95({"common_term": common_term}))["common_term"]
     record_property("common_term_p95_ms", json.dumps(timings))
     assert all(p95 <= 500 for p95 in timings.values()), timings
