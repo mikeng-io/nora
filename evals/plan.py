@@ -22,6 +22,7 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from evals import pseudonyms, situation
 from evals.approvals import ApprovalError
+from evals.arm import PlannedArm, arm_options, planned_arm, with_model
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.checkpoint import verify_replay_sources
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
@@ -126,6 +127,8 @@ class Plan(_PlanRecord):
     restore_check: RestoreCheck | None
     embedder: EmbedderDependency | None = None
     revocation_authority: RevocationAuthority | None = None
+    #: What this arm of a reflection comparison changes; None: nothing.
+    arm: PlannedArm | None = None
 
     @model_validator(mode="after")
     def _one_subject(self) -> Plan:
@@ -134,7 +137,7 @@ class Plan(_PlanRecord):
         return self
 
     def canonical(self) -> bytes:
-        omitted = {name for name in ("embedder", "revocation_authority")
+        omitted = {name for name in ("embedder", "revocation_authority", "arm")
                    if getattr(self, name) is None}
         payload = self.model_dump(exclude=omitted)
         for entry in payload["corpora"]:
@@ -379,6 +382,7 @@ def plan_main(
     parser.add_argument("--saved-database", metavar="NAME",
                         help="saved database for reflection windows (default: source database)")
     parser.add_argument("--live", action="store_true", help="plan the configured model gateway")
+    arm_options(parser)
     parser.add_argument("--max-requests", type=int)
     parser.add_argument("--max-output-tokens", type=int, default=40_000)
     parser.add_argument("--restore-check", nargs=argparse.REMAINDER, metavar="ARG")
@@ -393,7 +397,8 @@ def plan_main(
             root=root, subject_sha=sha,
         )
         lock = load_lock(lock_path) if lock_path is not None else load_lock()
-        cfg = read_eval_model_config(args.config, lock.subject_model)
+        arm = planned_arm(args)
+        cfg = with_model(read_eval_model_config(args.config, lock.subject_model), arm)
         gateway = live_gateway(cfg, lock) if args.live else None
         embedder = EmbedderDependency.configured(cfg.memory.index, live=args.live)
         if embedder is not None and embedder.upstream is not None:
@@ -436,7 +441,8 @@ def plan_main(
             budget=Budget(estimated_requests=estimate,
                           max_requests=max(1, estimate) if args.max_requests is None
                           else args.max_requests, max_output_tokens=args.max_output_tokens),
-            model_gateway=gateway, corpora=planned, restore_check=restore, embedder=embedder)
+            model_gateway=gateway, corpora=planned, restore_check=restore, embedder=embedder,
+            arm=arm)
         data = plan.canonical()
         args.out.write_bytes(data)
     except (OSError, ValidationError, yaml.YAMLError):
