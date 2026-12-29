@@ -52,6 +52,7 @@ _NORA_MAIN_MODULES: frozenset[str] = frozenset(
         "app/public_door_process.py",
         "app/telegram_receiver.py",
         "infra/external_files/parse.py",
+        "infra/gif_process.py",  # Decoding, in a child that can be killed.
         "infra/social/__main__.py",
         "infra/social/session_probe/__main__.py",
         "infra/social/write_bridge_server.py",

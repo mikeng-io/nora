@@ -3,7 +3,6 @@ no tool knows more than that. What a platform plays in its place is decided and 
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Iterable, Mapping
 from dataclasses import replace
@@ -32,14 +31,16 @@ async def _played(form: str | None, file: OutboundAttachment) -> OutboundAttachm
     """The GIF `file` in the form asked for, or the word for why it cannot be."""
     if form != "loop_video":
         return "unsupported"
-    kind = await asyncio.to_thread(gif_kind, file.content)
+    kind = await gif_kind(file.content)
     if kind != "animated":
-        return file if kind == "still" else "broken_gif"
+        return file if kind == "still" else f"gif_{kind}"
     video = await loop_video(file.content)
     if video is None:
         return "not_made"
+    # A name may be empty, or dots alone.
+    name = PurePath(file.filename).stem.strip(".") or "animation"
     return replace(file, content=video, media_type=LOOP_VIDEO, animated=True,
-                   filename=str(PurePath(file.filename).with_suffix(".mp4")))
+                   filename=f"{name}.mp4")
 
 
 async def as_played(

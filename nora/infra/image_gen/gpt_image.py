@@ -5,7 +5,6 @@ PNG, or a GIF that moves, is ok; a missing, malformed or wrong-format one is una
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import json
 import logging
@@ -230,7 +229,7 @@ class GptImageGenerator:
             raw = base64.b64decode(b64, validate=True)
         except ValueError:
             return self._unavailable("bad_response")
-        if gif and (kind := await asyncio.to_thread(gif_kind, raw)) != "animated":
+        if gif and (kind := await gif_kind(raw)) != "animated":
             log.warning("%s: a GIF was asked for and the answer is %s", self.provider, kind)
             return self._unavailable("bad_response")
         if not gif and not raw.startswith(_PNG_MAGIC):

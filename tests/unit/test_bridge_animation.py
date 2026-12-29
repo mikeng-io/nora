@@ -3,15 +3,20 @@
 from __future__ import annotations
 
 import shutil
+import tempfile
+from types import SimpleNamespace
 
 import pytest
 from aiohttp.test_utils import TestServer
 
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import OutboundAttachment, SendResult
-from nora.platform.bridge.animation import ANIMATIONS
+from nora.infra import animation
+from nora.infra.animation import GifLimits
+from nora.platform.bridge.animation import ANIMATIONS, as_played
 from nora.platform.bridge.calls import BridgeCalls
 from nora.platform.bridge.client import BridgeAdapter, BridgeEndpoint
+from nora.platform.bridge.contract import MAX_FILE_BYTES
 from nora.platform.registry import PLATFORM_NAMES
 from nora.subject.platform_bridge import StandInBridge
 from tests.builders import gif_bytes, gif_that_stands_still
@@ -70,6 +75,19 @@ async def test_whatsapp_gets_the_animation_as_a_video_that_is_marked_as_one(decl
     assert "animated" not in clip and untouched == b"a clip"  # somebody's video stays a video
 
 
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="real ffmpeg not installed here")
+@pytest.mark.parametrize(("name", "told"), [
+    ("", "animation.mp4"), (".", "animation.mp4"), ("..", "animation.mp4"), ("a", "a.mp4"),
+    ("a/b.gif", "b.mp4"), (".gif", "gif.mp4")])
+async def test_a_name_that_names_no_file_does_not_stop_the_animation(name, told):
+    ready = await as_played("whatsapp", [_file(GIF, name=name)])
+    assert ready is not None and [file.filename for file in ready] == [told]
+
+
+def test_the_video_is_never_larger_than_a_bridge_takes():
+    assert GifLimits().video_bytes <= MAX_FILE_BYTES
+
+
 async def test_a_gif_of_one_picture_goes_to_whatsapp_as_the_picture_it_is():
     still = gif_that_stands_still()
     sent, asked = await _send("whatsapp", _file(still))
@@ -81,7 +99,16 @@ async def test_a_gif_of_one_picture_goes_to_whatsapp_as_the_picture_it_is():
 async def test_a_broken_gif_sends_nothing_to_whatsapp(caplog):
     sent, asked = await _send("whatsapp", _file(GIF[:-20]))
     assert (sent.ok, sent.uncertain, asked) == (False, False, [])
-    assert "platform=whatsapp, reason=broken_gif" in caplog.text
+    assert "platform=whatsapp, reason=gif_broken" in caplog.text
+
+
+async def test_a_disk_that_takes_no_file_leaves_no_doubt_about_the_send(monkeypatch, tmp_path):
+    # Only the conversion's: the bridge of this test keeps files of its own.
+    monkeypatch.setattr(animation, "tempfile", SimpleNamespace(
+        TemporaryDirectory=lambda **how: tempfile.TemporaryDirectory(
+            dir=tmp_path / "gone", **how)))
+    sent, asked = await _send("whatsapp", _file(GIF))
+    assert (sent.ok, sent.uncertain, asked) == (False, False, [])
 
 
 async def test_without_ffmpeg_nothing_is_sent_to_whatsapp(monkeypatch, tmp_path, caplog):

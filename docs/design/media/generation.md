@@ -32,6 +32,9 @@ come from the turn's actual situation, written out for the image model.
 
 A picture may be asked for as an animation. The result is one only when every
 frame of the GIF decodes and at least two differ; anything else is unavailable.
+A GIF is looked at, and made a video, only in a process apart that is killed at
+its limits, and one too large, too long or of too many frames is refused before
+it is decoded: a few bytes can ask for all the memory there is.
 The GIF is what is held, and the [platform layer](../platform/README.md#outbound)
 gives each platform the form it plays.
 
