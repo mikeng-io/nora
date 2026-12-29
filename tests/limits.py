@@ -1,8 +1,8 @@
-"""What a limit set with `asyncio.timeout`, `timeout_at` or `wait_for` means in a test. One of 1 to
-15 s that Nora sets lasts twelve times as long, so only a hang uses it up. At night, one of at most
-a second, hers or a test's, has passed as soon as something waits: a test that is red then needs a
-quick machine. Give a limit it is not about a minute, and end one it is about with
-`limits_end_once` or `SkippedTime`."""
+"""What a limit set with `asyncio.timeout`, `wait_for` or `Timeout.reschedule` means in a test. One
+of 1 to 15 s that Nora sets lasts twelve times as long, so only a hang uses it up. At night, one of
+at most a second, hers or a test's, has passed as soon as something waits: a test that is red then
+needs a quick machine. Give a limit it is not about a minute, and end one it is about with
+`limits_end_once` or `SkippedTime`. What `timeout_at` has left says nothing of its limit."""
 
 from __future__ import annotations
 
@@ -12,6 +12,8 @@ import sys
 from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
+
+from nora.memory.domain.query_engine import GraphReadBudget
 
 ROOT = str(Path(__file__).resolve().parents[1])
 NORA = f"{ROOT}/nora/"
@@ -25,7 +27,7 @@ MEASURED = (
     "test_a_model_that_fails_late_is_not_run_again",
 )
 
-_timeout, _timeout_at, _wait_for = asyncio.timeout, asyncio.timeout_at, asyncio.wait_for
+_wait_for = asyncio.wait_for
 
 
 def meant(limit: float | None, asked_in: str, test: str, *, passed: bool) -> float | None:
@@ -40,28 +42,43 @@ def meant(limit: float | None, asked_in: str, test: str, *, passed: bool) -> flo
     return limit * LONGER if limit <= HERS and asked_in.startswith(NORA) else limit
 
 
-def _meant(limit: float | None) -> float | None:
-    return meant(limit, sys._getframe(2).f_code.co_filename,
-                 os.environ.get("PYTEST_CURRENT_TEST", ""),
+def _meant(limit: float | None, asked_in: str) -> float | None:
+    return meant(limit, asked_in, os.environ.get("PYTEST_CURRENT_TEST", ""),
                  passed=os.environ.get("NORA_TEST_SHORT_LIMITS") == "passed")
 
 
+def _asker() -> str:
+    return sys._getframe(2).f_code.co_filename
+
+
+class Limit(asyncio.Timeout):  # type: ignore[misc]  # final to a type checker only
+    def reschedule(self, when: float | None) -> None:
+        now = asyncio.get_running_loop().time()
+        lasts = None if when is None else _meant(when - now, _asker())
+        super().reschedule(when if when is None or lasts == when - now else now + lasts)
+
+
 def timeout(delay: float | None) -> asyncio.Timeout:
-    return _timeout(_meant(delay))
-
-
-def timeout_at(when: float | None) -> asyncio.Timeout:
-    if when is None:
-        return _timeout_at(None)
-    now = asyncio.get_running_loop().time()
-    left = _meant(when - now)
-    return _timeout_at(when if left == when - now else now + left)
+    lasts = _meant(delay, _asker())
+    return Limit(None if lasts is None else asyncio.get_running_loop().time() + lasts)
 
 
 def wait_for(fut: Awaitable[Any], timeout: float | None) -> Awaitable[Any]:
-    return _wait_for(fut, _meant(timeout))
+    return _wait_for(fut, _meant(timeout, _asker()))
+
+
+def _read_budget(budget: Any) -> float:
+    # A graph read sets its deadline first, and a machine may stand still before a limit takes it.
+    seconds: float = _SECONDS.__get__(budget)
+    try:
+        return _meant(seconds, NORA) or seconds
+    except RuntimeError:  # read outside a loop
+        return seconds
+
+
+_SECONDS: Any = vars(GraphReadBudget)["seconds"]
 
 
 def install() -> None:
-    asyncio.timeout, asyncio.timeout_at = timeout, timeout_at
-    asyncio.wait_for = wait_for  # type: ignore[assignment]
+    asyncio.timeout, asyncio.wait_for = timeout, wait_for  # type: ignore[assignment]
+    GraphReadBudget.seconds = property(_read_budget, _SECONDS.__set__)  # type: ignore[assignment]
