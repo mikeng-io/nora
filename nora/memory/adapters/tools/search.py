@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
-from collections.abc import Callable, Mapping, Sequence, Set
-from dataclasses import replace
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence, Set
+from contextlib import AsyncExitStack, asynccontextmanager
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from time import monotonic
 
@@ -23,10 +25,12 @@ from nora.agent.toolkit.results import (
 from nora.agent.toolkit.spec import _spec
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
+from nora.domain.names import name_key
 from nora.language.context_render import render_graph_result
 from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
+from nora.memory.adapters.query_engine_entities import entities_like
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exact_matches
 from nora.memory.adapters.retrieval_scope import read_cause
@@ -38,6 +42,7 @@ from nora.memory.app.act_scope import (
 )
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import PassContext
+from nora.memory.domain.claim_parts import named_entities
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
@@ -56,12 +61,18 @@ from nora.memory.domain.retrieval import (
 )
 
 MAX_MEMORY_RESULT_CHARS = 4000
+log = logging.getLogger("nora.memory.query")
+LIKE_SECONDS = 3  # a note waits for the vectors of its names, and again for what they may mean
+_LIKE_BUDGET = GraphReadBudget(40, 128, 8, 256, 128, RETRIEVAL_TIMEOUT_SECONDS)
+_EVER = datetime.fromtimestamp(0, UTC)
 
 
 class GraphReadTools:
     def __init__(
         self, retrieval: RetrievalService, engine: SqlGraphQueryEngine, access: IdentityAccess,
+        embedding_model: str | None = None,
     ) -> None:
+        self._model = embedding_model
         self._retrieval = retrieval
         self._engine = engine
         self._access = access
@@ -70,7 +81,7 @@ class GraphReadTools:
         self, room: Room | None, conversation_id: str, scope: PassScope | None, now: datetime, *,
         anchors: RetrievalAnchors, depth: int, identity: str | None = None,
         since: datetime | None = None, until: datetime | None = None, content_checks: bool = True,
-        search: bool = False, sender: str | None = None,
+        search: bool = False, sender: str | None = None, ever: bool = False,
     ) -> dict:
         authority = active_act_authority()
         context = authority.pass_context if authority is not None else None
@@ -84,6 +95,7 @@ class GraphReadTools:
         start = since if search and since is not None else (
             max(bounds.since, since) if since is not None else bounds.since
         )
+        start = _EVER if ever else start
         end = min(bounds.until, until) if until is not None else bounds.until
         if search and not (anchors.query or anchors.exact_terms or sender):
             # Words were all said by now, but a plan has a day ahead: as far ahead as back.
@@ -318,6 +330,81 @@ class GraphReadTools:
         if result.status != "ok":
             raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
         return result.values[0].graph_id if result.values else None
+
+    async def entities_like(
+        self, scope: PassScope, names: Mapping[str, Sequence[str]], now: datetime,
+    ) -> tuple[dict[str, tuple[str, ...]], str]:
+        """The held things each name may mean, however old, and what could not be told in time."""
+        authority, untold = active_act_authority(), ""
+        vectors: dict[str, list[float]] = {}
+        try:  # before a connection is taken
+            async with asyncio.timeout(LIKE_SECONDS), AsyncExitStack() as opened:
+                asked = {key: await opened.enter_async_context(self._retrieval.asking(name))
+                         for key, (name, *_) in names.items()}
+                vectors = {key: await query.vector for key, query in asked.items()
+                           if query.vector is not None}
+        except Exception as exc:  # noqa: BLE001 - the words are still looked for
+            untold = f" The names were compared by their words alone: {_cause(exc)}."
+        clock = authority.pass_context.ceiling if authority and authority.pass_context else None
+        time = GraphReadTime(clock or now, clock, scope.as_of if clock is None else None,
+                             SeedWindow(_EVER, clock or now))
+        try:
+            async with asyncio.timeout(LIKE_SECONDS), self._engine.open_audience(
+                scope.room, frozenset(), time, _LIKE_BUDGET,
+            ) as read:
+                return await entities_like(read, names, vectors, self._model), untold
+        except Exception as exc:  # noqa: BLE001 - the note is stored all the same
+            return {}, f"{untold} The names were not compared with what is held: {_cause(exc)}."
+
+
+@dataclass(slots=True)
+class Compared:
+    """What the names of one call may mean, by their keys, and which it asked about."""
+
+    alike: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    untold: str = ""
+    asked: set[str] = field(default_factory=set)
+
+    async def told(
+        self, read: Callable[..., Awaitable[dict]], listed: str, refused: object = None,
+    ) -> dict:
+        """Read what an answer lists. What the `refused` note names and is like it was asked."""
+        self.asked.update(key for one in named_entities(refused) if {*listed.split()} & {
+            *self.alike.get(key := name_key(one.name), ())})
+        return await read(listed, refused)
+
+
+class MatchedNames:
+    """Compares the names in one pass that came without an ID with what is held."""
+
+    def __init__(self, graph: GraphReadTools, scope: PassScope) -> None:
+        self._graph, self._scope = graph, scope
+        self._one_call, self._asked = asyncio.Lock(), set[str]()
+
+    @asynccontextmanager
+    async def compared(self, operations: list, now: datetime) -> AsyncIterator[Compared]:
+        """The names of a call, for as long as it writes: calls of one turn run side by side, and
+        each waits here for the one before. One that is cancelled lets go and has asked nothing."""
+        # Whoever wrote a call that waits here has not read the answer of the one before.
+        answered = frozenset(self._asked)
+        async with self._one_call:
+            new: dict[str, list[str]] = {}
+            for one in (one for raw in operations for one in named_entities(raw)):
+                if one.same_as is None:
+                    new.setdefault(name_key(one.name), []).extend((one.name, *one.aliases))
+            # An answer is good for one more call: what that makes is asked about like all else.
+            sent_again = answered & self._asked & new.keys()
+            new = {key: names for key, names in new.items() if key not in sent_again}
+            call = Compared(*(await self._graph.entities_like(self._scope, new, now)
+                              if new else ({}, "")))
+            yield call
+            self._asked = (self._asked - sent_again) | call.asked
+
+
+def _cause(exc: Exception) -> str:
+    cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else type(exc).__name__
+    log.warning("names were not compared with all that is held: %s", cause)
+    return cause
 
 
 #: What a read that did not find something licenses her to say (one wording, every note).

@@ -10,10 +10,12 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from datetime import datetime, time
-from typing import cast, get_args
+from typing import Literal, cast, get_args
 
 from nora.domain.acquaintances import SAME_PERSON
+from nora.domain.names import name_key
 from nora.domain.prompt import HKT
+from nora.memory.domain.admission_proposals import NamedEntity
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
 from nora.memory.domain.events import MAX_PLACES, PLACE_NAME_MAX, EventPlace, PartOfDay
 from nora.memory.domain.matters import stated_sort
@@ -23,6 +25,8 @@ from nora.memory.domain.time_trigger import aware_instant
 TITLE_MAX = 60
 SUMMARY_MAX = 280
 VALUE_MAX = 80
+Thing = Literal["place", "game", "subject"]
+MOST_NAMED, MOST_ALIASES = 4, 5
 #: What people are shown; a lesson, a skill, a grade and a sighting have no such parts.
 WITH_PARTS = ("fact", "trait", "guess", "situation")
 
@@ -71,6 +75,36 @@ def stated_parts(raw: Mapping[str, object], part: str) -> ClaimParts:
         return ClaimParts(title, summary)
     return ClaimParts(title, summary, known_attribute(raw.get("attribute")),
                       _line(raw.get("value"), VALUE_MAX))
+
+
+def named_entities(raw: object) -> tuple[NamedEntity, ...]:
+    """What a claim says it is about besides people, its places too, and each of them once. An entry
+    that does not fit is left out."""
+    if not isinstance(raw, Mapping) or raw.get("part") not in WITH_PARTS:
+        return ()
+    said, places = raw.get("entities"), raw.get("places") if raw["part"] == "situation" else None
+    found: list[NamedEntity] = []
+    for one, place in (*((one, False) for one in _listed(said)[:MOST_NAMED]),
+                       *((one, True) for one in _listed(places)[:MAX_PLACES])):
+        name = _line(one.get("name"), PLACE_NAME_MAX if place else VALUE_MAX)
+        if not name or not name_key(name) or not (place or one.get("what") in get_args(Thing)):
+            continue
+        same_as = _line(one.get("same_as"), VALUE_MAX)  # one left empty says nothing
+        aliases = () if place else tuple(filter(None, (
+            _line(it, VALUE_MAX) for it in cast(list, one.get("aliases") or [])[:MOST_ALIASES])))
+        this = NamedEntity(name, aliases, same_as, place)
+        for n, it in enumerate(found):
+            if it.keys & this.keys and (None in (it.same_as, same_as) or it.same_as == same_as):
+                found[n] = replace(it, same_as=it.same_as or same_as,
+                                   aliases=tuple(dict.fromkeys((*it.aliases, *aliases))))
+                break
+        else:
+            found.append(this)
+    return tuple(found)
+
+
+def _listed(said: object) -> list[Mapping[str, object]]:
+    return [one for one in said if isinstance(one, Mapping)] if isinstance(said, list) else []
 
 
 def left_the_language(summary: str | None, language: str) -> bool:

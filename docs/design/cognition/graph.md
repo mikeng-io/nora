@@ -84,9 +84,9 @@ every intention that rests on it is due for reconsideration.
 
 **The graph is only as good as its edges to every kind of entity.** Where all end at people and rooms, no matter leads to another.
 
-- **What a row names is an edge and not only a word or a field**, for every source alike: a talk, a picture, a post, a game, a
-  stay. What names it for certain, such as a game or a saved place, code joins; what people or a picture name, Nora joins with
-  `about`, once it is particular or comes again.
+- **What a row names is an edge and not only a word or a field**, for every source: a talk, a picture, a post, a game, a stay. What names it
+  for certain, such as a game, code joins; the rest Nora joins with `about`: a claim gives the ID of a thing, or a new name, and is asked first
+  which of the things a read finds like that name it is. No name learned later changes a thing: it lies in the claim that used it.
 - **Two edges say where an episode lies, and code derives both**: **at**, from an episode to its place, and **part of**, from a
   talk, a picture or an episode to the larger episode it lies in, by who and when. Each carries the limits of both its ends
   and is made again with its episode, so none outlives it.

@@ -58,6 +58,9 @@ _ENTRY_NOTES = {
 _REFUSALS = {
     "same_matter": "An open matter that looks like this one is held already. Revise it, or say "
         "with apart what sets yours apart.",
+    "entity_like": "Nothing is stored yet: what you name may be one of these, which are held. If "
+        "one is the very same thing, give its ID as same_as beside the name, in entities or in "
+        "places, and send the rest as it is. If none is, send it all as it is.",
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
     "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
         "have it changed. Nothing changed. Tell them so.",
@@ -351,8 +354,9 @@ def resolve_operation_handles(raw: object) -> object:
     if not isinstance(raw, dict):
         return raw
     raw = _read_times(raw)
-    refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed"}
-    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where"}
+    refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed", "same_as"}
+    lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where",
+             "entities", "places"}
     # An item match compares graph IDs: a place, and the entity a watch is about.
     if raw.get("field") == "place":
         refs.add("value")
@@ -372,7 +376,7 @@ def resolve_operation_handles(raw: object) -> object:
 async def submit_operations(
     operations: list, admission: AdmissionService | None, metrics: Metrics, name: str,
     parse: Callable[[list, PassContext], list[Proposal | Refusal]], *,
-    rediscover: Callable[[str], Awaitable[dict]] | None = None,
+    rediscover: Callable[..., Awaitable[dict]] | None = None,
     room_busy: Callable[[], None] | None = None, now: Callable[[], datetime] | None = None,
     weekday: bool = False,
 ) -> dict:
@@ -457,9 +461,9 @@ async def submit_operations(
                 result["other_neighbourhoods"] = {
                     id_: await rediscover(id_) for id_ in outcome.other_deliveries
                 }
-        if (isinstance(outcome, Refusal) and outcome.reason == "same_matter"
+        if (isinstance(outcome, Refusal) and outcome.reason in ("same_matter", "entity_like")
                 and outcome.citation and rediscover is not None):
-            result["neighbourhood"] = await rediscover(outcome.citation)
+            result["neighbourhood"] = await rediscover(outcome.citation, raw)
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
             room_busy()
         outcomes.append(result)
@@ -474,7 +478,7 @@ async def submit_operations(
         _record(metrics, name, "refused")
         return {
             "status": "refused", "operations": outcomes,
-            "note": "Use the operation results to repair individual refusals.",
+            "note": "Repair each refused operation by its result, and send it again whole.",
         }
     _record(metrics, name, "ok")
     asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)

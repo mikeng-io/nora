@@ -21,7 +21,7 @@ from nora.memory.adapters.tools.intentions import (
     submit_operations,
     takes_events,
 )
-from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
+from nora.memory.adapters.tools.search import GraphReadTools, MatchedNames, graph_read_specs
 from nora.memory.app.act_scope import (
     active_act_authority,
     pass_deed_revision,
@@ -141,7 +141,20 @@ _PART_FIELDS = {
     "places": (
         "Where a plan takes place, or each place while the choice is open. name: as people call "
         "it, without its town, such as Cedar Hall. town: the town it is in, such as Kyoto, so "
-        "that a map can find it; leave it out for somebody's home and where it is not known."
+        "that a map can find it; leave it out for somebody's home and where it is not known. "
+        "same_as: the ID of the very same place where <entities> or a search shows it, also under "
+        "another name; look there first."
+    ),
+    "entities": (
+        "What it is about besides people: at most four places, games or subjects, such as a dish, "
+        "a project, a client or an outing, and those in places too; an empty list when it is about "
+        "people alone, and for a lesson or a skill. name: what people here call it. same_as: the "
+        "ID of the very same thing where <entities> or a search shows it, also under another name "
+        "or in another language; look there first. aliases: only for one without same_as, up to "
+        "five other names that people here or the thing itself really use for it, short, or as "
+        "people spell it, such as bubble tea, 珍珠奶茶 and boba. Give an everyday word in the "
+        "other languages used here too, and never translate a proper name. None for what is merely "
+        "similar or for the kind it belongs to. In a revise, only what to add: the rest stays."
     ),
     "due": (
         "The day a situation has to be done by, such as 2026-10-02 for a bill, a slip or an "
@@ -181,7 +194,7 @@ def _describe_inputs(name: str, schema: dict) -> None:
                 field["description"] = _PART_FIELDS[field_name]
                 if field_name == "attribute":
                     field["enum"] = [*ATTRIBUTES, SAME_PERSON]
-            if field_name == "what":
+            if field_name == "what" and "person" in field["enum"]:
                 field["description"] = _WHAT
             if name == "graph_commit" and field_name == "rests_on":
                 field["description"] = (
@@ -297,7 +310,7 @@ class WakeToolSurface:
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
         stage: GradeStage | None = None,
     ) -> list[Any]:
-        reading, asked = scope.room, set[str]()
+        reading, asked, names = scope.room, set[str](), MatchedNames(self._graph, scope)
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
@@ -311,12 +324,10 @@ class WakeToolSurface:
             content_checks=self._content_checks,
         )
 
-        async def rediscover(id_: str) -> dict:
-            return await self._graph.read(
-                room, reading.conversation_id, scope, read_now(),
-                anchors=RetrievalAnchors(graph_ids=(id_,)), depth=1,
-                content_checks=self._content_checks,
-            )
+        async def rediscover(id_: str, refused: object = None) -> dict:
+            anchors = RetrievalAnchors(graph_ids=tuple(id_.split()))
+            return await self._graph.read(room, reading.conversation_id, scope, read_now(),
+                anchors=anchors, depth=1, ever=bool(refused), content_checks=self._content_checks)
 
         async def graph_propose(operations: list[_ProposalInput]) -> dict:
             """Propose graph changes and read their neighbours. Call this when
@@ -335,10 +346,12 @@ class WakeToolSurface:
                 operations: Evidence-backed graph operations. Use shown graph IDs for
                     references and cite observed or computed evidence.
             """
-            return _ask_in_language(await submit_operations(
-                operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
-                rediscover=rediscover, room_busy=room_busy,
-            ), operations, scope.language, asked)
+            async with names.compared(operations, read_now()) as call:
+                answer = _ask_in_language(await submit_operations(
+                    operations, self._admission, self._metrics, "graph_propose",
+                    partial(self._parse_graph, alike=call.alike), room_busy=room_busy,
+                    rediscover=partial(call.told, rediscover)), operations, scope.language, asked)
+                return {**answer, "note": answer["note"] + call.untold}
 
         async def graph_commit(operations: self._commits) -> dict:
             """Commit intentions and read their neighbours. Call this when an
@@ -414,7 +427,7 @@ class WakeToolSurface:
             _describe_inputs(name, tools[name].tool_spec["inputSchema"]["json"])
         return list(tools.values())
 
-    def _parse_graph(self, operations: list, context: PassContext) -> list[Proposal | Refusal]:
+    def _parse_graph(self, operations: list, context: PassContext, alike: Any = None) -> list:
         refs = operation_refs(operations, self._allowed_operations)
         parsed: list[Proposal | Refusal] = []
         for raw in operations:
@@ -427,6 +440,7 @@ class WakeToolSurface:
                 self._metrics.inc("nora_claim_attribute_unknown_total", writer="reflection")
             parsed.append(parse_graph_operation(
                 raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
+                alike=alike,
             ))
         return parsed
 

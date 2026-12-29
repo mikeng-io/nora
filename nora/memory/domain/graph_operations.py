@@ -20,7 +20,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
-from nora.memory.domain.claim_parts import claim_parts, stated_parts
+from nora.memory.domain.claim_parts import Thing, claim_parts, named_entities, stated_parts
 from nora.memory.domain.comes_back import RepeatsInput, read_repeats
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import Confidence, Grade, Reasoning
@@ -38,7 +38,7 @@ from nora.memory.domain.skill_admission import LEARNED_PARTS, SKILL_PART, stored
 
 Sort = Literal["plan", "question", "ongoing", "noticed"]
 #: What an entry is made for. It is asked each time: a person's is closed to them once they join.
-Entry = Literal["person", "place", "game", "subject"]
+Entry = Literal["person", Thing]
 GraphOperationName = Literal["create_entity", "create_claim", "add_edge", "revise", "retire"]
 WAKE_OPERATIONS: frozenset[GraphOperationName] = frozenset(get_args(GraphOperationName))
 
@@ -74,6 +74,14 @@ class SkillInput(TypedDict):
 class PlaceInput(TypedDict):
     name: str
     town: NotRequired[str]
+    same_as: NotRequired[str]
+
+
+class NamedInput(TypedDict):
+    what: Thing
+    name: str
+    aliases: NotRequired[list[str]]
+    same_as: NotRequired[str]
 
 
 class ClaimFields(EvidenceInput):
@@ -96,6 +104,7 @@ class ClaimFields(EvidenceInput):
     owed_to: NotRequired[str]
     repeats: NotRequired[RepeatsInput]
     about: NotRequired[list[AboutInput]]
+    entities: list[NamedInput]
 
 
 class ClaimInput(ClaimFields):
@@ -164,6 +173,7 @@ def operation_refs(
 def parse_graph_operation(
     raw: object, context: PassContext, allowed: Collection[GraphOperationName],
     topics: Mapping[str, str], *, parts: Collection[str] = WAKE_PARTS,
+    alike: Mapping[str, tuple[str, ...]] | None = None,
 ) -> GraphProposal | Refusal:
     if not isinstance(raw, Mapping):
         return Refusal("invalid_field", "op")
@@ -242,6 +252,8 @@ def parse_graph_operation(
             window_end=_instant(raw, "window_end"),
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
+            # Whom such a claim joins is told by its ends alone.
+            entities=() if links_two else named_entities(raw), alike=alike or {},
             title=said.title, summary=said.summary,
             attribute=SAME_PERSON if links_two else said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,

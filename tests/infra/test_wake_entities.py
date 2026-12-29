@@ -50,7 +50,7 @@ async def test_a_few_entities_near_to_what_came_in_are_shown_with_their_newest_n
                     text=f"oven <fact {turn}>", asserted_at=AT + timedelta(minutes=turn))
     await home.entity("hidden", name="oven door", **_said_in(DM))
     await home.entity("tom", name="oven Tom", lineage=Lineage.of({ROW: [
-        message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, "generated-one")]}).to_json())
+        message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, "tom")]}).to_json())
     await home.exchange("now", OVEN)
     await _embed(home)
     result = await _wake(home)
@@ -123,7 +123,7 @@ async def test_people_rooms_the_unit_and_nora_take_no_place_of_a_thing(home):
     await home.entity("start")
     for turn in range(MAX_ENTITIES + 1):
         await home.entity(f"tom-{turn}", name=OVEN, lineage=Lineage.of({ROW: [
-            message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, f"generated-{turn}")]}).to_json())
+            message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, f"tom-{turn}")]}).to_json())
     for turn in range(MAX_ENTITIES + 1):
         await home.entity(f"room-{turn}", name=OVEN, pointer_kind="room",
                           pointer_ref=f"generated-{turn}")

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Collection, Iterable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal, cast, get_args
 
@@ -92,6 +92,10 @@ class Admitted:
     owner: str | None = None
     owed_to: str | None = None
     topics: tuple[Admitted, ...] = ()
+    #: Its links to what it names, each with the limits of that; what has none; what was made.
+    about: tuple[tuple[Link, InputScope], ...] = ()
+    unlinked: tuple[str, ...] = ()
+    made: Mapping[str, str] = field(default_factory=dict)
     deliveries: tuple[Admitted, ...] = ()
     lesson_evidence_at: datetime | None = None
     #: What the independent check of a lesson or skill went by; its write compares it once more.
@@ -120,9 +124,7 @@ _OCCASIONS = {
     "review": ("inferred",),
     "recognition": ("inferred",),
 }
-_OCCASION_PARTS = {
-    "operator": frozenset({DATED_PART}), "review": frozenset({"grade"}),
-}
+_OCCASION_PARTS = {"operator": frozenset({DATED_PART}), "review": frozenset({"grade"})}
 _REVISION_STATES = {
     "claim": ("live", "superseded", "awaiting_weighing"),
     "entity": ("admitted", "merged"),
@@ -135,10 +137,8 @@ _RETIRE_STATES = {
     "intention": ("open", "superseded"),
     "edge": ("live", "superseded"),
 }
-_ENDINGS = {
-    "achieve": get_args(graph.AchieveEnding),
-    "maintain": get_args(graph.MaintainEnding),
-}
+_ENDINGS = {"achieve": get_args(graph.AchieveEnding),
+            "maintain": get_args(graph.MaintainEnding)}
 _SPEECH_SOURCES = frozenset({"messages", "message_edit", "message_reaction"})
 _SOURCE_LINKS = frozenset({"draws_on", "rests_on", "serves", "grades"})
 
@@ -169,6 +169,8 @@ def row_references(proposal: Proposal) -> frozenset[str]:
     ids = {data.id, *data.citations}
     for link in _links(data):
         ids.update((link.source, link.target))
+    if isinstance(data, CreateClaim):
+        ids.update(one.same_as for one in data.entities if one.same_as is not None)
     if isinstance(proposal, (Revise, Retire)):
         ids.add(proposal.base)
     if isinstance(proposal, Retire) and proposal.confirmed_by is not None:
@@ -652,16 +654,8 @@ class _Admission:
         links: tuple[Link, ...]
         endpoints: tuple[RowFacts, ...]
         if isinstance(data, MergeEntities) and base is not None and survivor is not None:
-            links = (
-                Link(
-                    type="merged_into",
-                    source=base.id,
-                    target=survivor.id,
-                    basis="inferred",
-                    reasoning=data.reasoning,
-                    confidence=data.confidence,
-                ),
-            )
+            links = (Link(type="merged_into", source=base.id, target=survivor.id, basis="inferred",
+                          reasoning=data.reasoning, confidence=data.confidence),)
             endpoints = (survivor,)
         else:
             links = _links(data)

@@ -349,7 +349,7 @@ def graph_read_tools(
     return GraphReadTools(
         retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
                   search_titles=search_titles),
-        graph_query_engine(engine, access, lineage), access,
+        graph_query_engine(engine, access, lineage), access, embedding_model,
     )
 
 

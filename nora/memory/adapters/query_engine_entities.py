@@ -1,12 +1,22 @@
 """The entities nearest to a meaning, every version of an entity, and the newest notes about it."""
 
+from collections.abc import Mapping, Sequence
+from typing import Any
+
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
 from nora.domain.lineage import ACQUAINTANCE
+from nora.domain.names import name_key
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import graph_visible
-from nora.memory.adapters.query_engine_matches import _indexed, _told
+from nora.memory.adapters.query_engine_edges import advance_revisions
+from nora.memory.adapters.query_engine_matches import (
+    _indexed,
+    _told,
+    exact_matches,
+    ranked_matches,
+)
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
@@ -18,6 +28,52 @@ from nora.memory.domain.query_engine import (
 )
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalUnavailableError
 
+#: For one name: how many entities a search brings, and how many notes lead to what they are about.
+LIKE_ROWS, LIKE_NOTES = 40, 5
+
+
+def is_thing(entity: Any) -> sa.ColumnElement[bool]:
+    """Whether an entity is no pointer and nobody: an acquaintance has itself among its limits."""
+    itself = sa.func.jsonb_path_exists(
+        sa.cast(entity.lineage, JSONB),
+        sa.cast(sa.literal(f'$.** ? (@[0] == "{ACQUAINTANCE}" && @[1] == $id)'), JSONPATH),
+        sa.func.jsonb_build_object("id", entity.id))
+    return sa.and_(entity.pointer_kind.is_(None), itself.is_not(True))
+
+
+async def entities_like(
+    read: SqlGraphRead, names: Mapping[str, Sequence[str]], vectors: Mapping[str, list[float]],
+    model: str | None,
+) -> dict[str, tuple[str, ...]]:
+    """The things each name may mean, as they are now: those of that very name, by any name,
+    then what the newest notes with the name are about, what is near it and what has its words."""
+    e = ENTITY.c
+    rows = await read._conn.execute(sa.select(e.id, e.name, e.aliases).where(
+        e.unit == read.unit, is_thing(e), graph_visible(ENTITY)).order_by(e.asserted_at, e.id))
+    things = {row.id: {name_key(name) for name in (row.name, *(row.aliases or ())) if name}
+              for row in rows}
+    found = {}
+    for key, those in names.items():
+        ask = RetrievalAnchors(query=those[0], kind="entity")
+        ids = [id_ for id_, called in things.items() if called & {*map(name_key, those)}]
+        notes, *_ = await exact_matches(
+            read, RetrievalAnchors(exact_terms=(key,), kind="claim"), LIKE_NOTES)
+        links, _ = await read.edge_batch(tuple(note.graph_id for note in notes), ("about",))
+        if links.status == "unavailable":
+            raise RetrievalUnavailableError(links.cause or "edges_unavailable")
+        ids += [link.edge.target for link in links.values if link.edge]
+        if key in vectors:
+            ids += [row.graph_id for row in (await ranked_matches(
+                read, ask, LIKE_ROWS, model=model, embedding=vectors[key]))[0]]
+        ids += [row.graph_id for row in (await ranked_matches(read, ask, LIKE_ROWS))[0]]
+        opened = await read._open(tuple(id_ for id_ in dict.fromkeys(ids) if id_ in things),
+                                  "structure")
+        heads, _ = await advance_revisions(read, {row.graph_id: row for row, _ in opened})
+        found[key] = tuple(dict.fromkeys(
+            head.graph_id for row, _ in opened if (head := heads.get(row.graph_id)) is not None
+            and head.state == "admitted" and not head.deleted_source))
+    return found
+
 
 async def nearest_entities(
     read: SqlGraphRead, embedding: list[float], model: str, places: int,
@@ -27,11 +83,9 @@ async def nearest_entities(
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     s, e = GRAPH_SEARCH.c, ENTITY.c
-    person = sa.func.jsonb_path_exists(sa.cast(e.lineage, JSONB), sa.cast(
-        sa.literal(f'$.** ? (@ == "{ACQUAINTANCE}")'), JSONPATH))
     query = _indexed(read, RetrievalAnchors(kind="entity")).where(
         s.embedding_model == model, s.embedding.is_not(None), s.graph_id.in_(sa.select(e.id).where(
-            e.unit == read.unit, e.pointer_kind.is_(None), person.is_not(True))),
+            e.unit == read.unit, is_thing(e))),
     ).order_by(s.embedding.cosine_distance(embedding), s.graph_id).limit(LEXICAL_SCOPE_ROWS)
     ids = tuple(await read._conn.scalars(query))
     rows, cut, _ = await confirm_seeds(read, ids, limit=places)

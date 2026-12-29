@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
 from nora.domain.lineage import PORTAL, Lineage, split_room
+from nora.domain.names import name_key
 from nora.memory.domain.graph import Kind
 
 if TYPE_CHECKING:
@@ -178,6 +179,20 @@ class Link:
     confidence: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class NamedEntity:
+    """What a claim is about besides people, by what people here call it."""
+
+    name: str
+    aliases: tuple[str, ...] = ()
+    same_as: str | None = None  # the shown entity that is the same thing
+    place: bool = False  # named as a place of the claim and not among its entities
+
+    @property
+    def keys(self) -> frozenset[str]:
+        return frozenset(map(name_key, (self.name, *self.aliases)))
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ProposalFields:
     id: str
@@ -202,6 +217,8 @@ class CreateClaim(ProposalFields):
     valid_to: datetime | None = None
     links: tuple[Link, ...] = ()
     replace_about: bool = False
+    entities: tuple[NamedEntity, ...] = ()
+    alike: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # held things like a name
     #: The parts beside the content. What the claim a revision replaces was called and said is not
     #: said of it.
     title: str | None = None

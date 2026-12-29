@@ -609,7 +609,7 @@ async def test_decide_writes_committed_rows_and_indexes_about_by_derivation(scen
     }
 
 
-async def test_graph_propose_claim_revision_carries_subject_unless_explicitly_replaced(scenario):
+async def test_a_revised_claim_keeps_every_thing_it_was_about_and_adds_what_it_names(scenario):
     from tests.infra.test_graph_propose import about, claim_payload, propose, topic, wake_scope
 
     await scenario.item("observed-source")
@@ -624,7 +624,7 @@ async def test_graph_propose_claim_revision_carries_subject_unless_explicitly_re
             claim_payload(op="revise", base=next_head["id"], about=[about("replacement")]),
         ])
     replacement, new_head = [entry["id"] for entry in explicit["operations"]]
-    assert await _inferred_topics(scenario, new_head) == {replacement}
+    assert await _inferred_topics(scenario, new_head) == {entity, replacement}
 
 
 async def test_scheduled_deliveries_with_the_same_topic_and_recipient_are_arbitrated(scenario):

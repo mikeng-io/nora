@@ -53,6 +53,7 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
+from nora.memory.adapters.query_engine_entities import is_thing
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_inventory
@@ -255,6 +256,7 @@ class SqlGraphWriteEngine:
         _refuse_missed(decision, now)
         write_context = replace(context, clock=semantic_at) if semantic_at is not None else context
         row, edges = _serialize(decision, write_context)
+        edges += [_edge(decision.row, *link, write_context) for link in decision.about]
         if semantic_at is not None and "ended_at" in row:
             row["ended_at"] = semantic_at
         topics = tuple(
@@ -308,7 +310,7 @@ class SqlGraphWriteEngine:
             if decision.deliveries:
                 await _additional_deliveries(conn, decision.deliveries, write_context)
             for type_ in carried if base is not None else ():
-                await _carry_inferred(conn, base.id, decision.row, write_context, type_)
+                await _carry_inferred(conn, decision, base.id, write_context, type_)
             if derive_about:
                 for part in (decision, *decision.deliveries):
                     await _computed_about(conn, part.row, write_context)
@@ -411,39 +413,45 @@ def _carried_links(proposal: Proposal) -> tuple[str, ...]:
     data = proposal.replacement
     if not isinstance(data, (CreateClaim, CreateIntention)):
         return ()
-    named = {link.type for link in data.links}
-    hangs = isinstance(data, CreateClaim) and data.part == DATED_PART and HANGS_BY not in named
-    about = not data.replace_about and "about" not in named
+    hangs = (isinstance(data, CreateClaim) and data.part == DATED_PART
+             and all(link.type != HANGS_BY for link in data.links))
+    about = isinstance(data, CreateClaim) or not (
+        data.replace_about or any(link.type == "about" for link in data.links))
     return (*(("about",) if about else ()), *((HANGS_BY,) if hangs else ()))
 
 
 async def _carry_inferred(
-    conn: AsyncConnection, base: str, head: RowFacts, context: PassContext, type_: str,
+    conn: AsyncConnection, decision: Admitted, base: str, context: PassContext, type_: str,
 ) -> None:
     """Give a revision the inferred links of one type that the row it replaces had."""
     e = EDGE.c
+    head, data = decision.row, fields(decision.proposal)
+    own = [link.target for link in (*decision.links, *dict(decision.about)) if link.type == type_]
+    # Whom a claim names in `about` are its people and rooms. What else it was about stays.
+    named = isinstance(data, CreateClaim) and type_ == "about" and (
+        data.replace_about or any(link.type == type_ for link in decision.links))
     rows = await conn.execute(sa.select(EDGE).where(
         e.unit == head.unit, e.src_id == base, e.type == type_, e.state == "live",
-        e.basis == "inferred",
+        e.basis == "inferred", e.dst_id.not_in(own), sa.or_(sa.literal(not named), sa.exists(
+            sa.select(1).where(ENTITY.c.unit == head.unit, ENTITY.c.id == e.dst_id,
+                               is_thing(ENTITY.c)))),
     ).with_for_update(read=True))
-    head_scope = InputScope(cast(Exposure, head.exposure), head.lineage)
-    edges = []
-    for old in rows.mappings():
-        old_scope = InputScope(old["exposure"], Lineage.from_json(old["lineage"]))
-        scope = inherited_scope(
-            (head_scope, old_scope), build_lineage=Lineage(), minimum="external",
-        )
-        link = Link(
-            type=type_, source=head.id, target=old["dst_id"], basis="inferred",
-            reasoning=old["reasoning"], confidence=old["confidence"],
-        )
-        edges.append({
-            **_stamp(context), **_link_values(link), "id": f"edge:{uuid4().hex}",
-            "unit": head.unit, "origin_room": head.origin_room, "identities": list(head.identities),
-            "exposure": scope.exposure,
-            "lineage": scope.lineage.to_json(),
-        })
-    await write_edges(conn, edges, {head.id: head.kind})
+    await write_edges(conn, [_edge(head, Link(
+        type=type_, source=head.id, target=old["dst_id"], basis="inferred",
+        reasoning=old["reasoning"], confidence=old["confidence"],
+    ), InputScope(old["exposure"], Lineage.from_json(old["lineage"])), context)
+        for old in rows.mappings()], {head.id: head.kind})
+
+
+def _edge(row: RowFacts, link: Link, held: InputScope, context: PassContext) -> dict[str, Any]:
+    """A link of `row` with its limits and, beside them, those of what it leads to."""
+    scope = inherited_scope((InputScope(cast(Exposure, row.exposure), row.lineage), held),
+                            build_lineage=Lineage(), minimum="external")
+    return {
+        **_stamp(context), **_link_values(link), "id": f"edge:{uuid4().hex}",
+        "unit": row.unit, "origin_room": row.origin_room, "identities": list(row.identities),
+        "exposure": scope.exposure, "lineage": scope.lineage.to_json(),
+    }
 
 
 async def _computed_about(conn: AsyncConnection, row: RowFacts, context: PassContext) -> None:
