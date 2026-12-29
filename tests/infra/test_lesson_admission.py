@@ -22,6 +22,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import Retire, Revise, Scope
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from nora.memory.domain.pass_inputs import WakeInput
+from tests.infra.test_a_word_of_its_own import deleted, edited
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_graph_propose import WAKE, about, claim_payload
 from tests.infra.test_intention_verdict import _tick, _verdicts
@@ -133,6 +134,20 @@ async def test_a_person_addressing_nora_can_supply_the_correction_floor(scenario
     assert await admit(svc, ("fixture-other-cue",)) == Refusal("thin_evidence", "citations")
     assert isinstance(await admit(svc, ("fixture-direct-correction",)), Stored)
     assert checker.calls == [BODY]
+
+
+@pytest.mark.parametrize("of", ["message", "edit"])
+async def test_what_was_taken_back_corrects_nothing(scenario, lesson_setup, of):
+    svc, checker = lesson_setup
+    await correction(scenario, aimed=of == "message")
+    if of == "edit":
+        await edited(scenario, "correction")
+        await SqlGraphStimuli(scenario.engine).append(GraphStimulus(
+            UNIT, "strong_cue", "edit", AT, "message_edit", ROOM, PERSON, ("addresses_nora",)))
+    await deleted(scenario, "correction", AT + timedelta(minutes=9))
+    cited = "edit" if of == "edit" else "correction"
+    assert await admit(svc, (cited,)) == Refusal("thin_evidence", "citations")
+    assert checker.calls == []
 
 
 async def test_lesson_write_refuses_law_changed_since_the_judge(scenario):

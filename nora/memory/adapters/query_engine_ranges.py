@@ -43,6 +43,7 @@ from nora.infra.sql.schema import (
     ROLLUP_OUTING,
 )
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.domain.conditions import OwnDelivery
 from nora.memory.domain.exchanges import EXCHANGE_GAP_MS
 from nora.memory.domain.matters import MATTERS, PLAN, SILENT_FOR
@@ -564,7 +565,8 @@ async def own_words(
     message's own record names the pass."""
     a, m = NORA_ACT.c, MESSAGES.c
     there = (m.unit == unit, m.origin_room.in_(rooms), m.conversation_type == "group",
-             m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent())
+             m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent(),
+             _stands(m.id))
     sent = sa.select(
         a.authority_intention.label("plan"), m.id, m.graph_id.label("word"), m.origin_room, m.ts,
         m.occurred_at.label("at"), sa.func.dense_rank().over(

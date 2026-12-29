@@ -30,6 +30,7 @@ from nora.infra.sql.graph_revocations import graph_visible, visible_message_pare
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
+from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import (
@@ -358,7 +359,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
             stimulus.kind == "strong_cue", stimulus.occurrence == "",
             stimulus.cues.contains(["addresses_nora"]),
         ))
-        needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
+        aimed = stimulus.graph_id.is_not(None)
+        if table.name in _SPEECH:  # What was taken back corrects nothing.
+            aimed &= _stands(table.c.get("message_id", table.c.id))
+        needed.append(aimed.label("aimed_at_nora"))
     if table.name == "message_delete":
         source = source.join(MESSAGES, MESSAGES.c.id == table.c.message_id)
         needed.extend((
