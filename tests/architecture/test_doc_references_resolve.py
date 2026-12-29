@@ -61,6 +61,7 @@ would otherwise be flagged.
 
 from __future__ import annotations
 
+import posixpath
 import re
 import subprocess
 from pathlib import Path
@@ -71,6 +72,7 @@ _PRE_MOVE = (
     "design/", "docs/maintainers/", "docs/runbook.md", "docs/configuration.md",
     "docs/observability.md", "docs/code-standards.md", "docs/eval-sop.md",
     "ORCHESTRATION.md", "REVIEW.md", "SECURITY_MODEL.md", "DESIGN.md",
+    "GLOSSARY.md", "ARCHITECTURE.md",
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -134,6 +136,13 @@ _LIST_ITEM = re.compile(r"\s*(?:[-*+]|\d+[.)])\s")
 _PATH_TOKEN = re.compile(
     r"`([A-Za-z0-9_./-]+/[A-Za-z0-9_./-]+\.[A-Za-z0-9]+)"
     r"(?:::[\w.]+(?:::[\w.]+)*|:\d+(?:[-,:]\d+)*)?`"
+)
+
+_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+_INLINE_CODE = re.compile(r"(`+)(?:(?!\1).)*?\1", re.DOTALL)
+_URI_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_MARKDOWN_LINK = re.compile(
+    r"\[[^\]]*\]\(\s*(?:<([^>]+)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)"
 )
 
 
@@ -211,6 +220,62 @@ def candidate_references(markdown: str) -> list[tuple[int, str]]:
     return found
 
 
+def _strip_fenced_code_blocks(markdown: str) -> str:
+    cleaned: list[str] = []
+    in_fence: tuple[str, int] | None = None
+    for line in markdown.splitlines():
+        match = _FENCE.match(line)
+        if match:
+            fence = match.group(1)
+            char = fence[0]
+            if in_fence is None:
+                if char == "`" and "`" in line[match.end() :]:
+                    cleaned.append(line)
+                    continue
+                in_fence = (char, len(fence))
+                cleaned.append("")
+                continue
+            if in_fence[0] == char and len(fence) >= in_fence[1] and line.strip() == fence:
+                in_fence = None
+                cleaned.append("")
+                continue
+        cleaned.append("" if in_fence is not None else line)
+    return "\n".join(cleaned)
+
+
+def _mask_inline_code(text: str) -> str:
+    return _INLINE_CODE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+def candidate_markdown_links(markdown: str, source_rel: str) -> list[tuple[int, str]]:
+    """`(line number, repo-relative path)` for relative Markdown links resolved
+    against `source_rel`'s parent directory, skipping code and external URIs."""
+    found: list[tuple[int, str]] = []
+    parent = posixpath.dirname(source_rel)
+    for start, lines in _paragraphs(_strip_fenced_code_blocks(markdown)):
+        paragraph_text = "\n".join(lines)
+        if any(marker in paragraph_text for marker in _HISTORICAL_MARKERS):
+            continue
+        masked = _mask_inline_code(paragraph_text)
+        for match in _MARKDOWN_LINK.finditer(masked):
+            target_group = 1 if match.group(1) is not None else 2
+            raw = match.group(target_group)
+            if _URI_SCHEME.match(raw):
+                continue
+            target = raw.split("#", 1)[0].split("?", 1)[0]
+            if not target:
+                continue
+            if target.startswith("/"):
+                normalized = target
+            else:
+                normalized = posixpath.normpath(posixpath.join(parent, target))
+            if normalized.startswith(_EXEMPT_TARGET_PREFIXES):
+                continue
+            lineno = start + masked[: match.start(target_group)].count("\n")
+            found.append((lineno, normalized))
+    return found
+
+
 def gitignore_literals(gitignore_path: Path) -> frozenset[str]:
     """Non-glob `.gitignore` entries — a generated artifact's exact path, not
     a pattern. `nora/version.json` (build-time stamp, gitignored) is the
@@ -227,13 +292,20 @@ def gitignore_literals(gitignore_path: Path) -> frozenset[str]:
 def unresolved(
     root: Path, candidates: list[tuple[int, str]], ignored: frozenset[str]
 ) -> list[tuple[int, str]]:
-    """Candidates that resolve to nothing under `root` and are not a known
+    """Candidates that resolve to nothing inside `root` and are not a known
     generated (gitignored) artifact."""
-    return [
-        (lineno, path)
-        for lineno, path in candidates
-        if path not in ignored and not (root / path).exists()
-    ]
+    root_resolved = root.resolve()
+    missing: list[tuple[int, str]] = []
+    for lineno, path in candidates:
+        if path in ignored:
+            continue
+        if path.startswith("/") or path == ".." or path.startswith("../"):
+            missing.append((lineno, path))
+            continue
+        resolved = (root / path).resolve()
+        if not resolved.is_relative_to(root_resolved) or not resolved.exists():
+            missing.append((lineno, path))
+    return missing
 
 
 def _tracked_markdown_files() -> list[str]:
@@ -357,14 +429,17 @@ def test_every_doc_reference_resolves_or_is_a_known_finding() -> None:
     found: dict[tuple[str, str], int] = {}
     ignored = gitignore_literals(ROOT / ".gitignore")
     total_candidates = 0
+    total_markdown_links = 0
     for rel in _tracked_markdown_files():
         path = ROOT / rel
         markdown = path.read_text(encoding="utf-8")
         if is_deprecated_file(markdown):
             continue
         candidates = candidate_references(markdown)
+        markdown_links = candidate_markdown_links(markdown, rel)
         total_candidates += len(candidates)
-        for lineno, ref in unresolved(ROOT, candidates, ignored):
+        total_markdown_links += len(markdown_links)
+        for lineno, ref in unresolved(ROOT, [*candidates, *markdown_links], ignored):
             found[(rel, ref)] = lineno
 
     # Positive control: a walk that stopped matching anything would report an
@@ -373,6 +448,11 @@ def test_every_doc_reference_resolves_or_is_a_known_finding() -> None:
     assert total_candidates >= 350, (
         f"only matched {total_candidates} root-anchored doc path references — "
         "the extraction likely stopped matching; fix candidate_references "
+        "before trusting a green run"
+    )
+    assert total_markdown_links >= 1000, (
+        f"only matched {total_markdown_links} relative Markdown links — "
+        "the extraction likely stopped matching; fix candidate_markdown_links "
         "before trusting a green run"
     )
 
@@ -384,10 +464,11 @@ def test_every_doc_reference_resolves_or_is_a_known_finding() -> None:
         and not (k[0].startswith("docs/adr/") and k[1].startswith(_PRE_MOVE))
     }
     assert not unpinned, (
-        "new dangling documentation reference(s) — a backticked path that no "
-        "longer resolves and is not in _KNOWN_DANGLING. Report to the "
-        "operator; do not rewrite the doc without checking whether the "
-        "referenced code moved, was renamed, or was never built:\n  "
+        "new dangling documentation reference(s) — a backticked path or "
+        "relative Markdown link that no longer resolves and is not in "
+        "_KNOWN_DANGLING. Report to the operator; do not rewrite the doc "
+        "without checking whether the referenced code moved, was renamed, or "
+        "was never built:\n  "
         + "\n  ".join(f"{f}:{ln} -> {p}" for (f, p), ln in sorted(unpinned.items()))
     )
 
@@ -515,3 +596,90 @@ def test_agenda_docs_refer_to_the_graph_delivery_path() -> None:
         cwd=ROOT, check=False, capture_output=True, text=True,
     )
     assert references.returncode == 1, references.stdout or references.stderr
+
+
+def test_relative_markdown_link_resolves_against_source_directory(tmp_path: Path) -> None:
+    """Relative links resolve from the citing file's parent directory; a broken
+    relative link is flagged until its target exists."""
+    (tmp_path / "docs" / "area").mkdir(parents=True)
+    (tmp_path / "docs" / "area" / "sibling.md").write_text("")
+    (tmp_path / "docs" / "parent.md").write_text("")
+    markdown = (
+        "See [sibling](sibling.md), [parent](../parent.md), and [broken](../missing.md).\n"
+    )
+
+    links = candidate_markdown_links(markdown, "docs/area/guide.md")
+    assert links == [
+        (1, "docs/area/sibling.md"),
+        (1, "docs/parent.md"),
+        (1, "docs/missing.md"),
+    ]
+    assert unresolved(tmp_path, links, frozenset()) == [(1, "docs/missing.md")]
+
+    (tmp_path / "docs" / "missing.md").write_text("")
+    assert unresolved(tmp_path, links, frozenset()) == []
+
+
+def test_markdown_link_strips_anchor_and_query_and_skips_fragment_only(tmp_path: Path) -> None:
+    (tmp_path / "docs").mkdir()
+    (tmp_path / "docs" / "target.md").write_text("")
+    markdown = (
+        "Jump to [section](#same-file), [query](?tab=1), "
+        "[anchored](target.md#heading), [queried](target.md?raw=1), "
+        "and [both](target.md?raw=1#heading).\n"
+    )
+
+    links = candidate_markdown_links(markdown, "docs/index.md")
+    assert links == [
+        (1, "docs/target.md"),
+        (1, "docs/target.md"),
+        (1, "docs/target.md"),
+    ]
+    assert unresolved(tmp_path, links, frozenset()) == []
+
+
+def test_external_markdown_links_are_ignored() -> None:
+    markdown = (
+        "Visit [http](http://example.com/a.md), "
+        "[https](https://example.com/b.md#top), and "
+        "[mail](mailto:ops@example.com).\n"
+    )
+    assert candidate_markdown_links(markdown, "docs/index.md") == []
+
+
+def test_markdown_links_in_fenced_and_inline_code_are_ignored() -> None:
+    markdown = (
+        "Inline `[fake](missing-inline.md)` is ignored, while [`code`](real.md) resolves.\n"
+        "```markdown\n"
+        "[fenced](missing-backtick.md)\n"
+        "```\n"
+        "~~~\n"
+        "[tilde](missing-tilde.md)\n"
+        "~~~\n"
+        "After fences: [live](../after.md).\n"
+    )
+    assert candidate_markdown_links(markdown, "docs/area/guide.md") == [
+        (1, "docs/area/real.md"),
+        (8, "docs/after.md"),
+    ]
+
+
+def test_markdown_link_escaping_repo_is_flagged_as_unresolved(tmp_path: Path) -> None:
+    repo = tmp_path / "repo"
+    (repo / "docs").mkdir(parents=True)
+    (tmp_path / "outside.md").write_text("")
+    markdown = "Bad [escape](../../outside.md) and [abs](/etc/hosts).\n"
+
+    links = candidate_markdown_links(markdown, "docs/guide.md")
+    assert links == [(1, "../outside.md"), (1, "/etc/hosts")]
+    assert unresolved(repo, links, frozenset()) == links
+
+
+def test_multiline_and_historical_markdown_links_follow_existing_rules() -> None:
+    markdown = (
+        "See [wrapped\nlink](../target.md) and [old](../superpowers/spec.md).\n\n"
+        "DEPRECATED — [retired](../gone.md).\n"
+    )
+    assert candidate_markdown_links(markdown, "docs/area/guide.md") == [
+        (2, "docs/target.md"),
+    ]
