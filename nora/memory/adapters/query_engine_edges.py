@@ -96,11 +96,17 @@ def adjacent_ids(
         ranked.id, ranked.src_id, ranked.dst_id).order_by(turn, ranked.id).limit(cap + 1)
     if not talks:
         return chosen
-    near = chosen.cte("adjacent_links")
-    own = sa.select(said.c.id, said.c.src_id, said.c.dst_id, near.c.turn).select_from(sa.join(
+    # The link of the talk stands right before the one that led to its message, so that the bound
+    # never parts them.
+    place = 2 * sa.func.row_number().over(order_by=(chosen.selected_columns.turn, ranked.id))
+    near = chosen.add_columns(place.label("place")).cte("adjacent_links")
+    own = sa.select(
+        said.c.id, said.c.src_id, said.c.dst_id, (near.c.place - 1).label("turn"),
+    ).select_from(sa.join(
         near, said, said.c.dst_id == sa.any_(array([near.c.src_id, near.c.dst_id])),
     )).where(said.c.unit == unit, said.c.state == "live", _own_message(said.c))
-    both = sa.union_all(sa.select(near), own).subquery().c
+    both = sa.union_all(sa.select(
+        near.c.id, near.c.src_id, near.c.dst_id, near.c.place.label("turn")), own).subquery().c
     turn = sa.func.min(both.turn).label("turn")
     return sa.select(both.id, both.src_id, both.dst_id, turn).group_by(
         both.id, both.src_id, both.dst_id).order_by(turn, both.id).limit(cap + 1)

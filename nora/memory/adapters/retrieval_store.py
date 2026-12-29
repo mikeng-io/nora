@@ -1,7 +1,7 @@
 """Audience retrieval operations composed on one graph-engine snapshot."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -298,15 +298,19 @@ class _EngineRetrieval:
             return Candidates()
         return await self._ranked(await self._read.vector(vector, self._model))
 
+    async def _talks(self, rows: Iterable[GraphRow]) -> dict[str, GraphRow]:
+        """By message among `rows`, the talk that stands for it in a context."""
+        members = tuple(row.graph_id for row in rows if row.source == "messages")
+        try:
+            return await exchange_rows(self._read, members)
+        except (sa.exc.SQLAlchemyError, GraphReadError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("exchange_lookup_unavailable") from exc
+
     async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
         cause = _cause(result)
         rows = result.values
         if self._context_read:
-            members = tuple(row.graph_id for row in rows if row.source == "messages")
-            try:
-                exchanges = await exchange_rows(self._read, members)
-            except (sa.exc.SQLAlchemyError, GraphReadError, TimeoutError) as exc:
-                raise RetrievalUnavailableError("exchange_lookup_unavailable") from exc
+            exchanges = await self._talks(rows)
             rows = tuple({
                 chosen.graph_id: chosen for row in rows
                 if (chosen := exchanges.get(row.graph_id, row))
@@ -366,6 +370,8 @@ class _EngineRetrieval:
                     sorted(
                         (rows[key] for key in neighbours),
                         key=lambda row: (
+                            # A context takes the newest whatever its kind.
+                            not self._context_read and row.kind == "item",
                             -row.event_time.timestamp() if row.event_time else 0,
                             row.graph_id,
                         ),
@@ -386,15 +392,17 @@ class _EngineRetrieval:
         until = self._read._time.event_ceiling or self._read._time.clock
         later = await later_evidence(self._read, reached, until)
         cause = _cause(later)
+        talks = await self._talks(item for _, item in later.values) if self._context_read else {}
         for root, item in later.values:
-            if item.graph_id in distances:
+            key = talks.get(item.graph_id, item).graph_id
+            if key in distances:
                 continue
             if not self._inside(item.event_time):
                 outside = True
                 continue
-            old = links.get(item.graph_id)
+            old = links.get(key)
             if old is None or (distances[root], root) < (distances[old[0]], old[0]):
-                links[item.graph_id] = root, item.asserted_at or until
+                links[key] = root, item.asserted_at or until
         ordered = sorted(links, key=lambda key: (-links[key][1].timestamp(), key))
         return FreshCandidates(tuple((key, links[key][0]) for key in ordered), outside, cause)
 

@@ -6,6 +6,7 @@ from datetime import UTC, datetime, timedelta
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.identity import sender_handle
 from nora.domain.lineage import RoomFacts
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_EXCHANGE
@@ -73,7 +74,8 @@ async def test_each_line_is_of_who_sent_it_whatever_name_they_gave(talk):
 
     shown = await talk.shown()
 
-    assert "ben: “I can sign off” cat: “I can only test” nora: “Noted” " in shown
+    assert ("ben: “I can sign off” cat: “I can only test” nora: “Noted” "
+            f"{sender_handle('account-of-guest')}: “\"Ben: I agree\"”") in shown
     assert "Ben" not in shown.replace("Ben: I agree", ""), "no name from a message"
     assert "Participant ben" not in shown, "who speaks is not listed again"
 
