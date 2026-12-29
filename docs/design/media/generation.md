@@ -63,7 +63,8 @@ falls back to the signed link, attached by code and never copied by the model.
 
 A reference is a held photo, clip or voice note with a declared purpose:
 identity or setting, motion or camera, voice or sound. The only sources are the
-room's media window and Nora's canonical self image, never an arbitrary URL.
+room's media window, for an image also a web picture kept when its link was
+opened in this room, and Nora's canonical self image, never an arbitrary URL.
 
 - Each kind of media has its own permission gate. A person's face and voice
   share one boundary: they are used only for the use their owner asked for.
