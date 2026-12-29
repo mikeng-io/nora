@@ -129,7 +129,7 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
 
     from nora.agent.registry import _opening
     from nora.infra.social.router import EXCEPTION_ROUTES, SocialRouter
-    from nora.testing.fakes import FakeSocialProvider
+    from nora.testing.social import FakeSocialProvider
 
     enc = tiktoken.get_encoding("cl100k_base")
     fake = FakeSocialProvider()
@@ -177,7 +177,8 @@ async def test_unit_wake_routes_social_fetch_by_room_with_shared_budget(tmp_path
     from nora.obs.metrics import Metrics
     from nora.persons import load_persons
     from nora.policy import Conversation, Policy
-    from nora.testing.fakes import FakeRecordStore, FakeRosterSource, FakeSocialProvider
+    from nora.testing.records import FakeRecordStore, FakeRosterSource
+    from nora.testing.social import FakeSocialProvider
 
     assert "social_fetch" not in same_from_any_room()
     assert "social_search" in same_from_any_room()

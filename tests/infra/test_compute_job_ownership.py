@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from alembic import command
 
 from nora.app.compute_poller import ComputeJobPoller, keep_leases, recover
-from nora.app.computer_queue import deliver_computer_task
+from nora.app.computer_delivery import deliver_computer_task
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.computer_tasks import ComputerTask
 from nora.domain.ports import JobResult, JobStatus

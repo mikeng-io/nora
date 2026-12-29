@@ -19,7 +19,7 @@ from nora.persons import Persons
 from nora.social.app.action_policy import SocialActionResult
 from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRuntime
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from tests.unit.test_engagement_egress import PRIVATE, _authority, _show
 
 ROOT = Path(__file__).resolve().parents[2] / "nora"

@@ -75,14 +75,16 @@ from .music_commands import register as register_music_commands
 from .music_manager import MusicPlayerManager
 from .music_notify import ResolveMusicChannel
 from .music_tool_bridge import DiscordMusicToolBridge
-from .parser import (
-    parse_discord_delete,
-    parse_discord_edit,
-    parse_discord_message,
+from .observation_parser import (
     parse_discord_message_metadata,
     parse_discord_pin_message,
     parse_discord_poll_close,
     parse_discord_poll_definition,
+)
+from .parser import (
+    parse_discord_delete,
+    parse_discord_edit,
+    parse_discord_message,
     parse_discord_reaction,
 )
 from .poll_action import create_poll

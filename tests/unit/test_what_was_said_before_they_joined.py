@@ -34,7 +34,7 @@ from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.quote_window import QuoteWindow
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.obs.metrics import Metrics
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from tests.unit.test_who_may_know_what import (
     ALL,
     ANNA,

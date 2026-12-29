@@ -11,53 +11,10 @@ from typing import Any, Protocol
 
 from ...domain.media import MediaRef, label_for, render_placeholder
 from ...domain.models import EditTarget, NormalizedMessage, Quote, Touch
-from .observation_parser import (
-    parse_discord_channel_update,
-    parse_discord_member_add,
-    parse_discord_member_remove,
-    parse_discord_member_update,
-    parse_discord_message_metadata,
-    parse_discord_pin_message,
-    parse_discord_pins_update,
-    parse_discord_poll_close,
-    parse_discord_poll_definition,
-    parse_discord_poll_vote,
-    parse_discord_reaction_clear,
-    parse_discord_role_update,
-    parse_discord_scheduled_event,
-    parse_discord_scheduled_event_user,
-    parse_discord_thread_create,
-    parse_discord_thread_delete,
-    parse_discord_thread_update,
-)
 from .self_id import is_bot
 from .snowflake import timestamp_ms as _timestamp_ms
 
 log = logging.getLogger("nora.discord.parser")
-
-__all__ = [
-    "parse_discord_channel_update",
-    "parse_discord_delete",
-    "parse_discord_edit",
-    "parse_discord_member_add",
-    "parse_discord_member_remove",
-    "parse_discord_member_update",
-    "parse_discord_message",
-    "parse_discord_message_metadata",
-    "parse_discord_pin_message",
-    "parse_discord_pins_update",
-    "parse_discord_poll_close",
-    "parse_discord_poll_definition",
-    "parse_discord_poll_vote",
-    "parse_discord_reaction",
-    "parse_discord_reaction_clear",
-    "parse_discord_role_update",
-    "parse_discord_scheduled_event",
-    "parse_discord_scheduled_event_user",
-    "parse_discord_thread_create",
-    "parse_discord_thread_delete",
-    "parse_discord_thread_update",
-]
 
 
 class _DiscordUser(Protocol):

@@ -17,7 +17,7 @@ from nora_hk.sources import HkSources
 from nora.agent.room import Room
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from tests.architecture.test_outside_reads_carry_no_private_identifier import (
     PERSON,
     PHONE,

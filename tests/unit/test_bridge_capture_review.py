@@ -912,7 +912,7 @@ class TestCollectorOutage:
 
 async def test_guild_metadata_reaches_only_configured_room_scopes(tmp_path):
     from nora.platform.bridge.rehydrate import observation_from_dict
-    from nora.platform.discord.parser import parse_discord_member_add
+    from nora.platform.discord.observation_parser import parse_discord_member_add
 
     bridge, journal, _sink, _producer = _bridge(tmp_path)
     member = SimpleNamespace(

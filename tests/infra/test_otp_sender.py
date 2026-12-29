@@ -41,8 +41,9 @@ from nora.obs.metrics import Metrics
 from nora.people import AccountSessions, CodeSignIn
 from nora.persons import Persons
 from nora.platform.bridge.actions import validate_owner
-from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.fakes import FakeAdapter
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.records import FakeRecordStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
 from nora.testing.sign_in_codes import CODE_PLATFORMS, every_platform_well

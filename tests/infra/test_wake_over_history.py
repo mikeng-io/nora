@@ -30,7 +30,7 @@ from nora.memory.domain.pass_inputs import PassScope, WakeInput
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.persons import Life360Membership
 from nora.policy import Policy
-from nora.testing.fakes import FakeRosterSource
+from nora.testing.records import FakeRosterSource
 from tests.infra.test_cognitive_graph_admission import CLAIM_PROPOSAL, PASS, _rows, _service
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_pass_anchors import NOW, pointers

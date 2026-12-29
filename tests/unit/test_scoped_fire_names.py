@@ -23,7 +23,6 @@ from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,
@@ -31,6 +30,7 @@ from nora.testing.managed import (
     FakeLinkRequests,
     FakeTopologySource,
 )
+from nora.testing.records import FakeRecordStore
 from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_fire_path import T0, _job_occasion
 

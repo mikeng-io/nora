@@ -10,12 +10,8 @@ import pytest
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_helpers import _note_unit_of
 from nora.app.computer_dispatch import ComputerToolDispatch
-from nora.app.computer_queue import (
-    ComputerAdmission,
-    ComputerQueueRunner,
-    SegmentRegistry,
-    current_segment,
-)
+from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner, current_segment
+from nora.app.computer_registry import SegmentRegistry
 from nora.app.runtime import ComputerLifecycle
 from nora.domain.computer import computer_unit_scope
 from nora.obs.metrics import Metrics

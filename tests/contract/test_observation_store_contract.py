@@ -285,7 +285,7 @@ async def test_a_multi_post_native_id_resolves_through_its_alias(store):
     `find_edited`'s documented alias match."""
     from nora.domain.ports import DeliveryStatus
     from nora.infra.sql.observations import resolve_target_message_id
-    from nora.testing.fakes import FakeRecordStore
+    from nora.testing.records import FakeRecordStore
 
     engine = getattr(store, "_engine", None)
     records = FakeRecordStore() if engine is None else SqlRecordStore(engine)

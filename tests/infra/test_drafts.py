@@ -66,9 +66,10 @@ from nora.people import AuthorityService, viewer_scopes
 from nora.persons import Persons
 from nora.platform.signal.send import SignalSender
 from nora.policy import Conversation, Policy
-from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.fakes import FakeAdapter
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
+from nora.testing.records import FakeRecordStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_item_registration import engine  # noqa: F401

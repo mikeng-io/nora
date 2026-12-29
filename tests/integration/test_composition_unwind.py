@@ -31,7 +31,8 @@ import nora.app.composition as composition
 import nora.app.composition_bridge as composition_bridge
 import nora.computer.wire as computer_wire
 from nora.agent import factory
-from nora.app.computer_queue import ComputerQueueRunner, SegmentRegistry
+from nora.app.computer_queue import ComputerQueueRunner
+from nora.app.computer_registry import SegmentRegistry
 from nora.app.lifecycle import StartupOwner, close_dependencies
 from nora.config import load
 from nora.config.models import ProviderConfig

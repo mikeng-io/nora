@@ -52,7 +52,7 @@ from nora.platform.bridge.rehydrate import (
     observation_to_dict,
 )
 from nora.platform.discord.channels import StaticChannelDirectory
-from nora.platform.discord.parser import (
+from nora.platform.discord.observation_parser import (
     parse_discord_thread_create,
     parse_discord_thread_delete,
     parse_discord_thread_update,

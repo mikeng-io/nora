@@ -20,7 +20,8 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.web_browse import BrowseSettings, WebBrowseRunner
 from nora.app.computer_dispatch import ComputerToolDispatch
-from nora.app.computer_queue import ComputerAdmission, SegmentRegistry, current_segment
+from nora.app.computer_queue import ComputerAdmission, current_segment
+from nora.app.computer_registry import SegmentRegistry
 from nora.computer.wire import browse
 from nora.domain.computer import BrowseOutcome, computer_unit_scope
 from nora.infra.computer.browser import ActionPolicy, Element, Snapshot

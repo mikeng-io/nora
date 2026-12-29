@@ -11,7 +11,7 @@ from nora.agent.room import Room
 from nora.domain.models import PersonRef
 from nora.infra.search import FetchChain, FirecrawlFetcher
 from nora.obs.metrics import Metrics
-from nora.testing.fakes import FakeBlobStore
+from nora.testing.blobs import FakeBlobStore
 from tests.fakes import SinkSender
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")

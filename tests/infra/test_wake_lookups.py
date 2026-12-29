@@ -13,7 +13,8 @@ from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
 from nora.app.composition_readers import scope_home_rooms
-from nora.app.computer_queue import ComputerAdmission, deliver_computer_task
+from nora.app.computer_delivery import deliver_computer_task
+from nora.app.computer_queue import ComputerAdmission
 from nora.app.computer_task_acts import ComputerTaskActs
 from nora.app.plugins import canned_plugin_tools
 from nora.app.wake_lookups import WakeLookups

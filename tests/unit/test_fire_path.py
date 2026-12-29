@@ -39,7 +39,7 @@ from nora.testing import (
     InMemoryDecisionLogStore,
     ScriptedTurn,
 )
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from nora.testing.tag_traces import FakeTagTraceStore
 from tests.fakes import SkippedTime
 

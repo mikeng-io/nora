@@ -43,7 +43,7 @@ from nora.memory.app.act_scope import act_event
 from nora.memory.wire import SqlPastDays
 from nora.obs.metrics import Metrics
 from nora.people import named_viewable_rooms
-from nora.testing.fakes import FakeReverseGeocoder
+from nora.testing.geo import FakeReverseGeocoder
 from nora.testing.managed import FakeIdentityRegistry
 from tests.integration.portal_world import GROUP, OTHER, PERSON
 from tests.integration.portal_world import UNIT as PORTAL_UNIT

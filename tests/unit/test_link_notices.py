@@ -15,7 +15,8 @@ from nora.domain.identity import Identifier
 from nora.domain.ports import AdapterHealth, SendResult
 from nora.engagement.slots import ConversationSlots
 from nora.people.app.link_notices import LinkNotices
-from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.fakes import FakeAdapter
+from nora.testing.records import FakeRecordStore
 from tests.test_doctrine_loader import write
 from tests.web.link_door_helpers import LinkWorld
 

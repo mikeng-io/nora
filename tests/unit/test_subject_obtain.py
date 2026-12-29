@@ -186,7 +186,7 @@ def test_subjects_have_distinct_computer_journal_ownership(
     import importlib
     import json
 
-    from nora.app.computer_queue import SegmentRegistry
+    from nora.app.computer_registry import SegmentRegistry
 
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     module = importlib.import_module("nora.subject.obtain")

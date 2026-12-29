@@ -224,7 +224,7 @@ def _scoped_computer_runtime(
             "(the dedicated nq:computer:* streams) is not set."
         )
     import nora.memory as memory
-    from nora.app.computer_queue import SegmentRegistry
+    from nora.app.computer_registry import SegmentRegistry
     from nora.infra.computer.lifecycle import HostLifecycleClient
     from nora.infra.computer.scoped import ScopedComputerdRuntime
     from nora.infra.sql.browser_tabs import SqlBrowserTabStore
@@ -297,11 +297,13 @@ async def _scoped_computer_queues(
 ) -> ScopedQueuesWiring:
     """The admission FIFO, task backend, queue runner and tab manager."""
     import nora.memory as memory
+    from nora.app.computer_delivery import (
+        ComputerTaskBackend,
+        deliver_computer_task,
+    )
     from nora.app.computer_queue import (
         ComputerAdmission,
         ComputerQueueRunner,
-        ComputerTaskBackend,
-        deliver_computer_task,
     )
     from nora.app.computer_task_acts import ComputerTaskActs
     from nora.domain.computer import anything_running

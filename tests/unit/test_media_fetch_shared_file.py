@@ -41,8 +41,8 @@ from nora.testing import (
     FakeVideoReadingStore,
 )
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
+from nora.testing.records import FakeRecordStore
 
 GROUP = "g1"
 PHOTO = "1SynthPhotoLink00000000000"

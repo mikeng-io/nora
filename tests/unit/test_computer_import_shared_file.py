@@ -46,8 +46,8 @@ from nora.infra.google.auth import GoogleCredentials
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore, FakeComputerEventStore, FakeSandboxRuntime
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, GSHEET, GSLIDES, DriveFile, FakeDriveServer
+from nora.testing.records import FakeRecordStore
 
 GROUP = "g1"
 DOC = "1SynthDocLink000000000000"

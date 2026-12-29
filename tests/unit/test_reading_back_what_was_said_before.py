@@ -12,8 +12,8 @@ from nora.domain.models import EditTarget, NormalizedMessage
 from nora.domain.observations import ReactionPayload
 from nora.domain.quote_window import QuoteWindow
 from nora.obs.metrics import Metrics
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
+from nora.testing.records import FakeRecordStore
 from tests.unit import test_platform_observation_wired as wired
 from tests.unit.test_room_list_and_read import _call, _tools
 from tests.unit.test_room_list_and_read import persons as persons

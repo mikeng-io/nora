@@ -22,8 +22,8 @@ from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
 from nora.obs.metrics import Metrics
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, GSHEET, DriveFile, FakeDriveServer
+from nora.testing.records import FakeRecordStore
 from tests.fakes import SinkSender
 
 ID = "1SynthDocLink000000000000"

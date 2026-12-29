@@ -17,62 +17,21 @@ from uuid import UUID
 
 from opentelemetry.instrumentation.utils import suppress_instrumentation
 
-from nora.app.computer_delivery import (
-    ComputerTaskBackend as ComputerTaskBackend,
-)
-from nora.app.computer_delivery import (
-    deliver_computer_task as deliver_computer_task,
-)
 from nora.app.computer_registry import (
-    CONSUMER as CONSUMER,
-)
-from nora.app.computer_registry import (
-    DRAIN_SECONDS as DRAIN_SECONDS,
-)
-from nora.app.computer_registry import (
-    GROUP as GROUP,
-)
-from nora.app.computer_registry import (
-    ORPHAN_AFTER as ORPHAN_AFTER,
-)
-from nora.app.computer_registry import (
-    RESULT_CHARS as RESULT_CHARS,
-)
-from nora.app.computer_registry import (
-    STREAM_MAX as STREAM_MAX,
-)
-from nora.app.computer_registry import (
-    STREAM_PREFIX as STREAM_PREFIX,
-)
-from nora.app.computer_registry import (
-    SegmentRegistry as SegmentRegistry,
-)
-from nora.app.computer_registry import (
-    SubmittedTask as SubmittedTask,
-)
-from nora.app.computer_registry import (
-    _ephemeral as _ephemeral,
-)
-from nora.app.computer_registry import (
-    _finish_guarded as _finish_guarded,
-)
-from nora.app.computer_registry import (
-    _guest_quiet as _guest_quiet,
-)
-from nora.app.computer_registry import (
-    _PendingResult as _PendingResult,
-)
-from nora.app.computer_registry import (
-    _persist_pending as _persist_pending,
-)
-from nora.app.computer_registry import (
-    _stream as _stream,
-)
-from nora.app.computer_registry import (
-    cut_result as cut_result,
-)
-from nora.app.computer_registry import (
-    row_status as row_status,
+    CONSUMER,
+    DRAIN_SECONDS,
+    GROUP,
+    ORPHAN_AFTER,
+    STREAM_MAX,
+    SegmentRegistry,
+    SubmittedTask,
+    _ephemeral,
+    _finish_guarded,
+    _guest_quiet,
+    _persist_pending,
+    _stream,
+    cut_result,
+    row_status,
 )
 from nora.app.computer_task_acts import ComputerTaskActs
 from nora.domain.computer_tasks import (

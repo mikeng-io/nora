@@ -45,8 +45,8 @@ from nora.infra.sql.graph_revocations import (
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.observations import FakeObservationStore
+from nora.testing.records import FakeRecordStore
 
 NOW = 1_790_000_000_000
 SCOPE = SourceScope(platform="discord", account_key="acct",

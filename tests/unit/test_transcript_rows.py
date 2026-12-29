@@ -16,7 +16,7 @@ is a different input and the wrong one.
 from __future__ import annotations
 
 from nora.domain.models import DeliveryStatus
-from nora.testing.fakes import transcript_rows
+from nora.testing.records import transcript_rows
 
 
 def test_the_builder_can_seed_nora_s_own_speech() -> None:

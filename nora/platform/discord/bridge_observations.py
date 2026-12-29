@@ -13,7 +13,7 @@ from nora.domain.observation_payload import Operation
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.service import commit_transition, resolve_clockless_transition
 
-from .parser import (
+from .observation_parser import (
     parse_discord_channel_update,
     parse_discord_member_add,
     parse_discord_member_remove,

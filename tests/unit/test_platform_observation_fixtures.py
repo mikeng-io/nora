@@ -53,21 +53,18 @@ from nora.domain.observation_detail import head_detail
 from nora.domain.observation_fold import StoredObservation, fold_observation
 from nora.domain.observation_render import head_summary, observation_summary
 from nora.domain.observations import MembershipPayload, Observation, PinPayload, PollPayload
-from nora.platform.discord.parser import (
+from nora.platform.discord import parser as discord_parser
+from nora.platform.discord.observation_parser import (
     parse_discord_channel_update,
-    parse_discord_delete,
-    parse_discord_edit,
     parse_discord_member_add,
     parse_discord_member_remove,
     parse_discord_member_update,
-    parse_discord_message,
     parse_discord_message_metadata,
     parse_discord_pin_message,
     parse_discord_pins_update,
     parse_discord_poll_close,
     parse_discord_poll_definition,
     parse_discord_poll_vote,
-    parse_discord_reaction,
     parse_discord_reaction_clear,
     parse_discord_role_update,
     parse_discord_scheduled_event,
@@ -447,7 +444,7 @@ def test_reaction_fixtures_parse_through_the_real_touch_path(fixture: str, remov
     """The shipped baseline family, through the real SDK DTO and the real parser."""
     d = _load(FIXTURES / "discord" / fixture)["payload"]["d"]
     event = _reaction_event(d, "REACTION_REMOVE" if removed else "REACTION_ADD")
-    msg = parse_discord_reaction(event, own_id=DISCORD_OWN, removed=removed)
+    msg = discord_parser.parse_discord_reaction(event, own_id=DISCORD_OWN, removed=removed)
     assert msg is not None and msg.conversation_id == "123456789012345600/123456789012345601"
     assert msg.touch is not None
     assert msg.touch == Touch(
@@ -461,12 +458,12 @@ def test_reaction_fixtures_parse_through_the_real_touch_path(fixture: str, remov
 def test_the_dm_reaction_is_dropped_at_admission() -> None:
     d = _load(FIXTURES / "discord" / "message_reaction_add_dm.json")["payload"]["d"]
     event = _reaction_event(d, "REACTION_ADD")
-    assert parse_discord_reaction(event, own_id=DISCORD_OWN, removed=False) is None
+    assert discord_parser.parse_discord_reaction(event, own_id=DISCORD_OWN, removed=False) is None
 
 
 def test_the_delete_fixture_parses_through_the_real_touch_path() -> None:
     d = _load(FIXTURES / "discord" / "message_delete.json")["payload"]["d"]
-    msg = parse_discord_delete(RawMessageDeleteEvent(d))
+    msg = discord_parser.parse_discord_delete(RawMessageDeleteEvent(d))
     assert msg is not None and msg.touch is not None and msg.touch.kind == "delete"
     assert msg.touch.target == EditTarget(message_id=d["id"])
     assert msg.sender_id == "", "a delete names no actor"
@@ -513,7 +510,7 @@ def test_the_poll_message_parses_as_a_marker_and_loses_the_object() -> None:
     """The utterance still renders `[poll]` — the definition now travels as
     a typed `poll/create` sidecar on the same envelope, asserted next."""
     d = _load(FIXTURES / "discord" / "message_create_poll.json")["payload"]["d"]
-    msg = parse_discord_message(_message_from_gateway(d), own_id=DISCORD_OWN)
+    msg = discord_parser.parse_discord_message(_message_from_gateway(d), own_id=DISCORD_OWN)
     assert msg is not None and msg.body == "[poll]"
     assert msg.message_id == d["id"]
 
@@ -796,7 +793,7 @@ def test_discord_reaction_clears_are_typed_clears() -> None:
 
 def test_the_forward_parses_as_a_marker_and_loses_the_snapshot() -> None:
     d = _load(FIXTURES / "discord" / "message_create_forward.json")["payload"]["d"]
-    msg = parse_discord_message(_message_from_gateway(d), own_id=DISCORD_OWN)
+    msg = discord_parser.parse_discord_message(_message_from_gateway(d), own_id=DISCORD_OWN)
     assert msg is not None and msg.body == "[forwarded message]"
 
 
@@ -819,7 +816,9 @@ def test_the_pin_system_message_is_dropped_unread() -> None:
     the observation lane, asserted next."""
     d = _load(FIXTURES / "discord" / "message_create_pinned.json")["payload"]["d"]
     assert d["type"] == 6 and d["message_reference"]["message_id"]
-    assert parse_discord_message(_message_from_gateway(d), own_id=DISCORD_OWN) is None
+    assert (
+        discord_parser.parse_discord_message(_message_from_gateway(d), own_id=DISCORD_OWN) is None
+    )
 
 
 def test_the_pin_system_message_is_real_pin_evidence() -> None:
@@ -881,7 +880,7 @@ def test_the_poll_close_is_not_an_edit_and_is_dropped() -> None:
     on `Poll.is_finalized()`, never on `edited_timestamp`."""
     d = _load(FIXTURES / "discord" / "message_update_poll_finalized.json")["payload"]["d"]
     assert d["edited_timestamp"] is None and d["poll"]["results"]["is_finalized"] is True
-    assert parse_discord_edit(_message_from_gateway(d), own_id=DISCORD_OWN) is None
+    assert discord_parser.parse_discord_edit(_message_from_gateway(d), own_id=DISCORD_OWN) is None
 
 
 def test_the_poll_close_produces_state_and_counts() -> None:
