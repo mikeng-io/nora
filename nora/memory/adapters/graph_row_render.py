@@ -468,6 +468,51 @@ def _own_note(row: RetrievedRow, room: RoomFacts) -> bool:
             and bool(subjects) and subjects == room.persons)
 
 
+def _guarded(
+    row: RetrievedRow, room: RoomFacts, dm_rooms: Set[str], said: str,
+) -> tuple[str, str]:
+    """The marks of a row whose words are shown here, and note what of them may go nowhere else."""
+    words = (*text_fragments(row.content), render_graph_content(row.content), said)
+    _keep_in_portal(room, words)
+    private = origin_marker(row, room, dm_rooms)
+    own = not private and _own_note(row, room)
+    internal = bool(private) or not (own or may_disclose(row.exposure, room.location))
+    if internal:
+        mark_pass_do_not_share()
+        for fragment in words:
+            remember_internal(mask_coordinates(fragment), row.graph_id)
+    elif own:
+        for fragment in words:
+            remember_own_note(mask_coordinates(fragment))
+    else:
+        _keep_here(words, row.exposure, direct=from_direct_room(row, dm_rooms))
+    return private, DO_NOT_SHARE if internal else ""
+
+
+def _masked(line: str, handles: Mapping[str, str]) -> str:
+    return mask_coordinates(
+        _GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
+
+
+#: How much is shown of what a note is called, or of its text where it is called nothing.
+_NAME_CHARS = 80
+
+
+def render_note_names(
+    notes: Iterable[RetrievedRow], *, reading_room: RoomFacts, dm_rooms: Set[str],
+) -> str:
+    """What notes are called, which is their content here, under the guards of a whole line."""
+    names = []
+    for note in notes:
+        said = render_graph_content(note.content)
+        marks = _guarded(note, reading_room, dm_rooms, said)
+        # Cut last: half a position or half an id would pass its mask.
+        name = one_line(render_file_links(_masked(said, {})))[:_NAME_CHARS]
+        names.append(_sentences([
+            *marks, "A guess" if note.part == "guess" else "", f"“{escape(name)}”"]))
+    return " ".join(names)
+
+
 def _line(
     row: RetrievedRow, now: datetime, room: RoomFacts, dm_rooms: Set[str],
     due: Set[str], handles: Mapping[str, str],
@@ -482,11 +527,7 @@ def _line(
     else:
         main = {"claim": _claim, "entity": _entity, "aggregate": _aggregate,
                 "item": _item}[row.kind](row, now)
-    _keep_in_portal(room, (*text_fragments(row.content), render_graph_content(row.content), main))
-    private = origin_marker(row, room, dm_rooms)
-    own = not private and _own_note(row, room)
-    internal = bool(private) or not (own or may_disclose(row.exposure, room.location))
-    parts = [private, DO_NOT_SHARE if internal else ""]
+    parts = [*_guarded(row, room, dm_rooms, main)]
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(room_words(room_handle(row.room_id)))
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
@@ -545,18 +586,7 @@ def _line(
             mark_pass_do_not_share()
             if isinstance(note.get("text"), str):
                 remember_internal(mask_coordinates(note["text"]), row.graph_id)
-    if internal:
-        mark_pass_do_not_share()
-        for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
-            remember_internal(mask_coordinates(fragment), row.graph_id)
-    elif own:
-        for fragment in (*text_fragments(row.content), render_graph_content(row.content), main):
-            remember_own_note(mask_coordinates(fragment))
-    else:
-        _keep_here((*text_fragments(row.content), render_graph_content(row.content), main),
-                   row.exposure, direct=from_direct_room(row, dm_rooms))
-    line = f"{handle} {_sentences(parts)}"
-    return mask_coordinates(_GRAPH_ID.sub(lambda match: handles.get(match[0], "[reference]"), line))
+    return _masked(f"{handle} {_sentences(parts)}", handles)
 
 
 _GRAPH_ID = re.compile(r"(?<![\w:])(?:[a-zA-Z0-9_-]+:)*(?:[0-9a-f]{64}|[0-9a-f]{32})(?![0-9a-f])")

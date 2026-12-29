@@ -146,8 +146,8 @@ def _held(keys: Any, told: Any, clock: ClockSearch | None) -> Any:
         return now
     # The index holds a row's words of today; one that read otherwise at the clock is cut again.
     then = clock.rows.c
-    word = sa.select(sa.func.unnest(words_of(then.text_at, singles=True)).label("word")).lateral(
-        "words_then")
+    word = sa.select(sa.func.unnest(words_of(then.text_at, singles=True)).label(
+        "word")).correlate(clock.rows).lateral("words_then")
     return now.where(told.c.graph_id.not_in(sa.select(then.graph_id))).union_all(
         sa.select(*columns).distinct().select_from(
             clock.rows.join(told, told.c.graph_id == then.graph_id).join(word, sa.true())

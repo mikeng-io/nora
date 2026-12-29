@@ -13,6 +13,7 @@ from nora.memory.adapters.graph_row_render import (
     from_direct_room,
     origin_marker,
     render_graph_rows,
+    render_note_names,
     render_open_intention,
     render_related_rows,
     row_handles,
@@ -149,6 +150,18 @@ class GraphPresentationBlocks:
                 body=lambda one: ". ".join(said for said in (
                     one.title, one_line(one.summary or one.text)[:SUMMARY_CHARS]) if said),
             )))
+
+    def entities_block(
+        self, entities: Sequence[tuple[RetrievedRow, tuple[RetrievedRow, ...]]] | None,
+    ) -> ContextBlock:
+        status = "unavailable" if entities is None else "" if entities else "empty"
+        lines = self.graph_rows([row for row, _ in entities or ()]).split("\n")
+        return ContextBlock(
+            name="entities", when_empty="self_close", attrs=(("status", status),) if status else (),
+            body=compose_body("\n".join(
+                line + (" Its newest notes: " + render_note_names(
+                    notes, reading_room=self._room, dm_rooms=self._dm_rooms) if notes else "")
+                for line, (_, notes) in zip(lines, entities or (), strict=False))))
 
     def standing_block(
         self, result: RetrievalResult, room: str, room_entities: Mapping[str, str],

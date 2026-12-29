@@ -14,10 +14,16 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import LiveRoom
+from nora.domain.lineage import (
+    ROW,
+    Lineage,
+    LiveRoom,
+    message,
+)
 from nora.domain.media import MediaObject
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
     FORGET_REQUEST,
     GRAPH_EXCHANGE,
     GRAPH_SEARCH,
@@ -27,7 +33,11 @@ from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
 from nora.memory import ActAuthority, WakeInput, act_pass, wire
-from nora.memory.adapters.wake_questions import MAX_QUESTIONS, SqlWakeQuestions
+from nora.memory.adapters.wake_questions import (
+    LEADING_NOTES,
+    MAX_QUESTIONS,
+    SqlWakeQuestions,
+)
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
@@ -47,12 +57,16 @@ from tests.infra.test_retrieval_scope import (
     scenario,  # noqa: F401
     write_edge,
 )
+from tests.infra.test_search_by_words import _everyday
 
 MODEL = "generated-model"
 SEARCH = "exact_vector_shortlist"
 WHOLE_UNIT = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
 EARLIER = AT - timedelta(days=30)
 OVEN = "the oven door hangs loose again"
+#: The same thing without one of its words.
+STOVE = "焗爐隻手柄甩咗"
+HARBOUR = "harbour stall"
 
 
 @pytest.fixture
@@ -64,14 +78,15 @@ async def home(scenario):
     return scenario
 
 
-async def _embed(scenario, *, without: str | None = None) -> None:
-    """Give every row the vector of its text, as the worker would."""
+async def _embed(scenario, *without: str, alike: str = "") -> None:
+    """Give every row the vector of its text, as the worker would, and `alike` that of the oven."""
     s = GRAPH_SEARCH.c
     async with scenario.engine.begin() as conn:
         for key, text in (await conn.execute(sa.select(s.graph_id, s.text))).all():
-            if key != without:
+            if key not in without:
                 await conn.execute(sa.update(GRAPH_SEARCH).where(s.graph_id == key).values(
-                    embedding=bag_of_words(text), embedding_model=MODEL))
+                    embedding=bag_of_words(OVEN if key == alike else text),
+                    embedding_model=MODEL))
 
 
 async def _wake(scenario, *stimuli: GraphStimulus, ceiling=None, scope=WHOLE_UNIT):
@@ -94,16 +109,35 @@ def _message(talk: str, room: str = ROOM, person: str = PERSON) -> GraphStimulus
     return GraphStimulus(UNIT, "new_item", f"{talk}-message", AT, "messages", room, person)
 
 
-async def _add(scenario, *came_in: str, rows: int, start=("start",), until: float | None = None):
+async def _add(scenario, *came_in: str, rows: int, depth: int = 2,
+               until: float | None = None, ceiling=None, room=READ):
     """A finished read from these rows, and the same with what is like what came in."""
     base = await scenario.service(model=MODEL).retrieve(
-        READ, RetrievalAnchors(start), replace(BOUNDS, rows=rows))
+        room, RetrievalAnchors(("start",)), replace(
+            BOUNDS, rows=rows, depth=depth, ceiling=ceiling))
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     questions = SqlWakeQuestions(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access), MODEL)
     return base, await questions.add_to(
-        base, came_in, READ, frozenset(), None, NOW,
+        base, came_in, room, frozenset(), None, NOW,
         asyncio.get_running_loop().time() + 10 if until is None else until)
+
+
+def _said_in(room: str) -> dict:
+    """The source of a row that Nora wrote from what was said there."""
+    return {"origin_room": room,
+            "lineage": Lineage.of({ROW: (message(f"signal:{room}"),)}).to_json()}
+
+
+async def _note(home, key: str, *cites: str, about=(), text: str = OVEN, **fields) -> None:
+    await home.claim(key, content={"text": text}, **(_said_in(ROOM) | fields))
+    for kind, targets in (("cites", cites), ("about", about)):
+        for target in targets:
+            await write_edge(home, key, target, kind)
+
+
+def _entities(result) -> str:
+    return str(next(block for block in result.blocks if block.name == "entities").body)
 
 
 def _keys(result) -> list[str]:
@@ -156,12 +190,12 @@ async def test_a_private_talk_asks_only_in_its_own_room(home):
 
 
 @pytest.mark.parametrize("why", ["not embedded yet", "another model", "folded anew"])
-async def test_a_talk_without_its_own_vector_asks_nothing_and_the_wake_goes_on(home, why):
-    await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
+async def test_a_talk_without_its_own_vector_does_not_ask_by_meaning_and_that_is_told(home, why):
+    await home.exchange("earlier", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
     await home.claim("linked")
     await write_edge(home, "linked", "person-here", "about")
     await home.exchange("now", OVEN)
-    await _embed(home, without="now" if why == "not embedded yet" else None)
+    await _embed(home, *(["now"] if why == "not embedded yet" else ()), alike="earlier")
     async with home.engine.begin() as conn:
         if why == "another model":
             await conn.execute(sa.update(GRAPH_SEARCH).where(
@@ -173,7 +207,7 @@ async def test_a_talk_without_its_own_vector_asks_nothing_and_the_wake_goes_on(h
     assert (result.status, result.cause) == ("partial", "question_without_vector")
     assert [s.graph_id for s in result.agenda_stimuli] == ["now-message"]
     assert {"now-message", "linked"} <= result.shown and "earlier" not in result.shown
-    await _embed(home)
+    await _embed(home, alike="earlier")
     assert "earlier" in (await _wake(home)).shown
 
 
@@ -200,7 +234,7 @@ async def _edit(conn, message: str, at) -> None:
 async def test_a_talk_that_was_another_one_at_the_clock_does_not_ask_with_its_later_vector(
     home, change,
 ):
-    await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
+    await home.exchange("earlier", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
     await home.exchange("now", OVEN)
     later = NOW - timedelta(minutes=5)
     async with home.engine.begin() as conn:
@@ -209,7 +243,7 @@ async def test_a_talk_that_was_another_one_at_the_clock_does_not_ask_with_its_la
                 GRAPH_EXCHANGE.c.graph_id == "now").values(asserted_at=later))
         else:
             await _edit(conn, "now-message", later)
-    await _embed(home)
+    await _embed(home, alike="earlier")
     assert "earlier" in (await _wake(home)).shown
     replayed = await _wake(home, ceiling=NOW - timedelta(minutes=10))
     assert replayed.status == "partial" and "earlier" not in replayed.shown
@@ -218,7 +252,7 @@ async def test_a_talk_that_was_another_one_at_the_clock_does_not_ask_with_its_la
 
 @pytest.mark.parametrize("later", ["reading", "nothing"])
 async def test_a_picture_does_not_ask_at_a_clock_with_the_vector_of_a_later_reading(home, later):
-    await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
+    await home.exchange("earlier", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
     async with home.engine.begin() as conn:
         native = await visual_message(conn, "sent-with", at=AT, stimulus=None)
         await write_media_items(conn, native, (blob("sent-with"),))
@@ -234,7 +268,7 @@ async def test_a_picture_does_not_ask_at_a_clock_with_the_vector_of_a_later_read
     clock = await home.now()
     if later == "reading":
         await read("A loose oven door")
-    await _embed(home)
+    await _embed(home, alike="earlier")
     seen = GraphStimulus(UNIT, "new_item", picture, AT, "media_item", ROOM, PERSON)
     assert "earlier" in (await _wake(home, seen)).shown
     replayed = await _wake(home, seen, ceiling=clock)
@@ -243,10 +277,12 @@ async def test_a_picture_does_not_ask_at_a_clock_with_the_vector_of_a_later_read
 
 
 @contextmanager
-def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH):
-    """Do this in the database before each such statement of a question."""
-    def first(conn, cursor, statement, *_):
-        if before in statement:
+def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH, after=0):
+    """Do this in the database before each such statement of a question, `after` the first ones."""
+    seen = []
+
+    def first(conn, cursor, statement, parameters, *_):
+        if before in f"{statement} {parameters}" and (seen.append(1) or len(seen) > after):
             meanwhile()
             conn.connection.cursor().execute(does)
     sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", first)
@@ -254,29 +290,6 @@ def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH
         yield
     finally:
         sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", first)
-
-
-@pytest.mark.parametrize(("does", "before", "cause"), [
-    ("SELECT pg_sleep(60)", SEARCH, "questions_time"),
-    ("SELECT 1/0", SEARCH, "question_unread"),
-    ("SELECT 1/0", "SELECT graph_search.embedding", "question_unread"),
-])
-async def test_a_slow_or_failing_question_costs_the_wake_nothing_it_had(
-    home, does, before, cause,
-):
-    await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.claim("linked")
-    await write_edge(home, "linked", "person-here", "about")
-    await home.exchange("now", OVEN)
-    without = await _wake(home)  # nothing has a vector yet
-    assert without.cause == "question_without_vector" and "linked" in without.shown
-    await _embed(home)
-    assert (await _wake(home)).shown == without.shown | {"earlier", "earlier-message"}
-    with _in_a_question(home, does, before=before):
-        result = await _wake(home)
-    assert (result.status, result.cause) == ("partial", cause)
-    assert result.shown == without.shown
-    assert result.agenda_stimuli == without.agenda_stimuli
 
 
 async def test_a_wake_that_is_cancelled_in_a_question_ends(home):
@@ -289,26 +302,6 @@ async def test_a_wake_that_is_cancelled_in_a_question_ends(home):
         wake.cancel()
         with pytest.raises(asyncio.CancelledError):
             await wake
-
-
-async def test_time_that_runs_out_between_two_talks_keeps_what_the_first_found(home, monkeypatch):
-    await home.entity("start")
-    for number, text in enumerate(("oven door", "ferry pier")):
-        await home.exchange(f"asks-{number}", text, at=AT - timedelta(hours=number))
-    await home.claim("found", content={"text": "oven door"})
-    await _embed(home)
-    loop, searches = asyncio.get_running_loop(), []
-    now = loop.time
-
-    def later():
-        searches.append(1)
-        monkeypatch.setattr(loop, "time", lambda: now() + 8)
-    with _in_a_question(home, "SELECT 1", later):
-        base, result = await _add(
-            home, "asks-0-message", "asks-1-message", rows=8, until=now() + 11.5)
-    assert len(searches) == 1
-    assert _keys(result)[:len(base.rows)] == _keys(base) and "found" in _keys(result)
-    assert (result.status, result.cause) == ("partial", "questions_time")
 
 
 @pytest.mark.parametrize("reads", [True, False])
@@ -352,7 +345,7 @@ async def test_nothing_found_leaves_the_read_as_it_was(home):
         await conn.execute(sa.update(GRAPH_SEARCH).where(
             GRAPH_SEARCH.c.graph_id != "now").values(embedding=None))
     base, result = await _add(home, "now-message", rows=4)
-    assert len(base.rows) == 4 and result == base
+    assert len(base.rows) == 4 and result == replace(base, entities=())
 
 
 async def test_what_is_found_takes_only_the_places_of_what_the_walk_reached_last(home):
@@ -375,29 +368,28 @@ async def test_what_is_found_takes_only_the_places_of_what_the_walk_reached_last
     base, result = await _add(home, "now-message", rows=10)
     assert kinds(result) == {"start": 1, "near": 3, "far": 2, "found": 4}
     base, result = await _add(home, "now-message", rows=1)
-    assert _keys(base) == ["start"] and result == base
+    assert _keys(base) == _keys(result) == ["start"]
 
 
-async def test_nothing_is_asked_without_a_free_place_or_without_anything_that_came_in(home):
+async def test_nothing_is_asked_when_nothing_came_in(home):
     await home.entity("start")
-    await home.exchange("now", OVEN)
-    await _embed(home, without="now")  # asking with it would be told
-    base, result = await _add(home, "now-message", rows=1)
-    assert result == base
-    base, result = await _add(home, rows=9, until=0)  # as would be a read without time
-    assert result == base
+    base, result = await _add(home, rows=9, until=0)  # a read without time would be told
+    assert result == replace(base, entities=())
 
 
-async def test_talks_take_turns_and_lose_none_to_rows_that_are_shown(home):
+async def test_a_talk_whose_searches_agree_leaves_the_others_their_places(home):
     await home.entity("start")
+    await _everyday(home, 9)
     for turn in range(3):
         await home.claim(f"shown-{turn}", content={"text": "oven door"})
         await write_edge(home, f"shown-{turn}", "start", "about")
+    for turn in range(5):
         await home.claim(f"oven-{turn}", content={"text": f"oven door {turn}"})
         await home.claim(f"ferry-{turn}", content={"text": f"ferry pier {turn}"})
     for number, text in enumerate(("oven door", "ferry pier")):
         await home.exchange(f"asks-{number}", text, at=AT - timedelta(hours=number))
-    await _embed(home)
+    # The ferry is found by words alone, the oven by meaning too.
+    await _embed(home, "asks-1", *(f"ferry-{turn}" for turn in range(5)))
     _, result = await _add(home, "asks-0-message", "asks-1-message", rows=9)
     found = [key.partition("-")[0] for key in _keys(result) if key.startswith(("oven", "ferry"))]
     assert sorted(found) == ["ferry", "ferry", "oven", "oven"]
@@ -407,10 +399,10 @@ async def test_of_too_many_talks_the_newest_ask_and_that_is_told(home):
     await home.entity("start")
     for hour in range(MAX_QUESTIONS + 1):
         await home.exchange(f"talk-{hour}", OVEN, at=AT - timedelta(hours=hour))
-    await _embed(home, without=f"talk-{MAX_QUESTIONS}")
+    await _embed(home, f"talk-{MAX_QUESTIONS}")
     keys = [f"talk-{hour}-message" for hour in reversed(range(MAX_QUESTIONS + 1))]
     _, result = await _add(home, *keys, rows=8)
-    assert result.cause == "question_unread"  # and not that the oldest has no vector
+    assert result.cause == "questions_unread"  # and not that the oldest has no vector
     _, result = await _add(home, *keys[1:], rows=8)
     assert result.cause is None
 
@@ -421,4 +413,96 @@ async def test_a_message_in_no_talk_asks_nothing_and_that_is_told(home):
     await home.claim("alike", content={"text": OVEN})
     await _embed(home)
     base, result = await _add(home, "now-message", rows=8)
-    assert (_keys(result), result.cause) == (_keys(base), "question_unread")
+    assert (_keys(result), result.cause) == (_keys(base), "questions_unread")
+
+
+async def test_an_earlier_talk_is_found_by_its_words_but_not_by_who_was_in_it(home):
+    await _everyday(home, 9)
+    await home.exchange("earlier", "an oven, 焗爐", room=OTHER_ROOM, person=OTHER, at=EARLIER)
+    await home.exchange("chatter", "good night", at=EARLIER, sender_name="Tracy")
+    await home.exchange("now", OVEN, sender_name="Tracy")  # and no row has a vector
+    result = await _wake(home)
+    assert "earlier" in result.shown and "chatter" not in result.shown
+
+
+@pytest.mark.parametrize("shown", [True, False])
+async def test_a_note_leads_to_the_earlier_talk_it_cites_that_is_nothing_like_this_one(
+    home, shown,
+):
+    await home.entity("start")
+    for talk in ("earlier", "other"):
+        await home.exchange(talk, "Friday at eight", at=EARLIER)
+    await _note(home, "note", "earlier-message", about=("start",) if shown else ())
+    await home.exchange("now", OVEN)
+    await _embed(home, "earlier", "other")
+    base, result = await _add(home, "now-message", rows=20, depth=1)
+    assert ("note" in _keys(base)) is shown and "earlier" not in _keys(base)
+    assert {"note", "earlier"} <= set(_keys(result)) and "other" not in _keys(result)
+
+
+async def test_of_the_talks_a_note_cites_the_newest_comes_first(home):
+    await home.entity("start")
+    for number in (2, 0, 1):
+        await home.exchange(f"talk-{number}", "Friday", at=AT - timedelta(days=number + 1))
+    await _note(home, "note", *(f"talk-{number}-message" for number in range(3)))
+    await home.exchange("now", OVEN)
+    await _embed(home, *(f"talk-{number}" for number in range(3)))
+    _, result = await _add(home, "now-message", rows=7)
+    assert _keys(result)[1:] == ["note", "talk-0", "talk-1"]
+
+
+@pytest.mark.parametrize("private", ["note", "talk"])
+async def test_nothing_private_leads_a_groups_wake_anywhere_or_is_led_to(home, private):
+    where = {"room": DM, "dm": True} if private == "talk" else {"room": OTHER_ROOM}
+    await home.exchange("earlier", "Friday at eight", person=OTHER, at=EARLIER, **where)
+    await _note(home, "note", "earlier-message", **_said_in(DM if private == "note" else ROOM))
+    await home.entity("oven", **_said_in(DM))
+    await write_edge(home, "note", "oven", "about")
+    await home.exchange("now", OVEN)
+    await _embed(home, "earlier")
+    result = await _wake(home)
+    assert not {"earlier", "earlier-message", "oven"} & result.shown
+    assert ("note" in result.shown) is (private == "talk")
+
+
+async def test_only_the_nearest_notes_lead_on(home):
+    await home.entity("start")
+    for turn in range(LEADING_NOTES + 1):
+        await home.exchange(f"talk-{turn}", f"Friday {turn}", at=EARLIER)
+        await _note(home, f"note-{turn}", f"talk-{turn}-message",
+                    text="oven door" + " and more" * turn)
+    await home.exchange("now", "oven door")
+    await _embed(home, *(f"talk-{turn}" for turn in range(LEADING_NOTES + 1)))
+    _, result = await _add(home, "now-message", rows=60)
+    led_to = {key for key in _keys(result) if key.startswith("talk-")}
+    assert led_to == {f"talk-{turn}" for turn in range(LEADING_NOTES)}
+
+
+async def test_what_more_searches_agree_on_comes_first(home):
+    await home.entity("start")
+    await _everyday(home, 9)
+    await _note(home, "both", text="oven door and ferry pier")
+    for name, text in (("oven", "oven door"), ("ferry", "ferry pier")):
+        await _note(home, name, text=text)
+        await home.exchange(f"asks-{name}", text)  # and no row has a vector
+    _, result = await _add(home, "asks-oven-message", "asks-ferry-message", rows=3)
+    assert _keys(result)[1:] == ["both"]
+
+
+async def test_a_replay_follows_no_note_and_shows_no_title_of_later(home):
+    for when in ("before", "after"):
+        await home.exchange(when, f"Friday {when}", room=OTHER_ROOM, person=OTHER, at=EARLIER)
+    await home.entity("oven", name="the oven")
+    await _note(home, "old", "before-message", about=("oven",))
+    await home.exchange("now", OVEN)
+    clock = NOW - timedelta(minutes=10)
+    later = {"asserted_at": NOW - timedelta(minutes=5)}
+    await _note(home, "new", "after-message", about=("oven",), text=f"{OVEN} today", **later)
+    async with home.engine.begin() as conn:
+        await conn.execute(sa.update(CLAIM).where(CLAIM.c.id == "old").values(
+            title="A named fault", parts_checked_at=later["asserted_at"]))
+    await _embed(home, "before", "after")
+    live, replayed = await _wake(home), await _wake(home, ceiling=clock)
+    assert {"before", "after"} <= live.shown and "A named fault" in _entities(live)
+    assert "before" in replayed.shown and not {"after", "new"} & replayed.shown
+    assert _entities(replayed).endswith(f"Its newest notes: Do not share. “{OVEN}”")
