@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.86](https://github.com/mikeng-io/nora/compare/v8.0.85...v8.0.86) (2026-12-29)
+
+
+### Features
+
+* **memory:** a reflection asks memory with the words of what woke it ([e60495e](https://github.com/mikeng-io/nora/commit/e60495e57b4dc870cf956ddb553cb1aa5069457c))
+
+
+### Bug Fixes
+
+* **memory:** ask nothing when a wake has no free place or nothing came in ([1f638dd](https://github.com/mikeng-io/nora/commit/1f638ddf3301b3699fc446492885803f6ca26827))
+* **memory:** what a reflection has today never waits for its questions ([63c1cd8](https://github.com/mikeng-io/nora/commit/63c1cd85ffb3354d58645d43582250c3a753a6bf))
+
 ## [8.0.85](https://github.com/mikeng-io/nora/compare/v8.0.84...v8.0.85) (2026-12-29)
 
 
