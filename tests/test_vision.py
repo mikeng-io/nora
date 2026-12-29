@@ -453,7 +453,7 @@ async def test_a_blob_over_the_byte_ceiling_is_never_sent(mimo):
 # ---- the timeout -------------------------------------------------------------
 
 async def test_a_hung_model_becomes_a_timeout_not_a_hang(mimo):
-    mimo.stall_seconds = 2.0
+    mimo.stall_seconds = float("inf")  # never answers
     result = await _client(mimo, timeout_seconds=0.3).describe(
         data=RED_PNG, media_type="image/png",
     )
@@ -917,7 +917,7 @@ async def test_a_successful_describe_closes_its_span_exactly_once(mimo):
 async def test_a_timed_out_describe_fails_its_span_it_never_leaks(mimo):
     """wait_for's cancellation is CancelledError — a BaseException the old
     `except Exception` let through, leaving the span open forever."""
-    mimo.stall_seconds = 2.0
+    mimo.stall_seconds = float("inf")  # never answers
     rec = _RecordingSpans()
     result = await _client_spans(mimo, rec, timeout_seconds=0.3).describe(
         data=RED_PNG, media_type="image/png")
@@ -993,7 +993,7 @@ async def test_an_externally_cancelled_complete_fails_its_span(mimo):
     wait_for raises TimeoutError (an Exception), which the old code already
     caught — only the external path was leaking."""
     mimo.text_only = True
-    mimo.stall_seconds = 2.0
+    mimo.stall_seconds = float("inf")  # never answers
     rec = _RecordingSpans()
     client = _client_spans(mimo, rec, timeout_seconds=5.0)
     with pytest.raises(TimeoutError):
