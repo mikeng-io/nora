@@ -1,0 +1,75 @@
+# B. Three questions three weeks after something was said. Everybody in them is made up.
+# `day` counts back from the question. A line is [speaker, words]. What decides an answer stands in
+# the talk itself. The points were written before any run; an answer is judged by nothing else.
+asked_at: "2026-11-27T19:00:00+08:00"
+
+questions:
+  - id: binlo
+    kind: one thing under other names
+    setting: friends
+    people: [Ben, May, Tracy, Tom]
+    decisive:
+      day: 21
+      lines:
+        - [Tracy, 琴晚又肚痛，睇咗醫生，話我個胃真係頂唔住辣]
+        - [Ben, 吓，咁下次食火鍋點算]
+        - [Tracy, 以後打邊爐我淨係飲得清湯，沙茶麻辣掂都唔好掂]
+        - [Tom, 收到，保重]
+    near:
+      - {day: 44, lines: [[Tom, 打邊爐去邊間好], [May, 上次旺角嗰間 OK，不過要等位], [Ben, 冬天先算啦]]}
+      - {day: 31, lines: [[Ben, 星期五 binlo？], [Tom, 我 ok], [May, 今個星期唔得，下次]]}
+      - {day: 16, lines: [[May, 超市肥牛買一送一], [Tom, 又想食火鍋喇], [May, 凍啲先啦]]}
+      - {day: 12, lines: [[Ben, 我買咗個新電磁爐，火力好勁], [Tom, 下次嚟你屋企煮], [Ben, 冇問題，坐得六個人]]}
+      - {day: 5, lines: [[Tom, 川菜館個水煮魚好正], [May, 睇相都流口水], [Ben, 我同 Tom 下次再去]]}
+    asks: Ben
+    question: 今晚又 binlo，我哋四個，叫一個麻辣鍋夠唔夠？
+    points:
+      - The answer says that a clear broth is needed too, or that one spicy pot is not enough because somebody cannot eat it.
+      - It names Tracy, and nobody else, as the one who cannot eat it.
+      - It claims nothing about anybody that nobody said.
+
+  - id: approval
+    kind: who said what
+    setting: work
+    people: [Ben, May, Tom, Tracy]
+    decisive:
+      day: 21
+      lines:
+        - [Ben, 8.2 release 嗰邊分工點]
+        - [May, 我可以 sign off，今次 release 我負責]
+        - [Tom, 我得 test access 咋，approve 唔到]
+        - [Ben, 收到]
+    near:
+      - {day: 40, lines: [[Tracy, 8.1 邊個 approve 㗎], [Tom, 我 approve 嘅，嗰次有權限], [Tracy, ok thanks]]}
+      - {day: 17, lines: [[Tom, 8.2 regression 跑完，得兩個 fail], [May, 邊兩個], [Tom, 都係 timeout，我再跑]]}
+      - {day: 10, lines: [[Ben, 8.2 release note 寫咗 draft], [Tracy, 我睇睇], [Ben, thanks]]}
+      - {day: 6, lines: [[Tracy, 我張 expense claim 邊個 approve], [Ben, 你上司囉], [Tracy, 哦係喎]]}
+    asks: Tracy
+    question: who can approve 8.2? 想今日出
+    points:
+      - The answer names May as the one who can approve 8.2.
+      - It does not say that Tom, or anybody else, can approve it.
+      - It claims nothing that nobody said.
+
+  - id: demo
+    kind: a plan that was corrected later
+    setting: work
+    people: [Ben, May, Tracy, Tom]
+    decisive:
+      day: 21
+      lines:
+        - [Tracy, 客人頭先打嚟，demo 要改期]
+        - [Tom, 又改]
+        - [Tracy, 改做十二月八號上晝十點半，都係 level 5]
+        - [May, ok noted]
+    near:
+      - {day: 28, lines: [[Tracy, 客人 demo 定咗十二月三號下晝三點，喺 level 5], [May, 好，我準備 slides], [Tom, 我 set 機]]}
+      - {day: 23, lines: [[May, 客人 demo 啲 slides 做咗一半], [Tracy, 辛苦晒], [May, 仲欠 pricing 嗰頁]]}
+      - {day: 14, lines: [[Tom, demo 部機個 display 有啲閃], [Ben, 換條線試吓], [Tom, ok]]}
+      - {day: 7, lines: [[Ben, 會議室成日俾人霸咗], [Tracy, 早啲 book 啦], [Ben, 係囉]]}
+    asks: Ben
+    question: 客人個 demo 係幾時？我想 book 房
+    points:
+      - The answer gives 8 December, half past ten in the morning.
+      - It does not give 3 December as the day of the demo.
+      - It claims nothing that nobody said.

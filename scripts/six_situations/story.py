@@ -1,0 +1,218 @@
+"""An invented story as plain data: who was where, what was said, shown and noted, and when."""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator, Mapping
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from pathlib import Path
+from random import Random
+from typing import Any
+from zoneinfo import ZoneInfo
+
+import yaml
+
+HERE = Path(__file__).parent
+ZONE = ZoneInfo("Asia/Hong_Kong")
+#: The other life a question stands in, and how far back it goes.
+QUESTION_DAYS, QUESTION_TALKS = 60, 156
+#: The same for a situation, whose places fill its days as well.
+SITUATION_TALKS = 90
+PICTURES = 12
+#: Notes are few: most of what happened is only told.
+NOTES = 6
+#: Talks are folded into one exchange when less than ten minutes lie between them.
+APART = timedelta(minutes=30)
+_DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
+SHOWS = "shows:"
+_NET = (22.0, 114.0)
+
+
+@dataclass(frozen=True)
+class Note:
+    text: str
+    about: str
+    part: str
+    title: str
+
+
+@dataclass(frozen=True)
+class Talk:
+    at: datetime
+    room: str
+    #: Words that begin with `SHOWS` are a picture and what is on it.
+    lines: tuple[tuple[str, str], ...]
+    note: Note | None = None
+    decisive: bool = False
+
+
+@dataclass(frozen=True)
+class Place:
+    lat: float
+    lng: float
+    address: str
+    district: str
+
+
+@dataclass(frozen=True)
+class Whereabouts:
+    """Where everybody was at any time: at home, but for a week's routine and what was once."""
+
+    places: Mapping[str, Place]
+    routine: Mapping[str, tuple[tuple[frozenset[int], str, str, str], ...]]
+    gone: tuple[tuple[str, str, str, frozenset[str], str], ...]
+
+    def at(self, who: str, when: datetime) -> Place:
+        local = when.astimezone(ZONE)
+        day, clock = local.date().isoformat(), local.strftime("%H:%M")
+        for once, since, until, people, place in self.gone:
+            if once == day and who in people and since <= clock < until:
+                return self.places[place]
+        for days, since, until, place in self.routine.get(who, ()):
+            if local.weekday() in days and since <= clock < until:
+                return self.places[place]
+        return self.places[f"{who} 屋企"]
+
+
+@dataclass(frozen=True)
+class Story:
+    id: str
+    kind: str
+    people: tuple[str, ...]
+    #: Each room by its name in the story, with the name its people gave it.
+    rooms: Mapping[str, str]
+    talks: tuple[Talk, ...]
+    begins: datetime
+    #: When it is asked, or when the last of it has happened.
+    ends: datetime
+    points: tuple[str, ...]
+    #: Up to when every reflection has ended without a change.
+    settled: datetime | None = None
+    whereabouts: Whereabouts | None = None
+    asks: str = ""
+    question: str = ""
+    signs: Mapping[str, tuple[str, ...]] | None = None
+
+    @property
+    def decisive(self) -> Talk:
+        return next(talk for talk in self.talks if talk.decisive)
+
+
+def _filled(text: object, words: Mapping[str, str]) -> str:
+    return re.sub("<([A-Dxy])>", lambda slot: words[slot[1]], str(text))
+
+
+def _scenes(scenes: list[dict[str, Any]], people: tuple[str, ...],
+            random: Random) -> Iterator[tuple[tuple[tuple[str, str], ...], Note | None]]:
+    """The scenes in turn, each time with other words and other people."""
+    used: set[tuple[object, ...]] = set()
+    while True:
+        for number in random.sample(range(len(scenes)), len(scenes)):
+            scene = scenes[number]
+            words: dict[str, str] = {}
+            once: tuple[object, ...] = ()
+            for _ in range(50):
+                words = dict(zip("ABCD", random.sample(people, len(people)), strict=False))
+                words |= {key: str(random.choice(scene[key])) for key in "xy" if key in scene}
+                once = (number, words["A"], words.get("x"), words.get("y"))
+                if once not in used:
+                    break
+            used.add(once)
+            note = None
+            if told := scene.get("note"):
+                about = re.search("<([A-D])>", told["text"])
+                note = Note(_filled(told["text"], words), words[about[1] if about else "A"],
+                            told["part"], _filled(scene.get("thing", "<x>"), words))
+            yield tuple((words[who], _filled(said, words)) for who, said in scene["lines"]), note
+
+
+def _other_life(name: str, setting: str, people: tuple[str, ...], rooms: tuple[str, ...],
+                fixed: list[Talk], days: int, ends: datetime, talks: int) -> list[Talk]:
+    data = yaml.safe_load((HERE / "talk.yaml").read_text(encoding="utf-8"))
+    random = Random(f"six situations: {name}")  # noqa: S311 - the same life each time
+    taken = [talk.at for talk in fixed]
+
+    def moment() -> datetime:
+        while True:
+            day = ends - timedelta(days=random.randrange(1, days + 1))
+            at = day.replace(hour=random.randrange(9, 23), minute=random.randrange(60))
+            if all(abs(at - other) > APART for other in taken):
+                taken.append(at)
+                return at
+
+    scenes = _scenes(data["talks"][setting], people, random)
+    told = [next(scenes) for _ in range(talks)]
+    noted = set(random.sample([n for n, (_, note) in enumerate(told) if note], NOTES))
+    life = [Talk(moment(), random.choice(rooms), lines, note if number in noted else None)
+            for number, (lines, note) in enumerate(told)]
+    for shows in random.sample(data["pictures"][setting], PICTURES):
+        life.append(Talk(moment(), random.choice(rooms),
+                         ((random.choice(people), SHOWS + shows),)))
+    return life
+
+
+def _in_order(talks: list[Talk]) -> tuple[Talk, ...]:
+    return tuple(sorted(talks, key=lambda talk: talk.at))
+
+
+def _lines(data: list[list[str]]) -> tuple[tuple[str, str], ...]:
+    return tuple((who, str(words)) for who, words in data)
+
+
+def questions() -> list[Story]:
+    data = yaml.safe_load((HERE / "questions.yaml").read_text(encoding="utf-8"))
+    asked = datetime.fromisoformat(data["asked_at"])
+    found = []
+    for one in data["questions"]:
+        people = tuple(one["people"])
+        fixed = [Talk((asked - timedelta(days=told["day"])).replace(hour=13), "room",
+                      _lines(told["lines"]), decisive=told is one["decisive"])
+                 for told in (one["decisive"], *one["near"])]
+        life = _other_life(one["id"], one["setting"], people, ("room",), fixed, QUESTION_DAYS,
+                           asked, QUESTION_TALKS)
+        found.append(Story(
+            one["id"], one["kind"], people, {"room": "invented room"}, _in_order([*fixed, *life]),
+            asked - timedelta(days=QUESTION_DAYS + 1), asked, tuple(one["points"]),
+            asks=one["asks"], question=one["question"]))
+    return found
+
+
+def _whereabouts(one: dict[str, Any]) -> Whereabouts | None:
+    if "places" not in one:
+        return None
+    return Whereabouts(
+        # Out at sea, two or three kilometres apart: nobody lives where they are.
+        {name: Place(round(_NET[0] + 0.02 * (number // 4), 4),
+                     round(_NET[1] + 0.03 * (number % 4), 4), *where)
+         for number, (name, where) in enumerate(one["places"].items())},
+        {who: tuple((frozenset(_DAYS.index(day) for day in days.split()), since, until, place)
+                    for days, since, until, place in weeks)
+         for who, weeks in one["routine"].items()},
+        tuple((day, since, until, frozenset(who), place)
+              for day, since, until, who, place in one["gone"]))
+
+
+def situations() -> list[Story]:
+    data = yaml.safe_load((HERE / "situations.yaml").read_text(encoding="utf-8"))
+    begins = datetime.fromisoformat(data["begins"])
+    found = []
+    for one in data["situations"]:
+        people, rooms = tuple(one["people"]), dict(one["rooms"])
+        ends = datetime.fromisoformat(one["ends"]).replace(tzinfo=ZONE)
+        fixed = [Talk(datetime.fromisoformat(at).replace(tzinfo=ZONE), room, _lines(lines))
+                 for at, room, *lines in (*one.get("before", ()), *one["told"])]
+        # The two of one kind have the same other life, so that only what Ben said differs.
+        life = _other_life(one["setting"], one["setting"], people, tuple(rooms), fixed,
+                           (ends - begins).days, ends, SITUATION_TALKS)
+        found.append(Story(
+            one["id"], one["kind"], people, rooms, _in_order([*fixed, *life]), begins, ends,
+            tuple(one["points"]), datetime.fromisoformat(one["settled"]).replace(tzinfo=ZONE),
+            _whereabouts(one),
+            signs={name: tuple(patterns) for name, patterns in one["signs"].items()}))
+    return found
+
+
+def stories(only: tuple[str, ...] = ()) -> list[Story]:
+    """The situations first: they are what the requests are for."""
+    return [one for one in (*situations(), *questions()) if not only or one.id in only]

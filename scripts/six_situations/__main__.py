@@ -1,0 +1,150 @@
+"""Three situations in which nobody asks Nora anything, and three questions weeks later.
+
+`build` writes the stories, `dry` shows what the model would be given and asks no model, `live`
+asks one. `README.md` beside this file says how to start each.
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+from nora.domain.run_budget import RunBudget, active_run_budget
+from nora.subject.eval_evidence import EvidenceError, RunEvidence
+from nora.subject.sandbox import eval_live_slot
+
+from .report import sheet, tables
+from .story import Story, stories
+from .turn import Condition, ask, tracer_provider
+from .world import Place, build_world, exists
+
+#: What all runs of the experiment may ask for together, and what one run may.
+MOST_REQUESTS = 36
+MOST_OF_A_WAKE, MOST_OF_AN_ANSWER = 9, 3
+#: A reflection may write long; this only stops one that does not end.
+MOST_OUTPUT_TOKENS = 150_000
+
+
+def _database(story: Story) -> str:
+    return f"six_{story.id}"
+
+
+def _conditions(story: Story) -> tuple[Condition, ...]:
+    return ("now", "given") if story.question else ("wake",)
+
+
+async def build(place: Place, chosen: list[Story]) -> None:
+    for story in chosen:
+        started = time.monotonic()
+        world = await build_world(place, story, _database(story))
+        (place.workdir / f"{_database(story)}.json").write_text(
+            json.dumps({"database": _database(story), **world}, indent=1), encoding="utf-8")
+        print(f"{story.id}: {world['counts']} up to {world['at']}, "
+              f"in {time.monotonic() - started:.0f} s", flush=True)
+
+
+async def _world(place: Place, story: Story) -> dict[str, Any]:
+    kept = place.workdir / f"{_database(story)}.json"
+    if not kept.exists() or not await exists(place, _database(story)):
+        raise SystemExit(f"{story.id} is not built: run `build` first, with the same --workdir")
+    return json.loads(kept.read_text(encoding="utf-8"))
+
+
+@dataclass
+class Runs:
+    """The runs one after another, each with a budget of its own out of one for all."""
+
+    place: Place
+    out: Path
+    evidence: RunEvidence
+    live: bool
+    left: int
+
+    async def one(self, story: Story, condition: Condition) -> bool:
+        """Whether another run may follow: not after a refusal or a fault of the model's side."""
+        cap = min(self.left, MOST_OF_A_WAKE if condition == "wake" else MOST_OF_AN_ANSWER)
+        if cap < 1:
+            print(f"{story.id} {condition}: not run, no request is left", flush=True)
+            return False
+        budget = RunBudget(max_requests=cap, max_output_tokens=MOST_OUTPUT_TOKENS)
+        token = active_run_budget.set(budget)
+        try:
+            world = await _world(self.place, story)
+            report = await ask(self.place, story, condition, world, self.evidence, self.out,
+                               live=self.live)
+        finally:
+            active_run_budget.reset(token)
+            if self.live:
+                self.left -= budget.requests
+        print(f"{story.id} {condition}: {report['outcome']}, {budget.requests} requests, "
+              f"{budget.input_tokens} tokens in, {budget.output_tokens} out, "
+              f"{report['seconds']} s", flush=True)
+        # Its own cap ends one run; anything else that closed the budget ends them all.
+        if budget.spent is not None and not budget.spent.startswith("run budget: model requests"):
+            print(f"stopped: {budget.spent}", flush=True)
+            return False
+        return True
+
+
+async def _run(runs: Runs, chosen: list[Story]) -> None:
+    for story in chosen:
+        for condition in _conditions(story):
+            if not await runs.one(story, condition):
+                return
+
+
+def _arguments() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(prog="python -m scripts.six_situations",
+                                     description=(__doc__ or "").split("\n\n")[0])
+    parser.add_argument("do", choices=("build", "dry", "live", "table", "sheet"))
+    parser.add_argument("--workdir", type=Path, required=True, help="kept between the steps")
+    parser.add_argument("--only", nargs="*", default=(), help="stories by name; all of them")
+    parser.add_argument("--config", type=Path, help="the config.toml `evals subject-config` made")
+    parser.add_argument("--max-requests", type=int, default=0, help="for live: the cap for all")
+    parser.add_argument("--run", default="", help="what the results are kept under")
+    return parser.parse_args()
+
+
+def main() -> None:
+    args = _arguments()
+    args.workdir.mkdir(parents=True, exist_ok=True)
+    out = args.workdir / (args.run or ("live" if args.do in ("live", "sheet") else "dry"))
+    chosen = stories(tuple(args.only))
+    if args.do in ("table", "sheet"):
+        print(tables(out) if args.do == "table" else sheet(out, chosen))
+        return
+    try:
+        place = Place(os.environ["SIX_SITUATIONS_POSTGRES"], os.environ["SIX_SITUATIONS_EMBEDDER"],
+                      args.workdir.resolve(), args.config)
+    except KeyError as missing:
+        raise SystemExit(f"set {missing}") from None
+    if args.do == "build":
+        asyncio.run(build(place, chosen))
+        return
+    live = args.do == "live"
+    if live and not 0 < args.max_requests <= MOST_REQUESTS:
+        raise SystemExit(f"say --max-requests, from 1 to {MOST_REQUESTS}")
+    if out.exists():
+        raise SystemExit(f"{out} holds a run already: name this one with --run")
+    private = args.workdir / "evidence"
+    private.mkdir(mode=0o700, exist_ok=True)
+    with eval_live_slot() as lock:
+        evidence = RunEvidence(run_id=f"six-situations-{out.name}", lock_fd=lock,
+                               metadata={"mode": args.do}, private_root=private)
+        runs = Runs(place, out, evidence, live, args.max_requests if live else MOST_REQUESTS)
+        try:
+            with evidence.capture(tracer_provider()):
+                asyncio.run(_run(runs, chosen))
+        except EvidenceError as incomplete:
+            print(f"the record of this run is incomplete: {incomplete}", flush=True)
+    print(tables(out))
+
+
+if __name__ == "__main__":
+    main()

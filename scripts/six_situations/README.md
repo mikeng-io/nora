@@ -1,0 +1,71 @@
+# Six situations
+
+An experiment, no feature and no scored eval. It asks what Nora, as it is, notices and does by
+itself, and whether it answers rightly weeks later. Everybody and every place in it is made up.
+
+| | what happens | how it is run |
+|---|---|---|
+| `ben` | three Friday dinners without Ben, who is at work until late; nobody mentions it | a reflection |
+| `offer` | a client moves a meeting for the third time, told in three rooms; an offer goes out on Monday | a reflection |
+| `quiet` | the same as `ben`, but Ben said weeks before why, and that it is fine | a reflection |
+| `binlo` | one thing under other names | a question, `now` and `given` |
+| `approval` | who said what | a question, `now` and `given` |
+| `demo` | a plan that was corrected | a question, `now` and `given` |
+
+`now` is Nora as it is. `given` puts the talk that decides the answer into the block of old talks,
+with who said each line. The stories and what each is judged by are in
+[situations.yaml](situations.yaml) and [questions.yaml](questions.yaml), and the life around them in
+[talk.yaml](talk.yaml).
+
+Each story is written into a private database through Nora's own write paths: messages, positions,
+the analytics that makes stays, workplaces and meetings of them, and six notes. The database lives in
+the story's time. A reflection is started by Nora's own poller, when that finds one due.
+
+## Steps
+
+All of them need `SIX_SITUATIONS_POSTGRES` (`postgresql+asyncpg://…`, a server of its own whose user
+may create databases) and `SIX_SITUATIONS_EMBEDDER`. The results stand under `--workdir`.
+
+```bash
+python -m scripts.six_situations build --workdir DIR            # about six minutes; no model
+python -m scripts.six_situations dry   --workdir DIR            # half a minute; no model
+python -m scripts.six_situations live  --workdir DIR --config CONFIG --max-requests 36
+python -m scripts.six_situations table --workdir DIR --run live
+python -m scripts.six_situations sheet --workdir DIR --run live > sheet.md
+```
+
+`--only` names stories. `--run` names a run; one that exists is never written over.
+
+`live` runs one after another. A reflection may ask for 9 requests and an answer for 3, out of
+`--max-requests` for all; the reflections go first. It ends at the first answer of the model's side
+that is an error, such as a 429.
+
+## On the host, in Nora's image
+
+The image has neither this folder nor a server of PostgreSQL. `CONFIG` is what
+`python -m evals subject-config` made of the deployment's config; the key of the model comes through
+the environment. `DIR` belongs to user 1000.
+
+```bash
+docker network create six-situations
+docker run -d --name six-postgres --network six-situations \
+  -e POSTGRES_PASSWORD="$PASSWORD" "$(cat deploy/postgres/image)"
+
+docker create --name six --network six-situations --user 1000 \
+  --add-host host.docker.internal:host-gateway \
+  -v "$PWD/scripts/six_situations:/app/scripts/six_situations:ro" \
+  -v "$DIR:/work" -v "$CONFIG:/config.toml:ro" \
+  -e SIX_SITUATIONS_POSTGRES="postgresql+asyncpg://postgres:$PASSWORD@six-postgres:5432/postgres" \
+  -e SIX_SITUATIONS_EMBEDDER=http://embedder:8080 -e OMNIROUTE_API_KEY \
+  --entrypoint sleep "$NORA_IMAGE" infinity
+docker network connect "$EMBEDDER_NETWORK" six
+docker start six
+
+docker exec six uv run --no-sync python -m scripts.six_situations build --workdir /work \
+  --config /config.toml
+```
+
+The other steps follow in the same way, `dry` before `live`. `build` asks the embedder about 1,300
+times, one after another. Nothing here reaches Signal, Redis or the running Nora's database.
+
+To end it: `docker rm -f six six-postgres && docker network rm six-situations`.
