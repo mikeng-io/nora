@@ -13,6 +13,7 @@ workflow's `checks` join, Affected's `acceptance` and `pr-metadata` are required
 | Run | Trigger | Selection | Skipped when |
 |---|---|---|---|
 | **CI** automatic baseline | every PR and master push | on a PR, static checks and component jobs by changed path; on a master push, every job except `graph-reader-pins`, `codeql-python` and `ory-journey`, whose files Complete runs, and on the commit of a release only the text checks; both with the fast backend baseline below | its component is not selected |
+| **CI** scheduled scans | nightly | the four CodeQL scans (including `codeql-python`) on `master`, with 30-minute timeouts | — |
 | **Affected** | a non-draft PR, on open, push, reopen or ready | the tests the PR's diff affects, sharded; ALL when a dependency record the change needs is missing or selection fails | draft or release PR |
 | **Complete** | a master push that changes more than docs or release metadata, the nightly schedule, or manual dispatch on `master` only | every backend test, sharded, on the schedule and on dispatch; a push leaves out the [tests of our own tools](#tests-of-our-own-tools). It publishes the dependency map, duration and fixture-usage records later selectors read | a push of docs or release metadata only; a push that a newer one includes, while another full run is at work or an older one is about to be. The newest push's run stops those between it and the oldest at work |
 | **Night** | nightly, or manual | every backend test and the web app's, on machines kept busy (`scripts/ci_night.py`), where a limit of at most a second has passed at once (`tests/limits.py`). It finds a test whose result depends on the machine and says so in the release channel; each one is repaired at its cause. Nothing waits for it | — |
@@ -46,9 +47,10 @@ the workflows, and are not covered by that target. Hosted elapsed time must be
 read back before claiming the target is met. If a component cannot fit, move
 that expensive validation to the manual path rather than increasing the budget.
 
-Python CodeQL is on demand through manual CI dispatch; its hosted analysis exceeded
-the automatic budget. Other selected security scans remain automatic. A skipped
-Python scan is no claim that Python security analysis passed.
+Python CodeQL runs on the nightly CI schedule and on manual CI dispatch; its hosted
+analysis exceeded the automatic PR and push budget. Other selected security scans
+remain automatic. A skipped Python scan on a PR or push is no claim that Python
+security analysis passed.
 
 ## What a path reaches
 

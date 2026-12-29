@@ -736,10 +736,14 @@ def main() -> int:
     docs: list[str] = []
     eligible = version_only = False
     is_pr = "pull_request" in event
+    event_name = os.environ.get("GITHUB_EVENT_NAME")
     try:
         paths = changed_paths(event, repo) if (
             is_pr or ("before" in event and "after" in event)) else []
-        plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
+        if event_name == "schedule":
+            plan = {job: job.startswith("codeql-") for job in JOBS}
+        else:
+            plan = classify(paths, repo) if is_pr else dict.fromkeys(JOBS, True)
         docs = [p for p in paths if affected_tests._is_doc_or_data(p, repo)]
         testmon = is_pr and any(affected_tests.needs_record(p) for p in paths)
         # Manual dispatch runs complete acceptance and records dependencies.
@@ -761,10 +765,9 @@ def main() -> int:
         plan, targets, testmon, error = dict.fromkeys(JOBS, True), "ALL", True, str(exc)
     if not is_pr:
         plan["graph-reader-pins"] = False
-    event_name = os.environ.get("GITHUB_EVENT_NAME")
     docs_only = bool(paths) and len(docs) == len(paths)
-    # Python CodeQL stays on demand within the automatic workflow.
-    if event_name != "workflow_dispatch":
+    # Python CodeQL stays outside PR and push budgets; schedule and dispatch run it.
+    if event_name not in ("workflow_dispatch", "schedule"):
         plan["codeql-python"] = False
     with Path(os.environ["GITHUB_OUTPUT"]).open("a") as output:
         print("plan=" + json.dumps(plan), file=output)
