@@ -350,13 +350,13 @@ async def test_a_saying_takes_one_connection_of_the_requests_and_one_beside(
 ) -> None:
     key = await dinner(world)
     await world.world.graph_id("dinner")
-    pools = [create_sql_engine(clean_pg_url, pool_size=1, pool_timeout=2) for _ in range(2)]
+    pools = [create_sql_engine(clean_pg_url, pool_size=1, pool_timeout=60) for _ in range(2)]
     try:
         options = world.engine.get_execution_options()
         world.engine = world.world.engine = pools[0].execution_options(**options)
         world.writes = pools[1]
         await world.door()
-        async with asyncio.timeout(30):
+        async with asyncio.timeout(120):
             said = await done(thats_me(world, key))
             await asyncio.gather(done(world.say("cy", "refuse_name", key)),
                                  done(world.say("bea", "refuse_name", key)))

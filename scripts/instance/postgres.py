@@ -25,7 +25,7 @@ ORY = ("kratos", "keto", "hydra")
 PROCESSES = ("main", "door", "presence", "analytics", "signal_bridge", "discord_bridge",
              "whatsapp_bridge", "instagram_bridge", "telegram_bridge")
 #: What the migrations give rights to. The groups belong to the server and not to one database.
-_GROUPS = ("nora_credential_door", "nora_credential_opener", "nora_process")
+GROUPS = ("nora_credential_door", "nora_credential_opener", "nora_process")
 #: What the bridges' access list may read of its agent (docker-compose.yml, `ory-provision`).
 _READABLE = ("managed_person", "managed_alias", "managed_identity_hold", "managed_account",
              "managed_identifier", "managed_authority_block")
@@ -170,7 +170,7 @@ class Postgres:
                         *(f"login {role}" for role in roles))
         self.run("".join(f"""
             SELECT 'CREATE ROLE {group} NOLOGIN' WHERE to_regrole('{group}') IS NULL \\gexec
-        """ for group in _GROUPS), step="make the groups")
+        """ for group in GROUPS), step="make the groups")
         # The owner migrates and nothing else, and a later migration may need a group of its own.
         # A login has its mark from the moment it is there.
         self.run("BEGIN;" + "".join(f"""
