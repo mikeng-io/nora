@@ -237,11 +237,9 @@ def pass_deed_revision(deed_id: str) -> int | None:
 
 def pass_may_answer(deed_id: str, *, left_over: bool) -> bool:
     """Whether the active pass owes the deed an answer, as `owed_deed_revisions` reads it."""
-    active = _active_pass.get()
-    if active is None or active.took_up is None:
-        return True
-    return ("job_outcome", deed_id) in active.took_up or (
-        left_over and ("leftovers", deed_id) in active.took_up)
+    took_up = active.took_up if (active := _active_pass.get()) is not None else None
+    return took_up is None or ("job_outcome", deed_id) in took_up or (
+        left_over and ("leftovers", deed_id) in took_up)
 
 
 async def record_pass_handoff_note(text: str) -> bool:

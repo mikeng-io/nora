@@ -3,18 +3,32 @@ somebody what they may not know is refused as before."""
 
 import re
 from dataclasses import replace
+from datetime import datetime
+from itertools import product
 
 import pytest
 import sqlalchemy as sa
 
+from nora.domain.graph_registration import EXPOSURE_ORDER
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import ROW, Lineage, message
-from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, GRAPH_EXCHANGE, INTENTION
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    GRAPH_EXCHANGE,
+    INTENTION,
+)
 from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
+from nora.infra.sql.rollups import SqlRollupStore
 from nora.memory import ActAuthority, ReadingRoom, act_pass
+from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.app.act_scope import pass_shown
+from nora.memory.app.verify import IntentionVerifier
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.pass_inputs import WakeInput
+from nora.obs.metrics import Metrics
+from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_graph_propose import WAKE, surface
 from tests.infra.test_item_registration import _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as engine
@@ -30,6 +44,7 @@ from tests.infra.test_retrieval_scope import (
     UNIT,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_room_busy import service, slots
 from tests.test_room_tools import _call
 
 WHOLE_UNIT = replace(SCOPE, room=ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
@@ -151,16 +166,19 @@ async def test_the_refused_operations_of_30_december_again(world):
 
 async def test_a_row_named_under_the_wrong_link_is_kept_under_its_own(world):
     with reflecting(SAID, TALK, NOTE, LATER, HERE):
+        talked = await one(world, "graph_commit", plan(citations=[], rests_on=[TALK]))
         intended = await one(world, "graph_commit", plan(
-            citations=[NOTE], rests_on=[SAID], about=about(TALK, LATER)))
+            citations=[NOTE], rests_on=[SAID], about=about(HERE, TALK, LATER)))
         noted = await one(world, "graph_propose", note(
             citations=[SAID, NOTE], about=about(HERE, TALK, LATER)))
     assert intended["status"] == noted["status"] == "admitted", (intended, noted)
     assert await links(world, intended["id"]) == {
-        ("cites", SAID), ("cites", TALK), ("rests_on", NOTE), ("rests_on", LATER)}
+        ("about", HERE), ("cites", SAID), ("cites", TALK), ("rests_on", NOTE),
+        ("rests_on", LATER)}
     assert await links(world, noted["id"]) == {
         ("about", HERE), ("cites", SAID), ("cites", TALK), ("draws_on", NOTE),
         ("draws_on", LATER)}
+    assert await links(world, talked["id"]) == {("cites", TALK)}
     assert intended["note"].count("kept as what it rests on") == 2
     assert noted["note"].count("kept as what it draws on") == 2
     assert intended["note"].count("kept as a citation") == 2
@@ -170,10 +188,17 @@ async def test_a_plan_of_her_own_ends_when_sent_and_comes_back_at_its_review(wor
     with reflecting(TALK):
         opened = await one(world, "graph_commit", plan())
         assert opened["status"] == "admitted", opened
-        assert "You look at it again on Tuesday 2099-12-01 at 18:00" in opened["note"]
+        assert "deadline was set to Tuesday 2099-12-08 at 18:00, for it to end" in opened["note"]
+        later = await one(world, "graph_commit", {
+            **plan(review_time="2099-12-03T18:00+08:00"), "op": "revise", "base": opened["id"]})
+        undated = plan(content="Ask about Friday, whoever is there.")
+        del undated["review_time"]
+        undated = await one(world, "graph_commit", {
+            **undated, "op": "revise", "base": later["id"]})
+        assert "deadline was set to Thursday 2099-12-10 at 18:00" in undated["note"]
         spoken = await one(world, "graph_commit", {
             **plan(delivery="choose_moment", trigger=SATURDAY), "op": "revise",
-            "base": opened["id"]})
+            "base": undated["id"]})
         assert spoken["status"] == "admitted", spoken
         no_day = await one(world, "graph_commit", {
             key: value for key, value in plan().items() if key != "review_time"})
@@ -181,9 +206,10 @@ async def test_a_plan_of_her_own_ends_when_sent_and_comes_back_at_its_review(wor
     assert [entry["field"] for entry in (no_day, theirs)] == ["condition", "condition"]
     async with world.engine.connect() as conn:
         held = (await conn.execute(sa.select(INTENTION).where(
-            INTENTION.c.id.in_((opened["id"], spoken["id"]))))).all()
-    assert [(row.done_when_form, row.done_when, row.deadline) for row in held] == [
-        ("act_event", {"own_delivery": True}, None)] * 2
+            INTENTION.c.id.in_((opened["id"], undated["id"], spoken["id"]))).order_by(
+            INTENTION.c.deadline))).all()
+    assert [(row.done_when, row.deadline and f"{row.deadline:%m-%d %H}") for row in held] == [
+        ({"own_delivery": True}, ends) for ends in ("12-08 10", "12-10 10", None)]
 
 
 async def test_in_a_chat_a_reminder_without_a_time_is_still_asked_for(world):
@@ -233,7 +259,134 @@ async def test_a_note_named_as_a_source_brings_its_limits_along(world):
 
 async def test_the_first_message_of_a_unit_brings_the_units_own_row(engine):
     await _Writer(engine, _registration())._message_event("messages")
+    async with engine.begin() as conn:  # And so does an item that names nobody and no room.
+        await _registration().scope.write_about_in(conn, (
+            ItemPointers("item:bare", "bare-unit", (), None, NOW, NOW),))
     async with engine.connect() as conn:
-        [row] = (await conn.execute(sa.select(ENTITY).where(
-            ENTITY.c.pointer_kind == "unit"))).all()
+        [bare, row] = (await conn.execute(sa.select(ENTITY).where(
+            ENTITY.c.pointer_kind == "unit").order_by(ENTITY.c.id))).all()
+    assert (bare.id, bare.state) == ("bare-unit:unit:bare-unit", "admitted")
     assert (row.id, row.unit, row.state) == (f"{_UNIT}:unit:{_UNIT}", _UNIT, "admitted")
+
+
+async def _row(world, id_):
+    """What says who may be told of a row: whom it is about, its limits and its room."""
+    async with world.engine.connect() as conn:
+        for table in (CLAIM, INTENTION):
+            if row := (await conn.execute(sa.select(table).where(table.c.id == id_))).one_or_none():
+                about = set(await conn.scalars(sa.select(EDGE.c.dst_id).where(
+                    EDGE.c.src_id == id_, EDGE.c.type == "about", EDGE.c.state == "live")))
+                return (about | {f"{UNIT}:identity:{one}" for one in row.identities},
+                        {*Lineage.from_json(row.lineage).entries()} | {
+                            *EXPOSURE_ORDER[:EXPOSURE_ORDER.index(row.exposure) + 1]},
+                        row.origin_room)
+
+
+@pytest.mark.parametrize("name", ["graph_propose", "graph_commit"])
+@pytest.mark.parametrize("revised", [False, True])
+async def test_what_code_puts_right_never_has_fewer_people_or_more_readers(world, name, revised):
+    """Every place a row can be named in, with every kind of row, beside the call written right by
+    hand and the version before."""
+    there, lesson = f"{UNIT}:identity:{OTHER}", "claim:lesson"
+    await world.exchange("aggregate:there", room=OTHER_ROOM, person=OTHER, exposure="internal")
+    await world.claim(lesson, part="lesson", lineage=SPOKEN)
+    async with world.engine.begin() as conn:
+        await RegistrationScope(world.policy, world.persons).write_about_in(conn, (
+            ItemPointers("aggregate:there", UNIT, (OTHER,), OTHER_ROOM, NOW, NOW),))
+    write, seen = note if name == "graph_propose" else plan, dict[tuple, str]()
+    kinds = {SAID: "message", TALK: "talk", "aggregate:there": "talk elsewhere", NOTE: "note",
+             lesson: "lesson"}
+    places = {  # Where the row is named, and the same call with it named there by nobody.
+        "about alone": lambda ref: ({"about": about(ref)}, {}),
+        "about beside the person": lambda ref: (
+            {"about": about(HERE, ref)}, {"about": about(HERE)}),
+        "about beside another": lambda ref: ({"about": about(there, ref)}, {"about": about(there)}),
+        "cited": lambda ref: ({"citations": [SAID, ref]}, {}),
+        **({"rests on": lambda ref: ({"rests_on": [ref]}, {})} if name == "graph_commit" else {}),
+    }
+    with reflecting(SAID, TALK, "aggregate:there", NOTE, lesson, HERE, there):
+        for place, ref in product(places, kinds):
+            async def written(ref=ref, **fields):
+                before = await one(world, name, write(about=about(HERE), citations=[SAID]))
+                raw = {key: value for key, value in write(citations=[SAID]).items()
+                       if key != "about"} | fields
+                entry = await one(world, name, raw if not revised else {
+                    **raw, "op": "revise", "base": before["id"]})
+                return entry, await _row(world, before["id"]) if revised else (set(), set(), None)
+
+            asked, by_hand = places[place](ref)
+            entry, before = await written(**asked)
+            seen[place, kinds[ref]] = entry["status"]
+            if entry["status"] != "admitted":
+                continue
+            if not ref.startswith("claim:"):
+                by_hand["citations"] = [SAID, ref]
+            elif name == "graph_commit":
+                by_hand["rests_on"] = [ref]
+            corrected, _ = await written(**by_hand)
+            assert corrected["status"] == "admitted", (place, ref, corrected)
+            people, limits, room = await _row(world, entry["id"])
+            for other_people, other_limits, other_room in (
+                before, await _row(world, corrected["id"])):
+                assert people >= other_people, (place, ref)
+                assert limits >= other_limits, (place, ref)
+                assert room in (None, other_room) or other_room is None, (place, ref)
+    refused = {place for (place, _), status in seen.items() if status != "admitted"}
+    # A revision that names somebody takes the others off; a new row must name somebody.
+    assert refused == ({"about beside the person", "about beside another"} if revised
+                       else {"about alone"})
+
+
+async def test_a_lesson_is_not_put_right(world):
+    await world.claim("claim:lesson", part="lesson", lineage=SPOKEN)
+    with reflecting(SAID, "claim:lesson"):
+        [entry] = (await send(world, "graph_propose", {
+            "op": "retire", "base": "claim:lesson", "citations": ["claim:lesson"], **SURE},
+        ))["operations"]
+    assert entry["reason"] == "unrooted_citation"
+
+
+async def test_a_plan_nobody_moves_ends_and_closing_it_again_is_no_refusal(world):
+    with reflecting(SAID):
+        opened = await one(world, "graph_commit", plan(citations=[SAID]))
+    after = datetime.fromisoformat("2099-12-08T18:01+08:00")
+    await IntentionVerifier(
+        SqlIntentionVerification(world.engine, world.graph), SqlRollupStore(world.engine),
+        lambda: after, max_poll_gap_ms=900_000, room_slots=FakeRoomSlots({}),
+    ).run_once()
+    metrics = Metrics()
+    with reflecting(SAID, opened["id"]):
+        [again] = (await service(world, slots(world), metrics=metrics).admit((
+            parse_intention_operation({
+                "op": "close", "base": opened["id"], "closing_evidence": SAID}, REFLECTION),
+        ), REFLECTION, (SAID, opened["id"]))).outcomes
+    assert again.reason == "not_open"
+    assert metrics.get("nora_cognition_admission_total",
+                       kind="close_intention", outcome="unneeded") == 1
+    assert not metrics.get("nora_cognition_refused_total", verb="close_intention", rule="not_open")
+
+
+@pytest.mark.parametrize(("owed_to", "ends"), [("nora", True), (PERSON, False)])
+async def test_in_a_chat_only_her_own_plan_is_given_an_end(world, owed_to, ends):
+    called = replace(REFLECTION, occasion="called", writer="engagement", room=f"signal:{ROOM}")
+    asked = parse_intention_operation(plan(owed_to=owed_to, citations=[SAID], condition={
+        "form": "act_event", "value": {"own_delivery": True}}), called)
+    [stored] = (await service(world, slots(world)).admit((asked,), called, (SAID,))).outcomes
+    async with world.engine.connect() as conn:
+        [deadline] = await conn.scalars(sa.select(INTENTION.c.deadline).where(
+            INTENTION.c.id == stored.id))
+    assert (deadline is not None, bool(stored.put_right)) == (ends, ends)
+
+
+async def test_a_talk_of_somebody_nobody_knows_any_more_is_not_told(world):
+    await world.exchange("aggregate:gone", person="gone")
+    with reflecting(HERE, "aggregate:gone"):
+        entry = await one(world, "graph_propose", note(
+            citations=["aggregate:gone"], about=about(HERE, **TOLD), **TOLD))
+    assert entry["reason"] == "told_without_identity"
+
+
+async def test_no_rooms_is_passed_over_only_in_a_revision():
+    refused = [parse_intention_operation(raw, REFLECTION) for raw in (
+        ask(rooms=[]), {"op": "drop", "base": "intention:one", "rooms": []})]
+    assert [(entry.reason, entry.field) for entry in refused] == [("invalid_field", "rooms")] * 2

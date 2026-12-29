@@ -31,7 +31,7 @@ from nora.memory.app.admission import AdmissionService, Unavailable
 from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
-    Condition,
+    WHEN_SENT,
     CreateClaim,
     CreateIntention,
     PassContext,
@@ -47,7 +47,7 @@ from nora.memory.domain.intention_operations import (
     limit_to_spoken,
     parse_intention_operation,
 )
-from nora.memory.domain.link_kinds import in_its_place
+from nora.memory.domain.put_right import UNNEEDED
 from nora.memory.domain.time_trigger import decode_time_trigger
 from nora.obs.metrics import Metrics
 
@@ -124,7 +124,7 @@ _REFUSALS = {
     "unknown_edge_type": "Use a supported relation that describes the link between these rows.",
     "invalid_reasoning": "For an inferred claim use deduced, induced or abduced reasoning.",
     "invalid_confidence": "Give the inferred claim a supported confidence level.",
-    "told_without_identity": "For told, cite a known person's own message, edit or reaction. "
+    "told_without_identity": "For told, cite a known person's own message, edit, reaction or talk. "
         "Use deduced, induced or abduced for what a photo, stay or trip shows.",
     "wrong_unit": "Use records and rooms available to you in this pass.",
     "unresolved_room": "Use one room ID shown in this pass.",
@@ -179,9 +179,6 @@ _REFUSALS = {
     "shadows_authored_skill": "Choose a name that none of your skills already has.",
     "skill_exists": "A skill with that name exists. Revise it instead of adding another.",
 }
-
-#: Reasons that leave nothing to repair: what was asked for is so already.
-_UNNEEDED = frozenset({"no_answer_due", "not_open"})
 
 #: A skill's notes for the reasons a lesson can also be refused for, chosen by part so a skill
 #: never gets a lesson's note.
@@ -414,9 +411,6 @@ async def submit_operations(
     if weekday:
         parsed = [_without_weekday(entry) if _bare_day(raw) else entry
                   for raw, entry in zip(operations, parsed, strict=True)]
-    placed = [(entry, {}) if isinstance(entry, Refusal) else in_its_place(entry, shown)
-              for entry in parsed]
-    parsed = [entry for entry, _ in placed]
     proposals = [entry for entry in parsed if not isinstance(entry, Refusal)]
     if writes is None:
         admitted = await admission.admit(proposals, context, shown) if proposals else None
@@ -446,7 +440,7 @@ async def submit_operations(
         else None
     )
     outcomes = []
-    for raw, (entry, moved) in zip(operations, placed, strict=True):
+    for raw, entry in zip(operations, parsed, strict=True):
         outcome = entry if isinstance(entry, Refusal) else next(stored)
         if (created is not None and isinstance(outcome, Stored)
                 and isinstance(entry, (CreateIntention, Revise))):
@@ -460,8 +454,6 @@ async def submit_operations(
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
             result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
-            handles = graph_handles(set(moved))
-            result["note"] += "".join(f" {handles[ref]} was {how}." for ref, how in moved.items())
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
@@ -473,6 +465,8 @@ async def submit_operations(
             result["neighbourhood"] = await rediscover(outcome.citation)
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
             room_busy()
+        for what, how in outcome.put_right if isinstance(outcome, Stored) else ():
+            result["note"] += f" {graph_handles({what})[what]} was {how}."
         outcomes.append(result)
     statuses = {entry["status"] for entry in outcomes}
     if "unavailable" in statuses:
@@ -501,13 +495,8 @@ def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
     if not isinstance(data, CreateIntention):
         return note
     if data.delivery_mode == "when_it_comes_up":
-        note += " It waits until the subject comes up: nothing is sent at a set time."
-        if data.review_time is not None:
-            again = data.review_time.astimezone(ZoneInfo(ZONE))
-            note += f" You look at it again on {again:%A %Y-%m-%d at %H:%M}."
-        if data.condition == Condition("act_event", {"own_delivery": True}):
-            note += " It ends when you send it. If you said it in passing, drop it."
-        return note
+        ends = " Once you have said it in passing, drop it." if data.condition == WHEN_SENT else ""
+        return f"{note} It waits until the subject comes up: nothing is sent at a set time.{ends}"
     if (trigger := decode_time_trigger(stored)) is None:
         return note
     zone, rule, due = ZoneInfo(trigger.zone), trigger.recurrence, trigger.elapsed(now)
@@ -698,8 +687,8 @@ def _field_note(field: str, raw: dict) -> str:
                     if "condition" not in raw else
                     "Give the condition a form and a value, or leave it out to keep the one held.")
         return ("Give the condition a form and a value. Only a reminder you send at a time goes "
-                "without, and in a reflection a plan with a review_time: its owner is nora. If "
-                "they gave no time, ask them for it.")
+                "without, and in a reflection a plan with a review_time or deadline: its owner is "
+                "nora. If they gave no time, ask them for it.")
     if field == "drop_when":
         return "Give drop_when a form and a value. A maintain intention needs a deadline drop_when."
     if part in ("condition", "drop_when") and leaf == "value" and isinstance(form, str):
@@ -763,7 +752,7 @@ def _entry(
     outcome: Stored | Refusal | Unavailable, raw: dict, *, claim: bool = False,
     events: bool = False, asked: str | None = None,
 ) -> dict:
-    if isinstance(outcome, Refusal) and outcome.reason in _UNNEEDED:
+    if isinstance(outcome, Refusal) and outcome.reason in UNNEEDED:
         return {"status": "unneeded", "reason": outcome.reason, "note": _REFUSALS[outcome.reason]}
     if isinstance(outcome, Refusal):
         repair = _repair(outcome, raw, claim, events=events, asked=asked)

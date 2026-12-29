@@ -185,6 +185,8 @@ class SqlAdmissionRows:
                 identity = await self._identity.identity(row["sender_identity"])
                 if identity is not None:
                     author = IdentityAuthor(identity)
+        spoke = row["identities"] if table == "graph_exchange" else ()
+        known = [person for person in spoke if await self._identity.identity(person) is not None]
         is_dm = row.get("source_room_type") == "dm" or bool(room and room.is_dm)
         origin_id = room.id if room and room.unit == unit else (None if is_dm else origin)
         return RowFacts(
@@ -209,7 +211,7 @@ class SqlAdmissionRows:
             fetched_url=row.get("fetched_url"),
             table=table, evidence_at=row["evidence_at"],
             verdict_ending=row.get("ending") if table == "intention_verdict" else None,
-            aimed_at_nora=bool(row.get("aimed_at_nora")),
+            aimed_at_nora=bool(row.get("aimed_at_nora")), known_speaker=bool(known),
             pointer_ref=row.get("pointer_ref"), part=row.get("part"),
             edge_type=row.get("type") if table == "edge" else None,
             asserted_at=row["asserted_at"], window_end=row.get("window_end"),

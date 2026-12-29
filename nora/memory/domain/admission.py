@@ -488,9 +488,8 @@ class _Admission:
         ):
             raise _RefusalError("invalid_confidence", "confidence")
         if reasoning == "told" and not said and not any(
-            (row.table == "graph_exchange" and any(row.identities))  # Those who spoke in it.
-            or (row.kind == "item" and row.source in _SPEECH_SOURCES
-                and isinstance(row.author, IdentityAuthor))
+            row.known_speaker or (row.kind == "item" and row.source in _SPEECH_SOURCES
+                                  and isinstance(row.author, IdentityAuthor))
             for row in evidence
         ):
             raise _RefusalError("told_without_identity", "citations")

@@ -98,6 +98,9 @@ class Condition:
     value: object
 
 
+WHEN_SENT = Condition("act_event", {"own_delivery": True})  #: Nora's own message is out.
+
+
 @dataclass(frozen=True, slots=True)
 class RowFacts:
     id: str
@@ -123,6 +126,8 @@ class RowFacts:
     evidence_at: datetime | None = None
     verdict_ending: str | None = None
     aimed_at_nora: bool = False
+    #: Of a talk: somebody who is known speaks in it.
+    known_speaker: bool = False
     #: Its author is an active member of the unit, as admission resolved it.
     author_member: bool = False
     pointer_ref: str | None = None
