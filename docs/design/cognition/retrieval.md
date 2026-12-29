@@ -158,8 +158,9 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   the wake's, with a part of the time that is left: whatever happens in it, the wake keeps what it read. The nearest notes and
   intentions they find lead on to the talks, pictures and posts these cite, one step and no further. What several searches agree on comes
   first, and no question outweighs another. What they find takes at most half the places the anchors left, those of what the walk
-  reached last. Beside it, and in no row's place, a few **entities** near to what came in are shown, no people among them, each with
-  what its newest notes are called, so that a note can name what is there already. [Looking around](reflection.md#looking-around) starts from a view of how
+  reached last. Beside it, and in no row's place, the **entities** near to what came in are shown, no people among them, the nearest with
+  what their newest notes are called. They have a search of their own, however far and however old they are: a name is no text, and a
+  thing is not of a day. They are shown so that a note can name what is there already. [Looking around](reflection.md#looking-around) starts from a view of how
   things stand and not from a search, and what is taken up from it is an anchor like any other.
 - **what is in mind** in each of these: every open intention, and everything others owe, that names somebody, something, a place or a day
   that is here now is brought whatever else is; no promise waits for a lucky walk.

@@ -17,7 +17,11 @@ from nora.agent.lineage import LineagePolicy
 from nora.domain.prompt import one_line
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_load import load_selected
-from nora.memory.adapters.query_engine_matches import exchange_rows, notes_about
+from nora.memory.adapters.query_engine_matches import (
+    exchange_rows,
+    nearest_entities,
+    notes_about,
+)
 from nora.memory.adapters.query_engine_search import stored_vector
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.app.member_reads import raw_text
@@ -37,8 +41,9 @@ log = logging.getLogger("nora.memory.query")
 
 #: Each question is one search by meaning and one by words.
 MAX_QUESTIONS = 6
-#: How many of the nearest notes lead on, how many entities are shown, and notes of each.
-LEADING_NOTES, MAX_ENTITIES, NOTES_OF_EACH = 8, 12, 3
+#: How many of the nearest notes lead on, how many entities are shown, and of how many of these
+#: how many notes are named.
+LEADING_NOTES, MAX_ENTITIES, WITH_NOTES, NOTES_OF_EACH = 8, 20, 8, 3
 _LED_TO = frozenset({"graph_exchange", "media_item", "social_item", "entity"})
 #: Who said a line of a talk: a name would bring everything that person ever said.
 _SPEAKER = re.compile(r"^[^:\n]*: ", re.MULTILINE)
@@ -98,7 +103,8 @@ class SqlWakeQuestions:
         concerns: frozenset[str], as_of: datetime | None, now: datetime, until: float, places: int,
     ) -> None:
         bounds, loop = base.bounds, asyncio.get_running_loop()
-        # A third of the time is left for following the notes, and half of that for loading.
+        # A third of the time is left for the notes, half of that for loading what was found and
+        # looking for entities, and the last quarter for loading those.
         third = (until - loop.time()) / 3
         asking_until = until - third
         time = GraphReadTime(
@@ -124,6 +130,7 @@ class SqlWakeQuestions:
             known = {*came_in, *asking, *(
                 row.graph_id for part in (base, base.claims) if part for row in part.rows)}
             asked: dict[str, list[Sequence[GraphRow]]] = {key: [] for key in asking[:MAX_QUESTIONS]}
+            vectors: dict[str, list[float]] = {}
             for graph_id in asked:
                 if loop.time() >= asking_until:
                     got.cause = got.cause or "questions_time"
@@ -133,6 +140,7 @@ class SqlWakeQuestions:
                 if vector is None:
                     got.cause = got.cause or "question_without_vector"
                     continue
+                vectors[graph_id] = vector
                 near = await read.vector(vector, self._model)
                 if near.status == "unavailable":
                     got.cause = got.cause or "questions_unread"
@@ -157,6 +165,12 @@ class SqlWakeQuestions:
                 groups, lambda row: row.kind != "entity" and row.graph_id not in known)
             got.rows = tuple(row for row in await _load(
                 read, ranked[:places], bounds.fan_out) if row.unavailable is None)
+
+            async def by_likeness(apart: SqlGraphRead) -> None:
+                for key, vector in vectors.items():
+                    asked[key].append(await nearest_entities(
+                        apart, vector, self._model, MAX_ENTITIES))
+            await self._apart(got, "nearest_entities", opening, until - third / 4, by_likeness)
             got.part = "entities"
             got.entities = await _entities(read, _ranked(
                 groups, lambda row: row.kind == "entity" and row.pointer is None))
@@ -218,11 +232,12 @@ async def _load(read: Any, keys: tuple[str, ...], fan_out: int) -> tuple[Retriev
 async def _entities(
     read: Any, ranked: tuple[str, ...],
 ) -> tuple[tuple[RetrievedRow, tuple[str, ...]], ...]:
-    """The first of these that are no person, each with what its newest notes are called."""
+    """The first of these that are no person, the nearest with the names of their notes."""
     rows = {row.graph_id: row for row in await _load(read, ranked[:2 * MAX_ENTITIES], 1)}
     things = [row for key in ranked if (row := rows.get(key)) and isinstance(row.content, dict)
               and not row.content.get("no_member")][:MAX_ENTITIES]
-    notes = [await notes_about(read, row.graph_id, NOTES_OF_EACH) for row in things]
+    notes = [await notes_about(read, row.graph_id, NOTES_OF_EACH) if turn < WITH_NOTES else []
+             for turn, row in enumerate(things)]
     called = {note.graph_id: _title(note, read._time.event_ceiling) for note in (
         await read.open_rows(tuple(chain.from_iterable(notes)))).values}
     return tuple((row, tuple(called[key] for key in keys if key in called))

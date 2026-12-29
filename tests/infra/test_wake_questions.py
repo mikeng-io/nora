@@ -41,11 +41,12 @@ from nora.memory.adapters.wake_questions import (
     LEADING_NOTES,
     MAX_ENTITIES,
     MAX_QUESTIONS,
+    WITH_NOTES,
     SqlWakeQuestions,
 )
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
-from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
+from nora.testing.query_embedder import DIMENSIONS, FakeQueryEmbedder, bag_of_words
 from tests.infra.test_act_envelope import PASS
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers
@@ -71,6 +72,7 @@ EARLIER = AT - timedelta(days=30)
 OVEN = "the oven door hangs loose again"
 #: The same thing without one of its words.
 STOVE = "焗爐隻手柄甩咗"
+HARBOUR = "harbour stall"
 
 
 @pytest.fixture
@@ -114,15 +116,16 @@ def _message(talk: str, room: str = ROOM, person: str = PERSON) -> GraphStimulus
 
 
 async def _add(scenario, *came_in: str, rows: int, depth: int = 2,
-               until: float | None = None):
+               until: float | None = None, ceiling=None, room=READ):
     """A finished read from these rows, and the same with what is like what came in."""
     base = await scenario.service(model=MODEL).retrieve(
-        READ, RetrievalAnchors(("start",)), replace(BOUNDS, rows=rows, depth=depth))
+        room, RetrievalAnchors(("start",)), replace(
+            BOUNDS, rows=rows, depth=depth, ceiling=ceiling))
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     questions = SqlWakeQuestions(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access), MODEL)
     return base, await questions.add_to(
-        base, came_in, READ, frozenset(), None, NOW,
+        base, came_in, room, frozenset(), None, NOW,
         asyncio.get_running_loop().time() + 10 if until is None else until)
 
 
@@ -574,12 +577,80 @@ async def test_a_few_entities_near_to_what_came_in_are_shown_with_their_newest_n
     for turn in range(MAX_ENTITIES + 3):
         await home.entity(f"more-{turn}", name=f"oven {turn}")
     await _embed(home)
-    assert len(_entities(await _wake(home)).split("\n")) == MAX_ENTITIES
+    lines = _entities(await _wake(home)).split("\n")
+    assert len(lines) == MAX_ENTITIES and "more-" not in lines[0]
+
+
+async def test_only_the_nearest_entities_name_their_notes(home):
+    await home.entity("start")
+    for turn in range(WITH_NOTES + 1):
+        await home.entity(f"thing-{turn}", name="oven door" + " and more" * turn)
+        await _note(home, f"note-{turn}", about=(f"thing-{turn}",), text="Friday")
+    await home.exchange("now", "oven door")
+    await _embed(home, *(f"note-{turn}" for turn in range(WITH_NOTES + 1)))
+    _, result = await _add(home, "now-message", rows=30)
+    things = [(row.graph_id, notes) for row, notes in result.entities if row.graph_id != "start"]
+    assert things == [(f"thing-{turn}", ("Friday",) if turn < WITH_NOTES else ())
+                      for turn in range(WITH_NOTES + 1)]
+
+
+async def _crowded(home) -> None:
+    """More that means the same as what came in than a search of everything brings."""
+    # What is called the harbour is at a likeness of 0.3 to it.
+    for turn in range(20):
+        await _note(home, f"near-{turn}")
+    await home.exchange("now", OVEN)
+    s = GRAPH_SEARCH.c
+    async with home.engine.begin() as conn:
+        for rows, start in ((s.text != HARBOUR, [1.0, 0.0]), (s.text == HARBOUR, [0.3, 0.954])):
+            await conn.execute(sa.update(GRAPH_SEARCH).where(rows).values(
+                embedding=start + [0.0] * (DIMENSIONS - 2), embedding_model=MODEL))
+
+
+async def _things(home, **how) -> list[str]:
+    _, result = await _add(home, "now-message", rows=8, **how)
+    return [row.graph_id for row, _ in result.entities]
+
+
+async def test_an_entity_is_shown_though_many_notes_lie_nearer_than_its_name(home):
+    await home.entity("start")
+    await home.entity("far", name=HARBOUR)
+    await home.entity("old", name=HARBOUR, asserted_at=BOUNDS.since - timedelta(days=90))
+    await home.entity("hidden", name="oven", **_said_in(DM))
+    await _crowded(home)
+    found = await _things(home)
+    assert {"far", "old"} <= set(found) and "hidden" not in found
+
+
+async def test_an_entity_first_seen_after_the_clock_is_not_shown_at_it(home):
+    await home.entity("start")
+    clock = NOW - timedelta(minutes=10)
+    await home.entity("known", name=HARBOUR)
+    await home.entity("later", name=HARBOUR, asserted_at=NOW - timedelta(minutes=5))
+    await _crowded(home)
+    assert {"known", "later"} <= set(await _things(home))
+    replayed = await _things(home, ceiling=clock)
+    assert "known" in replayed and "later" not in replayed
+
+
+async def test_people_rooms_the_unit_and_nora_take_no_place_of_a_thing(home):
+    await home.entity("start")
+    for turn in range(MAX_ENTITIES + 1):
+        await home.entity(f"tom-{turn}", name=OVEN, lineage=Lineage.of({ROW: [
+            message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, f"generated-{turn}")]}).to_json())
+    for turn in range(MAX_ENTITIES + 1):
+        await home.entity(f"room-{turn}", name=OVEN, pointer_kind="room",
+                          pointer_ref=f"generated-{turn}")
+    await home.entity("thing", name=HARBOUR)
+    await _crowded(home)
+    found = await _things(home, room=WHOLE_UNIT.room)  # which may know of all of them
+    assert "thing" in found and not [key for key in found if key.startswith(("tom", "room"))]
 
 
 @pytest.mark.parametrize(("before", "cause", "lost"), [
     ("word_ranks", "words", {"worded"}),
     ("'cites', 'about'", "notes", {"led-to"}),
+    ("entity.pointer_kind IS NULL", "nearest_entities", set()),
     ("edge.dst_id = $", "entities", {"entity"}),
 ])
 @pytest.mark.parametrize(("does", "how"), [("SELECT pg_sleep(60)", "time"),
@@ -638,7 +709,7 @@ async def test_a_part_that_gets_no_connection_leaves_what_the_meaning_found(home
         return await add_to(*asked, **how)
     monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
     result = await _wake(home)
-    assert len(opened) == 3 and result.cause == "words_unread" and "alike" in result.shown
+    assert len(opened) == 4 and result.cause == "words_unread" and "alike" in result.shown
 
 
 async def test_what_is_written_while_a_wake_asks_costs_it_nothing_it_found(home, monkeypatch):

@@ -42,7 +42,7 @@ bounds. Passes differ only in those.
 | **what_happened** | the events of the [story](story.md) in one order of time: the unit's in a wake; in a conversation one block, the floor's transcript with what happened around it between the messages, and the transcript alone when the rest is late or cannot be read |
 | **right_now** | the story's present: the [presence](observation.md#aggregates) head of each person the pass concerns, since when, and when it was last seen |
 | **lessons** | the claims about Nora's practice in the unit |
-| **entities** | in a wake: the things on record [near to what came in](retrieval.md), no people among them, each with its other names and what its newest notes are called |
+| **entities** | in a wake: the things on record [near to what came in](retrieval.md), no people among them, each with its other names and the nearest with what their newest notes are called |
 | **connected_records** | what the walk reached from the anchors' seeds: derived rows (claims, entities, aggregates such as exchanges), then items, by distance. A [live call](../voice/live-call.md#what-she-knows) begins without words to seed from, so there it is what is remembered since yesterday began |
 
 **Together they are the [story](story.md)**, and no block is called that: who and what it is about are profiles and relations, the

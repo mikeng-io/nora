@@ -9,8 +9,9 @@ from time import monotonic
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, aggregate_order_by
 
+from nora.domain.lineage import ACQUAINTANCE
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -421,6 +422,21 @@ async def ranked_matches(
     async with _scan(read, "ranked_scan"):
         told = await _told(read, query, min(limit, read._budget.candidates))
     return tuple(told.rows[:limit]), complete
+
+
+async def nearest_entities(
+    read: SqlGraphRead, embedding: list[float], model: str, places: int,
+) -> list[GraphRow]:
+    """The things nearest in meaning, however far, since a name is no text, and however old, since
+    a thing is not of a day. No person, room, unit or Nora is among them."""
+    s, e = GRAPH_SEARCH.c, ENTITY.c
+    person = sa.func.jsonb_path_exists(sa.cast(e.lineage, JSONB), sa.cast(
+        sa.literal(f'$.** ? (@ == "{ACQUAINTANCE}")'), JSONPATH))
+    query = _indexed(read, RetrievalAnchors(kind="entity"), outside=True).where(
+        s.embedding_model == model, s.embedding.is_not(None), s.graph_id.in_(sa.select(e.id).where(
+            e.unit == read.unit, e.pointer_kind.is_(None), person.is_not(True))),
+    ).order_by(s.embedding.cosine_distance(embedding), s.graph_id)
+    return (await _told(read, query, places)).rows[:places]
 
 
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:

@@ -14,8 +14,8 @@ GRAPH_TYPES: tuple[BlockType, ...] = (
     ),
     _t(
         "entities",
-        "Things on record that the new records may be about, each with the names of its newest "
-        "notes. No people are listed.",
+        "Things on record that the new records may be about, the nearest first and with the names "
+        "of their newest notes. No people are listed.",
         store="cognitive_graph.entities",
     ),
     _t(
