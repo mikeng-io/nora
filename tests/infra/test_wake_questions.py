@@ -103,7 +103,7 @@ async def _add(scenario, *came_in: str, rows: int, start=("start",), until: floa
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access), MODEL)
     return base, await questions.add_to(
         base, came_in, READ, frozenset(), None, NOW,
-        until or asyncio.get_running_loop().time() + 10)
+        asyncio.get_running_loop().time() + 10 if until is None else until)
 
 
 def _keys(result) -> list[str]:
