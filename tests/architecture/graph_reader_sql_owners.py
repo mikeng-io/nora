@@ -193,6 +193,7 @@ ENGINE_SQL_OWNERS = (
             "private_line_said",
             # What was sent for a settled plan and what followed: ids, times and rooms alone.
             "own_words",
+            "said_next",
         )
     }
     | {

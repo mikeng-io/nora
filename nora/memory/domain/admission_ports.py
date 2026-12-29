@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
@@ -115,6 +115,10 @@ class AdmissionStore(Protocol):
     ) -> Mapping[str, DeedRecord]: ...
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
+
+    async def said_next(self, unit: str, ids: Collection[str]) -> frozenset[str]:
+        """Those of these messages that came next in a talk after a word of Nora's own accord."""
+        ...
 
     async def repeated(self, context: PassContext, shown: set[str], row: Admitted,
                        rooms: set[str]) -> list[RowFacts]: ...

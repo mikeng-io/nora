@@ -276,16 +276,19 @@ class AdmissionService:
                             if isinstance(proposal, Retire) and isinstance(outcome, Stored))
         return AdmissionResult(ordered, revisions, retirements)
 
-    async def _members(
-        self, rows: Mapping[str, RowFacts], unit: str,
+    async def _read(
+        self, unit: str, ids: frozenset[str], data: ProposalFields,
     ) -> dict[str, RowFacts]:
-        """Mark a cited message's author when an active member of the unit wrote it."""
+        """The rows, marked where an active member wrote a message that may teach Nora."""
+        rows = await self._store.read(unit, ids)
+        lesson = isinstance(data, CreateClaim) and data.part == "lesson"
+        after = await self._store.said_next(unit, tuple(rows)) if lesson else ()
         marked = dict(rows)
         for key, row in rows.items():
             author = row.author
-            if (row.aimed_at_nora and isinstance(author, IdentityAuthor)
+            if ((row.aimed_at_nora or key in after) and isinstance(author, IdentityAuthor)
                     and await self._identity.is_active_member(author.id, unit)):
-                marked[key] = replace(row, author_member=True)
+                marked[key] = replace(row, author_member=True, after_own_word=key in after)
         return marked
 
     async def _context(self, context: PassContext) -> PassContext | Refusal:
@@ -345,7 +348,7 @@ class AdmissionService:
                 for ref in principals if identities.get(ref) is None
             }
             readable = frozenset(ids.union(entities.values()) & shown)
-            rows = await self._members(await self._store.read(context.unit, readable), context.unit)
+            rows = await self._read(context.unit, readable, data)
             for ref, key in entities.items():
                 row = rows.get(key)
                 if (key in readable and row is not None and row.unit == context.unit

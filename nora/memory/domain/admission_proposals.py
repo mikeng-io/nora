@@ -132,6 +132,8 @@ class RowFacts:
     known_speaker: bool = False
     #: Its author is an active member of the unit, as admission resolved it.
     author_member: bool = False
+    #: Read for a lesson alone: it came next in a talk after a word of Nora's own accord.
+    after_own_word: bool = False
     pointer_ref: str | None = None
     part: str | None = None
     edge_type: str | None = None
