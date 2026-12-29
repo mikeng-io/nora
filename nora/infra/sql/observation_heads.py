@@ -10,12 +10,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import room_key
-from nora.domain.observations import (
-    ObservationHead,
-    SourceScope,
-    StoredObservation,
-    fold_observation,
-)
+from nora.domain.observation_fold import ObservationHead, StoredObservation, fold_observation
+from nora.domain.observations import SourceScope
 from nora.infra.sql.aggregate_writes import content_hash
 from nora.infra.sql.cognitive_graph_store import RowData, SqlCognitiveGraph
 from nora.infra.sql.item_registration import SqlItemRegistration, epoch_ms

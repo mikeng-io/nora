@@ -22,10 +22,8 @@ from nora.domain.lineage import (
     room_key,
 )
 from nora.domain.media import TranscriptKind
-from nora.domain.observations import (
-    SourceEvent,
-    SourceScope,
-)
+from nora.domain.observation_render import SourceEvent
+from nora.domain.observations import SourceScope
 from nora.domain.turn_record import DisclosureRequirement
 from nora.memory import remember_tool_words
 from nora.obs.tracing import annotate, span

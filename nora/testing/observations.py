@@ -10,20 +10,17 @@ from dataclasses import replace
 from typing import Any
 
 from nora.domain.models import ReactionRow
-from nora.domain.observations import (
-    Observation,
+from nora.domain.observation_fold import (
     ObservationHead,
-    SourceScope,
     StoredObservation,
     _record_us,
     fold_observation,
     fold_target_reactions,
-    object_handle,
-    parse_handle,
     rebuild_head,
-    target_key,
     union_head,
 )
+from nora.domain.observation_render import object_handle, parse_handle
+from nora.domain.observations import Observation, SourceScope, target_key
 
 
 def _occurred(row: StoredObservation) -> int:

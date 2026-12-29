@@ -49,17 +49,10 @@ from discord.raw_models import (
 from discord.state import ConnectionState
 
 from nora.domain.models import EditTarget, Touch
-from nora.domain.observations import (
-    MembershipPayload,
-    Observation,
-    PinPayload,
-    PollPayload,
-    StoredObservation,
-    fold_observation,
-    head_detail,
-    head_summary,
-    observation_summary,
-)
+from nora.domain.observation_detail import head_detail
+from nora.domain.observation_fold import StoredObservation, fold_observation
+from nora.domain.observation_render import head_summary, observation_summary
+from nora.domain.observations import MembershipPayload, Observation, PinPayload, PollPayload
 from nora.platform.discord.parser import (
     parse_discord_channel_update,
     parse_discord_delete,

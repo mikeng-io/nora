@@ -9,7 +9,7 @@ from datetime import date, timedelta
 from itertools import pairwise
 from typing import Literal
 
-from nora.domain.rollup_core import LineageEntry, message_lineage, room_key
+from nora.domain.rollup import HealthRow, LineageEntry, message_lineage, room_key
 from nora.domain.rollup_unit import Daybook
 
 ResponseOutcome = Literal["open", "responded", "silent", "unanswered", "unknown"]
@@ -163,18 +163,6 @@ def responses(
             as_of_ms=max((e.ts for e in inside), default=s.ts),
         ))
     return out
-
-
-@dataclass(frozen=True)
-class HealthRow:
-    """One `source_health` row as the proof reads it."""
-
-    source: str
-    scope: str
-    event: str
-    outcome: str
-    at_ms: int
-    detail: str = ""
 
 
 def polls_healthy(

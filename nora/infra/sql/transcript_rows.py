@@ -13,7 +13,7 @@ from nora.domain.models import (
     RowReactions,
     TranscriptRow,
 )
-from nora.domain.observations import StoredObservation
+from nora.domain.observation_fold import StoredObservation
 
 
 def _stored_from_json(d: dict[str, Any]) -> StoredObservation | None:

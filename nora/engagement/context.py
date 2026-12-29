@@ -37,9 +37,8 @@ from nora.domain.models import (
     TagContext,
     TranscriptRow,
 )
-from nora.domain.observations import (
+from nora.domain.observation_render import (
     SourceEvent,
-    SourceScope,
     TargetContext,
     coverage_label,
     object_handle,
@@ -47,6 +46,7 @@ from nora.domain.observations import (
     revision_label,
     target_context,
 )
+from nora.domain.observations import SourceScope
 from nora.domain.ports import (
     EngagementRequest,
     RecordStore,

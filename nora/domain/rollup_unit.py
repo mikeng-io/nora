@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from nora.domain.presence import haversine_distance_m
-from nora.domain.rollup_core import (
+from nora.domain.rollup import (
     LOCAL_TZ,
     LineageEntry,
     days_touched,

@@ -7,8 +7,10 @@ from typing import Any
 
 import sqlalchemy as sa
 
-from nora.domain.rollup import Colocation, Daybook, Outing, Response, Tie, lineage_json
+from nora.domain.rollup import lineage_json
+from nora.domain.rollup_response import Response
 from nora.domain.rollup_sources import RollupSources
+from nora.domain.rollup_unit import Colocation, Daybook, Outing, Tie
 from nora.infra.sql.aggregate_writes import AggregateWrites, rollup_key
 
 

@@ -13,7 +13,8 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.domain.presence_events import MemberState, coverage_healthy
-from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
+from nora.domain.rollup import HealthRow
+from nora.domain.rollup_response import adapter_up, polls_healthy
 from nora.domain.source_coverage import CoverageReference, concluded, judge
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph

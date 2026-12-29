@@ -30,12 +30,8 @@ from nora.domain.models import (
     parse_tags_everyone,
     recorded_edit_raw_json,
 )
-from nora.domain.observations import (
-    SourceScope,
-    StoredObservation,
-    fold_target_reactions,
-    to_row_reactions,
-)
+from nora.domain.observation_fold import StoredObservation, fold_target_reactions, to_row_reactions
+from nora.domain.observations import SourceScope
 from nora.domain.ports import RoomActivity
 from nora.infra.sql.attachment_notices import tell_files
 from nora.infra.sql.graph_exchanges import SqlExchanges

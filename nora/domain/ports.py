@@ -45,10 +45,10 @@ from nora.domain.models import (
     TranscriptRow,
     UnattributedRow,
 )
+from nora.domain.observation_fold import ObservationHead as ObservationHead
+from nora.domain.observation_fold import StoredObservation as StoredObservation
 from nora.domain.observations import Observation as Observation
-from nora.domain.observations import ObservationHead as ObservationHead
 from nora.domain.observations import SourceScope as SourceScope
-from nora.domain.observations import StoredObservation as StoredObservation
 from nora.domain.rollup import HealthRow as HealthRow
 from nora.domain.social_stream import Account as Account
 from nora.domain.social_stream import Cap as Cap

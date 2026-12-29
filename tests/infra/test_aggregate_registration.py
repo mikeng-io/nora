@@ -324,7 +324,8 @@ async def _build_rollup(
     empty: bool = False,
     reaction: bool = False,
 ) -> int:
-    from nora.domain.rollup import Colocation, Daybook, Outing, Response, Tie
+    from nora.domain.rollup_response import Response
+    from nora.domain.rollup_unit import Colocation, Daybook, Outing, Tie
     from nora.infra.sql.rollups import SqlRollupStore
 
     unit = _UNITS[0]

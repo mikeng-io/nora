@@ -14,7 +14,7 @@ from nora.domain.models import (
     emoji_display,
 )
 from nora.domain.observation_fold import ObservationHead
-from nora.domain.observation_types import (
+from nora.domain.observations import (
     ArtifactPayload,
     Coverage,
     MembershipPayload,

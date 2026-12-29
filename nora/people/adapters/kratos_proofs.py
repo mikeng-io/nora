@@ -18,7 +18,7 @@ from typing import Any
 
 from nora.domain.authentication import HeldProof, OpenedSession, ProofCeremony, ProofKind
 from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
-from nora.domain.observations import object_handle
+from nora.domain.observation_render import object_handle
 from nora.infra.ory import KratosProofClient, KratosProofs
 from nora.people.domain.proofs import ProofAuthority
 from nora.people.domain.sessions import SessionAuthority, SessionOpener

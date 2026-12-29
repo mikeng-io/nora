@@ -18,7 +18,8 @@ from nora.agent.surface import ToolScope
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget, DeliveryStatus, PersonRef
-from nora.domain.observations import Observation, PollPayload, SourceScope, object_handle
+from nora.domain.observation_render import object_handle
+from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.ports import SendResult
 from nora.obs.metrics import Metrics
 from nora.persons import Persons

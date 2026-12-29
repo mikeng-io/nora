@@ -87,7 +87,7 @@ def _bullets() -> str:
 
 
 def _affected_target() -> str:
-    from nora.domain.observations import target_context
+    from nora.domain.observation_render import target_context
 
     return repr(target_context(_row(), deleted=False, author="A"))
 
@@ -145,7 +145,7 @@ def _leaks(out: str) -> bool:
 def test_affected_target_renders_links_before_its_text_cap():
     from dataclasses import replace
 
-    from nora.domain.observations import target_context
+    from nora.domain.observation_render import target_context
 
     row = replace(_row(), body="x" * 220 + " " + URL,
                   edit=RowEdit(ts=2_000, was="y" * 220 + " " + WAS_URL))

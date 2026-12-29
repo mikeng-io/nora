@@ -16,20 +16,22 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.models import EditTarget, ReactionRow
+from nora.domain.observation_fold import (
+    ObservationHead,
+    StoredObservation,
+    fold_target_reactions,
+    rebuild_head,
+    union_head,
+)
+from nora.domain.observation_render import parse_handle
 from nora.domain.observations import (
     OBSERVATION_CONTRACT,
     Coverage,
     Observation,
-    ObservationHead,
     SourceScope,
-    StoredObservation,
-    fold_target_reactions,
-    parse_handle,
     payload_from_dict,
-    rebuild_head,
     target_from_key,
     target_key,
-    union_head,
 )
 
 from .cognitive_graph_store import SqlCognitiveGraph

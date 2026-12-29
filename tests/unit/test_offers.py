@@ -4,14 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-from nora.domain.observations import (
-    Observation,
-    ObservationHead,
-    SourceScope,
-    StoredObservation,
-    fold_observation,
-    observation_summary,
-)
+from nora.domain.observation_fold import ObservationHead, StoredObservation, fold_observation
+from nora.domain.observation_render import observation_summary
+from nora.domain.observations import Observation, SourceScope
 from nora.domain.offers import OfferPayload, offer_problem
 from nora.platform.bridge.rehydrate import observation_from_dict, observation_to_dict
 

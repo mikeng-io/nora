@@ -22,6 +22,7 @@ from nora.agent.room import Room as AgentRoom
 from nora.agent.tools import build_tools
 from nora.app.cognition_agent_runner import CognitionRunResult
 from nora.domain.models import EditTarget, NormalizedMessage, PersonRef, Touch
+from nora.domain.observation_render import object_handle, revision_label
 from nora.domain.observations import (
     ArtifactPayload,
     Coverage,
@@ -32,8 +33,6 @@ from nora.domain.observations import (
     PollPayload,
     ReactionPayload,
     SourceScope,
-    object_handle,
-    revision_label,
 )
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.context import (

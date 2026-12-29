@@ -40,15 +40,9 @@ from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
     room_key,
 )
-from nora.domain.observations import (
-    UNSUPPORTED_KINDS,
-    SourceEvent,
-    SourceScope,
-    coverage_label,
-    handle_of,
-    head_detail,
-    parse_handle,
-)
+from nora.domain.observation_detail import head_detail
+from nora.domain.observation_render import SourceEvent, coverage_label, handle_of, parse_handle
+from nora.domain.observations import UNSUPPORTED_KINDS, SourceScope
 from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement

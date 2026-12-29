@@ -9,7 +9,7 @@ from collections.abc import Mapping
 from datetime import datetime
 from typing import Any
 
-from nora.domain.observations import Operation
+from nora.domain.observation_payload import Operation
 from nora.platform.bridge.journal import Journal
 from nora.platform.bridge.service import commit_transition, resolve_clockless_transition
 

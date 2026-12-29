@@ -8,7 +8,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any, cast
 
 from nora.domain.models import ReactionRow, RowReactions
-from nora.domain.observation_types import (
+from nora.domain.observations import (
     ArtifactPayload,
     MembershipPayload,
     MessageMetadataPayload,

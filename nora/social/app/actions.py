@@ -16,7 +16,7 @@ from zoneinfo import ZoneInfo
 from nora.agent.toolkit.clock import utc_now
 from nora.domain.instagram_links import instagram_post_code, is_handle, is_shortened_or_redirect
 from nora.domain.lineage import room_key
-from nora.domain.observations import object_handle
+from nora.domain.observation_render import object_handle
 from nora.domain.ports import InstagramAccountLookup, SocialSubjectIndex
 from nora.domain.social_actions import (
     TIER1_CAPS,

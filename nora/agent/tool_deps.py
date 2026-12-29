@@ -51,7 +51,7 @@ from nora.domain.external_files import (
 )
 from nora.domain.lineage import RenderRoom, RoomFacts
 from nora.domain.media import HANDLE_CHARS, GifCandidate, MediaObject, born_in_room
-from nora.domain.mobility_forecast import place_words
+from nora.domain.mobility_place_forecast import place_words
 from nora.domain.models import TranscriptRow
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 

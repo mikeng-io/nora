@@ -47,12 +47,8 @@ from nora.domain.management import (
     Scope,
     ScopeKind,
 )
-from nora.domain.observations import (
-    MembershipPayload,
-    Observation,
-    Operation,
-    SourceScope,
-)
+from nora.domain.observation_payload import Operation
+from nora.domain.observations import MembershipPayload, Observation, SourceScope
 from nora.people.app.managed import ManagedServices
 from nora.people.app.onboarding import OnboardingRule, PlatformOnboarding
 from nora.people.app.roster_provisioning import RosterProvisioning

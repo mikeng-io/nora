@@ -9,13 +9,13 @@ import logging
 from typing import Any
 
 from ...domain.models import EditTarget
+from ...domain.observation_payload import Operation
 from ...domain.observations import (
     ArtifactPayload,
     Coverage,
     MembershipPayload,
     MessageMetadataPayload,
     Observation,
-    Operation,
     PinPayload,
     PollPayload,
     ReactionPayload,

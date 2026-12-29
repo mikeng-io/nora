@@ -28,7 +28,7 @@ from nora.domain.models import (
     recorded_edit_raw_json,
     recorded_raw_json,
 )
-from nora.domain.observations import fold_target_reactions, to_row_reactions
+from nora.domain.observation_fold import fold_target_reactions, to_row_reactions
 from nora.domain.ports import (
     RoomActivity,
     Roster,
