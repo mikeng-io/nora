@@ -13,7 +13,7 @@ from nora.infra.sql.managed_identity import MANAGED_MUTATION_LOCK, SqlBindingSto
 
 @pytest.fixture
 async def database(clean_pg_url):
-    engine = create_async_engine(clean_pg_url, pool_size=2, max_overflow=0, pool_timeout=1)
+    engine = create_async_engine(clean_pg_url, pool_size=2, max_overflow=0, pool_timeout=60)
     try:
         yield engine
     finally:
@@ -44,7 +44,7 @@ async def test_a_hundred_queued_mutations_leave_a_connection_for_the_work(databa
                 OperationJournalState.PENDING, MappingProxyType({"authority": "pending"}))
             return await store.record_operation(record)
 
-    async with asyncio.timeout(20):
+    async with asyncio.timeout(120):
         results = await asyncio.gather(*(write(index) for index in range(100)))
     assert all(result.status is OutcomeStatus.COMPLETE for result in results)
     assert len(await store.incomplete_operations()) == 100

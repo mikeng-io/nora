@@ -7,6 +7,7 @@ tell a killed run's databases from a live one's: the lock goes when the process 
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import os
@@ -152,6 +153,11 @@ def _remove_unused_servers(client: Any, name: str) -> None:
         other.remove(force=True)
 
 
+#: What migrations make for the whole server. Two databases that are migrated at once would wait
+#: for each other's, longer than a migration may wait for a lock.
+MIGRATED_GROUPS = ("nora_credential_door", "nora_credential_opener", "nora_process")
+
+
 def join_shared_server(image: str, run: str) -> tuple[SharedPostgres, psycopg.Connection]:
     """Start or join this machine's server; the connection holds the run's place on it."""
     docker = DockerClient()
@@ -178,6 +184,9 @@ def join_shared_server(image: str, run: str) -> tuple[SharedPostgres, psycopg.Co
             container.reload()
         port = int(container.ports["5432/tcp"][0]["HostPort"])
         connection = _connect(container, LOOPBACK, port)
+        for role in MIGRATED_GROUPS:
+            with contextlib.suppress(errors.DuplicateObject):
+                connection.execute(sql.SQL("CREATE ROLE {} NOLOGIN").format(sql.Identifier(role)))
         connection.execute("SELECT pg_advisory_lock(%s, %s)", (_RUN_LOCKS, _lock_key(run)))
         sweep(connection)
     return SharedPostgres(container, LOOPBACK, port, started), connection

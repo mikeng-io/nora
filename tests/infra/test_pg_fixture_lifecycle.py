@@ -1,6 +1,7 @@
 """The shared test server keeps runs apart, reuses only a current template and cleans up."""
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -48,6 +49,15 @@ def test_shared_postgres_data_is_in_memory_and_non_durable(admin):
 def test_the_shared_server_listens_on_loopback_only(_pg_container):
     bindings = _pg_container.get_wrapped_container().attrs["NetworkSettings"]["Ports"]["5432/tcp"]
     assert {binding["HostIp"] for binding in bindings} == {"127.0.0.1"}
+
+
+def test_no_migration_makes_a_group_that_two_databases_would_wait_for(admin):
+    making = [text for path in (ROOT / "nora/infra/sql/migrations/versions").glob("*.py")
+              if "CREATE ROLE" in (text := path.read_text(encoding="utf-8"))]
+    named = {name for text in making for name in re.findall(r"""["'](nora_[a-z_]+)["']""", text)}
+    assert named and named <= set(servers.MIGRATED_GROUPS)
+    there = admin.execute("SELECT rolname FROM pg_roles WHERE NOT rolcanlogin").fetchall()
+    assert named <= {name for (name,) in there}
 
 
 @pytest.mark.parametrize("attempt", [0, 1])

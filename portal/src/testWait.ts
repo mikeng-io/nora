@@ -24,3 +24,24 @@ export const positionsIn = (client: QueryClient, to: (read: Positions["payload"]
   await unread(client, ["positions"]);
   client.setQueryData(["positions"], (was: Positions | undefined) => { const now = structuredClone(was!); to(now.payload, now); return now; });
 });
+
+/**
+ * Called before a page begins to wait. A wait of its own of the lengths meant ends when this is called, and never by the clock. It
+ * fails when nothing waits: the page gave it up.
+ */
+export function waitEnds(meant: (ms: number) => boolean) {
+  const soon = globalThis.setTimeout, never = globalThis.clearTimeout, waiting = new Map<number, () => void>();
+  let last = 0;
+  const begins = ((does: () => void, ms = 0) => { if (!meant(ms)) return soon(does, ms); waiting.set((last -= 1), does); return last; }) as unknown as typeof soon;
+  const gives = ((which?: number) => { if (!waiting.delete(which!)) never(which); }) as typeof never;
+  globalThis.setTimeout = begins;
+  globalThis.clearTimeout = gives;
+  // Where the tests' own end has put the timers back by then, the ones from before this are no longer the right ones.
+  onTestFinished(() => { if (globalThis.setTimeout === begins) globalThis.setTimeout = soon; if (globalThis.clearTimeout === gives) globalThis.clearTimeout = never; });
+  return () => act(async () => {
+    const all = [...waiting.values()];
+    if (!all.length) throw new Error("the page waits for nothing of that length");
+    waiting.clear();
+    for (const end of all) end();
+  });
+}

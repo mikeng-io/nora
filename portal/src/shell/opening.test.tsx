@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { waitEnds } from "../testWait";
 
 let box: HTMLElement, root: Root | undefined;
 beforeEach(() => {
@@ -52,6 +53,8 @@ async function open(...held: string[]) {
 const sees = (is: () => void) => vi.waitFor(async () => { await act(async () => {}); is(); });
 
 test("where people are, beside the page, is asked for once the page has what it shows, and who is asking only once", async () => {
+  // The page has as long as it takes here: how long the frame waits for it at most is not looked at.
+  waitEnds((ms) => ms === 1_500);
   const { asked, letGo } = await open(THREADS);
   await sees(() => expect(asked(THREADS)).toBeGreaterThan(0));
   expect(asked(WHERE)).toBe(0);

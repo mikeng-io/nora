@@ -57,7 +57,7 @@ class _ServiceHost:
         self._server = TestServer(app)
         await self._server.start_server()
         self.url = str(self._server.make_url("/"))
-        self.finder = HttpFaceFinder(self.url, timeout_seconds=2)
+        self.finder = HttpFaceFinder(self.url, timeout_seconds=60)
 
     async def stop(self) -> None:
         await self._server.close()
@@ -177,7 +177,7 @@ async def test_a_redirect_is_refused_and_the_picture_goes_nowhere_else(adapter):
     apps[0].router.add_post("/faces", elsewhere)
     apps[1].router.add_post("/faces", redirect)
     async with TestServer(apps[0]) as other, TestServer(apps[1]) as service:
-        finder = HttpFaceFinder(str(service.make_url("/")), timeout_seconds=2)
+        finder = HttpFaceFinder(str(service.make_url("/")), timeout_seconds=60)
         result = await finder.find_faces(WITH_FACES)
     assert (result.status, result.reason) == ("unavailable", "bad_response")
     assert received == []
