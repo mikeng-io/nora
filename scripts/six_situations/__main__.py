@@ -19,6 +19,7 @@ from nora.domain.run_budget import RunBudget, active_run_budget
 from nora.subject.eval_evidence import EvidenceError, RunEvidence
 from nora.subject.sandbox import eval_live_slot
 
+from .parts import PARTS
 from .report import sheet, tables
 from .story import Story, stories
 from .turn import Condition, ask, tracer_provider
@@ -68,6 +69,7 @@ class Runs:
     live: bool
     left: int
     of_a_wake: int = MOST_OF_A_WAKE
+    left_out: tuple[str, ...] = ()
 
     async def one(self, story: Story, condition: Condition) -> bool:
         """Whether another run may follow: not after a refusal or a fault of the model's side."""
@@ -80,7 +82,7 @@ class Runs:
         try:
             world = await _world(self.place, story)
             report = await ask(self.place, story, condition, world, self.evidence, self.out,
-                               live=self.live)
+                               live=self.live, left_out=self.left_out)
         finally:
             active_run_budget.reset(token)
             if self.live:
@@ -117,6 +119,8 @@ def _arguments() -> argparse.Namespace:
                         help="another file of situations, in place of this one and the questions")
     parser.add_argument("--prompt", type=Path,
                         help="for dry and live: another passes/wake.md, or a whole directory")
+    parser.add_argument("--without", nargs="*", default=(), choices=PARTS,
+                        help="parts of an event's story to leave out, where Nora has one")
     parser.add_argument("--run", default="", help="what the results are kept under")
     return parser.parse_args()
 
@@ -148,7 +152,7 @@ def main() -> None:
         evidence = RunEvidence(run_id=f"six-situations-{out.name}", lock_fd=lock,
                                metadata={"mode": args.do}, private_root=private)
         runs = Runs(place, out, evidence, live, args.max_requests if live else MOST_REQUESTS,
-                    args.max_of_a_reflection)
+                    args.max_of_a_reflection, tuple(args.without))
         try:
             with evidence.capture(tracer_provider()):
                 asyncio.run(_run(runs, chosen))

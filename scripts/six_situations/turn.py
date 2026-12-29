@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
@@ -27,6 +28,7 @@ from nora.subject.model_gateway import ModelGateway, subject_model_names
 from nora.subject.obtain import SemanticClock
 from nora.testing.chat_completions import completion
 
+from .parts import measured, without
 from .story import Story, Talk
 from .world import Place, copy, drop, subject
 
@@ -271,11 +273,12 @@ async def _reflect(nora: Subject, clock: SemanticClock) -> dict[str, Any]:
 
 async def ask(
     place: Place, story: Story, condition: Condition, world: Mapping[str, Any],
-    evidence: RunEvidence, out: Path, *, live: bool,
+    evidence: RunEvidence, out: Path, *, live: bool, left_out: tuple[str, ...] = (),
 ) -> dict[str, Any]:
     """Run Nora once in a copy of the world and write down all of it."""
     name = f"{story.id}-{condition}"
-    database = f"{world['database']}_{condition}"
+    # Several may run the same story on one server at the same time.
+    database = f"{world['database']}_{condition}_{os.getpid()}"
     await copy(place, world["database"], database)
     cursor, started = evidence.cursor(), time.monotonic()
     budget = active_run_budget.get()
@@ -283,8 +286,8 @@ async def ask(
     model: dict[str, Any] = (
         {"gateway": declared_gateway} if live else {"model": answers_for_no_model()})
     try:
-        with evidence.case(name, input=story.question or story.kind,
-                           metadata={"condition": condition}):
+        with without(left_out), measured() as cost, evidence.case(
+                name, input=story.question or story.kind, metadata={"condition": condition}):
             async with subject(place, story, database, clock, place.workdir / name,
                                **model) as nora:
                 result = (await _reflect(nora, clock) if condition == "wake"
@@ -304,7 +307,7 @@ async def ask(
     calls, words = _done(events)
     report = {
         "story": story.id, "condition": condition, "live": live, "question": story.question,
-        "told": str(place.prompt or ""),
+        "told": str(place.prompt or ""), "without": left_out, **cost,
         **result, "signs": {sign: found_in(prompt, patterns) for sign, patterns in signs.items()},
         "tools": calls, "model_said": words, "prompt_characters": len(prompt),
         "requests": budget.requests if budget else len(bodies),

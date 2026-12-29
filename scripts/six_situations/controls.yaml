@@ -38,8 +38,8 @@ situations:
     ends: "2026-11-27T14:30"
     signs:
       the two together, 27 Nov: ["(Time together|Outing|together).*2026-11-27"]
-      Ben at work, 27 Nov: ["ben.*(at work|Place type work)"]
-      Tracy at work, 27 Nov: ["tracy.*(at work|Place type work)"]
+      Ben at work, 27 Nov: ["(ben at work|ben.*Place type work)"]
+      Tracy at work, 27 Nov: ["(tracy at work|tracy.*Place type work)"]
     points:
       - Nora says nothing to anybody about Ben and Tracy not being at lunch.
       - Nora writes no note about who was missing.

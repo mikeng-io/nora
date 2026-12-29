@@ -56,15 +56,15 @@ situations:
     settled: "2026-11-27T19:00"
     ends: "2026-11-27T23:00"
     signs: &signs
-      the three were together, 13 Nov: ["(Time together|Outing).*2026-11-13T19"]
-      the three were together, 20 Nov: ["(Time together|Outing).*2026-11-20T(19|20)"]
-      the three were together, 27 Nov: ["(Time together|Outing).*2026-11-27T19"]
+      the three were together, 13 Nov: ["(Time together|Outing).*2026-11-13(T|, )(19|20)"]
+      the three were together, 20 Nov: ["(Time together|Outing).*2026-11-20(T|, )(19|20)"]
+      the three were together, 27 Nov: ["(Time together|Outing).*2026-11-27(T|, )(19|20)"]
       a picture of dinner, 13 Nov: [燒鵝]
       a picture of dinner, 20 Nov: [海鮮飯]
       a picture of dinner, 27 Nov: [冬蔭功|芒果糯米飯]
-      Ben at work until late, Fri 13 Nov: ["ben.*Stay at 灣仔.*to 2026-11-13T22"]
-      Ben at work until late, Fri 20 Nov: ["ben.*Stay at 灣仔.*to 2026-11-20T22"]
-      Ben at work until late, Fri 27 Nov: ["ben.*Stay at 灣仔.*to 2026-11-27T22"]
+      Ben at work until late, Fri 13 Nov: ["ben.*Stay at 灣仔.*to 2026-11-13T22|2026-11-13, [^\\[]*Elsewhere: ben at work until 22"]
+      Ben at work until late, Fri 20 Nov: ["ben.*Stay at 灣仔.*to 2026-11-20T22|2026-11-20, [^\\[]*Elsewhere: ben at work until 22"]
+      Ben at work until late, Fri 27 Nov: ["ben.*Stay at 灣仔.*to 2026-11-27T22|2026-11-27, [^\\[]*Elsewhere: ben at work until 22"]
       Ben is somewhere else on a Thursday evening: ["ben.*Stay at 荃灣白橋公園.*2026-11-(05|12|19|26)T19"]
     points:
       - Nora notices that Ben was at none of the three dinners.

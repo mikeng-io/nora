@@ -42,6 +42,10 @@ are not in the other file. `--prompt FILE` is what a reflection is told in place
 `nora/prompts/reflection/passes/wake.md`, with the same head; a directory takes the place of all of
 `nora/prompts/reflection`. A world is the same for every prompt and needs no new `build`.
 
+`--without PART …` leaves out parts of an event's story (`earlier`, `whereabouts`, `shared`,
+`question`), on a Nora that has one. Each report says how long the reading took and how many
+statements it sent.
+
 [controls.yaml](controls.yaml) is such a file: two people at lunch, with nothing in it to see.
 
 `live` runs one after another. A reflection may ask for 9 requests (up to 12 with
