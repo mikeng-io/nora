@@ -8,7 +8,6 @@ from dataclasses import dataclass, field
 from time import monotonic
 from typing import Any
 
-import asyncpg  # type: ignore[import-untyped]  # asyncpg ships no type stubs
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
@@ -20,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_SEARCH,
     REGISTRY,
 )
+from nora.infra.sql.engine import DRIVER_FAULTS
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.record_store import _latest_edit
@@ -158,7 +158,7 @@ async def _scan(read: SqlGraphRead, name: str) -> AsyncIterator[None]:
         async with scan:
             yield
     # A fault while the rows stream in comes as the driver's own.
-    except (sa.exc.SQLAlchemyError, asyncpg.PostgresError, TimeoutError) as exc:
+    except (sa.exc.SQLAlchemyError, *DRIVER_FAULTS, TimeoutError) as exc:
         cause = statement_failure(name, exc, started, expired=scan.expired())
         raise RetrievalUnavailableError(cause) from exc
 
