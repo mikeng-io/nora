@@ -200,7 +200,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         # The graph embedding tick shares its name with other workers.
         "run_once",
         # The stored channel directory answers the port the Discord directories answer.
-        "guild_categories", "guild_channels", "listing_age", "parent_channel", "refresh",
+        "guild_categories", "guild_channels", "listing_age", "refresh",
         # Shared with VersionManifest, WeatherSource, and config/instruction
         # reload watchers (nora/config/reload.py, nora/instructions/reload.py).
         "current",

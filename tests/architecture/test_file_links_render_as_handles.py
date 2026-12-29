@@ -27,11 +27,8 @@ from pathlib import Path
 import pytest
 
 from nora.domain.blocks import (
-    RowStyle,
     render_elements,
     render_messages,
-    render_row_window,
-    render_rows,
 )
 from nora.domain.models import DeliveryStatus, RowEdit, TranscriptRow
 from tests.architecture.test_media_join_reaches_every_transcript import (
@@ -66,19 +63,6 @@ def _render_messages() -> str:
         [_row()], speaker=lambda r: "A", body=lambda r: r.body,
         timestamp=lambda r: r.ts, edited=lambda r: r.edit.ts, was=lambda r: r.edit.was,
         now=datetime(2026, 10, 10, tzinfo=UTC),
-    )
-
-
-def _render_row_window() -> str:
-    return render_row_window(
-        [_row()], row_id=lambda r: r.id, attrs=lambda r: (("was", r.edit.was),),
-        body=lambda r: r.body,
-    )
-
-
-def _render_rows() -> str:
-    return render_rows(
-        [_row()], style=RowStyle(), speaker=lambda r: "A", body=lambda r: r.body,
     )
 
 
@@ -138,8 +122,6 @@ def _judge_lifecycle() -> str:
 RENDERERS = {
     "blocks.render_elements": _render_elements,
     "blocks.render_messages": _render_messages,
-    "blocks.render_row_window": _render_row_window,
-    "blocks.render_rows": _render_rows,
     "blocks.render_bullets": _bullets,
     "reaction.render_recent": _reaction,
     "tools._transcript_messages": _tool_result,
@@ -187,7 +169,6 @@ HAND_BUILT = {
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
         "transcript_read / record_query results",
     ("nora/conversation/adapters/tools/record.py", "transcript_search"): "transcript_search hits",
-    ("nora/domain/blocks.py", "render_rows"): "every line renderer",
     ("nora/domain/blocks.py", "render_elements"): "every element renderer",
     ("nora/domain/blocks.py", "render_bullets"): "every Honcho conclusion and card",
     ("evals/rebuilt/grading.py", "bind_evidence"):

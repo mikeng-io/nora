@@ -257,10 +257,6 @@ class ChannelDirectory(Protocol):
         """At least how many seconds ago the listing `guild_channels` gives now was read from
         its source, counted from before that read; asked only when it gives one."""
 
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        """The channel `channel_id` is a thread OF, or `None` when it is not a thread (or is
-        unknown). A forum post is a thread by this contract: its parent is the forum channel."""
-
 
 @runtime_checkable
 class RosterSource(Protocol):

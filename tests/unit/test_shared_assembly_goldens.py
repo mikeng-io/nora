@@ -11,10 +11,7 @@ from pathlib import Path
 from nora.domain.blocks import (
     ContextBlock,
     assemble,
-    render_row_window,
-    row_speaker,
 )
-from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.testing.context_blocks import compose_fixture
 
 GOLDEN: dict[str, str] = json.loads(
@@ -75,53 +72,3 @@ def test_ordering_by_order_holds_with_a_separator():
     assert positions == sorted(positions)
     assert "<transcript" not in rendered
     assert assemble(list(reversed(blocks)), sep="\n\n") == rendered
-
-
-# --- (b) the row-id window ---------------------------------------------------
-
-
-_NOW_MS = 1_755_000_000_000
-
-
-def _candidate_rows() -> tuple[TranscriptRow, ...]:
-    return (
-        TranscriptRow(
-            id=41, sender_id="p1", sender_name="Ada", ts=_NOW_MS,
-            body="Sai Kung <b>& co</b>\nsecond line", is_nora=False,
-            delivery_status=DeliveryStatus.SENT, raw_json=None, person_name="Ada Walsh",
-        ),
-        TranscriptRow(
-            id=42, sender_id="p2", sender_name="x]: y", ts=_NOW_MS + 60_000,
-            body=None, is_nora=False, delivery_status=DeliveryStatus.SENT,
-            raw_json=None, media_json='[{"k":1}]', quoted_ts=_NOW_MS,
-        ),
-        TranscriptRow(
-            id=43, sender_id="+85291234567", sender_name=" ",
-            ts=_NOW_MS + 120_000, body="hi", is_nora=False,
-            delivery_status=DeliveryStatus.SENT, raw_json=None,
-        ),
-    )
-
-
-def test_the_shared_window_prepends_the_real_row_id_and_keeps_the_callers_attrs():
-    """What the two passes share and nothing more: tag `m`, `n` is the row's own
-    id (never a position), then THE CALLER'S attributes in the caller's order,
-    escaped, a `None` dropping its attribute."""
-    rows = _candidate_rows()
-    rendered = render_row_window(
-        rows,
-        row_id=lambda r: r.id,
-        attrs=lambda r: (("from", row_speaker(r)), ("room", "R & <1>"), ("gone", None)),
-        body=lambda r: r.body,
-    )
-    assert rendered.splitlines()[0] == (
-        '<m n="41" from="Ada Walsh" room="R &amp; &lt;1&gt;">Sai Kung &lt;b&gt;&amp; co&lt;/b&gt;'
-    )
-    assert '<m n="42" from="x]: y" room="R &amp; &lt;1&gt;"></m>' in rendered
-    # The raw account id never reaches a prompt (R-18): an unmapped, blank name
-    # is `unknown`, not the E.164.
-    assert '<m n="43" from="unknown" room="R &amp; &lt;1&gt;">hi</m>' in rendered
-    assert "+852" not in rendered
-    assert render_row_window(
-        (), row_id=lambda r: r.id, attrs=lambda r: (), body=lambda r: r.body,
-    ) == ""

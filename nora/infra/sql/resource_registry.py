@@ -196,7 +196,3 @@ class StoredChannelDirectory:
 
     def listing_age(self, *, guild_id: str) -> float:
         return self._clock() + LISTING_FRESH_SECONDS - self._held[guild_id][0]
-
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        """None: Nora stores no threads, so none is known here."""
-        return None

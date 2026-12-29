@@ -53,11 +53,6 @@ class BridgeChannelDirectory:
     def listing_age(self, *, guild_id: str) -> float:
         return self._clock() - self._asked_at
 
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        if not self._live():
-            return None
-        return self._threads.get(channel_id)
-
     @property
     def needed(self) -> set[str]:
         return set(self._needed)

@@ -28,11 +28,9 @@ from nora.infra.computer.browser import (
     BrowserPage,
     CdpConnection,
     RefError,
-    _attach,
     _attach_owned,
     connect_browser_cdp,
     draw_marks,
-    open_browser,
 )
 
 
@@ -411,8 +409,7 @@ def test_draw_marks_skips_a_box_off_the_image():
 # -- the connection -------------------------------------------------------------
 
 
-@pytest.mark.parametrize("connect", [open_browser, connect_browser_cdp])
-async def test_a_refusal_is_not_asked_again(connect):
+async def test_a_refusal_is_not_asked_again():
     """computerd answers a refusal as JSON instead of upgrading. The client
     must not GET the address again to learn why: that request runs computerd's
     start path a second time (it can start Chrome, or evict a room's browser)."""
@@ -430,8 +427,8 @@ async def test_a_refusal_is_not_asked_again(connect):
     await server.start_server()
     try:
         with pytest.raises(BrowserError, match="slots full"):
-            async with connect(base_url=str(server.make_url("")), token="t",  # noqa: S106
-                                    scope="ab" * 8):
+            async with connect_browser_cdp(base_url=str(server.make_url("")), token="t",  # noqa: S106
+                                           scope="ab" * 8):
                 pass
     finally:
         await server.close()
@@ -465,10 +462,9 @@ async def test_a_cdp_error_answer_raises_and_close_fails_what_is_pending():
     await conn.close()
 
 
-@pytest.mark.parametrize("owned", [False, True])
-async def test_both_attach_paths_set_a_fixed_1080p_viewport(owned):
+async def test_attach_owned_sets_a_fixed_1080p_viewport():
     cdp = FakeCdp()
-    page = await _attach_owned(cdp, "T0") if owned else await _attach(cdp)
+    page = await _attach_owned(cdp, "T0")
     assert page.target_id == "T0"
     assert ("Emulation.setDeviceMetricsOverride", {
         "width": 1920, "height": 1080, "deviceScaleFactor": 1, "mobile": False,

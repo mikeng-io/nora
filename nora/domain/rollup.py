@@ -4,974 +4,171 @@ time only on recorded evidence because silence can mean collection failure.
 
 from __future__ import annotations
 
-import hashlib
-import json
-from bisect import bisect_left
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field
-from datetime import UTC, date, datetime, timedelta, timezone
-from itertools import pairwise
-from typing import Any, Literal, NamedTuple
-from zoneinfo import ZoneInfo
-
-from nora.domain.mobility import RawFix, Stay, TaggedPlace
-from nora.domain.presence import haversine_distance_m
-
-#: Hong Kong: the unit's local day and ISO week («local HK date»).
-LOCAL_TZ = "Asia/Hong_Kong"
-
-
-class EventPosition(NamedTuple):
-    """Order fixes consistently at the watermark so splitting reads across runs cannot alter
-    the fold.
-    """
-
-    recorded_ms: int
-    id: int
-
-
-#: Before every event, whatever its time (a synthetic Record may start before
-#: the epoch; a real one never does).
-NEVER = -(2**62)
-
-
-def start_position() -> EventPosition:
-    """Where a fold that has read nothing stands: before every event."""
-    return EventPosition(NEVER, 0)
-
-
-@dataclass(frozen=True)
-class FixEvent:
-    position: EventPosition
-    fix: RawFix
-
-
-@dataclass(frozen=True)
-class FoldState:
-    """Resume one person's build with its open stay. A fix older than the newest one folded
-    is only counted, because finished stays must not change.
-    """
-
-    position: EventPosition = field(default_factory=start_position)
-    logical_now_ms: int = NEVER
-    #: The time of the newest fix folded.
-    frontier_ts: int = NEVER
-    window_ids: tuple[int, ...] = ()
-    tags_sha256: str | None = None
-    open_stay: Stay | None = None
-    late_fixes: int = 0
-
-
-class NoRollupBuildError(RuntimeError):
-    """No current build means unavailable because uncomputed results cannot establish absence."""
-
-
-@dataclass(frozen=True)
-class StoredCorridor:
-    """One `presence_corridors` row of a build: a named route, what its trips
-    add up to."""
-
-    id: int
-    subject_id: str
-    sequence: tuple[str, ...]
-    sample_count: int
-    first_seen_ts: int
-    last_seen_ts: int
-
-
-def stay_to_json(stay: Stay | None) -> dict[str, Any] | None:
-    if stay is None:
-        return None
-    return {
-        "subject_id": stay.subject_id, "person_id": stay.person_id,
-        "circle_id": stay.circle_id, "started_ts": stay.started_ts,
-        "ended_ts": stay.ended_ts, "lat": stay.lat, "lng": stay.lng,
-        "radius_m": stay.radius_m, "fix_count": stay.fix_count,
-        "address": stay.address,
-    }
-
-
-def stay_from_json(data: Mapping[str, Any] | None) -> Stay | None:
-    if not data:
-        return None
-    return Stay(
-        subject_id=data["subject_id"], person_id=data["person_id"],
-        circle_id=data["circle_id"], started_ts=int(data["started_ts"]),
-        ended_ts=int(data["ended_ts"]), lat=float(data["lat"]),
-        lng=float(data["lng"]), radius_m=float(data["radius_m"]),
-        fix_count=int(data["fix_count"]), address=data.get("address"),
-    )
-
-
-def tags_sha256(tags: Iterable[TaggedPlace]) -> str:
-    """A stable digest of the saved places a place plan reads: when it
-    changes, the plan is recomputed."""
-    ordered = sorted(
-        (t.circle_id, t.place_id, t.name, t.lat, t.lng, t.radius_m) for t in tags
-    )
-    return hashlib.sha256(json.dumps(ordered).encode()).hexdigest()
-
-
-# --- lineage ------------------------------------------------------------
-
-
-class LineageEntry(NamedTuple):
-    """One `(kind, subject, origin room)` a row rests on. `message` entries
-    carry their room as `origin` (`platform:conversation_id`) and no
-    subject; a `presence` entry names the person placed and no room."""
-
-    kind: str
-    subject: str | None
-    origin: str | None
-
-
-def presence_lineage(*persons: str) -> tuple[LineageEntry, ...]:
-    """Placing a person is presence, whatever row does it."""
-    return tuple(LineageEntry("presence", p, None) for p in sorted(set(persons)))
-
-
-def message_lineage(*rooms: str) -> tuple[LineageEntry, ...]:
-    return tuple(LineageEntry("message", None, r) for r in sorted(set(rooms)))
-
-
-def lineage_json(entries: Iterable[LineageEntry]) -> list[list[str | None]]:
-    """The stored form: a sorted, de-duplicated JSON array of triples."""
-    return [list(e) for e in sorted(set(entries), key=lambda e: tuple(x or "" for x in e))]
-
-
-def room_key(platform: str, conversation_id: str) -> str:
-    return f"{platform}:{conversation_id}"
-
-
-# --- local time -----------------------------------------------------------
-
-
-def local_date(ts_ms: int, tz_name: str = LOCAL_TZ) -> str:
-    return datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(tz_name)).date().isoformat()
-
-
-def local_day_bounds(day: str, tz_name: str = LOCAL_TZ) -> tuple[int, int]:
-    """`[start, end)` of a local date, epoch ms."""
-    tz = ZoneInfo(tz_name)
-    d = date.fromisoformat(day)
-    start = datetime(d.year, d.month, d.day, tzinfo=tz)
-    end = start + timedelta(days=1)
-    return int(start.timestamp() * 1000), int(end.timestamp() * 1000)
-
-
-def days_touched(start_ms: int, end_ms: int, tz_name: str = LOCAL_TZ) -> list[str]:
-    """Every local date an interval touches, oldest first."""
-    first = date.fromisoformat(local_date(start_ms, tz_name))
-    last = date.fromisoformat(local_date(max(start_ms, end_ms), tz_name))
-    out: list[str] = []
-    d = first
-    while d <= last:
-        out.append(d.isoformat())
-        d += timedelta(days=1)
-    return out
-
-
-def iso_week(ts_ms: int, tz_name: str = LOCAL_TZ) -> str:
-    y, w, _ = datetime.fromtimestamp(ts_ms / 1000, tz=ZoneInfo(tz_name)).isocalendar()
-    return f"{y}-W{w:02d}"
-
-
-def iso_week_bounds(week: str, tz_name: str = LOCAL_TZ) -> tuple[int, int]:
-    year, w = week.split("-W")
-    monday = date.fromisocalendar(int(year), int(w), 1)
-    tz = ZoneInfo(tz_name)
-    start = datetime(monday.year, monday.month, monday.day, tzinfo=tz)
-    return int(start.timestamp() * 1000), int((start + timedelta(days=7)).timestamp() * 1000)
-
-
-def overlap_ms(a0: int, a1: int, b0: int, b1: int) -> int:
-    return max(0, min(a1, b1) - max(a0, b0))
-
-
-def utc_ms(value: datetime) -> int:
-    return int(value.astimezone(UTC).timestamp() * 1000)
-
-
-# --- citation by overlap ----------------------------------------------------
-
-
-@dataclass(frozen=True)
-class Citation:
-    """Cite kind, subject and interval because rebuilds can change row ids and exact boundaries."""
-
-    kind: str
-    subject: str
-    start_ms: int
-    end_ms: int
-
-
-@dataclass(frozen=True)
-class Resolution:
-    """A citation resolved against one build: the rows overlapping its
-    interval, or `unsupported` when none do."""
-
-    citation: Citation
-    row_ids: tuple[int, ...]
-
-    @property
-    def unsupported(self) -> bool:
-        return not self.row_ids
-
-
-def resolve_by_overlap(
-    citation: Citation, rows: Sequence[tuple[int, int, int]],
-) -> Resolution:
-    """Match overlapping intervals and treat a zero-length citation as an instant contained by
-    the row.
-    """
-    hits = [
-        rid for rid, start, end in rows
-        if (start <= citation.end_ms and end >= citation.start_ms)
-    ]
-    return Resolution(citation=citation, row_ids=tuple(sorted(hits)))
-
-
-#: The offset a cited interval is printed in: Hong Kong's, fixed.
-_CITED_TZ = timezone(timedelta(hours=8), "HKT")
-
-
-def iso(ts_ms: int) -> str:
-    """Render citation times to seconds in Hong Kong time because epoch milliseconds are hard
-    for a model to interpret.
-    """
-    return datetime.fromtimestamp(ts_ms / 1000, tz=_CITED_TZ).isoformat(timespec="seconds")
-
-
-def episode_key(subject: str, start_ms: int, end_ms: int) -> str:
-    """Key by subject and interval so equivalent rebuilt episodes retain their identity."""
-    return f"{subject}|{iso(start_ms)}/{iso(end_ms)}"
-
-
-# --- the unit rollups -------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class StaySpan:
-    """A stay as the unit rollups read it: closed, or the stay in progress
-    (`open`), with the place it is linked to in the same build."""
-
-    person_id: str
-    started_ts: int
-    ended_ts: int
-    lat: float
-    lng: float
-    radius_m: float
-    open: bool = False
-    place_kind: str | None = None
-    place_label: str | None = None
-    saved_place_id: str | None = None
-    place_id: int | None = None
-
-
-@dataclass(frozen=True)
-class Home:
-    """A member's home place in the current build (a place labelled `home`)."""
-
-    person_id: str
-    lat: float
-    lng: float
-    radius_m: float
-
-
-@dataclass(frozen=True)
-class Colocation:
-    unit: str
-    persons: tuple[str, ...]
-    valid_from_ms: int
-    valid_to_ms: int
-    lat: float
-    lng: float
-    radius_m: float
-    place_label: str | None
-    saved_place_id: str | None
-    at_home_of: tuple[str, ...]
-    homes_unknown: tuple[str, ...]
-    stay_count: int
-    open: bool
-    as_of_ms: int
-
-    @property
-    def lineage(self) -> tuple[LineageEntry, ...]:
-        return presence_lineage(*self.persons)
-
-    @property
-    def is_outing(self) -> bool:
-        """Two or more members away from EVERY member's home. A member with no
-        home place yet cannot be proved away from it, so the answer is no,
-        never a guess (fail-closed labelling)."""
-        return (
-            len(self.persons) >= 2 and not self.at_home_of and not self.homes_unknown
-        )
-
-
-@dataclass(frozen=True)
-class Outing:
-    unit: str
-    persons: tuple[str, ...]
-    valid_from_ms: int
-    valid_to_ms: int
-    lat: float
-    lng: float
-    place_label: str | None
-    saved_place_id: str | None
-    open: bool
-    as_of_ms: int
-    #: Omit geocoded areas at saved places.
-    district: str | None = None
-    city: str | None = None
-
-    @property
-    def lineage(self) -> tuple[LineageEntry, ...]:
-        return presence_lineage(*self.persons)
-
-
-def _haversine_m(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    return haversine_distance_m(lat1, lng1, lat2, lng2)
-
-
-def colocations(
-    unit: str, stays: Sequence[StaySpan], *, homes: Mapping[str, Sequence[Home]],
-    radius_m: float, min_overlap_ms: int, as_of_ms: int,
-) -> list[Colocation]:
-    """Sort stays before pairing distinct people to keep co-location results deterministic.
-    Missing home data leaves home status unknown.
-    """
-    ordered = sorted(stays, key=lambda s: (s.started_ts, s.person_id, s.ended_ts, s.lat, s.lng))
-    n = len(ordered)
-    parent = list(range(n))
-
-    def find(i: int) -> int:
-        while parent[i] != i:
-            parent[i] = parent[parent[i]]
-            i = parent[i]
-        return i
-
-    edges: list[tuple[int, int, int, int]] = []
-    # Sweep by start: only stays that started before `a` ends can overlap it.
-    for i, a in enumerate(ordered):
-        for j in range(i + 1, n):
-            b = ordered[j]
-            if b.started_ts >= a.ended_ts:
-                break
-            if a.person_id == b.person_id:
-                continue
-            lo, hi = max(a.started_ts, b.started_ts), min(a.ended_ts, b.ended_ts)
-            if hi - lo < min_overlap_ms:
-                continue
-            if _haversine_m(a.lat, a.lng, b.lat, b.lng) > radius_m:
-                continue
-            edges.append((i, j, lo, hi))
-            ri, rj = find(i), find(j)
-            if ri != rj:
-                parent[max(ri, rj)] = min(ri, rj)
-    groups: dict[int, list[tuple[int, int, int, int]]] = {}
-    for e in edges:
-        groups.setdefault(find(e[0]), []).append(e)
-    out: list[Colocation] = []
-    for root in sorted(groups):
-        group_edges = groups[root]
-        members = sorted({i for e in group_edges for i in e[:2]})
-        spans = [ordered[i] for i in members]
-        start = min(e[2] for e in group_edges)
-        end = max(e[3] for e in group_edges)
-        weights = [max(1, e[3] - e[2]) for e in group_edges]
-        total = sum(weights) * 2
-        pairs = list(zip(group_edges, weights, strict=True))
-        lat = sum((ordered[e[0]].lat + ordered[e[1]].lat) * w for e, w in pairs) / total
-        lng = sum((ordered[e[0]].lng + ordered[e[1]].lng) * w for e, w in pairs) / total
-        radius = max(_haversine_m(lat, lng, s.lat, s.lng) for s in spans)
-        persons = tuple(sorted({s.person_id for s in spans}))
-        at_home: list[str] = []
-        unknown: list[str] = []
-        for p in persons:
-            places = homes.get(p, ())
-            if not places:
-                unknown.append(p)
-                continue
-            if any(
-                _haversine_m(lat, lng, h.lat, h.lng) <= h.radius_m + radius_m
-                for h in places
-            ):
-                at_home.append(p)
-        saved = sorted({s.saved_place_id for s in spans if s.saved_place_id})
-        labels = sorted({s.place_label for s in spans if s.place_label})
-        out.append(Colocation(
-            unit=unit, persons=persons, valid_from_ms=start, valid_to_ms=end,
-            lat=lat, lng=lng, radius_m=radius,
-            place_label=labels[0] if labels else None,
-            saved_place_id=saved[0] if saved else None,
-            at_home_of=tuple(at_home), homes_unknown=tuple(unknown),
-            stay_count=len(spans),
-            open=any(ordered[e[0]].open and ordered[e[1]].open for e in group_edges),
-            # The row's OWN newest evidence, never the unit's clock: a clock
-            # stamp would rewrite every unit rollup row on every run.
-            as_of_ms=max(s.ended_ts for s in spans),
-        ))
-    return out
-
-
-def outings(found: Sequence[Colocation]) -> list[Outing]:
-    """The co-locations that are outings (`Colocation.is_outing`)."""
-    return [
-        Outing(
-            unit=c.unit, persons=c.persons, valid_from_ms=c.valid_from_ms,
-            valid_to_ms=c.valid_to_ms, lat=c.lat, lng=c.lng,
-            place_label=c.place_label, saved_place_id=c.saved_place_id,
-            open=c.open, as_of_ms=c.as_of_ms,
-        )
-        for c in found if c.is_outing
-    ]
-
-
-@dataclass(frozen=True)
-class MessageFact:
-    """One person-authored message in a unit room, as the unit rollups read
-    it. `quoted_person` is the author of the message it replies to (resolved
-    in the same room), `mentioned` the persons its mentions resolve to."""
-
-    id: int
-    person_id: str
-    room: str
-    ts: int
-    quoted_person: str | None = None
-    mentioned: tuple[str, ...] = ()
-
-
-@dataclass(frozen=True)
-class ReactionFact:
-    """One reaction by a person to a message whose author is a person."""
-
-    id: int
-    person_id: str
-    target_person: str
-    room: str
-    ts: int
-
-
-@dataclass(frozen=True)
-class SocialFact:
-    """One social item a member posted (a post, reel or story frame), as the
-    daybook reads it: the person it is recorded under and its `taken_at`."""
-
-    person_id: str
-    ts: int
-
-
-@dataclass(frozen=True)
-class SocialInput:
-    """Track each account's observation start because no recorded posts can mean no monitoring."""
-
-    items: tuple[SocialFact, ...] = ()
-    observed_from: Mapping[str, int] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
-class Daybook:
-    unit: str
-    person_id: str
-    local_date: str
-    stays: tuple[dict[str, Any], ...]
-    stay_ms: int
-    home_ms: int
-    colocation_ms: int
-    with_persons: tuple[str, ...]
-    outings: int
-    rooms: Mapping[str, int]
-    messages: int
-    reactions: int
-    valid_from_ms: int
-    valid_to_ms: int
-    as_of_ms: int
-    #: Social items taken that local day; None when the person's accounts were
-    #: not observed yet that day (not an input), 0 when observed and none.
-    items_posted: int | None = None
-
-    @property
-    def lineage(self) -> tuple[LineageEntry, ...]:
-        entries = list(message_lineage(*self.rooms))
-        if self.items_posted is not None:
-            entries.append(LineageEntry("social", self.person_id, None))
-        if self.stays or self.colocation_ms:
-            entries.extend(presence_lineage(self.person_id, *self.with_persons))
-        return tuple(entries)
-
-    @property
-    def silent(self) -> bool:
-        """Nothing posted in any room and never at home: the day a silence
-        deviation counts."""
-        return self.messages == 0 and self.reactions == 0 and self.home_ms == 0
-
-
-def daybooks(
-    unit: str, members: Sequence[str], *, stays: Sequence[StaySpan],
-    found: Sequence[Colocation], outings_found: Sequence[Outing],
-    messages: Sequence[MessageFact], reactions: Sequence[ReactionFact],
-    as_of_ms: int, tz_name: str = LOCAL_TZ, social: SocialInput | None = None,
-) -> list[Daybook]:
-    """Count outings without inferring attendance. Group posts by local publication date. None
-    means no observation coverage and zero means observed with no posts.
-    """
-    member_set = set(members)
-    social = social or SocialInput()
-    per: dict[tuple[str, str], dict[str, Any]] = {}
-
-    def slot(person: str, day: str) -> dict[str, Any]:
-        return per.setdefault((person, day), {
-            "stays": [], "stay_ms": 0, "home_ms": 0, "coloc_ms": 0,
-            "with": set(), "outings": 0, "rooms": {}, "messages": 0, "reactions": 0,
-            "items": 0, "newest": None,
-        })
-
-    def seen(row: dict[str, Any], ts: int) -> None:
-        row["newest"] = ts if row["newest"] is None else max(row["newest"], ts)
-
-    for s in stays:
-        if s.person_id not in member_set:
-            continue
-        for day in days_touched(s.started_ts, s.ended_ts, tz_name):
-            d0, d1 = local_day_bounds(day, tz_name)
-            piece = overlap_ms(s.started_ts, s.ended_ts, d0, d1)
-            if piece <= 0 and not (d0 <= s.started_ts < d1):
-                continue
-            row = slot(s.person_id, day)
-            row["stays"].append({
-                "from": max(s.started_ts, d0), "to": min(s.ended_ts, d1),
-                "place_kind": s.place_kind, "place_label": s.place_label,
-                "open": s.open,
-            })
-            row["stay_ms"] += piece
-            seen(row, min(s.ended_ts, d1))
-            if s.place_kind == "home":
-                row["home_ms"] += piece
-    for c in found:
-        for p in c.persons:
-            if p not in member_set:
-                continue
-            for day in days_touched(c.valid_from_ms, c.valid_to_ms, tz_name):
-                d0, d1 = local_day_bounds(day, tz_name)
-                piece = overlap_ms(c.valid_from_ms, c.valid_to_ms, d0, d1)
-                if piece <= 0:
-                    continue
-                row = slot(p, day)
-                row["coloc_ms"] += piece
-                seen(row, min(c.as_of_ms, d1))
-                row["with"].update(q for q in c.persons if q != p)
-    for o in outings_found:
-        for p in o.persons:
-            if p in member_set:
-                row = slot(p, local_date(o.valid_from_ms, tz_name))
-                row["outings"] += 1
-                seen(row, o.as_of_ms)
-    for m in messages:
-        if m.person_id not in member_set:
-            continue
-        row = slot(m.person_id, local_date(m.ts, tz_name))
-        row["messages"] += 1
-        row["rooms"][m.room] = row["rooms"].get(m.room, 0) + 1
-        seen(row, m.ts)
-    for r in reactions:
-        if r.person_id not in member_set:
-            continue
-        row = slot(r.person_id, local_date(r.ts, tz_name))
-        row["reactions"] += 1
-        row["rooms"].setdefault(r.room, 0)
-        seen(row, r.ts)
-    for item in social.items:
-        if item.person_id not in member_set:
-            continue
-        row = slot(item.person_id, local_date(item.ts, tz_name))
-        row["items"] += 1
-        seen(row, min(item.ts, as_of_ms))
-    last_day = local_date(as_of_ms, tz_name)
-    out: list[Daybook] = []
-    for (person, day), row in sorted(per.items()):
-        if day > last_day:
-            continue
-        d0, d1 = local_day_bounds(day, tz_name)
-        since = social.observed_from.get(person)
-        observed = since is not None and day >= local_date(since, tz_name)
-        out.append(Daybook(
-            unit=unit, person_id=person, local_date=day,
-            stays=tuple(sorted(row["stays"], key=lambda x: (x["from"], x["to"]))),
-            stay_ms=row["stay_ms"], home_ms=row["home_ms"],
-            colocation_ms=row["coloc_ms"], with_persons=tuple(sorted(row["with"])),
-            outings=row["outings"], rooms=dict(sorted(row["rooms"].items())),
-            messages=row["messages"], reactions=row["reactions"],
-            valid_from_ms=d0, valid_to_ms=d1,
-            as_of_ms=row["newest"] if row["newest"] is not None else d0,
-            items_posted=row["items"] if row["items"] or observed else None,
-        ))
-    return out
-
-
-@dataclass(frozen=True)
-class Tie:
-    unit: str
-    person_a: str
-    person_b: str
-    iso_week: str
-    replies_ab: int
-    replies_ba: int
-    mentions_ab: int
-    mentions_ba: int
-    reactions_ab: int
-    reactions_ba: int
-    colocation_ms: int
-    rooms: tuple[str, ...]
-    valid_from_ms: int
-    valid_to_ms: int
-    as_of_ms: int
-
-    @property
-    def lineage(self) -> tuple[LineageEntry, ...]:
-        entries = list(message_lineage(*self.rooms))
-        if self.colocation_ms:
-            entries.extend(presence_lineage(self.person_a, self.person_b))
-        return tuple(entries)
-
-
-def ties(
-    unit: str, members: Sequence[str], *, messages: Sequence[MessageFact],
-    reactions: Sequence[ReactionFact], found: Sequence[Colocation],
-    as_of_ms: int, tz_name: str = LOCAL_TZ,
-) -> list[Tie]:
-    """One row per pair of members per ISO week in which they interacted:
-    replies, mentions and reactions each way, and minutes co-located
-    (co-tags and play are not counted)."""
-    member_set = set(members)
-    acc: dict[tuple[str, str, str], dict[str, Any]] = {}
-
-    def bump(src: str, dst: str, ts: int, what: str, room: str | None) -> None:
-        if src == dst or src not in member_set or dst not in member_set:
-            return
-        a, b = sorted((src, dst))
-        row = acc.setdefault((a, b, iso_week(ts, tz_name)), {
-            "replies_ab": 0, "replies_ba": 0, "mentions_ab": 0, "mentions_ba": 0,
-            "reactions_ab": 0, "reactions_ba": 0, "coloc": 0, "rooms": set(), "newest": ts,
-        })
-        row["newest"] = max(row["newest"], ts)
-        row[f"{what}_{'ab' if src == a else 'ba'}"] += 1
-        if room is not None:
-            row["rooms"].add(room)
-
-    for m in messages:
-        if m.quoted_person is not None:
-            bump(m.person_id, m.quoted_person, m.ts, "replies", m.room)
-        for p in m.mentioned:
-            bump(m.person_id, p, m.ts, "mentions", m.room)
-    for r in reactions:
-        bump(r.person_id, r.target_person, r.ts, "reactions", r.room)
-    for c in found:
-        people = [p for p in c.persons if p in member_set]
-        for i, a in enumerate(people):
-            for b in people[i + 1:]:
-                cursor = c.valid_from_ms
-                while cursor < c.valid_to_ms:
-                    week = iso_week(cursor, tz_name)
-                    w0, w1 = iso_week_bounds(week, tz_name)
-                    piece = overlap_ms(c.valid_from_ms, c.valid_to_ms, w0, w1)
-                    row = acc.setdefault((a, b, week), {
-                        "replies_ab": 0, "replies_ba": 0, "mentions_ab": 0,
-                        "mentions_ba": 0, "reactions_ab": 0, "reactions_ba": 0,
-                        "coloc": 0, "rooms": set(), "newest": w0,
-                    })
-                    row["coloc"] += piece
-                    row["newest"] = max(row["newest"], min(c.as_of_ms, w1))
-                    cursor = w1
-    out: list[Tie] = []
-    for (a, b, week), row in sorted(acc.items()):
-        w0, w1 = iso_week_bounds(week, tz_name)
-        if w0 > as_of_ms:
-            continue
-        out.append(Tie(
-            unit=unit, person_a=a, person_b=b, iso_week=week,
-            replies_ab=row["replies_ab"], replies_ba=row["replies_ba"],
-            mentions_ab=row["mentions_ab"], mentions_ba=row["mentions_ba"],
-            reactions_ab=row["reactions_ab"], reactions_ba=row["reactions_ba"],
-            colocation_ms=row["coloc"], rooms=tuple(sorted(row["rooms"])),
-            valid_from_ms=w0, valid_to_ms=w1, as_of_ms=row["newest"],
-        ))
-    return out
-
-
-# --- response ---------------------------------------------------------------
-
-ResponseOutcome = Literal["open", "responded", "silent", "unanswered", "unknown"]
-
-
-@dataclass(frozen=True)
-class SendFact:
-    """One thing Nora sent in a unit room. `named` are the persons its
-    structured mentions resolve to; `intent` is the brief's intent, read from
-    the send's raw_json (None: «not recorded», never «tell»)."""
-
-    id: int
-    room: str
-    platform: str
-    conversation_id: str
-    ts: int
-    named: tuple[str, ...] = ()
-    intent: str | None = None
-    #: The turn that delivered it (raw_json `tag_id`); None is «not recorded»,
-    #: and a send with no turn is its own turn (`unquoted_follows`).
-    turn: str | None = None
-
-
-@dataclass(frozen=True)
-class ResponseEvidence:
-    """One person's response to a send: a reply quoting it, a reaction on
-    it, an edit of a reply to it, or `follow`: a message that quoted nothing
-    and is read as answering it (`unquoted_follows`)."""
-
-    send_id: int
-    person_id: str
-    ts: int
-    kind: Literal["reply", "reaction", "edit", "follow"]
-
-
-#: How long after her send an unquoted message answers it without naming her.
-FOLLOW_WINDOW_SECONDS = 120.0
-
-#: The words that name her in a message body, matched whole-word and
-#: case-insensitively (`nora.tag.is_tagged`'s rules): after the follow window
-#: a message answers her only when it names her.
-FOLLOW_NAMES: tuple[str, ...] = ("nora",)
-
-
-@dataclass(frozen=True)
-class FollowCandidate:
-    """Exclude quotes of Nora because replies count separately. A mention of someone else or a
-    quote of their message counts as directed elsewhere.
-    """
-
-    id: int
-    person_id: str
-    room: str
-    ts: int
-    names_nora: bool
-    mentions_other: bool
-
-
-def unquoted_follows(
-    sends: Sequence[SendFact], candidates: Sequence[FollowCandidate], *,
-    follow_window_ms: int,
-) -> list[ResponseEvidence]:
-    """Associate replies with sends within their windows. Start at the last part of a multipart
-    turn and align intervening responses to it.
-    """
-    by_room: dict[str, list[SendFact]] = {}
-    for s in sorted(sends, key=lambda x: (x.ts, x.id)):
-        by_room.setdefault(s.room, []).append(s)
-    last_of_turn: dict[tuple[str, str], SendFact] = {}
-    for room, room_sends in by_room.items():
-        for s in room_sends:
-            last_of_turn[(room, s.turn or f"send:{s.id}")] = s
-    out: list[ResponseEvidence] = []
-    for c in sorted(candidates, key=lambda x: x.id):
-        room_sends = by_room.get(c.room, [])
-        i = bisect_left([s.ts for s in room_sends], c.ts)
-        if i == 0:
-            continue  # nothing of hers before it in this room
-        latest = room_sends[i - 1]
-        if not (
-            c.names_nora
-            or (c.ts - latest.ts <= follow_window_ms and not c.mentions_other)
-        ):
-            continue
-        target = last_of_turn[(c.room, latest.turn or f"send:{latest.id}")]
-        out.append(ResponseEvidence(
-            send_id=target.id, person_id=c.person_id,
-            ts=max(c.ts, target.ts), kind="follow",
-        ))
-    return out
-
-
-@dataclass(frozen=True)
-class Response:
-    unit: str
-    message_id: int
-    platform: str
-    conversation_id: str
-    sent_ts: int
-    replies: int
-    reactions: int
-    edits: int
-    responders: tuple[str, ...]
-    named_persons: tuple[str, ...]
-    intent: str | None
-    outcome: ResponseOutcome
-    valid_from_ms: int
-    valid_to_ms: int
-    as_of_ms: int
-    #: Messages that quoted nothing and are read as answering it
-    #: (`unquoted_follows`): counted in `responders`, never in `replies`.
-    follows: int = 0
-
-    @property
-    def lineage(self) -> tuple[LineageEntry, ...]:
-        return message_lineage(room_key(self.platform, self.conversation_id))
-
-
-def responses(
-    unit: str, sends: Sequence[SendFact], evidence: Sequence[ResponseEvidence], *,
-    window_ms: int, as_of_ms: int,
-    platform_up: Mapping[int, bool],
-) -> list[Response]:
-    """Keep a response window open until recorded evidence proves it elapsed. Count replies,
-    reactions, edits and qualifying follows.
-    """
-    by_send: dict[int, list[ResponseEvidence]] = {}
-    for e in evidence:
-        by_send.setdefault(e.send_id, []).append(e)
-    out: list[Response] = []
-    for s in sorted(sends, key=lambda x: x.id):
-        end = s.ts + window_ms
-        inside = [e for e in by_send.get(s.id, ()) if s.ts <= e.ts <= end]
-        replies = sum(1 for e in inside if e.kind == "reply")
-        reacts = sum(1 for e in inside if e.kind == "reaction")
-        edits = sum(1 for e in inside if e.kind == "edit")
-        follows = sum(1 for e in inside if e.kind == "follow")
-        expects = s.intent == "ask" or bool(s.named)
-        outcome: ResponseOutcome
-        if inside:
-            outcome = "responded"
-        elif end > as_of_ms:
-            outcome = "open"
-        elif not expects:
-            outcome = "unanswered"
-        elif platform_up.get(s.id, False):
-            outcome = "silent"
-        else:
-            outcome = "unknown"
-        out.append(Response(
-            unit=unit, message_id=s.id, platform=s.platform,
-            conversation_id=s.conversation_id, sent_ts=s.ts,
-            replies=replies, reactions=reacts, edits=edits, follows=follows,
-            responders=tuple(sorted({e.person_id for e in inside})),
-            named_persons=tuple(sorted(set(s.named))), intent=s.intent,
-            outcome=outcome, valid_from_ms=s.ts, valid_to_ms=end,
-            # Its newest answer, else the send itself: not the clock (the
-            # outcome is what moves when the window closes).
-            as_of_ms=max((e.ts for e in inside), default=s.ts),
-        ))
-    return out
-
-
-# --- healthy sources -------------------------------------------------------
-
-
-@dataclass(frozen=True)
-class HealthRow:
-    """One `source_health` row as the proof reads it."""
-
-    source: str
-    scope: str
-    event: str
-    outcome: str
-    at_ms: int
-    detail: str = ""
-
-
-def polls_healthy(
-    rows: Sequence[HealthRow], *, scope: str, start_ms: int, end_ms: int,
-    max_gap_ms: int,
-    require_preceding: bool = False,
-) -> bool:
-    """Successful polls cover the span with no gap greater than `max_gap_ms`."""
-    polls = sorted(
-        (r for r in rows if r.source == "presence" and r.event == "poll" and r.scope == scope),
-        key=lambda r: r.at_ms,
-    )
-    inside = [r for r in polls if start_ms <= r.at_ms <= end_ms]
-    if not inside or any(r.outcome != "ok" for r in inside):
-        return False
-    before = [r for r in polls if r.at_ms < start_ms]
-    if require_preceding and (not before or before[-1].outcome != "ok"):
-        return False
-    after = [r for r in polls if r.at_ms > end_ms]
-    edge_start = before[-1].at_ms if before and before[-1].outcome == "ok" else inside[0].at_ms
-    edge_end = after[0].at_ms if after and after[0].outcome == "ok" else inside[-1].at_ms
-    points = [edge_start, *(r.at_ms for r in inside), edge_end]
-    if points[0] - start_ms > max_gap_ms or end_ms - points[-1] > max_gap_ms:
-        return False
-    return all(b - a <= max_gap_ms for a, b in pairwise(points))
-
-
-def adapter_up(
-    rows: Sequence[HealthRow], *, platform: str, start_ms: int, end_ms: int,
-    require_preceding: bool = False,
-) -> bool:
-    """An `up` reading covers the start and no reading reports an outage inside."""
-    mine = sorted(
-        (r for r in rows if r.source == platform and (
-            r.scope == "" if require_preceding else r.event == "transition"
-        )),
-        key=lambda r: r.at_ms,
-    )
-    before = [r for r in mine if r.at_ms < start_ms or (
-        not require_preceding and r.at_ms == start_ms
-    )]
-    if not before or before[-1].outcome != "up":
-        return False
-    return all(r.outcome == "up" for r in mine if before[-1].at_ms < r.at_ms <= end_ms)
-
-
-@dataclass(frozen=True)
-class Deviation:
-    """A person's pattern broke: `anomaly` (a stay scored against the
-    rhythm) or `silence` (N consecutive silent daybook days). A stimulus, not
-    a rule."""
-
-    unit: str
-    person_id: str
-    kind: Literal["anomaly", "silence"]
-    start_ms: int
-    end_ms: int
-    detail: str = ""
-
-    @property
-    def ref(self) -> str:
-        return f"deviation|{self.kind}|{self.person_id}|{self.start_ms}"
-
-
-def _only_social(book: Daybook) -> bool:
-    return bool(book.items_posted) and not (
-        book.stays or book.colocation_ms or book.outings or book.rooms
-        or book.messages or book.reactions
-    )
-
-
-def silent_runs(
-    books: Sequence[Daybook], *, person_id: str, days: int, through_date: str,
-) -> list[tuple[str, str]]:
-    """Count completed local days only. Social activity alone cannot establish when observation
-    of chat silence began.
-    """
-    mine = {b.local_date: b for b in books if b.person_id == person_id}
-    anchored = [day for day, b in mine.items() if not _only_social(b)]
-    if not anchored:
-        return []
-    first = date.fromisoformat(min(anchored))
-    last = date.fromisoformat(through_date) - timedelta(days=1)
-    runs: list[tuple[str, str]] = []
-    streak: list[date] = []
-    d = first
-    while d <= last:
-        book = mine.get(d.isoformat())
-        if book is None or book.silent:
-            streak.append(d)
-            if len(streak) == days:
-                runs.append((streak[0].isoformat(), streak[-1].isoformat()))
-        else:
-            streak = []
-        d += timedelta(days=1)
-    return runs
-
+from nora.domain.rollup_core import (
+    LOCAL_TZ as LOCAL_TZ,
+)
+from nora.domain.rollup_core import (
+    NEVER as NEVER,
+)
+from nora.domain.rollup_core import (
+    Citation as Citation,
+)
+from nora.domain.rollup_core import (
+    EventPosition as EventPosition,
+)
+from nora.domain.rollup_core import (
+    FixEvent as FixEvent,
+)
+from nora.domain.rollup_core import (
+    FoldState as FoldState,
+)
+from nora.domain.rollup_core import (
+    LineageEntry as LineageEntry,
+)
+from nora.domain.rollup_core import (
+    NoRollupBuildError as NoRollupBuildError,
+)
+from nora.domain.rollup_core import (
+    Resolution as Resolution,
+)
+from nora.domain.rollup_core import (
+    StoredCorridor as StoredCorridor,
+)
+from nora.domain.rollup_core import (
+    days_touched as days_touched,
+)
+from nora.domain.rollup_core import (
+    episode_key as episode_key,
+)
+from nora.domain.rollup_core import (
+    iso as iso,
+)
+from nora.domain.rollup_core import (
+    iso_week as iso_week,
+)
+from nora.domain.rollup_core import (
+    iso_week_bounds as iso_week_bounds,
+)
+from nora.domain.rollup_core import (
+    lineage_json as lineage_json,
+)
+from nora.domain.rollup_core import (
+    local_date as local_date,
+)
+from nora.domain.rollup_core import (
+    local_day_bounds as local_day_bounds,
+)
+from nora.domain.rollup_core import (
+    message_lineage as message_lineage,
+)
+from nora.domain.rollup_core import (
+    overlap_ms as overlap_ms,
+)
+from nora.domain.rollup_core import (
+    presence_lineage as presence_lineage,
+)
+from nora.domain.rollup_core import (
+    resolve_by_overlap as resolve_by_overlap,
+)
+from nora.domain.rollup_core import (
+    room_key as room_key,
+)
+from nora.domain.rollup_core import (
+    start_position as start_position,
+)
+from nora.domain.rollup_core import (
+    stay_from_json as stay_from_json,
+)
+from nora.domain.rollup_core import (
+    stay_to_json as stay_to_json,
+)
+from nora.domain.rollup_core import (
+    tags_sha256 as tags_sha256,
+)
+from nora.domain.rollup_core import (
+    utc_ms as utc_ms,
+)
+from nora.domain.rollup_response import (
+    FOLLOW_NAMES as FOLLOW_NAMES,
+)
+from nora.domain.rollup_response import (
+    FOLLOW_WINDOW_SECONDS as FOLLOW_WINDOW_SECONDS,
+)
+from nora.domain.rollup_response import (
+    Deviation as Deviation,
+)
+from nora.domain.rollup_response import (
+    FollowCandidate as FollowCandidate,
+)
+from nora.domain.rollup_response import (
+    HealthRow as HealthRow,
+)
+from nora.domain.rollup_response import (
+    Response as Response,
+)
+from nora.domain.rollup_response import (
+    ResponseEvidence as ResponseEvidence,
+)
+from nora.domain.rollup_response import (
+    SendFact as SendFact,
+)
+from nora.domain.rollup_response import (
+    adapter_up as adapter_up,
+)
+from nora.domain.rollup_response import (
+    polls_healthy as polls_healthy,
+)
+from nora.domain.rollup_response import (
+    responses as responses,
+)
+from nora.domain.rollup_response import (
+    silent_runs as silent_runs,
+)
+from nora.domain.rollup_response import (
+    unquoted_follows as unquoted_follows,
+)
+from nora.domain.rollup_unit import (
+    Colocation as Colocation,
+)
+from nora.domain.rollup_unit import (
+    Daybook as Daybook,
+)
+from nora.domain.rollup_unit import (
+    Home as Home,
+)
+from nora.domain.rollup_unit import (
+    MessageFact as MessageFact,
+)
+from nora.domain.rollup_unit import (
+    Outing as Outing,
+)
+from nora.domain.rollup_unit import (
+    ReactionFact as ReactionFact,
+)
+from nora.domain.rollup_unit import (
+    SocialFact as SocialFact,
+)
+from nora.domain.rollup_unit import (
+    SocialInput as SocialInput,
+)
+from nora.domain.rollup_unit import (
+    StaySpan as StaySpan,
+)
+from nora.domain.rollup_unit import (
+    Tie as Tie,
+)
+from nora.domain.rollup_unit import (
+    colocations as colocations,
+)
+from nora.domain.rollup_unit import (
+    daybooks as daybooks,
+)
+from nora.domain.rollup_unit import (
+    outings as outings,
+)
+from nora.domain.rollup_unit import (
+    ties as ties,
+)
 
 __all__ = [
     "FOLLOW_NAMES",

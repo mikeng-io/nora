@@ -393,7 +393,8 @@ class ScopeBrowserManager:
             return False
         try:
             owner = await self._tasks.get(segment)
-        except Exception:  # noqa: BLE001 - an unreadable store is never proof of ownership
+        except Exception as exc:  # noqa: BLE001 - an unreadable store is never proof of ownership
+            log.warning("browser owner lookup failed: %s", type(exc).__name__)
             return False
         return (owner is not None and owner.scope == scope
                 and owner.status == "running")
@@ -404,7 +405,8 @@ class ScopeBrowserManager:
             return None
         try:
             open_rows = await self._tasks.open_for_scope(scope, limit=20)
-        except Exception:  # noqa: BLE001 - an unreadable owner store is never a quiet scope
+        except Exception as exc:  # noqa: BLE001 - an unreadable owner store is never a quiet scope
+            log.warning("browser maintenance open-task lookup failed: %s", type(exc).__name__)
             return None
         if open_rows:
             # Check running and queued work before inserting because cleanup behind either
@@ -419,7 +421,8 @@ class ScopeBrowserManager:
         try:
             await self._tasks.enqueue(row)
             claimed = await self._tasks.try_claim_head(row.id, now=self._clock())
-        except Exception:  # noqa: BLE001 - the owner store is the boundary; it must answer
+        except Exception as exc:  # noqa: BLE001 - the owner store is the boundary; it must answer
+            log.warning("browser maintenance claim failed: %s", type(exc).__name__)
             with contextlib.suppress(Exception):
                 await self._tasks.request_cancel(row.id, now=self._clock())
             return None
@@ -450,7 +453,8 @@ class ScopeBrowserManager:
                 busy = any(
                     t.status == "running"
                     for t in await self._tasks.open_for_scope(scope, limit=20))
-            except Exception:  # noqa: BLE001 - an unreadable store is never a quiet owner
+            except Exception as exc:  # noqa: BLE001 - an unreadable store is never a quiet owner
+                log.warning("browser stop open-task lookup failed: %s", type(exc).__name__)
                 return False
             if busy:
                 return False
@@ -487,7 +491,8 @@ class ScopeBrowserManager:
                     # the binding suspect: re-verify before the next pass.
                     self._runtime.invalidate(scope)
                     return False
-        except Exception:  # noqa: BLE001 - an unanswering VM reads as "not stopped"
+        except Exception as exc:  # noqa: BLE001 - an unanswering VM reads as "not stopped"
+            log.warning("browser stop request failed: %s", type(exc).__name__)
             return False
         state = await self._runtime.state(scope=scope)
         running = bool((state.browser or {}).get("running")) \
@@ -582,7 +587,8 @@ class ScopeBrowserManager:
         """Return None for unknown browser state because an unreachable VM may still be running."""
         try:
             state = await self._runtime.state(scope=scope)
-        except Exception:  # noqa: BLE001 - an unreachable VM is "unknown", never "down"
+        except Exception as exc:  # noqa: BLE001 - an unreachable VM is "unknown", never "down"
+            log.warning("browser running state read failed: %s", type(exc).__name__)
             return None
         if (state.status is not SandboxStatus.OK
                 or not isinstance(state.browser, dict)):
