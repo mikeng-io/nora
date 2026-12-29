@@ -5,6 +5,8 @@ from __future__ import annotations
 import inspect
 import logging
 from collections.abc import Callable, Container, Iterable, Mapping, Sequence
+from copy import copy
+from dataclasses import replace
 from datetime import datetime
 from types import SimpleNamespace
 from typing import Any
@@ -27,54 +29,35 @@ from nora.agent.catalog.groups import (
     tool_names,
 )
 from nora.agent.plugins import Plugin, extend_catalogue
-from nora.agent.toolkit.clock import utc_now
-from nora.agent.toolkit.ports import (
-    DocumentPublisher,
-    RoomDirectory,
-    SocialItemsSource,
+from nora.agent.tool_deps import (
+    COLLABORATOR_FIELD_ROUTES,
+    ComputerDeps,
+    ConversationDeps,
+    LocationDeps,
+    MediaDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+    collaborators_from_kwargs,
 )
+from nora.agent.toolkit.clock import utc_now
 from nora.agent.tools import build_tool_specs
 from nora.infra.social.policy import LiveReadBudget
-from nora.memory import GraphProfileReader
 
-from ..domain.computer import ComputerToolSettings
-from ..domain.computer_events import ComputerEventStore
-from ..domain.computer_exports import ComputerExportStore
-from ..domain.computer_leases import ComputerLeases
-from ..domain.computer_sessions import ComputerSessionStore
 from ..domain.lineage import PORTAL
-from ..domain.media_join import MediaJoin
 from ..domain.models import TranscriptRow
-from ..domain.ports import (
-    BlobStore,
-    BrowserRunner,
-    ExternalFilesSource,
-    GifSource,
-    ImageGenerator,
-    MediaDescriptionStore,
-    MediaObjectStore,
-    MusicBridges,
-    PageFetcher,
-    SandboxRuntime,
-    SearchProvider,
-    SocialProvider,
-    VideoReadingStore,
-)
-from ..infra.releases import GithubReleases
-from ..infra.routes import RouteClient
+from ..domain.ports import MediaDescriptionStore
 from ..infra.version import VersionManifest
-from ..infra.vision import VisionCache, VisionClient
-from ..infra.vision.preprocess import VIDEO_CHUNK_SECONDS, VIDEO_MAX_CHUNKS
+from ..infra.vision import VisionCache
 from .computer_ctx import computer_is_ready, room_computer_scope
-from .lineage import LineagePolicy
 from .links import LinkCarry
 from .mcp import McpToolGroup, aggregate_budgeted_tools
 from .ports import ToolSpec, adapt
-from .reaction import ReactionPicker
-from .relay import Relay
 from .room import Room
 from .shelf_hook import ShelfLoader
-from .subagent_desk import SubagentDesk
 from .surface import (
     ToolScope,
     ToolShelf,
@@ -82,14 +65,32 @@ from .surface import (
     proactive_room_tools,
     withheld_social_actions,
 )
-from .video_desk import VideoDesk
-from .whereis import Circle, PresenceReader
 
 log = logging.getLogger("nora.agent.registry")
 
 # Exclude Strands-injected names from model argument checks. tool_context is fixed because the
 # adapter always passes context=True for that parameter.
 _SPECIAL_TOOL_PARAMS: frozenset[str] = frozenset({"self", "cls", "agent", "tool_context"})
+
+# Short constructor names accepted alongside the canonical per-area dataclass fields.
+_REGISTRY_ALIASES: Mapping[str, str] = {
+    "route": "route_source",
+    "vision": "vision_source",
+    "blobs": "blob_store",
+    "search": "search_source",
+    "fetch": "fetch_source",
+    "social": "social_source",
+    "presence": "presence_source",
+    "circles": "presence_circles",
+    "giphy": "giphy_source",
+    "reaction": "reaction_picker",
+}
+
+_REGISTRY_ATTR_MAP: Mapping[str, tuple[str, str]] = {
+    **{f"_{name}": route for name, route in COLLABORATOR_FIELD_ROUTES.items()},
+    **{f"_{alias}": COLLABORATOR_FIELD_ROUTES[target]
+       for alias, target in _REGISTRY_ALIASES.items()},
+}
 
 
 def _opening(description: str) -> str:
@@ -98,236 +99,139 @@ def _opening(description: str) -> str:
     return unwrapped.rstrip(".")
 
 
+def _normalize_collaborators(
+    collabs: ToolCollaborators, *, descriptions: MediaDescriptionStore | None,
+) -> ToolCollaborators:
+    """Copy map values, wire shared VisionCache and apply process-level defaults."""
+    media = collabs.media
+    # Share descriptions by content hash across turns; None keeps the cache memory-only.
+    vision_cache = media.vision_cache if media.vision_cache is not None else VisionCache(
+        store=descriptions
+    )
+    # Pass resolved model maps as copies so configuration objects stay outside the agent layer.
+    normalized_media = replace(
+        media,
+        vision_cache=vision_cache,
+        describe_models=dict(media.describe_models or {}),
+        describe_providers=dict(media.describe_providers or {}),
+        describe_max_bytes=dict(media.describe_max_bytes or {}),
+    )
+    runtime = collabs.runtime
+    # One immutable snapshot for running identity and shipped release history.
+    normalized_runtime = replace(
+        runtime,
+        clock=runtime.clock if runtime.clock is not None else utc_now,
+        versions=runtime.versions if runtime.versions is not None else VersionManifest(),
+    )
+    return replace(collabs, media=normalized_media, runtime=normalized_runtime)
+
+
+def _compute_withheld(collabs: ToolCollaborators) -> frozenset[str]:
+    """Omit tools whose required collaborators are unwired from every surface."""
+    media = collabs.media
+    comp = collabs.computer
+    mem = collabs.memory
+    social = collabs.social_web
+    conv = collabs.conversation
+    rt = collabs.runtime
+    return (
+        (frozenset() if social.social_items is not None else frozenset({"social_read"}))
+        | (frozenset() if social.social_actions is not None else SOCIAL_ACTION_TOOLS)
+        | (frozenset() if conv.observations is not None
+           else frozenset({"poll_list", "poll_read", "poll_vote", "observation_query"}))
+        | (frozenset() if comp.computer is not None else COMPUTER_TOOLS)
+        | (frozenset() if comp.browser is not None and comp.computer_admission is not None
+           and comp.browser_manager is not None else frozenset({"web_browse"}))
+        | {f"computer_{tool}" for tool, of in (
+            ("capture", comp.browser_manager),
+            ("cancel", comp.computer_admission),
+            ("session_list", comp.computer_sessions),
+        ) if of is None}
+        | (frozenset() if conv.documents is not None else DOCUMENT_TOOLS)
+        | (frozenset() if rt.subagent is not None else SUBAGENT_TOOLS)
+        | (frozenset() if media.video is not None else VIDEO_TOOLS)
+        | ({"graph_search", "graph_read"} if mem.graph_retrieval is None else set())
+        | ({"recognition_cancel"} if mem.recognition_off is None else set())
+        | (CARD_TOOLS if conv.relay is None or conv.relay.drafts is None else frozenset())
+        | GRAPH_PASS_TOOLS
+        | ({"graph_dispute"} if mem.memory_intake is None else set())
+    )
+
+
 class ToolRegistry:
     """Keep tools and budgets together. Share process-wide clients so each tag can reuse expensive
     daily catalogues."""
-    _historical = False
 
     def __init__(
-        self, *,
-        display_name: str = "",
+        self,
+        *,
+        collaborators: ToolCollaborators | None = None,
+        media: MediaDeps | None = None,
+        computer_deps: ComputerDeps | None = None,
+        location: LocationDeps | None = None,
+        memory: MemoryDeps | None = None,
+        social_web: SocialWebDeps | None = None,
+        conversation: ConversationDeps | None = None,
+        runtime: RuntimeDeps | None = None,
         # The enabled plugins' tools, `(plugin, sources)` (`nora.app.plugins.plugin_tools`).
         plugins: Sequence[tuple[Plugin, Any]] = (),
-        route: RouteClient | None = None,
-        vision: VisionClient | None = None,
-        describe_models: Mapping[str, str] | None = None,
-        describe_providers: Mapping[str, str] | None = None,
-        describe_max_bytes: Mapping[str, int] | None = None,
-        video_chunk_seconds: int = VIDEO_CHUNK_SECONDS,
-        video_max_chunks: int = VIDEO_MAX_CHUNKS,
-        media_join: MediaJoin | None = None,
-        blobs: BlobStore | None = None,
         descriptions: MediaDescriptionStore | None = None,
-        video_readings: VideoReadingStore | None = None,
-        search: SearchProvider | None = None,
-        # `web_fetch`'s ordered backends ([search] fetch_provider): None means the
-        # `search` provider serves both verbs.
-        fetch: PageFetcher | None = None,
-        # `web_fetch`'s page index (fetched_pages): None leaves every call
-        # serving straight from the provider's text with no persistence.
-        fetched_pages: Any = None,
-        social: SocialProvider | None = None,
-        presence: PresenceReader | None = None,
-        circles: Sequence[Circle] = (),
-        # Without a room sender, offline compositions must report unavailability.
-        relay: Relay | None = None,
-        # Without a directory, room enumeration and named reads cannot establish presence.
-        rooms: RoomDirectory | None = None,
-        refresher: Any = None,
-        geocoder: Any = None,
-        # Share the mobility store so derived presence uses the same lifecycle as other reads.
-        mobility: Any = None, unit_places: Any = None, map_reads: Any = None,
-        ai_peer: str = "nora",
-        unit_for: Callable[[str, str], str | None] | None = None,
-        # Disabled computer tools remain discoverable and return unavailable.
-        computer: SandboxRuntime | None = None,
-        computer_events: ComputerEventStore | None = None,
-        computer_settings: ComputerToolSettings | None = None,
-        # Sessions and leases: the session store and the process's ONE `ComputerLeases`, shared by
-        # every turn this registry builds tools for, which is what makes an in-process lock a lock.
-        computer_sessions: ComputerSessionStore | None = None,
-        computer_leases: ComputerLeases | None = None,
-        # `computer_export`'s record of what left the computer (always built
-        # by the composition root).
-        computer_exports: ComputerExportStore | None = None,
-        # `web_browse`: None while `[computer.browse]` is off.
-        browser: BrowserRunner | None = None,
-        # Scoped writes queue through the scope's FIFO. None keeps writes synchronous.
-        computer_admission: Any = None,
-        browser_manager: Any = None,
-        # Resolve DMs by person and anchor unit. Without a resolver, fail closed rather than
-        # assigning a group VM.
-        computer_scope_for: Callable[..., str] | None = None,
-        # The context block's cache invalidation: a mutating segment calls
-        # it with the scope so the next turn re-reads the machine.
-        computer_context_invalidate: Callable[[str], None] | None = None,
-        # An empty portal origin makes link export unavailable.
-        artifact_link_base: str = "",
-        clock: Callable[[], datetime] = utc_now,
-        mcp_tools: Mapping[str, McpToolGroup] | None = None, mcp_act_envelope: Any = None,
-        versions: VersionManifest | None = None,
-        releases: GithubReleases | None = None,
-        giphy: GifSource | None = None,
-        reaction: ReactionPicker | None = None,
-        music: MusicBridges | None = None,
-        image_generator: ImageGenerator | None = None,
-        image_refs_allowed: bool = False,
-        media_store: MediaObjectStore | None = None,
-        # `document_publish`/`document_read`: the document service seen through
-        # `DocumentPublisher`. `None` withholds both tools.
-        documents: DocumentPublisher | None = None,
+        # Budget, specification and execution all use the caller's same MCP allowlist.
+        mcp_tools: Mapping[str, McpToolGroup] | None = None,
+        mcp_act_envelope: Any = None,
         budget_overrides: Mapping[str, int] | None = None,
-        lineage: LineagePolicy | None = None,
-        # Scoped graph profiles for room_list.
-        profile_reader: GraphProfileReader | None = None,
-        # `social_read`'s read of the social stream's Record: `None` withholds it.
-        social_items: SocialItemsSource | None = None, social_actions: Any = None,
-        # `[subagent] enabled` (ships off): the desk the four `subagent_*` tools
-        # call. Without it the registry withholds them from every turn.
-        subagent: SubagentDesk | None = None,
-        # `[video_gen]` wired (ships off): the desk `video_create` calls, and the reference
-        # kinds its gates allow (`image`, `video`, `audio`). Without the desk the registry
-        # withholds the tool from every turn.
-        video: VideoDesk | None = None, video_ref_kinds: frozenset[str] = frozenset(),
-        # `[external_files]` (ships off): the one read-only source a shared file
-        # link is opened through; `None` answers the open `unavailable`. Its
-        # `google_account` names who the NOT_SHARED note says to share with.
-        external_files: ExternalFilesSource | None = None, google_account: str = "",
-        graph_retrieval: Any = None,
-        engagement_graph_retrieval: Any = None,
-        intention_admission: Any = None,
-        # None withholds `graph_dispute`, or `recognition_cancel` while nobody is recognised.
-        memory_intake: Any = None, recognition_off: Any = None, cards: Any = None,
-        # Typed observation reads; None withholds them, not the message Record read.
-        observations: Any = None,
-        # Shared management invocation; specs supplies the verified per-turn message.
-        room_management: Any = None,
-        content_checks: bool = True,
+        **kwargs: Any,
     ) -> None:
-        self._display_name = display_name
-        self._content_checks = content_checks
-        self._observations = observations
-        self._room_management = room_management
-        self._budget_overrides = dict(budget_overrides or {})
-        self._external_files, self._google_account = external_files, google_account
-        self._graph_retrieval = graph_retrieval
-        self._engagement_graph_retrieval = engagement_graph_retrieval
-        self._intention_admission = intention_admission
-        self._memory_intake, self._recognition_off = memory_intake, recognition_off
-        self._documents, self._cards = documents, cards
-        self._lineage = lineage
-        self._profile_reader = profile_reader
-        self._social_items, self._social_actions = social_items, social_actions
-        # Tools with missing dependencies are omitted from every surface.
-        self._withheld: frozenset[str] = (
-            (frozenset() if social_items is not None else frozenset({"social_read"}))
-            | (frozenset() if social_actions is not None else SOCIAL_ACTION_TOOLS)
-            | (frozenset() if observations is not None
-               else frozenset({"poll_list", "poll_read", "poll_vote", "observation_query"}))
-            | (frozenset() if computer is not None else COMPUTER_TOOLS)
-            | (frozenset() if browser is not None and computer_admission is not None
-               and browser_manager is not None else frozenset({"web_browse"}))
-            | {f"computer_{tool}" for tool, of in (("capture", browser_manager), (
-                "cancel", computer_admission), ("session_list", computer_sessions)) if of is None}
-            | (frozenset() if documents is not None else DOCUMENT_TOOLS)
-            | (frozenset() if subagent is not None else SUBAGENT_TOOLS)
-            | (frozenset() if video is not None else VIDEO_TOOLS)
-            | ({"graph_search", "graph_read"} if graph_retrieval is None else set())
-            | ({"recognition_cancel"} if recognition_off is None else set())
-            | (CARD_TOOLS if relay is None or relay.drafts is None else frozenset())
-            | GRAPH_PASS_TOOLS | ({"graph_dispute"} if memory_intake is None else set())
+        raw = collaborators_from_kwargs(
+            collaborators=collaborators,
+            media=media,
+            computer_deps=computer_deps,
+            location=location,
+            memory=memory,
+            social_web=social_web,
+            conversation=conversation,
+            runtime=runtime,
+            aliases=_REGISTRY_ALIASES,
+            **kwargs,
         )
-        self._subagent = subagent
-        self._video = video
-        self._video_ref_kinds = video_ref_kinds
+        deps = _normalize_collaborators(raw, descriptions=descriptions)
+        super().__setattr__("_deps", deps)
+        self._budget_overrides = dict(budget_overrides or {})
+        self._withheld = _compute_withheld(deps)
         self._plugins = tuple(plugins)
         for plugin, _sources in self._plugins:
             extend_catalogue(plugin)
-        # Leave route search discoverable without a key so it reports unavailability.
-        self._route = route
-        # Media reads require both vision and blob storage. Either missing makes media_fetch
-        # unavailable.
-        self._vision = vision
-        # Pass resolved model values to keep configuration types outside the agent layer. A modality
-        # is present only when enabled and naming a model, so absence means no describer.
-        self._describe_models = dict(describe_models or {})
-        self._describe_providers = dict(describe_providers or {})
-        # Per-modality byte ceilings for the describer, present only when the
-        # modality names one (0/None = inherit the VisionClient's shared
-        # ceiling). Same VALUE-not-object split as the two maps above.
-        self._describe_max_bytes = dict(describe_max_bytes or {})
-        # Share video chunk settings with ingest so deliberate and automatic reads cover the same
-        # portion of a clip.
-        self._video_chunk_seconds = video_chunk_seconds
-        self._video_max_chunks = video_max_chunks
-        # The SHARED media join: `transcript_read` is a transcript builder
-        # inside a tool, and it must render a photo the same way the prefill
-        # does or one prompt carries two answers about it.
-        self._media_join = media_join
-        self._blobs = blobs
-        # Share descriptions by content hash across turns. None keeps the cache memory-only.
-        self._vision_cache = VisionCache(store=descriptions)
-        # `media_fetch`'s VIDEO reading cache; None leaves every video read uncached.
-        self._video_readings = video_readings
-        # Require an injected search backend so disabled deployments never make implicit requests.
-        # No SSRF gate: Tavily fetches from its own servers, never Nora's.
-        self._search = search
-        # Without a separate fetch backend, search serves both operations.
-        self._fetch = fetch
-        self._fetched_pages = fetched_pages
-        # An unwired social bridge makes the tool unavailable without going online.
-        self._social = social
-        # Leave missing readers unavailable because there is no default source of presence fixes.
-        self._presence = presence
-        self._circles = circles
-        self._relay = relay
-        self._rooms = rooms
-        # Without live refresh, location reads can only use the last stored fix.
-        self._refresher = refresher
-        # Passed to `Whereis`, which accepts it but does not call it: `locate`
-        # answers without an address.
-        self._geocoder = geocoder
-        # Missing mobility data makes derived location unavailable.
-        self._mobility, self._unit_places, self._map_reads = mobility, unit_places, map_reads
-        # Nora's configured author id for tool calls that act as her.
-        self._ai_peer = ai_peer
-        self._unit_for = unit_for
-        self._computer = computer
-        self._computer_admission = computer_admission
-        self._browser_manager = browser_manager
-        self._computer_scope_for = computer_scope_for
-        self._computer_context_invalidate = computer_context_invalidate
-        self._computer_events = computer_events
-        self._computer_settings = computer_settings
-        self._computer_sessions = computer_sessions
-        self._computer_leases = computer_leases
-        self._computer_exports = computer_exports
-        self._browser = browser
-        self._artifact_link_base = artifact_link_base
-        self._clock = clock
-        # Budget, specification and execution all use the caller's same MCP allowlist.
         self._mcp_tools = dict(mcp_tools) if mcp_tools is not None else {}
         self._mcp_act_envelope = mcp_act_envelope
-        # One immutable snapshot for running identity and shipped release history.
-        self._versions = versions if versions is not None else VersionManifest()
-        self._releases = releases
-        self._giphy = giphy
-        # `nora.agent.reaction`: None keeps every reply exactly as written.
-        self._reaction = reaction
-        # Check Discord scope before accessing the music bridge. No bridge means unavailable.
-        self._music = music
-        # Keep image creation unavailable when generation is disabled.
-        self._image_generator = image_generator
-        self._image_refs_allowed = image_refs_allowed
-        self._media_store = media_store
-        # `_descriptions()`'s memo — process-lifetime like the shared clients' catalogues, and
-        # empty until the first catalogue renders.
+        # Memoize process-lifetime descriptions and parameter names once computed.
         self._described: dict[str, str] | None = None
-        # Memoize argument names because callable signatures are fixed for the process.
         self._param_names: dict[str, frozenset[str]] | None = None
         if self._plugins:
             # Build the surface once now, so a plugin that emits a tool it may not stops startup.
             self.tool_param_names()
+
+    def __getattr__(self, name: str) -> Any:
+        route = _REGISTRY_ATTR_MAP.get(name)
+        if route is None:
+            raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
+        deps = self.__dict__.get("_deps")
+        if deps is None:
+            raise AttributeError(f"{type(self).__name__!r} has no attribute {name!r}")
+        group_name, field_name = route
+        return getattr(getattr(deps, group_name), field_name)
+
+    def __setattr__(self, name: str, value: Any) -> None:
+        route = _REGISTRY_ATTR_MAP.get(name)
+        if route is not None:
+            group_name, field_name = route
+            deps = self.__dict__["_deps"]
+            group = getattr(deps, group_name)
+            super().__setattr__(
+                "_deps",
+                replace(deps, **{group_name: replace(group, **{field_name: value})}),
+            )
+            return
+        super().__setattr__(name, value)
 
     def budgets(self, *, allowed_mcp: frozenset[str] = frozenset()) -> Mapping[str, int]:
         """Admit only allowed MCP budgets because guard vetoes show the model every key."""
@@ -348,6 +252,7 @@ class ToolRegistry:
         """Derive terminal verbs from the same declarations as budgets. With tool choice required,
         the guard must cancel the next pass to end a turn."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.terminal)
+
     def cacheable_tools(self) -> frozenset[str]:
         """Identify successful results eligible for the graph log."""
         return frozenset(name for name, spec in NATIVE_TOOLS.items() if spec.cacheable)
@@ -355,19 +260,22 @@ class ToolRegistry:
     def with_clock(self, clock: Callable[[], datetime]) -> ToolRegistry:
         """This registry with the one injected clock swapped, for an occasion whose reads see a
         fixed instant (the historical lane's evidence time): reads as of it, no live refresh."""
-        from copy import copy
-
         scoped = copy(self)
-        scoped._clock, scoped._historical, scoped._refresher = clock, True, None
+        scoped._deps = replace(
+            self._deps,
+            runtime=replace(self._deps.runtime, clock=clock, historical=True),
+            location=replace(self._deps.location, refresher=None),
+        )
         return scoped
 
     def for_talk(self) -> ToolRegistry:
         """This registry for a live pass and for what a voice asked of it: where somebody is is
         read from the record, because a fresh reading rings their phone and takes long."""
-        from copy import copy
-
         scoped = copy(self)
-        scoped._refresher = None
+        scoped._deps = replace(
+            self._deps,
+            location=replace(self._deps.location, refresher=None),
+        )
         return scoped
 
     def withheld_tools(self) -> frozenset[str]:
@@ -379,18 +287,19 @@ class ToolRegistry:
         proactive: bool, now: datetime,
     ) -> tuple[str, ...]:
         """The acts a proactive pass could take in one room as its permits and budgets stand."""
-        unit_for = self._unit_for
+        comp, media, rt = self._deps.computer, self._deps.media, self._deps.runtime
+        unit_for = rt.unit_for
         scope = room_computer_scope(
-            self._computer_scope_for,
+            comp.computer_scope_for,
             lambda: unit_for(platform, conversation_id) if unit_for is not None else None,
             platform, conversation_id, conversation_type,
         )
         return await proactive_room_tools(
             platform=platform, conversation_id=conversation_id, proactive=proactive, now=now,
-            withheld=self._withheld, social_actions=self._social_actions,
-            social_action_tools=SOCIAL_ACTION_TOOLS, image_generator=self._image_generator,
+            withheld=self._withheld, social_actions=self._deps.social_web.social_actions,
+            social_action_tools=SOCIAL_ACTION_TOOLS, image_generator=media.image_generator,
             computer_ready=computer_is_ready(
-                scope, self._computer, self._computer_events, self._blobs),
+                scope, comp.computer, comp.computer_events, media.blob_store),
         )
 
     def read_only_tools(self) -> frozenset[str]:
@@ -405,9 +314,7 @@ class ToolRegistry:
     def _digest_lines(
         self, names: Iterable[str], *, hot: Container[str] = frozenset()
     ) -> list[str]:
-        """`- name — first sentence`, one line per name, sorted.
-
-        """
+        """Format `- name — first sentence`, one sorted line per name."""
         described = self._descriptions()
         lines = []
         for name in sorted(names):
@@ -456,8 +363,7 @@ class ToolRegistry:
 
     def _introspection_specs(self) -> tuple[ToolSpec, ...]:
         """Build uninvoked native callables for both portal descriptions and guard signatures."""
-        return build_tool_specs(
-            display_name=self._display_name,
+        turn = TurnDeps(
             store=None,
             conversation_id="catalog",
             conversation_type="group",
@@ -468,31 +374,39 @@ class ToolRegistry:
             # Include platform-specific tools because the catalog covers the deployment across
             # rooms.
             dream_adaptor="catalog",
-            # Inspect both memory surfaces so the argument table covers either deployment choice.
-            all_memory_surfaces=True,
             question="",
             context_window=40,
-            plugins=self._plugins,
+        )
+        collaborators = ToolCollaborators(
             # Supply the real generator so image_create states the deployed reference limit.
-            image_generator=self._image_generator,
+            media=MediaDeps(image_generator=self._deps.media.image_generator),
             # Supply the real social router so social_fetch/social_search name connected networks.
-            social_source=self._social,
-            content_checks=self._content_checks,
+            social_web=SocialWebDeps(social_source=self._deps.social_web.social_source),
+            # Inspect both memory surfaces so the argument table covers either deployment choice.
+            memory=MemoryDeps(all_memory_surfaces=True),
+            runtime=RuntimeDeps(
+                display_name=self._deps.runtime.display_name,
+                content_checks=self._deps.runtime.content_checks,
+            ),
+        )
+        return build_tool_specs(
+            deps=ToolDeps(turn=turn, collaborators=collaborators),
+            plugins=self._plugins,
         )
 
     @property
     def content_checks(self) -> bool:
-        return self._content_checks
+        return self._deps.runtime.content_checks
 
     @property
     def video_chunk_seconds(self) -> int:
         """Share the automatic video cutoff between Instagram tools and public summons."""
-        return self._video_chunk_seconds
+        return self._deps.media.video_chunk_seconds
 
     def param_names_in(self, platform: str) -> Mapping[str, frozenset[str]]:
         """The accepted names of a called turn there: in the portal `message_send` takes a card."""
         names = self.tool_param_names()
-        if self._cards is None or platform != PORTAL:
+        if self._deps.conversation.cards is None or platform != PORTAL:
             return names
         return {**names, "message_send": names["message_send"] | {"card"}}
 
@@ -545,7 +459,8 @@ class ToolRegistry:
         location_trusted: bool = False,
         links: LinkCarry | None = None,
         supplied_unit: str | None = None,
-        dream_adaptor: str = "", social_budget: LiveReadBudget | None = None,
+        dream_adaptor: str = "",
+        social_budget: LiveReadBudget | None = None,
         subagent_job: str = "",
         checkpoint_sink: Any = None,
         grant: frozenset[str] | None = None,
@@ -556,79 +471,47 @@ class ToolRegistry:
         commit_intentions: bool | None = None,
     ) -> tuple[ToolSpec, ...]:
         """Build room-bound tool specs before Strands adaptation."""
-        return build_tool_specs(
-            display_name=self._display_name,
-            store=store, conversation_id=conversation_id, conversation_type=conversation_type,
-            persons=persons, deliverer=deliverer, metrics=metrics,
-            room=room, route_source=self._route,
-            vision_source=self._vision, blob_store=self._blobs,
-            vision_cache=self._vision_cache, video_readings=self._video_readings,
-            describe_models=self._describe_models,
-            describe_providers=self._describe_providers,
-            describe_max_bytes=self._describe_max_bytes,
-            video_chunk_seconds=self._video_chunk_seconds,
-            video_max_chunks=self._video_max_chunks,
-            media_join=self._media_join,
-            search_source=self._search,
-            fetch_source=self._fetch, fetched_pages=self._fetched_pages,
-            plugins=self._plugins,
-            social_source=self._social,
-            presence_source=self._presence, presence_circles=self._circles,
+        turn = TurnDeps(
+            store=store,
+            conversation_id=conversation_id,
+            conversation_type=conversation_type,
+            persons=persons,
+            deliverer=deliverer,
+            metrics=metrics,
+            room=room,
+            question=question,
+            context_window=context_window,
+            transcript=transcript,
+            lookup_window=lookup_window,
+            fire_turn=fire_turn,
+            relay_turn=relay_turn,
             location_trusted=location_trusted,
-            mobility=self._mobility, unit_places=self._unit_places, map_reads=self._map_reads,
-            refresher=self._refresher,
-            geocoder=self._geocoder,
-            question=question, context_window=context_window,
-            transcript=transcript, lookup_window=lookup_window,
-            ai_peer=self._ai_peer, fire_turn=fire_turn, relay_turn=relay_turn,
-            dream_adaptor=dream_adaptor, social_budget=social_budget,
-            subagent_job=subagent_job, checkpoint_sink=checkpoint_sink,
-            grant=grant,
-            clock=self._clock, historical=self._historical,
-            unit_for=self._unit_for,
-            supplied_unit=supplied_unit,
             links=links,
-            relay=self._relay,
-            rooms=self._rooms,
-            observations=self._observations,
-            graph_retrieval=(self._engagement_graph_retrieval if engagement
-                             else self._graph_retrieval),
-            intention_admission=(
-                self._intention_admission
-                if (engagement if commit_intentions is None else commit_intentions) else None
-            ),
-            memory_intake=self._memory_intake, recognition_off=self._recognition_off,
-            cards=self._cards,
-            lineage=self._lineage,
-            profile_reader=self._profile_reader,
-            social_items=self._social_items, social_actions=self._social_actions,
-            versions=self._versions, releases=self._releases,
-            giphy_source=self._giphy,
-            reaction_picker=self._reaction,
-            computer=self._computer, computer_events=self._computer_events,
-            computer_settings=self._computer_settings,
-            computer_sessions=self._computer_sessions,
-            computer_leases=self._computer_leases,
-            computer_exports=self._computer_exports,
-            browser=self._browser,
-            computer_admission=self._computer_admission,
-            browser_manager=self._browser_manager,
-            computer_scope_for=self._computer_scope_for,
-            computer_context_invalidate=self._computer_context_invalidate,
-            artifact_link_base=self._artifact_link_base,
-            music=self._music,
-            image_generator=self._image_generator,
-            image_refs_allowed=self._image_refs_allowed,
-            media_store=self._media_store,
-            documents=self._documents,
-            subagent=self._subagent,
-            video=self._video, video_ref_kinds=self._video_ref_kinds,
-            external_files=self._external_files, google_account=self._google_account,
+            supplied_unit=supplied_unit,
+            dream_adaptor=dream_adaptor,
+            social_budget=social_budget,
+            subagent_job=subagent_job,
+            checkpoint_sink=checkpoint_sink,
+            grant=grant,
             shelf=shelf,
             on_rows=on_rows,
-            room_management=self._room_management,
             message=message,
-            content_checks=self._content_checks,
+        )
+        mem = self._deps.memory
+        turn_memory = replace(
+            mem,
+            graph_retrieval=(
+                mem.engagement_graph_retrieval if engagement else mem.graph_retrieval
+            ),
+            intention_admission=(
+                mem.intention_admission
+                if (engagement if commit_intentions is None else commit_intentions)
+                else None
+            ),
+        )
+        return build_tool_specs(
+            deps=ToolDeps(turn=turn, collaborators=replace(self._deps, memory=turn_memory)),
+            plugins=self._plugins,
         )
 
     def build(
@@ -650,7 +533,8 @@ class ToolRegistry:
         location_trusted: bool = False,
         links: LinkCarry | None = None,
         supplied_unit: str | None = None,
-        dream_adaptor: str = "", social_budget: LiveReadBudget | None = None,
+        dream_adaptor: str = "",
+        social_budget: LiveReadBudget | None = None,
         on_rows: Callable[[Sequence[TranscriptRow]], None] | None = None,
         message: Any = None,
     ) -> list[Any]:
@@ -686,7 +570,8 @@ class ToolRegistry:
         location_trusted: bool = False,
         links: LinkCarry | None = None,
         supplied_unit: str | None = None,
-        dream_adaptor: str = "", social_budget: LiveReadBudget | None = None,
+        dream_adaptor: str = "",
+        social_budget: LiveReadBudget | None = None,
         subagent_job: str = "",
         checkpoint_sink: Any = None,
         grant: frozenset[str] | None = None,
@@ -701,15 +586,17 @@ class ToolRegistry:
         """Build the resident tools, deferred shelf and catalogue from one admitted set."""
         if commit_intentions is None:
             commit_intentions = engagement and not live
+        music = self._deps.conversation.music
+        social_actions = self._deps.social_web.social_actions
         scope = ToolScope(
             platform=None if room is None else room.platform,
             dreamer=bool(dream_adaptor), grant=grant,
             tag_turn=not (fire_turn or dream_adaptor or subagent_job),
             worker=bool(subagent_job), engagement=engagement,
             proactive_social_engage=bool(
-                getattr(self._social_actions, "proactive_like_enabled", False)
+                getattr(social_actions, "proactive_like_enabled", False)
             ),
-            group_music=self._music is not None and self._music.group is not None,
+            group_music=music is not None and music.group is not None,
             live=live,
         )
         shelf = ToolShelf()
@@ -726,12 +613,12 @@ class ToolRegistry:
             commit_intentions=commit_intentions,
         )
         withheld = self._withheld | withheld_social_actions(
-            self._social_actions, subagent_job=subagent_job, dream_adaptor=dream_adaptor, room=room,
+            social_actions, subagent_job=subagent_job, dream_adaptor=dream_adaptor, room=room,
             fire_turn=fire_turn, conversation_id=conversation_id, names=SOCIAL_ACTION_TOOLS,
         )
-        if engagement and self._engagement_graph_retrieval is not None:
+        if engagement and self._deps.memory.engagement_graph_retrieval is not None:
             withheld = withheld - {"graph_search", "graph_read"}
-        if commit_intentions and self._intention_admission is not None:
+        if commit_intentions and self._deps.memory.intention_admission is not None:
             withheld = withheld - {"graph_commit"}
         loader = next(spec for spec in specs if spec.name == LOADER_TOOL)
         admitted = [
@@ -758,8 +645,7 @@ class ToolRegistry:
             shelf=shelf,
             admitted=(spec.name for spec in admitted),
             render=lambda names, hot: self._digest_lines(names, hot=hot),
-            # A shelved tool called by name loads on the spot (`ShelfLoader`'s
-            # docstring has the reasoning): without it, every direct call
+            # A shelved tool called by name loads on the spot: without it, every direct call
             # costs a failed round trip and a cache miss.
             hooks=(ShelfLoader(shelf),) if shelf else (),
         )

@@ -1,34 +1,35 @@
-"""`build_tools` forwards every parameter it accepts.
+"""`build_tools` forwards every grouped and flat collaborator argument to `build_tool_specs`.
 
-`build_tools` declares the same keyword-only parameters as `build_tool_specs`
-and hands them on by name. A parameter accepted here and dropped there is a
-caller configuring something that silently keeps its default (for example
-`describe_max_bytes`, a per-modality byte ceiling, or the video chunk geometry).
-
-Production reaches `build_tool_specs` through `ToolRegistry.build`, so the
-deployed path is not affected; every `build_tools` caller in the tree is a
-test, which is why a dropped parameter turns nothing red. This closes the class
-of defect, not one instance of it.
-
-A STATIC comparison, deliberately: calling both and diffing the tools would
-prove they produce the same NAMES, which they do either way — the difference
-only shows in behaviour one parameter at a time, which is eight tests instead
-of one and still would not catch the ninth.
+`build_tools` and `build_tool_specs` share one grouped dependency schema backed by
+`ToolDeps`, `TurnDeps`, and `ToolCollaborators`. Every declared parameter must
+forward intact, and unknown keywords must fail closed with `TypeError`.
 """
 
 from __future__ import annotations
 
 import ast
 import inspect
-from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
 
 from nora.agent import tools as tools_module
-
-ROOT = Path(__file__).resolve().parents[2]
-
-#: Accepted by `build_tools` and deliberately NOT forwarded, with the reason.
-#: Empty today; an entry here is a decision somebody has to write down.
-_NOT_FORWARDED: dict[str, str] = {}
+from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    COLLABORATOR_FIELD_ROUTES,
+    COLLABORATOR_GROUPS,
+    TURN_FIELDS,
+    ComputerDeps,
+    ConversationDeps,
+    LocationDeps,
+    MediaDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 
 
 def _kwonly(name: str) -> set[str]:
@@ -39,8 +40,8 @@ def _kwonly(name: str) -> set[str]:
     raise AssertionError(f"{name} not found")
 
 
-def _forwarded_from_build_tools() -> set[str]:
-    """The keywords `build_tools` passes into its `build_tool_specs(` call."""
+def _forwarded_from_build_tools() -> tuple[set[str], bool]:
+    """Return `(named keywords, forwards **kwargs)` passed to `build_tool_specs`."""
     tree = ast.parse(inspect.getsource(tools_module))
     for node in ast.walk(tree):
         if not (isinstance(node, ast.FunctionDef) and node.name == "build_tools"):
@@ -49,98 +50,76 @@ def _forwarded_from_build_tools() -> set[str]:
             if (isinstance(call, ast.Call)
                     and isinstance(call.func, ast.Name)
                     and call.func.id == "build_tool_specs"):
-                return {kw.arg for kw in call.keywords if kw.arg}
+                named = {kw.arg for kw in call.keywords if kw.arg}
+                has_splat = any(kw.arg is None for kw in call.keywords)
+                return named, has_splat
     raise AssertionError("build_tools does not call build_tool_specs")
 
 
 def test_build_tools_forwards_every_parameter_it_accepts() -> None:
     accepted = _kwonly("build_tools")
-    forwarded = _forwarded_from_build_tools()
+    forwarded, has_splat = _forwarded_from_build_tools()
 
-    dropped = accepted - forwarded - set(_NOT_FORWARDED)
+    dropped = accepted - forwarded
     assert not dropped, (
-        f"`build_tools` accepts {sorted(dropped)} and never passes them on, "
-        f"so a caller setting one gets the default and no error. Forward it, "
-        f"or add it to `_NOT_FORWARDED` with the reason it is accepted and "
-        f"ignored."
+        f"`build_tools` accepts {sorted(dropped)} and never passes them on to `build_tool_specs`."
     )
-
-
-#: On `build_tool_specs` and deliberately NOT on the wrapper. `build_tools` is
-#: the narrower, test-facing shape — production reaches the specs builder
-#: through `ToolRegistry.build`, which is where these are threaded from. Pinned
-#: as a LITERAL so a new divergence is a decision somebody makes rather
-#: than one that accumulates.
-_SPECS_ONLY = frozenset({
-    # `clock` is not here: `room_list` reports how long ago a room last
-    # spoke, and its tests freeze time through `build_tools`.
-    "fire_turn",
-    # DEC-316: both memory surfaces at once, for `ToolRegistry`'s
-    # introspection build (the catalog and R-99's argument table) alone.
-    "all_memory_surfaces",
-    # The third provenance, threaded from `ToolRegistry.specs` by
-    # `SubagentToolSource`. `build_tools` is the legacy wrapper no worker is built through.
-    "subagent_job",
-    # The occasion's grant ceiling, threaded the same way as `subagent_job`:
-    # only a `specs` caller (the tagger, a Dreamer, the deferred computer
-    # dispatch) carries one; a legacy `build_tools` caller has no grant.
-    "grant",
-    # The worker's progress record, where `checkpoint_update` writes;
-    # threaded the same way as `subagent_job`.
-    "checkpoint_sink",
-    "music",
-    # Release readers are wired by ToolRegistry; neither test-facing wrapper owns them.
-    "versions", "releases",
-    # `tool_load`'s shelf is stocked inside `ToolRegistry.surface()`, the only thing that knows what
-    # was deferred; with no shelf (a `build_tools` caller), `tool_load` answers `unavailable`.
-    "shelf",
-    # Nora's computer: the runtime, its audit store and bounds, threaded from the composition root
-    # through `ToolRegistry.build`; its tests build the specs directly.
-    "computer", "computer_events", "computer_settings",
-    # Its sessions and the process's one lease table,
-    # threaded the same way.
-    "computer_sessions", "computer_leases",
-    # `computer_export`'s record of what left the computer and its link's
-    # portal origin (ADR 0023), threaded the same way.
-    "computer_exports", "artifact_link_base",
-    # `web_browse`'s runner, threaded the
-    # same way as the computer runtime above; its tests build through
-    # `build_tool_specs` (tests/unit/test_web_browse_results.py).
-    "browser",
-    # The scoped computer's per-scope FIFO and task-tab manager,
-    # threaded from the composition root through `ToolRegistry.build`
-    # like `browser`; built only under `[computer.scoped]`.
-    "computer_admission", "browser_manager",
-    # What grounds a card of the portal room, threaded from the composition root through
-    # `ToolRegistry.build`; None there offers no card, as `build_tools` does.
-    "cards",
-    # The scoped pair's process-lifetime helpers, threaded the same way:
-    # the canonical-DM scope resolver and the computer block's cache
-    # invalidation, both owned by `ToolRegistry.surface`.
-    "computer_scope_for", "computer_context_invalidate",
-    # `file_fetch`'s source, threaded from the
-    # composition root through `ToolRegistry.build` like `browser`; its tests
-    # build through `build_tool_specs` (tests/unit/test_file_fetch_tool.py).
-    "external_files",
-    # `[google] account`: config value `ToolRegistry` holds and hands to
-    # `build_tool_specs` at `specs()` time, like `external_files` above.
-    "google_account",
-})
+    assert has_splat, "`build_tools` must forward `**kwargs` to `build_tool_specs`"
 
 
 def test_the_two_signatures_have_not_drifted_apart() -> None:
-    """THE POSITIVE CONTROL. The test above compares `build_tools` against its
-    own call, and both would stay green if `build_tools` lost half its
-    parameters — a smaller `accepted` set trivially satisfies a subset check.
-    This is what says the wrapper still offers what the thing it wraps does,
-    minus a list that has to be written down."""
-    accepted = _kwonly("build_tools")
-    specs = _kwonly("build_tool_specs")
+    """Both wrappers accept the exact same grouped dependency surface and reject unknown kwargs."""
+    assert _kwonly("build_tools") == _kwonly("build_tool_specs")
+    assert len(ToolDeps.declared_field_names()) > 80
+    assert set(COLLABORATOR_GROUPS) == {
+        "media", "computer", "location", "memory", "social_web", "conversation", "runtime",
+    }
+    assert TURN_FIELDS.isdisjoint(COLLABORATOR_FIELD_ROUTES)
 
-    assert (specs - accepted) == _SPECS_ONLY, (
-        f"the wrapper's coverage moved: it now omits "
-        f"{sorted(specs - accepted - _SPECS_ONLY)} and no longer omits "
-        f"{sorted(_SPECS_ONLY - (specs - accepted))}. Either forward it or "
-        f"record it in `_SPECS_ONLY` with the reason."
+
+def test_grouped_and_flat_builders_reject_unknown_arguments_and_round_trip() -> None:
+    """Unknown keywords fail closed; grouped bundles and flat kwargs construct identical deps."""
+    room = SimpleNamespace(platform="discord", conversation_id="g1", tagger=None)
+    sentinels = {
+        "media": MediaDeps(google_account="nora@example.test"),
+        "computer": ComputerDeps(artifact_link_base="https://portal.example.test"),
+        "location": LocationDeps(geocoder=object()),
+        "memory": MemoryDeps(graph_retrieval=object()),
+        "social_web": SocialWebDeps(search_source=object()),
+        "conversation": ConversationDeps(observations=object()),
+        "runtime": RuntimeDeps(display_name="Nora"),
+    }
+    grouped = ToolDeps(
+        turn=TurnDeps(
+            store=None, conversation_id="g1", conversation_type="group",
+            persons=None, deliverer=None, metrics=None, room=room,
+        ),
+        collaborators=ToolCollaborators(**sentinels),
     )
-    assert len(accepted) > 30, f"the walk went thin: {len(accepted)} params"
+    flat = ToolDeps.from_kwargs(
+        store=None, conversation_id="g1", conversation_type="group",
+        persons=None, deliverer=None, metrics=None, room=room,
+        google_account="nora@example.test",
+        artifact_link_base="https://portal.example.test",
+        geocoder=sentinels["location"].geocoder,
+        graph_retrieval=sentinels["memory"].graph_retrieval,
+        search_source=sentinels["social_web"].search_source,
+        observations=sentinels["conversation"].observations,
+        display_name="Nora",
+    )
+    assert grouped.google_account == flat.google_account == "nora@example.test"
+    assert grouped.artifact_link_base == flat.artifact_link_base == "https://portal.example.test"
+    assert grouped.geocoder is flat.geocoder
+    assert grouped.graph_retrieval is flat.graph_retrieval
+    assert grouped.search_source is flat.search_source
+    assert grouped.observations is flat.observations
+    assert grouped.display_name == flat.display_name == "Nora"
+
+    with pytest.raises(TypeError, match="unexpected tool collaborator"):
+        ToolRegistry(not_a_real_tool_dep=True)
+    with pytest.raises(TypeError, match="unexpected tool collaborator"):
+        tools_module.build_tools(
+            store=None, conversation_id="g1", conversation_type="group",
+            persons=None, deliverer=None, metrics=None, room=room,
+            not_a_real_tool_dep=True,
+        )

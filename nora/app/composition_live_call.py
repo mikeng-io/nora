@@ -8,6 +8,8 @@ import importlib
 from typing import Any
 from urllib.parse import unquote
 
+import nora.calls as calls_area
+import nora.conversation as conversation_area
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_recognition import face_references
 from nora.domain.in_view import may_mean
@@ -34,19 +36,18 @@ def build_live_passes(
 ) -> Any:
     """The private door's line for live calls, which nobody may open while they are off."""
     settings = cfg.live_call
-    conversation = importlib.import_module("nora.conversation")
 
     async def may_write(person_id: str) -> bool:
         unit = policy.registry.primary_unit()
         if unit is None:
             raise LookupError("no unit holds a portal room")
-        return bool(await conversation.holds_direct(access, unquote(unit.key), person_id))
+        return bool(await conversation_area.holds_direct(access, unquote(unit.key), person_id))
 
     async def name_of(person_id: str) -> str | None:
         person = await access.person(person_id)
         return person.display_name if person else None
 
-    return importlib.import_module("nora.calls").wire.passes(
+    return calls_area.wire.passes(
         settings, engine=engine, access=access, policy=policy, records=records, metrics=metrics,
         owe=functools.partial(enqueue_portal_turn, store=SqlBridgeStore(engine)),
         may_write=may_write,

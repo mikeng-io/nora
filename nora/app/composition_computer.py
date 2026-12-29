@@ -4,11 +4,11 @@
 
 from __future__ import annotations
 
-import importlib
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
+import nora.computer as computer_area
 from nora.domain.computer_vms import ScopedEndpoint
 
 
@@ -36,7 +36,7 @@ async def build_computer(
 ) -> ComputerWiring:
     """Build stores before scoped runtime and context. Defer forward references until use and
     register acquisitions as ownership grows."""
-    wire = importlib.import_module("nora.computer").wire
+    wire = computer_area.wire
     stores = wire.stores(cfg=cfg, engine=engine, metrics=metrics)
     scoped = await wire.scoped(
         allowlist=allowlist, access=access,

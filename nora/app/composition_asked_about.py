@@ -5,11 +5,14 @@ reads it."""
 from __future__ import annotations
 
 import functools
-import importlib
 from collections.abc import Callable
 from typing import Any
 from urllib.parse import unquote
 
+import nora.documents as documents_area
+import nora.location as location_area
+import nora.memory as memory_area
+import nora.people as people_area
 from nora.app.audience import AudienceHistory
 from nora.conversation import about_names, about_reader
 from nora.domain.asked_about import AboutNames, AboutReads
@@ -28,10 +31,10 @@ def door_names(
     whose store is not there raises when asked."""
     owners: dict[Any, AboutNames] = {}
     if people is not None:
-        owners["person"] = _area("people").asked_about(
+        owners["person"] = people_area.wire.asked_about(
             people, primary_unit=primary_unit, screen=screen).names
     if places is not None:
-        owners["place"] = _area("location").asked_about(
+        owners["place"] = location_area.wire.asked_about(
             places, primary_unit=primary_unit, screen=screen).names
     if topology is not None and authority is not None:
         rows, papers = _owners(graph, documents, bindings, topology, authority, primary_unit,
@@ -51,7 +54,7 @@ def turn_reads(
         return None
     viewer_access = functools.partial(
         viewer_scopes, topology=managed.topology, authority=managed.authority)
-    graph = _area("memory").graph_query_engine(
+    graph = memory_area.wire.graph_query_engine(
         engine, access, lineage, viewer_access=viewer_access)
 
     def primary_unit() -> str | None:
@@ -60,11 +63,10 @@ def turn_reads(
 
     rows, papers = _owners(graph, documents, managed.bindings, managed.topology,
                            managed.authority, primary_unit, screen)
-    location = _area("location")
-    people = _area("people").asked_about(
-        _area("people").door_people(engine, managed, room_label=lambda _platform, _key: "").reach,
+    people = people_area.wire.asked_about(
+        people_area.wire.door_people(engine, managed, room_label=lambda _platform, _key: "").reach,
         primary_unit=primary_unit, screen=screen)
-    places = location.asked_about(
+    places = location_area.wire.asked_about(
         _places(cfg, metrics, engine, access, managed, policy),
         primary_unit=primary_unit, screen=screen)
     owners: dict[Any, Any] = {
@@ -75,7 +77,7 @@ def turn_reads(
 
 def _places(cfg: Any, metrics: Any, engine: Any, access: Any, managed: Any, policy: Any) -> Any:
     """The saved places a person's map shows them."""
-    location = _area("location")
+    location = location_area.wire
     return location.door_places(
         engine, positions=location.positions_store(cfg, engine, metrics, access),
         member_units=access.member_units, bindings=managed.bindings,
@@ -91,7 +93,7 @@ def map_reads(
     """What her position tools read in a person's own web chat; None without managed identity."""
     if managed is None:
         return None
-    location, memory = _area("location"), _area("memory")
+    location, memory = location_area.wire, memory_area.wire
     return location.map_reads(
         location.past_days(cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
         store=location.positions_store(cfg, engine, metrics, access),
@@ -102,20 +104,16 @@ def map_reads(
         grounds=_places(cfg, metrics, engine, access, managed, policy).grounds)
 
 
-def _area(name: str) -> Any:
-    return importlib.import_module(f"nora.{name}").wire
-
-
 def _owners(
     graph: Any, documents: DocumentStore | None, bindings: BindingStore,
     topology: TopologySource, authority: AuthorityService,
     primary_unit: Callable[[], str | None], screen: Callable[[str], str | None],
 ) -> tuple[Any, Any]:
     """Memory's and documents' readers, each None without its store."""
-    rows = None if graph is None else _area("memory").asked_about(
+    rows = None if graph is None else memory_area.wire.asked_about(
         graph, bindings=bindings, screen=screen, primary_unit=primary_unit,
         viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority))
-    papers = None if documents is None else _area("documents").asked_about(
+    papers = None if documents is None else documents_area.wire.asked_about(
         documents, screen=screen, named_rooms=functools.partial(
             named_viewable_rooms, topology=topology, authority=authority))
     return rows, papers

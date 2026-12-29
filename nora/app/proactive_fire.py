@@ -12,11 +12,10 @@ from functools import partial
 from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
-from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.agent.surface import call_request_tools
+from nora.agent.surface import ToolSurface, call_request_tools
 from nora.app.proactive_poller import ClaimStore
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.audience import PROACTIVE
@@ -30,9 +29,8 @@ from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.domain.ports import LinkPreviewSource, PlatformAdapter, RecordStore, RosterSource
 from nora.domain.quote_window import QuoteWindow
 from nora.engagement.documents_context import DocumentsContextReader
-from nora.engagement.mentions import MentionRenderer
 from nora.engagement.self_presence import PresenceReader
-from nora.engagement.stages import deliver, invoke
+from nora.engagement.stages import deliver, invoke, turn
 from nora.memory import (
     ACTED_INSTEAD,
     RECHECK_UNAVAILABLE,
@@ -344,21 +342,19 @@ class ProactiveFire:
             time.perf_counter(), room_members=await room.access.room_refs(platform, room_id),
             presence=presence,
         )
-        return await MentionRenderer(
-            display_name=agent.display_name, access=room.access, self_ids=self_ids,
+        return await turn.rehydrate_mentions(
+            ctx=ctx, display_name=agent.display_name, access=room.access, self_ids=self_ids,
             metrics=agent.metrics, content_checks=agent.registry.content_checks,
-        ).rehydrate(ctx)
+        )
 
-    async def _turn(
+    async def _prepare_room_scope(
         self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
-        doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
-        ending: _Ending,
-    ) -> None:
+        identity: PlatformIdentity,
+    ) -> tuple[TagContext, Room, PassScope, _ReplyAdmission]:
+        """Resolve room documents, live roster, reading scope and reply admission."""
         agent, room = self._agent, self._room
-        registry, message = agent.registry, ctx.message
-        target = message.target()
+        target = ctx.message.target()
         platform, room_id = target.platform, target.conversation_id
-        now = self._clock().astimezone()
         policy_room = room.policy.conversation(platform, room_id)
         grant = None
         if (room.documents is not None and policy_room is not None
@@ -388,64 +384,111 @@ class ProactiveFire:
                 self._still_shown, target, destination_room, destination_room.asked, scope, live,
             ),
         )
+        return ctx, destination_room, scope, admission
+
+    async def _build_turn_prompt(
+        self, *, claim: ProactiveClaim, ctx: TagContext, doctrine: Doctrine,
+        adapter: PlatformAdapter, identity: PlatformIdentity, destination_room: Room,
+        scope: PassScope, admission: _ReplyAdmission, ending: _Ending, now: datetime,
+    ) -> tuple[deliver.DeliveryHandle, ToolSurface, str] | None:
+        """Build delivery handle, tool surface and assembled prompt; None if held or gone."""
+        agent, room = self._agent, self._room
+        registry, message = agent.registry, ctx.message
+        target = message.target()
+        platform, room_id = target.platform, target.conversation_id
+        handle = deliver.build(
+            store=room.records, adapter=adapter, target=target, doctrine=doctrine,
+            canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
+            conversation_id=room_id, budgets=registry.budgets(),
+            terminal=registry.terminal_tools(), metrics=agent.metrics, audience=PROACTIVE,
+            here=shown_room(ctx), param_names=registry.tool_param_names(),
+            cacheable_tools=registry.cacheable_tools(), tool_call_log_store=agent.tool_call_log,
+            reasoning_strip_store=agent.reasoning_strip, send_permitted=admission.allowed,
+            composer=turn.outbound_composer(
+                platform=platform, conversation_id=room_id, metrics=agent.metrics,
+                access=room.access, rosters=room.rosters, preview_source=room.previews,
+                content_checks=registry.content_checks,
+            ),
+            content_checks=registry.content_checks,
+        )
+        policy_room = room.policy.conversation(platform, room_id)
+        # A promise a voice asked for is kept with no more than that request had.
+        aloud = await self._claims.asked_aloud(claim.due)
+        turn_registry = registry.for_talk() if aloud else registry
+        surface = turn_registry.surface(
+            store=room.records, conversation_id=room_id,
+            conversation_type=message.conversation_type, persons=room.persons,
+            deliverer=handle.deliverer, metrics=agent.metrics, room=destination_room,
+            transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
+            location_trusted=bool(policy_room and policy_room.location), links=handle.links,
+            supplied_unit=claim.due.unit, defer=agent.defer_tools, message=message,
+            engagement=True, grant=call_request_tools() if aloud else None,
+        )
+        floor = engagement_floor(
+            ctx, display_name=agent.display_name, tagger_name="", now=now,
+            context_window=agent.context_window, catalogue=surface.prompt_catalogue,
+            proactive_event=True, due=True,
+        )
+        assembled = await self._assembler.assemble(
+            "proactive", ProactiveInput(
+                claim.due.intention, eligible_at=claim.due.eligible_at, witness=claim.due.witness,
+            ), floor, scope, now,
+        )
+        if not assembled.intention_visible:
+            if assembled.witness_gone:  # A later item makes it due again.
+                await record_pass_silence(reason=WITNESS_GONE)
+                return None
+            if assembled.status == "unavailable":
+                raise LookupError("Due intention or trigger could not be read")
+            log.info("Proactive occurrence held back: its room may not be shown it now")
+            ending.held = True
+            note_pass_end("held")
+            return None
+        seed_pass_shown(assembled.shown)
+        return handle, surface, assembled.render()
+
+    async def _record_turn_outcome(
+        self, *, handle: deliver.DeliveryHandle, admission: _ReplyAdmission,
+        platform: str, ok: bool, reason: str | None, trace: Any,
+    ) -> None:
+        """Record proactive delivery, silence or pass-end status after invocation."""
+        await record_pass_failure(timed_out=trace.outcome == "timeout")
+        if handle.deliverer.delivered:
+            self._agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
+        elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
+                and (not handle.deliverer.attempted
+                     or handle.deliverer.last_outcome == STOPPED)):
+            await record_pass_silence(reason=handle.deliverer.last_outcome or None)
+            if not handle.deliverer.called:
+                self._agent.metrics.inc("nora_proactive_silence_total", platform=platform)
+        else:
+            note_pass_end(
+                (trace.outcome or "error") if not ok else
+                reason if reason in deliver.BUDGET_STOP_REASONS else "held"
+            )
+
+    async def _turn(
+        self, claim: ProactiveClaim, ctx: TagContext, authority: ActAuthority,
+        doctrine: Doctrine, adapter: PlatformAdapter, identity: PlatformIdentity,
+        ending: _Ending,
+    ) -> None:
+        agent = self._agent
+        now = self._clock().astimezone()
+        platform = ctx.message.platform
+        ctx, destination_room, scope, admission = await self._prepare_room_scope(
+            claim, ctx, authority, identity,
+        )
         with act_pass(authority, self._acts) as active:
             active.woken_by = {"due": 1}
             try:
-                handle = deliver.build(
-                    store=room.records, adapter=adapter, target=target, doctrine=doctrine,
-                    canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
-                    conversation_id=room_id, budgets=registry.budgets(),
-                    terminal=registry.terminal_tools(),
-                    metrics=agent.metrics, audience=PROACTIVE, here=shown_room(ctx),
-                    param_names=registry.tool_param_names(),
-                    cacheable_tools=registry.cacheable_tools(),
-                    tool_call_log_store=agent.tool_call_log,
-                    reasoning_strip_store=agent.reasoning_strip, send_permitted=admission.allowed,
-                    composer=OutboundComposer(
-                        platform=platform, conversation_id=room_id, metrics=agent.metrics,
-                        access=room.access, roster_source=room.rosters.get(platform),
-                        preview_source=room.previews, content_checks=registry.content_checks,
-                    ),
-                    content_checks=registry.content_checks,
+                built = await self._build_turn_prompt(
+                    claim=claim, ctx=ctx, doctrine=doctrine, adapter=adapter,
+                    identity=identity, destination_room=destination_room, scope=scope,
+                    admission=admission, ending=ending, now=now,
                 )
-                policy_room = room.policy.conversation(platform, room_id)
-                # A promise a voice asked for is kept with no more than that request had.
-                aloud = await self._claims.asked_aloud(claim.due)
-                registry = registry.for_talk() if aloud else registry
-                surface = registry.surface(
-                    store=room.records, conversation_id=room_id,
-                    conversation_type=message.conversation_type, persons=room.persons,
-                    deliverer=handle.deliverer, metrics=agent.metrics,
-                    room=destination_room,
-                    transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
-                    location_trusted=bool(policy_room and policy_room.location), links=handle.links,
-                    supplied_unit=claim.due.unit, defer=agent.defer_tools,
-                    message=message, engagement=True,
-                    grant=call_request_tools() if aloud else None,
-                )
-                floor = engagement_floor(
-                    ctx, display_name=agent.display_name, tagger_name="", now=now,
-                    context_window=agent.context_window, catalogue=surface.prompt_catalogue,
-                    proactive_event=True, due=True,
-                )
-                assembled = await self._assembler.assemble(
-                    "proactive", ProactiveInput(
-                        claim.due.intention, eligible_at=claim.due.eligible_at,
-                        witness=claim.due.witness,
-                    ), floor, scope, now,
-                )
-                if not assembled.intention_visible:
-                    if assembled.witness_gone:  # A later item makes it due again.
-                        await record_pass_silence(reason=WITNESS_GONE)
-                        return
-                    if assembled.status == "unavailable":
-                        raise LookupError("Due intention or trigger could not be read")
-                    log.info("Proactive occurrence held back: its room may not be shown it now")
-                    ending.held = True
-                    note_pass_end("held")
+                if built is None:
                     return
-                seed_pass_shown(assembled.shown)
-                prompt = assembled.render()
+                handle, surface, prompt = built
                 ok, _, reason, _, trace = await invoke.run(
                     runner=agent.runner, doctrine=doctrine, tools=surface.tools, pre_fill=[],
                     guard=handle.guard, tool_call_log=handle.tool_call_log,
@@ -454,18 +497,10 @@ class ProactiveFire:
                     ctx=ctx, timeout_seconds=agent.timeout_seconds, metrics=agent.metrics,
                     audience=PROACTIVE,
                 )
-                await record_pass_failure(timed_out=trace.outcome == "timeout")
-                if handle.deliverer.delivered:
-                    agent.metrics.inc("nora_proactive_spoke_total", platform=platform)
-                elif (ok and reason not in deliver.BUDGET_STOP_REASONS and not admission.withheld
-                        and (not handle.deliverer.attempted
-                             or handle.deliverer.last_outcome == STOPPED)):
-                    await record_pass_silence(reason=handle.deliverer.last_outcome or None)
-                    if not handle.deliverer.called:
-                        agent.metrics.inc("nora_proactive_silence_total", platform=platform)
-                else:
-                    note_pass_end((trace.outcome or "error") if not ok else
-                                  reason if reason in deliver.BUDGET_STOP_REASONS else "held")
+                await self._record_turn_outcome(
+                    handle=handle, admission=admission, platform=platform,
+                    ok=ok, reason=reason, trace=trace,
+                )
             finally:
                 ending.held = ending.held or admission.held
                 ending.lost = await record_pass_lost_tools()

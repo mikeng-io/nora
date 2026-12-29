@@ -6,6 +6,7 @@ from __future__ import annotations
 import importlib
 from typing import Any
 
+import nora.music as music_area
 from nora.app.composition_notifications import device_loops
 from nora.app.connecting import connecting
 from nora.app.given_keys import OutsideCustody
@@ -18,10 +19,10 @@ def area_loops(
     rosters: Any, registry: Any, custody: OutsideCustody | None = None,
 ) -> tuple[Any, ...]:
     """Each has a `run` that goes on until it is cancelled or has nothing more to do."""
-    music = importlib.import_module("nora.music").wire.fetching(engine, blobs=blobs)
+    music = music_area.wire.fetching(engine, blobs=blobs)
     # A small copy goes with its original also where none are made any more, so that this one runs
     # hangs on custody alone.
-    copies = None if blobs is None else importlib.import_module("nora.media.wire").small_copies(
+    copies = None if blobs is None else importlib.import_module("nora.media").wire.small_copies(
         engine, blobs=blobs, social_off=access.social_off_ids, metrics=metrics,
         making=cfg.media.small_copies)
     return (music, RoomRounds(policy, rosters), connecting(cfg, engine, registry, custody),

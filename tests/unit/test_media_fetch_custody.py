@@ -463,11 +463,15 @@ def test_the_video_reading_cache_is_wired_from_composition_to_the_tool():
     uncached), and the registry must forward it to `media_fetch`. Read from
     source, because a test that built its own registry would be true by
     construction."""
+    from nora.agent.registry import ToolRegistry
+
     root = Path(__file__).resolve().parents[2]
     composition = (root / "nora" / "app" / "composition_agent.py").read_text()
-    registry = (root / "nora" / "agent" / "registry.py").read_text()
-    assert '"video_readings": SqlVideoReadingStore(engine)' in composition
-    assert "video_readings=self._video_readings" in registry
+    assert "video_readings=SqlVideoReadingStore(engine)" in composition
+    sentinel = object()
+    registry = ToolRegistry(video_readings=sentinel)
+    assert registry._video_readings is sentinel
+    assert registry._deps.media.video_readings is sentinel
 
 @pytest.mark.parametrize("change", [
     "model", "provider", "chunk_seconds", "prompt", "encode", "reasoning_effort",

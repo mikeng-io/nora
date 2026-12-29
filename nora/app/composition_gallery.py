@@ -6,6 +6,7 @@ import importlib
 from collections.abc import Callable
 from typing import Any
 
+import nora.memory as memory_area
 from nora.app.composition_attachments import room_rules
 from nora.app.composition_recognition import face_references, room_picture_names
 from nora.conversation import LineFileReads
@@ -20,7 +21,8 @@ def door_gallery(
     """The gallery, once given the portal's member access and the reads of a direct line's files,
     which alone say what of a direct room is shown and open it whole. `beside` opens connections
     next to the requests' pool: a write there asks that pool who the person is while it is open."""
-    media, memory = (importlib.import_module(f"nora.{area}").wire for area in ("media", "memory"))
+    # Kept dynamic while `nora.media` stays outside strict mypy's package target.
+    media, memory = importlib.import_module("nora.media").wire, memory_area.wire
     access = shared.managed.access
     references = face_references(cfg, engine, access)
     writes = None if references is None else beside("nora_public_door_faces", 1)

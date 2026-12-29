@@ -56,7 +56,7 @@ def test_outside_flags_equal_the_reviewed_inventory():
 def test_outside_provider_reads_require_an_outside_flag():
     from nora.agent.tool_deps import ToolDeps
 
-    assert set(ToolDeps.__dataclass_fields__) >= OUTSIDE_SOURCES | LOCAL_SOURCES
+    assert ToolDeps.declared_field_names() >= OUTSIDE_SOURCES | LOCAL_SOURCES
     assert not OUTSIDE_SOURCES & LOCAL_SOURCES
     found = set()
     missing = set()

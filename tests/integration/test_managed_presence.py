@@ -485,7 +485,7 @@ async def location(case):
             RegistrationScope(policy, None, access=access), RuntimeRevisions({}, policy, None),
         )
         store = SelectedPresenceStore(case.engine, access=access, registration=registration)
-        deps = ToolDeps(store=None, conversation_id="generated-location-room",
+        deps = ToolDeps.from_kwargs(store=None, conversation_id="generated-location-room",
             conversation_type="group",
             persons=access.persons_view(), deliverer=None, metrics=Metrics(),
             room=room, supplied_unit=unit, presence_source=store,

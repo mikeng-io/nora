@@ -19,13 +19,11 @@ from nora.access import IdentityAccess
 from nora.agent import step_watch
 from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
-from nora.agent.outbound import OutboundComposer
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.reply_access import Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
-from nora.agent.surface import turn_reach
-from nora.agent.toolkit.results import send_message_text
+from nora.agent.surface import ToolSurface, turn_reach
 from nora.domain import audience as audience_names
 from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
@@ -58,11 +56,10 @@ from nora.policy import Policy
 from nora.tag import Debounce
 
 from .graph_context import EngagementGraph
-from .mentions import MentionRenderer
 from .portal_records import PortalRoomRecords, note_prompt
 from .run_again import RunAgain
 from .slots import ConversationSlots, Key
-from .stages import admission, command, deliver, indicate, invoke
+from .stages import admission, command, deliver, indicate, invoke, turn
 from .stages.admission import Admission
 from .stages.indicate import Indicator
 from .stages.invoke import AgentRunner
@@ -80,6 +77,33 @@ _WITHOUT_REACTIONS = frozenset({PORTAL, "telegram"})
 _ENGAGEMENT_METRIC_OUTCOMES: frozenset[str] = (
     VALID_OUTCOMES - {TOOL_DELIVERY_OUTCOME}
 ) | {"message_send", "unattributed"}
+
+
+@dataclasses.dataclass
+class _TurnState:
+    """Mutable turn fields read by `finally` even when setup fails before invocation."""
+
+    started: float
+    llm_elapsed: float = 0.0
+    delivered: bool = False
+    stop_reason: str | None = None
+    completed: bool = False
+    failure_reason: str | None = None
+    handle: deliver.DeliveryHandle | None = None
+    trace: TagTrace | None = None
+    convo: Any = None
+
+
+@dataclasses.dataclass(frozen=True)
+class _PreparedTurn:
+    """Resolved prompt, doctrine and tool surface ready for `invoke.run`."""
+
+    ctx: TagContext
+    doctrine: Any
+    handle: deliver.DeliveryHandle
+    surface: ToolSurface
+    pre_fill: list[dict[str, Any]]
+    tag_message: str
 
 
 def _turn_failure_reason(
@@ -449,276 +473,260 @@ class EngagementPipeline:
             reasoning_strip_store=self._reasoning_strip_store,
             tool_call_log_store=self._tool_call_log_store)
 
+    async def _prepare_turn(
+        self, *, request: EngagementRequest, identity: Any, indicator: Indicator | None,
+        adapter: Any, again: RunAgain, act_scope: ExitStack, state: _TurnState,
+    ) -> _PreparedTurn:
+        """Assemble context, open pass scope, build delivery handle, surface and prompt."""
+        msg = request.message
+        ctx = await self._context.assemble(request=request)
+        # Resolve mention placeholders before rendering or the model sees replacement chars.
+        ctx = await turn.rehydrate_mentions(
+            ctx=ctx, display_name=self._display_name, access=self._access,
+            self_ids=frozenset(getattr(identity, "aliases", ())),
+            metrics=self._metrics, content_checks=self._tool_registry.content_checks,
+        )
+        doctrine = self._doctrine_store.get(applies_to="tag")
+        acts = getattr(self._record_store, "delivery_acts", None)
+        if acts is not None:
+            act_scope.enter_context(acts.pass_scope(
+                ctx, "called", getattr(self._runner, "model_id", ""), doctrine.sha256,
+            ))
+        log.info(
+            "tag start (tag_id=%s conversation_id=%s sender_id=%s person_id=%s "
+            "doctrine_sha256=%s doctrine_versions=%s)",
+            request.tag_id, *_turn_ids(msg, ctx), doctrine.sha256, doctrine.versions(),
+        )
+        # The guard and tool surface use the same allowlist to keep MCP names private.
+        convo = self._policy.conversation(msg.platform, msg.conversation_id)
+        state.convo = convo
+        allowed_mcp, grant, occasion = turn_reach(msg, convo)
+        # Default to withholding location data unless this conversation is trusted.
+        location_trusted = convo.location if convo is not None else False
+        handle = deliver.build(
+            store=self._record_store, adapter=adapter or self._adapter_for(msg.platform),
+            target=msg.target(), send_permitted=again.allowed,
+            doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
+            # Use this platform's resolved primary ID to identify Nora on outbound records.
+            nora_sender_id=identity.primary, conversation_id=msg.conversation_id,
+            budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
+            terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
+            param_names=self._tool_registry.param_names_in(msg.platform),
+            audience=audience_names.TAG, here=shown_room(ctx),
+            cacheable_tools=self._tool_registry.cacheable_tools(),
+            tool_call_log_store=self._tool_call_log_store,
+            reasoning_strip_store=self._reasoning_strip_store,
+            composer=turn.outbound_composer(
+                platform=msg.platform, conversation_id=msg.conversation_id,
+                metrics=self._metrics, access=self._access, rosters=self._rosters,
+                preview_source=self._preview_source,
+                content_checks=self._tool_registry.content_checks,
+            ),
+            # Abstain outside narrow matches rather than steering an unrelated request.
+            forced_first_tool=route_intent(msg.body),
+            # Settle progress on delivery because the final model call may finish much later.
+            on_delivered=indicate.DeliverySettler(indicator=indicator, spawn=self._spawn),
+            content_checks=self._tool_registry.content_checks,
+        )
+        state.handle = handle
+        again.handle = handle
+        # Share a lazy roster across tools so unused membership reads cost no platform call.
+        room = Room(
+            platform=msg.platform, conversation_id=msg.conversation_id,
+            roster_source=self._rosters.get(msg.platform), access=self._access,
+            tagger=ctx.tagger, self_ids=frozenset(getattr(identity, "aliases", ())),
+            trigger_message_ids=trigger_message_ids(
+                ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
+            ),
+        )
+        registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
+        surface = registry.surface(
+            defer=self._defer_tools, occasion=occasion, grant=grant,
+            store=self._tool_store(msg), conversation_id=msg.conversation_id,
+            conversation_type=msg.conversation_type, persons=self._access.persons_view(),
+            deliverer=handle.deliverer, room=room, question=render_file_links(msg.body),
+            message=msg, context_window=self._context_window, metrics=self._metrics,
+            transcript=ctx.transcript, engagement=True, allowed_mcp=allowed_mcp,
+            location_trusted=location_trusted,
+            # Share the link carrier so delivery can restore links earned by this turn's tools.
+            links=handle.links,
+        )
+        tagger_name = (ctx.tagger.name if ctx.tagger is not None
+                       else msg.sender_name or sanitize_unmapped(msg.sender_id))
+        now = (self._clock or local_now)().astimezone()
+        floor = engagement_floor(
+            ctx, display_name=self._display_name, tagger_name=tagger_name, now=now,
+            context_window=self._context_window, catalogue=surface.prompt_catalogue,
+        )
+        pre_fill, tag_message, shown = await self.called_pass_prompt(
+            ctx, floor=floor, display_name=self._display_name, now=now,
+            header=TAG_HEADER, row_id=request.message_row_id, room=room,
+        )
+        seed_pass_shown(shown)
+        return _PreparedTurn(
+            ctx=ctx, doctrine=doctrine, handle=handle, surface=surface,
+            pre_fill=pre_fill, tag_message=tag_message,
+        )
+
+    async def _complete_turn(
+        self, *, request: EngagementRequest, handle: deliver.DeliveryHandle,
+        ok: bool, stop_reason: str | None, final_text: str, trace: TagTrace,
+        disposition: dict[str, str] | None, state: _TurnState,
+    ) -> None:
+        """Recover owed prose or cutoffs, verify delivery outcome and record turn decisions."""
+        msg = request.message
+        said = await deliver.send_unsent_words(handle)
+        if not ok and not (said and not deliver.nothing_answered(handle)):
+            recovered, failure_reason = await turn.recover_failed_tag_turn(
+                handle=handle, stop_reason=stop_reason, final_text=final_text, trace=trace,
+                platform=msg.platform, tag_id=request.tag_id, metrics=self._metrics,
+                disposition=disposition, logger=log,
+            )
+            if not recovered:
+                state.failure_reason = failure_reason
+                return
+
+        # Recover an outstanding answer before counting the outcome; deliberate silence stays off.
+        cut_off_before_reply = (
+            stop_reason in deliver.BUDGET_STOP_REASONS and deliver.nothing_answered(handle)
+        )
+        recovered_delivered = False
+        if cut_off_before_reply:
+            state.failure_reason = await turn.recover_cutoff_tag_turn(
+                handle=handle, stop_reason=stop_reason, final_text=final_text,
+                fallback=_EXHAUSTED_FALLBACK, tag_id=request.tag_id,
+                metrics=self._metrics, logger=log,
+            )
+        else:
+            # Recover completed unrouted prose only when still owed and eligible for delivery.
+            recovered_delivered = await turn.recover_unrouted_reply(
+                deliverer=handle.deliverer, guard=handle.guard, stop_reason=stop_reason,
+                final_text=final_text, platform=msg.platform, tag_id=request.tag_id,
+                metrics=self._metrics, unanswered=deliver.nothing_answered(handle), logger=log,
+            )
+
+        # Preserve the stop reason to distinguish exhausted budgets from intentional silence.
+        delivered = deliver.check_outcome(
+            deliverer=handle.deliverer, tag_id=request.tag_id, platform=msg.platform,
+            stop_reason=stop_reason, llm_state=self._llm_state, metrics=self._metrics,
+            audience="tag",
+        )
+        state.delivered = delivered
+        # Keep recovered prose distinct from ordinary tool delivery.
+        real_outcome = (
+            ("recovered" if recovered_delivered else TOOL_DELIVERY_OUTCOME)
+            if delivered
+            else ("vetoed" if handle.deliverer.called else "silent")
+        )
+        trace = dataclasses.replace(trace, outcome=real_outcome)
+        state.trace = trace
+        # Awaited before returning so the next turn's read observes this decision in order.
+        if self._decisions is not None:
+            await self._decisions.record(
+                writer="tag", platform=msg.platform, conversation_id=msg.conversation_id,
+                # Keep deliberate silence distinct from both delivery and failure.
+                verdict=(
+                    "replied" if delivered else "silent" if real_outcome == "silent" else "failed"
+                ),
+                reason=_outcome_label(trace),
+            )
+        if disposition is not None:
+            disposition["value"] = _outcome_label(trace)
+        if not delivered:
+            state.failure_reason = state.failure_reason or _turn_failure_reason(
+                delivered=False, real_outcome=real_outcome, stop_reason=stop_reason,
+            )
+            return
+        state.completed = True
+
+    async def _finish_turn(
+        self, *, request: EngagementRequest, indicator: Indicator | None,
+        disposition: dict[str, str] | None, again: RunAgain, act_scope: ExitStack,
+        state: _TurnState,
+    ) -> None:
+        """Settle pass state, resolve progress marks, persist trace and record metrics."""
+        msg = request.message
+        again.end(disposition, state.llm_elapsed / self._timeout_seconds)
+        await _settle_turn_pass(
+            failure_reason=state.failure_reason, handle=state.handle, put_off=again.put_off,
+            act_scope=act_scope, tag_id=request.tag_id,
+        )
+        if not again.permit.refused and (state.delivered or disposition is None):
+            indicate.resolve(indicator=indicator, delivered=state.delivered, spawn=self._spawn)
+        total = time.perf_counter() - state.started
+        trace = state.trace
+        if trace is not None and self._tag_trace_store is not None:
+            trace = await turn.save_tag_trace(
+                store=self._tag_trace_store, trace=trace, platform=msg.platform,
+                conversation_id=msg.conversation_id,
+                unit=state.convo.unit if state.convo else None,
+                sent_message_ids=state.handle.deliverer.sent_message_ids if state.handle else (),
+                timeout_seconds=10, logger=log, tag_id=request.tag_id, metrics=self._metrics,
+                outcome_metric_label=_outcome_label(trace),
+            )
+        self._metrics.observe("nora_tag_latency_seconds", total)
+        self._metrics.observe("nora_overhead_seconds", max(0.0, total - state.llm_elapsed))
+        # One observation per admitted tag, silent turns included as 0.
+        messages = state.handle.deliverer.delivered_count if state.handle is not None else 0
+        self._metrics.observe("nora_messages_per_tag", float(messages))
+        outcome_label = _outcome_label(trace)
+        self._metrics.inc(
+            "nora_engagement_outcomes_total", outcome=outcome_label, audience="tag",
+        )
+        annotate(**{
+            "nora.outcome": outcome_label, "nora.delivered": state.delivered,
+            "nora.stop_reason": state.stop_reason or "", "nora.messages": messages,
+            "nora.latency_seconds": total, "nora.llm_seconds": state.llm_elapsed,
+        })
+        if state.failure_reason not in (None, "no_send_call") and not again.put_off:
+            failed(state.failure_reason)
+        # A partial send settles the indicator but still needs its own outcome signal.
+        turn.log_partial_reply(
+            messages=messages, stop_reason=state.stop_reason, completed=state.completed,
+            platform=msg.platform, tag_id=request.tag_id, metrics=self._metrics, logger=log,
+        )
+        clear_tag_id()
+
     async def _run_turn(
         self, request: EngagementRequest, identity: Any, indicator: Indicator | None,
         adapter: Any = None, disposition: dict[str, str] | None = None, *,
         again: RunAgain, steps: tuple[Any, ...] = (),
     ) -> None:
         msg = request.message
-        started = time.perf_counter()
-        llm_elapsed = 0.0
-        delivered = False
-        # The finally block reads these even if setup fails before the model.
-        # `completed` distinguishes a normal end from an unhandled fault.
-        stop_reason: str | None = None
-        completed = False
-        failure_reason: str | None = None
-        # Bind before assembly so cleanup can count deliveries even on an early exception.
-        handle: deliver.DeliveryHandle | None = None
-        # Save a trace when invocation returns one, even on refusal or failure.
-        trace: TagTrace | None = None
-        ctx: TagContext | None = None
+        state = _TurnState(started=time.perf_counter())
         bind_tag_id(request.tag_id)
         # `run` places the indicator at admission, including while a tag waits in the queue.
         act_scope = ExitStack()
         try:
-            ctx = await self._context.assemble(request=request)
-            # Resolve mention placeholders before rendering or the model sees only
-            # replacement characters.
-            ctx = await MentionRenderer(
-                display_name=self._display_name, access=self._access,
-                self_ids=frozenset(getattr(identity, "aliases", ())),
-                metrics=self._metrics,
-                content_checks=self._tool_registry.content_checks).rehydrate(ctx)
-            doctrine = self._doctrine_store.get(applies_to="tag")
-            acts = getattr(self._record_store, "delivery_acts", None)
-            if acts is not None:
-                act_scope.enter_context(acts.pass_scope(
-                    ctx, "called", getattr(self._runner, "model_id", ""), doctrine.sha256,
-                ))
-            log.info(
-                "tag start (tag_id=%s conversation_id=%s sender_id=%s person_id=%s "
-                "doctrine_sha256=%s doctrine_versions=%s)",
-                request.tag_id, *_turn_ids(msg, ctx), doctrine.sha256, doctrine.versions(),
+            setup = await self._prepare_turn(
+                request=request, identity=identity, indicator=indicator, adapter=adapter,
+                again=again, act_scope=act_scope, state=state,
             )
-
-            # The guard and tool surface use the same allowlist to keep MCP names private.
-            convo = self._policy.conversation(msg.platform, msg.conversation_id)
-            allowed_mcp, grant, occasion = turn_reach(msg, convo)
-            # Default to withholding location data unless this conversation is trusted.
-            location_trusted = convo.location if convo is not None else False
-            handle = deliver.build(
-                store=self._record_store, adapter=adapter or self._adapter_for(msg.platform),
-                target=msg.target(), send_permitted=again.allowed,
-                doctrine=doctrine, canary=self._canary, tag_id=request.tag_id,
-                # Use this platform's resolved primary ID to identify Nora on outbound records.
-                nora_sender_id=identity.primary,
-                conversation_id=msg.conversation_id,
-                budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
-                terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
-                param_names=self._tool_registry.param_names_in(msg.platform),
-                audience=audience_names.TAG, here=shown_room(ctx),
-                cacheable_tools=self._tool_registry.cacheable_tools(),
-                tool_call_log_store=self._tool_call_log_store,
-                reasoning_strip_store=self._reasoning_strip_store,
-                # Share the room's roster source so outbound mentions and lookups agree.
-                composer=OutboundComposer(
-                    platform=msg.platform, conversation_id=msg.conversation_id,
-                    metrics=self._metrics, access=self._access,
-                    roster_source=self._rosters.get(msg.platform),
-                    preview_source=self._preview_source,
-                    content_checks=self._tool_registry.content_checks,
-                ),
-                # Abstain outside narrow matches rather than steering an unrelated request.
-                forced_first_tool=route_intent(msg.body),
-                # Settle progress on delivery because the final model call may finish much later.
-                on_delivered=indicate.DeliverySettler(
-                    indicator=indicator, spawn=self._spawn,
-                ),
-                content_checks=self._tool_registry.content_checks,
-            )
-            again.handle = handle
-            # Share a lazy roster across tools so unused membership reads cost no platform call.
-            room = Room(
-                platform=msg.platform, conversation_id=msg.conversation_id,
-                roster_source=self._rosters.get(msg.platform), access=self._access,
-                tagger=ctx.tagger, self_ids=frozenset(getattr(identity, "aliases", ())),
-                trigger_message_ids=trigger_message_ids(
-                    ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
-                ),
-            )
-            registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
-            surface = registry.surface(
-                # `[llm] defer_tools`.
-                defer=self._defer_tools,
-                occasion=occasion, grant=grant,
-                store=self._tool_store(msg), conversation_id=msg.conversation_id,
-                conversation_type=msg.conversation_type,
-                persons=self._access.persons_view(),
-                deliverer=handle.deliverer,
-                room=room, question=render_file_links(msg.body), message=msg,
-                context_window=self._context_window, metrics=self._metrics,
-                transcript=ctx.transcript, engagement=True,
-                allowed_mcp=allowed_mcp, location_trusted=location_trusted,
-                # Share the link carrier so delivery can restore links earned by this
-                # turn's tools.
-                links=handle.links)
-            tagger_name = (ctx.tagger.name if ctx.tagger is not None
-                           else msg.sender_name or sanitize_unmapped(msg.sender_id))
-            now = (self._clock or local_now)().astimezone()
-            floor = engagement_floor(
-                ctx, display_name=self._display_name, tagger_name=tagger_name, now=now,
-                context_window=self._context_window, catalogue=surface.prompt_catalogue,
-            )
-            pre_fill, tag_message, shown = await self.called_pass_prompt(
-                ctx, floor=floor, display_name=self._display_name, now=now,
-                header=TAG_HEADER, row_id=request.message_row_id, room=room,
-            )
-            seed_pass_shown(shown)
-
-            # Invocation cannot know final delivery. Replace its provisional outcome
-            # after delivery checks.
+            # Invocation cannot know final delivery; replace its provisional outcome afterwards.
             with span(
                 "engagement.invoke",
-                **{"nora.tag_id": request.tag_id,
-                   "nora.doctrine_sha256": doctrine.sha256},
+                **{"nora.tag_id": request.tag_id, "nora.doctrine_sha256": setup.doctrine.sha256},
             ):
                 ok, llm_elapsed, stop_reason, final_text, trace = await invoke.run(
-                    runner=self._runner, doctrine=doctrine, tools=surface.tools, pre_fill=pre_fill,
-                    guard=handle.guard, tool_call_log=handle.tool_call_log,
-                    reasoning_watch=handle.reasoning_watch,
-                    tool_hooks=(*surface.hooks, *steps),
-                    tag_message=tag_message, limits=surface.limits(self._limits), ctx=ctx,
+                    runner=self._runner, doctrine=setup.doctrine, tools=setup.surface.tools,
+                    pre_fill=setup.pre_fill, guard=setup.handle.guard,
+                    tool_call_log=setup.handle.tool_call_log,
+                    reasoning_watch=setup.handle.reasoning_watch,
+                    tool_hooks=(*setup.surface.hooks, *steps), tag_message=setup.tag_message,
+                    limits=setup.surface.limits(self._limits), ctx=setup.ctx,
                     timeout_seconds=self._timeout_seconds, metrics=self._metrics,
-                    # This pipeline IS the tag path; the NAME stays explicit at
-                    # the call site, and as `nora.domain.audience.TAG` rather
-                    # than a literal, because `reasoning_strip_log.path` reads it.
-                    audience=audience_names.TAG,
-                    answer_owed=request.occasion == "tag",
+                    audience=audience_names.TAG, answer_owed=request.occasion == "tag",
                 )
+                state.llm_elapsed, state.stop_reason, state.trace = llm_elapsed, stop_reason, trace
                 # Attribute the stop reason to invocation because the turn can still recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
-            said = await deliver.send_unsent_words(handle)
-            if not ok and not (said and not deliver.nothing_answered(handle)):
-                # A failed invocation may already have delivered replies. Preserve
-                # partial delivery and avoid duplicate sends. No canned fallback: it would
-                # forge a partial reply. A max_tokens salvage delivers her own words.
-                salvable = (
-                    stop_reason == "max_tokens"
-                    and deliver.nothing_answered(handle)
-                    and final_text.strip()
-                )
-                if salvable:
-                    if await handle.deliverer.deliver(final_text, source="salvaged"):
-                        self._metrics.inc("nora_salvaged_replies_total", platform=msg.platform)
-                        log.warning(
-                            "salvaged a partial reply cut off at max_tokens "
-                            "(tag=%s, %d chars)", request.tag_id, len(final_text),
-                        )
-                        # Let the common outcome check observe recovery through the
-                        # deliverer's actual state.
-                    else:
-                        # A delivery veto must leave the room silent.
-                        failure_reason = "veto"
-                        if disposition is not None:
-                            disposition["value"] = "vetoed"
-                        return
-                else:
-                    failure_reason = stop_reason or (
-                        trace.outcome if trace is not None and trace.outcome else "llm_error"
-                    )
-                    if disposition is not None:
-                        disposition["value"] = "llm_error"
-                    return
-
-            # Recover an outstanding answer before counting the outcome. A budget
-            # cutoff can interrupt work after a heads-up, while a deliberate silent end
-            # must remain silent.
-            cut_off_before_reply = (
-                stop_reason in deliver.BUDGET_STOP_REASONS
-                and deliver.nothing_answered(handle)
+            await self._complete_turn(
+                request=request, handle=setup.handle, ok=ok, stop_reason=stop_reason,
+                final_text=final_text, trace=trace, disposition=disposition, state=state,
             )
-            # Track the delivery path separately because successful delivery alone
-            # cannot identify recovered text.
-            recovered_delivered = False
-            if cut_off_before_reply:
-                # Prefer usable model prose to the generic cutoff acknowledgement. A draft is
-                # her own sentence; source="fallback" stays out of sent_texts: nobody wrote it.
-                drafted = final_text.strip()
-                if drafted and await handle.deliverer.deliver(
-                    drafted, source="drafted"
-                ):
-                    self._metrics.inc(
-                        "nora_budget_drafts_delivered_total", reason=stop_reason,
-                    )
-                    log.warning(
-                        "delivered a draft from an exhausted loop "
-                        "(tag=%s, reason=%s, %d chars)",
-                        request.tag_id, stop_reason, len(drafted),
-                    )
-                else:
-                    failure_reason = stop_reason or "cut_off"
-                    if (not handle.deliverer.delivered and deliver.nothing_answered(handle)
-                            and await handle.deliverer.deliver(
-                                _EXHAUSTED_FALLBACK, source="fallback")):
-                        self._metrics.inc(
-                            "nora_loop_exhausted_fallbacks_total", reason=stop_reason,
-                        )
-
-            # Some providers accept required tool choice but return only prose. Recover
-            # a completed answer only when still owed and eligible for delivery.
-            elif (
-                stop_reason == "end_turn"
-                # A cancelled call carries the guard's veto text. Never deliver it as
-                # authored prose.
-                and not handle.guard.cancelled_model_call
-                and deliver.nothing_answered(handle)
-                and final_text.strip()
-                and await send_message_text(handle.deliverer, final_text, source="recovered")
-            ):
-                recovered_delivered = True
-                self._metrics.inc("nora_recovered_replies_total", platform=msg.platform)
-                log.warning(
-                    "recovered a reply the model wrote WITHOUT calling message_send "
-                    "(tag=%s, %d chars, after_heads_up=%s) — without a heads-up "
-                    "the route is not honouring tool_choice=required",
-                    request.tag_id, len(final_text),
-                    bool(getattr(handle.guard, "reply_still_owed", False)),
-                )
-
-            # Preserve the stop reason to distinguish exhausted budgets from
-            # intentional silence.
-            delivered = deliver.check_outcome(
-                deliverer=handle.deliverer, tag_id=request.tag_id, platform=msg.platform,
-                stop_reason=stop_reason, llm_state=self._llm_state, metrics=self._metrics,
-                # Literal at the call site, like `invoke.run`'s above: this
-                # pipeline IS the tag path (the A8 filter reads this label).
-                audience="tag",
-            )
-            # Keep recovered prose distinct from ordinary tool delivery.
-            real_outcome = (
-                ("recovered" if recovered_delivered else TOOL_DELIVERY_OUTCOME)
-                if delivered
-                else ("vetoed" if handle.deliverer.called else "silent")
-            )
-            trace = dataclasses.replace(trace, outcome=real_outcome)
-            # Record even silent decisions once the outcome is final and before
-            # returning. Awaited, never spawned: a spawned write would not be ordered
-            # before the next turn's read.
-            if self._decisions is not None:
-                await self._decisions.record(
-                    writer="tag", platform=msg.platform,
-                    conversation_id=msg.conversation_id,
-                    # Keep deliberate silence distinct from both delivery and failure.
-                    verdict=(
-                        "replied" if delivered
-                        else "silent" if real_outcome == "silent"
-                        else "failed"
-                    ),
-                    reason=_outcome_label(trace),
-                )
-            if disposition is not None:
-                disposition["value"] = _outcome_label(trace)
-            if not delivered:
-                failure_reason = failure_reason or _turn_failure_reason(
-                    delivered=False, real_outcome=real_outcome, stop_reason=stop_reason,
-                )
-                return                       # `finally` still resolves the indicator
-
-            completed = True
         except BaseException as exc:
             again.cut_off = cancelled = isinstance(exc, asyncio.CancelledError)
-            failure_reason = "cancelled" if cancelled else "handler_error"
+            state.failure_reason = "cancelled" if cancelled else "handler_error"
             if disposition is not None:
                 disposition["value"] = "handler_error"
             log.exception("tag pipeline failed (tag=%s); staying silent", request.tag_id)
@@ -731,69 +739,9 @@ class EngagementPipeline:
                     writer="tag", platform=msg.platform, conversation_id=msg.conversation_id,
                     verdict="failed", reason="handler_error",
                 )
-            trace = None
+            state.trace = None
         finally:
-            again.end(disposition, llm_elapsed / self._timeout_seconds)
-            await _settle_turn_pass(
-                failure_reason=failure_reason, handle=handle, put_off=again.put_off,
-                act_scope=act_scope, tag_id=request.tag_id,
+            await self._finish_turn(
+                request=request, indicator=indicator, disposition=disposition,
+                again=again, act_scope=act_scope, state=state,
             )
-            if not again.permit.refused and (delivered or disposition is None):
-                indicate.resolve(indicator=indicator, delivered=delivered, spawn=self._spawn)
-            total = time.perf_counter() - started
-            if trace is not None and self._tag_trace_store is not None:
-                source = msg.platform + ":" + msg.conversation_id
-                trace = dataclasses.replace(
-                    trace, platform=msg.platform, unit=convo.unit if convo else None,
-                    bound_rooms=(source,),
-                    sent_message_ids=handle.deliverer.sent_message_ids if handle else (),
-                )
-                self._metrics.inc(
-                    "nora_tagtrace_writes_total", outcome=_outcome_label(trace))
-                # Bounded so a slow or down store cannot strand the queue.
-                try:
-                    await asyncio.wait_for(
-                        self._tag_trace_store.save(trace), timeout=10,
-                    )
-                except Exception:
-                    log.exception(
-                        "tag trace save failed (tag=%s)", request.tag_id,
-                    )
-            self._metrics.observe("nora_tag_latency_seconds", total)
-            self._metrics.observe("nora_overhead_seconds", max(0.0, total - llm_elapsed))
-            # One observation per ADMITTED tag, silent turns included as 0 —
-            # see `nora.obs.metric_specs`. The `reply_send` budget caps it, so
-            # while that budget is 1 the series is flat by construction.
-            messages = handle.deliverer.delivered_count if handle is not None else 0
-            self._metrics.observe("nora_messages_per_tag", float(messages))
-            # Record disposition on the span because aggregate counters cannot identify
-            # an individual turn.
-            outcome_label = _outcome_label(trace)
-            self._metrics.inc(
-                "nora_engagement_outcomes_total", outcome=outcome_label, audience="tag",
-            )
-            annotate(**{
-                "nora.outcome": outcome_label,
-                "nora.delivered": delivered,
-                "nora.stop_reason": stop_reason or "",
-                "nora.messages": messages,
-                "nora.latency_seconds": total,
-                "nora.llm_seconds": llm_elapsed,
-            })
-            if failure_reason not in (None, "no_send_call") and not again.put_off:
-                failed(failure_reason)
-            # A partial send settles the indicator but still needs its own outcome
-            # signal.
-            if messages:
-                reason = deliver.truncation_reason(
-                    stop_reason=stop_reason, completed=completed,
-                )
-                if reason is not None:
-                    log.warning(
-                        "partial_reply: %d message(s) sent, then %s (tag=%s)",
-                        messages, reason, request.tag_id,
-                    )
-                    self._metrics.inc(
-                        "nora_partial_replies_total", reason=reason, platform=msg.platform,
-                    )
-            clear_tag_id()

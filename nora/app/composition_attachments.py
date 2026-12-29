@@ -36,6 +36,7 @@ def door_attachments(
 ) -> Callable[[Any, LineFileReads], Any]:
     """The files people sent, once given the portal's member access and the reads of a direct
     line's files, which alone say what of a direct room is shown and open it."""
+    # Kept dynamic while `nora.media` stays outside strict mypy's package target.
     media = importlib.import_module("nora.media").wire
 
     def attachments(viewer: Any, line_files: LineFileReads) -> Any:

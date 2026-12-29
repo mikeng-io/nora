@@ -1,6 +1,7 @@
+"""Config, identity, database and shared-store wiring steps."""
+
 from __future__ import annotations
 
-import importlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -46,9 +47,6 @@ from nora.instructions.dreamer import DreamerInstructions
 from nora.instructions.frontmatter import InstructionError
 from nora.persons import PersonsError
 from nora.policy import PolicyError
-
-"""Config, identity, database and shared-store wiring steps."""
-
 
 log = logging.getLogger("nora.app.composition")
 
@@ -369,8 +367,10 @@ async def identity_backend(
         ) if record and semantic_clock is None else None,
         keeps_rooms=record)
     access = managed.services.access
+    import nora.memory as memory_area
+
     await access.refresh_aliases(ttl_seconds=0)
-    importlib.import_module("nora.memory").wire.tell_acquaintances(stores_database.engine, access)
+    memory_area.wire.tell_acquaintances(stores_database.engine, access)
     if not access.is_file_backend:
         stores_database.engine.update_execution_options(item_registration=SqlItemRegistration(
             RegistrationScope(allowlist, None, access=access),
@@ -394,7 +394,9 @@ async def managed_identity(
     """Choose one backend at boot so file and managed grants cannot mix. Both managed listeners
     must answer: a file fallback could silently serve stale permissions. Only Nora herself
     `keeps_rooms`; a command-line tool has seen none."""
-    _people_wire = importlib.import_module("nora.people").wire
+    import nora.people as people_area
+
+    _people_wire: Any = people_area.wire
     if cfg.identity.backend == "file":
         return ManagedIdentityWiring(
             services=names_in_rooms(cfg, _people_wire.file_services(persons, policy))

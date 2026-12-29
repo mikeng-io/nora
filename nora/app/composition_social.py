@@ -1,7 +1,8 @@
+"""Social runtime wiring steps: inbox, summons, poller."""
+
 from __future__ import annotations
 
 import functools
-import importlib
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from datetime import timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+import nora.memory as memory_area
 from nora.app.composition_readers import (
     social_person_units,
     social_unit_rooms,
@@ -23,9 +25,6 @@ from nora.infra.sql.social_choice_store import social_store
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.platform.instagram.media import InstagramMediaSource
-
-"""Social runtime wiring steps: inbox, summons, poller."""
-
 
 log = logging.getLogger("nora.app.composition")
 
@@ -173,7 +172,7 @@ def poller(
             ) if blobs is not None else None,
             blobs=blobs,
             media_objects=media_objects,
-            event_today=importlib.import_module("nora.memory").wire.EventsToday(
+            event_today=memory_area.wire.EventsToday(
                 engine, cfg.cognition.timezone),
         )
         recognised = recognition(cfg, engine, access, persons, blobs, metrics, admission)
