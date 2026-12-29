@@ -67,9 +67,9 @@ def _what_nora_did(one: dict[str, Any]) -> list[str]:
     lines += [f"- {json.dumps(row, ensure_ascii=False)}" for row in one["left_behind"]] or [
         "- nothing"]
     for call in one["tools"]:
-        lines += ["", f"Tool `{call['tool']}`:",
-                  *(line for part in call["events"]
-                    for line in _quoted(json.dumps(part, ensure_ascii=False)[:2000]))]
+        lines += ["", f"Step {call['step']}, tool `{call['tool']}`:",
+                  *(line for part in ("given", "answered")
+                    for line in _quoted(json.dumps(call[part], ensure_ascii=False)[:2000]))]
     if one["model_said"]:
         lines += ["", "Its own last words:", *_quoted(one["model_said"][-1])]
     return lines

@@ -7,7 +7,7 @@ import os
 import re
 import time
 from collections.abc import Callable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
@@ -29,6 +29,7 @@ from nora.subject.obtain import SemanticClock
 from nora.testing.chat_completions import completion
 
 from .parts import measured, without
+from .retelling import no_retelling
 from .story import Story, Talk
 from .world import Place, copy, drop, keep, subject
 
@@ -174,19 +175,55 @@ def speaker_shown(prompt: str, who: str, words: str) -> bool:
     return re.search(rf"\b{who}\b[^\n\w]{{1,6}}{re.escape(words)}", prompt, re.I) is not None
 
 
+def _answered(result: Any) -> Any:
+    """What a tool answered, read where it is JSON."""
+    parts = result.get("content") or () if isinstance(result, dict) else ()
+    told = [part["json"] if "json" in part else part.get("text", "") for part in parts]
+    for number, one in enumerate(told):
+        with suppress(ValueError, TypeError):
+            told[number] = json.loads(one)
+    return told[0] if len(told) == 1 else told
+
+
 def _done(events: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
-    """Each tool call with what it was given and answered, and all that the model said."""
-    calls, said = [], []
+    """Each tool call with its step, and all that was said, from the run's own record."""
+    step, calls, said = 0, dict[str, dict[str, Any]](), dict[str, str]()
     for event in events:
-        if event.get("kind") != "span_finished":
+        kind = event.get("kind")
+        if event.get("name") == "nora.model.request":
+            step += 1
+        elif kind == "tool_finished":
+            tool = event["tool"]
+            calls[tool["toolUseId"]] = {
+                "step": step, "tool": tool["name"], "given": tool.get("input"),
+                "answered": _answered(event.get("result")), "error": event.get("error_type")}
+        elif kind == "transport_response":
+            for choice in event.get("response", {}).get("choices", ()):
+                part = choice.get("delta") or choice.get("message") or {}
+                key = str(event.get("response_id"))
+                said[key] = said.get(key, "") + (part.get("content") or "")
+    return list(calls.values()), [words for words in said.values() if words]
+
+
+def operations(calls: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Each change that was proposed to the graph, and whether it was taken."""
+    done = []
+    for call in calls:
+        if call["tool"] not in ("graph_propose", "graph_commit"):
             continue
-        name = str(event.get("name", ""))
-        parts = [{"name": one["name"], **one["attributes"]} for one in event["events"]]
-        if name.startswith("execute_tool"):
-            calls.append({"tool": event["attributes"].get("gen_ai.tool.name"), "events": parts})
-        elif name.startswith("chat"):
-            said += [str(part.get("message")) for part in parts if part["name"] == "gen_ai.choice"]
-    return calls, said
+        given = (call["given"] or {}).get("operations") or ()
+        answered = call["answered"] if isinstance(call["answered"], dict) else {}
+        results = answered.get("operations") or [{} for _ in given]
+        for asked, result in zip(given, results, strict=False):
+            asked = asked if isinstance(asked, dict) else {}
+            done.append({
+                "step": call["step"], "tool": call["tool"],
+                **{key: asked[key] for key in ("op", "part", "sort", "type", "title")
+                   if asked.get(key)},
+                "characters": len(str(asked.get("content") or "")),
+                "status": result.get("status") or answered.get("status") or "unknown",
+                **{key: result[key] for key in ("reason", "field") if result.get(key)}})
+    return done
 
 
 async def _left(nora: Subject) -> dict[str, dict[str, Any]]:
@@ -274,7 +311,7 @@ async def _reflect(nora: Subject, clock: SemanticClock) -> dict[str, Any]:
 async def ask(
     place: Place, story: Story, condition: Condition, world: Mapping[str, Any],
     evidence: RunEvidence, out: Path, *, live: bool, left_out: tuple[str, ...] = (),
-    kept_as: str = "",
+    kept_as: str = "", retells: bool = True,
 ) -> dict[str, Any]:
     """Run Nora once in a copy of the world and write down all of it."""
     name = f"{story.id}-{condition}"
@@ -287,7 +324,7 @@ async def ask(
     model: dict[str, Any] = (
         {"gateway": declared_gateway} if live else {"model": answers_for_no_model()})
     try:
-        with without(left_out), measured() as cost, evidence.case(
+        with without(left_out), no_retelling(not retells), measured() as cost, evidence.case(
                 name, input=story.question or story.kind, metadata={"condition": condition}):
             async with subject(place, story, database, clock, place.workdir / name,
                                **model) as nora:
@@ -311,9 +348,11 @@ async def ask(
     calls, words = _done(events)
     report = {
         "story": story.id, "condition": condition, "live": live, "question": story.question,
-        "told": str(place.prompt or ""), "without": left_out, **cost,
+        "told": str(place.prompt or ""), "without": left_out,
+        "no_retelling": not retells, **cost,
         **result, "signs": {sign: found_in(prompt, patterns) for sign, patterns in signs.items()},
-        "tools": calls, "model_said": words, "prompt_characters": len(prompt),
+        "operations": operations(calls), "tools": calls, "model_said": words,
+        "prompt_characters": len(prompt),
         "requests": budget.requests if budget else len(bodies),
         "models": [body["model"] for body in bodies],
         "stopped": budget.spent if budget else None,

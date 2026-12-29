@@ -89,6 +89,7 @@ class Runs:
     left_out: tuple[str, ...] = ()
     keeps: bool = False
     after: str = ""
+    retells: bool = True
 
     async def one(self, story: Story, condition: Condition) -> bool:
         """Whether another run may follow: not after a refusal or a fault of the model's side."""
@@ -103,7 +104,8 @@ class Runs:
             kept_as = _database(self.place, story, "after", self.out.name) if (
                 self.keeps and condition == "wake") else ""
             report = await ask(self.place, story, condition, world, self.evidence, self.out,
-                               live=self.live, left_out=self.left_out, kept_as=kept_as)
+                               live=self.live, left_out=self.left_out, kept_as=kept_as,
+                               retells=self.retells)
         finally:
             active_run_budget.reset(token)
             if self.live:
@@ -142,6 +144,8 @@ def _arguments() -> argparse.Namespace:
                         help="for dry and live: another passes/wake.md, or a whole directory")
     parser.add_argument("--without", nargs="*", default=(), choices=PARTS,
                         help="parts of an event's story to leave out, where Nora has one")
+    parser.add_argument("--no-retelling", action="store_true",
+                        help="refuse a new note that only says what a talk or an evening tells")
     parser.add_argument("--keep", action="store_true",
                         help="keep each reflection's world as Nora left it")
     parser.add_argument("--after", default="", metavar="RUN",
@@ -178,7 +182,7 @@ def main() -> None:
                                metadata={"mode": args.do}, private_root=private)
         runs = Runs(place, out, evidence, live, args.max_requests if live else MOST_REQUESTS,
                     args.max_of_a_reflection, tuple(args.without), args.keep,
-                    args.after)
+                    args.after, not args.no_retelling)
         try:
             with evidence.capture(tracer_provider()):
                 asyncio.run(_run(runs, chosen))

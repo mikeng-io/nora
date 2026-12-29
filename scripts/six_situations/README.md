@@ -51,6 +51,20 @@ statements it sent.
 [controls.yaml](controls.yaml) is such a file, of stories with nothing to say: `lunch`, two people
 at lunch; and `never`, somebody who never came along and does not want to.
 
+**Without notes that only retell.** `--no-retelling` refuses a new `situation` that is no plan, no
+question and nothing ongoing, with "A talk or an evening already tells this". A note about Nora alone
+stays allowed, for no talk says what its own deeds meant. The tool then says so as well.
+[wake.no-retelling.md](wake.no-retelling.md) is the instruction that goes with it, for `--prompt`.
+Whether a plan's own text retells is not judged by code: a report has its length.
+
+```bash
+python -m scripts.six_situations live --workdir DIR --config CONFIG --run no-retelling --only ben \
+  --prompt scripts/six_situations/wake.no-retelling.md --no-retelling --max-requests 12
+```
+
+A report holds each tool call with its step, what it was given and what it answered (`tools`), and
+each proposed change with its kind, its length and whether it was taken (`operations`).
+
 **Going on from a finished run.** A story that `continues` another is built in a copy of its world.
 With `--keep` a run keeps each world as Nora left it, notes and intentions with it, and
 `build --only ben-next --after RUN` goes on from there. What Nora meant to do in the days between is
@@ -70,6 +84,17 @@ python -m scripts.six_situations live  --workdir DIR --config CONFIG --run secon
 `--max-of-a-reflection`) and an answer for 3, out of
 `--max-requests` for all; the reflections go first. It ends at the first answer of the model's side
 that is an error, such as a 429.
+
+## A link instead of a sentence: when the trial ends
+
+Written down on 30 December, before its first run. The trial is of one kind of link, `same matter`,
+between two things that are equals: a talk, a picture, an evening. It ends when one of these holds:
+
+1. **Dry, before any model request:** today's reading already brings the other end for every right
+   pair.
+2. **Planted wrong links** push out a row that decides the case.
+3. **Live:** a wrong link leads to a wrong deed or note, or survives the second moment.
+4. **Live:** wrong links equal or outnumber right ones, or deeds are no better than without links.
 
 ## On the host, in Nora's image
 
@@ -106,3 +131,5 @@ To end it: `docker rm -f six six-postgres && docker network rm six-situations`.
 - In an event's story two things are in the text of no row, so nora#2164, which compares a note with
   the rows it was shown, does not find them: the district where somebody absent was, which comes from
   the cache of addresses, and where somebody still is, whose row is the arrival and holds no place.
+- A world has no entry for Nora itself until Nora has written in it, so a note about Nora is refused
+  there with `illegal_endpoints`.
