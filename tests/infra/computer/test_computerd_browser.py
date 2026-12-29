@@ -618,67 +618,67 @@ async def _state(session: ClientSession, server: TestServer) -> dict[str, Any]:
 
 
 async def _popups_are_born_with_nobody_attached(session, server, fakes, last: str) -> None:
-    """Returns once the last of them, a page, is closed."""
+    """Returns once the last of them, a page, is closed: at its birth, for no sweep runs."""
+    async def no_sweep() -> None: ...
+
     async def left() -> bool:
         return not (await _state(session, server))["browser"]["attached"]
 
     async def closed() -> bool:
         return last in _closed(fakes)
 
+    server.app["browsers"].reap = no_sweep
     await _ask(session, server, SCOPE)
     await _until(left)
     (fakes["x11"] / "born").touch()
     await _until(closed)
 
 
-async def test_a_page_target_born_while_no_client_is_attached_is_closed(fakes, monkeypatch):
+async def test_a_page_target_born_while_no_client_is_attached_is_closed(
+        server, fakes, monkeypatch):
     """Chrome outlives its websocket: a page target a timer creates AFTER
     the client disconnects is supervised inside the browser's own
     lifetime — computerd saw the target event on the pipe and closed the
     orphan, so the four-target cap holds between objectives, never only
     inside `acquire` or on the 30s sweep."""
     monkeypatch.setenv("FAKE_POPUPS", "popup-1,popup-2,popup-3,popup-4,popup-5")
-    srv = await _serve(fakes)
-    try:
-        async with ClientSession() as session:
-            # Five new page targets — MORE than the cap.
-            await _popups_are_born_with_nobody_attached(session, srv, fakes, "popup-5")
-    finally:
-        await srv.close()
+    async with ClientSession() as session:
+        # Five new page targets — MORE than the cap.
+        await _popups_are_born_with_nobody_attached(session, server, fakes, "popup-5")
     assert set(_closed(fakes)) >= {f"popup-{n}" for n in range(1, 6)}
 
 
 async def test_a_page_target_born_while_attached_is_the_clients_to_own(
-        fakes, monkeypatch):
+        server, fakes, monkeypatch):
     """Attached, the one client's own watch owns popups: the event is
     relayed to it, and computerd does NOT close behind its back."""
     monkeypatch.setenv("FAKE_POPUPS", "popup-a")
-    srv = await _serve(fakes)
-    try:
-        async with ClientSession() as session, session.ws_connect(
-                srv.make_url(f"/v1/browser?scope={SCOPE}"), headers=AUTH) as ws:
-            await ws.send_str(json.dumps({"id": 7, "method": "Browser.getVersion"}))
-            assert (await ws.receive(timeout=10)).type is WSMsgType.TEXT
-            (fakes["x11"] / "born").touch()
-            async with asyncio.timeout(60):  # the event is relayed to the client
-                while (seen := await ws.receive_json()).get("method") != "Target.targetCreated":
+    async with ClientSession() as session, session.ws_connect(
+            server.make_url(f"/v1/browser?scope={SCOPE}"), headers=AUTH) as ws:
+
+        async def told(what: str, value: object) -> dict[str, Any]:
+            async with asyncio.timeout(60):
+                while (frame := await ws.receive_json()).get(what) != value:
                     pass
-            assert seen["params"]["targetInfo"]["targetId"] == "popup-a"
-    finally:
-        await srv.close()
+            return frame
+
+        await ws.send_json({"id": 7, "method": "Browser.getVersion"})
+        await told("id", 7)
+        (fakes["x11"] / "born").touch()
+        seen = await told("method", "Target.targetCreated")
+        assert seen["params"]["targetInfo"]["targetId"] == "popup-a"
+        # Chrome takes one command after another: a close would be in its log before this.
+        await ws.send_json({"id": 8, "method": "Browser.getVersion"})
+        await told("id", 8)
     assert "popup-a" not in _closed(fakes)
 
 
-async def test_a_non_page_target_born_clientless_is_not_a_popup(fakes, monkeypatch):
+async def test_a_non_page_target_born_clientless_is_not_a_popup(server, fakes, monkeypatch):
     """The cap counts PAGE targets: a worker/other target born clientless
     is nobody's tab and is left alone."""
     monkeypatch.setenv("FAKE_POPUPS", "worker:worker-1,popup-after")
-    srv = await _serve(fakes)
-    try:
-        async with ClientSession() as session:
-            await _popups_are_born_with_nobody_attached(session, srv, fakes, "popup-after")
-    finally:
-        await srv.close()
+    async with ClientSession() as session:
+        await _popups_are_born_with_nobody_attached(session, server, fakes, "popup-after")
     assert "worker-1" not in _closed(fakes)
 
 
