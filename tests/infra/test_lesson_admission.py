@@ -13,6 +13,7 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.doctrine_check import CheckVerdict, LawRule
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.infra.sql.cognitive_graph_schema import CLAIM
+from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.tension import SqlTensionStore
 from nora.memory import ActAuthority, act_event, wire
@@ -148,6 +149,15 @@ async def test_what_was_taken_back_corrects_nothing(scenario, lesson_setup, of):
     cited = "edit" if of == "edit" else "correction"
     assert await admit(svc, (cited,)) == Refusal("thin_evidence", "citations")
     assert checker.calls == []
+
+
+@pytest.mark.parametrize(("minutes", "stored"), [(5, True), (30, False)])
+async def test_a_past_pass_does_not_see_a_later_deletion(scenario, lesson_setup, minutes, stored):
+    svc, _ = lesson_setup
+    await correction(scenario)
+    await deleted(scenario, "correction", AT + timedelta(minutes=9))
+    bind_sql_clock(scenario.engine, lambda: AT + timedelta(minutes=minutes))
+    assert isinstance(await admit(svc, ("correction",)), Stored) is stored
 
 
 async def test_lesson_write_refuses_law_changed_since_the_judge(scenario):
