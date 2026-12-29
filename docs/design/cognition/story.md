@@ -131,6 +131,8 @@ Two things are decided apart, and in this order:
 - **A reflection reads all rooms of the unit together, so what it makes carries every source that shaped it**, also the
   one she did not quote. For a room that may not know one of them she writes what that room's own story bears, or
   nothing. What she knows may always keep her silent.
+- One exception: an intention of her own keeps the reason it was made for, also where the room may not know that reason,
+  and nobody but Nora reads it.
 - **The pass that speaks is given the story of the place it speaks in**, and judges again from there.
 - What was told in a private chat is in no story but that chat's own.
 

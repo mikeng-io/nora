@@ -30,6 +30,9 @@ ENGINE_SQL_OWNERS = (
        ("nora.memory.adapters.matters", "_parts"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.still_hung"),
        ("nora.memory.adapters.matters", "SqlMattersToJoin.standing_alone")}
+    # Which first-hand rows a note repeats, of those its pass was shown: their ids alone leave the
+    # read, no word, and only to narrow who may read the note.
+    | {("nora.memory.adapters.first_hand", "repeated")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
        ("nora.memory.adapters.subject_claims", "SqlSubjectClaims._links")}

@@ -39,6 +39,8 @@ class Stored:
     kept: tuple[str, str] | None = None
     #: Of a claim: who owes or is owed, where whoever its writer named is nobody known here.
     unknown_people: tuple[str, ...] = ()
+    #: First-hand rows whose words it repeats without citing them, though they are closed.
+    repeats: tuple[str, ...] = ()
     #: The trigger an intention now runs by, which may not be the one its writer gave.
     trigger: object = field(default=None, compare=False)
 
@@ -111,6 +113,9 @@ class AdmissionStore(Protocol):
     ) -> Mapping[str, DeedRecord]: ...
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
+
+    async def repeated(self, unit: str, ids: set[str], said: list[str], rooms: set[str],
+                       cited: set[str]) -> list[RowFacts]: ...
 
     async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool: ...
 

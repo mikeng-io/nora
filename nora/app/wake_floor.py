@@ -570,6 +570,7 @@ class WakeRoomFloor:
             (row, hit) for row, hit in zip(named, rows, strict=True)
             if not self._screen(row.body or "")
         ]
+        seed_pass_shown(hit.graph_id for row, hit in visible if hit.graph_id and not row.is_nora)
         lines = tuple(
             TranscriptLine(
                 row, room_key(room.platform, id_),

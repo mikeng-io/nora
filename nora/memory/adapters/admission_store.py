@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -17,6 +18,7 @@ from nora.infra.sql.cognitive_graph_store import (
 from nora.memory.adapters.admission_rows import GRAPH_TABLES, SqlAdmissionRows
 from nora.memory.adapters.claim_support import SqlClaimSupport
 from nora.memory.adapters.condition_sources import ConditionSources
+from nora.memory.adapters.first_hand import repeated
 from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
@@ -54,6 +56,14 @@ class SqlAdmissionStore:
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
+
+    async def repeated(self, unit: str, *asked: Any) -> list[RowFacts]:
+        try:
+            async with self._engine.connect() as conn:
+                ids = await repeated(conn, unit, *asked)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
+        return [row for key, row in (await self.read(unit, ids)).items() if key in ids]
 
     async def matters_like(
         self, unit: str, at: datetime | None, matter: NewMatter,
