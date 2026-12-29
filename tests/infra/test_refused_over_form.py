@@ -420,6 +420,23 @@ async def test_nora_is_known_by_her_handle_when_a_plan_is_given_an_end(world):
     assert await _end(world, entry["id"]) == "12-08"
 
 
+@pytest.mark.parametrize(("name", "operation"), [
+    ("graph_commit", plan(citations=[SAID])),
+    ("graph_commit", ask(rests_on=[SAID])),
+    ("graph_propose", note(citations=[TALK, NOTE])),
+], ids=["a deadline", "a row of a plan", "a row of a note"])
+async def test_a_call_is_counted_as_its_tool_whatever_was_put_right(
+        world, name, operation):
+    tools = surface(world)
+    [tool] = [one for one in tools.bind(WHOLE_UNIT, NOW, lambda: None) if one.tool_name == name]
+    with reflecting(HERE, SAID, TALK, NOTE):
+        [entry] = (await _call(tool, operations=[operation]))["operations"]
+    assert entry["status"] == "admitted" and " was " in entry["note"], entry
+    counted = {dict(labels)["tool"] for series, labels in tools._metrics.snapshot()
+               if series == "nora_tool_calls_total"}
+    assert counted == {name}
+
+
 async def _end(world, id_):
     async with world.engine.connect() as conn:
         at = await conn.scalar(sa.select(INTENTION.c.deadline).where(INTENTION.c.id == id_))
