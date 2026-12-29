@@ -314,9 +314,7 @@ class DiscordBridge:
         self._voice_guild_ids = frozenset(voice_guild_ids)
         # None uses the current projection's music channel for this guild.
         self._resolve_music_channel = (
-            resolve_music_channel
-            if resolve_music_channel is not None
-            else self._projection_music_channel)
+            resolve_music_channel or self._projection_music_channel)
         self._beside = Beside()
         self._records = records
         self._capture_sink = capture
@@ -325,6 +323,7 @@ class DiscordBridge:
         # ambiguous.
         self._journal = journal
         self._publisher_task: asyncio.Task | None = None
+        self._closing: asyncio.Task[None] | None = None
         # Gateway wire provenance for clockless dispatches: fingerprint →
         # FIFO of `(session_id, s)` captured by `_record_wire_frame`.
         # Bounded — a provenance buffer that grows without bound is a leak.
@@ -480,8 +479,7 @@ class DiscordBridge:
             self._capture_sink.preflight()
         # Run journal publication independently so Gateway disconnects cannot stop draining.
         if self._publisher is not None and (
-                self._publisher_task is None
-                or self._publisher_task.done()):
+                self._publisher_task is None or self._publisher_task.done()):
             self._publisher_task = asyncio.ensure_future(self._publisher.run())
             self._publisher_task.add_done_callback(self._publisher_died)
         client = self._client
@@ -495,8 +493,7 @@ class DiscordBridge:
 
         client.event(on_socket_raw_receive)
         self._listener = DiscordListener(
-            client, token or self._bot_token,
-            on_ready_extra=self.on_gateway_ready)
+            client, token or self._bot_token, on_ready_extra=self.on_gateway_ready)
         try:
             await self._listener.listen(
                 self._capture_message, self._capture_edit, self._capture_touch,
@@ -545,22 +542,25 @@ class DiscordBridge:
             log.error("journal publisher died: %s", type(exc).__name__)
 
     async def close(self) -> None:
+        """Whoever is stopped meanwhile leaves the closing at work; the next call waits for it."""
+        if self._closing is None or self._closing.done():
+            self._closing = asyncio.ensure_future(self._close())
+        await asyncio.shield(self._closing)
+
+    async def _close(self) -> None:
         # What the Gateway has given is captured in turn; the last of it needs the client still.
         with contextlib.suppress(TimeoutError):
             async with asyncio.timeout(_CAPTURING_SECONDS), self._capture_lock:
                 pass
-        client = self._client
-        if client is not None:
+        if self._client is not None:
             with contextlib.suppress(Exception):
-                await client.close()
+                await self._client.close()
         self._client = None
-        task, self._publisher_task = self._publisher_task, None
         if self._publisher is not None:
             self._publisher.stop()
-        if task is not None:
-            task.cancel()
-            # Not `await task`: a stop that comes meanwhile would look like the end of `task`.
-            await asyncio.wait({task})
+        if self._publisher_task is not None:
+            self._publisher_task.cancel()
+            await asyncio.wait({self._publisher_task})
 
     # ---- inbound capture (durable queue — core worker's wire, unchanged) ----
 

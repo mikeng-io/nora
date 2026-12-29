@@ -11,15 +11,12 @@ from __future__ import annotations
 
 import asyncio
 import http.client
-import http.server
 import json
 import os
 import signal
 import subprocess
 import sys
-import threading
 import time
-from collections.abc import Iterator
 from pathlib import Path
 from uuid import uuid4
 
@@ -257,30 +254,6 @@ def test_discord_entry_refuses_without_account_key(
     result = _run(argv, env)
     assert result.returncode != 0
     assert "ACCOUNT_KEY" in result.stderr
-
-
-class _Refuses(http.server.BaseHTTPRequestHandler):
-    """Discord's answer to a made-up token, whatever is asked."""
-
-    def do_GET(self) -> None:
-        said = b'{"message": "401: Unauthorized", "code": 0}'
-        self.send_response(401)
-        self.send_header("Content-Type", "application/json")
-        self.send_header("Content-Length", str(len(said)))
-        self.end_headers()
-        self.wfile.write(said)
-
-    def log_message(self, *_args: object) -> None: ...
-
-
-@pytest.fixture
-def refusing_discord() -> Iterator[str]:
-    """Where Discord is for an entry: the real one, or a name server on the way to it, would decide
-    how long the entry takes to connect and to stop."""
-    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), _Refuses) as server:
-        threading.Thread(target=server.serve_forever, daemon=True).start()
-        yield f"http://127.0.0.1:{server.server_port}/api/v10"
-        server.shutdown()
 
 
 def test_discord_entry_serves_v1_before_connecting(

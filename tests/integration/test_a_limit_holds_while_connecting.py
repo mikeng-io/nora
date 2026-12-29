@@ -11,33 +11,8 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.infra.vision import client as vision
-from tests.fakes import limits_end_once
+from tests.fakes import TurnOf, limits_end_once
 from tests.test_vision import RED_PNG, FakeMimo, _client
-
-
-class _TurnOf:
-    """Calls `then` before turn `at` of the running loop. A turn is one look at the sockets, so
-    the turns of a connection are the same however slow the machine is."""
-
-    def __init__(self, at: int, then: Any) -> None:
-        self._left, self._then = at, then
-
-    def __enter__(self) -> None:
-        self._loop: Any = asyncio.get_running_loop()
-        self._selector, self._loop._selector = self._loop._selector, self
-
-    def __exit__(self, *_exc: object) -> None:
-        self._loop._selector = self._selector
-
-    def select(self, timeout: float | None = None) -> Any:
-        self._left -= 1
-        if self._left == 0:
-            self._then()
-            timeout = 0  # there is something to do now
-        return self._selector.select(timeout)
-
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._selector, name)
 
 
 class _AnswersTooLate(FakeMimo):
@@ -66,7 +41,7 @@ async def _asked(monkeypatch: Any, turn: int) -> tuple[vision.VisionResult, bool
         mimo.url = str(server.make_url("/v1"))  # type: ignore[attr-defined]
         with monkeypatch.context() as patched:
             limits_end_once(patched, vision, over)
-            with _TurnOf(turn, over.set):
+            with TurnOf(turn, over.set):
                 result = await _client(mimo).describe(data=RED_PNG, media_type="image/png")
     return result, mimo.asked_in_time
 
