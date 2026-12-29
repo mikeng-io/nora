@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.91](https://github.com/mikeng-io/nora/compare/v8.0.90...v8.0.91) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** a wake is told of each part of its memory that was lost ([1a8ff69](https://github.com/mikeng-io/nora/commit/1a8ff69681e86c60ea3664026224a0f5551adcb2))
+* **memory:** an edit takes the room before the unit's own row ([9f4cc1b](https://github.com/mikeng-io/nora/commit/9f4cc1b125845807ae2a232b93b3aebcca43157a))
+
 ## [8.0.90](https://github.com/mikeng-io/nora/compare/v8.0.89...v8.0.90) (2026-12-29)
 
 
