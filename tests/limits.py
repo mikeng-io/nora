@@ -81,7 +81,8 @@ def graph_reads_last() -> None:
     def seconds(self: Any) -> float:
         own: float = slot.__get__(self)
         try:
-            return _meant(own, NORA) or own
+            test = os.environ.get("PYTEST_CURRENT_TEST", "")
+            return meant(own, NORA, test, passed=False) or own
         except RuntimeError:  # read outside a loop
             return own
 
