@@ -729,6 +729,8 @@ class SqlRecordStore:
         async with self._engine.begin() as conn:
             from nora.infra.sql.observations import relink_arriving_targets
 
+            if self._exchanges is not None:
+                await self._exchanges.lock_message(conn, message_id)  # Before the unit's row.
             original = (await conn.execute(sa.select(
                 MESSAGES.c.platform, MESSAGES.c.conversation_id, MESSAGES.c.sender_id,
                 MESSAGES.c.person_id, MESSAGES.c.is_nora,
@@ -744,8 +746,6 @@ class SqlRecordStore:
                     cues=() if original.is_nora else await message_graph_cues(
                         conn, message, self._self_ids(message.platform)),
                 ))
-            if self._exchanges is not None:
-                await self._exchanges.lock_message(conn, message_id)
             await conn.execute(stmt)
             await tell_files(conn, ChangeKind.ACCESS_CHANGED, MESSAGES.c.id == message_id)
             if self._exchanges is not None:

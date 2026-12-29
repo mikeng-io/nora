@@ -14,7 +14,7 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.dreamer import AdaptorGrant, DreamToolSource
 from nora.agent.ports import adapt
-from nora.agent.room_routing import CheckedTool, route_by_room
+from nora.agent.room_routing import CheckedTool, UnansweredTool, route_by_room
 from nora.agent.surface import PASS_CLASSES
 from nora.domain.computer_events import COGNITION_ADAPTOR
 from nora.domain.documents import DocumentAuthority
@@ -36,19 +36,23 @@ def same_from_any_room() -> frozenset[str]:
     ) | (tools_in_classes("workspace") - {"computer_import"})
 
 
-def _wake_lookup_names(*, allow_workspace: bool, replaying: bool) -> frozenset[str]:
-    """Derive reflection lookup names from tool classes, replay support and subject-notice flags."""
+def _wake_lookup_names(*, allow_workspace: bool) -> frozenset[str]:
+    """Derive reflection lookup names from tool classes and subject-notice flags."""
     classes = PASS_CLASSES["wake"] - {"graph"}  # the graph tools are bound by the wake itself
-    if replaying or not allow_workspace:
+    if not allow_workspace:
         classes -= {"workspace"}
     return frozenset(
         name
         for name, spec in NATIVE_TOOLS.items()
         if spec.tool_class in classes
         and not spec.reported_to_subject
-        and (not replaying or spec.as_of)
         and name not in _SEPARATELY_WIRED_LOOKS
     )
+
+
+def _answers_as_of(name: str) -> bool:
+    spec = NATIVE_TOOLS.get(name)
+    return spec is not None and spec.as_of
 
 
 class WakeLookups:
@@ -76,19 +80,17 @@ class WakeLookups:
         rooms = await self._rooms(scope.unit)
         if not rooms:
             return []
-        allow_workspace = not self._replaying
-        names = _wake_lookup_names(allow_workspace=allow_workspace, replaying=self._replaying)
+        names = _wake_lookup_names(allow_workspace=True)
         same = same_from_any_room()
         social_budget = LiveReadBudget()
         shared = self._build(
             next(iter(rooms.values())), names & same, now,
-            allow_workspace=allow_workspace, social_budget=social_budget,
+            allow_workspace=True, social_budget=social_budget,
         )
         return [*shared, *route_by_room({
             label: [
                 *self._build(
-                    room, names - same, now, allow_workspace=allow_workspace,
-                    social_budget=social_budget,
+                    room, names - same, now, allow_workspace=True, social_budget=social_budget,
                 ),
                 *self._document_read(room, now),
             ]
@@ -108,7 +110,7 @@ class WakeLookups:
             """Each call needs the holder's grant, and for a document its room, as of now."""
             return [CheckedTool(tool, partial(may_read, scope, label)) for tool in tools]
 
-        names = _wake_lookup_names(allow_workspace=False, replaying=self._replaying)
+        names = _wake_lookup_names(allow_workspace=False)
         looks = checked(self._build(
             dm_room, names, now, allow_workspace=False, conversation_type="dm",
             social_budget=LiveReadBudget(),
@@ -154,14 +156,18 @@ class WakeLookups:
         allow_workspace: bool, conversation_type: str | None = None,
         social_budget: LiveReadBudget | None = None,
     ) -> list[Any]:
-        # A replayed pass reads as of its own instant; a live one reads the running clock.
+        # A replayed pass is offered what a live one is and reads as of its own instant. What
+        # cannot do that is listed and answers `unavailable`, so nothing of today gets in.
         acts = tools_in_classes("workspace") if allow_workspace else frozenset()
-        return self._source.build(
+        tools = self._source.build(
             key=room.primary_id, names=names, adaptor=COGNITION_ADAPTOR,
             grant=AdaptorGrant(home_room=True, acts=acts, social_budget=social_budget),
             clock=(lambda: now) if self._replaying else None,
             conversation_type=conversation_type,
         )
+        if not self._replaying:
+            return tools
+        return [tool if _answers_as_of(tool.tool_name) else UnansweredTool(tool) for tool in tools]
 
     def _document_read(self, room: Conversation, now: datetime) -> list[Any]:
         if self._documents is None:

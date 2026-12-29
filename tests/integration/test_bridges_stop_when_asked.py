@@ -4,12 +4,14 @@ platform has given is lost, and an act that is cut off stays in doubt."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import threading
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
+import discord
 import pytest
 from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import BatchSpanProcessor, SpanExportResult
@@ -18,7 +20,10 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from nora.obs import bootstrap
 from nora.platform.bridge import serving
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, NeverSentError
+from nora.platform.discord.bridge_app import DiscordBridge
+from nora.web.v1.services import Services
 from tests.bridge_worlds import GOOD, GROUP, SENDER, WORLDS, SignalWorld, World, act, signal_wrapper
+from tests.fakes import TurnOf
 from tests.ports import lease_port
 
 pytestmark = pytest.mark.integration
@@ -188,6 +193,59 @@ async def test_what_discord_gave_is_captured_before_its_client_is_closed(
         await bridge.close()
         await capturing
     assert order[:2] == ["captured", "closed"]
+
+
+class _Publisher:
+    """A journal publisher that has something left to do when it is told to end."""
+
+    runs = False
+
+    async def run(self) -> None:
+        self.runs = True
+        try:
+            await asyncio.Event().wait()
+        finally:
+            for _ in range(3):
+                await asyncio.sleep(0)
+            self.runs = False
+
+    def stop(self) -> None: ...
+
+
+async def _connects_until_stopped(bridge: DiscordBridge) -> None:
+    """One round of the entry: a refused token and `close()`; after a stop, `close()` again."""
+    try:
+        with contextlib.suppress(discord.LoginFailure):
+            await bridge.start()
+        await bridge.close()
+    except asyncio.CancelledError:
+        await bridge.close()
+        raise ConnectionAbortedError from None  # so the entry goes on to dispose of its engine
+
+
+async def test_discords_bridge_ends_whole_in_whatever_turn_it_is_stopped(
+    refusing_discord: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(discord.http.Route, "BASE", refusing_discord)
+    turn, asked = 1, [True]  # it has begun before turn 2
+    while asked == [True]:  # until it had closed before the stop came
+        turn, asked = turn + 1, []
+        client, publisher = discord.Client(intents=discord.Intents.none()), _Publisher()
+        bridge = DiscordBridge(
+            services=Services(), account_key="acct-1", client=client, bot_token="made-up",  # noqa: S106
+            correlation_key=b"\x22" * 32, projection=dict, publisher=publisher)
+        before = asyncio.all_tasks()
+        connecting = asyncio.create_task(_connects_until_stopped(bridge))
+        with TurnOf(turn, lambda task=connecting, asked=asked: asked.append(task.cancel())):
+            await asyncio.wait({connecting})
+        assert not connecting.cancelled(), f"stopped in turn {turn}, the second close() broke off"
+        stopped = isinstance(connecting.exception(), ConnectionAbortedError)
+        assert stopped == (asked == [True]), f"the stop in turn {turn} was swallowed"
+        session = client.http._HTTPClient__session
+        left = {"publisher": publisher.runs, "session": bool(session) and not session.closed,
+                "tasks": asyncio.all_tasks() - before}
+        assert not any(left.values()), f"stopped in turn {turn}, there is left: {left}"
+    assert turn > 10, "it was never stopped while it closed"
 
 
 async def test_a_collector_that_never_answers_does_not_hold_the_end(

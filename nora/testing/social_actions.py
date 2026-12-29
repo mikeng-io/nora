@@ -181,12 +181,15 @@ class InMemoryActStore:
     async def by_destination(self, executor: str, destination: str) -> Act | None:
         return self._find(executor, lambda act: act.destination == destination)
 
-    async def count_since(self, executor: str, occasion: str, since: datetime) -> int:
+    async def count_since(
+        self, executor: str, occasion: str, since: datetime, until: datetime | None = None,
+    ) -> int:
         return sum(
             act.identity.executor == executor
             and act.authority.pass_context is not None
             and act.authority.pass_context.occasion == occasion
             and self.reserved_at[act_id] >= since
+            and (until is None or self.reserved_at[act_id] <= until)
             for act_id, act in self.acts.items()
         )
 

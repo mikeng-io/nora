@@ -621,6 +621,31 @@ class SkippedTime:
         return getattr(self._selector, name)
 
 
+class TurnOf:
+    """Calls `then` before turn `at` of the running loop. A turn is one look at the sockets, so
+    the turns of a connection are the same however slow the machine is."""
+
+    def __init__(self, at: int, then: Any) -> None:
+        self._left, self._then = at, then
+
+    def __enter__(self) -> None:
+        self._loop: Any = asyncio.get_running_loop()
+        self._selector, self._loop._selector = self._loop._selector, self
+
+    def __exit__(self, *_exc: object) -> None:
+        self._loop._selector = self._selector
+
+    def select(self, timeout: float | None = None) -> Any:
+        self._left -= 1
+        if self._left == 0:
+            self._then()
+            timeout = 0  # there is something to do now
+        return self._selector.select(timeout)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._selector, name)
+
+
 class _EndsOnce(asyncio.Timeout):  # type: ignore[misc]  # final to a type checker only
     def __init__(self, there: asyncio.Event) -> None:
         super().__init__(None)

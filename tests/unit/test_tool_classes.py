@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -208,73 +208,34 @@ def test_each_engagement_pass_holds_the_whole_catalogue_but_these(
     assert {name for name in NATIVE_TOOLS if not scope.admits(name)} == withheld
 
 
-async def test_replayed_wake_binds_only_graph_and_as_of_looks_and_blocks_fake_side_effect(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """Replay binds no workspace tool and never leaks a newly added side-effect tool."""
-    import nora.app.wake_lookups as wake_lookups_mod
-
-    fake_table = {
-        **NATIVE_TOOLS,
-        "fake_side_effect": NativeTool(
-            2, tool_class="noticed", side_effect_state="confirmed",
-            idempotency="non_idempotent", retry="never",
-        ),
-        "fake_workspace": NativeTool(
-            2, tool_class="workspace", side_effect_state="confirmed",
-            idempotency="non_idempotent", retry="never",
-        ),
-        "fake_live_look": NativeTool(
-            2, tool_class="look", read_only=True, side_effect_state="none",
-            idempotency="idempotent", retry="safe",
-        ),
-        "fake_as_of_look": NativeTool(
-            2, tool_class="look", as_of=True, read_only=True, side_effect_state="none",
-            idempotency="idempotent", retry="safe",
-        ),
-    }
-    monkeypatch.setattr(wake_lookups_mod, "NATIVE_TOOLS", fake_table)
-
+async def test_in_a_replay_every_tool_that_cannot_answer_as_of_then_is_unavailable() -> None:
+    """The catalogue decides, so a new tool answers nothing in a replay until it says it can."""
     room = Conversation(
         "signal", frozenset({SHARED_ALICE}), frozenset({ALICE}),
         primary_id=SHARED_ALICE, unit=UNIT,
     )
     policy = Policy((room,), _by_id={("signal", SHARED_ALICE): room})
-    persons = Persons({ALICE: PersonRef(ALICE, "Alice")}, {})
-    registry = _wired_registry()
     source = RegistryToolSource(
-        registry=registry, store=None, persons=persons, metrics=Metrics(),
+        registry=_wired_registry(), store=None,
+        persons=Persons({ALICE: PersonRef(ALICE, "Alice")}, {}), metrics=Metrics(),
         scope_rooms=scope_home_rooms(policy),
         rosters={"signal": FakeRosterSource(groups={SHARED_ALICE: (frozenset({ALICE}),)})},
     )
-
-    asked: set[str] = set()
-    build = source.build
-
-    def recording(**kwargs: Any) -> list[Any]:
-        asked.update(kwargs["names"])
-        return build(**kwargs)
-
-    monkeypatch.setattr(source, "build", recording)
+    label = room_handle(room_key("signal", SHARED_ALICE))
 
     async def _rooms(_unit: str) -> dict[str, Conversation]:
-        return {room_handle(room_key("signal", SHARED_ALICE)): room}
+        return {label: room}
 
-    replayed = await WakeLookups(
-        source, _rooms, documents=object(), replaying=True,
-    ).bind(PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT), NOW)
-    names = {tool.tool_name for tool in replayed}
-
-    as_of_looks = {
-        name for name, spec in NATIVE_TOOLS.items()
-        if spec.tool_class == "look" and spec.as_of and not spec.reported_to_subject
-    }
-    assert names
-    assert names <= as_of_looks
-    assert not {name for name in names if name.startswith("computer_")}
-    assert "web_browse" not in names
-    # The registry drops names it cannot build, so the synthetic tools show in what was asked.
-    assert {name for name in asked if name.startswith("fake_")} == {"fake_as_of_look"}
+    replayed = await WakeLookups(source, _rooms, replaying=True).bind(
+        PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT), NOW)
+    only_today = [tool for tool in replayed if not NATIVE_TOOLS[tool.tool_name].as_of]
+    assert {"web_fetch", "member_list", "computer_run", "web_browse"} <= {
+        tool.tool_name for tool in only_today}
+    for tool in only_today:
+        call = {"toolUseId": "call", "name": tool.tool_name, "input": {"room": label}}
+        (event,) = [event async for event in tool.stream(call, {})]
+        answer = json.loads(event.tool_result["content"][0]["text"])
+        assert answer["status"] == "unavailable", tool.tool_name
 
 
 async def _two_people_with_documents() -> SimpleNamespace:
@@ -604,6 +565,8 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
     after_spend = await lookups.proactive_summary(scope, NOW)
     assert "social_engage" not in after_spend
     assert "message_send" in after_spend
+    # A replay of the minutes before still had the allowance, whatever the copy holds by now.
+    assert await lookups.proactive_summary(scope, NOW - timedelta(minutes=1)) == before_spend
 
 
 async def _done() -> ActInvocation[None]:

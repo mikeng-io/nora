@@ -25,6 +25,7 @@ import pytest
 
 from nora.platform.bridge.calls import BridgeCalls, BridgeEndpoint, BridgeUnavailableError
 from nora.web.v1.services import issue_service_credential
+from tests.hang_guard import ends
 from tests.ports import lease_port
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -256,13 +257,14 @@ def test_discord_entry_refuses_without_account_key(
 
 
 def test_discord_entry_serves_v1_before_connecting(
-        clean_pg_url, _redis_container, tmp_path, example_config_path):
+        clean_pg_url, _redis_container, tmp_path, example_config_path, refusing_discord):
     """Its part of the API answers before `bridge.start()` has finished its attempt to connect: a
     real `discord.Client` is refused with a made-up token and tries again with the site up."""
     _write_config(example_config_path, tmp_path / "config.toml")
     env, argv = _compose_run(
         clean_pg_url, _redis_url(_redis_container), tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
+    env["DISCORD_API_BASE"] = refusing_discord
     port = int(env["NORA_BRIDGE_PORT"])
     proc = subprocess.Popen(  # noqa: S603 — fixed argv, rendered env only
         argv, cwd=REPO_ROOT, env=env,
@@ -296,7 +298,8 @@ def test_discord_entry_serves_v1_before_connecting(
             assert conn.getresponse().status == expected, path
             conn.close()
         proc.send_signal(signal.SIGTERM)  # it ends as it is asked to, still trying to connect
-        assert proc.wait(timeout=5) == 0
+        with ends():
+            assert proc.wait() == 0
     finally:
         if proc.poll() is None:
             proc.kill()
@@ -307,7 +310,7 @@ def test_discord_entry_serves_v1_before_connecting(
 
 
 async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
-        clean_pg_url, _redis_container, tmp_path, example_config_path):
+        clean_pg_url, _redis_container, tmp_path, example_config_path, refusing_discord):
     """The rendered compose environment and a generated config with one audio controller: the
     process has the player of that server, takes its controller's events, refuses those of a
     server that is not configured, and has made its folder for attachments."""
@@ -317,6 +320,7 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
     env, argv = _compose_run(
         clean_pg_url, _redis_url(_redis_container), tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
+    env["DISCORD_API_BASE"] = refusing_discord
     base = f"http://127.0.0.1:{env['NORA_BRIDGE_PORT']}"
     proc = await asyncio.create_subprocess_exec(
         *argv, cwd=REPO_ROOT, env=env,
