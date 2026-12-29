@@ -3,6 +3,7 @@
 import asyncio
 import json
 from dataclasses import replace
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -14,10 +15,12 @@ from nora.agent.registry import ToolRegistry
 from nora.app.composition_readers import scope_home_rooms
 from nora.app.computer_queue import ComputerAdmission, deliver_computer_task
 from nora.app.computer_task_acts import ComputerTaskActs
+from nora.app.plugins import canned_plugin_tools
 from nora.app.wake_lookups import WakeLookups
 from nora.domain.computer import ComputerToolSettings, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.identity import room_handle
+from nora.domain.social_actions import WriteCap
 from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED
 from nora.infra.sql.item_registration import (
     RegistrationScope,
@@ -26,6 +29,8 @@ from nora.infra.sql.item_registration import (
 )
 from nora.memory import ActEnvelope, PassScope, ReadingRoom, WakeClosed, wire
 from nora.obs.metrics import Metrics
+from nora.policy import Policy
+from nora.social.app.actions import SocialActionExecutor
 from nora.testing import (
     FakeBlobStore,
     FakeBrowserRunner,
@@ -36,6 +41,7 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeRosterSource,
     FakeSandboxRuntime,
+    FakeSocialActionAdapter,
     FakeStreamRedis,
 )
 from nora.testing.scripted_agent import ScriptedTurn
@@ -84,6 +90,17 @@ class Rig:
                 computer_admission=self.admission, browser_manager=object(),
                 computer_scope_for=lambda *args, **kwargs: computer_unit_scope(UNIT),
                 artifact_link_base="https://portal.test/",
+                plugins=canned_plugin_tools(None), observations=object(), social_items=object(),
+                image_generator=SimpleNamespace(max_reference_images=0),
+                social_actions=SocialActionExecutor(
+                    adapters={"instagram": FakeSocialActionAdapter(
+                        write_caps=frozenset({WriteCap.LIKE}))},
+                    subjects=None, accounts=None,
+                    envelope=wire.act_envelope(scenario.engine, registration),
+                    signing_secret=b"generated-secret",
+                    enabled_tiers={"instagram": frozenset({1})}, proactive_like_enabled=True,
+                    permitted_rooms=frozenset({ROOM, OTHER_ROOM}), clock=lambda: NOW,
+                ),
             ),
             store=None, persons=scenario.persons, metrics=Metrics(),
             scope_rooms=scope_home_rooms(scenario.policy),
@@ -151,7 +168,8 @@ async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenar
 ], ids=["unit", "direct room"])
 async def test_a_replayed_reflection_is_offered_the_tools_of_a_live_one(scenario, scope):
     live = await bound(scenario, scope)
-    assert {"web_search", "web_fetch", "document_read"} <= live.keys()
+    assert {"web_search", "web_fetch", "document_read", "poll_read", "social_read",
+            "weather_read"} <= live.keys()
     assert await bound(scenario, scope, replaying=True) == live
 
 
@@ -200,6 +218,9 @@ async def test_the_catalogue_lists_what_she_must_load_first(scenario):
 
 async def test_a_replayed_wake_reads_the_tool_catalogue_a_live_one_reads(scenario):
     await scenario.item("claimed-row")
+    rooms = tuple(replace(room, proactive=True) for room in scenario.policy.rooms())
+    scenario.policy = Policy(rooms, _by_id={
+        (room.platform, id_): room for room in rooms for id_ in room.ids})
 
     async def catalogue(*, replaying: bool) -> str:
         model = WakeModel([])
@@ -209,7 +230,8 @@ async def test_a_replayed_wake_reads_the_tool_catalogue_a_live_one_reads(scenari
         return model.prompt().split("<tool_catalogue", 1)[1].split("</tool_catalogue>")[0]
 
     live = await catalogue(replaying=False)
-    assert "- web_search" in live and "Proactive acts per room:" in live
+    acts = live.split("Proactive acts per room:")[1]
+    assert "- web_search" in live and "social_engage" in acts and "image_create" in acts
     assert await catalogue(replaying=True) == live
 
 

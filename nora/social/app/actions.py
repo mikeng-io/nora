@@ -133,7 +133,8 @@ class SocialActionExecutor:
         instant = (now or self._clock()).astimezone(_DAY)
         midnight = instant.replace(hour=0, minute=0, second=0, microsecond=0)
         try:
-            spent = await self._envelope.count_since(_EXECUTOR, "proactive", midnight, now)
+            spent = await self._envelope.count_since(
+                _EXECUTOR, "proactive", midnight, instant)
         except Exception:
             log.exception("proactive social-action budget could not be read")
             return False
