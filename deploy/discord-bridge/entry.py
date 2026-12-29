@@ -111,6 +111,7 @@ def _client() -> Any:
     single-use rule `DiscordAdapter.listen` documented: `start()` on a
     closed client returns immediately, so an attempt owns its instance."""
     import discord
+    discord.http.Route.BASE = API_BASE.rstrip("/")  # it signs in where the sends go
     intents = discord.Intents.default()
     intents.message_content = True
     intents.members = True          # privileged; the roster/member reads need it
