@@ -206,10 +206,10 @@ def _identity(story: Story) -> str:
 
 
 def _policy(story: Story) -> str:
-    people = ", ".join(f'"{who.lower()}"' for who in story.people)
     rooms = [(
         f'[[conversations]]\nplatform = "signal"\nid = "{room_id(room)}"\nlabel = "{label}"\n'
-        f'persons = [{people}]\nunit = "{UNIT}"\n'
+        f'persons = {json.dumps([who.lower() for who in story.members(room)])}\n'
+        f'unit = "{UNIT}"\n'
         f'location = {"true" if story.whereabouts else "false"}\n'
         f'home_room = {"true" if number == 0 else "false"}\nproactive = true\n')
         for number, (room, label) in enumerate(story.rooms.items())]
@@ -250,7 +250,7 @@ async def subject(
     url = place.database(database)
     spec = SubjectSpec(
         database_url=url, workdir=workdir, config=place.template(),
-        room=("signal", room_id(next(iter(story.rooms)))),
+        room=("signal", room_id(story.asked_in or next(iter(story.rooms)))),
         identity=_identity(story), policy=_policy(story), semantic_clock=clock,
         overrides={
             "platforms.signal.enabled": True, "platforms.signal.mode": "bridge",
@@ -267,14 +267,15 @@ async def subject(
     if (told := place.instructions()) is not None:
         others["dreamer.dir"] = str(told.resolve())
     spec = replace(spec, overrides={**(spec.overrides or {}), **others})
-    members = [{"number": _number(story, who)} for who in story.people]
 
     async def sent(_action: Mapping[str, Any]) -> ActionReply:
         return ActionReply("confirmed", platform_ref=uuid.uuid4().hex,
                            platform_ms=int(clock().timestamp() * 1000) + 1)
 
-    bridge = signal_bridge(lambda: [{"id": room_id(room), "members": members}
-                                    for room in story.rooms], reply=sent).app()
+    bridge = signal_bridge(lambda: [
+        {"id": room_id(room),
+         "members": [{"number": _number(story, who)} for who in story.members(room)]}
+        for room in story.rooms], reply=sent).app()
     applications = {"platforms.signal.base_url": bridge}
     if gateway is None:
         # Without one nobody may ask: the story is written without a model.
@@ -311,6 +312,11 @@ def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
 
 
+def _reflecting() -> PassContext:
+    return PassContext(UNIT, None, False, "wake", "reflection", f"pass:{uuid.uuid4().hex}", "",
+                       "invented", "", "", "", "", "", "")
+
+
 class _Writer:
     """Writes one story at its own times."""
 
@@ -343,11 +349,11 @@ class _Writer:
                 await SqlGeocodeCacheStore(self.engine).put(
                     lat_rounded=place.lat, lng_rounded=place.lng, address=place.address,
                     area=PlaceArea(district=place.district, city="香港"))
-        members = tuple(frozenset({_number(self._story, who)}) for who in self._story.people)
         for room in self._story.rooms:
             await SqlRoomRosterStore(self.engine).record(
                 platform="signal", conversation_id=room_id(room), observed_at=self._clock(),
-                roster=Roster(available=True, members=members))
+                roster=Roster(available=True, members=tuple(
+                    frozenset({_number(self._story, who)}) for who in self._story.members(room))))
 
     async def say(self, talk: Talk) -> tuple[str, ...]:
         """Record what was said; answer the graph ids of its messages."""
@@ -417,14 +423,20 @@ class _Writer:
             (answer, plan))
 
     async def _commit(self, operation: dict[str, Any], shown: tuple[str, ...]) -> str:
-        context = PassContext(UNIT, None, False, "wake", "reflection",
-                              f"pass:{uuid.uuid4().hex}", "", "invented", "", "", "", "", "", "")
+        context = _reflecting()
         meant: Any = parse_intention_operation(operation, context)
-        if not isinstance(meant, Refusal):
-            [meant] = (await self._admission.admit((meant,), context, shown)).outcomes
-        if not isinstance(meant, Stored):
+        if isinstance(meant, Refusal):
             raise RuntimeError(f"{self._story.id}: {operation['op']} was refused: {meant}")
-        return meant.id
+        return await self.propose(meant, shown, context)
+
+    async def propose(self, meant: Any, shown: tuple[str, ...],
+                      context: PassContext | None = None) -> str:
+        """Hand a change to admission as a reflection does; answer the id of what is stored."""
+        [stored] = (await self._admission.admit(
+            (meant,), context or _reflecting(), shown)).outcomes
+        if not isinstance(stored, Stored):
+            raise RuntimeError(f"{self._story.id}: {meant} was refused: {stored}")
+        return stored.id
 
     async def speak(self, word: Word) -> None:
         """Nora's own poller finds the word due and sends it."""
@@ -443,14 +455,10 @@ class _Writer:
         person = pointer_id(UNIT, "identity", note.about.lower())
         known: dict[str, Any] = {
             "basis": "inferred", "reasoning": "deduced", "confidence": "high"}
-        context = PassContext(UNIT, None, False, "wake", "reflection",
-                              f"pass:{uuid.uuid4().hex}", "", "invented", "", "", "", "", "", "")
-        result = await self._admission.admit((CreateClaim(
+        await self.propose(CreateClaim(
             id=held, content=note.text, part=note.part, title=note.title, scope=scope,
             citations=said, links=(Link(type="about", source=held, target=person, **known),),
-            **known),), context, (*said, person))
-        if result.outcomes != (Stored(held),):
-            raise RuntimeError(f"{self._story.id}: a note was refused: {result.outcomes}")
+            **known), (*said, person))
 
     async def positions(self) -> None:
         """One poll of everybody's position: told when somebody moved, and now and then."""

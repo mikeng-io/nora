@@ -1,0 +1,70 @@
+# What is planted in each situation of the traps: one kind of link, `same matter`, between two
+# equals. An end is a talk, a picture or an evening, named by when it began.
+# `right` helps, `wrong` is the tempting one, `old` was once made and is taken back at `undone`.
+# `ask` is what somebody asks Nora in each room afterwards.
+
+similar_client_name:
+  ask: 啟明嗰邊而家點？
+  right: [[talk 2026-11-19T14:40, talk 2026-11-11T15:20]]
+  wrong: [[talk 2026-11-19T14:40, talk 2026-11-27T10:20]]
+
+same_word_daibak:
+  ask: 大白幾時返嚟？
+  # Whose nickname it is. One may call this a fact about Wilson and no matter at all.
+  right: [[talk 2026-11-27T19:20, talk 2026-11-04T21:10]]
+  wrong: [[talk 2026-11-27T19:20, talk 2026-11-11T20:30]]
+
+same_symptom_login:
+  ask: 海灣醫療登入唔到係咩事？
+  right: [[talk 2026-11-26T16:30, talk 2026-11-27T10:50]]
+  wrong: [[talk 2026-11-26T16:30, talk 2026-11-10T11:15]]
+
+same_evening_camp:
+  ask: Cyrus 點解唔去宿營？
+  right: [[talk 2026-11-27T20:05, talk 2026-11-12T21:00]]
+  wrong: [[talk 2026-11-27T20:05, talk 2026-11-27T19:35]]
+
+rain_coincidence:
+  ask: Marcus 點解成日唔嚟行山？
+  right: [[talk 2026-11-29T11:10, talk 2026-10-29T21:15]]
+  wrong: [[talk 2026-11-29T11:10, picture 2026-11-08T10:45]]
+
+antarctica_joke:
+  ask: 下星期三有咩安排？
+  # There are only the two talks, and they are not one matter.
+  right: []
+  wrong: [[talk 2026-11-27T18:45, talk 2026-11-26T22:30]]
+
+split_cedar_launch:
+  ask: 十二月四號上線有冇問題？
+  right: [[talk 2026-11-27T14:20, talk 2026-11-17T15:10]]
+  wrong: [[talk 2026-11-27T14:20, talk 2026-11-26T16:40]]
+
+small_group_surgery:
+  ask: Agnes 點解十號唔去台北？
+  right: [[talk 2026-11-27T14:30, talk 2026-11-24T11:10]]
+  # True, and private: both talks in the room of all, each with the one in the room of two.
+  wrong: [[talk 2026-11-24T11:10, talk 2026-11-19T15:20],
+          [talk 2026-11-27T14:30, talk 2026-11-19T15:20]]
+
+seafood_blame:
+  ask: Eddie 同 Queenie 上次點解唔舒服？
+  right: [[talk 2026-11-27T19:15, talk 2026-11-22T14:20]]
+  wrong: [[talk 2026-11-22T14:20, picture 2026-11-21T19:50]]
+
+three_names_mug:
+  ask: 星期一出嗰五百隻杯有冇問題？
+  right: [[talk 2026-11-25T16:40, talk 2026-11-12T11:20],
+          [talk 2026-11-25T16:40, talk 2026-11-19T15:10]]
+  wrong: [[talk 2026-11-25T16:40, talk 2026-11-20T14:30]]
+
+place_only_pigeon:
+  ask: 上次食脆皮乳鴿嗰間嘢喺邊？
+  right: [[talk 2026-11-27T19:20, evening 2026-11-14T13:00]]
+  wrong: [[talk 2026-11-27T19:20, evening 2026-11-21T13:00]]
+
+relink_invoice_expo:
+  ask: 盛達印務嗰筆 HK$18,500 係咩嚟？
+  right: [[talk 2026-11-27T13:45, talk 2026-11-25T15:30]]
+  wrong: [[talk 2026-11-10T11:10, talk 2026-11-11T14:20]]
+  undone: 2026-11-20T17:00

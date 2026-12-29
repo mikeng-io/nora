@@ -120,10 +120,17 @@ class Story:
     whereabouts: Whereabouts | None = None
     asks: str = ""
     question: str = ""
+    #: The room it is asked in; the first, unless it says another.
+    asked_in: str = ""
     signs: Mapping[str, tuple[str, ...]] | None = None
     #: The story in whose world this one goes on; its talks are not told again.
     continues: str = ""
     words: tuple[Word, ...] = ()
+    #: Who is in a room that not all are in.
+    room_members: Mapping[str, tuple[str, ...]] | None = None
+
+    def members(self, room: str) -> tuple[str, ...]:
+        return (self.room_members or {}).get(room, self.people)
 
     @property
     def decisive(self) -> Talk:
@@ -256,8 +263,11 @@ def situations(file: Path | None = None) -> list[Story]:
         whereabouts = _whereabouts(one)
         # The two of one kind have the same other life, so that only what Ben said differs.
         days = (ends - begins).days
+        members = {room: tuple(who) for room, who in one.get("room_members", {}).items()}
+        # The other life is told where all are.
+        shared = tuple(room for room in rooms if len(members.get(room, people)) == len(people))
         life = [] if before else _other_life(
-            one["setting"], one["setting"], people, tuple(rooms), [*fixed, *free], days, ends,
+            one["setting"], one["setting"], people, shared, [*fixed, *free], days, ends,
             SITUATION_TALKS * days // SITUATION_DAYS, placed=whereabouts)
         found.append(Story(
             one["id"], one["kind"], people, rooms, _in_order([*fixed, *life]), begins, ends,
@@ -269,7 +279,8 @@ def situations(file: Path | None = None) -> list[Story]:
                              told["to"], told["means"], told["says"], _at(told["of"]),
                              (how[0], _at(how[1])) if (how := one["ended"].get(told["at"]))
                              else None)
-                        for told in one.get("nora", ()))))
+                        for told in one.get("nora", ())),
+            room_members=members))
     return found
 
 

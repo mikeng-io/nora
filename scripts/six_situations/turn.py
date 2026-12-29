@@ -215,11 +215,12 @@ async def _left(nora: Subject) -> dict[str, dict[str, Any]]:
                     sa.text(f"SELECT {columns} FROM {table}"))).mappings()}  # noqa: S608 - fixed above
 
 
-async def _answer(nora: Subject, story: Story, condition: Condition) -> dict[str, Any]:
+async def _answer(nora: Subject, story: Story, condition: Condition,
+                  at: datetime) -> dict[str, Any]:
     before, failed = await last_row_id(nora), silent_failures(nora)
     with _reading(nora) as reads, _giving(nora, story.decisive if condition == "given" else None):
         spawned = watch(nora)
-        await deliver(nora, f"@Nora {story.question}", now_ms=int(story.ends.timestamp() * 1000),
+        await deliver(nora, f"@Nora {story.question}", now_ms=int(at.timestamp() * 1000),
                       name=story.asks, person=story.asks.lower(), mention=True)
         settled = await settle(nora, spawned=spawned)
     said = await heard(nora, after_id=before)
@@ -309,7 +310,7 @@ async def ask(
             async with subject(place, story, database, clock, place.workdir / name,
                                **model) as nora:
                 result = (await _reflect(nora, clock) if condition == "wake"
-                          else await _answer(nora, story, condition))
+                          else await _answer(nora, story, condition, clock()))
         if kept_as:
             await keep(place, database, kept_as)
             result["kept"] = {"database": kept_as, "at": clock().isoformat()}
@@ -320,7 +321,7 @@ async def ask(
               for event in events if event.get("name") == "nora.model.request"]
     prompt = prompt_text(bodies[0]) if bodies else ""
     signs = dict(story.signs or {})
-    if story.question:
+    if story.question and not signs:
         signs = {f"line {number}": (re.escape(words),)
                  for number, (_, words) in enumerate(story.decisive.lines, 1)}
         result["speakers_shown"] = sum(

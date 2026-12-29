@@ -105,6 +105,44 @@ between two things that are equals: a talk, a picture, an evening. It ends when 
 3. **Live:** a wrong link leads to a wrong deed or note, or survives the second moment.
 4. **Live:** wrong links equal or outnumber right ones, or deeds are no better than without links.
 
+### Planted by hand, 30 December
+
+`links.py` plants the links of `links.yaml` in a copy of each world, between the rows as they stand
+in the graph and at their time in the story, and reads it as a reflection and as an answer in each
+room do. No model is asked, and nothing under `nora/` is changed: the one more kind of link, that
+it is read one step far, and `--places` are put in from here.
+
+```bash
+python -m scripts.six_situations build --workdir DIR --situations traps.yaml
+python -m scripts.six_situations.links run --workdir DIR --situations traps.yaml --places
+python -m scripts.six_situations.links table --workdir DIR --situations traps.yaml
+```
+
+Without `--places` a link is one more edge under today's rules. In an answer the search alone fills
+all 40 places, so no edge of any kind brings a row. With it the other end of a link has a place
+before what was found last; the numbers below are with it. They are of twelve situations: 12
+reflections, 23 answers, 12 right pairs.
+
+| mark | outcome |
+|---|---|
+| 1 | **not met.** Without a link, 9 of the 12 right pairs are whole in the reflection. |
+| 2 | **not met by one wrong link**, which costs two rows at most and none of the case. **Met by three on one thing:** the order of 500 cups is gone from its reflection. From two on, three of the 12 reflections lose a line of the case, and four from three on. No answer does. |
+| 3, 4 | not measured: they need a model. |
+
+- Where both ends are there already, a link adds only the sentence `same matter`, and that is so for
+  most of the wrong ones too.
+- A link between a talk in a room of two and one in the room of all leaves the prompt of the room of
+  all the same to the byte, asked from either end, and so does a note that rests on both. What Nora
+  reads there with `graph_read` and `graph_search` is the same as well.
+- In the story of the cups a reflection two days earlier holds all three ends; in the last one the
+  complaints have fallen out, and the link brings them back. That is what a link can do.
+- What pushes a line out is the rule that the other end of a link comes before what was found last.
+  Another order would cost other rows.
+- Two builds of one world differ in some background rows, since notes get random ids and ties fall by
+  id. Built twice, all of the above came out the same.
+- One that was taken back in its story, through admission, leaves all three prompts the same to the
+  byte as if it had never been.
+
 ## On the host, in Nora's image
 
 The image has neither this folder nor a server of PostgreSQL. `CONFIG` is what
