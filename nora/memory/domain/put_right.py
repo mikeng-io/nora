@@ -9,7 +9,6 @@ from typing import Any
 from nora.domain.prompt import HKT
 from nora.memory.domain.admission import fields
 from nora.memory.domain.admission_proposals import (
-    WHEN_SENT,
     CreateClaim,
     CreateIntention,
     Link,
@@ -17,6 +16,7 @@ from nora.memory.domain.admission_proposals import (
     Proposal,
     Revise,
     RowFacts,
+    when_sent,
 )
 
 #: Refusals that leave nothing to repair: what was asked for is so already.
@@ -27,6 +27,7 @@ _COUNTED = frozenset({"lesson", "skill", "grade"})
 
 def put_right(
     proposal: Proposal, rows: Mapping[str, RowFacts], shown: set[str], context: PassContext,
+    people: Mapping[str, str | None],
 ) -> tuple[Proposal, tuple[tuple[str, str], ...]]:
     """The proposal with each shown row under the link its kind belongs to and with an end, and what
     was changed. Where it could come to have fewer people or more readers, admission refuses it."""
@@ -37,9 +38,9 @@ def put_right(
     held = rows.get(base or "")
     if not {getattr(data, "part", None), held.part if held else None} & _COUNTED:
         data = _placed(data, base, rows, told)
-    if isinstance(data, CreateIntention) and (
-            context.occasion != "called" or data.owed_to == "nora"):
-        data = _ending(data, held, told)
+    if isinstance(data, CreateIntention):
+        own = context.occasion != "called" or people.get(data.owed_to) == "nora"
+        data = _ending(data, held, told, own=own)
     changed: Any = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
     return changed, tuple(told.items())
 
@@ -84,15 +85,19 @@ def _placed(data: Any, base: str | None, rows: Mapping[str, RowFacts], told: dic
     return replace(data, citations=tuple(dict.fromkeys(cited)))
 
 
-def _ending(data: CreateIntention, held: RowFacts | None, told: dict[str, str]) -> CreateIntention:
-    """A plan that is done only when sent ends a week after its review, or when it did before."""
+def _ending(
+    data: CreateIntention, held: RowFacts | None, told: dict[str, str], *, own: bool,
+) -> CreateIntention:
+    """A plan done only when sent keeps its end. A new one is made up only for Nora's `own`."""
     ends = held.deadline if held else None
-    if ((data.condition or (held and held.condition)) != WHEN_SENT or data.deadline
+    if ((data.condition or (held and held.condition)) != when_sent() or data.deadline
             or data.delivery_mode != "when_it_comes_up"
             or (data.drop_when and data.drop_when.form == "deadline")):
         return data
     with suppress(OverflowError):
-        ends = data.review_time + timedelta(weeks=1) if data.review_time else ends
+        if data.review_time and (own or ends):
+            looked_at = data.review_time + timedelta(weeks=1)
+            ends = max(ends or looked_at, looked_at)
     if ends is not None:
         told["deadline"] = f"set to {ends.astimezone(HKT):%A %Y-%m-%d at %H:%M}, for it to end"
     return replace(data, deadline=ends)

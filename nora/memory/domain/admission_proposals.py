@@ -98,7 +98,9 @@ class Condition:
     value: object
 
 
-WHEN_SENT = Condition("act_event", {"own_delivery": True})  #: Nora's own message is out.
+def when_sent() -> Condition:
+    """Done once Nora's own message is out."""
+    return Condition("act_event", {"own_delivery": True})
 
 
 @dataclass(frozen=True, slots=True)
