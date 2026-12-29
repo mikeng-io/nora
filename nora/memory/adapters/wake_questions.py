@@ -4,7 +4,7 @@ words, and the notes this brings lead on to what they cite and to the entities t
 import asyncio
 import logging
 import re
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from itertools import chain
@@ -19,6 +19,7 @@ from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_load import load_selected
 from nora.memory.adapters.query_engine_matches import exchange_rows, notes_about
 from nora.memory.adapters.query_engine_search import stored_vector
+from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.app.member_reads import raw_text
 from nora.memory.app.retrieval import fused
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, GraphRow, SeedWindow
@@ -28,6 +29,7 @@ from nora.memory.domain.retrieval import (
     Candidates,
     ReadingRoom,
     RetrievalResult,
+    RetrievalUnavailableError,
     RetrievedRow,
 )
 
@@ -96,8 +98,9 @@ class SqlWakeQuestions:
         concerns: frozenset[str], as_of: datetime | None, now: datetime, until: float, places: int,
     ) -> None:
         bounds, loop = base.bounds, asyncio.get_running_loop()
-        # A third of the time is for following and loading what was found.
-        asking_until = until - (until - loop.time()) / 3
+        # A third of the time is left for following the notes, and half of that for loading.
+        third = (until - loop.time()) / 3
+        asking_until = until - third
         time = GraphReadTime(
             bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None,
             SeedWindow(bounds.since, bounds.until))
@@ -134,38 +137,43 @@ class SqlWakeQuestions:
                 if near.status == "unavailable":
                     got.cause = got.cause or "questions_unread"
                 asked[graph_id].append(near.values)
-            await self._by_words(got, asked, opening, asking_until, (
-                await read.open_rows(tuple(asked))).values)
+            texts = (await read.open_rows(tuple(asked))).values
+
+            async def by_words(apart: SqlGraphRead) -> None:
+                for row in texts:
+                    if said := _said(row):
+                        near = await apart.lexical(said, titles=self._titles)
+                        if near.status == "unavailable":
+                            got.cause = got.cause or "words_unread"
+                        asked[row.graph_id].append(near.values)
+            await self._apart(got, "words", opening, asking_until, by_words)
             leading = _ranked(asked.values(), lambda row: row.kind in ("claim", "intention"))
-            got.part = "notes"
-            groups = [*asked.values(), await _through(got, read, leading[:LEADING_NOTES])]
+            groups = [*asked.values()]
+
+            async def by_notes(apart: SqlGraphRead) -> None:
+                groups.append(await _through(got, apart, leading[:LEADING_NOTES]))
+            await self._apart(got, "notes", opening, until - third / 2, by_notes)
             ranked = _ranked(
                 groups, lambda row: row.kind != "entity" and row.graph_id not in known)
-            got.rows = tuple(row for row in await load_selected(
-                read, dict.fromkeys(ranked[:places], 0), frozenset(), fan_out=bounds.fan_out,
-            ) if row.unavailable is None)
+            got.rows = tuple(row for row in await _load(
+                read, ranked[:places], bounds.fan_out) if row.unavailable is None)
             got.part = "entities"
             got.entities = await _entities(read, _ranked(
                 groups, lambda row: row.kind == "entity" and row.pointer is None))
 
-    async def _by_words(
-        self, got: _Found, asked: dict[str, list[Sequence[GraphRow]]], opening: Any, until: float,
-        rows: Sequence[GraphRow],
+    async def _apart(
+        self, got: _Found, part: str, opening: Any, until: float,
+        find: Callable[[SqlGraphRead], Awaitable[None]],
     ) -> None:
-        # In a read of its own: a statement that is stopped takes its connection along.
+        # A statement that is stopped takes its connection along, so a part that may be has its own.
         try:
             async with asyncio.timeout_at(until), self._engine.open_audience(*opening) as read:
-                for row in rows:
-                    if said := _said(row):
-                        near = await read.lexical(said, titles=self._titles)
-                        if near.status == "unavailable":
-                            got.cause = got.cause or "words_unread"
-                        asked[row.graph_id].append(near.values)
+                await find(read)
         except TimeoutError:
-            got.cause = got.cause or "words_time"
-        except Exception as exc:  # noqa: BLE001 - the meaning still answers
-            log.warning("the words of a wake failed: %s", type(exc).__name__)
-            got.cause = got.cause or "words_unread"
+            got.cause = got.cause or f"{part}_time"
+        except Exception as exc:  # noqa: BLE001 - what is found already stays
+            log.warning("the %s of a wake failed: %s", part, type(exc).__name__)
+            got.cause = got.cause or f"{part}_unread"
 
 
 def _said(row: GraphRow) -> str:
@@ -198,12 +206,20 @@ async def _through(got: _Found, read: Any, notes: tuple[str, ...]) -> list[Seque
         row.event_time or read._time.seed_end)) for rows in led.values()]
 
 
+async def _load(read: Any, keys: tuple[str, ...], fan_out: int) -> tuple[RetrievedRow, ...]:
+    """These rows but those written since this read began, which a later one may have found."""
+    there = await read.open_rows(keys, projection="structure")
+    if there.status == "unavailable" and not there.rows_withheld:
+        raise RetrievalUnavailableError(there.cause)
+    stand = dict.fromkeys((row.graph_id for row in there.values), 0)
+    return await load_selected(read, stand, frozenset(), fan_out=fan_out)
+
+
 async def _entities(
     read: Any, ranked: tuple[str, ...],
 ) -> tuple[tuple[RetrievedRow, tuple[str, ...]], ...]:
     """The first of these that are no person, each with what its newest notes are called."""
-    rows = {row.graph_id: row for row in await load_selected(
-        read, dict.fromkeys(ranked[:2 * MAX_ENTITIES], 0), frozenset(), fan_out=1)}
+    rows = {row.graph_id: row for row in await _load(read, ranked[:2 * MAX_ENTITIES], 1)}
     things = [row for key in ranked if (row := rows.get(key)) and isinstance(row.content, dict)
               and not row.content.get("no_member")][:MAX_ENTITIES]
     notes = [await notes_about(read, row.graph_id, NOTES_OF_EACH) for row in things]
