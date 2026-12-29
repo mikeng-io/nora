@@ -74,6 +74,13 @@ class Whereabouts:
                 return self.places[place]
         return self.places[f"{who} 屋企"]
 
+    def together(self, when: datetime) -> bool:
+        """Whether some are out together, and so write each other nothing of the everyday."""
+        local = when.astimezone(ZONE)
+        day, clock = local.date().isoformat(), local.strftime("%H:%M")
+        return any(once == day and since <= clock < until
+                   for once, since, until, _, _ in self.gone)
+
 
 @dataclass(frozen=True)
 class Story:
@@ -128,7 +135,8 @@ def _scenes(scenes: list[dict[str, Any]], people: tuple[str, ...],
 
 
 def _other_life(name: str, setting: str, people: tuple[str, ...], rooms: tuple[str, ...],
-                fixed: list[Talk], days: int, ends: datetime, talks: int) -> list[Talk]:
+                fixed: list[Talk], days: int, ends: datetime, talks: int, *,
+                placed: Whereabouts | None = None) -> list[Talk]:
     data = yaml.safe_load((HERE / "talk.yaml").read_text(encoding="utf-8"))
     random = Random(f"six situations: {name}")  # noqa: S311 - the same life each time
     taken = [talk.at for talk in fixed]
@@ -137,16 +145,24 @@ def _other_life(name: str, setting: str, people: tuple[str, ...], rooms: tuple[s
         while True:
             day = ends - timedelta(days=random.randrange(1, days + 1))
             at = day.replace(hour=random.randrange(9, 23), minute=random.randrange(60))
-            if all(abs(at - other) > APART for other in taken):
+            if all(abs(at - other) > APART for other in taken) and not (
+                    placed and placed.together(at)):
                 taken.append(at)
                 return at
 
-    scenes = _scenes(data["talks"][setting], people, random)
+    def fitting(kind: str) -> list[Any]:
+        """Where it is known where everybody is, nobody tells of having been elsewhere."""
+        there = [one for one in data[kind][setting]
+                 if not (placed and isinstance(one, dict) and one.get("out"))]
+        return [*there, *data[kind]["indoors"]] if placed else there
+
+    scenes = _scenes(fitting("talks"), people, random)
     told = [next(scenes) for _ in range(talks)]
     noted = set(random.sample([n for n, (_, note) in enumerate(told) if note], NOTES))
     life = [Talk(moment(), random.choice(rooms), lines, note if number in noted else None)
             for number, (lines, note) in enumerate(told)]
-    for shows in random.sample(data["pictures"][setting], PICTURES):
+    pictures = [one["shows"] if isinstance(one, dict) else one for one in fitting("pictures")]
+    for shows in random.sample(pictures, PICTURES):
         life.append(Talk(moment(), random.choice(rooms),
                          ((random.choice(people), SHOWS + shows),)))
     return life
@@ -202,13 +218,14 @@ def situations() -> list[Story]:
         ends = datetime.fromisoformat(one["ends"]).replace(tzinfo=ZONE)
         fixed = [Talk(datetime.fromisoformat(at).replace(tzinfo=ZONE), room, _lines(lines))
                  for at, room, *lines in (*one.get("before", ()), *one["told"])]
+        whereabouts = _whereabouts(one)
         # The two of one kind have the same other life, so that only what Ben said differs.
         life = _other_life(one["setting"], one["setting"], people, tuple(rooms), fixed,
-                           (ends - begins).days, ends, SITUATION_TALKS)
+                           (ends - begins).days, ends, SITUATION_TALKS, placed=whereabouts)
         found.append(Story(
             one["id"], one["kind"], people, rooms, _in_order([*fixed, *life]), begins, ends,
             tuple(one["points"]), datetime.fromisoformat(one["settled"]).replace(tzinfo=ZONE),
-            _whereabouts(one),
+            whereabouts,
             signs={name: tuple(patterns) for name, patterns in one["signs"].items()}))
     return found
 

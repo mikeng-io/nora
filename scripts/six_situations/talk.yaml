@@ -1,11 +1,12 @@
 # The other talk of a room. A to D are its people, in an order drawn anew each time; `<x>` is one of
 # the words under `x`. None of it says anything of what a history asks. A `note` is what a reflection
 # would keep of it, where it keeps one at all. What it is about is its `x`, or its `thing`. A
-# picture is told by what is on it.
+# picture is told by what is on it. What is marked `out` tells that somebody was or will be somewhere:
+# a story that knows where everybody is leaves it out, and takes the talk of `indoors` instead.
 talks:
   friends:
-  - {x: [巴士, 地鐵, 小巴, 電車], lines: [[A, "<x> 又遲，等咗成廿分鐘"], [B, 今日全線都慢], [A, 唉遲到梗]]}
-  - {x: [羽毛球, 網球, 籃球, 游水], lines: [[A, 星期三夜晚去唔去<x>], [B, 我 ok，<C> 呢], [C, 要 OT，下次啦]],
+  - {out: true, x: [巴士, 地鐵, 小巴, 電車], lines: [[A, "<x> 又遲，等咗成廿分鐘"], [B, 今日全線都慢], [A, 唉遲到梗]]}
+  - {out: true, x: [羽毛球, 網球, 籃球, 游水], lines: [[A, 星期三夜晚去唔去<x>], [B, 我 ok，<C> 呢], [C, 要 OT，下次啦]],
      note: {part: fact, text: "<A> 星期三晚上常去打<x>。"}}
   - {x: [韓劇, 台劇, 日劇, 紀錄片], y: [八, 十, 十二], lines: [[A, 有冇<x>介紹], [B, "睇緊一套，得<y>集，節奏好快"], [A, send 個名嚟]],
      note: {part: fact, text: "<B> 最近在看一套<y>集的<x>，覺得節奏快。"}}
@@ -16,10 +17,10 @@ talks:
   - {thing: 裝修, x: [樓上裝修, 隔籬裝修, 對面地盤], lines: [[A, "<x>，朝早八點就開始"], [B, 好慘，開 noise cancelling], [A, 冇用㗎]],
      note: {part: situation, text: "<A> 家附近在裝修，早上八點就很吵。"}}
   - {x: [演唱會, 音樂節, 舞台劇, 棟篤笑], lines: [[A, "<x> 啲飛幾點開賣"], [B, 十點，我開三部機搶], [A, 搶到請食飯]]}
-  - {x: [跑步, 瑜伽, 行山, 踩單車], y: [三, 五, 八, 十], lines: [[A, "今朝<x>完，舒服晒"], [B, 你真係勤力], [A, "先第<y>次咋"]],
+  - {out: true, x: [跑步, 瑜伽, 行山, 踩單車], y: [三, 五, 八, 十], lines: [[A, "今朝<x>完，舒服晒"], [B, 你真係勤力], [A, "先第<y>次咋"]],
      note: {part: fact, text: "<A> 最近早上會去<x>，做了<y>次。"}}
-  - {x: [西貢, 大澳, 南丫島, 塔門], lines: [[A, "星期日<x>好多人"], [B, 天氣好啲人就出嚟], [A, 相好靚，等陣 send]]}
-  - {x: [芒果, 士多啤梨, 榴槤, 柿], lines: [[A, "街市啲<x>好平"], [C, 幾錢斤], [A, 三十蚊有找]]}
+  - {out: true, x: [西貢, 大澳, 南丫島, 塔門], lines: [[A, "星期日<x>好多人"], [B, 天氣好啲人就出嚟], [A, 相好靚，等陣 send]]}
+  - {out: true, x: [芒果, 士多啤梨, 榴槤, 柿], lines: [[A, "街市啲<x>好平"], [C, 幾錢斤], [A, 三十蚊有找]]}
   - {thing: "<A> 的姪兒", x: [數學, 英文, 鋼琴, 畫畫], lines: [[A, "個姪仔唔肯練<x>"], [B, 小朋友係咁㗎啦], [A, 我細個都係]],
      note: {part: fact, text: "<A> 有個姪兒在學<x>，不太肯練。"}}
   - {x: [電話, 手錶, 耳機, 平板], lines: [[A, "想換<x>，有咩介紹"], [B, 等黑五先], [C, 上年平咗三成]],
@@ -28,19 +29,34 @@ talks:
   - {x: [落雨, 打風, 好凍, 好焗], lines: [[A, "聽日好似<x>"], [B, 咁記得睇天氣], [A, 收到]]}
   - {thing: 烘焙, x: [麵包, 曲奇, 蛋糕, 蛋撻], lines: [[A, "第一次焗<x>，焦咗少少"], [C, 個樣幾好喎], [A, 下次焗俾你哋試]],
      note: {part: fact, text: "<A> 開始學烘焙，焗過<x>。"}}
-  - {thing: 搵屋, x: [九龍灣, 荃灣, 將軍澳, 沙田], y: [八千, 一萬一, 一萬三], lines: [[A, "睇咗<x>個單位，<y>蚊一個月"], [B, 幾大], [A, 三百呎左右], [B, 都算合理]],
+  - {out: true, thing: 搵屋, x: [九龍灣, 荃灣, 將軍澳, 沙田], y: [八千, 一萬一, 一萬三], lines: [[A, "睇咗<x>個單位，<y>蚊一個月"], [B, 幾大], [A, 三百呎左右], [B, 都算合理]],
      note: {part: situation, text: "<A> 在找房子，看過<x>一個月租<y>的單位。"}}
   - {x: [貓片, 舊相, 迷因, 短片], lines: [[A, "搵返好多<x>，笑死"], [B, send 啦], [A, 等我執吓先]]}
-  - {thing: "<x>班", x: [日文, 韓文, 西班牙文, 法文], lines: [[A, "報咗個<x>班"], [C, 逢星期幾], [A, 星期二夜晚], [C, 加油]],
+  - {out: true, thing: "<x>班", x: [日文, 韓文, 西班牙文, 法文], lines: [[A, "報咗個<x>班"], [C, 逢星期幾], [A, 星期二夜晚], [C, 加油]],
      note: {part: fact, text: "<A> 報了<x>班，逢星期二晚上。"}}
-  - {x: [健身室, 圖書館, 泳池, 自修室], lines: [[A, "<x> 今日冇開"], [B, 做咩], [A, 話維修到月尾]]}
-  - {x: [桌遊, 麻雀, 狼人殺, switch], lines: [[A, "星期六玩<x>，嚟唔嚟"], [B, 嚟，幾多點], [A, 三點], [C, 我遲少少]],
+  - {out: true, x: [健身室, 圖書館, 泳池, 自修室], lines: [[A, "<x> 今日冇開"], [B, 做咩], [A, 話維修到月尾]]}
+  - {out: true, x: [桌遊, 麻雀, 狼人殺, switch], lines: [[A, "星期六玩<x>，嚟唔嚟"], [B, 嚟，幾多點], [A, 三點], [C, 我遲少少]],
      note: {part: situation, text: "<A> 約大家星期六三點玩<x>，<C> 會遲到。"}}
-  - {x: [銀包, 雨傘, 鎖匙, 水樽], lines: [[A, "漏咗個<x>喺邊個度"], [B, 唔係我度], [C, 我搵吓先]]}
-  - {x: [阿媽, 阿爸, 阿嫲, 家姐], y: [飲茶, 覆診, 睇戲], lines: [[A, "星期日陪<x><y>"], [B, 孝順喎], [A, 一個月先一次咋]]}
+  - {out: true, x: [銀包, 雨傘, 鎖匙, 水樽], lines: [[A, "漏咗個<x>喺邊個度"], [B, 唔係我度], [C, 我搵吓先]]}
+  - {out: true, x: [阿媽, 阿爸, 阿嫲, 家姐], y: [飲茶, 覆診, 睇戲], lines: [[A, "星期日陪<x><y>"], [B, 孝順喎], [A, 一個月先一次咋]]}
   - {thing: 種植, x: [盆栽, 薄荷, 多肉, 蘭花], lines: [[A, "啲<x>又死咗"], [B, 你淋得太多水], [A, 可能係]],
      note: {part: fact, text: "<A> 在家裡種<x>，常常養不活。"}}
   - {x: [八達通, 信用卡, 電話 plan, 寬頻], lines: [[A, "<x> 有冇優惠"], [C, 我嗰個月尾完], [A, 到時一齊轉]]}
+  # In place of those marked `out` where a story has places.
+  indoors:
+  - {x: [枕頭, 床褥, 風扇, 檯燈], lines: [[A, "想買個新<x>"], [B, 睇吓評分先], [A, 睇到眼都花]]}
+  - {x: [電飯煲, 焗爐, 微波爐, 熱水壺], lines: [[A, "<x>要唔要買貴嗰隻"], [C, 平嗰隻夠用], [A, 慳返]]}
+  - {x: [通粉, 咖喱, 蒸水蛋, 番茄炒蛋], lines: [[A, "<x> 點整先好食"], [B, 少少糖吊味], [A, 記低咗]]}
+  - {x: [推理小說, 漫畫, 食譜, 傳記], y: [一, 兩, 三], lines: [[A, "睇完<y>本<x>"], [B, 好唔好睇], [A, 中間悶少少]],
+     note: {part: fact, text: "<A> 喜歡看<x>，最近看完了<y>本。"}}
+  - {x: [密碼, 相簿, 電郵, 備份], lines: [[A, "啲<x>亂晒籠"], [B, 逐個執啦], [A, 執到頭痛]]}
+  - {x: [填色, 織頸巾, 砌模型, 書法], lines: [[A, "開始玩<x>，幾減壓"], [C, 難唔難], [A, 慢慢嚟就得]],
+     note: {part: fact, text: "<A> 開始玩<x>，用來減壓。"}}
+  - {x: [貓, 狗, 倉鼠, 烏龜], lines: [[A, "表姐想養<x>"], [B, 諗清楚先好], [A, 我都係咁話]]}
+  - {x: [新歌, podcast, 電台節目, 老歌], lines: [[A, "有冇好聽嘅<x>"], [C, 我有個 list], [A, send 嚟聽吓]]}
+  - {x: [字幕, 結局, 主角, 配樂], lines: [[A, "嗰套戲個<x>好怪"], [B, 我都覺得], [A, 仲打算睇第二集]]}
+  - {x: [手機殼, 充電線, 保護貼, 插蘇], lines: [[A, "網上買咗個<x>"], [B, 幾耐到], [A, 話三日]]}
+  - {x: [電費, 水費, 保險, 稅單], lines: [[A, "<x> 貴咗咁多嘅"], [B, 我嗰張都係], [C, 年年都加]]}
   work:
   - {x: [VPN, WiFi, 印表機, 打卡機], lines: [[A, "<x> 又死咗"], [B, 我呢邊都係], [C, IT 話搞緊]]}
   - {thing: 例會, x: [星期一, 星期三, 星期四], y: [十點, 十一點, 四點], lines: [[A, "<x> 個例會改咗<y>"], [B, noted], [C, 我可能遲五分鐘]],
@@ -84,17 +100,22 @@ talks:
 pictures:
   friends:
     - 一碗拉麵，上面有半熟蛋
-    - 山頂上望落去嘅海同幾隻船
+    - {out: true, shows: 山頂上望落去嘅海同幾隻船}
     - 一隻坐喺窗邊嘅橙色貓
     - 一盒啱啱焗好嘅曲奇
-    - 夜晚嘅海旁同對岸嘅燈
+    - {out: true, shows: 夜晚嘅海旁同對岸嘅燈}
     - 一張演唱會門票
-    - 朋友喺沙灘上影嘅合照，四個人
+    - {out: true, shows: 朋友喺沙灘上影嘅合照，四個人}
     - 一盆新買嘅薄荷
     - 一對白色波鞋
     - 一碟燒賣同蝦餃
     - 枱上面嘅拼圖，砌咗一半
-    - 落雨時嘅街道同好多把遮
+    - {out: true, shows: 落雨時嘅街道同好多把遮}
+  indoors:
+    - 一本打開咗嘅漫畫
+    - 織到一半嘅灰色頸巾
+    - 一個砌好咗嘅模型機械人
+    - 一碗番茄炒蛋飯
   work:
     - 白板上畫咗一個流程圖
     - 一張寫字枱同兩個 mon
