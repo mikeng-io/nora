@@ -5,6 +5,7 @@ ENGINE_SQL_OWNERS = (
     {
         ("nora.memory.adapters.query_engine_load", "_document_entries"),
         ("nora.memory.adapters.query_engine_load", "_deed_details"),
+        ("nora.memory.adapters.query_engine_load", "_speakers"),
     }
     # The naming job's work list, outside every pass: a claim's own note, which the reflection's
     # model wrote, goes back to that model only beside notes the same people may read.

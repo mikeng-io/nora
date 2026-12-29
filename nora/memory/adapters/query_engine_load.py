@@ -16,6 +16,7 @@ from nora.domain.identity import sender_handle
 from nora.domain.lineage import Lineage
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
@@ -134,6 +135,7 @@ async def _load_rows(
         )
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
+    speakers = await _speakers(read, base)
     added = {**await _deed_details(read, base), **await sighted_people(read, base)}
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
@@ -200,10 +202,9 @@ async def _load_rows(
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
                 pointer_ref=ref if not unavailable else None,
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
-                support=claim_support,
-                lesson_tally=lesson_tally,
-                items_since=count,
-                items_since_cause=count_cause,
+                support=claim_support, lesson_tally=lesson_tally,
+                speakers=speakers.get(graph_id, ()),
+                items_since=count, items_since_cause=count_cause,
                 input_digest=(
                     content_digest(row.source, image)
                     if read._time.event_ceiling is not None
@@ -283,6 +284,23 @@ def _answered_revision(image: Mapping[str, Any], covered: set[int]) -> int:
     # Revision 1 is owed when the pass asked for an answer; each later one is a job's outcome.
     owed = [rev for rev in range(1, revision + 1) if rev > 1 or image.get("needs_answer")]
     return next((rev - 1 for rev in owed if rev not in covered), revision)
+
+
+async def _speakers(
+    read: SqlGraphRead, base: Mapping[str, GraphRow],
+) -> dict[str, tuple[str | None, ...]]:
+    """Who said each line of the talks, by the IDs of their messages and never by the text."""
+    talks = {key: tuple((row.image or {}).get("members") or ()) for key, row in base.items()
+             if row.source == "graph_exchange" and not row.deleted_source}
+    if not any(talks.values()):
+        return {}
+    m = MESSAGES.c
+    said = {row.graph_id: "nora" if row.is_nora else row.person_id or sender_handle(row.sender_id)
+            for row in await read._conn.execute(sa.select(
+                m.graph_id, m.is_nora, m.person_id, m.sender_id,
+            ).where(m.unit == read.unit, m.hidden_at.is_(None),
+                    m.graph_id.in_(sorted({key for keys in talks.values() for key in keys}))))}
+    return {talk: tuple(said.get(key) for key in keys) for talk, keys in talks.items()}
 
 
 async def _deed_details(

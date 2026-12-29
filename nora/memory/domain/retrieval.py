@@ -236,6 +236,8 @@ class RetrievedRow:
     room_id: str | None = None
     occurrence_delivery: OccurrenceDelivery | None = None
     source_rooms: frozenset[str] = frozenset()
+    #: Who said each line of a talk, from its messages; None where that message is not there.
+    speakers: tuple[str | None, ...] = ()
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()

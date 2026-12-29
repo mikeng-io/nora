@@ -342,6 +342,9 @@ def _aggregate_details(data: Mapping[str, object], now: datetime) -> str:
     return _sentences(parts)
 
 
+_INNER_QUOTES = str.maketrans("“”", '""')
+
+
 def _aggregate(row: RetrievedRow, now: datetime) -> str:
     if row.source == "intention_verdict":
         return _outcome(row, now)
@@ -375,13 +378,7 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
             parts.append("Needs answer")
         return _sentences(parts)
     if row.source == "graph_exchange":
-        # The exchange writer frames messages within a recorded interval. An unframed
-        # excerpt may itself contain a colon, so do not guess a speaker from punctuation.
-        lines = str(row.content or "").splitlines()
-        if row.valid_from and row.valid_to:
-            lines = [re.sub(r"^[^:\n]{0,80}: ", "", line, count=1) for line in lines]
-        text = " ".join(f"“{line}”" for line in lines if line)
-        kind = "Exchange"
+        kind, text = "Exchange", _spoken(row)
     else:
         topic = str(data.get("kind") or row.source or "summary")
         kind = {"colocation": "Time together", "daybook": "Daily summary",
@@ -409,6 +406,26 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
     else:
         kind += f" at {when(row.occurred_at or row.asserted_at, now)}"
     return _sentences((kind, text))
+
+
+def _spoken(row: RetrievedRow) -> str:
+    """The lines of a talk, with who speaks where that changes."""
+    # The exchange writer frames messages within a recorded interval. An unframed
+    # excerpt may itself contain a colon, so do not guess a speaker from punctuation.
+    lines = str(row.content or "").splitlines()
+    if row.valid_from and row.valid_to:
+        lines = [re.sub(r"^[^:\n]{0,80}: ", "", line, count=1) for line in lines]
+    if len(row.speakers) != len(lines):
+        return " ".join(f"“{line}”" for line in lines if line)
+    parts, last = [], None
+    for speaker, line in zip(row.speakers, lines, strict=True):
+        if speaker is None or not line:
+            continue
+        # No message can end its own quotation and go on as somebody else.
+        said = f"“{line.translate(_INNER_QUOTES)}”"
+        parts.append(said if speaker == last else f"{speaker}: {said}")
+        last = speaker
+    return " ".join(parts)
 
 
 def _relation(source: str, verb: str, target: str) -> str:
@@ -531,7 +548,7 @@ def _line(
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(room_words(room_handle(row.room_id)))
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
-        if identity.role == "author" and row.source == "messages":
+        if (identity.role == "author" and row.source == "messages") or identity.id in row.speakers:
             continue
         parts.append(role_words(identity.role, identity.id))
     if row.state not in ("live", "admitted") and row.kind != "intention":
