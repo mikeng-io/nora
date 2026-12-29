@@ -1,5 +1,20 @@
 # Changelog
 
+## [8.0.87](https://github.com/mikeng-io/nora/compare/v8.0.86...v8.0.87) (2026-12-29)
+
+
+### Features
+
+* **memory:** a wake looks for the entities near to it by themselves ([71a2816](https://github.com/mikeng-io/nora/commit/71a2816322c24c28448ad5877b37167388c5de78))
+* **memory:** a wake reads through its notes and sees the entities near to it ([874e035](https://github.com/mikeng-io/nora/commit/874e035ee000b83dedeaba283c593e18401c1735))
+
+
+### Bug Fixes
+
+* **memory:** a slow or failing step through the notes costs a wake nothing it found ([493a02a](https://github.com/mikeng-io/nora/commit/493a02a5896e5f002ae75114f19e4bfdb11a6750))
+* **memory:** each part of a wake's questions stands by itself ([c6e39d2](https://github.com/mikeng-io/nora/commit/c6e39d24a2369777aed8e99d649777bb8c5878a6))
+* **memory:** notes that are over take no place of one that still holds ([70f5959](https://github.com/mikeng-io/nora/commit/70f5959f3632bc86fcfbdb983a943b275ac29307))
+
 ## [8.0.86](https://github.com/mikeng-io/nora/compare/v8.0.85...v8.0.86) (2026-12-29)
 
 
