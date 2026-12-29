@@ -1,7 +1,7 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
 from collections.abc import Collection, Iterable, Iterator, Mapping
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import cache, lru_cache
 from itertools import groupby
 from typing import Any
@@ -31,6 +31,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_time_schema import row_time
 from nora.infra.sql.mobility import current_build_id
@@ -558,15 +559,15 @@ PAUSE = timedelta(milliseconds=EXCHANGE_GAP_MS)
 
 async def own_words(
     conn: AsyncConnection, unit: str, plans: tuple[str, ...], rooms: tuple[str, ...],
-    until: datetime,
+    until: datetime, known: datetime | None = None,
 ) -> tuple[sa.Row[Any], ...]:
-    """What Nora sent for `plans` in `rooms`, oldest first, once for each line that followed it
-    there, those that quote it before others. A line that quotes another message belongs there and
-    is none. No edge leads from an act to its message: the message's own record names the pass."""
+    """What Nora sent for `plans` in `rooms`, oldest first, once for each line that followed it,
+    those that quote it before others and none that quotes another. `gone` is one forgotten or
+    taken back by `known`, else `until`. An act has no edge to its message, which names the pass."""
     a, m, s = NORA_ACT.c, MESSAGES.c, GRAPH_STIMULUS.c
     there = (m.unit == unit, m.origin_room.in_(rooms), m.conversation_type == "group",
-             m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent(),
-             _stands(m.id))
+             m.occurred_at <= until, sa.not_(never_sent(m)))
+    stands = sa.and_(visible_message_parent(), _stands(m.id, known or until))
     sent = sa.select(
         a.authority_intention.label("plan"), m.id, m.graph_id.label("word"), m.origin_room, m.ts,
         m.occurred_at.label("at"), sa.func.dense_rank().over(
@@ -576,11 +577,11 @@ async def own_words(
         m.occurred_at.between(a.asserted_at - _BESIDE, a.asserted_at + _BESIDE),
         sa.func.strpos(m.raw_json, sa.func.concat('"tag_id": "', a["pass"], '"')) > 0,
     ))).where(a.unit == unit, a.authority_intention.in_(plans), a.act_kind == "delivery",
-              graph_visible(NORA_ACT), *there).subquery("sent")
+              graph_visible(NORA_ACT), stands, *there).subquery("sent")
     quotes = sa.func.coalesce((m.quoted_ts == sent.c.ts) & (m.is_nora == 0), sa.false())
     line = sa.select(
         m.graph_id.label("line"), m.occurred_at.label("line_at"), m.is_nora,
-        quotes.label("quotes"), sa.exists().where(
+        quotes.label("quotes"), sa.not_(stands).label("gone"), sa.exists().where(
             s.unit == unit, s.kind.in_(("new_item", "strong_cue")), s.graph_id == m.graph_id,
             s.occurrence == "").label("wakes"),
     ).where(m.origin_room == sent.c.origin_room, m.occurred_at > sent.c.at,
@@ -594,8 +595,8 @@ async def own_words(
 
 def next_in_talk(lines: Iterable[sa.Row[Any]]) -> Iterator[sa.Row[Any]]:
     """Of the lines `own_words` gives for one word, those that go on in its talk, up to and with
-    what Nora says next. A quotation says itself what it belongs to, and a line that wakes nothing,
-    as a bot's, does not carry the talk on."""
+    what Nora says next. A quotation says itself what it belongs to. One that is gone or wakes
+    nothing, as a bot's, does not carry the talk on."""
     end = None
     for line in lines:
         if line.line is None or line.quotes:
@@ -605,7 +606,7 @@ def next_in_talk(lines: Iterable[sa.Row[Any]]) -> Iterator[sa.Row[Any]]:
         yield line
         if line.is_nora:
             return
-        end = line.line_at if line.wakes else end
+        end = line.line_at if line.wakes and not line.gone else end
 
 
 async def said_next(conn: AsyncConnection, unit: str, keys: Collection[str]) -> frozenset[str]:
@@ -621,10 +622,11 @@ async def said_next(conn: AsyncConnection, unit: str, keys: Collection[str]) -> 
         a.asserted_at.between(m.occurred_at - _LATER - _BESIDE, m.occurred_at + _BESIDE),
     ))).where(m.unit == unit, m.graph_id.in_(keys), m.is_nora == 0).group_by(
         m.graph_id, m.origin_room, m.occurred_at))
-    found = set()
+    found, known = set(), sql_clock(conn, None) or datetime.now(UTC)
     for key, room, at, plans in lines.all():
-        words = await own_words(conn, unit, tuple(plans), (room,), at)
-        if any(line.line == key and line.wakes for _, same in groupby(words, key=lambda row: row.id)
-               for line in next_in_talk(same)):
+        words = await own_words(conn, unit, tuple(plans), (room,), at, known)
+        talks = (next_in_talk(same) for _, same in groupby(words, key=lambda row: row.id))
+        if any(line.line == key and line.wakes and not line.gone
+               for talk in talks for line in talk):
             found.add(key)
     return frozenset(found)

@@ -208,20 +208,60 @@ async def test_what_may_not_be_read_is_told_as_unread(scenario, hidden):
     assert line.endswith(f"“{WORD}” Next in that talk: could not be read.")
 
 
-async def test_a_deleted_line_is_not_told_and_carries_no_talk_on(scenario):
+UNREAD = "could not be read"
+
+
+@pytest.mark.parametrize("quoted", [False, True])
+async def test_a_deleted_answer_is_told_as_unread_and_never_as_silence(scenario, quoted):
     await settled(scenario)
     await spoke(scenario, "plan")
-    await said(scenario, "gone", "Taken back", after(8))
-    await said(scenario, "quote", "Also gone", after(9), quoted_ts=int(AT.timestamp() * 1000))
+    fields = {"quoted_ts": int(AT.timestamp() * 1000)} if quoted else {}
+    await said(scenario, "answer", REPLY, after(8), **fields)
     await said(scenario, "late", "Who has the umbrella", after(15))
-    await deleted(scenario, "gone", after(20))
-    await deleted(scenario, "quote", after(20))
+    await deleted(scenario, "answer", after(20))
     line = (await told(scenario, "plan"))["plan"]
-    for trace in ("gone", "Taken back", "Also", "could not", "Next in that talk", "Quoting"):
-        assert trace not in line, trace
-    assert f"{NOBODY}. Next in that room at" in line
-    await deleted(scenario, "plan-word", after(21))
-    assert "Sent" not in (await told(scenario, "plan"))["plan"]
+    how = "Quoting it at 2026-11-01T12:08+00:00" if quoted else "Next in that talk"
+    assert line.endswith(f"“{WORD}” {how}: {UNREAD}.")
+
+
+async def test_a_deleted_answer_stands_beside_one_that_was_kept(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "answer", REPLY, after(8))
+    await said(scenario, "kept", "Thanks", after(9))
+    await deleted(scenario, "answer", after(20))
+    assert (await told(scenario, "plan"))["plan"].endswith(
+        f"“{WORD}” Next in that talk: {UNREAD}. Next in that talk, {PERSON} kept “Thanks”")
+
+
+async def test_a_deleted_line_of_noras_still_ends_the_talk(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "second", "Rain tomorrow", after(2), person=None, is_nora=1,
+               delivery_status="sent")
+    await said(scenario, "reply", "Thanks", after(5))
+    await deleted(scenario, "second", after(20))
+    assert (await told(scenario, "plan"))["plan"].endswith(f"Then you said: {UNREAD}.")
+
+
+async def test_a_deletion_changes_no_read_of_a_moment_before_it(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "answer", REPLY, after(5))
+    await deleted(scenario, "answer", after(90))
+    await deleted(scenario, "plan-word", after(120))
+    assert (await told(scenario, "plan", now=after(80)))["plan"].endswith(f"answer “{REPLY}”")
+    then = (await told(scenario, "plan", now=after(100)))["plan"]
+    assert then.endswith(f"“{WORD}” Next in that talk: {UNREAD}.")
+    now = (await told(scenario, "plan"))["plan"]
+    assert not [trace for trace in ("Sent", "Next", UNREAD, "Nobody") if trace in now]
+
+
+async def test_a_forgotten_answer_is_no_silence(scenario):
+    await settled(scenario)
+    await spoke(scenario, "plan")
+    await said(scenario, "answer", REPLY, after(5), hidden_at=1)
+    assert (await told(scenario, "plan"))["plan"].endswith(f"Next in that talk: {UNREAD}.")
 
 
 async def test_no_message_can_end_its_own_quotation(scenario):

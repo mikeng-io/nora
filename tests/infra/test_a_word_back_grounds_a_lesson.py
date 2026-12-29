@@ -7,6 +7,7 @@ import pytest
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import PersonRef
+from nora.infra.sql.engine import bind_sql_clock
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.memory import ActAuthority, ActEnvelope, Outcome, act_pass
 from nora.memory.adapters.query_engine_ranges import said_next
@@ -16,6 +17,7 @@ from nora.memory.domain.admission import Refusal
 from nora.persons import Persons
 from tests.infra.test_a_word_of_its_own import (
     NOBODY,
+    UNREAD,
     after,
     deleted,
     edited,
@@ -122,7 +124,7 @@ async def test_a_talk_goes_on_until_it_pauses_or_nora_speaks_again(scenario, spo
 @pytest.mark.parametrize(("between", "view"), [
     ({"quoted_ts": int(after(3).timestamp() * 1000)}, f"{NOBODY}. Next in that room at "),
     ({"bot": True}, "Next in that talk, "),
-    ("deleted", f"{NOBODY}. Next in that room at "),
+    ("deleted", f"Next in that talk: {UNREAD}."),
 ])
 async def test_what_is_no_part_of_the_talk_does_not_carry_it_on(
         scenario, lesson_setup, spoken, between, view):
@@ -136,8 +138,20 @@ async def test_what_is_no_part_of_the_talk_does_not_carry_it_on(
     assert checker.calls == []
     shown = (await told(scenario, "plan"))["plan"]
     assert view in shown
-    assert ("between" in shown, "reply" in shown) == (
-        (True, False) if "bot" in between else (False, True))
+    assert ("between" in shown, "reply" in shown) == ("bot" in between, "quoted_ts" in between)
+
+
+@pytest.mark.parametrize("key", ["reply", "between", "plan-word"])
+@pytest.mark.parametrize(("minutes", "stored"), [(20, True), (40, False)])
+async def test_a_deletion_counts_from_when_it_was_made(
+        scenario, lesson_setup, spoken, key, minutes, stored):
+    """Made after the lines it is about, and before or after the moment of the pass."""
+    svc, _ = lesson_setup
+    await line(scenario, "between", 8)
+    await line(scenario, "reply", 15)
+    await deleted(scenario, key, after(30))
+    bind_sql_clock(scenario.engine, lambda: after(minutes))
+    assert isinstance(await admit(svc, ("reply",)), Stored) is stored
 
 
 async def test_a_member_who_left_and_a_picture_carry_the_talk_on(scenario, spoken):

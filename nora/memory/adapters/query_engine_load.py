@@ -256,7 +256,8 @@ async def _came_of(
             emoji = await reaction_states(read._conn, sorted({row.id for row in found}),
                                           before_ms=int(until.timestamp() * 1000))
         opened = await _linked_rows(read, tuple(dict.fromkeys(
-            key for row in found for key in (row.word, row.line) if key)), references=True)
+            key for row in found for key in (row.word, None if row.gone else row.line)
+            if key)), references=True)
         rows = {row.graph_id: row for row in opened if row.state == "live" and row.image
                 and row.exposure == "external" and not row.image.get("edit_withheld")}
     except (sa.exc.SQLAlchemyError, RetrievalUnavailableError):
