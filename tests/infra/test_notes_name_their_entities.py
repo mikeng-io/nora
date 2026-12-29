@@ -26,12 +26,13 @@ from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.app.act_scope import pass_shown
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.infra.test_graph_propose import (
+    NOW,
     PERSON,
     SCOPE,
     WAKE,
     about,
     claim_payload,
-    propose,
+    surface,
     topic,
 )
 from tests.infra.test_item_registration import _registration
@@ -48,6 +49,7 @@ from tests.infra.test_retrieval_scope import (
     write_edge,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.test_room_tools import _call
 
 ALONE = replace(SCOPE, room=ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
 SHOWN = frozenset({"in-group", "later", "in-other", "in-private", "ben"})
@@ -81,7 +83,14 @@ async def _write(
 ) -> list[dict[str, Any]]:
     everywhere = ActAuthority(UNIT, pass_context=replace(WAKE, room=None, **context))
     with act_pass(everywhere, shown=frozenset(shown)):
-        answer = (await propose(world, [*notes], scope))["operations"]
+        [tool] = [one for one in surface(world).bind(scope, NOW, lambda: None)
+                  if one.tool_name == "graph_propose"]
+        answer = (await _call(tool, operations=[*notes]))["operations"]
+        while asked := [n for n, one in enumerate(answer) if one.get("reason") == "entity_like"]:
+            # What is listed is something else, so the note is sent again as it is.
+            again = await _call(tool, operations=[notes[n] for n in asked])
+            for n, entry in zip(asked, again["operations"], strict=True):
+                answer[n] = entry
         named = {one["id"] for entry in answer for one in entry.get("entities", ())}
         assert named <= pass_shown()
     return answer

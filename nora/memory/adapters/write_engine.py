@@ -18,6 +18,7 @@ from nora.domain.doctrine_check import LawRule
 from nora.domain.graph_registration import Exposure, InputScope, inherited_scope
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import Lineage
+from nora.domain.names import name_key
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -108,6 +109,7 @@ from nora.memory.domain.time_trigger import (
 )
 from nora.memory.domain.write_engine import GraphWrite, WriteContext, WriteResult, refused
 
+MOST_LIKE = 3  # entities one answer lists
 _stamp = PassContext.stamp
 _register = register
 
@@ -441,6 +443,7 @@ async def _join_entities(
     places: dict[str, list[str]] = {}
     said: dict[str, Any] = {
         "basis": "inferred", "reasoning": claim.reasoning, "confidence": claim.confidence}
+    near: list[tuple[int, str]] = []
     for one in decision.entities:
         if one.held and one.same_as is None:  # It is said again what the place was linked as.
             meant = await entities_called(
@@ -449,23 +452,28 @@ async def _join_entities(
                 await call_it_too(conn, row, meant.known, meant.names)
             ids = [*one.held]
         else:
-            ids = await _joined(conn, one, decision, context, said, linked)
+            ids = await _joined(conn, one, decision, context, said, linked, near)
         if ids or not one.quiet:
             named = joined.setdefault(one.name, [])
             named.extend(id_ for id_ in ids if id_ not in named)
         places.update((key, ids) for key in one.keys)
+    if near:  # Nothing is stored before its writer says whether it is one of these.
+        first = dict.fromkeys(id_ for _, id_ in sorted(near))
+        raise AdmissionWriteRefusedError(Refusal(
+            "entity_like", "entities", " ".join([*first][:MOST_LIKE])))
     kept = await places_are(conn, row, claim, places)
     return () if base is None else await links_given_up(conn, claim, base, linked, kept)
 
 
 async def _joined(
     conn: AsyncConnection, one: NamedEntity, decision: Admitted, context: PassContext,
-    said: dict[str, Any], linked: set[str],
+    said: dict[str, Any], linked: set[str], near: list[tuple[int, str]],
 ) -> list[str]:
-    """Find or make what one name means and link the claim to it: the IDs, none for a person."""
-    row = decision.row
+    """Find or make what a name means, and link the claim to it. `near` takes what it may be."""
+    row, alike = decision.row, cast(CreateClaim, fields(decision.proposal)).alike
     meant = Meant(nobody=True) if one.refused else await entities_called(
-        conn, row, one, context.ceiling or context.clock)
+        conn, row, one, context.ceiling or context.clock, alike.get(name_key(one.name), ()))
+    near.extend(enumerate(meant.like))
     ends = [(end.id, limits_of(end)) for end in (meant.given,) if end]
     if meant.known:
         await call_it_too(conn, row, meant.known, meant.names)

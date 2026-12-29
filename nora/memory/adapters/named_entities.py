@@ -1,7 +1,7 @@
 """The entities of a unit by what they are called, inside the write of a note that names them."""
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
@@ -72,10 +72,12 @@ class Meant:
     given: Any | None = None  # the thing given by its ID that not all of them may know
     nobody: bool = False  # nothing may be made of it: a person, or an ID that leads nowhere
     names: tuple[str, ...] = ()  # what to call the thing, its other names too
+    like: tuple[str, ...] = ()  # with neither, what it may be, first what has the very name
 
 
 async def entities_called(
     conn: AsyncConnection, like: RowFacts, one: NamedEntity, at: datetime | None,
+    alike: Sequence[str] = (),
 ) -> Meant:
     """What a note means by the ID given, by its name or another name, among what everybody who may
     know `like` may know too. An ID comes before any name, and `at` is the clock of a pass over the
@@ -113,7 +115,8 @@ async def entities_called(
     for row in called:  # A name of something that was replaced or taken in means what it is now.
         if now := things.get(await _head(conn, like, row.id, at) or ""):
             return Meant(now, given, names=names)
-    return Meant(None, given, names=names)
+    return Meant(None, given, names=names, like=() if given else tuple(sorted(
+        (id_ for id_ in alike if id_ in things), key=lambda id_: name not in _names(things[id_]))))
 
 
 async def _head(

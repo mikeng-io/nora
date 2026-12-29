@@ -224,6 +224,7 @@ class CreateClaim(ProposalFields):
     replace_about: bool = False
     entities: tuple[NamedEntity, ...] = ()
     replace_entities: bool = False
+    alike: Mapping[str, tuple[str, ...]] = field(default_factory=dict)  # held things like a name
     #: The parts beside the content. What the claim a revision replaces was called and said is not
     #: said of it.
     title: str | None = None

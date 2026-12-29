@@ -2,7 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from collections.abc import Callable, Mapping, Sequence, Set
+from contextlib import AsyncExitStack
 from dataclasses import replace
 from datetime import UTC, datetime
 from time import monotonic
@@ -28,7 +30,7 @@ from nora.memory.adapters.graph_row_render import partial_note, render_graph_row
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_load import load_selected
-from nora.memory.adapters.query_engine_matches import exact_matches
+from nora.memory.adapters.query_engine_matches import exact_matches, ranked_matches
 from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.app.act_scope import (
     active_act_authority,
@@ -55,6 +57,12 @@ from nora.memory.domain.retrieval import (
     edge_cause,
 )
 
+log = logging.getLogger("nora.memory.query")
+
+#: How long a note waits for the vectors of its names, and then for what is like them. Without an
+#: answer it is stored.
+LIKE_SECONDS = 3
+LIKE_ROWS = 40  # for one name
 MAX_MEMORY_RESULT_CHARS = 4000
 
 
@@ -318,6 +326,66 @@ class GraphReadTools:
         if result.status != "ok":
             raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
         return result.values[0].graph_id if result.values else None
+
+
+class MatchedNames:
+    """What is held like the new names of one pass. A name is looked up, and asked about, once."""
+
+    def __init__(self, graph: GraphReadTools, scope: PassScope) -> None:
+        self._graph, self._scope = graph, scope
+        self._named: Set[str] = frozenset()
+        self.alike: dict[str, tuple[str, ...]] = {}
+
+    async def look_up(self, names: Mapping[str, str | None], now: datetime) -> str:
+        """Learn what is like each name, or say what could not be told in time. What was shown
+        before counts too: shown is not noticed."""
+        authority, self._named = active_act_authority(), names.keys()
+        # With its ID, a name has its answer.
+        self.alike.update((key, ()) for key, name in names.items() if name is None)
+        new = {key: name for key, name in names.items() if name and key not in self.alike}
+        if not new or authority is None:
+            return ""
+        clock = authority.pass_context.ceiling if authority.pass_context else None
+        self.alike.update(dict.fromkeys(new, ()))
+        # The vectors come first, so that no connection is held for them.
+        vectors, untold = await self._vectors(new)
+        try:
+            async with asyncio.timeout(LIKE_SECONDS), self._graph._retrieval._reader.open_retrieval(
+                self._scope.room, frozenset(), self._scope.as_of if clock is None else None,
+                declaration("wake").bounds(now, clock=clock), now,
+            ) as graph:
+                for key, name in new.items():
+                    ask = RetrievalAnchors(query=name, kind="entity")
+                    by_meaning = () if key not in vectors else (await ranked_matches(
+                        graph._read, ask, LIKE_ROWS, model=graph._model, embedding=vectors[key]))[0]
+                    by_words, _ = await ranked_matches(graph._read, ask, LIKE_ROWS)
+                    self.alike[key] = tuple(dict.fromkeys(
+                        row.graph_id for row in (*by_meaning, *by_words)))
+        except Exception as exc:  # noqa: BLE001 - the note is stored all the same
+            untold += f" The names were not compared with what is held: {_cause(exc)}."
+        return untold
+
+    async def _vectors(self, names: Mapping[str, str]) -> tuple[dict[str, list[float]], str]:
+        try:
+            async with asyncio.timeout(LIKE_SECONDS), AsyncExitStack() as opened:
+                asked = {key: await opened.enter_async_context(self._graph._retrieval.asking(name))
+                         for key, name in names.items()}
+                return {key: await query.vector for key, query in asked.items()
+                        if query.vector is not None}, ""
+        except Exception as exc:  # noqa: BLE001 - the words are still looked for
+            return {}, f" The names were compared by their words alone: {_cause(exc)}."
+
+    def asked(self, listed: str) -> tuple[str, ...]:
+        """The IDs an answer lists. What was named and is like one of them is not asked again."""
+        ids = tuple(listed.split())
+        self.alike.update((key, ()) for key in self._named if {*ids} & {*self.alike.get(key, ())})
+        return ids
+
+
+def _cause(exc: Exception) -> str:
+    cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else type(exc).__name__
+    log.warning("names were not compared with all that is held: %s", cause)
+    return cause
 
 
 #: What a read that did not find something licenses her to say (one wording, every note).

@@ -7,6 +7,7 @@ from typing import Literal, NotRequired, TypedDict, get_args
 from uuid import uuid4
 
 from nora.domain.acquaintances import SAME_PERSON
+from nora.domain.names import name_key
 from nora.domain.prompt import HKT
 from nora.domain.time_text import read_time
 from nora.memory.domain.admission import Refusal
@@ -179,6 +180,7 @@ def operation_refs(
 def parse_graph_operation(
     raw: object, context: PassContext, allowed: Collection[GraphOperationName],
     topics: Mapping[str, str], *, parts: Collection[str] = WAKE_PARTS,
+    alike: Mapping[str, tuple[str, ...]] | None = None,
 ) -> GraphProposal | Refusal:
     if not isinstance(raw, Mapping):
         return Refusal("invalid_field", "op")
@@ -259,6 +261,7 @@ def parse_graph_operation(
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
             entities=with_places(named, raw, part), replace_entities=bool(named),
+            alike=alike or {},
             title=said.title, summary=said.summary,
             attribute=SAME_PERSON if links_two else said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,
@@ -270,6 +273,17 @@ def parse_graph_operation(
         return Revise(base=_string(raw, "base"), replacement=claim) if op == "revise" else claim
     except InvalidFieldError as exc:
         return Refusal("invalid_field", str(exc))
+
+
+def names_to_match(operations: Iterable[object]) -> dict[str, str | None]:
+    """What these name, places too, by its key; None for a name that any of them gives
+    with the ID of a held entity."""
+    given = [(raw, str(raw.get("part"))) for raw in operations if isinstance(raw, Mapping)]
+    named = [one for raw, part in given for one in with_places(
+        named_entities(raw, part), raw, part)]
+    places = [place for raw, part in given for place in stated_parts(raw, part).places]
+    return {name_key(one.name): one.name for one in (*named, *places)} | {
+        key: None for one in named if one.same_as is not None for key in one.keys}
 
 
 def _due(raw: Mapping[str, object]) -> date | None:

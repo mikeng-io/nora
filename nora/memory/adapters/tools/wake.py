@@ -21,7 +21,7 @@ from nora.memory.adapters.tools.intentions import (
     submit_operations,
     takes_events,
 )
-from nora.memory.adapters.tools.search import GraphReadTools, graph_read_specs
+from nora.memory.adapters.tools.search import GraphReadTools, MatchedNames, graph_read_specs
 from nora.memory.app.act_scope import (
     active_act_authority,
     pass_deed_revision,
@@ -40,6 +40,7 @@ from nora.memory.domain.graph_operations import (
     GradeInput,
     GraphOperation,
     GraphOperationName,
+    names_to_match,
     operation_refs,
     parse_graph_operation,
 )
@@ -264,7 +265,9 @@ def _pass_context() -> PassContext | None:
     return authority.pass_context if authority is not None else None
 
 
-def _ask_in_language(result: dict, operations: list, language: str, asked: set[str]) -> dict:
+def _ask_in_language(
+    result: dict, operations: list, language: str, asked: set[str], untold: str,
+) -> dict:
     # It is stored first, so that nothing is lost when its writer does not say it again.
     for raw, stored in zip(operations, result["operations"], strict=True):
         if (stored["status"] != "admitted" or raw.get("part") not in WITH_PARTS
@@ -280,7 +283,7 @@ def _ask_in_language(result: dict, operations: list, language: str, asked: set[s
                 "Stored, but not in the language `<rooms>` gives. Revise it now with this ID as "
                 "base, citing the same records: content, title, summary and value in that "
                 "language, names as they are.")
-    return result
+    return {**result, "note": result["note"] + untold}
 
 
 class WakeToolSurface:
@@ -311,7 +314,7 @@ class WakeToolSurface:
         self, scope: PassScope, now: datetime, room_busy: Callable[[], None], *,
         stage: GradeStage | None = None,
     ) -> list[Any]:
-        reading, asked = scope.room, set[str]()
+        reading, asked, names = scope.room, set[str](), MatchedNames(self._graph, scope)
         room = (None if reading.whole_unit
                 else self._room_for(reading.platform, reading.conversation_id))
         def read_now() -> datetime:
@@ -328,9 +331,8 @@ class WakeToolSurface:
         async def rediscover(id_: str) -> dict:
             return await self._graph.read(
                 room, reading.conversation_id, scope, read_now(),
-                anchors=RetrievalAnchors(graph_ids=(id_,)), depth=1,
-                content_checks=self._content_checks,
-            )
+                anchors=RetrievalAnchors(graph_ids=names.asked(id_)), depth=1,
+                content_checks=self._content_checks)
 
         async def graph_propose(operations: list[_ProposalInput]) -> dict:
             """Propose graph changes and read their neighbours. Call this when
@@ -349,10 +351,11 @@ class WakeToolSurface:
                 operations: Evidence-backed graph operations. Use shown graph IDs for
                     references and cite observed or computed evidence.
             """
+            untold = await names.look_up(names_to_match(operations), read_now())
             return _ask_in_language(await submit_operations(
-                operations, self._admission, self._metrics, "graph_propose", self._parse_graph,
-                rediscover=rediscover, room_busy=room_busy,
-            ), operations, scope.language, asked)
+                operations, self._admission, self._metrics, "graph_propose",
+                partial(self._parse_graph, alike=names.alike), rediscover=rediscover,
+                room_busy=room_busy), operations, scope.language, asked, untold)
 
         async def graph_commit(operations: self._commits) -> dict:
             """Commit intentions and read their neighbours. Call this when an
@@ -428,7 +431,7 @@ class WakeToolSurface:
             _describe_inputs(name, tools[name].tool_spec["inputSchema"]["json"])
         return list(tools.values())
 
-    def _parse_graph(self, operations: list, context: PassContext) -> list[Proposal | Refusal]:
+    def _parse_graph(self, operations: list, context: PassContext, alike: Any = None) -> list:
         refs = operation_refs(operations, self._allowed_operations)
         parsed: list[Proposal | Refusal] = []
         for raw in operations:
@@ -441,6 +444,7 @@ class WakeToolSurface:
                 self._metrics.inc("nora_claim_attribute_unknown_total", writer="reflection")
             parsed.append(parse_graph_operation(
                 raw, context, self._allowed_operations, refs, parts=self._allowed_parts,
+                alike=alike,
             ))
         return parsed
 

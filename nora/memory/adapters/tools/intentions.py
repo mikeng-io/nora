@@ -58,6 +58,9 @@ _ENTRY_NOTES = {
 _REFUSALS = {
     "same_matter": "An open matter that looks like this one is held already. Revise it, or say "
         "with apart what sets yours apart.",
+    "entity_like": "Nothing is stored yet: what you name may be one of these, which are held. If "
+        "one is the very same thing, give its ID as same_as beside the name, in entities or in "
+        "places, and send the rest as it is. If none is, send it all as it is.",
     "room_busy": "This room is in an engagement pass. Leave the change for a later wake.",
     "not_a_speaker": "They may see this but not speak in the room it belongs to, so they cannot "
         "have it changed. Nothing changed. Tell them so.",
@@ -392,13 +395,8 @@ async def submit_operations(
         _record(metrics, name, "unavailable")
         return {
             "status": "unavailable",
-            "operations": [
-                {
-                    "status": "unavailable", "commit_uncertain": False,
-                    "note": _ENTRY_NOTES["inactive"],
-                }
-                for _ in operations
-            ],
+            "operations": [{"status": "unavailable", "commit_uncertain": False,
+                            "note": _ENTRY_NOTES["inactive"]} for _ in operations],
             "note": ("The intention store is unavailable." if admission is None
                      else "No active pass can submit operations." if name != "graph_commit"
                          else "No active pass can commit intentions."),
@@ -459,7 +457,7 @@ async def submit_operations(
                 result["other_neighbourhoods"] = {
                     id_: await rediscover(id_) for id_ in outcome.other_deliveries
                 }
-        if (isinstance(outcome, Refusal) and outcome.reason == "same_matter"
+        if (isinstance(outcome, Refusal) and outcome.reason in ("same_matter", "entity_like")
                 and outcome.citation and rediscover is not None):
             result["neighbourhood"] = await rediscover(outcome.citation)
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
