@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.84](https://github.com/mikeng-io/nora/compare/v8.0.83...v8.0.84) (2026-12-29)
+
+
+### Maintenance
+
+* Merge pull request #2151 from mikeng-io/test/night-finds-29-dec ([1bdc38b](https://github.com/mikeng-io/nora/commit/1bdc38be504fa3cd75f0d1631ef6c026ec840f4e))
+* a wait the test is not about never decides it ([70ae52d](https://github.com/mikeng-io/nora/commit/70ae52dc5d5d62fa57f2d7899f591eda448366ac))
+* one list of the server's groups, and a page's wait that must be there ([cfee092](https://github.com/mikeng-io/nora/commit/cfee0929a24b9cb08e1095b178afd0f9991ad58a))
+
 ## [8.0.83](https://github.com/mikeng-io/nora/compare/v8.0.82...v8.0.83) (2026-12-29)
 
 
