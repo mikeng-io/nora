@@ -202,11 +202,11 @@ async def test_the_order_is_the_one_worked_out_apart_from_the_search(scenario, t
         await scenario.exchange(f"talk:{turn}", f"{said[turn % 4]} {turn}",
                                 at=AT - timedelta(hours=1 + turn))
     await scenario.entity("ben", pointer_kind="identity", pointer_ref=PERSON)
-    # A note about him, which a context shows beside the read, and one that only a link leads to.
-    for key, about in (("beside", "ben"), ("linked", "talk:3-message")):
+    # A note about him, which the search finds as well, and one that only a link leads to.
+    for key, about in (("about-him", "ben"), ("linked", "talk:3-message")):
         await scenario.claim(key, content={
-            "text": "the kayak repair" if key == "beside" else "Unlike"})
-        await write_edge(scenario, key, about, "about" if key == "beside" else "cites")
+            "text": "the kayak repair" if key == "about-him" else "Unlike"})
+        await write_edge(scenario, key, about, "about" if key == "about-him" else "cites")
     s = GRAPH_SEARCH.c
     async with scenario.engine.begin() as conn:
         for turn in range(talks):

@@ -19,19 +19,19 @@ async def _shown(scenario, kind, data):
     return result, {block.name: str(block.body) for block in result.blocks}
 
 
-@pytest.mark.parametrize(("part", "about", "block", "kind", "source"), [
-    ("lesson", "nora-pointer", "lessons", "aggregate_crossing", "lesson_tally"),
-    ("fact", "unit-pointer", "profiles", "dependency", "claim"),
+@pytest.mark.parametrize(("part", "about", "block", "source"), [
+    ("lesson", "nora-pointer", "lessons", "lesson_tally"),
+    ("fact", "unit-pointer", "profiles", "admission"),
 ], ids=["the lesson people contradicted", "the note whose basis changed"])
 async def test_a_reflection_reads_what_woke_it_though_another_block_shows_it(
-    scenario, part, about, block, kind, source,
+    scenario, part, about, block, source,
 ):
     await pointers(scenario)
     await scenario.claim("lesson", part=part, content={"text": "Kayaks on Sunday"})
     await write_edge(scenario, "lesson", about, "about")
     if source == "lesson_tally":
         await changed_tally(scenario, "a plan that did not work out")
-    woken = GraphStimulus(UNIT, kind, "lesson", AT, source)
+    woken = GraphStimulus(UNIT, "dependency", "lesson", AT, source)
 
     result, blocks = await _shown(scenario, "wake", WakeInput((woken,)))
 
