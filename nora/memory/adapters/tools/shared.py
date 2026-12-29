@@ -3,6 +3,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from types import MappingProxyType
 
+from nora.memory.app.act_scope import graph_handles
 from nora.memory.domain.admission_ports import Stored
 
 RECALL_LOOKUPS_DEFAULT = 10
@@ -120,3 +121,9 @@ def what_is_left(stored: Stored) -> str:
                   "that ID. If it is one of the people here, revise it with this ID as base and "
                   "give their person ID, or nora.")
     return " ".join(filter(None, (lacks, keeps, nobody)))
+
+
+def repeats_note(rows: tuple[str, ...]) -> str:
+    named = ", ".join(sorted(graph_handles(set(rows)).values()))
+    return named and (f" It says what {named} says, which not everybody there may know, so it is "
+                      "kept from them. For the others, write one without it.")

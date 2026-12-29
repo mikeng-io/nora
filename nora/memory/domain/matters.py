@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterable, Iterator, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, time, timedelta, tzinfo
 from typing import Final, Literal
@@ -85,8 +85,8 @@ class Named:
 
 
 def named(name: str, says: str) -> Named:
-    words = _pieces(name)
-    return Named(words, words | _pieces(says))
+    words = frozenset(words_of(name))
+    return Named(words, words.union(words_of(says)))
 
 
 def worn(matters: Sequence[Named]) -> frozenset[str]:
@@ -107,15 +107,26 @@ def sounds_alike(one: Named, other: Named, common: frozenset[str] = frozenset())
     return within(one.name, other.all) or within(other.name, one.all)
 
 
-def _pieces(text: str) -> frozenset[str]:
-    # Chinese has no gaps between words, so it is compared by pairs of characters.
-    found: set[str] = set()
+def is_chinese(word: str) -> bool:
+    return "\u3400" <= word[0] <= "\u9fff"
+
+
+def words_of(text: str) -> Iterator[str]:
+    """What texts are compared by, in order: words, and of Chinese pairs of characters."""
     for piece in _PIECES.findall(text.casefold()):
-        if "\u3400" <= piece[0] <= "\u9fff":
-            found.update(piece[at:at + 2] for at in range(max(1, len(piece) - 1)))
+        if is_chinese(piece):
+            yield from (piece[at:at + 2] for at in range(max(1, len(piece) - 1)))
         elif len(piece) > 3 or piece[0].isdigit():
-            found.add(piece)
-    return frozenset(found)
+            yield piece
+
+
+def tells(said: Iterable[str], words: Collection[str]) -> bool:
+    """Whether `said` has two of `words`. Chinese pairs that share a character are one word."""
+    count, before = 0, ""
+    for word in dict.fromkeys(said):
+        if word in words and not (is_chinese(word) and before[-1:] == word[0]):
+            count, before = count + 1, word
+    return count >= 2
 
 
 def last_day(valid_to: datetime, zone: tzinfo) -> tuple[datetime, datetime]:

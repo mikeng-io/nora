@@ -13,7 +13,7 @@ from pydantic import PlainSerializer, WrapValidator
 from nora.agent.toolkit.results import _record
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.operation_list import operation_list
-from nora.memory.adapters.tools.shared import what_is_left
+from nora.memory.adapters.tools.shared import repeats_note, what_is_left
 from nora.memory.app.act_scope import (
     active_act_authority,
     graph_handles,
@@ -451,6 +451,7 @@ async def submit_operations(
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
             result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
+            result["note"] += repeats_note(outcome.repeats)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
             if outcome.other_deliveries:
