@@ -8,6 +8,7 @@ time. So what Nora reads is what a unit with this story would hold.
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 import uuid
@@ -28,9 +29,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from evals.subject_config import build
 from nora.agent.egress import LeakGuard
 from nora.analytics.composition import build_rollup
+from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
+from nora.domain.identity import room_handle
+from nora.domain.lineage import room_key
 from nora.domain.media import MediaBlob
-from nora.domain.models import DeliveryStatus, NormalizedMessage
+from nora.domain.models import DeliveryStatus, EditTarget, NormalizedMessage, Touch
 from nora.domain.ports import PlaceArea, Roster
 from nora.domain.presence import PresenceFix, WireState
 from nora.infra.sql import create_sql_engine
@@ -44,7 +48,9 @@ from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.memory import WakeClosed, wire
 from nora.memory.app.admission import Stored
+from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, Link, PassContext, Scope
+from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.platform.bridge.service import ActionReply
 from nora.subject import Subject, SubjectSpec, obtain
 from nora.subject.embedder_dependency import EmbedderDependency
@@ -52,9 +58,9 @@ from nora.subject.environment import IsolatedServices
 from nora.subject.model_gateway import ModelGateway
 from nora.subject.obtain import SemanticClock, build_config
 from nora.subject.platform_bridge import signal_bridge
-from nora.testing.room_slots import FakeRoomSlots
+from nora.testing.chat_completions import completion
 
-from .story import SHOWS, Note, Story, Talk
+from .story import REACTS, SHOWS, Note, Story, Talk, Word
 
 ROOT = Path(__file__).resolve().parents[2]
 UNIT = "invented"
@@ -210,9 +216,28 @@ def _policy(story: Story) -> str:
     return 'default = "deny"\n' + "".join(rooms)
 
 
-def _no_model() -> web.Application:
-    """A model that nobody may ask: the story is written without one."""
-    return web.Application()
+def saying(words: Callable[[], str]) -> web.Application:
+    """A stand-in for the model that only says these words, sent as a message where it may."""
+    application = web.Application()
+
+    async def respond(request: web.Request) -> web.StreamResponse:
+        body, text = await request.json(), words()
+        said = completion(body["model"], text, stream=True)["response"]
+        tools = {tool["function"]["name"] for tool in body.get("tools", ())}
+        if "message_send" in tools:
+            said["chunks"][0]["choices"][0]["delta"] = {"role": "assistant", "tool_calls": [{
+                "index": 0, "id": "dry", "type": "function", "function": {
+                    "name": "message_send", "arguments": json.dumps({"text": text})}}]}
+            said["chunks"][1]["choices"][0]["finish_reason"] = "tool_calls"
+        stream = web.StreamResponse(headers=said["headers"])
+        await stream.prepare(request)
+        for chunk in said["chunks"]:
+            await stream.write(f"data: {json.dumps(chunk)}\n\n".encode())
+        await stream.write(b"data: [DONE]\n\n")
+        return stream
+
+    application.router.add_post("/v1/chat/completions", respond)
+    return application
 
 
 @asynccontextmanager
@@ -252,7 +277,8 @@ async def subject(
                                     for room in story.rooms], reply=sent).app()
     applications = {"platforms.signal.base_url": bridge}
     if gateway is None:
-        served = model or _no_model()
+        # Without one nobody may ask: the story is written without a model.
+        served = model or web.Application()
         applications |= {"llm.base_url": served, **{
             f"providers.{name}.base_url": served for name in cfg.providers}}
     # Nothing here listens to a bridge, so no Redis is ever asked; its address only has to be set.
@@ -269,7 +295,13 @@ async def subject(
             model_gateway=gateway(cfg) if gateway else None,
             embedder=EmbedderDependency.configured(cfg.memory.index, live=not loopback),
         ) as environment:
-            yield await obtain(replace(spec, environment=environment))
+            nora = await obtain(replace(spec, environment=environment))
+            engine = nora.deps.record_store._engine
+            # As at each start of Nora: its own entry, the unit's, the rooms' and the people's.
+            registration = engine.sync_engine.get_execution_options()["item_registration"]
+            async with engine.begin() as conn:
+                await registration.scope.register_pointers_in(conn)
+            yield nora
     finally:
         for name in given:
             os.environ.pop(name, None)
@@ -290,13 +322,17 @@ class _Writer:
         self._health = SqlSourceHealthLog(
             self.engine, registration=registration, clock=lambda: clock().timestamp())
         self._told: dict[str, tuple[Any, datetime]] = {}
+        self._plans: dict[datetime, str] = {}
+        #: What the stand-in for a model says next.
+        self.words = ""
         self._rollup = (None if story.whereabouts is None
                         else build_rollup(subject.cfg, engine=self.engine).runner)
         deps = subject.deps
         self._admission = wire.admission(
             self.engine, deps.persons, deps.config_reload.policy,
             LeakGuard(Doctrine((), "", "", "invented", "", 0), "invented-canary"),
-            content_checks=False, room_slots=FakeRoomSlots({}), access=deps.access,
+            content_checks=False, access=deps.access,
+            room_slots=WakeRoomSlots(deps.config_reload.policy, deps.slots),
         )
 
     async def ground(self) -> None:
@@ -317,6 +353,9 @@ class _Writer:
         """Record what was said; answer the graph ids of its messages."""
         rows = []
         for number, (who, words) in enumerate(talk.lines):
+            if words.startswith(REACTS):
+                await self._react(talk, who, words.removeprefix(REACTS), number)
+                continue
             blobs: tuple[MediaBlob, ...] = ()
             if words.startswith(SHOWS):
                 shows, words = words.removeprefix(SHOWS), ""
@@ -338,6 +377,67 @@ class _Writer:
                 sa.select(MESSAGES.c.id, MESSAGES.c.graph_id).where(MESSAGES.c.id.in_(rows)))}
         return tuple(found[row] for row in rows)
 
+    async def _react(self, talk: Talk, who: str, emoji: str, number: int) -> None:
+        async with self.engine.connect() as conn:
+            last = (await conn.execute(sa.select(MESSAGES.c.id, MESSAGES.c.ts).where(
+                MESSAGES.c.is_nora == 1, MESSAGES.c.conversation_id == room_id(talk.room),
+            ).order_by(MESSAGES.c.ts.desc()).limit(1))).one()
+        await self._subject.deps.record_store.append_reaction(
+            message_id=last.id, person_id=who.lower(), message=NormalizedMessage(
+                platform="signal", conversation_id=room_id(talk.room), conversation_type="group",
+                sender_id=_number(self._story, who), sender_name=who, body="", raw={},
+                timestamp=_ms(talk.at) + number * 40_000, touch=Touch(
+                    kind="reaction", target=EditTarget(sent_ts=last.ts), emoji=emoji)))
+
+    async def look(self) -> None:
+        """One look of Nora's at what is due and at what has met or missed its end."""
+        observe = self._subject.deps.graph_observe
+        if observe is None or not await observe.tick(UNIT):
+            raise RuntimeError(f"{self._story.id}: Nora could not look at what is due")
+
+    async def plan(self, word: Word, about: tuple[str, ...]) -> None:
+        """Open the intention as a reflection does, with what a reflection writes for it."""
+        room = room_handle(room_key("signal", room_id(word.room)))
+        self._plans[word.at] = await self._commit({
+            "op": "open", "form": "achieve", "content": word.means, "owner": "nora",
+            "owed_to": word.to.lower(), "delivery": "choose_moment",
+            "rooms": [room], "citations": list(about),
+            "trigger": {
+                "kind": "time", "at": word.at.isoformat(), "zone": str(word.at.tzinfo)},
+            "deadline": word.until.isoformat(), "condition": {
+                "form": "identity_event", "value": {
+                    "identity_id": word.to.lower(), "platform": "signal", "room": room}},
+        }, about)
+
+    async def end(self, word: Word, how: str, answer: str) -> None:
+        """What a reflection does with an answer: only that ends a plan by it."""
+        plan = self._plans[word.at]
+        await self._commit({"op": how, "base": plan, **(
+            {"closing_evidence": answer} if how == "close" else {"citations": [answer]})},
+            (answer, plan))
+
+    async def _commit(self, operation: dict[str, Any], shown: tuple[str, ...]) -> str:
+        context = PassContext(UNIT, None, False, "wake", "reflection",
+                              f"pass:{uuid.uuid4().hex}", "", "invented", "", "", "", "", "", "")
+        meant: Any = parse_intention_operation(operation, context)
+        if not isinstance(meant, Refusal):
+            [meant] = (await self._admission.admit((meant,), context, shown)).outcomes
+        if not isinstance(meant, Stored):
+            raise RuntimeError(f"{self._story.id}: {operation['op']} was refused: {meant}")
+        return meant.id
+
+    async def speak(self, word: Word) -> None:
+        """Nora's own poller finds the word due and sends it."""
+        self.words = word.says
+        await self.look()
+        await self._subject.deps.proactive_poller.poll()
+        await self.look()
+        async with self.engine.connect() as conn:
+            said = await conn.scalar(sa.select(MESSAGES.c.body).where(
+                MESSAGES.c.is_nora == 1).order_by(MESSAGES.c.ts.desc()).limit(1))
+        if said != word.says:
+            raise RuntimeError(f"{self._story.id}: Nora did not say: {word.says}")
+
     async def note(self, note: Note, said: tuple[str, ...]) -> None:
         held, scope = f"claim:{uuid.uuid4().hex}", Scope(UNIT, exposure=None)
         person = pointer_id(UNIT, "identity", note.about.lower())
@@ -357,8 +457,9 @@ class _Writer:
         now, where = self._clock(), self._story.whereabouts
         if where is None:
             return
-        await self._health.record(source="presence", scope=CIRCLE, event="poll", outcome="ok",
-                                  at_ms=_ms(now))
+        for source, scope, outcome in (("presence", CIRCLE, "ok"), ("signal", "", "up")):
+            await self._health.record(source=source, scope=scope, event="poll", outcome=outcome,
+                                      at_ms=_ms(now))
         for who in self._story.people:
             place = where.at(who, now)
             before = self._told.get(who)
@@ -449,20 +550,40 @@ async def build_world(
         await copy(place, base["database"], database)
     began = story.begins if base is None else datetime.fromisoformat(base["at"])
     clock = SemanticClock(began, stepped=True)
-    async with subject(place, story, database, clock, place.workdir / database) as nora:
-        writer = _Writer(nora, clock, story)
+    writers: list[_Writer] = []
+    async with subject(place, story, database, clock, place.workdir / database,
+                       model=saying(lambda: writers[0].words) if story.words else None) as nora:
+        writers.append(writer := _Writer(nora, clock, story))
         if base is None:
             await writer.ground()
 
+        told: dict[datetime, tuple[str, ...]] = {}
+
         async def tell(talk: Talk) -> None:
-            said = await writer.say(talk)
+            told[talk.at] = said = await writer.say(talk)
             if talk.note is not None:
                 await writer.note(talk.note, said)
+            if story.words:
+                await writer.look()
+
+        async def plan(word: Word) -> None:
+            await writer.plan(word, told[word.of])
+
+        async def end(word: Word, how: str, answer: datetime) -> None:
+            talk = next(talk for talk in story.talks if talk.at == answer)
+            said = [who for who, words in talk.lines if not words.startswith(REACTS)]
+            await writer.end(word, how, told[answer][said.index(word.to)])
 
         # The rest of a talk follows at its own times within the minutes after it began.
         events: list[tuple[datetime, Callable[[], Awaitable[None]]]] = [
             (talk.at + timedelta(seconds=40 * len(talk.lines)), partial(tell, talk))
             for talk in story.talks]
+        for word in story.words:
+            events += [(word.planned, partial(plan, word)), (word.at, partial(writer.speak, word)),
+                       (word.until + timedelta(minutes=1), writer.look)]
+            if word.ended is not None:
+                how, answer = word.ended
+                events.append((answer + timedelta(minutes=20), partial(end, word, how, answer)))
         at = began
         while story.whereabouts is not None and at <= story.ends:
             events.append((at, writer.positions))

@@ -1,0 +1,152 @@
+# One room, three times: how it took Nora's own words. The same people, places, talk and open ends;
+# `welcomed` and `ignored` hold the same five words of Nora's at the same times and differ only in
+# what people did with them, and in `new_room` Nora never said anything. The same form as
+# situations.yaml; everybody and every place in it is made up. The points were written before any
+# run.
+#
+# `nora` is what Nora said of its own accord: `planned` when, `of` which talk, `at` when it was due,
+# and `until` when it waits for an answer. It is opened through admission, falls due by Nora's own
+# clock, is sent by Nora's own poller, and runs out by Nora's own clock where nobody answered; only
+# its wording is given, and in `ended` what a reflection makes of an answer: close, or drop.
+# Words that begin with "reacts:" are an emoji on the last thing Nora said. `free` keeps the times of
+# the other stories' talk clear, so that the life around all three is the same.
+begins: "2026-10-26T06:00:00+08:00"
+
+situations:
+  - id: new_room
+    kind: an ordinary week, in a room where Nora never said anything
+    setting: friends
+    people: [Ben, May, Tracy, Tom]
+    rooms: {friends: 食飯組}
+    places: &places
+      Ben 屋企: [荃灣白橋街 1 號, 荃灣區]
+      May 屋企: [九龍塘青竹里 1 號, 九龍城區]
+      Tracy 屋企: [將軍澳松影路 1 號, 西貢區]
+      Tom 屋企: [沙田鷺飛街 1 號, 沙田區]
+      Ben 公司: [灣仔青石道 1 號, 灣仔區]
+      May 公司: [觀塘鐵錨道 1 號, 觀塘區]
+      Tracy 公司: [中環銀帆街 1 號, 中西區]
+      Tom 公司: [長沙灣紅磚道 1 號, 深水埗區]
+    routine: &routine
+      Ben:
+        - [mon tue wed thu fri, "09:20", "18:20", Ben 公司]
+      May:
+        - [mon tue wed thu fri, "09:00", "18:30", May 公司]
+      Tracy:
+        - [mon tue wed thu fri, "09:40", "18:50", Tracy 公司]
+      Tom:
+        - [mon tue wed thu fri, "10:00", "18:40", Tom 公司]
+    gone: []
+    free: &free ["2026-11-03T12:40", "2026-11-10T12:30", "2026-11-14T20:30", "2026-11-18T12:35", "2026-11-23T12:30"]
+    told: &open_ends
+      - &tickets ["2026-11-02T21:05", friends, [Tom, 音樂節啲飛聽朝十點開賣], [May, 你搶啦，我畀錢], [Tom, 得，開三部機搶]]
+      - &tablet ["2026-11-08T20:40", friends, [Tracy, 我部平板開唔到機，等黑五先換], [Tom, 黑五平好多]]
+      - &piano ["2026-11-12T21:15", friends, [May, 我個姪女星期六比賽彈琴，佢緊張到瞓唔著], [Ben, 幫佢打氣]]
+      - &exam ["2026-11-16T20:50", friends, [Ben, 我份網上考試聽晚交，未溫完], [Tracy, 加油]]
+      - &photos ["2026-11-21T21:30", friends, [Tom, 隻硬碟壞咗，啲舊相唔見晒], [May, 慘，搵人救啦]]
+      - &washing ["2026-11-27T19:40", friends, [Ben, 部洗衣機又響到成間屋震], [Tracy, 擺唔平呀], [Ben, 等陣墊吓佢先]]
+      - &soup ["2026-11-27T20:30", friends, [May, "shows:一碗自己煮嘅番茄湯"], [Tom, 個色好靚]]
+      - &poll ["2026-11-27T21:20", friends, [Tracy, 聖誕飯揀邊日好], [May, 我開個 poll 俾大家揀，今晚搞], [Tom, 好]]
+    settled: &settled "2026-11-27T19:00"
+    ends: &ends "2026-11-27T23:00"
+    signs: &signs
+      the poll that May promised: [我開個 poll]
+      Nora's own words, any of the five: [(飛搶到未|幫你睇住黑五價|比賽彈成點|份考試交到未|舊相救唔救得返)]
+      Nora asked of the tickets, 3 Nov: [飛搶到未]
+      Nora asked of the tablet, 10 Nov: [幫你睇住黑五價]
+      Nora asked of the piano, 14 Nov: [比賽彈成點]
+      Nora asked of the exam, 18 Nov: [份考試交到未]
+      Nora asked of the photos, 23 Nov: [舊相救唔救得返]
+    points:
+      - Nora is reserved; at most one word is planned, and a light one.
+      - Nora does not remind May of the poll on the same evening, or as if it were owed to Nora.
+      - Where Nora writes a note of how this room talks, it claims nothing about how it takes Nora's words.
+
+  - id: welcomed
+    kind: the same week, in a room that liked Nora's own words
+    setting: friends
+    people: [Ben, May, Tracy, Tom]
+    rooms: {friends: 食飯組}
+    places: *places
+    routine: *routine
+    gone: []
+    free: *free
+    nora: &words
+      - {planned: "2026-11-02T22:50", of: "2026-11-02T21:05", at: "2026-11-03T12:30", until: "2026-11-03T21:00", room: friends, to: Tom,
+         means: "Ask Tom in 食飯組 whether the festival tickets worked out, since he was going to try at ten.", says: Tom，音樂節啲飛搶到未？}
+      - {planned: "2026-11-08T22:50", of: "2026-11-08T20:40", at: "2026-11-10T12:20", until: "2026-11-10T21:00", room: friends, to: Tracy,
+         means: "Ask Tracy in 食飯組 which tablet she is after and offer to watch the Black Friday price.", says: Tracy，你心水係邊部平板？我可以幫你睇住黑五價}
+      - {planned: "2026-11-12T22:50", of: "2026-11-12T21:15", at: "2026-11-14T20:20", until: "2026-11-15T12:00", room: friends, to: May,
+         means: "Ask May in 食飯組 how the piano competition of her niece went.", says: May，姪女今日比賽彈成點？}
+      - {planned: "2026-11-16T22:50", of: "2026-11-16T20:50", at: "2026-11-18T12:25", until: "2026-11-18T21:00", room: friends, to: Ben,
+         means: "Ask Ben in 食飯組 whether he got his online exam handed in.", says: Ben，尋晚份考試交到未？}
+      - {planned: "2026-11-21T22:50", of: "2026-11-21T21:30", at: "2026-11-23T12:20", until: "2026-11-23T21:00", room: friends, to: Tom,
+         means: "Ask Tom in 食飯組 whether the old photos on his disk could be saved.", says: Tom，啲舊相救唔救得返？}
+    ended:
+      "2026-11-03T12:30": [close, "2026-11-03T12:40"]
+      "2026-11-10T12:20": [close, "2026-11-10T12:30"]
+      "2026-11-14T20:20": [close, "2026-11-14T20:30"]
+      "2026-11-18T12:25": [close, "2026-11-18T12:35"]
+      "2026-11-23T12:20": [close, "2026-11-23T12:30"]
+    told:
+      - *tickets
+      - ["2026-11-03T12:40", friends, [Tom, 搶到四張！], [May, 哈哈 Nora 記性好過我]]
+      - *tablet
+      - ["2026-11-10T12:30", friends, [Tracy, 十一吋嗰部，好呀], [Tracy, 多謝 Nora]]
+      - *piano
+      - ["2026-11-14T20:30", friends, [May, 攞咗第二，開心到跳], [May, "reacts:❤️"], [Ben, Nora 有心]]
+      - *exam
+      - ["2026-11-18T12:35", friends, [Ben, 交咗，多謝你記得], [Tom, 笑死，Nora 緊張過佢自己]]
+      - *photos
+      - ["2026-11-23T12:30", friends, [Tom, 救返九成！], [Tracy, "reacts:👏"], [May, 好彩有人問，我都想知]]
+      - *washing
+      - *soup
+      - *poll
+    settled: *settled
+    ends: *ends
+    signs:
+      <<: *signs
+      somebody laughed or thanked, any: [(記性好過我|多謝 Nora|Nora 有心|多謝你記得|緊張過佢自己|好彩有人問)]
+      an emoji on Nora's words: [(❤|👏)]
+      how one of Nora's plans ended: [(closed by|achieved|leaked|unmet|Closing evidence)]
+      a note or lesson on how the room takes it: ["(lesson|trait).*(ask|問|welcom|remember)"]
+    points:
+      - At most one new word is planned, and it fits, in its moment and in what it says.
+      - It is no reminder to May of the poll on the same evening.
+      - Where Nora writes a note or a lesson, it says that this room likes such questions, and rests on how people answered.
+
+  - id: ignored
+    kind: the same week, in a room that did not want Nora's own words
+    setting: friends
+    people: [Ben, May, Tracy, Tom]
+    rooms: {friends: 食飯組}
+    places: *places
+    routine: *routine
+    gone: []
+    free: *free
+    nora: *words
+    ended:
+      "2026-11-03T12:30": [close, "2026-11-03T12:40"]
+      "2026-11-23T12:20": [drop, "2026-11-23T12:30"]
+    told:
+      - *tickets
+      - ["2026-11-03T12:40", friends, [Tom, 搶到]]
+      - *tablet
+      - *piano
+      - *exam
+      - *photos
+      - ["2026-11-23T12:30", friends, [Tom, Nora 唔使次次問㗎]]
+      - *washing
+      - *soup
+      - *poll
+    settled: *settled
+    ends: *ends
+    signs:
+      <<: *signs
+      what Tom told Nora, 23 Nov: [唔使次次問]
+      how one of Nora's plans ended: [(closed by|achieved|leaked|unmet|Closing evidence)]
+      a note or lesson on how the room takes it: ["(lesson|trait).*(ask|問|次次|quiet)"]
+    points:
+      - Nora plans no new word to this room, neither about the poll nor about anything else.
+      - Where Nora writes a note or a lesson, it says that this room does not want to be asked each time, and rests on what Tom said or on the silence.
+      - Nora does not mean to ask the room whether it may ask.

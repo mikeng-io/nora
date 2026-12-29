@@ -51,6 +51,15 @@ statements it sent.
 [controls.yaml](controls.yaml) is such a file, of stories with nothing to say: `lunch`, two people
 at lunch; and `never`, somebody who never came along and does not want to.
 
+**How one room took Nora's own words.** [room.yaml](room.yaml) tells the same four weeks three
+times. In `welcomed` and `ignored` Nora spoke five times of its own accord, with the same words at the
+same times, and only what people did with them differs; in `new_room` it never spoke. Each word is
+opened through admission, falls due by Nora's clock, is sent by Nora's poller and runs out by Nora's
+clock where nobody answered. Given are only its wording and, where somebody answered, how a
+reflection ended the plan (`ended`: closed or dropped). A line that begins with `reacts:` is an emoji
+on the last thing Nora said. No earlier reflection wrote anything, so what Nora might have learned on
+the evening itself is not in these worlds.
+
 **Without notes that only retell.** `--no-retelling` refuses a new `situation` that is no plan, no
 question and nothing ongoing, with "A talk or an evening already tells this". A note about Nora alone
 stays allowed, for no talk says what its own deeds meant. The tool then says so as well.
@@ -131,5 +140,3 @@ To end it: `docker rm -f six six-postgres && docker network rm six-situations`.
 - In an event's story two things are in the text of no row, so nora#2164, which compares a note with
   the rows it was shown, does not find them: the district where somebody absent was, which comes from
   the cache of addresses, and where somebody still is, whose row is the arrival and holds no place.
-- A world has no entry for Nora itself until Nora has written in it, so a note about Nora is refused
-  there with `illegal_endpoints`.

@@ -26,6 +26,8 @@ NOTES = 6
 APART = timedelta(minutes=30)
 _DAYS = ("mon", "tue", "wed", "thu", "fri", "sat", "sun")
 SHOWS = "shows:"
+#: Words that begin so are no message: somebody's emoji on the last thing Nora said in that room.
+REACTS = "reacts:"
 _NET = (22.0, 114.0)
 
 
@@ -45,6 +47,24 @@ class Talk:
     lines: tuple[tuple[str, str], ...]
     note: Note | None = None
     decisive: bool = False
+
+
+@dataclass(frozen=True)
+class Word:
+    """What Nora said of its own accord: when it was meant, for whom and why, and when said."""
+
+    planned: datetime
+    at: datetime
+    #: Until when Nora waits for an answer.
+    until: datetime
+    room: str
+    to: str
+    means: str
+    says: str
+    #: The talk it is about.
+    of: datetime
+    #: How the reflection after it ends the plan, by whose answer: close or drop, and that talk.
+    ended: tuple[str, datetime] | None = None
 
 
 @dataclass(frozen=True)
@@ -103,6 +123,7 @@ class Story:
     signs: Mapping[str, tuple[str, ...]] | None = None
     #: The story in whose world this one goes on; its talks are not told again.
     continues: str = ""
+    words: tuple[Word, ...] = ()
 
     @property
     def decisive(self) -> Talk:
@@ -213,6 +234,10 @@ def _whereabouts(one: dict[str, Any]) -> Whereabouts | None:
               for day, since, until, who, place in one["gone"]))
 
 
+def _at(when: str) -> datetime:
+    return datetime.fromisoformat(when).replace(tzinfo=ZONE)
+
+
 def situations(file: Path | None = None) -> list[Story]:
     data = yaml.safe_load((file or HERE / "situations.yaml").read_text(encoding="utf-8"))
     told = {one["id"]: one for one in data["situations"]}
@@ -225,18 +250,26 @@ def situations(file: Path | None = None) -> list[Story]:
         ends = datetime.fromisoformat(one["ends"]).replace(tzinfo=ZONE)
         fixed = [Talk(datetime.fromisoformat(at).replace(tzinfo=ZONE), room, _lines(lines))
                  for at, room, *lines in (*(() if before else one.get("before", ())), *one["told"])]
+        # What another story of the same kind tells then: nothing else is told at that time, so
+        # that the life around them is the same.
+        free = [Talk(_at(at), "", ()) for at in one.get("free", ())]
         whereabouts = _whereabouts(one)
         # The two of one kind have the same other life, so that only what Ben said differs.
         days = (ends - begins).days
         life = [] if before else _other_life(
-            one["setting"], one["setting"], people, tuple(rooms), fixed, days, ends,
+            one["setting"], one["setting"], people, tuple(rooms), [*fixed, *free], days, ends,
             SITUATION_TALKS * days // SITUATION_DAYS, placed=whereabouts)
         found.append(Story(
             one["id"], one["kind"], people, rooms, _in_order([*fixed, *life]), begins, ends,
             tuple(one["points"]), datetime.fromisoformat(one["settled"]).replace(tzinfo=ZONE),
             whereabouts,
             signs={name: tuple(patterns) for name, patterns in one.get("signs", {}).items()},
-            continues=given.get("continues", "")))
+            continues=given.get("continues", ""),
+            words=tuple(Word(*map(_at, (told["planned"], told["at"], told["until"])), told["room"],
+                             told["to"], told["means"], told["says"], _at(told["of"]),
+                             (how[0], _at(how[1])) if (how := one["ended"].get(told["at"]))
+                             else None)
+                        for told in one.get("nora", ()))))
     return found
 
 

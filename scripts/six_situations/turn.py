@@ -26,12 +26,11 @@ from nora.subject import Subject, deliver, heard, last_row_id, settle, silent_fa
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.model_gateway import ModelGateway, subject_model_names
 from nora.subject.obtain import SemanticClock
-from nora.testing.chat_completions import completion
 
 from .parts import measured, without
 from .retelling import no_retelling
 from .story import Story, Talk
-from .world import Place, copy, drop, keep, subject
+from .world import Place, copy, drop, keep, saying, subject
 
 #: `wake` is a reflection that nobody asked for. A question is answered with what Nora finds, or
 #: with the talk that decides it put into the block of old talks, with who said each line.
@@ -49,26 +48,7 @@ _LEFT = {
 
 def answers_for_no_model() -> web.Application:
     """A stand-in that says one fixed thing, so that a run goes to its end without a model."""
-    application = web.Application()
-
-    async def respond(request: web.Request) -> web.StreamResponse:
-        body = await request.json()
-        said = completion(body["model"], _NO_MODEL, stream=True)["response"]
-        tools = {tool["function"]["name"] for tool in body.get("tools", ())}
-        if "message_send" in tools:
-            said["chunks"][0]["choices"][0]["delta"] = {"role": "assistant", "tool_calls": [{
-                "index": 0, "id": "dry", "type": "function", "function": {
-                    "name": "message_send", "arguments": json.dumps({"text": _NO_MODEL})}}]}
-            said["chunks"][1]["choices"][0]["finish_reason"] = "tool_calls"
-        stream = web.StreamResponse(headers=said["headers"])
-        await stream.prepare(request)
-        for chunk in said["chunks"]:
-            await stream.write(f"data: {json.dumps(chunk)}\n\n".encode())
-        await stream.write(b"data: [DONE]\n\n")
-        return stream
-
-    application.router.add_post("/v1/chat/completions", respond)
-    return application
+    return saying(lambda: _NO_MODEL)
 
 
 def declared_gateway(cfg: Any) -> ModelGateway:
