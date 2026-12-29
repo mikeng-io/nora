@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.92](https://github.com/mikeng-io/nora/compare/v8.0.91...v8.0.92) (2026-12-29)
+
+
+### Bug Fixes
+
+* **bridges:** a stop is not lost while Discord's bridge connects anew ([07ddf92](https://github.com/mikeng-io/nora/commit/07ddf92c8f4919953782357f2aa47c21be482a99))
+* **bridges:** what Discord's bridge closes is closed whole after a stop ([4e3e93d](https://github.com/mikeng-io/nora/commit/4e3e93db8edbf7b328e6b263ed186f6ee1465d8e))
+* **evals:** a replayed reflection is offered the tools a live one is ([4b3cdf4](https://github.com/mikeng-io/nora/commit/4b3cdf442e6356ce938083f466e0d0d9faae0ad4))
+
 ## [8.0.91](https://github.com/mikeng-io/nora/compare/v8.0.90...v8.0.91) (2026-12-29)
 
 
