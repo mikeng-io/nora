@@ -9,7 +9,6 @@ from typing import Any
 from nora.domain.prompt import HKT
 from nora.memory.domain.admission import fields
 from nora.memory.domain.admission_proposals import (
-    WHEN_SENT,
     CreateClaim,
     CreateIntention,
     Link,
@@ -17,6 +16,7 @@ from nora.memory.domain.admission_proposals import (
     Proposal,
     Revise,
     RowFacts,
+    when_sent,
 )
 
 #: Refusals that leave nothing to repair: what was asked for is so already.
@@ -90,7 +90,7 @@ def _ending(
 ) -> CreateIntention:
     """A plan done only when sent keeps its end. A new one is made up only for Nora's `own`."""
     ends = held.deadline if held else None
-    if ((data.condition or (held and held.condition)) != WHEN_SENT or data.deadline
+    if ((data.condition or (held and held.condition)) != when_sent() or data.deadline
             or data.delivery_mode != "when_it_comes_up"
             or (data.drop_when and data.drop_when.form == "deadline")):
         return data

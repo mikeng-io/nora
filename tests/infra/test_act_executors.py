@@ -76,7 +76,9 @@ async def _recorded(engine, executor, *, composed=True, unit=PASS.unit, verdict=
         assert item["model"] == (PASS.model if composed else None)
         assert item["occasion"] == (PASS.occasion if composed else None)
     registered = {row["id"] for row in await _rows(engine, REGISTRY)}
-    assert registered == ({row["graph_id"] for row in (act, *outcomes)} if unit else set())
+    # With the first item of a unit the unit's own row is written, and nothing else.
+    assert registered == ({
+        f"{unit}:unit:{unit}", *(row["graph_id"] for row in (act, *outcomes))} if unit else set())
     return act, outcomes[-1]
 
 

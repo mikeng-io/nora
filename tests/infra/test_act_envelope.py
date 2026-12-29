@@ -254,7 +254,8 @@ async def test_pass_expression_and_silence_are_unique_and_carry_no_hidden_reason
     assert len(rows) == 2 and all("PRIVATE_" not in repr(row) for row in rows)
     assert {row["trace"] for row in rows} == {PASS.trace}
     assert await _rows(engine, NORA_ACT) == []
-    assert len(await _rows(engine, REGISTRY)) == 2
+    assert sorted(row["id"] for row in await _rows(engine, REGISTRY)) == sorted((
+        *(row["graph_id"] for row in rows), f"{PASS.unit}:unit:{PASS.unit}"))
 
 
 async def test_raw_redacted_thinking_never_reaches_the_pass_table(acts):

@@ -306,7 +306,8 @@ def test_no_agent_module_returns_a_status_outside_the_vocabulary() -> None:
                         pending.extend((branch.body, branch.orelse))
                     elif isinstance(branch, ast.Constant) and isinstance(branch.value, str):
                         # Admission entries are nested under the tool's operations field.
-                        if branch.value == "admitted" and node in operation_entries:
+                        if branch.value in ("admitted", "unneeded") and (
+                                node in operation_entries):
                             continue
                         found.setdefault(branch.value, []).append(f"{path.name}:{branch.lineno}")
 

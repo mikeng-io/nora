@@ -31,12 +31,12 @@ from nora.memory.app.admission import AdmissionService, Unavailable
 from nora.memory.domain.admission import Refusal, fields
 from nora.memory.domain.admission_ports import Stored
 from nora.memory.domain.admission_proposals import (
-    WHEN_SENT,
     CreateClaim,
     CreateIntention,
     PassContext,
     Proposal,
     Revise,
+    when_sent,
 )
 from nora.memory.domain.conditions import MATCH_FAMILIES
 from nora.memory.domain.intention_operations import (
@@ -496,7 +496,7 @@ def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:
     if not isinstance(data, CreateIntention):
         return note
     if data.delivery_mode == "when_it_comes_up":
-        ends = " Once you have said it in passing, drop it." if data.condition == WHEN_SENT else ""
+        ends = " Once you said it in passing, drop it." if data.condition == when_sent() else ""
         return f"{note} It waits until the subject comes up: nothing is sent at a set time.{ends}"
     if (trigger := decode_time_trigger(stored)) is None:
         return note

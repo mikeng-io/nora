@@ -1,6 +1,7 @@
 """What Nora means clearly is taken, though its form is another one; what is unclear or could tell
 somebody what they may not know is refused as before."""
 
+import asyncio
 import re
 from dataclasses import replace
 from datetime import datetime
@@ -19,6 +20,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     ENTITY,
     GRAPH_EXCHANGE,
     INTENTION,
+    REGISTRY,
 )
 from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
 from nora.infra.sql.rollups import SqlRollupStore
@@ -32,7 +34,7 @@ from nora.memory.domain.pass_inputs import WakeInput
 from nora.obs.metrics import Metrics
 from nora.testing.room_slots import FakeRoomSlots
 from tests.infra.test_graph_propose import WAKE, surface
-from tests.infra.test_item_registration import _UNIT, _registration, _Writer
+from tests.infra.test_item_registration import _PERSON, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as engine
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_pass_assembly import _assembler
@@ -441,3 +443,34 @@ async def test_no_rooms_is_passed_over_only_in_a_revision():
     refused = [parse_intention_operation(raw, REFLECTION) for raw in (
         ask(rooms=[]), {"op": "drop", "base": "intention:one", "rooms": []})]
     assert [(entry.reason, entry.field) for entry in refused] == [("invalid_field", "rooms")] * 2
+
+
+async def test_the_first_items_of_a_unit_never_lock_each_other_out(engine):
+    """One transaction with an item of each of two people, beside one with an item of the second:
+    the second waits for the unit's own row, which only the first has written yet."""
+    scope, second = _registration(also=("other",)).scope, asyncio.Future()
+    async with engine.begin() as conn:
+        await conn.execute(sa.insert(REGISTRY).values([
+            {"id": f"item:{one}", "unit": _UNIT, "kind": "item"} for one in "abc"]))
+
+    async def write(conn, key, person):
+        await scope.write_about_in(conn, (ItemPointers(key, _UNIT, (person,), None, NOW, NOW),))
+
+    async def beside():
+        async with engine.begin() as conn:
+            second.set_result(await conn.scalar(sa.text("SELECT pg_backend_pid()")))
+            await write(conn, "item:c", "other")
+
+    async with (asyncio.timeout(30), asyncio.TaskGroup() as both, engine.begin() as conn,
+                engine.connect() as watch):
+        await write(conn, "item:a", _PERSON)
+        both.create_task(beside())
+        await until_waiting(watch, await second)
+        await write(conn, "item:b", "other")
+
+
+async def until_waiting(conn, pid):
+    waits = sa.text("SELECT wait_event_type = 'Lock' FROM pg_stat_activity WHERE pid = :pid")
+    while not await conn.scalar(waits, {"pid": pid}):
+        await conn.rollback()
+        await asyncio.sleep(0.01)
