@@ -4,9 +4,11 @@ from collections.abc import Collection, Iterable
 from dataclasses import replace
 
 from nora.access import IdentityAccess
+from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy, section_permits
 from nora.agent.whereis import circles_from_persons
 from nora.domain.access_contract import Action
+from nora.domain.clearance import Clearance
 from nora.domain.identity import room_handle
 from nora.domain.lineage import (
     PORTAL,
@@ -144,6 +146,15 @@ class AdmissionIdentity:
         if target is None or target.live is None:
             return None
         return ReadingRoom(platform, room_id, live=target.live, expected_unit=unit)
+
+    async def clearances(self, unit: str, rooms: Iterable[str]) -> list[Clearance]:
+        """What the configured people of each room may be shown, where it is known who they are."""
+        try:
+            return [(await Readers(self._access, self._lineage).clearance_for(
+                        place.platform, place.conversation_id, place.live))[1]
+                    for room in rooms if (place := await self.audience(unit, room))]
+        except Exception as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
     async def _configured(
         self, platform: str, room_id: str, unit: str, destination: RoomReference,

@@ -28,6 +28,7 @@ from nora.memory.domain.admission import (
     decide_admission,
     fields,
     pending_topics,
+    row_lineage,
     row_references,
     topic_targets,
 )
@@ -51,6 +52,7 @@ from nora.memory.domain.admission_proposals import (
     CloseIntention,
     CreateClaim,
     CreateIntention,
+    ExposureOrder,
     IdentityAuthor,
     MergeEntities,
     PassContext,
@@ -377,6 +379,7 @@ class AdmissionService:
             choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
+            choice, repeats = await self._keep_limits(choice, context, shown)
             if refusal := await self._same_matter(proposal, choice, context):
                 return refusal, ()
             if base is not None and not keeps_scope(choice.row, base):
@@ -398,9 +401,8 @@ class AdmissionService:
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
-                unknown_people=unknown)
-            related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
-                            for topic in choice.topics)
+                unknown_people=unknown, repeats=repeats)
+            related = tuple(Stored(t.row.id, t.base.id if t.base else None) for t in choice.topics)
             if not write:
                 if isinstance(data, CreateClaim) and data.part == "grade":
                     await self._store.check_grade(context.unit, data)
@@ -418,6 +420,30 @@ class AdmissionService:
         if isinstance(outcome, Unavailable):
             return outcome, related
         return replace(stored, trigger=outcome.trigger, put_right=fixed), related
+
+    async def _keep_limits(
+        self, choice: Admitted, context: PassContext, shown: set[str],
+    ) -> tuple[Admitted, tuple[str, ...]]:
+        """Each row at the limits of the closed first-hand rows it repeats, and those rows."""
+        if context.occasion not in ("wake", "review") or context.room is not None:
+            return choice, ()
+        kept, repeats, topics = [], set[str](), len(choice.topics) + 1
+        for part in (choice, *choice.topics, *choice.deliveries):
+            row = part.row
+            rooms = {r for r in (row.origin_room, *(e.origin for e in row.lineage.entries())) if r}
+            texts = await self._store.repeated(context, shown, part, rooms)
+            readers = await self._identity.clearances(row.unit, rooms) if texts else []
+            told = [text for text in texts if _narrowed(row, [text]) != row and not (
+                text.exposure == "external" and any(one.permits(
+                    row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
+                    source=text.table or text.kind, record=text.id) for one in readers))]
+            if told:  # An intention may still be delivered.
+                row = (replace(row, exposure="internal") if row.kind == "intention"
+                       else _narrowed(row, told))
+                repeats.update(text.id for text in told)
+            kept.append(replace(part, row=row))
+        return replace(kept[0], topics=tuple(kept[1:topics]),
+                       deliveries=tuple(kept[topics:])), tuple(sorted(repeats))
 
     async def _same_matter(
         self, proposal: Proposal, choice: Admitted, context: PassContext,
@@ -748,3 +774,12 @@ def _text(value: object, field: str = "") -> Iterable[tuple[str, str]]:
             yield field, f"{value[0]}, {value[1]}"
         for inner in value:
             yield from _text(inner, field)
+
+
+def _narrowed(row: RowFacts, told: Iterable[RowFacts]) -> RowFacts:
+    for text in told:
+        row = replace(
+            row, exposure=max(row.exposure, text.exposure, key=ExposureOrder.index),
+            lineage=row.lineage.union(row_lineage(text, unit_pass=True)),
+            origin_room=row.origin_room if text.origin_room in {None, row.origin_room} else None)
+    return row

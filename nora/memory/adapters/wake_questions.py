@@ -95,6 +95,7 @@ class SqlWakeQuestions:
                         time, seed_window=None) if part == "nearest_entities" else time, budget,
                     ) as read,
                 ):
+                    read.context = True
                     await getattr(got, part)(read)
                     if read.left_out:
                         got.missed()

@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.89](https://github.com/mikeng-io/nora/compare/v8.0.88...v8.0.89) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** a time limit is no longer lost while a connection comes up ([a37f808](https://github.com/mikeng-io/nora/commit/a37f8089ad4f2fa0b6238ae34c0e49815021b025))
+
+## [8.0.88](https://github.com/mikeng-io/nora/compare/v8.0.87...v8.0.88) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** a context says who said which line of a talk ([c5ecd0c](https://github.com/mikeng-io/nora/commit/c5ecd0ce5c4081d987ee157470700003c1cde9ba))
+* **memory:** a note keeps the limits of what it repeats uncited ([7d7577f](https://github.com/mikeng-io/nora/commit/7d7577faac783139fcb064c199a9d2e81ba5875c))
+* **memory:** compare every text stored with every text shown ([a3031ce](https://github.com/mikeng-io/nora/commit/a3031cec220b7fb3f23f38a9131be90f6cd13a20))
+
 ## [8.0.87](https://github.com/mikeng-io/nora/compare/v8.0.86...v8.0.87) (2026-12-29)
 
 
