@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -17,6 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.api import ContractName
 from nora.domain.changes import Change
+from nora.domain.values import ensure_utc as _utc
+from nora.domain.values import parse_uuid as _uuid
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.changes import publish
 from nora.infra.sql.item_registration import of_units_on
@@ -48,17 +50,6 @@ _L, _O, _S, _N, _W = (MUSIC_LISTS.c, MUSIC_OPERATIONS.c, MUSIC_SONGS.c, MUSIC_SO
                       MUSIC_WORK.c)
 _EMPTY: dict[str, Any] = {"now": None, "next": [], "player": None}
 _CLOCK = sa.func.clock_timestamp()
-
-
-def _utc(value: datetime) -> datetime:
-    return value if value.tzinfo is not None else value.replace(tzinfo=UTC)
-
-
-def _uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
 
 
 def _mark(row: Any) -> ReportMark | None:

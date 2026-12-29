@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal, TypeVar
 from uuid import UUID
 
@@ -32,6 +32,7 @@ from nora.domain.api import (
     ScopeKind,
     operation_digest,
 )
+from nora.domain.values import now_utc
 
 log = logging.getLogger("nora.conversation.notified_devices")
 
@@ -54,10 +55,6 @@ class DeviceAnswer:
     reason: DeviceReason | None = None
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def _shown(record: DeviceOperation) -> DeviceAnswer:
     return DeviceAnswer(record.id, record.kind, record.device, OperationOutcome(record.outcome),
                         record.recorded_at, record.reason)
@@ -70,7 +67,7 @@ class DeviceNotifications:
 
     def __init__(
         self, *, devices: NotifiedDevices, live_sessions: LiveSessions, public_key: str | None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._devices = devices
         self._live_sessions = live_sessions

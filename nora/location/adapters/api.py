@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
-from datetime import UTC, datetime
-from typing import Any, Literal, cast
+from datetime import datetime
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -18,6 +17,7 @@ from nora.domain.api import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.values import now_utc
 from nora.location.app.positions import (
     CurrentCircles,
     Grounds,
@@ -28,10 +28,6 @@ from nora.location.app.positions import (
 )
 from nora.location.domain.positions import PersonPosition, PlaceName, SharingState
 from nora.web.v1 import CollectionRoute, PersonRef
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class Coordinate(BaseModel):
@@ -122,13 +118,6 @@ def _to_item(entry: PersonPosition) -> PositionItem:
     )
 
 
-def _viewer_id(request: ReadRequest) -> str:
-    person_id = request.caller.person_id
-    if person_id is None:
-        raise ValueError("positions route requires a person caller")
-    return person_id
-
-
 def positions_route(
     *,
     store: PresencePositionsStore,
@@ -136,7 +125,7 @@ def positions_route(
     named_rooms: NamedRooms,
     current_circles: CurrentCircles,
     location_unit: LocationUnit,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
     staying: Staying | None = None,
     grounds: Grounds | None = None,
 ) -> CollectionRoute[PositionItem]:
@@ -153,13 +142,8 @@ def positions_route(
     )
 
     async def _list_positions(request: ReadRequest) -> Read[Page[PositionItem]]:
-        result = await reads.list_positions(_viewer_id(request))
-        if result.payload is None:
-            return cast("Read[Page[PositionItem]]", result)
-        items = tuple(_to_item(entry) for entry in result.payload.items)
-        page: Page[PositionItem] = replace(cast("Any", result.payload), items=items)
-        mapped: Read[Page[PositionItem]] = replace(cast("Any", result), payload=page)
-        return mapped
+        result = await reads.list_positions(request.caller.require_person_id("positions route"))
+        return result.map(lambda page: page.map(_to_item))
 
     return CollectionRoute(
         contract=ContractName.PRESENCE,

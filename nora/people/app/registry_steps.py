@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 
 from nora.domain.access_contract import (
@@ -21,6 +21,7 @@ from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.registry_rows import RegistryRecord, RegistryRows, RegistryTransaction
 from nora.domain.resource_registry import INSTANCE, PolicyRegistry, unit_address
+from nora.domain.values import now_utc
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import ONLY_PUBLISH
 from nora.people.app.management_reach import Reach, read_reach, resource_id
@@ -84,10 +85,6 @@ def agreed(
     return told
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class RegistryChanges:
     """What every change of the registry goes through. Without a `record` the host's file holds the
@@ -100,7 +97,7 @@ class RegistryChanges:
     member_lists: MemberListReads | None = None
     #: Every tool server there is, by its id, with what it is called.
     tool_servers: Mapping[str, str] = MappingProxyType({})
-    clock: Callable[[], datetime] = _now_utc
+    clock: Callable[[], datetime] = now_utc
 
     @property
     def record(self) -> RegistryRecord | None:

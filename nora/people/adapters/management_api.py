@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import (
@@ -33,6 +33,7 @@ from nora.domain.api import (
 from nora.domain.managed import ManagedAccount, ManagedPerson, OutcomeStatus
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.resource_registry import readable_key
+from nora.domain.values import now_utc
 from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.management_reads import (
     RoomLabel,
@@ -171,10 +172,6 @@ class RoomItem(BaseModel):
     def _omit_missing_name(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data: dict[str, Any] = handler(self)
         return {k: v for k, v in data.items() if v is not None or k not in ("name", "server")}
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def _unavailable_read(source: str, observed_at: datetime) -> Read[T]:
@@ -453,7 +450,7 @@ def identities_route(
     recognition: RecognitionOperations | None = None,
     social: SocialChoiceOperations | None = None,
     people: PeopleInReach | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[IdentityItem]:
     """Declare the `management` `identities` collection and one-item read route for a person.
     The caller's own record needs no access store, so without `people`, or while it cannot
@@ -521,7 +518,7 @@ def accounts_route(
     *,
     bindings: BindingStore,
     links: PortalLinks | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[AccountItem]:
     """Declare the `management` `accounts` collection and one-item read route for a person.
     What the session may do with each that cannot be read leaves the read partial."""
@@ -588,7 +585,7 @@ def rooms_route(
     room_label: RoomLabel,
     server_label: RoomLabel | None = None, unit_label: UnitLabel = readable_key,
     people: PeopleInReach | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[RoomItem]:
     """Declare the `management` `rooms` collection and one-item read route for a person, with
     each room's members when `people` is given."""

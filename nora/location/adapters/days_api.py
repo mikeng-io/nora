@@ -4,9 +4,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime
-from typing import Any, Literal, cast
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -20,11 +19,10 @@ from nora.domain.api import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.presence import PresencePositionsStore
+from nora.domain.values import now_utc
 from nora.location.adapters.api import (
     Coordinate,
     PlaceRef,
-    _now_utc,
-    _viewer_id,
     place_ref,
     positions_route,
 )
@@ -167,7 +165,7 @@ def map_routes(
     current_circles: CurrentCircles,
     location_unit: LocationUnit,
     grounds: Grounds | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Declare the map read for a signed-in person: where people are now, at which of the places
     in `grounds`, and past days too, with the stay each position is in, where `past_days` can be
@@ -230,21 +228,22 @@ def map_routes(
             since, until = params.window(clock(), sources.timezone)
             # A whole day is drawn at once; a longer window is read for its words.
             drawn = {"lines": True} if shape is trip and params.date is not None else {}
-            result = await read(_viewer_id(request), since=since, until=until, **drawn,
-                                person=params.person, cursor=request.cursor, limit=request.limit)
-            if result.payload is None:
-                return cast("Read[Page[Any]]", result)
-            page = replace(result.payload, items=tuple(shape(i) for i in result.payload.items))
-            return cast("Read[Page[Any]]", replace(result, payload=page))
+            result = await read(
+                request.caller.require_person_id("past day route"),
+                since=since, until=until, **drawn,
+                person=params.person, cursor=request.cursor, limit=request.limit,
+            )
+            return result.map(lambda page: page.map(shape))
 
         return _list
 
     async def _trip(request: ReadRequest) -> Read[Trip]:
         if request.item_id is None:
             raise TypeError("get_trip requires an item id")
-        result = await reads.trip(_viewer_id(request), trip_id=request.item_id)
-        payload = None if result.payload is None else trip(result.payload)
-        return cast("Read[Trip]", replace(cast("Any", result), payload=payload))
+        result = await reads.trip(
+            request.caller.require_person_id("past day route"), trip_id=request.item_id,
+        )
+        return result.map(trip)
 
     common: dict[str, Any] = {
         "contract": ContractName.PRESENCE, "callers": frozenset({CallerKind.PERSON}),

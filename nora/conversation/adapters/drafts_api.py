@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal, cast
 from uuid import UUID
 
@@ -33,13 +33,10 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.values import now_utc
 from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute, RoomRef
 
 ApprovalOutcome = Literal["complete", "rejected"]
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class DraftItem(BaseModel):
@@ -116,7 +113,7 @@ def _person(caller: Any) -> str:
 def drafts_route(
     *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess, screen: TextScreen,
     room_label: RoomLabel | None = None, primary_room: PrimaryRoom | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[DraftItem]:
     """Declare the `graph` `drafts` collection: the caller's own drafts, paged, and one by id."""
     reads = DraftReads(drafts=drafts, access=access, viewer_access=viewer_access, screen=screen,
@@ -152,7 +149,7 @@ def drafts_route(
 
 def approval_operations_route(
     *, drafts: Drafts, access: DirectAccess, screen: TextScreen, sent: bool,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `approval` on `POST /v1/intake/operations` and its read-back. `sent` says whether
     a running Nora sends approved drafts; until one does, every approval is unavailable."""

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
-
 import facerec  # noqa: F401 -- first, so OpenCV's decode limits are set before cv2 loads
+import pytest
 
 MODELS = Path(__file__).resolve().parents[1] / "models"
 

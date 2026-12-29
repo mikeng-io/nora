@@ -30,6 +30,7 @@ from nora.domain.api import (
 )
 from nora.domain.managed import OutcomeStatus
 from nora.domain.source_health import PartNow, RecordedPart
+from nora.domain.values import now_utc
 from nora.infra.sql.features import FEATURES, FeatureName, SqlFeatures
 from nora.infra.sql.settings import Stored
 from nora.infra.sql.setup_reads import Running
@@ -117,10 +118,6 @@ class SetupReads(Protocol):
 PersonNames = Callable[[frozenset[str]], Awaitable[Mapping[str, str]]]
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def as_started(cfg: Config, started: Stored | None) -> Config:
     """The settings with the main model of Nora's last start, where that said it. She takes up
     her first one by herself, and this process began before it."""
@@ -184,13 +181,13 @@ class Setup:
     reads: SetupReads
     features: SqlFeatures
     names: PersonNames
-    clock: Callable[[], datetime] = _now_utc
+    clock: Callable[[], datetime] = now_utc
 
     @classmethod
     def from_config(
         cls, cfg: Config, policy: Policy, health: RecordedHealth, reads: SetupReads, *,
         features: SqlFeatures, names: PersonNames,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> Setup:
         recorded = {part.id: part for part in health.parts}
         chats: tuple[ConnectionName, ...] = (

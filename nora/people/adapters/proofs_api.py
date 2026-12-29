@@ -4,7 +4,7 @@ steps that show a passkey or a second factor (`docs/design/web/sign-in.md`)."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, RootModel
@@ -23,6 +23,7 @@ from nora.domain.api import (
 )
 from nora.domain.authentication import OpenedSession, ProofKind
 from nora.domain.managed import Outcome, OutcomeStatus
+from nora.domain.values import now_utc
 from nora.people.adapters.sign_in_api import ChallengeId, SentCode, SignInSessionResponse
 from nora.people.app.proofs import OwnProof, OwnProofs
 from nora.people.app.sign_in import CodeSignIn
@@ -184,10 +185,6 @@ class NewProofResponse(BaseModel):
     qr: str | None = Field(description="The same as a picture, in a `data:` URL.")
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def _item(own: OwnProof) -> ProofItem:
     proof = own.proof
     return ProofItem(id=proof.id, kind=proof.kind, label=proof.label, added_at=proof.added_at,
@@ -195,7 +192,7 @@ def _item(own: OwnProof) -> ProofItem:
 
 
 def proofs_route(
-    proofs: OwnProofs, *, clock: Callable[[], datetime] = _now_utc,
+    proofs: OwnProofs, *, clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[ProofItem]:
     """Declare `management` `proofs`: the asking person's own and nobody else's."""
 

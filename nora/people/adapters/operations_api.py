@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
@@ -27,6 +27,7 @@ from nora.domain.api import (
 )
 from nora.domain.authentication import ProofKind
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.adapters.grants_api import (
     GRANT_MODELS,
     GrantOperation,
@@ -371,10 +372,6 @@ def _answered(
                 replace(cast("Any", answer), payload=payload))
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 # Exemption from fresh proof is the explicit act: every other kind here needs it.
 _NO_FRESH_PROOF = frozenset({
     END_SESSION, TURN_OFF_RECOGNITION, ACKNOWLEDGE_RECOGNITION, TURN_OFF_SOCIAL_READING, PROFILE})
@@ -417,7 +414,7 @@ def management_operations_route(
     grants: GrantOperations | None = None,
     registry: RegistryOperations | None = None,
     issuer: Issuer | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
     Without `recognition`, `social`, `looks`, `links`, `proofs`, `grants` or `registry` their kinds

@@ -6,12 +6,11 @@ import shutil
 import cv2
 import numpy as np
 import pytest
-from PIL import Image
-
 import synthetic
 from facerec import engine
 from facerec.engine import Engine, UndecodableError, decode, png_header
 from facerec.models import verify
+from PIL import Image
 
 
 @pytest.fixture(scope="module")

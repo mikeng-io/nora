@@ -3,10 +3,8 @@ and videos, and the bytes of each."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Any, Literal, TypeVar, cast
+from typing import Annotated, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -108,17 +106,6 @@ def _to_item(shown: ShownFile) -> AttachmentItem:
                             media_type=shown.media_type, size=file.size))
 
 
-def _mapped(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
-    payload = None if read.payload is None else project(read.payload)
-    return cast("Read[ItemT]", replace(cast("Any", read), payload=payload))
-
-
-def _viewer(caller: Caller) -> str:
-    if caller.person_id is None:
-        raise ValueError("the files people sent require a person caller")
-    return caller.person_id
-
-
 def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]:
     """Declare the `files` contract's `attachments` collection."""
 
@@ -127,16 +114,19 @@ def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]
         if not isinstance(params, AttachmentListParams):
             raise TypeError("list_attachments requires AttachmentListParams")
         found = await reads.list_files(
-            _viewer(request.caller), unit=params.unit, room=params.room, cursor=request.cursor,
-            limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT)
-        return _mapped(found, lambda page: cast("Page[AttachmentItem]", replace(
-            cast("Any", page), items=tuple(_to_item(shown) for shown in page.items))))
+            request.caller.require_person_id("the files people sent"),
+            unit=params.unit, room=params.room, cursor=request.cursor,
+            limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
+        )
+        return found.map(lambda page: page.map(_to_item))
 
     async def _item(request: ReadRequest) -> Read[AttachmentItem]:
         if request.item_id is None:
             raise TypeError("get_attachment requires an item id")
-        return _mapped(
-            await reads.get_file(_viewer(request.caller), request.item_id), _to_item)
+        found = await reads.get_file(
+            request.caller.require_person_id("the files people sent"), request.item_id,
+        )
+        return found.map(_to_item)
 
     return CollectionRoute(
         contract=ContractName.FILES,
@@ -162,7 +152,8 @@ def attachment_blob_route(reads: AttachmentReads) -> BlobRoute:
     """Declare the bytes of a file somebody sent in a shared room, which are always a download."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        return _mapped(await reads.get_blob(_viewer(caller), key), lambda opened: BlobPayload(
+        found = await reads.get_blob(caller.require_person_id("the files people sent"), key)
+        return found.map(lambda opened: BlobPayload(
             media_type=opened.media_type, content=opened.blob, filename=opened.filename,
             attachment=True, name=opened.name))
 

@@ -4,16 +4,15 @@ person."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import date as calendar_date
 from datetime import datetime
-from typing import Annotated, Any, cast
+from typing import Annotated
 from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from nora.domain.api import CallerKind, ContractName, Page, Read, ReadRequest
-from nora.location.adapters.api import PlaceRef, _viewer_id, place_ref
+from nora.location.adapters.api import PlaceRef, place_ref
 from nora.location.adapters.day_window import WINDOW, DayParams, person_ref
 from nora.location.app.days import PastDayReads
 from nora.location.domain.statistics import Spent
@@ -124,10 +123,10 @@ def statistics_route(
             raise TypeError("statistics are read with DayParams")
         since, until = params.window(clock(), timezone)
         result = await reads.statistics(
-            _viewer_id(request), since=since, until=until, person=params.person)
-        page = result.payload and replace(
-            cast("Any", result.payload), items=tuple(map(spending, result.payload.items)))
-        return cast("Read[Page[Statistics]]", replace(cast("Any", result), payload=page))
+            request.caller.require_person_id("statistics route"),
+            since=since, until=until, person=params.person,
+        )
+        return result.map(lambda page: page.map(spending))
 
     return CollectionRoute(
         contract=ContractName.PRESENCE, collection="statistics", stable_name="statistics",

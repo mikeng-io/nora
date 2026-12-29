@@ -5,9 +5,8 @@ import logging
 import threading
 
 import pytest
-from aiohttp.test_utils import TestClient, TestServer
-
 import synthetic
+from aiohttp.test_utils import TestClient, TestServer
 from facerec import server
 from facerec.engine import png_header
 

@@ -17,6 +17,7 @@ from nora.domain.identity import room_handle
 from nora.domain.rollup import room_key
 
 T = TypeVar("T")
+U = TypeVar("U")
 
 
 class ContractName(StrEnum):
@@ -352,6 +353,12 @@ class Caller:
             return self.service.submits(contract, kind)
         return self.kinds is None or f"{contract.value}.{kind}" in self.kinds
 
+    def require_person_id(self, context: str) -> str:
+        """Return the caller's person id or raise when invoked without a person caller."""
+        if self.person_id is None:
+            raise ValueError(f"{context} requires a person caller")
+        return self.person_id
+
 
 class ScopeKind(StrEnum):
     """Boundary within which an API read was evaluated."""
@@ -390,6 +397,16 @@ class Page(Generic[T]):
             raise ValueError("Page.order must be non-empty")
         if self.next_cursor is not None and not self.next_cursor.strip():
             raise ValueError("Page.next_cursor must be non-empty when set")
+
+    def map(self, project: Callable[[T], U]) -> Page[U]:
+        """Project every item on the page while keeping paging metadata intact."""
+        return Page(
+            items=tuple(project(item) for item in self.items),
+            order=self.order,
+            next_cursor=self.next_cursor,
+            complete=self.complete,
+            covers=self.covers,
+        )
 
 
 @dataclass(frozen=True)
@@ -433,6 +450,18 @@ class Read(Generic[T]):
             raise ValueError("nothing_found Read must be complete with no failed sources")
         if self.failed_sources and self.complete:
             raise ValueError("Read with failed sources cannot be complete")
+
+    def map(self, project: Callable[[T], U]) -> Read[U]:
+        """Project a present payload while keeping read metadata and outcome intact."""
+        return Read(
+            outcome=self.outcome,
+            payload=project(self.payload) if self.payload is not None else None,
+            observed_at=self.observed_at,
+            source=self.source,
+            scope=self.scope,
+            failed_sources=self.failed_sources,
+            complete=self.complete,
+        )
 
 
 @dataclass(frozen=True)
@@ -518,3 +547,16 @@ class OperationAnswer(Generic[T]):
             raise ValueError(
                 f"{self.outcome.value} OperationAnswer must be complete with no failed sources"
             )
+
+    def map(self, project: Callable[[T], U]) -> OperationAnswer[U]:
+        """Project a present payload while keeping operation metadata and outcome intact."""
+        return OperationAnswer(
+            outcome=self.outcome,
+            payload=project(self.payload) if self.payload is not None else None,
+            observed_at=self.observed_at,
+            source=self.source,
+            scope=self.scope,
+            failed_sources=self.failed_sources,
+            complete=self.complete,
+            ended_own_session=self.ended_own_session,
+        )

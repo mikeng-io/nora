@@ -342,3 +342,22 @@ async def test_a_roster_member_cannot_carry_a_platform_role_marking(surface, mar
     response = await client.post(
         "/app/v1/management/rosters", headers=AUTH, json=body)
     assert response.status != 400
+
+
+@pytest.mark.parametrize("endpoint", [
+    "/app/v1/management/operations",
+    "/app/v1/management/accounts/resolve",
+    "/app/v1/management/rosters",
+])
+async def test_management_routes_refuse_oversized_bodies(surface, endpoint):
+    from nora.web.management_api import MANAGEMENT_MAX_BODY_BYTES
+
+    client, _ = surface
+    response = await client.post(
+        endpoint,
+        headers={**AUTH, "Content-Type": "application/json"},
+        data=b"x" * (MANAGEMENT_MAX_BODY_BYTES + 1),
+    )
+    assert response.status == 413
+    assert await response.json() == {"status": "payload_too_large"}
+    assert response.headers["Cache-Control"] == "no-store"

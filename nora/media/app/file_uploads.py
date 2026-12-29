@@ -8,13 +8,14 @@ import hashlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from uuid import UUID, uuid4
 
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import PIECE_BYTES, IncomingBlobs
 from nora.domain.media import MediaBlob, SentFile
 from nora.domain.ports import BlobStore, OutboundAttachment
+from nora.domain.values import now_utc
 from nora.media.domain.uploads import LapsedUploads, UploadRecord, measures_of, media_type_of
 
 log = logging.getLogger("nora.media.file_uploads")
@@ -30,17 +31,13 @@ UNFINISHED_SECONDS = 86_400.0
 CLEANED_AT_ONCE = 200
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class FileUploads:
     """Take a file somebody may send to Nora into custody, under a key of their own."""
 
     def __init__(
         self, *, record: UploadRecord, blobs: IncomingBlobs | None,
         may_send: Callable[[str], Awaitable[bool]],
-        clean_copy: Callable[[bytes], bytes | None], clock: Callable[[], datetime] = _now_utc,
+        clean_copy: Callable[[bytes], bytes | None], clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._record = record
         # Writes a picture again without what its camera wrote; None when it cannot.

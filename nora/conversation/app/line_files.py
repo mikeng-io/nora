@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from nora.conversation.app.audience import holds_direct
 from nora.conversation.app.direct_transcript import TextScreen, shown_files, shown_text
@@ -15,6 +15,7 @@ from nora.conversation.domain.line_files import decode_file_key
 from nora.domain.api import Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import file_names, is_inline, sniff_export_head
+from nora.domain.values import now_utc
 
 log = logging.getLogger("nora.conversation.line_files")
 
@@ -41,10 +42,6 @@ def _shows(head: bytes, listed: str) -> bool:
         proved in ("video/webm", "video/mp4") and listed == proved.replace("video/", "audio/")))
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class _NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
     """The line is not the viewer's to see, or it does not exist: one answer for both."""
 
@@ -59,7 +56,7 @@ class LineFileReads:
     def __init__(
         self, *, access: DirectAccess, primary_unit: Callable[[], str | None],
         rows: TranscriptRows, screen: TextScreen, blobs: CheckedBlobs | None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._access = access
         self._primary_unit = primary_unit

@@ -9,13 +9,14 @@ import re
 from collections.abc import Awaitable, Callable, Collection
 from contextlib import aclosing
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TypeVar
 
 from nora.agent.egress import mask_coordinates, scan_identifiers
 from nora.domain.api import NamedRoom, Page, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlob, CheckedBlobs
 from nora.domain.computer_exports import file_names
+from nora.domain.values import now_utc
 from nora.media.app.gallery import NotVisible, Unsettled
 from nora.media.app.room_access import Authority, Named
 from nora.media.domain.attachments import (
@@ -80,15 +81,11 @@ async def _tracks(blob: CheckedBlob) -> set[bytes]:
     return found
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class AttachmentReads:
     def __init__(
         self, *, store: AttachmentStore, authority: Authority,
         screen: Callable[[str], str | None], blobs: CheckedBlobs | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
         self._authority = authority

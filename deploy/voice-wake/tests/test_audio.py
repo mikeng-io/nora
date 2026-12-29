@@ -12,7 +12,6 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-
 from wakegate.audio import (
     BLOCK_48K,
     OWW_CHUNK,

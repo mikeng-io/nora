@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -37,6 +37,7 @@ from nora.domain.asked_about import AboutKind, AboutNames
 from nora.domain.cards import Card, encode_card_key
 from nora.domain.spoken import SpokenState
 from nora.domain.turn_step import TurnStep
+from nora.domain.values import now_utc
 from nora.web.v1 import BlobRef, CollectionRoute
 
 
@@ -165,10 +166,6 @@ def _to_item(shown: ShownMessage) -> MessageItem:
     )
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def messages_route(
     *,
     access: DirectAccess,
@@ -177,7 +174,7 @@ def messages_route(
     screen: TextScreen,
     turns: OwedTurns | None = None,
     about_names: AboutNames | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[MessageItem]:
     """Declare the `graph` `messages` collection: one of the caller's own direct rooms, paged.

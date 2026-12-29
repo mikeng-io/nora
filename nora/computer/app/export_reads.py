@@ -38,6 +38,7 @@ from nora.domain.computer_exports import (
 )
 from nora.domain.documents import RoomKey
 from nora.domain.managed import CheckResult
+from nora.domain.values import now_utc
 
 log = logging.getLogger("nora.computer.exports")
 
@@ -75,10 +76,6 @@ class ExportFile:
     filename: str
     inline: bool
     name: str
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def _ref_uuid(ref: str) -> UUID | None:
@@ -177,7 +174,7 @@ class ExportReads:
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
         self._named_rooms = named_rooms

@@ -75,6 +75,7 @@ from nora.platform.bridge.serving import (
     bridge_part,
     end_serving,
     health_parts,
+    require_account_key,
     serve_not_set_up,
     services_from_env,
 )
@@ -120,11 +121,7 @@ class BridgeConfig:
 
     @classmethod
     def from_env(cls) -> BridgeConfig:
-        account_key = os.environ.get("NORA_BRIDGE_ACCOUNT_KEY", "")
-        if (not account_key or account_key == "default"
-                or not account_key.replace("-", "").replace("_", "").isalnum()):
-            raise SystemExit(
-                "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
+        account_key = require_account_key(os.environ)
         return cls(
             account_key=account_key,
             services=services_from_env(os.environ),

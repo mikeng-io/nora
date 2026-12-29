@@ -6,7 +6,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 from typing import Literal
 from uuid import UUID
@@ -36,6 +36,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore, LinkRequestStore
 from nora.domain.management import LinkSide
+from nora.domain.values import now_utc
 from nora.people.app.authentication import (
     SESSION_ISSUER,
     active_canonical_person,
@@ -183,10 +184,6 @@ def _ended(outcome: Outcome) -> _Ended:
     return _Ended(OperationOutcome.UNAVAILABLE)
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def _without_codes(found: ManagementOperation) -> ManagementOperation:
     """A wait refused for want of a key says so for all that ask."""
     none = found.kind == AWAIT_ACCOUNT and found.reason == "linking_not_set_up"
@@ -200,7 +197,7 @@ class PortalLinks:
     def __init__(
         self, *, bindings: BindingStore, sessions: SessionAuthority, links: LinkRequestStore,
         publication: LinkPublicationService, service: HolderLinkService,
-        reach: Sequence[str] = (), clock: Callable[[], datetime] = _now_utc,
+        reach: Sequence[str] = (), clock: Callable[[], datetime] = now_utc,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         """`reach`: the platforms on which Nora is written to in private, by the settings."""

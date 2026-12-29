@@ -29,6 +29,7 @@ from nora.domain.connections import KnownService, Offer, ServiceUse, Standing, W
 from nora.domain.credentials import MasterKeyError
 from nora.domain.managed import Outcome
 from nora.domain.source_health import FaultReason, PartNow
+from nora.domain.values import now_utc
 from nora.infra.credentials import PublicHalf
 from nora.infra.sql.connections import NEVER, Attempt, ConnectionFacts, SqlConnections
 from nora.infra.sql.credentials import CredentialDoor
@@ -138,10 +139,6 @@ class OutsideConnection(BaseModel):
         description="Another value for each change, which an operation names back.")
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class Connections:
     """The services this Nora knows, and the reads of how each stands."""
@@ -153,7 +150,7 @@ class Connections:
     messages: SetupReads
     reads: SqlConnections
     names: PersonNames
-    clock: Callable[[], datetime] = _now_utc
+    clock: Callable[[], datetime] = now_utc
 
     async def known(self) -> Sequence[KnownService]:
         """The services as the running Nora uses them."""

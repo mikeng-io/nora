@@ -27,6 +27,10 @@ from nora.domain.management import (
 from nora.people import IdentityResolver, RosterProvisioning
 from nora.web.management_request import ManagementRequestError, decode_management_request
 from nora.web.management_roster_request import RosterRequest
+from nora.web.v1.body import read_bounded_body
+
+MANAGEMENT_MAX_BODY_BYTES = 1_048_576
+_OUTCOME_STATUS = {"complete": 200, "denied": 403, "unavailable": 503, "incomplete": 409}
 
 
 @dataclass(frozen=True)
@@ -106,10 +110,11 @@ class _ManagementHTTP:
         credential = self._credential(request)
         if credential is None:
             return _reply("denied", 401)
+        raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
+        if raw is None:
+            return _reply("payload_too_large", 413)
         try:
-            operation = decode_management_request(
-                await request.read(), actor=credential.actor,
-            )
+            operation = decode_management_request(raw, actor=credential.actor)
         except ManagementRequestError:
             return _reply("invalid_request", 400)
         if not credential.admits(operation):
@@ -126,16 +131,17 @@ class _ManagementHTTP:
         else:
             outcome = await self._services.authority.apply(operation)
         status = outcome.status.value
-        return _reply(status, {"complete": 200, "denied": 403,
-                               "unavailable": 503, "incomplete": 409}[status],
-                      detail=outcome.detail)
+        return _reply(status, _OUTCOME_STATUS[status], detail=outcome.detail)
 
     async def provision_roster(self, request: web.Request) -> web.Response:
         credential = self._credential(request)
         if credential is None:
             return _reply("denied", 401)
+        raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
+        if raw is None:
+            return _reply("payload_too_large", 413)
         try:
-            roster = RosterRequest.model_validate_json(await request.read())
+            roster = RosterRequest.model_validate_json(raw)
         except (ValueError, TypeError):
             return _reply("invalid_request", 400)
         if (roster.scope not in credential.scopes or roster.platform not in credential.actor.sources
@@ -149,16 +155,19 @@ class _ManagementHTTP:
                 observed_ms=roster.observed_ms,
                 members=(ObservedMember(frozenset({m.account}), m.classification)
                          for m in roster.members))
-        return _reply(outcome.status.value, {"complete": 200, "denied": 403,
-            "unavailable": 503, "incomplete": 409}[outcome.status.value], detail=outcome.detail)
+        status = outcome.status.value
+        return _reply(status, _OUTCOME_STATUS[status], detail=outcome.detail)
 
     async def resolve(self, request: web.Request) -> web.Response:
         credential = self._credential(request)
         if credential is None:
             return _reply("denied", 401)
+        raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
+        if raw is None:
+            return _reply("payload_too_large", 413)
         try:
             query = _ResolveRequest.model_validate_json(
-                await request.read(), strict=True, extra="forbid",
+                raw, strict=True, extra="forbid",
             )
         except (ValidationError, ValueError, TypeError):
             return _reply("invalid_request", 400)

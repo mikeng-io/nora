@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -34,23 +34,14 @@ from nora.domain.documents import (
     DocumentRejectionReason,
     DocumentStore,
 )
+from nora.domain.values import now_utc
+from nora.domain.values import parse_uuid as _parse_uuid
 
 log = logging.getLogger("nora.documents.operations")
 
 _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _OPS_SOURCE = "documents.operations"
 _UNSUPPORTED_KINDS: frozenset[str] = frozenset({"publish", "revise"})
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
-def _parse_uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
 
 
 def operation_digest(
@@ -126,7 +117,7 @@ class DocumentOperations:
         *,
         store: DocumentStore,
         named_rooms: NamedRooms,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
         self._named_rooms = named_rooms

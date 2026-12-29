@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 from uuid import UUID
 
@@ -19,6 +19,7 @@ from nora.domain.managed import (
     social_choice_id,
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.values import now_utc
 from nora.people.app.own_operations import Applied, submit_own
 from nora.people.app.session_operations import ManagementOperation
 
@@ -29,10 +30,6 @@ TURN_ON_SOCIAL_READING = "turn_on_social_reading"
 SOCIAL_READING_KINDS = frozenset({TURN_OFF_SOCIAL_READING, TURN_ON_SOCIAL_READING})
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class SocialChoiceOperations:
     """Turn the caller's social reading off or on, and read their own choice. `social_off` is
     the one read every reader of the choice asks (`IdentityAccess.social_off`)."""
@@ -40,7 +37,7 @@ class SocialChoiceOperations:
     def __init__(
         self, *, bindings: BindingStore, registry: IdentityRegistry,
         social_off: Callable[[str], Awaitable[bool]],
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bindings = bindings
         self._registry = registry

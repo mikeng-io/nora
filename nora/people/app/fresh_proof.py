@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import hashlib
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from types import MappingProxyType
 
 from nora.domain.api import Caller, CallerKind, FreshProofStep, MissingProof, ProofWay
 from nora.domain.authentication import SessionProof
 from nora.domain.managed import OperationJournalState, OperationRecord, OutcomeStatus
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.authentication import list_own_sessions
 from nora.people.app.proof_records import holds_management
 from nora.people.domain.sessions import SessionAuthority
@@ -30,10 +31,6 @@ _RENEWAL = "fresh-proof"
 
 class FreshProofUnavailableError(RuntimeError):
     """Raised when whether a proof is fresh cannot be checked: it is never waived."""
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def _renewal_id(session_id: str, *, strong: bool) -> str:
@@ -64,7 +61,7 @@ class FreshProof:
         statements: StatementRecord,
         window: timedelta,
         codes: bool = True,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         if window <= _CLOCK_SKEW:
             raise ValueError("the fresh proof window must be longer than the clock skew")

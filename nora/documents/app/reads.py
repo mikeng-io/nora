@@ -44,6 +44,8 @@ from nora.domain.managed import CheckResult, MembershipState, room_scope_id
 from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
+from nora.domain.values import now_utc
+from nora.domain.values import parse_uuid as _parse_uuid
 
 log = logging.getLogger("nora.documents.reads")
 
@@ -66,17 +68,6 @@ def _scopes(rooms: frozenset[RoomKey]) -> frozenset[ManagedScope]:
         ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, conv_id))
         for platform, conv_id in rooms
     )
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
-def _parse_uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
 
 
 def _parse_revision_number(raw: str) -> int | None:
@@ -196,7 +187,7 @@ class DocumentReads:
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
         self._bindings = bindings
