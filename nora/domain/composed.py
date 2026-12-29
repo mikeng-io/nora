@@ -29,6 +29,7 @@ COMPOSERS = frozenset(
         "nora.app.wake_floor:WakeRoomFloor._digital",
         "nora.app.wake_floor:WakeRoomFloor._cited",
         "nora.memory.adapters.wake_blocks:wake_blocks",
+        "nora.memory.adapters.presentation_blocks:GraphPresentationBlocks.entities_block",
         "nora.memory.adapters.presentation_blocks:GraphPresentationBlocks.matters_block",
         "nora.memory.adapters.review_blocks:review_block",
         "nora.memory.app.reviser:render_claims_to_revise",

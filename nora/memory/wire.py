@@ -370,7 +370,8 @@ def pass_assembler(
         retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
                   search_titles=search_titles),
         metrics=metrics,
-        questions=SqlWakeQuestions(engine, access, lineage, embedding_model)
+        questions=SqlWakeQuestions(
+            engine, access, lineage, embedding_model, titles=search_titles)
         if embedding_model else None,
     )
 

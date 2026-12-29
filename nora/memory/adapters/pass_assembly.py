@@ -180,6 +180,9 @@ class PassAssembler:
             )
             matters = builder.matters_block(seeds.matters, read=seeds.cause is None)
             floor = (*agenda, matters, *floor)
+            if self._questions:
+                floor = (builder.entities_block(result.entities), *floor)
+                due_ids |= {row.graph_id for row, _ in result.entities or ()}
         elif isinstance(data, ReviewInput) and seeds.review_due:
             docket, due_ids, review_due = review_block(
                 result, builder, seeds.review_due, seeds.review_evidence,

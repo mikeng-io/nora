@@ -196,6 +196,9 @@ ENGINE_SQL_OWNERS = (
             "time_matches", "_of_time",
         )
     }
+    # Each id is then admitted like any other: by the search, or as a version of a shown entity.
+    | {("nora.memory.adapters.query_engine_entities", name)
+       for name in ("nearest_entities", "versions_of", "notes_about")}
     # The member's holdings range, each row admitted under the member rule on the same snapshot;
     # of admitted rows' messages only whose each is, that it stands and which pictures it
     # carried; and what the pictures of the messages a claim cites show.
