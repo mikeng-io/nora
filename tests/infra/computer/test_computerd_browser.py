@@ -45,14 +45,14 @@ def emit(event):
     outbox.write(json.dumps(event).encode() + b"\\0")
     outbox.flush()
 
-# Page targets a page script/timer creates on a clock — FAKE_POPUPS is a
-# comma list of targetIds (or `type:id` for a non-page target), fired
-# FAKE_POPUP_DELAY seconds after Chrome starts: the popup that lands while
-# NO websocket client is attached.
+# Page targets a page script/timer creates — FAKE_POPUPS is a comma list of
+# targetIds (or `type:id` for a non-page target), born once the test says so
+# (`_popups_are_born_with_nobody_attached`).
 popups = os.environ.get("FAKE_POPUPS", "")
 if popups:
     def _fire():
-        time.sleep(float(os.environ.get("FAKE_POPUP_DELAY", "0.5")))
+        while not os.path.exists(os.path.join(os.environ["FAKE_X11_DIR"], "born")):
+            time.sleep(0.01)
         for raw in popups.split(","):
             if not raw:
                 continue
@@ -477,6 +477,7 @@ async def test_two_clients_connecting_at_once_get_one_browser_between_them(
         return await original(self, request)
 
     monkeypatch.setattr(web.WebSocketResponse, "prepare", slow_prepare)
+    refused = asyncio.Event()
     async with ClientSession() as session:
         await _ask(session, server, SCOPE)  # the browser is running
 
@@ -484,8 +485,10 @@ async def test_two_clients_connecting_at_once_get_one_browser_between_them(
             try:
                 ws = await session.ws_connect(url, headers=AUTH)
             except Exception:  # noqa: BLE001 - a refused upgrade is the outcome under test
+                refused.set()
                 return "refused"
-            await asyncio.sleep(0.3)
+            async with asyncio.timeout(60):  # it stays until the other has its answer
+                await refused.wait()
             await ws.close()
             return "connected"
 
@@ -597,6 +600,37 @@ def _chrome_commands(fakes: dict[str, Any]) -> list[dict[str, Any]]:
             for line in path.read_text().splitlines()]
 
 
+def _closed(fakes) -> list[str]:
+    return [c["params"]["targetId"] for c in _chrome_commands(fakes)
+            if c["method"] == "Target.closeTarget"]
+
+
+async def _until(what) -> None:
+    async with asyncio.timeout(60):  # only a hang meets it
+        while not await what():  # noqa: ASYNC110 - another process
+            await asyncio.sleep(0.01)
+
+
+async def _state(session: ClientSession, server: TestServer) -> dict[str, Any]:
+    async with session.post(server.make_url("/v1/state"),
+                            headers=AUTH, json={"scope": SCOPE}) as response:
+        return await response.json()
+
+
+async def _popups_are_born_with_nobody_attached(session, server, fakes, last: str) -> None:
+    """Returns once the last of them, a page, is closed."""
+    async def left() -> bool:
+        return not (await _state(session, server))["browser"]["attached"]
+
+    async def closed() -> bool:
+        return last in _closed(fakes)
+
+    await _ask(session, server, SCOPE)
+    await _until(left)
+    (fakes["x11"] / "born").touch()
+    await _until(closed)
+
+
 async def test_a_page_target_born_while_no_client_is_attached_is_closed(fakes, monkeypatch):
     """Chrome outlives its websocket: a page target a timer creates AFTER
     the client disconnects is supervised inside the browser's own
@@ -604,23 +638,14 @@ async def test_a_page_target_born_while_no_client_is_attached_is_closed(fakes, m
     orphan, so the four-target cap holds between objectives, never only
     inside `acquire` or on the 30s sweep."""
     monkeypatch.setenv("FAKE_POPUPS", "popup-1,popup-2,popup-3,popup-4,popup-5")
-    monkeypatch.setenv("FAKE_POPUP_DELAY", "1.0")
     srv = await _serve(fakes)
     try:
         async with ClientSession() as session:
-            async with session.ws_connect(
-                    srv.make_url(f"/v1/browser?scope={SCOPE}"), headers=AUTH) as ws:
-                await ws.send_str(json.dumps({"id": 7, "method": "Browser.getVersion"}))
-                assert (await ws.receive(timeout=10)).type is WSMsgType.TEXT
-            # Past the popup delay, with the client detached: five new page
-            # targets — MORE than the cap — were born ownerless.
-            await asyncio.sleep(2.0)
+            # Five new page targets — MORE than the cap.
+            await _popups_are_born_with_nobody_attached(session, srv, fakes, "popup-5")
     finally:
         await srv.close()
-    closes = [c["params"]["targetId"] for c in _chrome_commands(fakes)
-              if c["method"] == "Target.closeTarget"]
-    for n in range(1, 6):
-        assert f"popup-{n}" in closes, closes
+    assert set(_closed(fakes)) >= {f"popup-{n}" for n in range(1, 6)}
 
 
 async def test_a_page_target_born_while_attached_is_the_clients_to_own(
@@ -628,52 +653,33 @@ async def test_a_page_target_born_while_attached_is_the_clients_to_own(
     """Attached, the one client's own watch owns popups: the event is
     relayed to it, and computerd does NOT close behind its back."""
     monkeypatch.setenv("FAKE_POPUPS", "popup-a")
-    monkeypatch.setenv("FAKE_POPUP_DELAY", "1.0")
     srv = await _serve(fakes)
     try:
         async with ClientSession() as session, session.ws_connect(
                 srv.make_url(f"/v1/browser?scope={SCOPE}"), headers=AUTH) as ws:
             await ws.send_str(json.dumps({"id": 7, "method": "Browser.getVersion"}))
             assert (await ws.receive(timeout=10)).type is WSMsgType.TEXT
-            seen = None
-            for _ in range(25):
-                try:
-                    msg = await ws.receive(timeout=1)
-                except TimeoutError:
-                    continue
-                if msg.type is not WSMsgType.TEXT:
-                    continue
-                frame = json.loads(msg.data)
-                if frame.get("method") == "Target.targetCreated":
-                    seen = frame
-                    break
-            assert seen is not None  # the event WAS relayed to the client
+            (fakes["x11"] / "born").touch()
+            async with asyncio.timeout(60):  # the event is relayed to the client
+                while (seen := await ws.receive_json()).get("method") != "Target.targetCreated":
+                    pass
             assert seen["params"]["targetInfo"]["targetId"] == "popup-a"
     finally:
         await srv.close()
-    closes = [c["params"]["targetId"] for c in _chrome_commands(fakes)
-              if c["method"] == "Target.closeTarget"]
-    assert "popup-a" not in closes
+    assert "popup-a" not in _closed(fakes)
 
 
 async def test_a_non_page_target_born_clientless_is_not_a_popup(fakes, monkeypatch):
     """The cap counts PAGE targets: a worker/other target born clientless
     is nobody's tab and is left alone."""
-    monkeypatch.setenv("FAKE_POPUPS", "worker:worker-1")
-    monkeypatch.setenv("FAKE_POPUP_DELAY", "1.0")
+    monkeypatch.setenv("FAKE_POPUPS", "worker:worker-1,popup-after")
     srv = await _serve(fakes)
     try:
         async with ClientSession() as session:
-            async with session.ws_connect(
-                    srv.make_url(f"/v1/browser?scope={SCOPE}"), headers=AUTH) as ws:
-                await ws.send_str(json.dumps({"id": 7, "method": "Browser.getVersion"}))
-                assert (await ws.receive(timeout=10)).type is WSMsgType.TEXT
-            await asyncio.sleep(2.0)
+            await _popups_are_born_with_nobody_attached(session, srv, fakes, "popup-after")
     finally:
         await srv.close()
-    closes = [c["params"]["targetId"] for c in _chrome_commands(fakes)
-              if c["method"] == "Target.closeTarget"]
-    assert "worker-1" not in closes
+    assert "worker-1" not in _closed(fakes)
 
 
 class _FakeBrowser:
@@ -778,33 +784,27 @@ async def test_lost_browser_command_transport_drains_before_quiet(server, fakes)
         version = await _ask(session, server, SCOPE)
         pid = version["result"]["pid"]
         os.kill(pid, 0)
-        async with session.post(server.make_url("/v1/state"),
-                                headers=AUTH, json={"scope": SCOPE}) as response:
-            state = await response.json()
+        state = await _state(session, server)
         assert state["browser"]["running"] and state["browser"]["pending_actions"] == 0
         ws = await session.ws_connect(server.make_url(f"/v1/browser?scope={SCOPE}"),
                                       headers=AUTH)
         await ws.send_json({"id": 42, "method": "Generated.block"})
         log = fakes["x11"] / f"chrome-{pid}.jsonl"
-        async with asyncio.timeout(5):
+        async with asyncio.timeout(60):
             while "Generated.block" not in log.read_text():  # noqa: ASYNC110 - child process log
                 await asyncio.sleep(0.01)
-        async with session.post(server.make_url("/v1/state"),
-                                headers=AUTH, json={"scope": SCOPE}) as response:
-            state = await response.json()
+        state = await _state(session, server)
         assert state["browser"]["pending_actions"] == 1
         assert anything_running(StateResult(
             status=SandboxStatus.OK, tmux=(), processes=(), runs=0,
             browser=state["browser"])) is True
         await ws.close()
-        for _ in range(100):
-            async with session.post(server.make_url("/v1/state"),
-                                    headers=AUTH, json={"scope": SCOPE}) as response:
-                state = await response.json()
-            if not state["browser"]["running"]:
-                break
-            await asyncio.sleep(0.01)
-        assert state["browser"]["running"] is False
+
+        async def stopped() -> bool:
+            return not (await _state(session, server))["browser"]["running"]
+
+        await _until(stopped)
+        state = await _state(session, server)
         assert anything_running(StateResult(
             status=SandboxStatus.OK, tmux=(), processes=(), runs=0,
             browser=state["browser"])) is False
