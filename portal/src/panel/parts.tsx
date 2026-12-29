@@ -42,13 +42,20 @@ const weight = (state: Standing) => (needs(state) || state === "not_working" ? 0
 export const byNeed = <T extends { state: Standing }>(all: T[]) => [...all].sort((a, b) => weight(a.state) - weight(b.state));
 
 const short = inLanguage((l) => new Intl.NumberFormat(l, { notation: "compact", maximumSignificantDigits: 3 })), full = inLanguage((l) => new Intl.NumberFormat(l));
-const MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l)), purse = (currency: string, digits?: number) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, ...(digits !== undefined && { minimumFractionDigits: digits, maximumFractionDigits: digits }) }), digitsOf = (currency: string) => purse(currency).resolvedOptions().maximumFractionDigits ?? 2;
+const MONEY = inLanguage((l) => (l === "en" ? "en-HK" : l)), rateFormats = inLanguage((l) => {
+  const locale = l === "en" ? "en-HK" : l, cache = new Map<string, Intl.NumberFormat>();
+  return (currency: string) => {
+    let f = cache.get(currency);
+    if (!f) cache.set(currency, f = new Intl.NumberFormat(locale, { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 6 }));
+    return f;
+  };
+}), purse = (currency: string, digits?: number) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, ...(digits !== undefined && { minimumFractionDigits: digits, maximumFractionDigits: digits }) }), digitsOf = (currency: string) => purse(currency).resolvedOptions().maximumFractionDigits ?? 2;
 /** An amount of money. One that is too small for its currency is not nothing, and is said to be small. */
 export function money(amount: number, currency: string) { const least = 10 ** -digitsOf(currency); return amount > 0 && amount < least / 2 ? p("use.under", { amount: purse(currency).format(least) }) : purse(currency).format(amount); }
 /** The same at a line of a chart, with as many digits as tell it from the next, `step` further. */
 export const moneyAt = (amount: number, currency: string, step: number) => purse(currency, Math.max(digitsOf(currency), step.toFixed(9).replace(/0+$/, "").split(".")[1]!.length)).format(amount);
 /** What a million tokens cost. A price is a decimal number as text, and may be a small part of a cent. */
-export const rate = (amount: string, currency: string) => new Intl.NumberFormat(MONEY(), { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 6 }).format(Number(amount));
+export const rate = (amount: string, currency: string) => rateFormats()(currency).format(Number(amount));
 const seconds = inLanguage((l) => new Intl.NumberFormat(l, { style: "unit", unit: "second", unitDisplay: "short", maximumFractionDigits: 1 }));
 const share = inLanguage((l) => new Intl.NumberFormat(l, { style: "percent" }));
 /** A large number in a few digits: "2.4M". */

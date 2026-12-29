@@ -34,7 +34,7 @@ const REFUSED: Partial<Record<string, MessageKey>> = {
 /** Whether it takes a pick of the viewer's now. Nora may not have said yet that its time is over. */
 const takes = ({ can_pick, until }: Offer) => can_pick && !(until && Date.parse(until) <= nowMs());
 /** Whether it waits on the viewer. */
-export const waitsOnMe = (offer: Offer) => takes(offer) && !offer.mine;
+const waitsOnMe = (offer: Offer) => takes(offer) && !offer.mine;
 
 /** The question that a thread carries. She no longer names one once it is closed, but one that was the viewer's to answer stays for as long as they look, with what they picked. */
 export function useAsked(offer: Offer | null | undefined): Offer | null {

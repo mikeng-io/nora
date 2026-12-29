@@ -1,7 +1,7 @@
 // Whom she sees, drawn on the caller's own picture: always the marks that she is given it with, and in the nerd view all that was
 // measured besides. Every number there is one that recognition worked out for that picture (/v1/voice/calls, `faces`).
 import { Fragment, useEffect, useRef, useState, type CSSProperties } from "react";
-import { t, type MessageKey } from "../i18n";
+import { inLanguage, t, type MessageKey } from "../i18n";
 import { askWho } from "./calling";
 import type { ToPage } from "./messages";
 
@@ -42,13 +42,15 @@ function Spark({ of, least = 0, most }: { of: number[]; least?: number; most: nu
   return <svg className="facespark" viewBox="0 0 100 21" preserveAspectRatio="none"><polyline points={of.map(at).join(" ")} /></svg>;
 }
 
+const stampFormat = inLanguage((l) => new Intl.DateTimeFormat(l, { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false }));
+
 /** All of the call's pictures so far, for what is drawn of more than the newest. */
 export function usePast(faces: Faces | null): Past {
   const [past, setPast] = useState(nothingYet), seen = useRef<Faces>(null);
   useEffect(() => {
     if (seen.current === faces || !faces) return;
     seen.current = faces;
-    setPast((was) => andThen(was, faces, new Date().toLocaleTimeString("en-GB")));
+    setPast((was) => andThen(was, faces, stampFormat().format(new Date())));
   }, [faces]);
   return past;
 }

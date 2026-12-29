@@ -9,7 +9,7 @@ import { RadioGroup, RadioGroupItem } from "@portal/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
 import { Switch } from "@portal/ui/switch";
 import type { Declared, Setting, Value } from "../api/panel";
-import { language, listed } from "../i18n";
+import { inLanguage, language, listed } from "../i18n";
 import { useOnlyHere } from "../shell/onlyHere";
 import { nameOf } from "../shell/people";
 import { clock } from "../time";
@@ -28,10 +28,11 @@ type Words = Declared & { seconds?: boolean };
 /** A setting whose release has no words in this language is called by its own name. */
 export const declared = ({ id, words }: Setting): Words => ({ ...(words[language.get()] ?? { name: id, about: "", choices: {}, unit: null }), seconds: words.en?.unit === "seconds" });
 const SPANS = [["day", 86_400], ["hour", 3_600], ["minute", 60], ["second", 1]] as const;
+const spanFormat = inLanguage((l) => Object.fromEntries(SPANS.map(([unit]) => [unit, new Intl.NumberFormat(l, { style: "unit", unit, unitDisplay: "long" })])) as Record<(typeof SPANS)[number][0], Intl.NumberFormat>);
 /** A length of time that is counted in seconds, in the largest unit that says all of it: 1200 is "20 minutes" and 90 "90 seconds". */
 export function spanned(seconds: number): string {
   const [unit, size] = SPANS.find(([, size]) => seconds >= size && seconds % size === 0) ?? SPANS[3];
-  return new Intl.NumberFormat(language.get(), { style: "unit", unit, unitDisplay: "long" }).format(seconds / size);
+  return spanFormat()[unit].format(seconds / size);
 }
 /** A value as its declaration calls it. */
 export function valued(value: Value, { choices, unit, seconds }: Words): string {

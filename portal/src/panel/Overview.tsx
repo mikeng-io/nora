@@ -335,7 +335,7 @@ function Lately({ read }: { read: ReturnType<typeof useChanges> }) {
   const first = read.data?.pages[0];
   return (
     <Box size={6} title={p("overview.changes")} page="audit-log" lately brief={briefly({ ...read, data: first }, () => { const last = first?.payload?.items[0]; return last && parts([clock(last.at), whoOf(last)]); })}><Shown read={{ ...read, data: first }} what={p("read.changed")} high={260}>{({ items }) => (
-      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><Link to={addressOfEntry(c) as never} className="cp-over"><ChangeLine of={c} /></Link><span className="small soft">{clock(c.at)} · {whoOf(c)}</span>{/* By its name alone each would be taken for done. */ !wentWell(c) && <Ended row={c} />}</li>)}</ol>
+      <ol className="cp-lately">{items.slice(0, LAST).map((c) => <li key={c.id}><Link to={addressOfEntry(c) as never} className="cp-over"><ChangeLine of={c} /></Link><span className="small soft">{parts([clock(c.at), whoOf(c)])}</span>{/* By its name alone each would be taken for done. */ !wentWell(c) && <Ended row={c} />}</li>)}</ol>
     )}</Shown></Box>
   );
 }

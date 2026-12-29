@@ -1115,7 +1115,6 @@ export const hans: Catalogue = {
   "file.sentIn": "{when}由{name}在“{room}”发送。",
   "file.sent": "{when}由{name}发送。",
 
-  "you.title": "你",
   "you.lede": "Nora 对你的认识，以及由你控制的一切。只有你能看到这一页。",
   "you.views": "这一页显示什么",
   "you.view.beliefs": "她对你的认识",
