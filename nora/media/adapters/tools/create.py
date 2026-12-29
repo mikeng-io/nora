@@ -224,9 +224,9 @@ def _make_image_create(deps):
         tool does not repeat.
 
         `reference_images` takes the marker codes of photos (`a3f2c1` from
-        `[image a3f2c1]`){reference_limit}. Each must already be in this
-        conversation, except your own canonical picture, which works in any
-        room. With references and no `aspect`, the first one sets the
+        `[image a3f2c1]`){reference_limit}. Each was sent here, or is
+        a web picture media_fetch opened and kept here; your own canonical
+        picture works in any room. With references and no `aspect`, the first one sets the
         picture's shape. With neither `size` nor `aspect` the shape is the
         provider's choice; set one and the other defaults to medium or 1:1.
 
@@ -336,9 +336,9 @@ async def _image_create__prepare(c):
                     {
                         "status": "nothing_found",
                         "note": (
-                            "That is a link, not a "
-                            "photo I hold. I can only use photos already sent here, or my own "
-                            "picture."
+                            "That is a link, and I take a code. Open it with media_fetch "
+                            "first: a picture it keeps gets a code, and that code works here. "
+                            "Nothing was made."
                         ),
                     },
                 )
