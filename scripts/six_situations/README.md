@@ -100,3 +100,9 @@ The other steps follow in the same way, `dry` before `live`. `build` asks the em
 times, one after another. Nothing here reaches Signal, Redis or the running Nora's database.
 
 To end it: `docker rm -f six six-postgres && docker network rm six-situations`.
+
+## Open points
+
+- In an event's story two things are in the text of no row, so nora#2164, which compares a note with
+  the rows it was shown, does not find them: the district where somebody absent was, which comes from
+  the cache of addresses, and where somebody still is, whose row is the arrival and holds no place.
