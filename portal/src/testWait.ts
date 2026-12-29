@@ -27,7 +27,7 @@ export const positionsIn = (client: QueryClient, to: (read: Positions["payload"]
 
 /**
  * Called before a page begins to wait. A wait of its own of the lengths meant ends when this is called, and never by the clock. It
- * fails when nothing waits: the page gave it up.
+ * fails when nothing waits: the page gave it up. A test fails too in which none ever began: the page's own length is another now.
  */
 export function waitEnds(meant: (ms: number) => boolean) {
   const soon = globalThis.setTimeout, never = globalThis.clearTimeout, waiting = new Map<number, () => void>();
@@ -37,7 +37,11 @@ export function waitEnds(meant: (ms: number) => boolean) {
   globalThis.setTimeout = begins;
   globalThis.clearTimeout = gives;
   // Where the tests' own end has put the timers back by then, the ones from before this are no longer the right ones.
-  onTestFinished(() => { if (globalThis.setTimeout === begins) globalThis.setTimeout = soon; if (globalThis.clearTimeout === gives) globalThis.clearTimeout = never; });
+  onTestFinished(() => {
+    if (globalThis.setTimeout === begins) globalThis.setTimeout = soon;
+    if (globalThis.clearTimeout === gives) globalThis.clearTimeout = never;
+    if (!last) throw new Error("the page never began a wait of that length");
+  });
   return () => act(async () => {
     const all = [...waiting.values()];
     if (!all.length) throw new Error("the page waits for nothing of that length");

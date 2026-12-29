@@ -12,6 +12,7 @@ import psycopg
 import pytest
 from psycopg import sql
 
+from scripts.instance.postgres import GROUPS
 from tests.conftest import _pg_database
 from tests.infra import postgres_servers as servers
 from tests.infra.postgres_guard import UPKEEP, refusal
@@ -54,8 +55,9 @@ def test_the_shared_server_listens_on_loopback_only(_pg_container):
 def test_no_migration_makes_a_group_that_two_databases_would_wait_for(admin):
     making = [text for path in (ROOT / "nora/infra/sql/migrations/versions").glob("*.py")
               if "CREATE ROLE" in (text := path.read_text(encoding="utf-8"))]
-    named = {name for text in making for name in re.findall(r"""["'](nora_[a-z_]+)["']""", text)}
-    assert named and named <= set(servers.MIGRATED_GROUPS)
+    named = {name for text in making
+             for name in re.findall(r"""(?:["']|CREATE ROLE )(nora_\w+)(?=["' ;])""", text)}
+    assert named and named <= set(GROUPS)
     there = admin.execute("SELECT rolname FROM pg_roles WHERE NOT rolcanlogin").fetchall()
     assert named <= {name for (name,) in there}
 
