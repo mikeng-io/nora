@@ -23,7 +23,6 @@ from tests.infra.test_wake_questions import (
     EARLIER,
     OVEN,
     STOVE,
-    WHOLE_UNIT,
     _embed,
     _in_a_question,
     _message,
@@ -55,13 +54,28 @@ async def _each_found_by_one(home) -> None:
     await _embed(home, "worded", "led-to", *chatter, alike="alike")
 
 
-async def _slowed(home):
-    """A wake that does not have its whole time."""
-    soon = asyncio.get_running_loop().time() + 6
-    return await _wake(home, scope=replace(WHOLE_UNIT, read_deadline=soon))
+class _Clock:
+    """The time of the event loop, which passes only where a test says so: however busy the machine
+    is, no part runs out of time by itself."""
+
+    def __init__(self, monkeypatch) -> None:
+        loop, add_to = asyncio.get_running_loop(), SqlWakeQuestions.add_to
+        self.now = self.start = self.until = loop.time()
+
+        async def adds(*asked, until):
+            self.start, self.until = self.now, until
+            return await add_to(*asked, until=until)
+        monkeypatch.setattr(loop, "time", lambda: self.now)
+        monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
+
+    def ends(self, part: str) -> None:
+        """All the time that `part` has is over."""
+        self.now = self.start + wake_questions._PARTS[part] * (self.until - self.start)
 
 
-def _at(monkeypatch, part: str, before=None, does: str | None = None) -> list[str]:
+def _at(
+    monkeypatch, part: str, before=None, does: str | None = None, meanwhile=lambda: None,
+) -> list[str]:
     """Do this as `part` opens its read, and give the parts that have opened one, in order."""
     opens, begun, held = SqlGraphQueryEngine.open_audience, [], []
 
@@ -76,6 +90,7 @@ def _at(monkeypatch, part: str, before=None, does: str | None = None) -> list[st
             held.append(part)
             try:
                 if mine and does is not None:
+                    meanwhile()
                     await read._conn.execute(sa.text(does))
                 yield read
             finally:
@@ -104,8 +119,9 @@ async def test_a_part_that_is_slow_or_fails_loses_only_what_it_alone_finds(
     await _each_found_by_one(home)
     whole = await _wake(home)
     assert whole.shown >= FOUND and whole.cause is None
-    begun = _at(monkeypatch, part, **breaks)
-    result = await _slowed(home)
+    clock = _Clock(monkeypatch)
+    begun = _at(monkeypatch, part, **breaks, meanwhile=lambda: how == "time" and clock.ends(part))
+    result = await _wake(home)
     assert result.cause == f"{part}_{how}" and result.status == "partial"
     assert result.shown & FOUND == FOUND - LOST[part]
     assert whole.shown - result.shown <= LOST[part] | {f"{key}-message" for key in LOST[part]}
@@ -123,12 +139,31 @@ async def test_a_part_that_is_slow_or_fails_loses_only_what_it_alone_finds(
 @pytest.mark.parametrize(("does", "how"), [("SELECT pg_sleep(60)", "time"),
                                            ("SELECT 1/0", "unread")])
 async def test_a_statement_that_is_slow_or_fails_costs_its_own_part_alone(
-    home, before, part, lost, does, how,
+    home, monkeypatch, before, part, lost, does, how,
 ):
     await _each_found_by_one(home)
-    with _in_a_question(home, does, before=before):
-        result = await _slowed(home)
+    clock = _Clock(monkeypatch)
+    with _in_a_question(home, does, lambda: how == "time" and clock.ends(part), before=before):
+        result = await _wake(home)
     assert result.cause == f"{part}_{how}" and result.shown & FOUND == FOUND - lost
+
+
+async def test_each_part_that_loses_something_is_told_beside_what_the_walk_left_out(
+    home, monkeypatch,
+):
+    await _each_found_by_one(home)
+    add_to = SqlWakeQuestions.add_to
+
+    async def adds(service, base, *asked, **how):
+        return await add_to(service, replace(base, cause="edges_limit"), *asked, **how)
+    monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
+    clock = _Clock(monkeypatch)
+    _at(monkeypatch, "records", does="SELECT 1/0")
+    with _in_a_question(home, "SELECT pg_sleep(60)", lambda: clock.ends("meaning"),
+                        before="exact_vector_shortlist"):
+        result = await _wake(home)
+    assert result.shown & FOUND == {"entity", "old"}
+    assert result.cause == "edges_limit, meaning_time, records_unread"
 
 
 @pytest.mark.parametrize(("part", "read", "after", "lost"), [
@@ -187,10 +222,10 @@ async def test_what_changes_while_a_wake_asks_is_shown_as_it_stands_at_the_end(h
     assert result.cause is None
 
 
-async def test_time_that_runs_out_in_a_later_search_keeps_what_the_first_found(home):
+async def test_time_that_runs_out_in_a_later_search_keeps_what_the_first_found(home, monkeypatch):
     await home.exchange("also-now", "ferry pier", at=AT - timedelta(hours=1))
     await _each_found_by_one(home)
-    soon = replace(WHOLE_UNIT, read_deadline=asyncio.get_running_loop().time() + 6)
-    with _in_a_question(home, "SELECT pg_sleep(60)", after=1):
-        result = await _wake(home, _message("now"), _message("also-now"), scope=soon)
+    clock = _Clock(monkeypatch)
+    with _in_a_question(home, "SELECT pg_sleep(60)", lambda: clock.ends("meaning"), after=1):
+        result = await _wake(home, _message("now"), _message("also-now"))
     assert result.cause == "meaning_time" and "alike" in result.shown
