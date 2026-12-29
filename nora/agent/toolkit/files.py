@@ -68,7 +68,8 @@ _KEEPABLE_IMAGE_TYPES = frozenset({"image/png", "image/jpeg", "image/gif", "imag
 
 _KEPT_NOTE = (
     "The picture is kept, and `code` names it: put it in a document's Image to "
-    "show it there, and credit the page it came from under Sources."
+    "show it there, and credit the page it came from under Sources. In this chat "
+    "image_create takes the code as a reference too."
 )
 
 _KEPT_CLIP_NOTE = (

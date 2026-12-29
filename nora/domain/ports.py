@@ -94,10 +94,10 @@ class OutboundQuote:
 @dataclass(frozen=True)
 class OutboundAttachment:
     """Verified bytes a platform may include with one outbound message."""
-
     content: bytes
     media_type: str
     filename: str
+    animated: bool = False  # a silent video that stands in for a GIF; a GIF itself has no mark
 
 
 @runtime_checkable

@@ -347,6 +347,19 @@ async def resolve_room_media(
     })
 
 
+async def fetched_here(
+    store: MediaObjectStore, *, code: str, platform: str, conversation_id: str,
+) -> MediaLookup:
+    """What `media_fetch` kept from a link opened in this room, by `resolve_room_media`'s rules. No
+    message carries it, so `room_sightings` cannot find it."""
+    from nora.domain.ports import MediaLookup
+
+    found = await resolve_room_media(
+        store, code=code, platform=platform, conversation_id=conversation_id)
+    return MediaLookup(available=found.available, reason=found.reason, objects={
+        sha: o for sha, o in found.objects.items() if o.source == "fetched"})
+
+
 #: Share the lookup window with document images so the same handle resolves consistently.
 ROOM_MEDIA_DAYS = 90
 ROOM_MEDIA_ROWS = 1000

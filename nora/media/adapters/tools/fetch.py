@@ -30,7 +30,7 @@ from nora.domain.media import (
     Sighting,
     VideoReadingKey,
     code_matches,
-    resolve_room_media,
+    fetched_here,
     room_sightings,
 )
 from nora.domain.story_reads import story_look
@@ -356,7 +356,7 @@ async def _media_fetch__resolve_handle(c):
         return True, None, {"status": "nothing_found", "note": "That attachment is unavailable."}
     if not c.matches and c.media_store is not None:
         try:
-            c.kept = await resolve_room_media(
+            c.kept = await fetched_here(
                 c.media_store,
                 code=c.hex_handle,
                 platform=c.room.platform,
@@ -375,7 +375,6 @@ async def _media_fetch__resolve_handle(c):
                     cover=False,
                 )
                 for sha, obj in c.kept.objects.items()
-                if obj.source == ("fetched")
             }
     c.links = await resolve_file_code(
         c.store, code=c.hex_handle, platform=c.room.platform,

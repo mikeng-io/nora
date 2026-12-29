@@ -951,6 +951,24 @@ func TestWhatInstagramDoesNotDo(t *testing.T) {
 	}
 }
 
+// Instagram plays a GIF, which its library uploads as one, and has no word for a video that is an
+// animation: such a video would arrive as an ordinary one.
+func TestAnAnimationIsAGIFAndNeverAMarkedVideo(t *testing.T) {
+	w := newWorld(t)
+	w.hold(t, fileKey, []byte("GIF89a"))
+	marked := attachment(fileKey, "a.mp4", "video/mp4")
+	marked["animated"] = true
+	outcome, _ := w.submit(t, sending("a", with("attachments", []any{marked})))
+	if outcome != "unsupported" || len(w.chat.went()) != 0 {
+		t.Errorf("a marked video: %s, sent %v", outcome, w.chat.went())
+	}
+	outcome, _ = w.submit(t, sending("b", with("attachments", []any{attachment(fileKey, "a.gif", "image/gif")})))
+	if outcome != "complete" || len(w.chat.uploads) != 1 ||
+		w.chat.uploads[0].MimeType != "image/gif" || string(w.chat.uploads[0].Data) != "GIF89a" {
+		t.Errorf("a GIF: %s, uploads %+v", outcome, w.chat.uploads)
+	}
+}
+
 // --- the row's words ------------------------------------------------------------------------------
 
 // An act recorded before this contract and sent again now is still the same act: its request reads

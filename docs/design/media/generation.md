@@ -9,6 +9,7 @@ links:
   - {to: docs/design/media/custody.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/platform/README.md, rel: uses}
 ---
 
 # Generation
@@ -28,6 +29,14 @@ intended person, Nora asks. When an edit depends on a supplied photo, the photo
 first passes through the real [read lane](reading.md); it is never imagined from
 a filename or the chat around it. Time, timezone and place visible in a picture
 come from the turn's actual situation, written out for the image model.
+
+A picture may be asked for as an animation. The result is one only when every
+frame of the GIF decodes and at least two differ; anything else is unavailable.
+A GIF is looked at, and made a video, only in a process apart that is killed at
+its limits, and one too large, too long or of too many frames is refused before
+it is decoded: a few bytes can ask for all the memory there is.
+The GIF is what is held, and the [platform layer](../platform/README.md#outbound)
+gives each platform the form it plays.
 
 ## Video
 
@@ -63,7 +72,8 @@ falls back to the signed link, attached by code and never copied by the model.
 
 A reference is a held photo, clip or voice note with a declared purpose:
 identity or setting, motion or camera, voice or sound. The only sources are the
-room's media window and Nora's canonical self image, never an arbitrary URL.
+room's media window, for an image also a web picture kept when its link was
+opened in this room, and Nora's canonical self image, never an arbitrary URL.
 
 - Each kind of media has its own permission gate. A person's face and voice
   share one boundary: they are used only for the use their owner asked for.

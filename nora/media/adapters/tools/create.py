@@ -25,6 +25,8 @@ from nora.domain.media import (
     MediaObject,
     blobs_from_media_json,
     code_matches,
+    fetched_here,
+    parse_media_type,
     room_sightings,
 )
 from nora.domain.ports import (
@@ -139,7 +141,7 @@ def _make__held_media(deps):
 
     async def _held_media(marker: str, tool: str) -> tuple[str, bytes, bool, str] | None:
         """Check custody while retaining the blob's media type."""
-        truncated = False
+        truncated = from_web = False
         try:
             closed = await deps.closed_lines()
             if tool == "image_create":
@@ -163,6 +165,15 @@ def _make__held_media(deps):
                 if not lookup.available:
                     raise _UnreadableReferenceError
                 matches = {sha: kind for sha, kind in matches.items() if sha not in lookup.revoked}
+            elif tool == "image_create" and deps.media_store is not None:
+                kept = await fetched_here(
+                    deps.media_store, code=marker, platform=deps.room.platform,
+                    conversation_id=conversation_id)
+                if not kept.available:
+                    raise _UnreadableReferenceError
+                matches = {sha: obj.media_type for sha, obj in kept.objects.items()
+                           if parse_media_type(obj.media_type)[0] == "image"}
+                from_web = bool(matches)
         except Exception:
             log.exception("%s could not read the transcript", tool)
             raise _UnreadableReferenceError from None
@@ -171,7 +182,7 @@ def _make__held_media(deps):
             # (never pick the first, and never fall through to the
             # canonical row below).
             return None
-        from_room = bool(matches)
+        from_room = bool(matches) and not from_web
         if matches:
             sha256, media_type = next(iter(matches.items()))
         else:
@@ -213,9 +224,9 @@ def _make_image_create(deps):
         tool does not repeat.
 
         `reference_images` takes the marker codes of photos (`a3f2c1` from
-        `[image a3f2c1]`){reference_limit}. Each must already be in this
-        conversation, except your own canonical picture, which works in any
-        room. With references and no `aspect`, the first one sets the
+        `[image a3f2c1]`){reference_limit}. Each was sent here, or is
+        a web picture opened and kept in this room; your own canonical
+        picture works in any room. With references and no `aspect`, the first one sets the
         picture's shape. With neither `size` nor `aspect` the shape is the
         provider's choice; set one and the other defaults to medium or 1:1.
 
@@ -325,9 +336,9 @@ async def _image_create__prepare(c):
                     {
                         "status": "nothing_found",
                         "note": (
-                            "That is a link, not a "
-                            "photo I hold. I can only use photos already sent here, or my own "
-                            "picture."
+                            "That is a link, and I take a code. Open it with media_fetch "
+                            "first: a picture it keeps gets a code, and that code works here. "
+                            "Nothing was made."
                         ),
                     },
                 )

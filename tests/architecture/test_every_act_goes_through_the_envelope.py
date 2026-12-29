@@ -211,6 +211,7 @@ IMPORTED_LIBRARIES = frozenset(['PIL',
  'urllib.request',
  'urllib3',  # The errors that AWS's library lets through; nothing is sent with it.
  'uuid',
+ 'warnings',  # Makes Pillow's warning of too large a picture an error.
  'wave',  # The WAV container around Vertex TTS PCM; no I/O of its own.
  'weakref',
  'xml',
@@ -498,7 +499,8 @@ KNOWN_CALLS = {
  'media/adapters/small_copy_store.py': {'SqlSmallCopies.gone sa.delete SMALL_COPY': 1,
                                         'SqlSmallCopies.let_go sa.delete SMALL_COPY': 1},
  # Decodes one picture or video apart; it writes only its answer.
- 'media/adapters/small_copy_maker.py': {'_answer_of asyncio.create_subprocess_exec': 1},
+ 'infra/killable.py': {'answer_of asyncio.create_subprocess_exec': 1},
+ 'infra/gif_process.py': {'video subprocess.run': 1},
  'media/adapters/small_copy_process.py': {'_tool subprocess.run': 1},
  'media/app/small_copies.py': {'SmallCopies._delete self._blobs.delete': 1,
                                'SmallCopies._make self._blobs.put': 1},
