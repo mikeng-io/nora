@@ -171,6 +171,7 @@ class WakePassRunner:
             busy = True
 
         with act_pass(authority, self._acts) as active:
+            active.took_up = frozenset((s.kind, s.graph_id) for s in claimed.stimuli)
             try:
                 room_blocks, transcript_claims = await self._rooms.floor(claimed, scope, now)
                 room_inputs = {block.name: block for block in room_blocks}

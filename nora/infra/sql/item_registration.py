@@ -353,6 +353,7 @@ class RegistrationScope:
             })
         if not targets:
             return
+        pointers |= {(unit, "unit", unit) for unit, _, _ in pointers}  # Nothing else writes it.
         await SqlCognitiveGraph.pointers_in(
             conn, pointers, historical_at=_EPOCH if historical else None,
         )

@@ -18,6 +18,7 @@ from nora.memory.adapters.profile_snapshot import PROFILE_PARTS
 from nora.memory.app.act_scope import (
     graph_handles,
     mark_pass_do_not_share,
+    pass_may_answer,
     remember_deed_revision,
     remember_in_portal,
     remember_internal,
@@ -371,7 +372,8 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
             )
         if answered_rev >= rev:
             parts.append(f"Answered (rev {answered_rev})")
-        elif data.get("needs_answer") or rev > 1:
+        elif (data.get("needs_answer") or rev > 1) and pass_may_answer(
+                row.graph_id, left_over=bool(data.get("needs_answer"))):
             parts.append("Needs answer")
         return _sentences(parts)
     if row.source == "graph_exchange":
