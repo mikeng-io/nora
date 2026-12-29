@@ -1,11 +1,11 @@
 import { createPaginatedRowModel, createSortedRowModel, rowPaginationFeature, rowSortingFeature, tableFeatures, useTable, type ColumnDef, type RowData, type SortFn } from "@tanstack/react-table";
-import { Link, useNavigate } from "@tanstack/react-router";
 import { useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@portal/ui/table";
 import { onPhone } from "../shell/phone";
 import { Below } from "./Below";
 import { Line, Lines } from "./Line";
+import { PanelLink, usePanelNavigate } from "./link";
 import { Narrow } from "./Narrow";
 import { useOver } from "./over";
 import { Facts, has } from "./basics";
@@ -66,7 +66,7 @@ type Asks<Row> = {
 } & ({ /** All there are. */ rows: Row[]; part?: undefined } | { part: Part<Row>; rows?: undefined });
 
 const features = tableFeatures({ rowSortingFeature, rowPaginationFeature, sortedRowModel: createSortedRowModel(), paginatedRowModel: createPaginatedRowModel() });
-const compared: SortFn<typeof features, never> = (a, b, id) => {
+const compared: SortFn<typeof features, RowData> = (a, b, id) => {
   const x = a.getValue(id), y = b.getValue(id);
   return typeof x === "number" && typeof y === "number" ? x - y : inOrder().compare(String(x), String(y));
 };
@@ -92,13 +92,13 @@ const leads = (e: MouseEvent<HTMLElement>) => !e.defaultPrevented && e.button ==
 /** Every table of the panel: a real one, whose heading stays in sight, whose rows each lead to their own page, and which says by itself how it is ordered. On a phone it is a list of the same rows. */
 export function DataTable<Row extends RowData>({ label, columns, rows, part, id, to, mark, says, short, group, filters, find, count, empty, busy = false, alone = false }: Asks<Row>) {
   const bys = useMemo(() => (part ? [] : columns.flatMap(({ by, id, name, number, down }): By[] => (by ? [{ by: id, name, down: down ?? number }] : []))), [columns, !part]);
-  const sorts = useSorts(bys, alone), { sort } = sorts, phone = onPhone.use(), sheet = useOver(), top = useRef<HTMLDivElement>(null), go = useNavigate(), onward = useOnward();
+  const sorts = useSorts(bys, alone), { sort } = sorts, phone = onPhone.use(), sheet = useOver(), top = useRef<HTMLDivElement>(null), go = usePanelNavigate(), onward = useOnward();
   // Of several tables each has a name of its own for what it opens, for the same thing can be a row of two.
   const mine = useId().replace(/\W/g, ""), own = (what: string) => (alone ? `${mine}-${what}` : what);
   const all = part?.rows ?? rows ?? none, chosen = filters?.chosen ?? 0, typed = find?.value.trim() ?? "", narrowed = chosen > 0 || !!typed, [asked, setPage] = usePage(alone);
   useFirst([asked, setPage], alone, [sort, typed, chosen, narrowed && !part && all.length]);
   const pages = part ? part.page + Number(part.more) : Math.max(1, Math.ceil(all.length / PAGE)), page = part?.page ?? Math.min(asked, pages);
-  const defs = useMemo(() => columns.map(({ id, by }): ColumnDef<typeof features, Row> => ({ id, accessorFn: (row) => { const is = by?.(row); return is === "" || is === null || Number.isNaN(is) ? undefined : is; }, sortFn: compared as never, sortUndefined: "last" })), [columns]);
+  const defs = useMemo(() => columns.map(({ id, by }): ColumnDef<typeof features, Row> => ({ id, accessorFn: (row) => { const is = by?.(row); return is === "" || is === null || Number.isNaN(is) ? undefined : is; }, sortFn: compared as SortFn<typeof features, Row>, sortUndefined: "last" })), [columns]);
   const table = useTable({
     features, columns: defs, data: all, getRowId: id, autoResetPageIndex: false, manualSorting: !!part, manualPagination: !!part, pageCount: pages,
     state: { sorting: sort ? [{ id: sort.by, desc: sort.down }] : [], pagination: { pageIndex: page - 1, pageSize: PAGE } },
@@ -137,9 +137,9 @@ export function DataTable<Row extends RowData>({ label, columns, rows, part, id,
               {is && <TableRow data-group><TableHead scope="rowgroup" colSpan={shown.length}>{is.name}</TableHead></TableRow>}
               {of.map((row) => {
                 const at = to?.(row);
-                return <TableRow key={id(row)} data-leads={at ? true : undefined} onClick={at ? (e) => { if (leads(e)) void go({ to: at, ...onward } as never); } : undefined}>{shown.map((c) => {
+                return <TableRow key={id(row)} data-leads={at ? true : undefined} onClick={at ? (e) => { if (leads(e)) void go(at, onward); } : undefined}>{shown.map((c) => {
                   const cell = c.cell(row), of = { "data-number": c.number || undefined, "data-wide": c.wide || undefined };
-                  if (c === named) return <TableHead key={c.id} scope="row" data-names><div>{mark?.(row)}<span>{at ? <Link to={at as never} {...onward}>{cell}</Link> : <b>{cell}</b>}{says && has(says(row)) && <> <span className="soft">{says(row)}</span></>}</span></div></TableHead>;
+                  if (c === named) return <TableHead key={c.id} scope="row" data-names><div>{mark?.(row)}<span>{at ? <PanelLink to={at} {...onward}>{cell}</PanelLink> : <b>{cell}</b>}{says && has(says(row)) && <> <span className="soft">{says(row)}</span></>}</span></div></TableHead>;
                   return <TableCell key={c.id} {...of}>{has(cell) ? cell : <span className="sr">{p("table.notThis")}</span>}</TableCell>;
                 })}</TableRow>;
               })}

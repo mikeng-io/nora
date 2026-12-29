@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { cameraFor, lies, merc } from "./frame";
 import { middleOf } from "./extent";
 

@@ -1,4 +1,4 @@
-import type { AskedAbout } from "../api/proposed";
+import type { AskedAbout } from "../api/types";
 import { store } from "../shell/store";
 import { ownStorage, point, unsent } from "./unsent";
 

@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { useAct } from "../shell/act";
 
 /** The presses of one part of the page. The same one again does nothing until it is answered, and what fails is said in that part. */
@@ -8,7 +8,7 @@ export function usePresses(failed?: () => void) {
   const asked = useRef(new Set<string>());
   const [, redraw] = useState(0);
   const busy = (key: string) => asked.current.has(key);
-  const press = async (key: string, work: () => Promise<Done>) => {
+  const press = async (key: string, work: () => Promise<Act>) => {
     if (busy(key)) return false;
     asked.current.add(key);
     redraw((n) => n + 1);

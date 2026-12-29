@@ -104,7 +104,7 @@ test("the song that plays, those that come next and those that were played all s
 
 /** The page as somebody signed in has it, once its reads have answered. */
 async function open(beside?: React.ReactNode) {
-  session.set({ person: "you", me: { person: { id: "you", name: "Ines" } } as never, sure: true, asking: 0 });
+  session.set({ person: "you", me: { person: { id: "you", name: "Ines" } }, sure: true, asking: 0 });
   const at = document.body.appendChild(document.createElement("div")), root = createRoot(at);
   const client = new QueryClient({ defaultOptions: { queries: { networkMode: "always", retry: false } } });
   client.setQueryData(q.rooms.queryKey, { payload: { items: [{ id: "r", platform: "signal", unit: "u", name: "Barbecue" }] } } as never);

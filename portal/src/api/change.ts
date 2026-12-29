@@ -1,7 +1,7 @@
 // Asks for what the control panel changes: what the contract names, by its generated types, and what it does not name yet (./panel.ts).
 import { acted, api, read, SignedOut } from "./client";
 import type { AddRoom, AddUnit, Asked, ChangeResource, ClaimAccount, Connecting, Effects, GiveCredential, LinkAccount, MoveResource, RemoveResource, RestoreResource, SignInThere } from "./panel";
-import type { Act } from "./proposed";
+import type { Act } from "./types";
 import { settled, submit } from "./submit";
 
 /** What begins to make a connection. The answer to each comes by its id, a while later. */

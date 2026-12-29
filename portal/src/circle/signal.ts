@@ -3,7 +3,7 @@
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Schemas } from "../api/client";
-import type { LngLat, Person } from "../api/proposed";
+import type { LngLat, Person } from "../api/types";
 import { DAYS, q } from "../api/queries";
 import { nowMs, pace } from "../now";
 import { nameOf } from "../shell/people";

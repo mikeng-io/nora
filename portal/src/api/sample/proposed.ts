@@ -1,4 +1,4 @@
-// Sample answers for what the API does not serve yet (see ../proposed.ts).
+// Sample answers for the portal conversation and demo controls.
 import type { Node, Root } from "../../blocks/blocks";
 import type { AnswerStep, LineCard, SaidLine } from "../messages";
 import { en } from "../../i18n/en";

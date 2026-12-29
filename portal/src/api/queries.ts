@@ -1,13 +1,12 @@
 import { infiniteQueryOptions, queryOptions, type QueryClient } from "@tanstack/react-query";
 import { api, every, read, some, Unavailable, type Schemas, type ThreadItem } from "./client";
-import { sampled } from "./demo";
 import { changes, holders, keepers, people, places, standing } from "./managed";
 import { portalLines } from "./messages";
 import { knownUnits } from "./units";
 import { t } from "../i18n";
 import { now, nowMs, pace } from "../now";
 import { calendarDay, dayOfDate, onDay } from "../time";
-import type { MapPlace, Me, Read, Whole } from "./proposed";
+import type { MapPlace, Me, Read, Whole } from "./types";
 
 /** A place in a list that is read to its end: the largest page Nora gives, for each waits for the one before it. */
 export const after = (cursor: string | null) => ({ limit: 50, ...(cursor && { cursor }) });
@@ -50,8 +49,7 @@ function lapses(links: Schemas["links.list"] | undefined): number | false {
 export async function own(): Promise<Read<Me> & { asker: Schemas["IdentityItem"] }> {
   const { outcome, when, person } = await asker();
   if (!person) throw new Unavailable(when);
-  // The operator never signs in here: only the sample shows theirs.
-  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? t("nav.you") }, operator: sampled }, asker: person };
+  return { outcome, when, payload: { person: { id: person.id, name: person.name ?? t("nav.you") } }, asker: person };
 }
 
 /** Puts what Nora said of the asker, when she was asked who it is, where a page would else ask the same again. */
@@ -79,10 +77,10 @@ export const STATISTICS = ["statistics"];
 export const LAG = 60 * 60_000;
 const over = (date: string) => onDay(dayOfDate(date) + 1) + LAG;
 /** A list of one day. One read whole after the day was over is not asked for again; until then it may grow without a new position. */
-const dayList = <T extends { when: string; payload: { complete: boolean } | null }>(date: string, list: string, read: (query: { date: string; limit: number; cursor?: string }, signal: AbortSignal) => Promise<T>) => queryOptions({
+const dayList = <T extends { when: string; payload: { items: unknown[]; complete: boolean; next_cursor: string | null } | null }>(date: string, list: string, read: (query: { date: string; limit: number; cursor?: string }, signal: AbortSignal) => Promise<T>) => queryOptions({
   queryKey: [...DAYS, date, list],
   // Somebody who steps on to another day waits for this one no longer, and Nora need not go on.
-  queryFn: ({ signal }) => every((cursor) => read({ date, limit: 200, ...(cursor && { cursor }) }, signal) as Promise<never>) as Promise<T>,
+  queryFn: ({ signal }) => every((cursor) => read({ date, limit: 200, ...(cursor && { cursor }) }, signal)),
   staleTime: ({ state: { data } }) => (data?.payload?.complete && Date.parse(data.when) > over(date) ? Infinity : 15_000),
   refetchInterval: () => nowMs() < over(date) && 5 * 60_000,
   ...WATCHED,
@@ -209,7 +207,7 @@ export const q = {
   /** What a part was in the last ninety days, which only somebody who may manage finds. */
   interruptions: (id: string) => queryOptions({ queryKey: ["health", id], queryFn: () => read(api.GET("/v1/system/health/{id}/interruptions", { params: { path: { id } } })), refetchInterval: () => (4 * 60_000) / pace() }),
   places: queryOptions({ queryKey: ["managed", "places"], queryFn: places }),
-  others: queryOptions({ queryKey: ["managed", "panel", "instances"], queryFn: () => import("./panel").then((m) => m.others()) }),
+  others: queryOptions({ queryKey: ["managed", "panel", "instances"], queryFn: () => read(api.GET("/v1/management/instances")) }),
   /** How this installation is set up. Only whoever looks after the primary unit finds it. */
   setup: queryOptions({ queryKey: ["managed", "setup"], queryFn: () => read(api.GET("/v1/system/setups")), refetchInterval: () => 60_000 / pace() }),
   standing: (place: string) => queryOptions({ queryKey: ["managed", "standing", place], queryFn: () => standing(place) }),

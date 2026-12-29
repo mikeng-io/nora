@@ -58,7 +58,7 @@ beforeEach(() => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   for (const seen of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(seen, class { observe() {} unobserve() {} disconnect() {} });
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {

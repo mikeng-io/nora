@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 206 }));
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {

@@ -25,7 +25,7 @@ async function load() {
 }
 async function show({ Panel, TimeBar, CityMap, useSignalRead, session, moment, newCache }: Page, start: Parameters<Page["moment"]["change"]>[0] = {}, beside?: ReactNode) {
   session.askAgain();
-  session.present({ person: people.you, operator: true });
+  session.present({ person: people.you });
   moment.change(start);
   const Read = () => (useSignalRead(), null);
   const top = createRootRoute({ staticData: { called: "Nora" } }), at = createRoute({ getParentRoute: () => top, path: "/", staticData: { called: "Nora" }, component: () => <><Read />{beside}<div className="deck"><CityMap /><TimeBar /><Panel /></div></> });

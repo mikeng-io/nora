@@ -7,7 +7,7 @@ import { flushSync } from "react-dom";
 import { CallEnded, CallKey } from "../call/CallKey";
 import { sampled } from "../api/demo";
 import { api, read } from "../api/client";
-import type { AskedAbout } from "../api/proposed";
+import type { AskedAbout } from "../api/types";
 import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
 import { Spool } from "../shell/icons";

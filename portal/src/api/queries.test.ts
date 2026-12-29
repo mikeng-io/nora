@@ -7,13 +7,13 @@ async function asked(items: ReturnType<typeof person>[] | null) {
   vi.stubEnv("VITE_NORA_DATA", "api");
   const body = { outcome: items ? "ok" : "unavailable", when: "2026-12-22T10:00:00Z", from: { source: "people.identities", complete: true }, payload: items && { items, order: "self,name,id", complete: true } };
   vi.stubGlobal("fetch", async () => new Response(JSON.stringify(body), { headers: { "Content-Type": "application/json" } }));
-  const [{ q }, client, { proposed }] = [await import("./queries"), await import("./client"), await import("./proposed")];
-  return { me: () => (q.me(0).queryFn as () => Promise<unknown>)(), Unavailable: client.Unavailable, proposed };
+  const [{ q }, client, { panel }] = [await import("./queries"), await import("./client"), await import("./panel")];
+  return { me: () => (q.me(0).queryFn as () => Promise<unknown>)(), Unavailable: client.Unavailable, Unserved: client.Unserved, panel };
 }
 afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-test("the identity that Nora marks as the asker's is who is signed in, and the operator is nobody", async () => {
-  await expect((await asked([person("b"), person("a", true)])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" }, operator: false } });
+test("the identity that Nora marks as the asker's is who is signed in", async () => {
+  await expect((await asked([person("b"), person("a", true)])).me()).resolves.toMatchObject({ payload: { person: { id: "a", name: "A" } } });
 });
 
 test("one whose own name Nora cannot tell is shown as you, never by an id", async () => {
@@ -28,8 +28,28 @@ test("nobody, only other people or no answer is never taken for somebody", async
 });
 
 test("with Nora herself asked, what she does not serve yet is unavailable and never the sample", async () => {
-  const { proposed } = await asked([person("a")]);
-  await expect(proposed.theoPicks()).resolves.toMatchObject({ outcome: "unavailable" });
+  const { panel, Unserved } = await asked([person("a")]);
+  const read = panel.acts({});
+  await expect((read.queryFn as (ctx: { pageParam: null }) => Promise<unknown>)({ pageParam: null })).rejects.toBeInstanceOf(Unserved);
+});
+
+test("with Nora herself asked, other instances come from /v1/management/instances", async () => {
+  vi.resetModules();
+  vi.stubEnv("VITE_NORA_DATA", "api");
+  const seen: string[] = [];
+  vi.stubGlobal("fetch", async (r: Request) => {
+    seen.push(new URL(r.url).pathname);
+    return new Response(JSON.stringify({
+      outcome: "ok", when: "2026-12-22T10:00:00Z", from: { source: "management.instances", complete: true },
+      payload: { items: [{ id: "fern", name: "Fern", url: "https://fern.example/" }], order: "id", complete: true, next_cursor: null },
+    }), { headers: { "Content-Type": "application/json" } });
+  });
+  const { q } = await import("./queries");
+  await expect((q.others.queryFn as () => Promise<unknown>)()).resolves.toMatchObject({
+    outcome: "ok",
+    payload: { items: [{ id: "fern", name: "Fern", url: "https://fern.example/" }] },
+  });
+  expect(seen).toEqual(["/v1/management/instances"]);
 });
 
 test("a question that Nora refuses is not asked again, and one that nobody answered is", async () => {

@@ -39,7 +39,7 @@ async function open(data: "sample" | "api", features?: readonly string[] | null 
     said.payload.items[0].features = told;
     return new Response(JSON.stringify(said), { headers: { "Content-Type": "application/json" } });
   });
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   const client = newCache();
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router} /></QueryClientProvider>));
   return { jump, client, held: () => held, tells: (now: readonly string[] | "late") => { told = now; }, go: (to: string) => act(async () => void (await router.navigate({ to: to as never }))) };

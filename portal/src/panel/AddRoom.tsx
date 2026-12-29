@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
@@ -14,6 +13,7 @@ import { useOnlyHere } from "../shell/onlyHere";
 import { platformName } from "../shell/people";
 import { Held } from "../threads/ReadNotice";
 import { Head } from "./parts";
+import { usePanelNavigate } from "./link";
 import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registry";
 import { BackToRooms, InRoom } from "./Room";
 import { useView } from "./view";
@@ -41,7 +41,7 @@ const Row = ({ id, name, note, wrong, children }: { id: string; name: string; no
 
 /** Names a group and adds it. `onMade`: what follows, in place of the page of the new one. */
 export function AddGroup({ first, onMade }: { first: boolean; onMade?: () => void }) {
-  const [name, setName] = useState(""), [wrong, setWrong] = useState<string | null>(null), { ask, busy, says } = useRegistry(), go = useNavigate(), id = useId();
+  const [name, setName] = useState(""), [wrong, setWrong] = useState<string | null>(null), { ask, busy, says } = useRegistry(), go = usePanelNavigate(), id = useId();
   useOnlyHere(!!name);
   const add = async (e: FormEvent) => {
     e.preventDefault();
@@ -49,7 +49,7 @@ export function AddGroup({ first, onMade }: { first: boolean; onMade?: () => voi
     const came = await ask({ kind: "add_unit", name: name.trim() });
     if (!came?.payload?.subject || came.reason) return;
     if (onMade) onMade();
-    else void go({ to: addressOfPlace(came.payload.subject) as never });
+    else void go(addressOfPlace(came.payload.subject));
   };
   return (
     <form className="cp-give" onSubmit={(e) => void add(e)}>
@@ -64,9 +64,9 @@ export function AddGroup({ first, onMade }: { first: boolean; onMade?: () => voi
 function Room({ units, mayAll, on }: { units: Place[]; mayAll: boolean; on: string[] | null }) {
   const [{ group }] = useView(), last = chosen.get(), [to, setTo] = useState(() => (units.find((u) => u.id === group) ?? units.find((u) => u.id === last?.id) ?? units[0]!).id), unit = units.find((u) => u.id === to) ?? units[0]!;
   const platforms = (Object.keys(IDS) as Platform[]).filter((x) => !on?.length || on.includes(x)), [platform, setPlatform] = useState(platforms[0]!), [server, setServer] = useState(false), [native, setNative] = useState(""), [name, setName] = useState(""), [wrong, setWrong] = useState<string | null>(null);
-  const registry = useRegistry(), { ask, busy, says, mean, forget } = registry, go = useNavigate(), id = useId(), whole = platform === "discord" && mayAll && server;
+  const registry = useRegistry(), { ask, busy, says, mean, forget } = registry, go = usePanelNavigate(), id = useId(), whole = platform === "discord" && mayAll && server;
   useOnlyHere(!!native || !!name);
-  const came = (is: Awaited<ReturnType<typeof ask>>) => { if (is?.payload?.subject && !is.reason) void go({ to: addressOfPlace(is.payload.subject) as never }); };
+  const came = (is: Awaited<ReturnType<typeof ask>>) => { if (is?.payload?.subject && !is.reason) void go(addressOfPlace(is.payload.subject)); };
   const add = async (e: FormEvent) => {
     e.preventDefault();
     if (!(whole ? SERVER : IDS[platform]!).test(native.trim())) { document.getElementById(`${id}-id`)?.focus(); return setWrong(p("rooms.new.wrongId", { platform: platformName(platform) })); }

@@ -17,7 +17,7 @@ import { aimed, instant, pickEvent, pickPerson, pickPlace, showDay, showEveryone
 import { eventTime, titleOf } from "./Events";
 import { here, lengthAt } from "./here";
 import { EventIcon, PlaceIcon } from "./parts";
-import type { MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/types";
 import type { City } from "../map/city";
 import type { Track } from "./movement";
 import { signal, usePeople } from "./signal";
@@ -89,7 +89,7 @@ export function CityMap() {
       drawn.current = null;
       setCity(null);
     };
-  }, [waits]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waits]);
   useEffect(() => { undrawn.set(!!failed); return () => undrawn.set(false); }, [failed]);
   useLayoutEffect(() => drawn.current?.reread());
   useEffect(() => city?.name(named), [city, named]);

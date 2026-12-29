@@ -1,6 +1,6 @@
 // What a change notice has the conversation read again, so that a step of hers does not wait for pages of old lines.
 import type { InfiniteData, QueryClient } from "@tanstack/react-query";
-import type { Read } from "./proposed";
+import type { Read } from "./types";
 import { portalLines, type PortalLine, type PortalLines } from "./messages";
 import { q } from "./queries";
 

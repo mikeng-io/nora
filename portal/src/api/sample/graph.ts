@@ -2,7 +2,7 @@
 // seed: every message, what was worked out from it, what she took it to mean and what became of it.
 import { now as clockNow } from "../../now";
 import { LINES, type HoldingLine, type Holdings, type HoldingsAsked, type HoldingWhole } from "../holdings";
-import type { Person } from "../proposed";
+import type { Person } from "../types";
 import { HOUR, people, rooms, UNIT } from "./common";
 import { documents, held as believed } from "./merged";
 import { CHATTER, LASTING, PLOTS, type Line, type Plot } from "./plots";

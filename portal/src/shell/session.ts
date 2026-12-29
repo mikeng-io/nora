@@ -2,7 +2,7 @@
 // while it is in doubt. When it changes, nothing the last person saw, chose or wrote stays.
 import { focusManager, onlineManager, useQuery } from "@tanstack/react-query";
 import { Unserved } from "../api/client";
-import type { Me } from "../api/proposed";
+import type { Me } from "../api/types";
 import { q } from "../api/queries";
 import { startView, view } from "../circle/moment";
 import { asLeft } from "../conversation/state";

@@ -29,7 +29,7 @@ beforeEach(() => {
   vi.spyOn(HTMLMediaElement.prototype, "play").mockResolvedValue();
   Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: { getUserMedia: async () => { throw Object.assign(new Error(), { name: "NotFoundError" }); } } });
   // Nothing is read before it is known who is here.
-  present({ person: { id: "person-you", name: "Ines" }, operator: false });
+  present({ person: { id: "person-you", name: "Ines" } });
   unsent.set({ ...unsent.get(), who: "person-you" });
   for (const kept of ["call-own", "call-words", "call-nerd"]) ownStorage.removeItem(kept);
   box = document.body.appendChild(document.createElement("div"));

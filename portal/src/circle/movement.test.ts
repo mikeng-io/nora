@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Schemas } from "../api/client";
-import type { LngLat, Person } from "../api/proposed";
+import type { LngLat, Person } from "../api/types";
 import { legAt, metres, placeAt, runAt, SILENCE, tracksOf } from "./movement";
 
 const T0 = Date.parse("2026-12-20T14:00:00Z");

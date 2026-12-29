@@ -2,7 +2,7 @@ import createClient from "openapi-fetch";
 import type { components, paths } from "./contract.gen";
 import { sampled } from "./demo";
 import { askedEarly } from "./early";
-import type { Act } from "./proposed";
+import type { Act } from "./types";
 import { sampleFetch } from "./sample/fetch";
 
 export type Schemas = components["schemas"];

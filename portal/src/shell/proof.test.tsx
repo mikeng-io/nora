@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { api, needsProof } from "../api/client";
-import type { Done, ProofWay } from "../api/proposed";
+import type { Act, ProofWay } from "../api/types";
 import { leaving } from "../gate/Provider";
 import { ProofAsked, withProof } from "./proof";
 import { present, session } from "./session";
@@ -13,7 +13,7 @@ vi.mock("glisse", () => ({
   SegmentedControl: () => null,
 }));
 
-const THEM = { person: { id: "person-you", name: "Ines" }, operator: false };
+const THEM = { person: { id: "person-you", name: "Ines" } };
 let root: Root, box: HTMLElement, shown: object[], ways: object | null;
 /** How the proof that is shown is answered. */
 let reply: { status?: number; body?: object };
@@ -40,9 +40,9 @@ const press = (name: string) => act(async () => [...box.querySelectorAll("button
 /** Without the test's own hold on the drawing, which a check that fails meanwhile would lose. */
 const sees = (is: () => void) => vi.waitFor(is);
 /** Something that is done once it is proved, and how it ended. */
-async function ask(steps: ProofWay[] = ["passkey"], more: Partial<Done> = {}) {
-  const asked = { times: 0, end: null as Done | null };
-  await act(async () => { void withProof(async (): Promise<Done> => (asked.times++ ? { outcome: "complete" } : { outcome: "denied", reason: "needs_proof", step: steps.includes("code") ? "sign_in" : "second_factor", steps, ...more })).then((end) => { asked.end = end; }); });
+async function ask(steps: ProofWay[] = ["passkey"], more: Partial<Act> = {}) {
+  const asked = { times: 0, end: null as Act | null };
+  await act(async () => { void withProof(async (): Promise<Act> => (asked.times++ ? { outcome: "complete" } : { outcome: "denied", reason: "needs_proof", step: steps.includes("code") ? "sign_in" : "second_factor", steps, ...more })).then((end) => { asked.end = end; }); });
   return asked;
 }
 const buttons = () => [...box.querySelectorAll("button")].map((b) => b.textContent);
@@ -94,8 +94,8 @@ test("what one person was asked is gone with their page, and is never put to the
 });
 
 test("what is answered only once their page is gone is not asked of the next either", async () => {
-  let answer = (_: Done) => {}, end: Done | null = null;
-  void withProof(() => new Promise<Done>((go) => { answer = go; })).then((e) => { end = e; });
+  let answer = (_: Act) => {}, end: Act | null = null;
+  void withProof(() => new Promise<Act>((go) => { answer = go; })).then((e) => { end = e; });
   await act(async () => root.unmount());
   root = createRoot(box);
   await act(async () => root.render(<QueryClientProvider client={new QueryClient()}><ProofAsked /></QueryClientProvider>));
@@ -221,7 +221,7 @@ test("the question can be left at every step", async () => {
   const asked = await ask();
   await press("Leave it as it is");
   await sees(() => expect(asked.end).toEqual({ outcome: "denied", reason: "left" }));
-  const again: { end: Done | null } = { end: null };
+  const again: { end: Act | null } = { end: null };
   await act(async () => { void withProof(async () => ({ outcome: "denied", reason: "needs_proof", step: "sign_in" })).then((end) => { again.end = end; }); });
   await sees(() => expect(box.querySelector("#acct")).not.toBeNull());
   localStorage.setItem("nora/country", "HK");

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { Check } from "lucide-react";
 import { useRef } from "react";
 import { Unserved, type Schemas } from "../api/client";
-import type { Act } from "../api/proposed";
+import type { Act } from "../api/types";
 import { q } from "../api/queries";
 import { settled, submit } from "../api/submit";
 import { t, type MessageKey } from "../i18n";

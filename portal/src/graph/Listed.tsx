@@ -27,13 +27,13 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
   const [text, setText] = useState("");
   const [most, setMost] = useState(PAGE);
   const words = useRowWords(), me = useMe()?.person;
-  const there = useMemo(() => graph.knots.filter((k) => !k.faint && !mute(k)).reverse(), [graph, came]); // eslint-disable-line react-hooks/exhaustive-deps
+  const there = useMemo(() => graph.knots.filter((k) => !k.faint && !mute(k)).reverse(), [graph, came]);
   const rows = useMemo(() => there.filter((k) => !kind || k.row.kind === kind), [there, kind]);
   const found = useMemo(() => {
     if (!text.trim()) return rows;
     // A note is found by all it says, not only by its name, and a row whose words are not here yet by whom it is about.
     return matching(rows.map((k) => ({ k, name: k.read ? wordsOf(k) : "", note: [k.row.summary, k.row.text, ...k.row.people.map((p) => p.name)].filter(Boolean).join(" ") })), text).map((r) => r.k);
-  }, [rows, text, text && came]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rows, text, text && came]);
   const days = useMemo(() => {
     const by = new Map<number, Knot[]>();
     for (const k of found.slice(0, most)) { const day = calendarDay(graph.zero + k.t * DAY); by.set(day, [...(by.get(day) ?? []), k]); }
@@ -45,7 +45,7 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
   useEffect(() => held.say(found.slice(0, most + PAGE)), [held, found, most]);
   const none = found.length === 0, end = graph.since <= -FARTHEST, reaches = dayLabel(graph.zero + graph.since * DAY);
   /** Whether some of her own sentences are still on their way, which a search may yet find. */
-  const unread = useMemo(() => !!text.trim() && rows.some((k) => !k.read && (k.row.kind === "claim" || k.row.kind === "intention")), [rows, text, text && came]), waits = none && unread; // eslint-disable-line react-hooks/exhaustive-deps
+  const unread = useMemo(() => !!text.trim() && rows.some((k) => !k.read && (k.row.kind === "claim" || k.row.kind === "intention")), [rows, text, text && came]), waits = none && unread;
   // Where nothing is found in what was read, it looks further back by itself, a part at a time, as far as there is anything: once whoever writes rests.
   const looked = useRef<string>(undefined);
   useEffect(() => {
@@ -56,7 +56,7 @@ export function Listed({ held, kinds, open, who, pick, close }: { held: Held; ki
   }, [held, none, waits, end, back, graph.since, text]);
   // Where the search box does not take the keyboard by itself, the list does: what had it is hidden behind the list.
   const [writes] = useState(() => !!close && matchMedia("(hover: hover)").matches);
-  useEffect(() => { if (close && !writes) heading.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (close && !writes) heading.current?.focus(); }, []);
   const faces = graph.lanes.flatMap(({ by }) => { const p = by === me?.id ? me : by && by !== NORA ? graph.people.get(by) : undefined; return p ? [p] : []; });
   return (
     <Glaze className="glist" role="region" aria-label={t("graph.list")} onKeyDown={(e: React.KeyboardEvent) => { if (e.key === "Escape" && close) (e.stopPropagation(), close()); }}>

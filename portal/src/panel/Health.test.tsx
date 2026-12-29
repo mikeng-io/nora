@@ -20,7 +20,7 @@ async function everybody({ phone = false, manages = true, keys = true } = {}) {
   if (!keys) { const all = held.places; held.places = () => all().map((x) => ({ ...x, actions: x.actions.filter((a) => a !== "manage_credentials") })); }
   onPhone.set(phone);
   at.search = {};
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   const client = newCache();
   await leave();
   document.body.append((page = document.createElement("main")));

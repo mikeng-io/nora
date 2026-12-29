@@ -12,7 +12,7 @@ import { Box, InShort, Lacks, Shown, Tile } from "./dash";
 import { DataTable, type Column } from "./DataTable";
 import { DaysTaken } from "./DaysTaken";
 import { Choice, counted, Head, Is, jobName, money, part, tokensOf, told } from "./parts";
-import { NotYet } from "./NotYet";
+import { EmptyUntilSetUp } from "./EmptyUntilSetUp";
 import { WentTo } from "./Overview";
 import { Prices } from "./Price";
 import { against, amountOf, incomplete, monthsTo, muchMissing, spent } from "./used";
@@ -34,7 +34,7 @@ export function UsagePage() {
   return (
     <>
       <Head title={p("page.usage")} lede={p("lede.usage")}><Choice label={p("use.month")} value={month} onChoose={(to) => show({ month: to === months[0] ? undefined : to })} items={months.map((m) => ({ value: m, label: monthName().format(inMonth(m)) }))} /></Head>
-      <Shown read={{ ...days, data: days.data && { payload: days.data.payload && { ...days.data.payload, complete: true } } }} what={p("read.usage")} high={420} none={<NotYet>{p("use.none")}</NotYet>}>{({ items: all }) => {
+      <Shown read={{ ...days, data: days.data && { payload: days.data.payload && { ...days.data.payload, complete: true } } }} what={p("read.usage")} high={420} none={<EmptyUntilSetUp>{p("use.none")}</EmptyUntilSetUp>}>{({ items: all }) => {
         const each = inGroups(all), sum = spent(each), outside = all.filter((i) => i.value === null), first = dayOfDate(`${month}-01`), last = Math.min(calendarDay(nowMs()), ...Array.from({ length: 4 }, (_, i) => first + 28 + i).filter((d) => !dateOfDay(d).startsWith(month)).map((d) => d - 1));
         const costName = ({ listed }: Spent) => p(listed ? "use.costListed" : "use.cost"), cost = costName(sum);
         const apart = (

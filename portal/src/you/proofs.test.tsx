@@ -37,7 +37,7 @@ beforeEach(async () => {
     return status < 400 ? { data: said, response } : { error: said, response };
   }) as never);
   const [{ Proofs }, { ProofAsked }, { session }] = await Promise.all([import("./Proofs"), import("../shell/proof"), import("../shell/session")]);
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
   draw = () => act(async () => root.render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Proofs /><ProofAsked /></QueryClientProvider>));

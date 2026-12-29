@@ -43,7 +43,7 @@ async function open(view: "people" | "rooms" = "people", { proven = true, until 
     const holding = below(within).flatMap((place) => standing.on(place)).flatMap((s): Known[] => (s.subject === "anyone" ? [] : [{ ...s.subject, suspended: false, ready: true, accounts: [], member_lists: [] }]));
     return [...new Map([...holding, ...there].map((p) => [p.id, p])).values()];
   });
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   onAnnounce(() => void client.invalidateQueries());
   document.body.append((box = document.createElement("div")));

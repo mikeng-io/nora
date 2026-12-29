@@ -25,7 +25,7 @@ export function useOver({ only, first, held = false, drop }: { only?: string; fi
     was.current = open;
   }, [open]);
   useBlocker({ shouldBlockFn: ({ action }) => !leaving && action !== "PUSH" && action !== "REPLACE", disabled: !held || open === undefined, enableBeforeUnload: false });
-  const write = (to: string | undefined, replace: boolean) => void go({ to: ".", search: ((was: object) => ({ ...was, over: to })) as never, replace, viewTransition: false, ...(to && { state: { [STEP]: true } as never }) });
+  const write = (to: string | undefined, replace: boolean) => void go({ to: ".", search: (was) => ({ ...was, over: to }), replace, viewTransition: false, ...(to && { state: { [STEP]: true } }) });
   const done = () => {
     if (open === undefined || leaving) return;
     setLeft(open);

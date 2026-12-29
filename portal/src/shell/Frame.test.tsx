@@ -20,7 +20,7 @@ test("the menu says who is where beside every page but Circle, whose own list do
   vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
   Object.assign(HTMLDialogElement.prototype, { showModal() {}, close() {} });
   askAgain();
-  present({ person: people.you, operator: true });
+  present({ person: people.you });
   const called = { staticData: { called: "Nora" as const } }, top = createRootRoute(called), frame = createRoute({ ...called, getParentRoute: () => top, id: "frame", component: Frame });
   const page = (path: string) => createRoute({ ...called, getParentRoute: () => frame, path, component: () => <p>{path}</p> });
   const router = createRouter({ routeTree: top.addChildren([frame.addChildren([page("/"), page("/circle")])]), history: createMemoryHistory() });

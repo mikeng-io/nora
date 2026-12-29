@@ -3,6 +3,8 @@ export const PAGES = ["overview", "people", "rooms", "connections", "behaviour",
 /** What of a page is shown, by its names in the address. `over` is what is open over it on a phone, and has that name to itself: the page behind it stays as it was chosen. */
 export const VIEWS = ["over", "kind", "group", "outcome", "day", "by", "find", "who", "sort", "platform", "month", "split", "show", "days", "page"] as const;
 export type PageName = (typeof PAGES)[number];
+/** What of a panel page is shown in the address query string. */
+export type PanelView = Partial<Record<Exclude<(typeof VIEWS)[number], "page">, string> & { page: string | number }>;
 
 /** A short sum of a whole name (FNV-1a), to tell apart names that read alike. */
 const sum = (text: string) => new TextEncoder().encode(text).reduce((all, byte) => Math.imul(all ^ byte, 16777619) >>> 0, 2166136261).toString(16).padStart(8, "0");

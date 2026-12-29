@@ -25,7 +25,7 @@ export function Contents({ root, sheet }: { root: Root; sheet: RefObject<HTMLEle
     }, { rootMargin: "-20% 0px -70%" });
     sections().forEach((s) => view.observe(s));
     return () => view.disconnect();
-  }, [all]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all]);
   if (!all.length) return null;
   const go = (at: number) => {
     const to = sections()[at];

@@ -1,7 +1,7 @@
 // The city as one object the pages drive: a camera that eases to where it is asked to look,
 // the sun and the routes.
 import type { GeoJSONSource } from "maplibre-gl";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import type { Ground } from "../circle/ground";
 import { t } from "../i18n";
 import { cameraFor, lngLat, merc, type Camera, type Insets } from "./frame";

@@ -1,7 +1,7 @@
 // The person's portal room, read and written through Nora's API.
 import { en } from "../i18n/en";
 import { acted, api, read, type Schemas } from "./client";
-import type { Act, AskedAbout, Read } from "./proposed";
+import type { Act, AskedAbout, Read } from "./types";
 
 /** The part of a line of hers that can be used. */
 export type LineCard = Schemas["MessageCard"];

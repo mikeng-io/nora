@@ -27,7 +27,7 @@ async function open(notification_key: string | null = KEY) {
   const list = (items: object[]) => answer({ outcome: "ok", payload: { items, order: "id", complete: true, next_cursor: null } });
   vi.stubGlobal("fetch", async (r: Request) => {
     if (r.url.endsWith("/sign-in/passkey")) return Response.json({ ceremony: "c1", options: {} });
-    if (r.url.endsWith("/sign-in/proof")) { posts.push((await r.json()) as Record<string, unknown>); unproven = false; return Response.json({ person: { id: "a", name: "Ines" }, operator: false }); }
+    if (r.url.endsWith("/sign-in/proof")) { posts.push((await r.json()) as Record<string, unknown>); unproven = false; return Response.json({ person: { id: "a", name: "Ines" } }); }
     if (r.method === "POST") {
       const op = (await r.json()) as { kind: string; label: string; subject: string; endpoint: string };
       posts.push(op);
@@ -41,7 +41,7 @@ async function open(notification_key: string | null = KEY) {
   });
   const [{ Notify }, session, { useRings }, { ProofAsked }] = await Promise.all([import("./Notify"), import("../shell/session"), import("../shell/rings"), import("../shell/proof")]);
   const Page = () => { useRings("a"); return <><Notify /><ProofAsked /></>; };
-  session.present({ person: { id: "a", name: "Ines" }, operator: false });
+  session.present({ person: { id: "a", name: "Ines" } });
   el = document.body.appendChild(document.createElement("div"));
   await act(async () => (root = createRoot(el)).render(<QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}><Page /></QueryClientProvider>));
   return session;

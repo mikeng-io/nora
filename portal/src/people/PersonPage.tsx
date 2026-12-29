@@ -25,7 +25,7 @@ import { first, NotThere, Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { Arches } from "../shell/icons";
 import { ThreadLinks } from "../threads/ThreadLinks";
-import { noMap, NotYet } from "./parts";
+import { noMap, UnservedParts } from "./parts";
 import { StatisticsComing } from "./StatisticsComing";
 
 /** The last days come after the rest of the page, and so does what draws them. */
@@ -133,7 +133,7 @@ export function PersonPage({ id }: { id: string }) {
               )}
             </div>
           </div>
-          <NotYet parts={[[coming.error, "circle.coming"]]} />
+          <UnservedParts parts={[[coming.error, "circle.coming"]]} />
         </>
       )}
     </div>

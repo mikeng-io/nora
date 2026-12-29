@@ -4,7 +4,7 @@ import { metres } from "../../circle/movement";
 import { PLACES, STATIONS, WAYS } from "../../circle/sampleCity";
 import { nowMs } from "../../now";
 import type { components } from "../contract.gen";
-import type { LngLat, MapPlace, Person } from "../proposed";
+import type { LngLat, MapPlace, Person } from "../types";
 import { ago, people, roomRef, rooms, UNIT } from "./common";
 import { quiet, sampleState } from "./state";
 

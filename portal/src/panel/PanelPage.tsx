@@ -1,4 +1,4 @@
-import { CatchBoundary, Link, Navigate, useNavigate } from "@tanstack/react-router";
+import { CatchBoundary, Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Search } from "lucide-react";
 import type { ReactNode } from "react";
@@ -21,9 +21,10 @@ import { Behaviour } from "./Behaviour";
 import { Connection } from "./Connection";
 import { Connections } from "./Connections";
 import { Instance } from "./Instance";
+import { panelLink, PanelNavigate, usePanelNavigate } from "./link";
 import type { PageName } from "./names";
 import { Overview } from "./Overview";
-import { addressOf, calledOf, onIt, usePages } from "./pages";
+import { calledOf, onIt, usePages } from "./pages";
 import { Head } from "./parts";
 import { RoomPage } from "./Room";
 import { SetUp } from "./SetUp";
@@ -40,9 +41,9 @@ type Shown = { page: PageName | undefined; item?: string | undefined };
 function Page({ page, item }: Shown) {
   const { managed, places, told, setup, steps, holds, pages } = usePages(), of = calledOf(places);
   const [{ group }, show] = useView(), within = { group, onGroup: (to: string) => show({ group: to, platform: undefined }) };
-  const go = useNavigate();
+  const go = usePanelNavigate();
   /** One person has one address, and so has the list of them, which keeps what it was narrowed to. */
-  const toPeople = (who: string | null, search: { group?: string } = {}) => void go({ to: (who ? `${addressOf("people")}/${encodeURIComponent(who)}` : addressOf("people")) as never, search: search as never, replace: true, viewTransition: false, resetScroll: false });
+  const toPeople = (who: string | null, search: { group?: string } = {}) => void go(panelLink("people", who ?? undefined), { search, replace: true, viewTransition: false, resetScroll: false });
   if (page === undefined) return <NoPage />;
   if (!pages) return <Area of={of}><Waiting what={p("panel")} like="page" /></Area>;
   if (managed.isSuccess && !places.length) return <Area name={page} of={of}><Nobody /></Area>;
@@ -50,7 +51,7 @@ function Page({ page, item }: Shown) {
   if (!pages.length) return <Area name={page} of={of}><Head title={p(`page.${page}`)} /><Held read={managed} what={t("read.managed")}>{() => null}</Held></Area>;
   // It is there also once no step is left, so that how it ended can be read.
   if (page === "set-up" && holds) return <Steps read={steps} of={of}>{(items) => <SetUp steps={items} item={item} told={told} pages={pages} places={places} />}</Steps>;
-  if (!pages.includes(page)) return page === "overview" ? <Navigate to={addressOf(pages[0]!) as never} replace viewTransition={false} /> : <NoPage />;
+  if (!pages.includes(page)) return page === "overview" ? <PanelNavigate to={panelLink(pages[0]!)} replace viewTransition={false} /> : <NoPage />;
   const draws: Record<Exclude<PageName, "set-up">, () => ReactNode> = {
     overview: () => <Overview places={places} told={told} pages={pages} steps={steps} />,
     people: () => <ManagePage key="people" view="people" group={group} onGroup={(to) => toPeople(null, { group: to })} who={item} onWho={(to) => toPeople(to)} />, rooms: () => (item === "new" || item === "new-group" ? <AddPage key={item} what={item} on={setup && setup.connections.filter((c) => c.state !== "off").map((c) => c.id)} /> : item ? <RoomPage id={item} /> : <ManagePage key="rooms" view="rooms" {...within} />),

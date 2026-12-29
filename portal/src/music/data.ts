@@ -3,7 +3,7 @@ import { infiniteQueryOptions, queryOptions } from "@tanstack/react-query";
 import { acted, api, read, SignedOut, type Schemas } from "../api/client";
 import type { paths } from "../api/contract.gen";
 import { sampled } from "../api/demo";
-import type { Act, Read } from "../api/proposed";
+import type { Act, Read } from "../api/types";
 import { sampleSound } from "../api/sample/music";
 import { samplePicture } from "../api/sample/pictures";
 import { settled, submit, type Asked } from "../api/submit";

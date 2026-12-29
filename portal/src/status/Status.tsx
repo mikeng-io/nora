@@ -1,5 +1,4 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { ArrowRight, AudioLines, BrainCircuit, ChevronDown, FileText, Headphones, Image, KeyRound, MapPin, MessageCircle, Mic, Monitor, Moon, Wrench, type LucideIcon } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import type { Schemas } from "../api/client";
@@ -7,6 +6,7 @@ import { q } from "../api/queries";
 import { Brand } from "../gate/Brand";
 import { parts as joined, t } from "../i18n";
 import { useNow } from "../now";
+import { PanelLink } from "../panel/link";
 import { useManages } from "../shell/session";
 import { Waiting } from "../shell/states";
 import { still } from "../thread/pace";
@@ -76,7 +76,7 @@ export function PartMark({ id }: Pick<HealthPart, "id">) { const on = platformOf
 /** How a part is now, in words, and for how long where that is known. */
 export function howLong(part: HealthPart, past: Past | null | undefined, now: number) { const since = begun(part, past), stand = standOf(part), is = word(stand); return since === null || yet(part) ? is : s(stand === "needs_you" ? "for.needs_you" : "for", { is, time: lasted(now - since) }); }
 /** The way to where it is let in again, beside what says that somebody has to. */
-const Again = ({ mend }: { mend: Mend | null }) => mend && <Link to={mend.to as never} className="mend" viewTransition>{mend.does}<ArrowRight className="i" aria-hidden="true" /></Link>;
+const Again = ({ mend }: { mend: Mend | null }) => mend && <PanelLink to={mend.to} className="mend" viewTransition>{mend.does}<ArrowRight className="i" aria-hidden="true" /></PanelLink>;
 /** What a part is now, and for how long where that is known. */
 function Now({ part, past, now, mend }: { part: HealthPart; past?: Past | null | undefined; now: number; mend: Mend | null }) {
   const means = meaning(part, !!mend);
