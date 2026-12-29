@@ -1,10 +1,11 @@
 """Share GPT Image request formatting across authentication lanes. Forward the prompt directly
 so a text model cannot rewrite it. References remain custody bytes, never external URLs. Only a
-decoded PNG result is ok; a missing, malformed or wrong-format one is unavailable.
+PNG, or a GIF that moves, is ok; a missing, malformed or wrong-format one is unavailable.
 """
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import json
 import logging
@@ -20,6 +21,7 @@ from nora.domain.ports import (
     ReferenceResolver,
 )
 from nora.domain.usage import measured
+from nora.infra.animation import gif_kind
 
 from .xai_adapter import _hex_handle, _reference_limit
 
@@ -31,7 +33,6 @@ _PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 GPT_IMAGE_MAX_REFERENCE_IMAGES = 16
 #: The API takes `frame_count` 2..16 for GIF output (gpt-image-2.6 onward).
 GPT_IMAGE_MAX_GIF_FRAMES = 16
-_GIF_MAGIC = (b"GIF87a", b"GIF89a")
 
 # ponytail: `ImageSize.tier` is not mapped;
 # the output may ignore even the size asked for, so a tier knob would
@@ -180,7 +181,7 @@ class GptImageGenerator:
         except (aiohttp.ClientError, TimeoutError):
             return self._unavailable("down")
         if status == 200:
-            return self._read_image(body, gif=bool(gif_frames))
+            return await self._read_image(body, gif=bool(gif_frames))
 
         try:
             parsed: object = json.loads(body)
@@ -205,7 +206,7 @@ class GptImageGenerator:
             return self._unavailable("bad_request")
         return self._unavailable("down")
 
-    def _read_image(self, body: bytes, *, gif: bool) -> ImageResult:
+    async def _read_image(self, body: bytes, *, gif: bool) -> ImageResult:
         try:
             response = json.loads(body)
         except ValueError:
@@ -229,7 +230,10 @@ class GptImageGenerator:
             raw = base64.b64decode(b64, validate=True)
         except ValueError:
             return self._unavailable("bad_response")
-        if not raw.startswith(_GIF_MAGIC if gif else _PNG_MAGIC):
+        if gif and (kind := await asyncio.to_thread(gif_kind, raw)) != "animated":
+            log.warning("%s: a GIF was asked for and the answer is %s", self.provider, kind)
+            return self._unavailable("bad_response")
+        if not gif and not raw.startswith(_PNG_MAGIC):
             return self._unavailable("bad_response")
         media_type = "image/gif" if gif else "image/png"
         return ImageResult(

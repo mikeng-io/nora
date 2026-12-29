@@ -9,6 +9,7 @@ links:
   - {to: docs/design/media/custody.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/platform/README.md, rel: uses}
 ---
 
 # Generation
@@ -28,6 +29,11 @@ intended person, Nora asks. When an edit depends on a supplied photo, the photo
 first passes through the real [read lane](reading.md); it is never imagined from
 a filename or the chat around it. Time, timezone and place visible in a picture
 come from the turn's actual situation, written out for the image model.
+
+A picture may be asked for as an animation. The result is one only when every
+frame of the GIF decodes and at least two differ; anything else is unavailable.
+The GIF is what is held, and the [platform layer](../platform/README.md#outbound)
+gives each platform the form it plays.
 
 ## Video
 
