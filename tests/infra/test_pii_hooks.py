@@ -111,16 +111,14 @@ def repo(tmp_path: Path) -> Repo:
     r = Repo(work, env)
     r.git("init", "-q", "-b", "main")
     for rel in (
-        "scripts/pii_scan.py",
-        "scripts/pii_cjk_fold.py",
-        "scripts/check_commit_subject.py",
-        ".githooks/pre-commit",
-        ".githooks/commit-msg",
-        ".githooks/pre-push",
+        "scripts/pii_scan.py", "scripts/pii_cjk_fold.py", "scripts/check_commit_subject.py",
+        ".githooks/pre-commit", ".githooks/commit-msg", ".githooks/pre-push",
         ".githooks/pii-allowlist.txt",
     ):
         (work / rel).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(ROOT / rel, work / rel)
+    shutil.copytree(ROOT / "scripts/pii", work / "scripts/pii",
+                    ignore=shutil.ignore_patterns("__pycache__"))
     r.git("config", "core.hooksPath", ".githooks")
     # the scaffold is committed around the hooks: fifty fixtures each running
     # every hook over the scanner's own source is CPU the rest of the suite

@@ -35,7 +35,7 @@ COPY --from=ghcr.io/astral-sh/uv:0.13.4@sha256:9f130421e930bfbdc563c00740466603f
 # computerd in its own venv, so a project's `pip install` can never break the
 # thing that answers Nora. Root-owned: commands run as their room's own
 # user and cannot replace it.
-COPY requirements.txt computerd.py /opt/computerd/
+COPY requirements.txt computerd.py computer_common.py computer_proc.py computer_browser.py computer_http.py /opt/computerd/
 RUN python3 -m venv /opt/computerd/venv \
     && /opt/computerd/venv/bin/pip install --no-cache-dir --require-hashes \
         -r /opt/computerd/requirements.txt

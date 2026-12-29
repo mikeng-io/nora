@@ -14,7 +14,7 @@ set -euo pipefail
 
 TOPLEVEL="$(git rev-parse --show-toplevel)"
 SCANNER="$TOPLEVEL/scripts/pii_scan.py"
-for p in "$TOPLEVEL/scripts" "$SCANNER" "$TOPLEVEL/scripts/pii_cjk_fold.py"; do
+for p in "$TOPLEVEL/scripts" "$SCANNER" "$TOPLEVEL/scripts/pii" "$TOPLEVEL/scripts/pii_cjk_fold.py"; do
   if [ -L "$p" ]; then
     echo "pre-commit: $p is a symlink - refusing to run a scanner that may not be this repo's" >&2
     exit 1
