@@ -23,8 +23,6 @@ from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, Grap
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
 
-_NOT_ABOUT = tuple(kind for kind in get_args(EdgeType) if kind != "about")
-
 
 def adjacent_ids(
     unit: str,
@@ -35,12 +33,8 @@ def adjacent_ids(
     *,
     selected: bool = False,
     talks: bool = False,
-) -> sa.Select[Any]:
-    """The links of `keys`: the newest of each row before the second newest of any, so that no hub
-    spends the bound of all. With `talks`, what cites a message is a link of its talk, and a message
-    comes with the link of its talk."""
+) -> sa.Select[Any] | sa.CompoundSelect[Any]:
     c = EDGE.c
-    at = sa.func.coalesce(c.occurred_at, c.asserted_at)
     # A sighting is read beside its item. Its person may have hundreds, which would spend the
     # edge budget of every read that starts from them.
     filters = [c.unit == unit, not_about_sighting(c)]
@@ -49,84 +43,88 @@ def adjacent_ids(
     if time.system_at is None:
         filters.append(c.state == "live")
     if time.event_ceiling is not None:
-        filters.append(at <= time.event_ceiling)
+        filters.append(sa.func.coalesce(c.occurred_at, c.asserted_at) <= time.event_ceiling)
     if time.seed_window is not None:
         # Apply the retrieval window before a high-degree pointer spends the
         # edge budget on its dated item index. Other graph relations may span it.
         item_index = sa.and_(c.type == "about", c.writer == "SqlCognitiveGraph")
+        at = sa.func.coalesce(c.occurred_at, c.asserted_at)
         in_window = at.between(time.seed_window.since, time.seed_window.until)
         filters.append(sa.or_(~item_index, in_window))
+    if talks:
+        return _context_links(unit, keys, time, cap, filters)
+    # Keep the endpoints with the bounded edge keys. Reading them in a second
+    # join lets the planner hash the entire edge table for a small frontier.
+    adjacent = sa.select(c.id, c.src_id, c.dst_id).where(*filters)
+    by_source = adjacent.where(c.src_id.in_(keys)).limit(cap + 1)
+    by_target = adjacent.where(c.dst_id.in_(keys))
+    if selected:
+        # Only grades affect a selected target without a selected source.
+        # Other incoming relations between selected rows are already in by_source.
+        by_target = by_target.where(c.type == "grades")
+    by_target = by_target.limit(cap + 1)
+    return sa.union(by_source, by_target).order_by("id").limit(cap + 1)
+
+
+def _context_links(
+    unit: str, keys: tuple[str, ...], time: GraphReadTime, cap: int, filters: list[Any],
+) -> sa.Select[Any]:
+    """The newest link of each of `keys` before the second of any: no hub spends all places."""
+    # What cites a message is a link of its talk, and a message comes with that talk.
+    c, said = EDGE.c, EDGE.alias("said")
+    at, dated = sa.func.coalesce(c.occurred_at, c.asserted_at), c.occurred_at.is_not(None)
+    made_of, member = (sa.and_(e.type == "cites", e.writer == "SqlExchanges") for e in (c, said.c))
+    member = sa.and_(member, said.c.unit == unit, said.c.state == "live")
+    if until := time.event_ceiling or time.system_at:
+        member &= sa.func.greatest(said.c.occurred_at, said.c.asserted_at) <= until
     anchors = sa.func.unnest(sa.bindparam(None, [*keys], ARRAY(sa.Text))).table_valued(
         sa.column("key", sa.Text)).render_derived(name="adjacent_keys")
-    about, dated = c.type == "about", c.occurred_at.is_not(None)
+    to = c.dst_id == anchors.c.key
     parts = []
-    for end in (c.src_id, c.dst_id):
-        # Only grades affect a selected target without a selected source.
-        # Other incoming relations between selected rows are already in the links from them.
-        only = [c.type == "grades"] if selected and end is c.dst_id else []
-        if talks and end is c.src_id:
-            only.append(~_own_message(c))
-        # Very many dated links lead to a hub. They are read by themselves, so that the index by
-        # time ends the read after the newest.
-        for mine, by in ((sa.true(), at),) if end is c.src_id else (
-                (sa.and_(about, dated), c.occurred_at), (sa.and_(about, ~dated), c.asserted_at),
-                (c.type.in_(_NOT_ABOUT), at)):
-            links = sa.select(c.id, c.src_id, c.dst_id, by.label("at")).where(
-                *filters, *only, end == anchors.c.key, mine,
-            ).order_by(by.desc(), c.id.desc()).limit(cap + 1).lateral()
-            parts.append(sa.select(anchors.c.key, links).select_from(
-                sa.join(anchors, links, sa.true())))
-    said = EDGE.alias("said")
-    if talks:
-        links = sa.select(c.id, c.src_id, c.dst_id, at.label("at")).select_from(
-            sa.join(EDGE, said, (said.c.unit == c.unit) & (said.c.dst_id == c.dst_id)),
-        ).where(*filters, c.type == "cites", ~_own_message(c), _own_message(said.c),
-                said.c.src_id == anchors.c.key).order_by(
-            at.desc(), c.id.desc()).limit(cap + 1).lateral()
+    # Very many dated links lead to a hub: read by themselves, the index by time ends their read.
+    for source, by, *which in (
+        (EDGE, at, c.src_id == anchors.c.key, ~made_of),
+        (EDGE, c.occurred_at, to, c.type == "about", dated),
+        (EDGE, c.asserted_at, to, c.type == "about", ~dated),
+        (EDGE, at, to, c.type.in_(sorted({*get_args(EdgeType)} - {"about"}))),
+        (sa.join(EDGE, said, said.c.dst_id == c.dst_id), at,
+         said.c.src_id == anchors.c.key, member, c.type == "cites", ~made_of),
+    ):
+        links = sa.select(c.id, c.src_id, c.dst_id, by.label("at")).select_from(source).where(
+            *filters, *which).order_by(by.desc(), c.id.desc()).limit(cap + 1).lateral()
         parts.append(sa.select(anchors.c.key, links).select_from(
             sa.join(anchors, links, sa.true())))
-    # The endpoints stay with the bounded edge keys. Reading them in a second join lets the
-    # planner hash the entire edge table for a small frontier.
     found = sa.union(*parts).subquery("adjacent").c
     ranked = sa.select(found.id, found.src_id, found.dst_id, sa.func.row_number().over(
         partition_by=found.key, order_by=(found.at.desc(), found.id.desc())).label("turn"),
     ).subquery("adjacent_turns").c
-    turn = sa.func.min(ranked.turn).label("turn")
-    chosen = sa.select(ranked.id, ranked.src_id, ranked.dst_id, turn).group_by(
-        ranked.id, ranked.src_id, ranked.dst_id).order_by(turn, ranked.id).limit(cap + 1)
-    if not talks:
-        return chosen
-    # The link of the talk stands right before the one that led to its message, so that the bound
-    # never parts them.
-    place = 2 * sa.func.row_number().over(order_by=(chosen.selected_columns.turn, ranked.id))
-    near = chosen.add_columns(place.label("place")).cte("adjacent_links")
-    own = sa.select(
-        said.c.id, said.c.src_id, said.c.dst_id, (near.c.place - 1).label("turn"),
-    ).select_from(sa.join(
-        near, said, said.c.dst_id == sa.any_(array([near.c.src_id, near.c.dst_id])),
-    )).where(said.c.unit == unit, said.c.state == "live", _own_message(said.c))
-    both = sa.union_all(sa.select(
-        near.c.id, near.c.src_id, near.c.dst_id, near.c.place.label("turn")), own).subquery().c
+    # A talk's link stands right before the one that led to its message: no bound parts them.
+    turn = sa.func.min(ranked.turn)
+    near = sa.select(
+        ranked.id, ranked.src_id, ranked.dst_id,
+        (2 * sa.func.row_number().over(order_by=(turn, ranked.id))).label("turn"),
+    ).group_by(ranked.id, ranked.src_id, ranked.dst_id).order_by(turn, ranked.id).limit(
+        cap + 1).cte("adjacent_links")
+    talks = sa.select(said.c.id, said.c.src_id, said.c.dst_id, near.c.turn - 1).select_from(
+        sa.join(near, said, said.c.dst_id == sa.any_(array([near.c.src_id, near.c.dst_id]))),
+    ).where(member)
+    both = sa.union_all(sa.select(near), talks).subquery().c
     turn = sa.func.min(both.turn).label("turn")
     return sa.select(both.id, both.src_id, both.dst_id, turn).group_by(
         both.id, both.src_id, both.dst_id).order_by(turn, both.id).limit(cap + 1)
 
 
-def _own_message(edge: Any) -> sa.ColumnElement[bool]:
-    """A talk's link to a message it is made of."""
-    return sa.and_(edge.type == "cites", edge.writer == "SqlExchanges")
-
-
 async def adjacent_structure(
-    conn: AsyncConnection, unit: str, keys: sa.Select[Any], cap: int,
+    conn: AsyncConnection, unit: str, keys: sa.Select[Any] | sa.CompoundSelect[Any], cap: int,
     time: GraphReadTime | None = None,
 ) -> tuple[tuple[str, ...], dict[str, RowRoute], dict[str, tuple[Mapping[str, Any], bool]]]:
     candidates = keys.cte("adjacent_graph_edges").prefix_with("MATERIALIZED", dialect="postgresql")
+    turn = candidates.c.get("turn", candidates.c.id)
     endpoints = sa.select(candidates.c.src_id, candidates.c.dst_id).order_by(
-        candidates.c.turn, candidates.c.id,
+        turn, candidates.c.id,
     ).limit(cap).cte("adjacent_graph_endpoints")
     wanted = sa.union(
-        sa.select(candidates.c.id.label("key"), candidates.c.turn),
+        sa.select(candidates.c.id.label("key"), turn.label("turn")),
         sa.select(endpoints.c.src_id, sa.null()),
         sa.select(endpoints.c.dst_id, sa.null()),
     ).subquery()

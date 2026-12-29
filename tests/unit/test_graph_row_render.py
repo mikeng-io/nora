@@ -491,3 +491,19 @@ def test_neither_a_name_nor_the_words_of_a_message_make_another_its_speaker(line
 def test_a_line_whose_message_is_not_there_is_left_out():
     text = render_graph_row(_talk("B: Kept\nC: Withdrawn", "ben", None), **RENDER)
     assert "ben: “Kept”" in text and "Withdrawn" not in text
+
+
+def test_who_sent_only_a_picture_without_words_stays_named():
+    row = replace(_talk("B: Look\nC: ", "ben", "cat"), identities=(
+        RetrievedIdentity("ben", "participant"), RetrievedIdentity("cat", "participant")))
+    text = render_graph_row(row, **RENDER)
+    assert "ben: “Look”" in text and "Participant cat" in text and "Participant ben" not in text
+
+
+def test_a_talk_whose_lines_and_speakers_do_not_match_is_shown_without_speakers():
+    row = replace(_talk("B: Kept\nC: Also “so”", "ben"), identities=(
+        RetrievedIdentity("ben", "participant"),))
+    assert render_graph_row(row, **RENDER) == render_graph_row(
+        replace(row, speakers=()), **RENDER)
+    assert "Participant ben" in render_graph_row(row, **RENDER)
+    assert "“Kept” “Also “so””" in render_graph_row(row, **RENDER)

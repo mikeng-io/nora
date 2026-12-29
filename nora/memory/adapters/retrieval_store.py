@@ -21,6 +21,7 @@ from nora.memory.adapters.query_engine_matches import (
     exact_matches,
     exchange_rows,
     ranked_matches,
+    stands_for_messages,
     time_matches,
 )
 from nora.memory.adapters.query_engine_ranges import deed_candidates, settled_candidates
@@ -330,9 +331,10 @@ class _EngineRetrieval:
         if not links.values:
             return {anchor: Candidates(cause=cause) for anchor in frontier}
         # In a context a message is its talk: what leads to the one leads to the other.
-        talks = {edge.target: rows[edge.source] for link in links.values
+        talks = {edge.target: talk for link in links.values
                  if self._context_read and (edge := link.edge) and edge.type == "cites"
-                 and edge.source in rows and rows[edge.source].source == "graph_exchange"}
+                 and (talk := rows.get(edge.source)) and talk.source == "graph_exchange"
+                 and stands_for_messages(self._read, talk)}
         by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
         # A conversation meets a learned skill only through its skill catalogue.
         whole_unit = self._read._audience is not None and self._read._audience.scope.whole_unit
@@ -349,6 +351,7 @@ class _EngineRetrieval:
                     or start not in rows
                     or other in seen
                     or other not in rows
+                    or (self._context_read and rows[start].unavailable)
                     or rows[other].state in _INACTIVE
                     or (rows[other].part == SKILL_PART and not whole_unit)
                     or rows[other].part == SIGHTING_PART  # Read beside its item.
@@ -360,10 +363,14 @@ class _EngineRetrieval:
                     continue
                 if rows[start].pointer is None or (
                     edge.target == start and edge.type == "about"
-                    and (rows[other].kind in ("claim", "intention", "aggregate")
+                    and (rows[other].kind in ("claim", "intention")
+                         or (self._context_read and rows[other].kind == "aggregate")
                          or (start in self._identity_seeds and rows[other].kind == "item"))
                 ):
-                    by_anchor[start].add(other)
+                    if self._context_read and rows[other].unavailable:
+                        cause = cause or rows[other].unavailable  # Kept back, and told so.
+                    else:
+                        by_anchor[start].add(other)
         return {
             anchor: self._candidates(
                 tuple(
@@ -371,7 +378,8 @@ class _EngineRetrieval:
                         (rows[key] for key in neighbours),
                         key=lambda row: (
                             # A context takes the newest whatever its kind.
-                            not self._context_read and row.kind == "item",
+                            not self._context_read
+                            and row.kind not in ("claim", "entity", "aggregate"),
                             -row.event_time.timestamp() if row.event_time else 0,
                             row.graph_id,
                         ),

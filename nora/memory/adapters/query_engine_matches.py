@@ -423,6 +423,12 @@ async def ranked_matches(
     return tuple(told.rows[:limit]), complete
 
 
+def stands_for_messages(read: SqlGraphRead, talk: GraphRow) -> bool:
+    """A talk takes the place of its messages only where this reader may read it itself."""
+    return (talk.unavailable is None and not talk.deleted_source and talk.state not in _INACTIVE
+            and read._time.admits_seed(talk.event_time))
+
+
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:
     """Resolve only exchange citations of messages already admitted by the read."""
     if not members:
@@ -437,7 +443,7 @@ async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[st
     async with asyncio.timeout_at(read._deadline):
         links = dict((await read._conn.execute(statement)).tuples().all())
         rows, _ = await _admitted(read, tuple(dict.fromkeys(links.values())))
-        available = {row.graph_id: row for row in rows if read._time.admits_seed(row.event_time)}
+        available = {row.graph_id: row for row in rows if stands_for_messages(read, row)}
     return {member: available[key] for member, key in links.items() if key in available}
 
 

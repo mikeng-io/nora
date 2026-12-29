@@ -3,7 +3,7 @@
 import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from itertools import batched
+from itertools import batched, chain
 from time import monotonic
 from typing import Any, cast
 from uuid import UUID
@@ -25,7 +25,7 @@ from nora.memory.adapters.query_engine_ranges import (
     enrichment_keys,
     occurrence_counts,
 )
-from nora.memory.adapters.query_engine_rows import handoff_note_revoked
+from nora.memory.adapters.query_engine_rows import _as_of, handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
@@ -290,17 +290,24 @@ async def _speakers(
     read: SqlGraphRead, base: Mapping[str, GraphRow],
 ) -> dict[str, tuple[str | None, ...]]:
     """Who said each line of the talks, by the IDs of their messages and never by the text."""
+    # At a clock as the messages stood then, and of nobody where no version tells how one stood.
     talks = {key: tuple((row.image or {}).get("members") or ()) for key, row in base.items()
              if row.source == "graph_exchange" and not row.deleted_source}
     if not any(talks.values()):
         return {}
-    m = MESSAGES.c
-    said = {row.graph_id: "nora" if row.is_nora else row.person_id or sender_handle(row.sender_id)
-            for row in await read._conn.execute(sa.select(
-                m.graph_id, m.is_nora, m.person_id, m.sender_id,
-            ).where(m.unit == read.unit, m.hidden_at.is_(None),
-                    m.graph_id.in_(sorted({key for keys in talks.values() for key in keys}))))}
-    return {talk: tuple(said.get(key) for key in keys) for talk, keys in talks.items()}
+    wanted = sorted({key for keys in talks.values() for key in keys})
+    m, at = MESSAGES.c, read._time.event_ceiling or read._time.system_at
+    image = sa.func.jsonb_build_object(*chain.from_iterable(
+        (name, m[name]) for name in ("is_nora", "person_id", "sender_id", "hidden_at")))
+    messages = sa.select(m.graph_id, image.label("image"), sa.literal("live").label("op")).where(
+        m.unit == read.unit, m.graph_id.in_(wanted),
+    ) if at is None else _as_of(at, "messages", read.unit, wanted)
+    said = {row.graph_id: None if row.op == "delete" or row.image["hidden_at"] is not None
+            else "nora" if row.image["is_nora"]
+            else row.image["person_id"] or sender_handle(row.image["sender_id"])
+            for row in await read._conn.execute(messages)}
+    return {talk: tuple(said.get(key) for key in keys) for talk, keys in talks.items()
+            if at is None or said.keys() >= set(keys)}
 
 
 async def _deed_details(

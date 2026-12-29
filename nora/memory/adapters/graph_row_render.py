@@ -3,6 +3,7 @@
 import re
 from collections.abc import Iterable, Mapping, Sequence, Set
 from datetime import UTC, datetime
+from itertools import groupby
 from typing import Any
 
 from nora.agent.egress import LOCATION_WITHHELD, mask_coordinates, text_fragments
@@ -342,9 +343,6 @@ def _aggregate_details(data: Mapping[str, object], now: datetime) -> str:
     return _sentences(parts)
 
 
-_INNER_QUOTES = str.maketrans("“”", '""')
-
-
 def _aggregate(row: RetrievedRow, now: datetime) -> str:
     if row.source == "intention_verdict":
         return _outcome(row, now)
@@ -378,7 +376,9 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
             parts.append("Needs answer")
         return _sentences(parts)
     if row.source == "graph_exchange":
-        kind, text = "Exchange", _spoken(row)
+        kind, text = "Exchange", " ".join(
+            (f"{who}: " if who else "") + " ".join(f"“{line}”" for _, line in said)
+            for who, said in groupby(_lines(row), key=lambda spoken: spoken[0]))
     else:
         topic = str(data.get("kind") or row.source or "summary")
         kind = {"colocation": "Time together", "daybook": "Daily summary",
@@ -408,24 +408,18 @@ def _aggregate(row: RetrievedRow, now: datetime) -> str:
     return _sentences((kind, text))
 
 
-def _spoken(row: RetrievedRow) -> str:
-    """The lines of a talk, with who speaks where that changes."""
+def _lines(row: RetrievedRow) -> list[tuple[str | None, str]]:
+    """The lines of a talk that have words, each with who said it if that is known of all."""
     # The exchange writer frames messages within a recorded interval. An unframed
     # excerpt may itself contain a colon, so do not guess a speaker from punctuation.
     lines = str(row.content or "").splitlines()
     if row.valid_from and row.valid_to:
         lines = [re.sub(r"^[^:\n]{0,80}: ", "", line, count=1) for line in lines]
     if len(row.speakers) != len(lines):
-        return " ".join(f"“{line}”" for line in lines if line)
-    parts, last = [], None
-    for speaker, line in zip(row.speakers, lines, strict=True):
-        if speaker is None or not line:
-            continue
-        # No message can end its own quotation and go on as somebody else.
-        said = f"“{line.translate(_INNER_QUOTES)}”"
-        parts.append(said if speaker == last else f"{speaker}: {said}")
-        last = speaker
-    return " ".join(parts)
+        return [(None, line) for line in lines if line]
+    # No message can end its own quotation and go on as somebody else.
+    return [(speaker, line.replace("“", '"').replace("”", '"'))
+            for speaker, line in zip(row.speakers, lines, strict=True) if speaker and line]
 
 
 def _relation(source: str, verb: str, target: str) -> str:
@@ -547,8 +541,9 @@ def _line(
     parts = [*_guarded(row, room, dm_rooms, main)]
     if row.room_id and row.origin_room not in dm_rooms:
         parts.append(room_words(room_handle(row.room_id)))
+    spoke = {who for who, _ in _lines(row)} if row.source == "graph_exchange" else ()
     for identity in sorted(row.identities, key=lambda i: (i.role, i.id or "")):
-        if (identity.role == "author" and row.source == "messages") or identity.id in row.speakers:
+        if (identity.role == "author" and row.source == "messages") or identity.id in spoke:
             continue
         parts.append(role_words(identity.role, identity.id))
     if row.state not in ("live", "admitted") and row.kind != "intention":

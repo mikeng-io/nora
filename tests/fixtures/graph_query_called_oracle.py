@@ -82,23 +82,25 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
     assert seeds["lexical"].cause == ("lexical_breadth" if lexical_breadth else None)
     assert seeds["vector"].cause == ("vector_candidates" if vector_breadth else None)
     ranked = tuple(dict.fromkeys((*seeds["exact"].ids, *_joined(lex_ids, vec_ids))))
-    saturated = len(ranked) >= bounds.rows
+    context = result.claims is not None
+    if context:
+        # What is shown beside the read, and what its links lead to, takes no place of a search.
+        elsewhere = {row.graph_id for row in result.claims.rows} | {
+            row.graph_id for row in result.rows if row.distance}
+        ranked = tuple(key for key in ranked if key not in elsewhere)
+    found = tuple(row.graph_id for row in result.rows if not row.distance)
+    saturated = len(ranked) > len(found) if context else len(ranked) >= bounds.rows
     if saturated:
-        # The search has its best rows and at least half of the places the exact seeds left; the
-        # rest went to what links lead to.
-        linked_to = {row.graph_id for row in result.rows if row.distance}
-        found = [row.graph_id for row in result.rows if not row.distance]
-        assert found == [key for key in ranked if key not in linked_to][:len(found)], result
-        named = len(seeds["exact"].ids)
-        assert len(found) >= bounds.rows - (bounds.rows - named) // 2, result
         assert len(result.rows) == bounds.rows, result
+        assert found == ranked[:len(found) if context else bounds.rows], result
+        assert len(found) >= bounds.rows // 2, result
         assert "rows" in result.limits and result.status == "partial", result
         _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh_reads)
         if linked is not None:
             assert any(linked in candidate.ids for frontier in walk_frontiers
                        for candidate in frontier.values()), (linked, walk_frontiers)
-            beside = result.claims.rows if result.claims else ()
-            assert linked in {row.graph_id for row in (*result.rows, *beside)}, (linked, result)
+            shown = {row.graph_id for part in (result, result.claims) if part for row in part.rows}
+            assert (linked in shown) is context, (linked, result)
     return result, saturated
 
 

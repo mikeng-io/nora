@@ -16,6 +16,8 @@ from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_rows
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.query_engine_load import _speakers
+from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from nora.persons import Persons
 from tests.infra.test_item_registration import _FixedRevisions
@@ -48,14 +50,15 @@ class _Talk:
             person_id=who if who in (BEN, CAT) else None,
             delivery_status=DeliveryStatus.SENT)
 
-    async def shown(self, ceiling: datetime | None = None) -> str:
+    async def shown(self, ceiling: datetime | None = None, as_of: datetime | None = None) -> str:
         async with self.scenario.engine.connect() as conn:
             talk = await conn.scalar(sa.select(GRAPH_EXCHANGE.c.graph_id).where(
                 GRAPH_EXCHANGE.c.state == "live"))
+        now = await self.scenario.now()
         result = await self.scenario.service().retrieve(
             READ, RetrievalAnchors((talk,)), RetrievalBounds(
-                0, 1, 5, self.start, datetime.now(UTC), ceiling))
-        return render_graph_rows(result.rows, now=datetime.now(UTC), dm_rooms=frozenset(),
+                0, 1, 5, self.start, now, ceiling), as_of=as_of, now=now)
+        return render_graph_rows(result.rows, now=now, dm_rooms=frozenset(),
                                  reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, None))
 
 
@@ -83,7 +86,7 @@ async def test_each_line_is_of_who_sent_it_whatever_name_they_gave(talk):
 async def test_an_edited_line_stays_with_who_said_it_and_is_gone_at_a_clock_before(talk):
     await talk.say(BEN, "I can sign off")
     edited = await talk.say(CAT, "I can test")
-    before = datetime.now(UTC)
+    before = await talk.scenario.now()
     await talk.store.append_edit(message_id=edited, message=replace(
         talk.message(CAT, "I can only test"), timestamp=int(before.timestamp() * 1000) + 1))
 
@@ -112,3 +115,43 @@ async def test_a_line_that_was_taken_back_shifts_no_other_to_its_speaker(talk, h
     assert "Taken back" not in shown and "cat" not in shown
     if how == "forgotten":
         assert "ben: “I can sign off” nora: “Noted”" in shown
+
+
+@pytest.mark.parametrize("clock", ["ceiling", "as_of"])
+async def test_a_clock_names_nobody_who_was_linked_only_later(talk, clock):
+    said = await talk.say("guest", "I can sign off")
+    before = await talk.scenario.now()
+    await talk.store.set_person_id(row_id=said, person_id=BEN)
+
+    assert "ben: “I can sign off”" in await talk.shown()
+    then = await talk.shown(**{clock: before})
+    assert f"{sender_handle('account-of-guest')}: “I can sign off”" in then and "ben:" not in then
+
+
+async def _who(talk, *members: str, ceiling: datetime | None = None):
+    """What the messages say of a talk that claims to be made of `members`."""
+    now = await talk.scenario.now()
+    row = GraphRow(UNIT, "talk", "aggregate", "graph_exchange", "live", now,
+                   image={"members": list(members)})
+    async with talk.scenario.service()._reader.open_retrieval(
+        READ, frozenset(), None, RetrievalBounds(0, 1, 5, talk.start, now, ceiling), now,
+    ) as read:
+        return (await _speakers(read._read, {"talk": row})).get("talk")
+
+
+async def test_only_a_message_that_is_there_has_a_speaker(talk):
+    kept, hidden = await talk.say(BEN, "Kept"), await talk.say(CAT, "Hidden")
+    m, stood = MESSAGES.c, await talk.scenario.now()
+    async with talk.scenario.engine.begin() as conn:
+        keys = [await conn.scalar(sa.select(m.graph_id).where(m.id == row))
+                for row in (kept, hidden)]
+        assert await _who(talk, *keys) == (BEN, CAT)
+        await conn.execute(sa.update(MESSAGES).where(m.id == hidden).values(hidden_at=1))
+    assert await _who(talk, *keys, "never-there") == (BEN, None, None)
+    now = await talk.scenario.now()
+    assert await _who(talk, *keys, ceiling=stood) == (BEN, CAT)
+    assert await _who(talk, *keys, ceiling=now) == (BEN, None)
+    async with talk.scenario.engine.begin() as conn:
+        await conn.execute(sa.delete(MESSAGES).where(m.id == kept))
+    assert await _who(talk, *keys, ceiling=await talk.scenario.now()) == (None, None)
+    assert await _who(talk, *keys, ceiling=talk.start) is None, "how it stood is not known"
