@@ -566,7 +566,7 @@ async def test_a_read_under_a_look_envelope_spends_only_its_allowance():
         await asyncio.sleep(0.6)
         return VisionResult(available=False, reason="timeout")
 
-    with look_deadline(0.4):
+    with look_deadline(0.4), SkippedTime():
         segments, _ = await read_video_windows(
             cut=cut, media_type="video/mp4", ask=ask)
 

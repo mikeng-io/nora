@@ -7,11 +7,10 @@ it, signing in again is not enough; ending one's own session needs no fresh proo
 
 from __future__ import annotations
 
-import asyncio
 import time
 import uuid
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
@@ -20,6 +19,7 @@ import pytest
 
 from nora.app.api import build_public_door, public_routes
 from nora.domain.api import Caller, CallerKind, FreshProofStep
+from nora.domain.authentication import SessionProof
 from nora.infra.ory import KratosClient, KratosPublicClient
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
@@ -44,8 +44,7 @@ from tests.web.test_fresh_proof_v1 import probe_route
 
 pytestmark = pytest.mark.integration
 
-# Short enough to outlast in a test, long enough for the act that follows a proof.
-WINDOW = timedelta(seconds=8)  # fresh for 3 s once the 5 s clock-skew margin is taken off
+WINDOW = timedelta(hours=1)
 OPERATIONS = "/v1/management/operations"
 
 
@@ -94,6 +93,24 @@ class _World:
     async def sign_in_by_code(self, name: str) -> tuple[str, str]:
         return await _sign_in_by_code(
             self.http, public_url=self.public_url, admin_url=self.admin_url, external_id=name)
+
+    async def proofs_grow_old(self, name: str) -> None:
+        """What this person has proved so far was proved before the window, and nothing later."""
+        listed = self.authority.list_sessions
+        _, held = await listed(external_id=name)
+        old = {proof.completed_at for session in held or () for proof in session.proofs}
+        assert old
+
+        def aged(proof: SessionProof) -> SessionProof:
+            at = proof.completed_at
+            return replace(proof, completed_at=at - WINDOW) if at in old else proof
+
+        async def list_sessions(**asked: Any) -> Any:
+            outcome, live = await listed(**asked)
+            return outcome, live and tuple(
+                replace(session, proofs=tuple(map(aged, session.proofs))) for session in live)
+
+        self.authority.list_sessions = list_sessions  # type: ignore[method-assign]
 
     async def reauthenticate(self, token: str, body: dict[str, Any], *, aal2: bool = False
                              ) -> None:
@@ -152,7 +169,7 @@ async def test_a_stale_session_is_refused_and_let_through_after_signing_in_again
     base, runner = await _served(world, probe_route(_fresh_proof(world).missing_step, applied))
     try:
         assert (await _probe(world, base, token))[0] == 200  # signed in moments ago
-        await asyncio.sleep(WINDOW.total_seconds() + 1)
+        await world.proofs_grow_old(name)
         assert await _probe(world, base, token) == (
             403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
         assert applied == ["probe"]
@@ -173,7 +190,7 @@ async def test_on_the_deploy_config_a_stale_code_session_is_refused_until_a_fres
     applied: list[str] = []
     base, runner = await _served(world, probe_route(_fresh_proof(world).missing_step, applied))
     try:
-        await asyncio.sleep(WINDOW.total_seconds() + 1)
+        await world.proofs_grow_old(name)
         assert await _probe(world, base, stale_token) == (
             403, {"error": "fresh_proof_required", "step": "sign_in", "steps": ["code"]})
         fresh_token, _ = await world.sign_in_by_code(name)
@@ -191,7 +208,7 @@ async def test_a_person_with_a_second_factor_must_use_it_signing_in_again_is_not
     applied: list[str] = []
     base, runner = await _served(world, probe_route(_fresh_proof(world).missing_step, applied))
     try:
-        await asyncio.sleep(WINDOW.total_seconds() + 1)
+        await world.proofs_grow_old(name)
         refused = (403, {"error": "fresh_proof_required", "step": "second_factor",
                          "steps": ["second_factor"]})
         assert await _probe(world, base, token) == refused
@@ -219,7 +236,7 @@ async def test_ending_ones_own_sessions_needs_no_fresh_proof(world: _World) -> N
         statements=FakeStatementRecord(), fresh_proof_window=WINDOW)
     base, runner = await _served(world, route)
     try:
-        await asyncio.sleep(WINDOW.total_seconds() + 1)
+        await world.proofs_grow_old(name)
         stale = Caller(CallerKind.PERSON, person_id=name, session_id=asking)
         missing = await _fresh_proof(world).missing_step(stale)
         assert missing is not None and missing.step is FreshProofStep.SIGN_IN

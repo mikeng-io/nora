@@ -359,6 +359,12 @@ def test_two_home_rooms_in_one_unit_refuse_to_start(tmp_path):
         load_policy(_write(tmp_path, body))
 
 
+def test_the_permissive_policy_has_its_one_unit_on_before_it_was_asked_of_a_room():
+    policy = permissive_policy()
+    named = policy.named_units()
+    assert named == {policy.conversation("signal", "g1").unit}
+
+
 def test_the_permissive_policy_names_no_home_room():
     """The offline/eval harness policy allows every room; it must not thereby
     invent a home room, or a unit-keyed harness run would stand in a

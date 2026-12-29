@@ -42,6 +42,7 @@ from nora.infra.embedder import (
     fingerprint,
     model_file,
 )
+from tests.fakes import limits_end_once
 
 PNG = b"\x89PNG\r\n\x1a\n"
 JPEG = b"\xff\xd8\xff"
@@ -64,11 +65,9 @@ def tokens_of(text: str) -> int:
 
 
 class FakeLlamaServer:
-    """llama-server's /props, /health, /tokenize and /embedding (module
-    docstring). `status` forces every /embedding answer's HTTP status,
-    `healthy` /health's, `width` the vector's, `delay` how long /props and
-    /embedding each take. Records every /embedding content it accepted, and
-    counts /props calls."""
+    """The parts of llama-server the client uses. `status` forces every /embedding answer's HTTP
+    status, `healthy` /health's, `width` the vector's; the path `slow` waits for `held`. Keeps what
+    /embedding accepted and counts the calls."""
 
     def __init__(self, *, marker: str = MARKER, ubatch: int = 2048) -> None:
         self.marker = marker
@@ -80,7 +79,8 @@ class FakeLlamaServer:
         self.accepted: list[dict[str, Any]] = []
         self.calls = 0
         self.props_calls = 0
-        self.delay = 0.0
+        self.asked = asyncio.Event()
+        self.slow, self.held = "", asyncio.Event()
         self.restarts = 0
 
     def restart(self) -> None:
@@ -96,9 +96,14 @@ class FakeLlamaServer:
         app.router.add_post("/embedding", self._embedding)
         return app
 
+    async def _hold(self, path: str) -> None:
+        if path == self.slow:
+            self.asked.set()
+            await self.held.wait()
+
     async def _props(self, _request: web.Request) -> web.Response:
         self.props_calls += 1
-        await asyncio.sleep(self.delay)
+        await self._hold("/props")
         return web.json_response({"media_marker": self.marker, "model_path": self.model_path})
 
     async def _health(self, _request: web.Request) -> web.Response:
@@ -115,7 +120,7 @@ class FakeLlamaServer:
 
     async def _embedding(self, request: web.Request) -> web.Response:
         self.calls += 1
-        await asyncio.sleep(self.delay)
+        await self._hold("/embedding")
         if self.status != 200:
             return self._error("forced", self.status)
         content = (await request.json()).get("content")
@@ -247,19 +252,24 @@ async def test_a_query_reads_props_once_a_minute_not_once_a_search(llama):
     assert fake.props_calls == 2
 
 
-async def test_one_deadline_covers_every_call_of_a_query(llama):
-    """/props and /embedding share one deadline: separate timeouts would let a
-    slow server hold a turn for the sum. Each call here is under the per-call
-    timeout; together they are past the query's deadline."""
+@pytest.mark.parametrize(("slow", "props", "embeddings"), [("/props", 1, 0), ("/embedding", 1, 1)])
+async def test_one_deadline_covers_every_call_of_a_query(
+    llama, monkeypatch, slow, props, embeddings,
+):
+    """/props and /embedding share one deadline: separate timeouts would let a slow server hold a
+    turn for the sum. It passes here during the first call, or during the second."""
     fake, url = llama
-    fake.delay = 0.3
+    fake.slow, fake.held = slow, asyncio.Event()
     client = LlamaEmbedder(
-        url, timeout_seconds=1.0, query_model_file=Path(MODEL_PATH).name,
-        query_timeout_seconds=0.45,
+        url, timeout_seconds=60, query_model_file=Path(MODEL_PATH).name,
+        query_timeout_seconds=45,
     )
-    with pytest.raises(EmbedderUnavailableError):
-        await client.embed_query("where did we eat")
-    fake.delay = 0.1
+    with monkeypatch.context() as patch:
+        limits = limits_end_once(patch, embedder_module, fake.asked)
+        with pytest.raises(EmbedderUnavailableError):
+            await client.embed_query("where did we eat")
+    assert (limits, fake.props_calls, fake.calls) == ([45], props, embeddings)
+    fake.held.set()
     assert len(await client.embed_query("where did we eat")) == DIMENSIONS
 
 

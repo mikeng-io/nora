@@ -148,7 +148,8 @@ class Relist:
 
 class SqlSocialStreamStore(SocialItemWrites):
     def _readable(self) -> list[Any]:
-        """One readable copy of each logical item, respecting opt-outs and hiding."""
+        """One readable copy of each item a unit that is on holds, by opt-outs and hiding."""
+        on = self._units_on()
         i, s = SOCIAL_ITEM, SOCIAL_ITEM_STATE
         stated = sa.exists().where(
             s.c.network == i.c.network, s.c.item_id == i.c.item_id,
@@ -156,27 +157,34 @@ class SqlSocialStreamStore(SocialItemWrites):
         )
         first = i.alias("original_item")
         copied = sa.exists().where(first.c.network == i.c.network, first.c.item_id == i.c.item_id,
+            sa.true() if on is None else sa.or_(first.c.unit.is_(None), first.c.unit.in_(on)),
             sa.tuple_(first.c.recorded_at, first.c.id) < sa.tuple_(i.c.recorded_at, i.c.id))
         where: list[Any] = [~stated, ~copied, graph_visible(i)]
+        if on is not None:
+            where.append(sa.or_(i.c.unit.is_(None), i.c.unit.in_(on)))
         if self._opted_out:
             where.append(i.c.person.not_in(sorted(self._opted_out)))
         return where
 
     async def current_places(
         self, *, network: str, item_ids: list[str],
-    ) -> dict[str, str | None]:
-        """Each recorded item among `item_ids` → its current tagged place: the
-        latest `place` row's, else the place it was recorded with. An id not
-        recorded is absent."""
+    ) -> dict[str, set[str | None]]:
+        """Each recorded item among `item_ids` → the tagged places its copies hold now, more than
+        one after a unit was off: the latest `place` row's, else the place it was recorded with.
+        An id not recorded is absent."""
         if not item_ids:
             return {}
         i = SOCIAL_ITEM
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
-                sa.select(i.c.item_id, current_place(i).label("place"))
-                .where(i.c.network == network, i.c.item_id.in_(item_ids))
+                sa.select(i.c.item_id, i.c.unit, current_place(i).label("place"))
+                .where(i.c.network == network, i.c.item_id.in_(item_ids), graph_visible(i))
             )).all()
-        return {r.item_id: r.place for r in rows}
+        held: dict[str, set[str | None]] = {}
+        for r in rows:
+            if self._is_on(r.unit):
+                held.setdefault(r.item_id, set()).add(r.place)
+        return held
 
     async def read_marker(self, *, network: str, person: str) -> int | None:
         """The probe value that led to this person's last completed story read,

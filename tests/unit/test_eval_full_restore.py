@@ -617,8 +617,7 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
     monkeypatch.setattr(circle, 'create_sql_engine', lambda _url: Engine())
     monkeypatch.setattr(circle, 'SqlComputeJobStore', lambda _engine: store)
     now = datetime.fromtimestamp(1_790_000_000, UTC)
-    backend = RunningWorker()
-    metrics = Metrics()
+    backend, metrics = RunningWorker(), Metrics()
     subject = SimpleNamespace(database_url='unused', room=('signal', 'generated-room'),
         deps=SimpleNamespace(subagent_backend=backend, documents=docs, record_store=record_store,
             registry=SimpleNamespace(adapters={'signal': adapter}), metrics=metrics,
@@ -628,7 +627,8 @@ async def test_circle_job_lifecycle_is_read_by_real_context_and_desk(monkeypatch
                             doctrine=SimpleNamespace(canary='GENERATED-CANARY')))
     job_id = await circle.seed_job(subject, circle.CircleOverlay(job=state),
         person='generated-person', now_ms=1_790_000_000_000)
-    reader = SubagentsContextReader(jobs=store, clock=lambda: now, metrics=metrics)
+    reader = SubagentsContextReader(
+        jobs=store, clock=lambda: now, metrics=metrics, timeout=60, title_timeout=60)
     reader.attach(backend)
     view = await reader.read(platform='signal', conversation_id='generated-room',
                               person_id='generated-person')

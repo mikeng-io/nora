@@ -41,6 +41,7 @@ from nora.testing import (
 )
 from nora.testing.fakes import FakeRecordStore
 from nora.testing.tag_traces import FakeTagTraceStore
+from tests.fakes import SkippedTime
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
 
@@ -404,14 +405,13 @@ async def test_a_timeout_after_the_reminder_went_out_is_a_partial_delivery(
     adapter = _FireAdapter()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics,
-        adapter=adapter, timeout_seconds=0.05,
-        runner=_HangsAfterSending(_send_turns("一", "二")),
+        adapter=adapter, timeout_seconds=0.05, runner=_HangsAfterSending(_send_turns("一", "二")),
     )
 
-    outcome = await path.speak(_job_occasion())
+    with SkippedTime():
+        outcome = await path.speak(_job_occasion())
 
-    assert adapter.texts == ["一", "二"]
-    assert outcome == "sent"
+    assert (outcome, adapter.texts) == ("sent", ["一", "二"])
     assert metrics.get("nora_partial_replies_total", reason="invocation_failed") == 1
     # The timeout is still counted as itself, under the heartbeat's audience.
     assert metrics.get(

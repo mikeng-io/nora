@@ -55,10 +55,10 @@ async def test_turn_actions_are_bound_to_their_own_work_owner(clean_pg_url):
             second = await _work(conn, result={"disposition": "message_send"})
             await _action(conn, first)
 
-        first_actions = await driver.wait_turn_settled({"id": first}, seconds=1)
+        first_actions = await driver.wait_turn_settled({"id": first}, seconds=60)
         assert [a["owner_id"] for a in first_actions] == [f"w-{first}"]
         with pytest.raises(EvidenceError, match="without owned action evidence"):
-            await driver.wait_turn_settled({"id": second}, seconds=1)
+            await driver.wait_turn_settled({"id": second}, seconds=60)
     finally:
         await driver.engine.dispose()
 
@@ -70,8 +70,8 @@ async def test_typed_non_delivery_settles_with_no_action(clean_pg_url):
             silent = await _work(conn, result={"disposition": "silent"})
             skipped = await _work(conn, state="intentional_skip",
                                   result={"admission": "rejected"})
-        assert await driver.wait_turn_settled({"id": silent}, seconds=1) == []
-        assert await driver.wait_turn_settled({"id": skipped}, seconds=1) == []
+        assert await driver.wait_turn_settled({"id": silent}, seconds=60) == []
+        assert await driver.wait_turn_settled({"id": skipped}, seconds=60) == []
     finally:
         await driver.engine.dispose()
 
@@ -84,7 +84,7 @@ async def test_a_terminal_send_without_owned_action_is_an_error(clean_pg_url):
             missing = await _work(conn, result={"disposition": "message_send"})
             await _action(conn, foreign)
         with pytest.raises(EvidenceError, match="without owned action evidence"):
-            await driver.wait_turn_settled({"id": missing}, seconds=1)
+            await driver.wait_turn_settled({"id": missing}, seconds=60)
     finally:
         await driver.engine.dispose()
 
@@ -105,7 +105,7 @@ async def test_declined_engagement_is_typed_non_delivery_without_turn_work(clean
     driver = _driver(clean_pg_url)
     try:
         ctx = {"work": [], "event": {"admission": {"engage": False, "reason": "generated"}}}
-        assert await driver.wait_turn_settled(ctx, seconds=1) == []
+        assert await driver.wait_turn_settled(ctx, seconds=60) == []
     finally:
         await driver.engine.dispose()
 

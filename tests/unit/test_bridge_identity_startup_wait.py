@@ -17,7 +17,7 @@ from aiohttp.test_utils import TestServer
 from nora.obs.metrics import Metrics
 from nora.platform import registry as reg
 from nora.platform.registry import AdapterRegistry
-from tests.fakes import SkippedTime
+from tests.fakes import SkippedTime, limits_end_once
 from tests.fixtures.http_sessions import close_http_sessions  # noqa: F401 - autouse
 
 TOKEN = "test-bearer"  # noqa: S105 — a synthetic fixture token, not a secret
@@ -72,6 +72,12 @@ def _bridge_cfg(platform: str, base_url: str) -> _PlatformsCfg:
     if platform == "whatsapp":
         return _PlatformsCfg(whatsapp=_WhatsAppCfg(**kwargs))
     raise AssertionError(platform)
+
+
+@pytest.fixture
+async def fake_time_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the fake clock leaves of the bound is no limit in real seconds."""
+    limits_end_once(monkeypatch, reg, asyncio.Event())
 
 
 class _FakeTime:
@@ -172,7 +178,7 @@ async def test_a_still_starting_bridge_is_waited_for_until_its_identity_resolves
 
 
 async def test_a_bridge_that_stays_not_ready_degrades_at_the_bound(
-    caplog: pytest.LogCaptureFixture,
+    caplog: pytest.LogCaptureFixture, fake_time_only: None,
 ):
     """The wait is BOUNDED — a bridge that never becomes ready is DEGRADED
     at the bound (docs/design/platform/README.md): not a
@@ -221,7 +227,7 @@ async def test_a_bridge_failure_that_is_not_still_starting_degrades_immediately(
     assert clock.sleeps == []
 
 
-async def test_a_refused_connection_is_waited_out_to_the_same_bound():
+async def test_a_refused_connection_is_waited_out_to_the_same_bound(fake_time_only: None):
     """Connection refused — the container exists but its HTTP surface has
     not bound yet — is the same still-starting signal: waited, then the
     same bounded degrade."""
@@ -295,7 +301,7 @@ async def test_an_identity_that_resolves_after_the_bound_is_refused():
     assert clock.now <= reg._BRIDGE_IDENTITY_WAIT_SECONDS + 0.5
 
 
-async def test_a_request_in_flight_at_the_bound_is_not_accepted():
+async def test_a_request_in_flight_at_the_bound_is_not_accepted(fake_time_only: None):
     """A request that started inside the budget but answers after the
     deadline is refused: the last call starts one interval before the bound
     and its 200 lands about 10 s after it — too late to be the registry's identity."""

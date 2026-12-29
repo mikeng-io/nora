@@ -13,6 +13,7 @@ from nora.domain.media import MediaObject, MediaRef
 from nora.domain.models import NormalizedMessage
 from nora.domain.usage import usage_of_unit, usage_unit
 from nora.infra.sql import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.media_descriptions import SqlMediaDescriptionStore
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.owed_readings import SqlOwedReadings
@@ -135,7 +136,7 @@ class _Process:
 
 @pytest.fixture
 async def world(clean_pg_url):
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         yield _World(engine)
     finally:

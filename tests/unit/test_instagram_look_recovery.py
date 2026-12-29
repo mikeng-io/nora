@@ -19,6 +19,7 @@ from nora.infra.social.render import (
 from nora.infra.vision import preprocess as _preprocess
 from nora.infra.vision.client import VisionResult
 from nora.testing import FakeBlobStore, FakeMediaObjectStore, FakeSocialProvider
+from tests.fakes import HeldLoopTime
 from tests.unit.test_instagram_read_readings import (
     _POST_LINK,
     ScriptedLook,
@@ -208,6 +209,7 @@ class ScriptedVision:
         self.look_lefts: list[float | None] = []
         self.in_flight = 0
         self.peak = 0
+        self.time: HeldLoopTime | None = None
 
     async def describe(self, *, data: bytes, media_type: str, prompt: str = "",
                        model: str = "", provider: str = "omniroute",
@@ -222,7 +224,10 @@ class ScriptedVision:
             if data in self.hang:
                 await asyncio.Event().wait()
             if data in self.slow_timeout:
-                await asyncio.sleep(0.2)
+                ends = self.time() + 0.2
+                while self.time() < ends:  # time passes in slow calls alone
+                    self.time.advance(0.001)
+                    await asyncio.sleep(0)
             if (
                 self.down or data in self.always_timeout
                 or data in self.slow_timeout
@@ -400,7 +405,8 @@ async def test_the_recovery_pass_fits_inside_the_looks_own_envelope(
         slow_timeout={b"window@0", b"window@30"})
     world.reconfigure(vision=vision, media_store=FakeMediaObjectStore())
 
-    out = await world.make()(link=_POST_LINK)
+    with HeldLoopTime() as vision.time:
+        out = await world.make()(link=_POST_LINK)
 
     assert out["status"] == "ok"
     assert vision.asks[b"window@0"] == 2, (
@@ -418,7 +424,8 @@ async def test_exhausted_recovery_keeps_successful_tail_and_custody(world, monke
     vision = ScriptedVision(slow_timeout={b"window@0"})
     world.reconfigure(vision=vision, media_store=FakeMediaObjectStore())
 
-    out = await world.make()(link=_POST_LINK)
+    with HeldLoopTime() as vision.time:
+        out = await world.make()(link=_POST_LINK)
 
     assert vision.asks[b"window@0"] == 2
     assert vision.asks[b"window@30"] == 1

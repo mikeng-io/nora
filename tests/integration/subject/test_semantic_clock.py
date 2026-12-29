@@ -20,6 +20,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.engine import create_async_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.memory import WakeClosed, WakeGroup, WakePolicy, wire
 from nora.memory.adapters.graph_clock import SqlDueSchedules
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
@@ -64,7 +65,7 @@ async def _claims(engine):
 
 
 async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
-    engine = create_async_engine(clean_pg_url)
+    engine = serve_every_unit(create_async_engine(clean_pg_url))
     clock = SemanticClock()
     room = Conversation(
         "signal", frozenset({"g1"}), frozenset(), primary_id="g1", unit="semantic-unit",
@@ -169,7 +170,7 @@ async def test_wake_lifecycle_uses_semantic_time(clean_pg_url, tmp_path):
 
 
 async def test_proactive_lifecycle_uses_semantic_time(clean_pg_url, monkeypatch):
-    engine = create_async_engine(clean_pg_url)
+    engine = serve_every_unit(create_async_engine(clean_pg_url))
     wall, clock = _moving_clock(monkeypatch)
     store = SqlProactiveClaims(engine)
     try:

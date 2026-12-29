@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.infra.sql.graph_revocations import lock_claim_unit
+from nora.infra.sql.item_registration import of_units_on
 from nora.memory.adapters.reviser import STANDS
 from nora.memory.app.plan_places import PlanToPlace
 from nora.memory.domain.events import places_from_json
@@ -32,6 +33,7 @@ class SqlPlansToPlace:
         c = CLAIM.c
         async with self._engine.connect() as conn:
             rows = await conn.execute(sa.select(c.unit, c.id, c.places).where(
+                of_units_on(self._engine, c.unit),
                 c.sort == PLAN, c.state.in_(STANDS), c.places.is_not(None),
                 c.id.not_in(besides),
                 sa.or_(c.valid_to.is_(None), c.valid_to > sa.func.now()),

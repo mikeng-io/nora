@@ -14654,7 +14654,7 @@
         "type": "null"
        }
       ],
-      "description": "The day, unit, job or model it is about, a model by the name of the one that answered where that is known. Null for the one sum of what belongs to no unit: private rooms, and work that serves no single unit.",
+      "description": "The day, unit, job or model it is about, a model by the name of the one that answered where that is known. Null for the one sum of what belongs to no unit now: private rooms, work that serves no single unit, and a unit that is off.",
       "title": "Value"
      }
     },

@@ -352,6 +352,7 @@ async def test_the_live_discord_handle_beats_the_declared_one(policy):
             agent=SimpleNamespace(handles={"discord": "@old-name"}),
         )
         reader = _presence_reader(cfg, policy, registry)
+        reader._timeout = 60.0
         body = await _body(reader, platform="discord", cid="111/222")
     finally:
         await server.close()

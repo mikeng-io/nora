@@ -4,9 +4,10 @@ person or a room, and of private rooms only one sum for a whole month."""
 
 from __future__ import annotations
 
+import functools
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from typing import Annotated, Any, Literal
@@ -51,6 +52,7 @@ from nora.infra.sql.usage import (
     SqlUsage,
     UsageBy,
     Used,
+    both,
 )
 from nora.web.v1 import CollectionRoute
 
@@ -99,7 +101,8 @@ class UsageItem(BaseModel):
     value: str | None = Field(
         description="The day, unit, job or model it is about, a model by the name of the one "
         "that answered where that is known. Null for the one sum of what "
-        "belongs to no unit: private rooms, and work that serves no single unit.")
+        "belongs to no unit now: private rooms, work that serves no single unit, and a unit "
+        "that is off.")
     name: str | None = Field(description="What people are shown a unit as. Null for all else.")
     calls: int
     failed_calls: int
@@ -343,7 +346,13 @@ class UsageReads:
     record: SqlUsage
     timezone: str
     unit_name: Callable[[str], str]
+    #: One that is off is not told of by itself; what it used stays in every sum. None: all are on.
+    units_on: Callable[[], Collection[str] | None] = lambda: None
     clock: Callable[[], datetime] = _now_utc
+
+    def _shown(self, unit: str) -> bool:
+        on = self.units_on()
+        return on is None or unit in on
 
     async def usage(self, asked: UsageQuery) -> Page[UsageItem]:
         by = asked.grouping
@@ -355,18 +364,23 @@ class UsageReads:
             first = date.fromisoformat(f"{asked.month}-01")
             since, until = (self._midnight(day.replace(day=1))
                             for day in (first, first + timedelta(days=31)))
-        items = [
-            _usage(asked, value, used, self.unit_name(value) if by == "unit" else None)
-            for value, used in await self.record.used(
-                by, since=since, until=until, timezone=self.timezone, unit=asked.unit)]
-        if asked.unit is not None:
-            return Page(items=tuple(items), order="value")
-        if asked.days is not None:  # what belongs to no unit is left out, whether there is any
-            return Page(items=tuple(items), order="value", complete=False)
-        now = self.clock()
-        settled = until + _MARGIN <= now <= since + KEPT - _MARGIN
-        if settled and (rest := await self.record.used_outside_units(since=since, until=until)):
-            items.append(_usage(asked, None, rest, None))
+        if asked.unit is not None and not self._shown(asked.unit):
+            return Page(items=(), order="value")
+        told = await self.record.used(
+            by, since=since, until=until, timezone=self.timezone, unit=asked.unit)
+        off = [used for value, used in told if by == "unit" and not self._shown(value)]
+        items = [_usage(asked, value, used, self.unit_name(value) if by == "unit" else None)
+                 for value, used in told if by != "unit" or self._shown(value)]
+        settled = asked.unit is not None
+        if asked.unit is None and asked.days is None:
+            now = self.clock()
+            settled = until + _MARGIN <= now <= since + KEPT - _MARGIN
+            if settled and (rest := await self.record.used_outside_units(since=since, until=until)):
+                off.append(rest)
+        # Units that are off are one sum. Work of no unit joins it only for a settled month, and is
+        # otherwise left out, whether there is any.
+        if off:
+            items.append(_usage(asked, None, functools.reduce(both, off), None))
         return Page(items=tuple(items), order="value", complete=settled)
 
     async def passes(
@@ -375,7 +389,8 @@ class UsageReads:
         since = None if asked.date is None else self._midnight(asked.date)
         until = None if asked.date is None else self._midnight(asked.date + timedelta(days=1))
         found, following = await self.record.unit_passes(
-            limit=limit, before=_before(cursor, asked), unit=asked.unit, kind=asked.kind,
+            limit=limit, before=_before(cursor, asked), kind=asked.kind,
+            unit=asked.unit, units=self.units_on(),
             outcome=asked.outcome, since=since, until=until)
         return Page(
             items=tuple(self._pass(one) for one in found), order="began_at desc",
@@ -388,7 +403,7 @@ class UsageReads:
         if len(id_) > 128 or not id_.isprintable():
             return None
         found = await self.record.unit_pass(id_)
-        if found is None:
+        if found is None or not self._shown(found[0].unit):
             return None
         facts, steps, used = found
         sent = {"done": "arrived", "failed": "not_arrived", "uncertain": "uncertain"}
@@ -426,7 +441,8 @@ class UsageReads:
             hours=[HourNumbers(hour=hour, **_numbers(told.hours.get(hour, Did())))
                    for hour in range(24)],
             units=[UnitNumbers(unit=unit, unit_name=self.unit_name(unit),
-                               **_numbers(told.units[unit])) for number, unit in units if number],
+                               **_numbers(told.units[unit])) for number, unit in units
+                   if number and self._shown(unit)],
             middle_seconds=told.now.middle_seconds,
             middle_seconds_before=told.before.middle_seconds, uncounted=told.now.rest,
             uncounted_before=told.before.rest),))

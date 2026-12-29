@@ -27,6 +27,7 @@ from nora.infra.sql.item_registration import (
     RegistrationScope,
     RuntimeRevisions,
     SqlItemRegistration,
+    serve_every_unit,
 )
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.schema import PRESENCE_DERIVED_PLACES, ROLLUP_BUILD
@@ -74,7 +75,7 @@ class _Events(_World):
 
 @pytest.fixture
 async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     rooms = tuple(
         Conversation("signal", frozenset({key}), persons, primary_id=key, unit=UNIT, location=True)
         for key, persons in ((ROOM, frozenset({A, B})), (DM_A, frozenset({A})))
@@ -300,7 +301,7 @@ async def test_places_are_looked_up_before_access_is_asked_again(world, scenario
         assert (await read()).outcome is ReadOutcome.UNAVAILABLE
     # An answer that never comes withholds which place it is, and no thread.
     graph.scopes[A] = held
-    slow = _reads(graph, bindings=_Bindings(), place_ids=_never, read_timeout=4.0)
+    slow = _reads(graph, bindings=_Bindings(), place_ids=_never, read_timeout=2.2)
     assert [(p.id, p.name) for p in (await _event(slow, A, key)).places] == [
         (None, "Harbour Lane")]
 

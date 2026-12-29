@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from nora.domain.api import Caller, CallerKind, ReadRequest, decode_cursor
 from nora.domain.faces import FaceResult
 from nora.infra.sql.metadata import METADATA
-from nora.media.app import one_look
+from nora.media.app.one_look import OneLook
 from nora.memory import wire
 from tests.infra.gallery_world import (
     FAMILY,
@@ -510,7 +510,13 @@ async def test_a_look_leaves_nothing_behind(
 async def test_a_second_person_does_not_wait_for_the_first_ones_look(
     world: GalleryWorld, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(one_look, "WAIT_SECONDS", 0.05)
+    at = OneLook.at
+
+    async def _at(self: OneLook, medium: Any) -> FaceResult | None:
+        self._wait = 0.05
+        return await at(self, medium)
+
+    monkeypatch.setattr(OneLook, "at", _at)
     key = await _dinner(world)
     looking, done, find = asyncio.Event(), asyncio.Event(), world.world.finder.find_faces
 

@@ -13,6 +13,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.infra.sql.engine import reading
+from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.schema_audit_log import (
     AUDIT_LOG,
     AUDIT_LOG_COUNT,
@@ -65,7 +66,7 @@ class LoggedEntry:
 
 class SqlAuditReads:
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = reading(engine)
+        self._engine, self._units_of = reading(engine), engine
 
     async def logged_entries(
         self, viewer: Viewer, *, limit: int, before: UUID | None = None,
@@ -109,12 +110,13 @@ class SqlAuditReads:
             later.service == _RUN.service, later.id > _RUN.id,
         ).order_by(later.id).limit(1).scalar_subquery()
         said = {one.name for one in fields(LoggedEntry)} & set(_A.keys())
+        seen = _seen(viewer, units_on(self._units_of))
         rows = (await conn.execute(sa.select(
             *(_A[name] for name in said), _UNIT.c.slug.label("unit"), _RUN.version,
             following.label("next_version"),
         ).join_from(AUDIT_LOG, SERVICE_INSTANCE, _RUN.id == _A.service_instance_id).outerjoin(
             _UNIT, _UNIT.c.id == _A.unit_id,
-        ).where(_seen(viewer), *which).order_by(_A.id.desc()).limit(limit))).mappings().all()
+        ).where(seen, *which).order_by(_A.id.desc()).limit(limit))).mappings().all()
         if not rows:
             return []
         ids = [row["id"] for row in rows]
@@ -133,9 +135,9 @@ class SqlAuditReads:
                             usage=usage.get(row["id"])) for row in rows]
 
 
-def _seen(viewer: Viewer) -> sa.ColumnElement[bool]:
-    """Whether `viewer` may see an entry. The call of a private room is seen by nobody."""
+def _seen(viewer: Viewer, on: frozenset[str] | None) -> sa.ColumnElement[bool]:
+    """Whether `viewer` may see an entry; nobody that of a private room or of a unit not `on`."""
     private = sa.and_(_A.actor == "nora", _A.unit_id.is_(None), ~_A.unplaced)
     return sa.and_(~private, sa.or_(
-        _UNIT.c.slug.in_(viewer.units),
+        _UNIT.c.slug.in_(viewer.units if on is None else viewer.units & on),
         sa.and_(_A.unit_id.is_(None), sa.literal(viewer.instance))))

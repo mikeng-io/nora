@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.media import CONTENT_LABELS
 from nora.domain.owed_readings import OwedReading, Turn
 from nora.infra.sql.graph_revocations import visible_media
+from nora.infra.sql.item_registration import of_units_on
 from nora.infra.sql.schema import MEDIA_OBJECTS
 
 _M = MEDIA_OBJECTS.c
@@ -86,13 +87,19 @@ class SqlOwedReadings:
             ).values(provenance=_marked(mark)))
 
     async def due_readings(self, *, now_ms: int, limit: int) -> tuple[OwedReading, ...]:
+        unit = _MARK["unit"].astext
+        # ponytail: the mark names the unit that was sent the file last. Another that has it too
+        # waits with one that is off, or until it is sent again; else this read asks the graph.
         # ponytail: scans the table once a look; past a few million rows, index the mark.
         statement = sa.select(
             _M.sha256, _M.media_type, _M.size, _M.content, _LABEL.label("label"),
             _MARK["platform"].astext.label("platform"),
             _MARK["conversation_id"].astext.label("conversation_id"),
-            _MARK["unit"].astext.label("unit"),
-        ).where(_due(now_ms), visible_media()).order_by(_DUE_MS, _M.sha256).limit(limit)
+            unit.label("unit"),
+        ).where(
+            _due(now_ms), visible_media(),
+            sa.or_(unit.is_(None), of_units_on(self._engine, unit)),
+        ).order_by(_DUE_MS, _M.sha256).limit(limit)
         async with self._engine.connect() as conn:
             rows = (await conn.execute(statement)).all()
         return tuple(OwedReading(

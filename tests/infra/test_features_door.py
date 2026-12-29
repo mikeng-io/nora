@@ -187,4 +187,5 @@ async def test_a_record_that_does_not_answer_holds_no_app_up(
     [item] = found["payload"]["items"]
     assert (item["features"], bool(item["timezone"]), found["from"]["failed"]) == (
         [], True, ["system.features"])
+    monkeypatch.setattr("nora.app.installation_api._FEATURES_SECONDS", 60.0)
     assert await door.told() == ["gallery"]

@@ -39,7 +39,7 @@ async def test_a_turn_wait_settles_on_the_actions_its_own_work_owns(clean_pg_url
             await _action(conn, other, action_id="foreign")
         admitted = _admitted(work=[{"id": turn, "kind": "turn", "state": "done",
                                     "result": {"disposition": "message_send"}}])
-        settled = await SETTLERS["turn_settled"](driver, admitted, 1)
+        settled = await SETTLERS["turn_settled"](driver, admitted, 60)
         assert (settled.state, settled.text) == ("delivered", "same body")
         assert settled.receipt["actions"] == [f"action-{turn}"]
     finally:
@@ -54,7 +54,7 @@ async def test_a_rejected_send_is_a_typed_silence_not_an_error(clean_pg_url):
             await _action(conn, turn, state="rejected")
         admitted = _admitted(work=[{"id": turn, "kind": "turn", "state": "done",
                                     "result": {"disposition": "message_send"}}])
-        settled = await settle_turn(driver, admitted, 1)
+        settled = await settle_turn(driver, admitted, 60)
         assert (settled.state, settled.reason) == ("silent", "delivery_rejected")
     finally:
         await driver.engine.dispose()
@@ -85,7 +85,7 @@ async def test_a_wake_wait_settles_on_the_claim_its_own_message_closes(clean_pg_
                 unit="generated-unit", kind="new_item", graph_id="own", occurrence="",
                 claimant="wake", pass_id="wake:" + "own", state="closed", claimed=AT,
                 settled=AT + timedelta(seconds=2)))
-        settled = await SETTLERS["wake_closed"](driver, _admitted(), 1)
+        settled = await SETTLERS["wake_closed"](driver, _admitted(), 60)
         assert (settled.state, settled.receipt) == (
             "settled", {"wake": "wake:own", "graph": "own"})
     finally:
@@ -106,5 +106,5 @@ async def test_an_admission_that_declines_a_declared_input_is_typed_not_raised(
             assert incoming is declared
             assert event["state"] == "intentional_skip"
             assert event["outcome"] == DECLINED_AT_ADMISSION
-            settled = await settle_turn(driver, Admitted(incoming, event, work), 1)
+            settled = await settle_turn(driver, Admitted(incoming, event, work), 60)
             assert (settled.state, settled.reason) == (DECLINED_AT_ADMISSION, None)

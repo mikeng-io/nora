@@ -91,7 +91,7 @@ async def database(clean_pg_url: str) -> AsyncIterator[Database]:
 
 @asynccontextmanager
 async def _running(
-    bridge: Any, harness: Any, *, beside: list[StreamReader] | None = None, **runner: Any,
+    bridge: Any, harness: Any, *, beside: list[StreamReader] | None = None,
 ) -> AsyncIterator[Any]:
     store, redis, _stream = bridge
     metrics = Metrics()
@@ -99,7 +99,7 @@ async def _running(
         redis=redis, store=store, readers=[StreamReader(
             platform=PLATFORM, account_key=ACCOUNT, redis=redis, store=store,
             metrics=metrics), *(beside or ())],
-        runner=_runner(store, redis, harness, **runner),
+        runner=_runner(store, redis, harness),
         inspector=QueueInspector(redis, engine=store._engine, metrics=metrics))
     background = BackgroundTasks()
     background.spawn(runtime.run())
@@ -121,6 +121,33 @@ async def _finished(store: Any, event_id: str) -> bool:
     finally:
         await engine.dispose()
     return bool(states) and not set(states) & set(WORK_UNFINISHED)
+
+
+async def _held(store: Any) -> tuple[int, int]:
+    """The one piece of work that is under way, and which try of it."""
+    async with store._engine.connect() as conn:
+        work = (await conn.execute(sa.select(BRIDGE_WORK.c.id, BRIDGE_WORK.c.generation).where(
+            BRIDGE_WORK.c.state == "running"))).one()
+    return work.id, work.generation
+
+
+async def _lapse(store: Any, held: tuple[int, int]) -> None:
+    """The lease of that try has run out. No later try loses the one it works under."""
+    engine = create_sql_engine(store._engine.url.render_as_string(hide_password=False))
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.update(BRIDGE_WORK).where(
+                BRIDGE_WORK.c.id == held[0], BRIDGE_WORK.c.generation == held[1],
+                BRIDGE_WORK.c.state == "running",
+            ).values(leased_until=sa.func.now() - sa.text("interval '1 second'")))
+    finally:
+        await engine.dispose()
+
+
+async def _tried_again(store: Any, held: tuple[int, int]) -> bool:
+    async with store._engine.connect() as conn:
+        return bool(await conn.scalar(sa.select(BRIDGE_WORK.c.generation).where(
+            BRIDGE_WORK.c.id == held[0])) > held[1])
 
 
 async def _well(runtime: BridgeRuntime) -> bool:
@@ -179,25 +206,32 @@ async def test_work_held_when_the_database_went_is_done_after_its_lease(
     bridge, harness, database, monkeypatch,
 ):
     store, redis, stream = bridge
-    held, go = asyncio.Event(), asyncio.Event()
+    held, go, ended = asyncio.Event(), asyncio.Event(), asyncio.Event()
     ingest = harness.handler._dispatcher._ingest
     run = ingest.run
 
     async def waits(**kwargs: Any) -> Any:
         held.set()
         await go.wait()
-        return await run(**kwargs)
+        try:
+            return await run(**kwargs)
+        finally:
+            ended.set()
 
     monkeypatch.setattr(ingest, "run", waits)
     message = _envelope("held", 1000)
-    async with _running(bridge, harness, lease_seconds=1) as (runtime, _, background):
+    async with _running(bridge, harness) as (runtime, _, background):
         await _produce(redis, stream, message)
         await held.wait()
+        lost = await _held(store)
         await database.refuse()
         go.set()
+        await ended.wait()
         await _until(lambda: _unwell(runtime), "health says so")
         await database.admit()
+        await _lapse(store, lost)
         await _until(lambda: _finished(store, message.event_id), "it is claimed again and done")
+        assert await _tried_again(store, lost)
         assert len(background) == 2
 
 
@@ -208,16 +242,20 @@ async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room
         ScriptedTurn(tool_calls=[("message_send", {"text": "answer"})], final_text="answer")])
     store, redis, stream = bridge
     message = _envelope("nora synthetic", 1000)
-    async with _running(bridge, harness, lease_seconds=1) as (runtime, _, _background):
+    async with _running(bridge, harness) as (runtime, _, _background):
         slots = runtime.runner._slots
-        acquire, met = slots.try_acquire, asyncio.Event()
+        acquire, met, lost = slots.try_acquire, asyncio.Event(), []
 
         async def refused_once(key: tuple[str, str]) -> Any:
             if not met.is_set():
+                lost.append(await _held(store))
                 await database.refuse()
                 # Its next connection is then refused: a dead pooled one fails later, on use.
                 await store._engine.dispose()
-                met.set()
+                try:
+                    return await acquire(key)
+                finally:
+                    met.set()
             return await acquire(key)
 
         monkeypatch.setattr(slots, "try_acquire", refused_once)
@@ -225,7 +263,9 @@ async def test_a_conversation_goes_on_when_the_database_went_as_it_took_its_room
         await met.wait()
         await _until(lambda: _unwell(runtime), "health says so")
         await database.admit()
+        await _lapse(store, lost[0])
         await _until(lambda: _finished(store, message.event_id), "the held turn is answered")
+        assert await _tried_again(store, lost[0])
         assert harness.sink.texts == ["answer"]
 
 

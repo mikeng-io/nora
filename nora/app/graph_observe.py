@@ -1,7 +1,7 @@
 """Run Observe's clock, matcher and verifier without an agent occasion."""
 
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from time import monotonic
 from typing import Any, Protocol
@@ -14,6 +14,7 @@ from nora.config import AnalyticsConfig
 from nora.domain.ports import PageFetcher
 from nora.domain.ticks import TICK_SECONDS
 from nora.domain.work_nudges import WorkKind
+from nora.infra.sql.item_registration import units_on
 from nora.infra.sql.work_nudges import nudges_of
 from nora.memory import DeliveryAudiences, RoomSlots
 
@@ -28,13 +29,21 @@ class _Clock(_Executor, Protocol):
     async def left(self, unit: str) -> datetime | None: ...
 
 
+async def _every_unit() -> None:
+    return None
+
+
 class GraphObserve:
     def __init__(
         self, *, clock: _Clock, matcher: _Executor, verifier: _Executor,
         watches: _Executor | None, metrics: Any,
         mono: Callable[[], float] = monotonic,
         startup_grace_seconds: float = 2.0 * TICK_SECONDS, nudges: LoopNudges | None = None,
+        units: Callable[[], frozenset[str] | None] = lambda: None,
+        ready: Callable[[], Awaitable[frozenset[str] | None]] = _every_unit,
     ) -> None:
+        #: The units that are on, and those of them with nothing left from while they were off.
+        self._units, self._ready = units, ready
         self._pause = (nudges or LoopNudges()).pause(WorkKind.DUE_TIME)
         self._clock = clock
         self._executors = (("graph_clock", clock), ("condition_matcher", matcher),
@@ -53,7 +62,23 @@ class GraphObserve:
         return max(0.0, self._mono() - self._started_at - self._startup_grace)
 
     async def tick(self, unit: str | None = None) -> bool:
-        """One Observe pass, limited to `unit` when one is given. False when a stage failed."""
+        """One Observe pass over the units that are on, limited to `unit` when one is given. False
+        when a stage failed, or a unit put back has to wait."""
+        try:
+            ready = await self._ready()
+            whole = ready is None or ready == self._units()
+        except Exception:
+            log.exception("which units are ready is not known")
+            ready, whole = frozenset(), False
+        if not whole:
+            self._metrics.inc("nora_errors_total", stage="put_back")
+        looks = [unit] if ready is None else sorted(ready if unit is None else ready & {unit})
+        for one in looks:
+            whole = await self._look(one) and whole
+        self._last_tick = self._mono()
+        return whole
+
+    async def _look(self, unit: str | None) -> bool:
         whole = True
         for stage, executor in self._executors:
             if executor is None:
@@ -67,7 +92,6 @@ class GraphObserve:
                 self._metrics.inc("nora_graph_observe_ticks_total", stage=stage, outcome="error")
                 self._metrics.inc("nora_errors_total", stage=stage)
             self._last_tick = self._mono()
-        self._last_tick = self._mono()
         return whole
 
     async def left(self, unit: str) -> datetime | None:
@@ -93,6 +117,7 @@ def graph_observe(
     import nora.memory as memory
 
     analytics = analytics if analytics is not None else AnalyticsConfig()
+    put_back = memory.wire.put_back(engine)
     return GraphObserve(
         clock=memory.wire.graph_clock(engine, clock),
         matcher=memory.wire.condition_matcher(
@@ -108,4 +133,5 @@ def graph_observe(
         watches=(memory.wire.watch_poller(engine, operational_clock or clock, provider)
                  if provider is not None else None),
         metrics=metrics, nudges=nudges_of(engine),
+        units=lambda: units_on(engine), ready=lambda: put_back.units_ready(clock()),
     )

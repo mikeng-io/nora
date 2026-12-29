@@ -27,6 +27,7 @@ from nora.infra.sql.work_nudges import nudge_after_commit
 from nora.memory.adapters.act_store import HoldRoom, recover_pass_stimuli
 from nora.memory.adapters.graph_clock import next_clock_publication
 from nora.memory.adapters.proactive_claims import pass_before
+from nora.memory.adapters.put_back import SqlPutBack
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.wake import (
     OUTSIDE_SCOPE,
@@ -200,6 +201,7 @@ class SqlWakeClaims:
         self._access = access
         self._hold_room = hold_room
         self._metrics = metrics
+        self._put_back = SqlPutBack(engine)
         self._seen_units: set[str] = set()
         #: What this process claimed and has not settled.
         self._own: set[str] = set()
@@ -343,6 +345,7 @@ class SqlWakeClaims:
         self, now: datetime, policy: WakePolicy,
     ) -> tuple[tuple[WakeGroup, ...], int]:
         """Every room scope holding a stimulus that can start a wake, oldest first."""
+        ready = await self._put_back.units_ready(now)
         crossing = S.kind == "aggregate_crossing"
         first = sa.func.min(S.eligible_at)
         pending = (_available(now)
@@ -364,7 +367,8 @@ class SqlWakeClaims:
             ])
             for row in rows
         }
-        rows = [row for row in rows if remaining[row] > 0]
+        rows = [row for row in rows
+                if remaining[row] > 0 and (ready is None or row.unit in ready)]
         units = {row.unit for row in rows}
         topology = {unit: await self._access.unit_room_index(unit) for unit in units}
         groups: dict[WakeGroup, None] = {}
@@ -397,6 +401,9 @@ class SqlWakeClaims:
     async def claim(
         self, group: WakeGroup, now: datetime, policy: WakePolicy,
     ) -> WakeClaim | None:
+        settled = await self._put_back.units_ready(now)
+        if settled is not None and group.unit not in settled:
+            return None
         async with self._engine.begin() as conn:
             await _lock_claims(conn, group.unit)
             _, keys, direct = await self._access.unit_room_index(group.unit)
