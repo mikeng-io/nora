@@ -85,11 +85,6 @@
  "evals/subject_config.py": {
   "comment_blocks": 1
  },
- "nora/agent/guards.py": {
-  "functions": {
-   "Deliverer.deliver": 213
-  }
- },
  "nora/agent/registry.py": {
   "functions": {
    "ToolRegistry.__init__": 225
@@ -122,9 +117,6 @@
   "functions": {
    "_compose_dependencies": 711
   }
- },
- "nora/app/computer_queue.py": {
-  "file_lines": 1167
  },
  "nora/app/documents_service.py": {
   "functions": {
@@ -190,9 +182,6 @@
  "nora/infra/sql/schema.py": {
   "file_lines": 1974
  },
- "nora/obs/metric_specs.py": {
-  "file_lines": 1450
- },
  "nora/platform/discord/bridge_app.py": {
   "file_lines": 1377,
   "functions": {
@@ -211,9 +200,6 @@
   "functions": {
    "parse_observations": 224
   }
- },
- "nora/testing/fakes.py": {
-  "file_lines": 2128
  },
  "plugins/hk/tests/test_transit.py": {
   "comment_blocks": 6,

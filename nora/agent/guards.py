@@ -429,6 +429,126 @@ class Deliverer(PollActs):
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("delivery_status update failed", error)
 
+    def _prepare_draft(
+        self,
+        text: str,
+        *,
+        source: str,
+        attachments: tuple[OutboundAttachment, ...],
+        record_text: str | None,
+        media_blobs: tuple[MediaBlob, ...],
+    ) -> tuple[
+        str,
+        str | None,
+        tuple[OutboundAttachment, ...],
+        tuple[MediaBlob, ...],
+        tuple[OutboundAttachment, ...],
+    ] | None:
+        self._send_calls += 1
+        if self.exhausted:
+            log.warning("delivery refused: %d message(s) already spent of %d (tag=%s)",
+                        self._attempts, self._message_cap, self._tag_id)
+            self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
+            self._last_outcome = "cap_spent"
+            return None
+        if (not text or not text.strip()) and not attachments:
+            log.warning("delivery refused: empty reply (tag=%s)", self._tag_id)
+            self._metrics.inc("nora_silent_failures_total", reason="empty_reply",
+                              platform=self._target.platform, audience=self._audience)
+            self._last_outcome = "empty_reply"
+            return None
+        if record_text is not None:
+            record_text = self._links.scrub(record_text)
+        stripped_before, documents_before = self._links.stripped, self._links.documents_added
+        text, carried = self._links.apply(text, final=source != "tool")
+        documents = self._links.documents_added - documents_before
+        if carried - documents > 0:
+            self._metrics.inc("nora_reply_links_carried_total", outcome="appended")
+        if documents:
+            self._metrics.inc("nora_reply_links_carried_total", outcome="document_added")
+        if self._links.stripped > stripped_before:
+            self._metrics.inc("nora_reply_links_carried_total", outcome="stripped")
+            if not text.strip() and not attachments:
+                log.warning("delivery refused: empty after removing a made-up link (tag=%s)",
+                            self._tag_id)
+                self._metrics.inc(
+                    "nora_silent_failures_total", reason="empty_reply",
+                    platform=self._target.platform, audience=self._audience,
+                )
+                self._last_outcome = "empty_reply"
+                return None
+        carried_media, carried_blobs = self._links.pending_media
+        if carried_media:
+            attachments = (*attachments, *carried_media)
+            media_blobs = (*media_blobs, *carried_blobs)
+        return text, record_text, attachments, media_blobs, carried_media
+
+    async def _persist_pending_row(
+        self,
+        row: NormalizedMessage,
+        *,
+        fulfils: bool,
+        attachments: tuple[OutboundAttachment, ...],
+        wire_text: str,
+    ) -> tuple[PortalLine | None, int] | None:
+        line = (await PortalLine.of(self._store, self._adapter, row, self._attempts - 1, fulfils,
+                                    attachments, wire_text)
+                if self._target.platform == PORTAL else None)
+        try:                                                   # record-first
+            row_id = line.row_id if line else await kept(self._store.append(
+                message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
+            ), self._never_left)
+        except Exception as error:  # noqa: BLE001 — logged by _log_failure
+            self._log_failure("audit_write_failed; staying silent", error)
+            self._metrics.inc(
+                "nora_silent_failures_total", reason="audit_write_failed",
+                platform=self._target.platform, audience=self._audience,
+            )
+            self._last_outcome = "audit_write_failed"
+            return None
+        return line, row_id
+
+    def _finalize_delivery(
+        self,
+        *,
+        result: SendResult,
+        act_refusal: str | None,
+        line: PortalLine | None,
+        row_id: int,
+        source: str,
+        text: str,
+        outbound: Outbound,
+        attachments: tuple[OutboundAttachment, ...],
+        carried_media: tuple[OutboundAttachment, ...],
+        fulfils: bool,
+        record_metadata: Mapping[str, Any] | None,
+    ) -> bool:
+        if result.ok:
+            self._sent_message_ids.append(line.row_id if line else row_id)
+            self._delivered_count += 1
+            if source != "fallback" and (not attachments or outbound.text.strip()):
+                self._sent_texts.append(outbound.text)
+            self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)
+            self._on_delivered.settle()
+            self._links.mark_sent(text)
+            if carried_media:
+                self._links.media_sent()
+                self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
+        elif getattr(result, "uncertain", False):
+            self._metrics.inc("nora_replies_total", status="uncertain",
+                              platform=self._target.platform)
+            self._metrics.inc("nora_silent_failures_total", reason="send_uncertain",
+                              platform=self._target.platform, audience=self._audience)
+        elif act_refusal != STOPPED:
+            self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
+            self._metrics.inc("nora_silent_failures_total", reason="send_failed",
+                              platform=self._target.platform, audience=self._audience)
+        lapsed = self._hold is not None and self._hold.lost and not result.ok
+        self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
+            "sent" if result.ok else "send_uncertain" if getattr(result, "uncertain", False)
+            else "send_failed")
+        return self._settled(result, answers=fulfils and _answers(outbound.text, record_metadata))
+
     async def deliver(
         self, text: str, *, source: str = "tool", fulfils: bool = True,
         attachments: tuple[OutboundAttachment, ...] = (),
@@ -437,61 +557,16 @@ class Deliverer(PollActs):
         media_blobs: tuple[MediaBlob, ...] = (),
         quote: OutboundQuote | None = None,
     ) -> bool:
-        self._send_calls += 1
-        if self.exhausted:
-            log.warning("delivery refused: %d message(s) already spent of %d (tag=%s)",
-                        self._attempts, self._message_cap, self._tag_id)
-            self._metrics.inc("nora_guard_vetoes_total", rule="R-2")
-            self._last_outcome = "cap_spent"
-            return False
         drafted = text
-
-        if (not text or not text.strip()) and not attachments:
-            log.warning("delivery refused: empty reply (tag=%s)", self._tag_id)
-            self._metrics.inc("nora_silent_failures_total", reason="empty_reply",
-                              platform=self._target.platform, audience=self._audience)
-            self._last_outcome = "empty_reply"
+        prepared = self._prepare_draft(
+            text, source=source, attachments=attachments,
+            record_text=record_text, media_blobs=media_blobs,
+        )
+        if prepared is None:
             return False
+        text, record_text, attachments, media_blobs, carried_media = prepared
 
-        # Restore links after rejecting empty drafts so links alone cannot trigger a send. Do this
-        # before the single render and egress scans so guards check what leaves.
-        if record_text is not None:
-            # Recorded GIF captions must match the links the room saw.
-            record_text = self._links.scrub(record_text)
-        stripped_before, documents_before = self._links.stripped, self._links.documents_added
-        # A message the turn ends on may carry the not-saved note after a catalog read alone; a
-        # `reply_send` may be a progress message, so it does not (`LinkCarry.apply`).
-        text, carried = self._links.apply(text, final=source != "tool")
-        documents = self._links.documents_added - documents_before
-        if carried - documents > 0:
-            self._metrics.inc("nora_reply_links_carried_total", outcome="appended")
-        if documents:
-            self._metrics.inc("nora_reply_links_carried_total", outcome="document_added")
-        if self._links.stripped > stripped_before:
-            # Reject document links absent from this turn's tool results.
-            self._metrics.inc("nora_reply_links_carried_total", outcome="stripped")
-            if not text.strip() and not attachments:
-                # Recheck for a blank reply because stripping the only link may leave nothing to
-                # send.
-                log.warning("delivery refused: empty after removing a made-up link (tag=%s)",
-                            self._tag_id)
-                self._metrics.inc(
-                    "nora_silent_failures_total", reason="empty_reply",
-                    platform=self._target.platform, audience=self._audience,
-                )
-                self._last_outcome = "empty_reply"
-                return False
-
-        # Attach carried media after the empty check so it cannot rescue a blank draft.
-        carried_media, carried_blobs = self._links.pending_media
-        if carried_media:
-            attachments = (*attachments, *carried_media)
-            media_blobs = (*media_blobs, *carried_blobs)
-
-        # Render once so guards, audit and transport share the text and its style offsets.
         styled = render_markdown(text)
-
-        # Check both forms: removing Markdown delimiters can reveal or obscure a doctrine match.
         reason = self._leak.check(styled.text) or self._leak.check(drafted)
         if reason:
             log.error("doctrine_leak_blocked: %s (tag=%s)", reason, self._tag_id)
@@ -500,8 +575,6 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
             self._last_outcome = "doctrine_leak"
             return False
-
-        # Markdown can uncover a span or destroy an identifier boundary.
         said = await self._said_here(styled.text, drafted)
         kind = (
             self._repeats_internal(styled.text, said=said)
@@ -516,8 +589,6 @@ class Deliverer(PollActs):
                               platform=self._target.platform, audience=self._audience)
             self._last_outcome = "egress_block"
             return False
-
-        # The room's hold first: the decision after it may use up the one try a draft has.
         if not await self._hold_confirmed():
             return False
         if await self._withheld(styled.text):
@@ -526,52 +597,35 @@ class Deliverer(PollActs):
             return False
 
         self._attempts += 1
-        # Keep the text and its ranges together. The composer fixes the final wire offsets.
         outbound = await self._compose(styled)
+        raw = {"tag_id": self._tag_id, "source": source,
+               "doctrine_sha256": self._doctrine_sha256,
+               **({} if self._intent is None else {"intent": self._intent}),
+               **({} if record_metadata is None else dict(record_metadata))}
         row = NormalizedMessage(
-            platform=self._target.platform,
-            conversation_id=self._target.conversation_id,
-            conversation_type=self._target.conversation_type,
-            sender_id=self._nora_sender_id,
-            sender_name=None,
-            timestamp=int(time.time() * 1000),
-            # Record the wire's readable mention text so the transcript can render it.
+            platform=self._target.platform, conversation_id=self._target.conversation_id,
+            conversation_type=self._target.conversation_type, sender_id=self._nora_sender_id,
+            sender_name=None, timestamp=int(time.time() * 1000),
             body=outbound.text if record_text is None else record_text,
-            raw={"tag_id": self._tag_id, "source": source,
-                 "doctrine_sha256": self._doctrine_sha256,
-                 **({} if self._intent is None else {"intent": self._intent}),
-                 **({} if record_metadata is None else dict(record_metadata))},
-            media_blobs=media_blobs,
+            raw=raw, media_blobs=media_blobs,
         )
-        line = (await PortalLine.of(self._store, self._adapter, row, self._attempts - 1, fulfils,
-                                    attachments, outbound.text)
-                if self._target.platform == PORTAL else None)
-        try:                                                   # record-first
-            row_id = line.row_id if line else await kept(self._store.append(
-                message=row, is_nora=True, delivery_status=DeliveryStatus.PENDING,
-            ), self._never_left)
-        except Exception as error:  # noqa: BLE001 — logged by _log_failure
-            self._log_failure("audit_write_failed; staying silent", error)
-            self._metrics.inc(
-                "nora_silent_failures_total", reason="audit_write_failed",
-                platform=self._target.platform, audience=self._audience,
-            )
-            self._last_outcome = "audit_write_failed"
+        recorded = await self._persist_pending_row(
+            row, fulfils=fulfils, attachments=attachments, wire_text=outbound.text,
+        )
+        if recorded is None:
             return False
+        line, row_id = recorded
 
-        # Bind bridge sends only after the pending message row exists because it authorizes live
-        # invocation. Never replace an existing work or challenge owner.
         adapter = self._adapter
         bind_owner = getattr(adapter, "bind_owner", None)
         if bind_owner is not None and getattr(adapter, "action_owner", None) is None:
             adapter = bind_owner(ActionOwner(kind="live_invocation", id=str(row_id)))
         self.send_unresolved += 1
-        act_refusal, told = None, SendResult(ok=False)  # all that is known, should anything raise
+        act_refusal, told = None, SendResult(ok=False)
         try:
             async def send() -> SendResult:
                 nonlocal told
                 if self._hold_lapsed():
-                    # A line's act stays open under its handle: the turn run again writes it.
                     return SendResult(ok=False, uncertain=line is not None,
                                       never_left=line is None)
                 told = SendResult(ok=False, uncertain=True)
@@ -585,7 +639,7 @@ class Deliverer(PollActs):
             if self._delivery_acts is None:
                 result = await send()
             else:
-                turn = self._audience not in NOTICE_AUDIENCES  # else no model stands behind it
+                turn = self._audience not in NOTICE_AUDIENCES
                 result = (await self._delivery_acts.run(
                     "platform.otp" if self._audience == ONE_TIME_CODE else "platform.reply",
                     self._target, self._tag_id.removeprefix("otp-"),
@@ -594,7 +648,7 @@ class Deliverer(PollActs):
                     identity_key=line.handle if line else None,
                 )) or SendResult(ok=False)
         except asyncio.CancelledError:
-            if line is None and not told.ok and not told.uncertain:  # nobody was asked
+            if line is None and not told.ok and not told.uncertain:
                 await self._never_left(row_id)
             raise
         except ActRefused as refusal:
@@ -602,43 +656,13 @@ class Deliverer(PollActs):
             result = SendResult(ok=False)
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("send raised", error)
-            # What the platform said stands, also where only the record of it failed.
             never = isinstance(error, NeverSentError) and not told.ok
             result = SendResult(ok=False) if never else told
 
         if line is None:
             await self._record_outcome(row_id, result, stopped=act_refusal == STOPPED)
-
-        if result.ok:
-            self._sent_message_ids.append(line.row_id if line else row_id)
-            self._delivered_count += 1
-            # Fallback is visible delivery, never model-authored success.
-            if source != "fallback" and (not attachments or outbound.text.strip()):
-                self._sent_texts.append(outbound.text)
-            self._metrics.inc("nora_replies_total", status="sent", platform=self._target.platform)
-            # Signal delivery immediately because draining the loop can take another model round.
-            # Fallback is settled too: it was delivered, and a lingering indicator would misreport.
-            self._on_delivered.settle()
-        elif getattr(result, "uncertain", False):
-            # Not a proven non-send: its own status and reason, never folded into `failed`, and
-            # still a possible silent failure, so the counter keeps it under the honest reason.
-            self._metrics.inc("nora_replies_total", status="uncertain",
-                              platform=self._target.platform)
-            self._metrics.inc("nora_silent_failures_total", reason="send_uncertain",
-                              platform=self._target.platform, audience=self._audience)
-        elif act_refusal != STOPPED:  # what a person stopped is withheld, not a failed send
-            self._metrics.inc("nora_replies_total", status="failed", platform=self._target.platform)
-            self._metrics.inc("nora_silent_failures_total", reason="send_failed",
-                              platform=self._target.platform, audience=self._audience)
-        if result.ok:
-            # Consume sent document links so later messages do not repeat them.
-            self._links.mark_sent(text)
-            if carried_media:
-                self._links.media_sent()
-                self._metrics.inc("nora_reply_links_carried_total", outcome="media_attached")
-        # Resolve uncertain sends explicitly: a pending message row keeps bridge authority alive.
-        lapsed = self._hold is not None and self._hold.lost and not result.ok
-        self._last_outcome = act_refusal or ("hold_unconfirmed" if lapsed else None) or (
-            "sent" if result.ok else "send_uncertain" if getattr(result, "uncertain", False)
-            else "send_failed")
-        return self._settled(result, answers=fulfils and _answers(outbound.text, record_metadata))
+        return self._finalize_delivery(
+            result=result, act_refusal=act_refusal, line=line, row_id=row_id,
+            source=source, text=text, outbound=outbound, attachments=attachments,
+            carried_media=carried_media, fulfils=fulfils, record_metadata=record_metadata,
+        )
