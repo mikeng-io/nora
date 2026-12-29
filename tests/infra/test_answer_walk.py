@@ -6,8 +6,11 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.schema import MESSAGES
+from nora.memory.adapters.query_engine_edges import adjacent_ids
 from nora.memory.domain.pass_inputs import AnchorItem, CalledInput, PassScope
+from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from tests.infra.test_graph_query_seed_window import _items
 from tests.infra.test_pass_anchors import pointers
@@ -313,6 +316,34 @@ async def test_a_long_talk_still_leads_to_what_it_is_about(scenario):
     await write_edge(scenario, "long", "oven", "about")
 
     assert "oven" in _keys(await _answer(scenario, "long", query=""))
+
+
+@pytest.mark.parametrize("foreign", ["the links", "what the talk is made of"])
+async def test_links_of_another_unit_are_not_even_looked_at(scenario, foreign):
+    """They would take places before it is asked who may read them."""
+    await scenario.entity("oven")
+    message = await scenario.exchange("talk", "Unlike")
+    await scenario.item("elsewhere", "Unlike")
+    await scenario.claim("note")
+    await write_edge(scenario, "talk", "oven", "about")
+    await write_edge(scenario, "note", "elsewhere", "cites")
+    other = {"unit": "affiliate"}
+    async with scenario.engine.begin() as conn:  # An ID is one of its unit alone.
+        await conn.execute(sa.insert(REGISTRY), [
+            {"id": key, "kind": "item", **other}
+            for key in ("oven", "talk", "note", "elsewhere", message)])
+    if foreign == "the links":
+        for source, target, kind in (("note", "oven", "about"), ("talk", "note", "draws_on"),
+                                     ("note", "talk", "draws_on"), ("note", message, "cites")):
+            await write_edge(scenario, source, target, kind, **other)
+    else:
+        await write_edge(scenario, "talk", "elsewhere", "cites", writer="SqlExchanges", **other)
+
+    async with scenario.engine.connect() as conn:
+        links = (await conn.execute(adjacent_ids(
+            UNIT, ("talk", "oven"), (), GraphReadTime(AT), 9, walk=True))).all()
+
+    assert [(link.src_id, link.dst_id) for link in links] == [("talk", "oven")]
 
 
 async def test_more_links_than_one_read_follows_are_told(scenario):

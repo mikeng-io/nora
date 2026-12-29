@@ -37,7 +37,7 @@ def adjacent_ids(
     c = EDGE.c
     # A sighting is read beside its item. Its person may have hundreds, which would spend the
     # edge budget of every read that starts from them.
-    filters = [c.unit == unit, not_about_sighting(c)]
+    filters = [not_about_sighting(c)]
     if types:
         filters.append(c.type.in_(types))
     if time.system_at is None:
@@ -52,10 +52,10 @@ def adjacent_ids(
         in_window = at.between(time.seed_window.since, time.seed_window.until)
         filters.append(sa.or_(~item_index, in_window))
     if walk:
-        return _newest_links(keys, cap, filters)
+        return _newest_links(unit, keys, cap, filters)
     # Keep the endpoints with the bounded edge keys. Reading them in a second
     # join lets the planner hash the entire edge table for a small frontier.
-    adjacent = sa.select(c.id, c.src_id, c.dst_id).where(*filters)
+    adjacent = sa.select(c.id, c.src_id, c.dst_id).where(c.unit == unit, *filters)
     by_source = adjacent.where(c.src_id.in_(keys)).limit(cap + 1)
     by_target = adjacent.where(c.dst_id.in_(keys))
     if selected:
@@ -66,7 +66,9 @@ def adjacent_ids(
     return sa.union(by_source, by_target).order_by("id").limit(cap + 1)
 
 
-def _newest_links(keys: tuple[str, ...], cap: int, filters: list[Any]) -> sa.Select[Any]:
+def _newest_links(
+    unit: str, keys: tuple[str, ...], cap: int, filters: list[Any],
+) -> sa.Select[Any]:
     """The newest link of each of `keys` before the second of any: no hub spends all places."""
     c, said = EDGE.c, EDGE.alias("said")
     at, about, dated = c.occurred_at, c.type == "about", c.occurred_at.is_not(None)
@@ -81,13 +83,13 @@ def _newest_links(keys: tuple[str, ...], cap: int, filters: list[Any]) -> sa.Sel
         (EDGE, at, to, about, dated), (EDGE, c.asserted_at, to, about, ~dated),
         (EDGE, c.asserted_at, to, c.type.in_(sorted({*get_args(EdgeType)} - {"about"}))),
         # What cites a message may be a link of its talk; whose message it is, is asked later.
-        (sa.join(EDGE, said, (said.c.unit == c.unit) & (said.c.dst_id == c.dst_id)),
+        (sa.join(EDGE, said, (said.c.unit == unit) & (said.c.dst_id == c.dst_id)),
          c.asserted_at, said.c.src_id == start.c.key, member, c.type == "cites", ~own),
     ):
         newest = by.desc(), c.id.desc()
         turn = sa.func.row_number().over(order_by=newest).label("turn")
         links = sa.select(c.id, c.src_id, c.dst_id, turn).select_from(source).where(
-            *filters, *which).order_by(*newest).limit(cap + 1).lateral()
+            c.unit == unit, *filters, *which).order_by(*newest).limit(cap + 1).lateral()
         parts.append(sa.select(links).select_from(sa.join(start, links, sa.true())))
     found = sa.union_all(*parts).subquery("adjacent").c
     return sa.select(found.id, found.src_id, found.dst_id).group_by(
