@@ -158,7 +158,7 @@ class SqlActivityStore:
                 continue
             session.missing = session.last
             session.partial = True
-            for unit in head["units"]:
+            for unit in self.registration.scope.units_on().intersection(head["units"]):
                 await self._boundary(
                     conn,
                     unit,

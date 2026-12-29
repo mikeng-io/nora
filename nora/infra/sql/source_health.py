@@ -40,7 +40,8 @@ class SqlSourceHealthLog:
             units = await registration.scope.health_units(source, scope) if registration else None
             async with self._engine.begin() as conn:
                 if registration and not units and source == "presence" and outcome != "ok":
-                    units = await self._last_units(conn, source, scope)
+                    units = tuple(sorted(registration.scope.units_on().intersection(
+                        await self._last_units(conn, source, scope))))
                 await self.record_in(
                     conn, source=source, scope=scope, event=event, outcome=outcome,
                     at_ms=at_ms, detail=detail, units=units,

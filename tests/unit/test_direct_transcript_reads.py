@@ -23,6 +23,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import DeliveryStatus, TranscriptRow
 from nora.domain.spoken import spoken_envelope
 from nora.domain.transcript_history import RecordHit
+from tests.fakes import SkippedTime
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 ROW_ABOUT = AboutReference("row", "claim:1")
@@ -472,7 +473,8 @@ async def _hangs(_viewer, _about):
 
 @pytest.mark.parametrize("names", [None, _fails, _hangs])
 async def test_names_that_cannot_be_read_leave_the_lines_and_make_the_page_partial(names, caplog):
-    read, about = await _abouts(names, about_hit(1, "row", "claim:1"), read_timeout=1.0)
+    with SkippedTime():
+        read, about = await _abouts(names, about_hit(1, "row", "claim:1"), read_timeout=1.0)
 
     assert read.outcome is ReadOutcome.OK and about == {1: ShownAbout("row", "claim:1", None)}
     assert not read.complete and read.failed_sources == ("graph.messages.about",)

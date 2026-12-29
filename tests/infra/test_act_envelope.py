@@ -541,7 +541,7 @@ async def test_an_act_is_begun_again_on_the_connection_that_holds_its_lock(acts)
     store, act = envelope._store, _act()
     await store.reserve(act)
     await store.observe(act, Outcome("failed", NEVER_LEFT))
-    narrow = create_async_engine(store._engine.url, pool_size=1, max_overflow=0, pool_timeout=1)
+    narrow = create_async_engine(store._engine.url, pool_size=1, max_overflow=0, pool_timeout=60)
     narrow.update_execution_options(item_registration=store._registration)
     try:
         assert await SqlActStore(narrow, store._registration).reserve(act)

@@ -55,6 +55,38 @@ async def test_exchange_incremental_and_rebuild_agree_with_five_citations(engine
         assert (await conn.execute(sa.select(GRAPH_EXCHANGE))).mappings().one() == row
 
 
+async def test_a_talk_registered_from_stored_rows_dates_its_edges_and_skips_an_unknown_end(engine):
+    from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
+    from nora.infra.sql.cognitive_graph_store import pointer_id
+    from nora.infra.sql.graph_exchanges import SqlExchanges
+    from nora.infra.sql.record_store import SqlRecordStore
+
+    registration = _registration()
+    await SqlRecordStore(engine, registration=registration).append(
+        message=_Writer(engine, registration)._message())
+    r = REGISTRY.c
+    async with engine.begin() as conn:
+        talk = (await conn.execute(sa.select(GRAPH_EXCHANGE))).mappings().one()
+        edges = sa.select(EDGE.c.id, EDGE.c.dst_id).where(
+            EDGE.c.src_id == talk["graph_id"])
+        before = (await conn.execute(edges)).all()
+        person = pointer_id(talk["unit"], "identity", talk["identities"][0])
+        assert person in {edge.dst_id for edge in before}
+        await conn.execute(sa.delete(EDGE).where(
+            sa.or_(EDGE.c.src_id == talk["graph_id"], EDGE.c.dst_id == person)))
+        await conn.execute(sa.delete(ENTITY).where(ENTITY.c.id == person))
+        await conn.execute(sa.delete(REGISTRY).where(
+            r.id.in_([person, *(edge.id for edge in before)])))
+
+        await SqlExchanges().rebuild_exchanges(conn, historical=True)
+
+        after = (await conn.execute(edges)).all()
+        assert {edge.id for edge in after} == {
+            edge.id for edge in before if edge.dst_id != person}
+        assert set(await conn.scalars(sa.select(r.registered_at).where(
+            r.id.in_([edge.id for edge in after])))) == {talk["asserted_at"]}
+
+
 async def test_old_exchange_edit_stops_at_the_first_unchanged_exchange(engine, monkeypatch):
     from dataclasses import replace
 

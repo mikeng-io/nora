@@ -27,6 +27,7 @@ from nora.domain.managed import check_unavailable
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import EDGE, FORGET_REQUEST, INTENTION, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.memory import ActAuthority, ActEnvelope, act_pass, record_pass_handoff_note, settle_pass
 from nora.memory.adapters import query_engine_member
 from nora.memory.adapters.threads_api import _to_detail, _to_item
@@ -154,7 +155,7 @@ class _LoadsOf:
 
 @pytest.fixture
 async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     people = {A: PersonRef(A, "A"), B: PersonRef(B, "B")}
     rooms = tuple(
         Conversation("signal", frozenset({key}), persons, primary_id=key, unit=UNIT)

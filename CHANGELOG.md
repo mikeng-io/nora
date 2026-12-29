@@ -1,5 +1,32 @@
 # Changelog
 
+## [8.0.84](https://github.com/mikeng-io/nora/compare/v8.0.83...v8.0.84) (2026-12-29)
+
+
+### Maintenance
+
+* Merge pull request #2151 from mikeng-io/test/night-finds-29-dec ([1bdc38b](https://github.com/mikeng-io/nora/commit/1bdc38be504fa3cd75f0d1631ef6c026ec840f4e))
+* a wait the test is not about never decides it ([70ae52d](https://github.com/mikeng-io/nora/commit/70ae52dc5d5d62fa57f2d7899f591eda448366ac))
+* one list of the server's groups, and a page's wait that must be there ([cfee092](https://github.com/mikeng-io/nora/commit/cfee0929a24b9cb08e1095b178afd0f9991ad58a))
+
+## [8.0.83](https://github.com/mikeng-io/nora/compare/v8.0.82...v8.0.83) (2026-12-29)
+
+
+### Maintenance
+
+* **memory:** give talks and pictures their edges by the store part ([9109f35](https://github.com/mikeng-io/nora/commit/9109f357a4b655a1db6dab57da90508bf9e312b6))
+
+## [8.0.82](https://github.com/mikeng-io/nora/compare/v8.0.81...v8.0.82) (2026-12-28)
+
+
+### Bug Fixes
+
+* **media:** turn off whoever removes the last face they can see ([12a977a](https://github.com/mikeng-io/nora/commit/12a977a09a7f38634cb9a9f8015ed6055eb3f321))
+* **memory:** leave a group that is off alone, and take it back as it was ([b3b366e](https://github.com/mikeng-io/nora/commit/b3b366ed99a8c76c3eb62967fba3da23858a09b6))
+* **memory:** leave the plans of a replay from before a group came back ([577d898](https://github.com/mikeng-io/nora/commit/577d8989bf7c0f1bc6db5dc80d805b402b761076))
+* **memory:** settle a group before anything looks at it, and work on none that is off ([4b35310](https://github.com/mikeng-io/nora/commit/4b353103f1259c49fb334a5c787520d7dcab504d))
+* **memory:** show nobody the entries of a group that is off, and read the clock after each wait ([d700f1b](https://github.com/mikeng-io/nora/commit/d700f1bc7809e5b694580644e0338553c27de391))
+
 ## [8.0.81](https://github.com/mikeng-io/nora/compare/v8.0.80...v8.0.81) (2026-12-28)
 
 

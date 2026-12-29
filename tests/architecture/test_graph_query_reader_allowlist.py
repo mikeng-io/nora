@@ -131,13 +131,13 @@ _NARROWED_PROJECTIONS = {
     Site("nora.memory.adapters.stored_aggregate_planes", "AggregatePlanes._platform_head",
          "2fbfbfa13d8482a32061"):
         _STRUCTURAL_READ_COLUMNS | {"object_ref", "exposure", "lineage"},
-    # Wake history reads only the lifecycle of real claims.
-    Site("nora.memory.adapters.wake_claims", "_history", "5d7855dac9388a64f989"):
-        _STRUCTURAL_READ_COLUMNS,
-    Site("nora.memory.adapters.wake_claims", "_history", "1ffec6753bfb75645ab4"):
-        _STRUCTURAL_READ_COLUMNS,
-    Site("nora.infra.sql.cognitive_graph_store", "dependent_claims", "b991555c70937067daa4"):
-        _STRUCTURAL_READ_COLUMNS,
+    # Wake history reads the lifecycle of real claims; a post's copies are told apart by their keys.
+    **dict.fromkeys((
+        Site("nora.memory.adapters.wake_claims", "_history", "5d7855dac9388a64f989"),
+        Site("nora.memory.adapters.wake_claims", "_history", "1ffec6753bfb75645ab4"),
+        Site("nora.infra.sql.cognitive_graph_store", "dependent_claims", "b991555c70937067daa4"),
+        Site("nora.infra.sql.social_stream", "SqlSocialStreamStore._readable",
+             "360087962650e18624e5")), _STRUCTURAL_READ_COLUMNS),
     # Whether a line names a digest: only the digests asked about ever leave this read.
     Site("nora.infra.sql.blob_refs", "held_elsewhere", "d5c6ca86f60765db76ba"):
         {"k", "media_json", "platform", "raw_json"},

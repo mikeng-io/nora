@@ -8,6 +8,7 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
+from evals import journey_graph
 from evals.checks import graph as graph_check
 from evals.frontdoor import Admitted, Settled
 from evals.journey_graph import Cause, JourneyGraph
@@ -26,6 +27,7 @@ from nora.memory.domain.acts import ActIdentity
 from nora.subject.eval_evidence import EvidenceError
 from nora.subject.journey import envelope
 from nora.subject.sandbox import sandbox_as_of
+from tests.fakes import limits_end_once
 from tests.infra.test_changed_series import day
 from tests.infra.test_changed_series import series as series
 from tests.infra.test_item_registration import _registration
@@ -40,7 +42,23 @@ _ROOM = ("signal", ROOM)
 _WAIT = 60
 
 
-async def test_released_proactive_claim_keeps_waiting(scenario):
+async def _waits_in_vain(monkeypatch, graph, kind):
+    """What the wait says when its time is over at its first pause; one that ends never pauses."""
+    pauses = asyncio.Event()
+
+    async def sleep(seconds):
+        pauses.set()
+        await asyncio.sleep(seconds)
+
+    with monkeypatch.context() as patch:
+        limits_end_once(patch, journey_graph, pauses)
+        patch.setattr(journey_graph.asyncio, "sleep", sleep)
+        with pytest.raises(EvidenceError, match=f"{kind} did not settle") as fault:
+            await graph.wait(_DRIVER, kind, "due", _WAIT)
+    return str(fault.value)
+
+
+async def test_released_proactive_claim_keeps_waiting(scenario, monkeypatch):
     await seed_due(scenario, **{"pass": "origin"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
     await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, _WAIT)
@@ -48,10 +66,9 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
     due, = await claims.due_intentions(DUE)
     first = await claims.claim(due, DUE)
     assert first is not None and await claims.settle(first, DUE) == "released"
-    with pytest.raises(EvidenceError, match="proactive_settled did not settle") as fault:
-        await graph.wait(_DRIVER, "proactive_settled", "due", 0.15)
-    assert "graph_stimulus_claim state=released" in str(fault.value)
-    assert f"claimed={DUE.isoformat()}" in str(fault.value)
+    said = await _waits_in_vain(monkeypatch, graph, "proactive_settled")
+    assert "graph_stimulus_claim state=released" in said
+    assert f"claimed={DUE.isoformat()}" in said
     rested = DUE + timedelta(minutes=1)
     second = await claims.claim(due, rested)
     assert second is not None and second.pass_id != first.pass_id
@@ -60,20 +77,19 @@ async def test_released_proactive_claim_keeps_waiting(scenario):
     authority = ActAuthority(UNIT, intention=due.intention, room=context.room, pass_context=context)
     await ActEnvelope(store).record_silence(authority, reason="deliberate")
     assert await claims.settle(second, rested) == "closed"
-    settled = await graph.wait(_DRIVER, "proactive_settled", "due", 1)
+    settled = await graph.wait(_DRIVER, "proactive_settled", "due", _WAIT)
     assert settled.state == "silent" and settled.reason == "deliberate"
     assert settled.receipt["retry_passes"] == [first.pass_id]
 
 
-async def test_open_intention_is_not_a_terminal_ending(scenario):
+async def test_open_intention_is_not_a_terminal_ending(scenario, monkeypatch):
     await seed_due(scenario, **{"pass": "origin"})
     graph = JourneyGraph(scenario.engine, UNIT, _ROOM)
     await graph.record("message", Cause(passes=("origin",)), {"due": "intention"}, _WAIT)
     assert await graph.matches("intention", {"ref": "due", "state": "open"})
-    with pytest.raises(EvidenceError, match="intention_ended did not settle") as fault:
-        await graph.wait(_DRIVER, "intention_ended", "due", 0.15)
-    assert "intention state=open" in str(fault.value)
-    assert "ended_at=None" in str(fault.value)
+    said = await _waits_in_vain(monkeypatch, graph, "intention_ended")
+    assert "intention state=open" in said
+    assert "ended_at=None" in said
 
 
 async def test_ambiguous_capture_errors_when_two_canonical_rows_share_a_cause(scenario):
@@ -526,14 +542,14 @@ async def test_window_capture_rejects_future_messages_unowned_passes_and_batch_a
         source_id=id_in, passes=(batch_id,), strict_bind=True, since=since, until=until,
     )
     with pytest.raises(EvidenceError, match="act capture requires causal item evidence"):
-        await graph.record("batch-act", batch_cause, {"a": "act"}, 0.15)
+        await graph.record("batch-act", batch_cause, {"a": "act"}, _WAIT)
     with pytest.raises(EvidenceError, match="witness capture requires causal item evidence"):
-        await graph.record("batch-witness", batch_cause, {"w": "witness"}, 0.15)
+        await graph.record("batch-witness", batch_cause, {"w": "witness"}, _WAIT)
     with pytest.raises(EvidenceError, match="window capture requires causal item evidence"):
         await graph.record(
             "itemless-window",
             Cause(passes=(batch_id,), since=since, until=until),
-            {"c": "claim"}, 0.15,
+            {"c": "claim"}, _WAIT,
         )
 
     # Ordinary strict single-message wake (v1) still captures act and witness unchanged.

@@ -267,7 +267,7 @@ async def test_a_piece_cancelled_while_it_closes_leaves_nothing_open(clean_pg_ur
 
 async def test_a_return_cancelled_while_it_closes_gives_its_place_back(clean_pg_url):
     observer = create_sql_engine(clean_pg_url)
-    engine = create_sql_engine(clean_pg_url, keep_connections=False, pool_size=1, pool_timeout=1,
+    engine = create_sql_engine(clean_pg_url, keep_connections=False, pool_size=1, pool_timeout=60,
                                session_settings={"application_name": "closed_f"})
     closing, go_on = asyncio.Event(), asyncio.Event()
 

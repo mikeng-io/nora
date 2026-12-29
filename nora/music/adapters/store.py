@@ -19,6 +19,7 @@ from nora.domain.api import ContractName
 from nora.domain.changes import Change
 from nora.infra.sql.blob_refs import held_elsewhere
 from nora.infra.sql.changes import publish
+from nora.infra.sql.item_registration import of_units_on
 from nora.infra.sql.schema_group_music import (
     MUSIC_LISTS,
     MUSIC_OPERATIONS,
@@ -343,7 +344,8 @@ class SqlMusicStore:
 
     async def claim(self, owner: str, lease_seconds: float) -> Work | None:
         free = sa.or_(_W.owner.is_(None), _W.expires < _CLOCK)
-        due = (sa.select(_W.kind, _W.subject).where(_W.not_before <= _CLOCK, free)
+        due = (sa.select(_W.kind, _W.subject).where(
+                   _W.not_before <= _CLOCK, free, of_units_on(self._engine, _W.unit))
                .order_by(_W.not_before).limit(1).with_for_update(skip_locked=True)
                # Worked out once: as a plain subquery it may run again for each row, and take all.
                .cte("due").prefix_with("MATERIALIZED"))

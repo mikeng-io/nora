@@ -21,7 +21,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 from strands.telemetry import tracer as sdk_telemetry
 from strands.types.exceptions import ContextWindowOverflowException, ModelThrottledException
 
-from nora.agent import factory, tool_choice
+from nora.agent import bedrock, factory, tool_choice
 from nora.agent.bedrock import BedrockCallError
 from nora.agent.bedrock_models import MODELS, ModelChoiceError, facts_for
 from nora.agent.guards import ReplyGuard
@@ -34,6 +34,7 @@ from nora.doctrine.loader import Doctrine
 from nora.domain.models import NormalizedMessage, TagContext
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.obs.metrics import Metrics
+from tests.fakes import limits_end_once
 from tests.unit.bedrock_wire import (
     ERGO,
     NOVA,
@@ -376,12 +377,15 @@ async def test_the_client_itself_sends_nothing_uncounted_under_a_run_budget(budg
     assert wire.requests == []
 
 
-async def test_the_run_budgets_deadline_ends_a_stalled_stream():
-    held = threading.Event()
+async def test_the_run_budgets_deadline_ends_a_stalled_stream(monkeypatch):
+    held, stalls = threading.Event(), asyncio.Event()
+    loop = asyncio.get_running_loop()
+    limits_end_once(monkeypatch, bedrock, stalls)
 
     def chunks():
         yield frame(("messageStart", {"role": "assistant"}))
-        held.wait(10)
+        loop.call_soon_threadsafe(stalls.set)
+        held.wait(60)
 
     budget = RunBudget(max_requests=2, deadline=0.2, monotonic=lambda: 0.0)
     token = active_run_budget.set(budget)

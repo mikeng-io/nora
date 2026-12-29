@@ -58,6 +58,7 @@ from nora.memory.adapters.proactive_claims import free_at as reminder_free_at  #
 from nora.memory.adapters.profile_snapshot import PROFILE_METADATA as PROFILE_METADATA
 from nora.memory.adapters.profile_snapshot import PROFILE_PARTS as PROFILE_PARTS
 from nora.memory.adapters.profile_snapshot import profile_snapshot as profile_snapshot
+from nora.memory.adapters.put_back import SqlPutBack
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_days import SqlPastDays as SqlPastDays
 from nora.memory.adapters.query_engine_held import read_apply_time as read_apply_time
@@ -269,6 +270,10 @@ def recorded_social_items(
     return SqlRecordedSocialItems(
         engine, clock, opted_out=LiveSet(access.persons_view().social_off_ids),
         social_off=access.live_social_off)
+
+
+def put_back(engine: AsyncEngine) -> SqlPutBack:
+    return SqlPutBack(engine)
 
 
 def graph_clock(engine: AsyncEngine, clock: Callable[[], datetime]) -> GraphClock:

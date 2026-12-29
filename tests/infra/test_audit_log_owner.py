@@ -15,6 +15,7 @@ from testcontainers.core.container import DockerContainer
 from nora.domain.audit_log import AuditKind, happened, new_id
 from nora.infra.sql.audit_log import SqlAuditLog
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.migrations_runner import alembic_config, run_migrations
 from nora.infra.sql.process_logins import PROCESSES, make_process_logins
 from scripts.ci_images import image_for_ci
@@ -117,7 +118,8 @@ async def test_the_log_works_where_its_owner_is_no_superuser(server, clean_pg_ur
             server, at=BEFORE if host == "prepared before it" else None)
         run_migrations(server.at(database, owned_by, password))
     superuser, usual = create_sql_engine(server.at(database)), create_sql_engine(clean_pg_url)
-    engines = {process: create_sql_engine(address) for process, address in logins.items()}
+    engines = {process: serve_every_unit(create_sql_engine(address))
+               for process, address in logins.items()}
     everything = Logged(superuser)
     try:
         async with superuser.connect() as conn, usual.connect() as other:

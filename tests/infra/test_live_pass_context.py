@@ -78,7 +78,7 @@ async def test_a_last_day_that_does_not_fit_or_is_not_read_says_so_and_costs_onl
 
     # The pass itself waits for ever here, so only the block's own limit can end the read.
     monkeypatch.setattr(assembler._retrieval, "search", endless)
-    monkeypatch.setattr(pass_assembly, "RETRIEVAL_TIMEOUT_SECONDS", 4)
-    lately, profiles = await asyncio.wait_for(read(), 30)
+    monkeypatch.setattr(pass_assembly, "RETRIEVAL_TIMEOUT_SECONDS", 1.2)
+    lately, profiles = await asyncio.wait_for(read(), 60)
     assert (lately.get("status"), lately.get("cause")) == ("unavailable", "graph_read_timeout")
     assert profiles.get("status") != "unavailable"

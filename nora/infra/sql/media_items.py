@@ -14,6 +14,7 @@ from nora.domain.graph_stimuli import REPLAY_ITEM_STIMULI, GraphStimulus
 from nora.domain.media import MediaBlob, parse_media_type
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.graph_writes import check_edge
 from nora.infra.sql.schema import MESSAGES
 
 _PLANES = (
@@ -83,6 +84,10 @@ _ITEMS = _SIGHTINGS + f"""
     ON CONFLICT DO NOTHING
 """  # noqa: S608 -- fixed column names
 
+# The edge written below, from a message's item to its media item.
+_TYPE, _BASIS = "carries", "observed"
+check_edge(_TYPE, _BASIS, "item", "item")
+
 # Every registered media item has its edge, so items restored from history
 # and items derived here end the same; the edge is dated by its message.
 _CARRIED = """
@@ -104,7 +109,7 @@ _EDGE_REGISTRY = _CARRIED + """
 """  # noqa: S608 -- fixed column names
 _EDGES = _CARRIED + f"""
     INSERT INTO edge (id, unit, kind, basis, state, writer, type, src_id, dst_id, {_COLUMNS})
-    SELECT mi.edge_id, mi.unit, 'edge', 'observed', 'live', 'SqlRecordStore', 'carries',
+    SELECT mi.edge_id, mi.unit, 'edge', '{_BASIS}', 'live', 'SqlRecordStore', '{_TYPE}',
            mi.message_graph, mi.graph_id, {_EDGE_PLANES}
     FROM carried mi
     WHERE EXISTS (SELECT FROM registry r WHERE r.unit = mi.unit AND r.id = mi.edge_id

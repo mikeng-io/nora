@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
+import { waitEnds } from "../testWait";
 import { button as at, gone, main, open as page, press, sees, type } from "./inTest";
 
 type Item = Schemas["ManagementOperationItem"];
@@ -81,13 +82,10 @@ const button = (name: string) => at(main(), name), sentences = () => box()!.text
 const why = () => box()?.querySelector("[role=alert]")?.textContent, note = () => main().querySelector(".cp-brought")!;
 /** The step of her set-up. */
 const open = async () => { await page("set-up", { item: "own_account", real: answer, until: ".cp-own, .cp-doing, .cp-left" }); };
-/** Called before a wait begins. What the page does at the end of that quarter of an hour is then done when this is called, and never by itself. */
+/** Called before a wait begins. That quarter of an hour ends when this is called, and never by itself. */
 function ending() {
-  const soon = setTimeout, never = clearTimeout, MINE = -1;
-  let end: (() => void) | undefined;
-  vi.stubGlobal("setTimeout", (does: () => void, ms = 0) => (ms > 14 * MINUTE && ms <= 15 * MINUTE ? ((end = does), MINE) : soon(does, ms)));
-  vi.stubGlobal("clearTimeout", (which?: number) => { if (which === MINE) end = undefined; else never(which); });
-  return () => act(async () => { her.wait!.until = 0; end!(); });
+  const end = waitEnds((ms) => ms > 14 * MINUTE && ms <= 15 * MINUTE);
+  return () => { her.wait!.until = 0; return end(); };
 }
 async function waits() { await press(button("I'm about to write to her")); await sees(() => expect(field()).not.toBeNull()); }
 const brings = async (code: string) => { await type(field(), code); await press(button("Go on")); };

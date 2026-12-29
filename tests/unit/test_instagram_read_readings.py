@@ -316,9 +316,11 @@ async def test_a_look_that_never_got_a_slot_says_it_never_started():
     of time, the others never began, and they say which."""
     items = _post(3).items
     look = ScriptedLook(hang={items[0].url})
-    out = await read_view(
-        _post(3), TurnLook(look, slots=asyncio.Semaphore(1)), item_timeout=60, total_timeout=0.2,
-    )
+    with SkippedTime():
+        out = await read_view(
+            _post(3), TurnLook(look, slots=asyncio.Semaphore(1)),
+            item_timeout=60, total_timeout=0.2,
+        )
     assert [i.reading.state for i in out.items] == ["timed_out", "not_started", "not_started"]
 
 

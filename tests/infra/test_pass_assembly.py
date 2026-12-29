@@ -34,6 +34,7 @@ from nora.subject import sandbox_as_of
 from nora.testing import FakeAdapter, FakeAgentRunner, FakeRecordStore
 from nora.testing.context_blocks import compose_fixture
 from nora.testing.query_embedder import FakeQueryEmbedder
+from tests import limits
 from tests.fakes import SinkSender
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import NOW, SCOPE, pointers, reader
@@ -367,7 +368,8 @@ async def test_room_list_bounds_profiles_to_the_graph_read_budget(
     await pointers(scenario)
     await _trait(scenario, "room-culture", "room-here", "Room observation")
     retrieval = CountedRetrieval(scenario)
-    assembler = PassAssembler(reader(scenario), DelayedRetrieval(retrieval, delay))
+    assembler = PassAssembler(
+        reader(scenario), DelayedRetrieval(retrieval, delay * limits.LONGER))
     result = await _room_list(scenario, assembler=assembler)()
     assert result["status"] == "ok"
     assert len(retrieval.reads) == 1

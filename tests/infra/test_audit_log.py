@@ -29,12 +29,15 @@ from nora.engagement.pipeline import _settle_turn_pass
 from nora.infra.sql.audit_log import NO_SIGN_FOR, Lost, SqlAuditLog
 from nora.infra.sql.audit_log_reads import LoggedEntry, SqlAuditReads, Viewer
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.memory import WakeClosed, begin_pass_tool, note_pass_end, record_pass_tool
 from nora.memory.app.act_scope import act_pass
 from nora.memory.domain.acts import ActAuthority
 from nora.memory.domain.admission_proposals import PassContext
 from nora.obs.metrics import Metrics
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.fakes import SkippedTime
+from tests.infra.test_a_unit_that_is_off import named
 from tests.infra.test_retrieval_scope import UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_usage_record import untraced as untraced
@@ -90,7 +93,7 @@ class Logged:
 
 @pytest.fixture
 async def logged(clean_pg_url: str) -> AsyncIterator[Logged]:
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     try:
         async with engine.begin() as conn:
             for statement in filter(str.strip, ROWS.split(";")):
@@ -297,6 +300,19 @@ async def test_no_reading_tells_who_may_not_see_it(logged, name):
         assert not await READINGS[name](logged.reads, other, entry)
 
 
+@pytest.mark.parametrize("name", READINGS)
+async def test_what_is_of_a_unit_that_is_off_is_told_to_nobody_and_kept(logged, name):
+    with a_pass():
+        await use_tool()
+    [entry] = await logged.seen()
+    named(logged.engine, "theirs")
+    assert await logged.seen() == []
+    for viewer in (OUR, OPERATOR):
+        assert not await READINGS[name](logged.reads, viewer, entry)
+    named(logged.engine, "ours", "theirs")
+    assert await READINGS[name](logged.reads, OUR, entry)
+
+
 async def test_what_belongs_to_no_unit_is_told_to_who_looks_after_the_instance(logged):
     happened(AuditKind("garden.watered", SAYS, (6003, 99)), actor="service")
     with a_pass("not_on_record"):
@@ -425,8 +441,9 @@ async def test_a_stop_waits_once_for_a_database_that_hangs(monkeypatch, until, l
     for _ in range(1000):
         record.add(Entry(new_id(), AuditKind("garden.watered", SAYS, (6003, 99)), Place(),
                          "service", ending=Ending()))
-    async with asyncio.timeout(0.35):
+    with SkippedTime() as time_:
         await record.close()
+    assert time_.passed == 0.2
     assert store.ended is (lost == 0)
     assert metrics.get("nora_errors_total", stage="audit_log") == lost
 
@@ -498,7 +515,8 @@ async def test_each_process_writes_by_its_login_and_none_can_delete_or_rewrite(
     logged, clean_pg_url,
 ):
     with own_logins(clean_pg_url) as logins:
-        main, bridge = create_sql_engine(logins["main"]), create_sql_engine(logins["presence"])
+        main = serve_every_unit(create_sql_engine(logins["main"]))
+        bridge = create_sql_engine(logins["presence"])
         try:
             process = Logged(main)
             with a_pass():
@@ -528,7 +546,8 @@ async def test_a_process_ends_only_what_its_own_login_wrote(logged, clean_pg_url
     ends = "UPDATE audit_log SET ended_at = now() + interval '1 hour', status = 'success'"
     stops = "UPDATE service_instance SET ended_at = now()"
     with own_logins(clean_pg_url) as logins:
-        main, bridge = create_sql_engine(logins["main"]), create_sql_engine(logins["presence"])
+        main = serve_every_unit(create_sql_engine(logins["main"]))
+        bridge = create_sql_engine(logins["presence"])
         try:
             other, process = Logged(bridge), Logged(main)
             going.__enter__()
@@ -586,7 +605,8 @@ USES = "INSERT INTO public.audit_log_usage (entry_id, job, model) VALUES ('{%s}'
 async def beside_main(logged: Logged, url: str) -> AsyncIterator[tuple[Any, dict[str, UUID]]]:
     """The engine of a bridge, and what it and the main process wrote."""
     with own_logins(url) as logins:
-        main, bridge = create_sql_engine(logins["main"]), create_sql_engine(logins["presence"])
+        main = serve_every_unit(create_sql_engine(logins["main"]))
+        bridge = create_sql_engine(logins["presence"])
         try:
             ids = {"ours": OURS, "theirs": THEIRS, "room": ROOM}
             for who, engine in (("main", main), ("own", bridge)):

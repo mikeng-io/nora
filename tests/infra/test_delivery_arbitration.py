@@ -19,7 +19,11 @@ from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import EDGE, ENTITY, INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.item_registration import RegistrationScope, SqlItemRegistration
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    SqlItemRegistration,
+    serve_every_unit,
+)
 from nora.memory import ActAuthority, act_pass
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
@@ -211,7 +215,7 @@ async def test_intend_commit_applies_current_forget_to_matching_deliveries(
             revocation_authority_url=clean_pg_url,
             template=pg_template,
         ) as (url, _report):
-            restored = create_sql_engine(url)
+            restored = serve_every_unit(create_sql_engine(url))
             try:
                 await check(restored)
             finally:
@@ -242,7 +246,7 @@ class _ConcurrentGraph(SqlCognitiveGraph):
 
 async def test_two_connections_admit_one_delivery(engine, clean_pg_url):
     parent = await _opened(_tool(engine))
-    other_engine = create_sql_engine(clean_pg_url)
+    other_engine = serve_every_unit(create_sql_engine(clean_pg_url))
     barrier, locked = asyncio.Barrier(2), []
     joined = asyncio.Event()
 

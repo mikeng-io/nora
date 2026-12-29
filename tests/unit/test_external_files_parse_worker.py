@@ -58,7 +58,7 @@ async def test_a_parse_past_its_deadline_is_killed_and_refused_too_slow(monkeypa
     monkeypatch.setattr(parse.asyncio, "create_subprocess_exec", kept)
     with pytest.raises(ExternalFileError) as raised:
         await parse_isolated(
-            "pdf", _slow_pdf(), max_bytes=10 << 20, max_chars=2_000_000, deadline_seconds=1.5,
+            "pdf", _slow_pdf(), max_bytes=10 << 20, max_chars=2_000_000, deadline_seconds=1.0,
         )
     assert (raised.value.status, raised.value.reason) == ("refused", TOO_SLOW)
     assert killed == children and children[0].returncode == -signal.SIGKILL

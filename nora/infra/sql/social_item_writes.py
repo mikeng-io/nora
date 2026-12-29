@@ -15,6 +15,7 @@ from nora.domain.changes import media_changed, media_lost
 from nora.domain.cues import graph_item_cues
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_stream import (
+    HIDING_STATES,
     PARTLY_READ,
     PLACE_STATE,
     BackfillEnd,
@@ -144,10 +145,11 @@ class SocialItemWrites:
     async def without_file(self, *, network: str, item_ids: Sequence[str]) -> frozenset[str]:
         """The recorded items among `item_ids` that a unit may read and that hold no file."""
         async with self._engine.connect() as conn:
-            return frozenset(await conn.scalars(sa.select(SOCIAL_ITEM.c.item_id).where(
+            rows = await conn.execute(sa.select(SOCIAL_ITEM.c.item_id, SOCIAL_ITEM.c.unit).where(
                 SOCIAL_ITEM.c.network == network, SOCIAL_ITEM.c.item_id.in_(item_ids),
                 _NO_FILE, *readable(self._opted_out),
-            )))
+            ))
+            return frozenset(row.item_id for row in rows if self._is_on(row.unit))
 
     async def fill_media(self, *, network: str, item_id: str, media_ref: str) -> None:
         """Give an item recorded without a file the one that has arrived; none is ever replaced.
@@ -195,6 +197,11 @@ class SocialItemWrites:
         self, conn: AsyncConnection, table: sa.Table, values: dict[str, Any],
         unit: str | None, person: str | None,
     ) -> None:
+        # A unit that is off is told only what a person took back: a post or its place.
+        if table is SOCIAL_ITEM_STATE and not (
+                values["source_state"] in HIDING_STATES or values.get("place", "") is None
+                or self._is_on(unit)):
+            return
         if (reg := self._registration) is not None:
             now = values.get("recorded_at")
             if now is None:
@@ -208,6 +215,15 @@ class SocialItemWrites:
                 ),
             }
         await conn.execute(sa.insert(table).values(values))
+
+    def _units_on(self) -> frozenset[str] | None:
+        """None for a store that places nothing in a unit."""
+        return None if self._registration is None else self._registration.scope.units_on()
+
+    def _is_on(self, unit: str | None) -> bool:
+        """Whether a stored copy may be worked on: one of no unit always is."""
+        on = self._units_on()
+        return unit is None or on is None or unit in on
 
     async def _append_item_state(
         self, conn: AsyncConnection, network: str, item_id: str, values: dict[str, Any],
@@ -296,7 +312,7 @@ class SocialItemWrites:
             placements = placements.where(i.unit == unit)
         raised = 0
         for unit, graph_id, person, kind in await conn.execute(placements):
-            if not emission.stimulates(SOCIAL_ITEM.name, network, kind):
+            if not self._is_on(unit) or not emission.stimulates(SOCIAL_ITEM.name, network, kind):
                 continue
             await SqlGraphStimuli.append_in(conn, GraphStimulus(
                 unit, "new_item", graph_id, landed, SOCIAL_ITEM.name, identity=person,
@@ -321,7 +337,8 @@ class SocialItemWrites:
                 .where(i.c.network == network, i.c.item_id.in_(sorted(carried))),
             )).all()
             written: set[str] = set()
-            for unit in {r.unit for r in observed}:
+            on = self._registration.scope.units_on() if self._registration else None
+            for unit in {r.unit for r in observed if on is None or r.unit in on}:
                 members = {r.item_id: r.person for r in observed if r.unit == unit}
                 latest = await latest_counts(conn, [(network, key) for key in members], unit=unit)
                 for item, counts in sorted(carried.items()):

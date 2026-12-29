@@ -15,6 +15,7 @@ import pytest
 import yaml
 from openai import AsyncOpenAI
 
+from nora.agent import web_browse
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.web_browse import BrowseSettings, WebBrowseRunner
@@ -35,6 +36,7 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeStreamRedis,
 )
+from tests.fakes import limits_end_once
 
 ALIAS = "configured-flash"
 SITE = "https://offers.example.org/item"
@@ -241,14 +243,16 @@ async def test_web_browse_requires_owned_scope(tmp_path):
 
 
 @pytest.mark.parametrize("mode", ["turns", "steps", "output", "total", "deadline", "cancel"])
-async def test_web_browse_obeys_budget_and_cancellation(mode):
+async def test_web_browse_obeys_budget_and_cancellation(mode, monkeypatch):
     page, entered = Page(), asyncio.Event()
+    if mode == "deadline":
+        limits_end_once(monkeypatch, web_browse, entered)
     settings = {
         "turns": BrowseSettings(turns=2),
         "steps": BrowseSettings(max_steps=1),
         "output": BrowseSettings(output_tokens=3),
         "total": BrowseSettings(total_tokens=100),
-        "deadline": BrowseSettings(timeout_seconds=0.02),
+        "deadline": BrowseSettings(),
         "cancel": BrowseSettings(),
     }[mode]
     requests = []

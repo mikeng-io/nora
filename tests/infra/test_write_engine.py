@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from datetime import UTC, datetime
 from types import SimpleNamespace
 
 import pytest
@@ -21,6 +22,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 )
 from nora.infra.sql.graph_revocations import lock_claim_unit
 from nora.infra.sql.graph_writes import note_dependents, write_edges
+from nora.infra.sql.schema import ROW_HISTORY
 from nora.memory.adapters.admission_rows import SqlAdmissionRows
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.adapters.write_engine import SqlGraphWriteEngine
@@ -254,3 +256,29 @@ async def test_an_edge_its_type_does_not_allow_is_not_written(engine, basis, kin
     async with engine.connect() as conn:
         with pytest.raises(ValueError, match="cites"):
             await write_edges(conn, [edge], kinds)
+
+
+async def test_an_edge_written_again_is_renewed_only_where_it_differs(engine) -> None:
+    await _held(engine, {"id": "a"})
+    edge = {
+        "id": "computed", "unit": "u", "kind": "edge", "basis": "computed", "state": "live",
+        "type": "cites", "src_id": "a", "dst_id": "item-1", "writer": "fixture",
+        "exposure": "internal", "identities": ["one"],
+    }
+    since, later = datetime(2026, 1, 2, tzinfo=UTC), datetime(2026, 1, 3, tzinfo=UTC)
+    versions = sa.select(sa.func.count()).where(ROW_HISTORY.c.table_name == "edge")
+    async with engine.begin() as conn:
+        await write_edges(conn, [edge], {}, registered_at=since)
+        await conn.execute(sa.update(EDGE).values(state="retired"))
+        before = await conn.scalar(versions)
+        renewed = dict(edge, identities=["one", "two"], writer="somebody else")
+        await write_edges(conn, [renewed], {}, registered_at=later)
+        assert await conn.scalar(versions) == before + 1
+        place = sa.select(sa.literal_column("ctid::text")).select_from(EDGE)
+        stored = await conn.scalar(place)
+        await write_edges(conn, [renewed], {}, registered_at=later)
+        assert await conn.scalar(place) == stored
+    held = (await _rows(engine, EDGE))["computed"]
+    assert (held["state"], held["identities"], held["writer"]) == (
+        "live", ["one", "two"], "fixture")
+    assert (await _rows(engine, REGISTRY))["computed"]["registered_at"] == since

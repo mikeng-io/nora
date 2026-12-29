@@ -23,6 +23,7 @@ from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_DEED, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -63,7 +64,7 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
     )
     policy = Policy(listed, _by_id={(room.platform, room.primary_id): room for room in listed})
     people = {A: PersonRef(A, "A"), B: PersonRef(B, "B")}
-    engine = create_sql_engine(clean_pg_url)
+    engine = serve_every_unit(create_sql_engine(clean_pg_url))
     scenario = Scenario(engine, Persons(people, {("signal", DM_A): A, ("signal", DM_X): A}),
                         policy)
     try:

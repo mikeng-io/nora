@@ -23,6 +23,7 @@ from nora.domain.social_stream import SocialItem
 from nora.infra.embedder import fingerprint
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import (
     BLOB_TOMBSTONE,
@@ -141,7 +142,7 @@ class World:
 
 @pytest.fixture
 async def world(_db: str) -> AsyncIterator[World]:
-    engine = create_sql_engine(_db)
+    engine = serve_every_unit(create_sql_engine(_db))
     try:
         yield World(store=SqlSocialStreamStore(engine), engine=engine)
     finally:
