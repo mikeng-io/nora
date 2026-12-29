@@ -163,6 +163,8 @@ class Browser:
                     return
                 scan = len(buffer)
                 buffer += chunk
+                # Room commands run as Chrome's user and can flood this pipe; kill Chrome
+                # rather than let root memory grow unbounded.
                 if len(buffer) > MAX_TRANSFER_BYTES:
                     if self.chrome is not None and self.chrome.returncode is None:
                         _kill_browser_proc(self.chrome)

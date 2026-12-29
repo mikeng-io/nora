@@ -213,7 +213,7 @@ def local_eval_tracer_provider(monkeypatch, request):
     from opentelemetry.sdk.trace import TracerProvider
     from strands.telemetry import tracer
 
-    from evals import backbone
+    from evals import backbone_trace
 
     provider = TracerProvider()
     request.addfinalizer(provider.shutdown)
@@ -221,7 +221,7 @@ def local_eval_tracer_provider(monkeypatch, request):
     monkeypatch.setattr(trace, "set_tracer_provider",
                         lambda candidate: request.addfinalizer(candidate.shutdown))
     monkeypatch.setattr(tracer, "_tracer_instance", None)
-    monkeypatch.setattr(backbone, "_prefill_exporter", None)
+    monkeypatch.setattr(backbone_trace, "_prefill_exporter", None)
     return provider
 
 

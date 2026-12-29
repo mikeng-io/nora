@@ -149,7 +149,6 @@ def _match_fold_table() -> dict[int, str]:
     )
     for k, v in zip(confusable[::2], confusable[1::2], strict=True):
         t[ord(k)] = v
-    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pii_cjk_fold import FOLD
 
     t.update(FOLD)

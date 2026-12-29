@@ -83,7 +83,7 @@ def _time_zones() -> tuple[str, ...]:
 
 @dataclass(frozen=True)
 class Setting:
-    """One declared setting; what people are told of it is in `config_settings_words`. `shut` is
+    """One declared setting; what people are told of it is in `settings_words`. `shut` is
     given where it guards something: the value that keeps that shut, which holds while the stored
     one is not allowed. Else the default holds then."""
 

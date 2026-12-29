@@ -221,9 +221,6 @@ async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
   return got;
 }
 
-/** What else runs here. */
-export const others = () => read(api.GET("/v1/management/instances"));
-
 type Listed<T> = { payload: Page<T> | null };
 /** `what`: which list it is, and whose. While it is narrowed otherwise what it had is still shown, and never what another had. */
 const listed = <T, R extends Listed<T>>(what: string[], narrowed: Narrowed, ask: (cursor: string | null) => Promise<R>) => infiniteQueryOptions({

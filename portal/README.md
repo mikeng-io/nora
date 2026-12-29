@@ -45,10 +45,11 @@ Every screen reads sample data by default: invented people and places
 on this machine, the dev server forwards `/v1` to it, so the browser still talks only to
 its own origin.
 
-What a screen needs that no route serves yet is typed in `src/api/proposed.ts`: a
-proposal for the API, answered from the sample. When a route merges, the screen moves
-to the generated types and its entry there goes. With `VITE_NORA_DATA=api` none of these is
-answered, so a screen says quietly that it can't be shown yet and never shows an invented answer.
+Shared contract-anchored client types live in `src/api/types.ts`. What a control-panel
+screen needs that no route serves yet is typed in `src/api/panel.ts`: answered from the
+sample until its route merges, then moved to the generated types. With `VITE_NORA_DATA=api`
+none of those unserved reads is answered, so a screen says quietly that it can't be shown
+yet and never shows an invented answer.
 
 What somebody does goes out through `submit` in `src/api/submit.ts`, which keeps the id of a try that got no answer,
 inside `useAct`, which says why something was not done. Afterwards the page reads again what it changed.
@@ -113,7 +114,7 @@ no word or mark of its own.
 `src/panel/` is the [area for whoever looks after something](../docs/design/web/control-panel.md), loaded when it is opened: `PanelPage.tsx` is
 its pages, `Menu.tsx` the menu it has in place of the portal's, `pages.tsx` says which pages somebody's actions open, and `words/` and
 `panel.css` are its own words and styles, so that no other page carries them. People and Groups and rooms are drawn by `src/manage/`, and Health is
-the page that everybody has. What Nora has no route for yet is typed and read in `src/api/panel.ts`, as in `proposed.ts`. In Settings the sample can be
+the page that everybody has. What Nora has no route for yet is typed and read in `src/api/panel.ts`. In Settings the sample can be
 switched to somebody who looks after one group alone.
 
 On a phone (`src/shell/phone.ts`) it is [told in rows that open](../docs/design/web/control-panel.md#on-a-phone): `Bar.tsx` is its foot, `Line.tsx` a row,

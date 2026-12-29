@@ -319,6 +319,5 @@ declare module "@tanstack/react-router" {
   interface HistoryState {
     from?: { path: string; view: Record<string, string | number | undefined> };
     over?: boolean;
-    ended?: boolean;
   }
 }

@@ -818,18 +818,19 @@ def test_the_tree_audit_caps_worktree_declarations_too(repo):
 FAKE_SCANNER = "#!/usr/bin/env python3\nimport sys\nsys.exit(0)\n"
 
 
-@pytest.mark.parametrize("what", ["scanner", "scripts-dir"])
+@pytest.mark.parametrize("what", ["scanner", "pii-submodule", "scripts-dir"])
 def test_a_symlinked_scanner_is_refused(repo, tmp_path, what):
     fake = tmp_path / "elsewhere" / "scripts"
     fake.mkdir(parents=True)
     for rel in ("pii_scan.py", "check_commit_subject.py", "pii_cjk_fold.py"):
         (fake / rel).write_text(FAKE_SCANNER)
-    if what == "scanner":
-        (repo.path / "scripts/pii_scan.py").unlink()
-        (repo.path / "scripts/pii_scan.py").symlink_to(fake / "pii_scan.py")
-    else:
+    if what == "scripts-dir":
         shutil.rmtree(repo.path / "scripts")
         (repo.path / "scripts").symlink_to(fake)
+    else:
+        p = repo.path / ("scripts/pii_scan.py" if what == "scanner" else "scripts/pii/scanner.py")
+        p.unlink()
+        p.symlink_to(fake / "pii_scan.py")
     repo.write("rows.txt", f"{NAME}\n")
     repo.git("add", "rows.txt")
     out = repo.git("commit", "-q", "-m", "test: rows", "-m", PROV)
@@ -840,9 +841,7 @@ def test_a_symlinked_scanner_is_refused(repo, tmp_path, what):
 
 
 def test_a_planted_bytecode_cache_is_never_run(repo, tmp_path):
-    """The scanner must not load bytecode from a shared
-    $TMPDIR/nora-pii-pycache: a .pyc planted there must not run in place of the
-    repo's pii_cjk_fold.py."""
+    """Planted bytecode under $TMPDIR/nora-pii-pycache must never shadow pii_cjk_fold.py."""
     import importlib.util
     import marshal
 
