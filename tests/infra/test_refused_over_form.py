@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 from datetime import datetime
 from itertools import product
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -22,8 +23,9 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.item_registration import ItemPointers, RegistrationScope
 from nora.infra.sql.rollups import SqlRollupStore
 from nora.memory import ActAuthority, ReadingRoom, act_pass
+from nora.memory.adapters.tools.intentions import _make_graph_commit
 from nora.memory.adapters.verify import SqlIntentionVerification
-from nora.memory.app.act_scope import pass_shown
+from nora.memory.app.act_scope import graph_handles, pass_shown
 from nora.memory.app.verify import IntentionVerifier
 from nora.memory.domain.intention_operations import parse_intention_operation
 from nora.memory.domain.pass_inputs import WakeInput
@@ -50,6 +52,7 @@ from tests.test_room_tools import _call
 WHOLE_UNIT = replace(SCOPE, room=ReadingRoom("", "", expected_unit=UNIT, whole_unit=True))
 #: A reflection over the whole unit, as every call of 30 December was.
 REFLECTION = replace(WAKE, room=None)
+CHAT = replace(REFLECTION, occasion="called", writer="engagement", room=f"signal:{ROOM}")
 SAID, TALK, NOTE, LATER = "item:said", "aggregate:talk", "claim:note", "claim:later"
 TABLET = "claim:tablet"
 HERE = f"{UNIT}:identity:{PERSON}"
@@ -368,14 +371,62 @@ async def test_a_plan_nobody_moves_ends_and_closing_it_again_is_no_refusal(world
 
 @pytest.mark.parametrize(("owed_to", "ends"), [("nora", True), (PERSON, False)])
 async def test_in_a_chat_only_her_own_plan_is_given_an_end(world, owed_to, ends):
-    called = replace(REFLECTION, occasion="called", writer="engagement", room=f"signal:{ROOM}")
     asked = parse_intention_operation(plan(owed_to=owed_to, citations=[SAID], condition={
-        "form": "act_event", "value": {"own_delivery": True}}), called)
-    [stored] = (await service(world, slots(world)).admit((asked,), called, (SAID,))).outcomes
+        "form": "act_event", "value": {"own_delivery": True}}), CHAT)
+    [stored] = (await service(world, slots(world)).admit((asked,), CHAT, (SAID,))).outcomes
     async with world.engine.connect() as conn:
         [deadline] = await conn.scalars(sa.select(INTENTION.c.deadline).where(
             INTENTION.c.id == stored.id))
     assert (deadline is not None, bool(stored.put_right)) == (ends, ends)
+
+
+@pytest.mark.parametrize("chat", [False, True])
+@pytest.mark.parametrize("owed_to", ["nora", PERSON])
+async def test_a_plan_keeps_its_end_however_it_is_revised(world, chat, owed_to):
+    dates = {  # The review is on 1 December, so code let it end on the 8th.
+        "none": ({}, "12-08"),
+        "an earlier review": ({"review_time": "2099-11-25T18:00+08:00"}, "12-08"),
+        "a later review": ({"review_time": "2099-12-20T18:00+08:00"}, "12-27"),
+        "a deadline": ({"deadline": "2099-12-24T18:00+08:00"}, "12-24"),
+    }
+    ends = {}
+    for name, (said, _) in dates.items():
+        with reflecting(SAID):
+            opened = await one(world, "graph_commit", plan(owed_to=owed_to, citations=[SAID]))
+        again = {key: value for key, value in plan(owed_to=owed_to, citations=[SAID]).items()
+                 if key != "review_time"} | said | {"op": "revise", "base": opened["id"]}
+        if chat:
+            with reflecting(SAID, opened["id"], context=CHAT) as active:
+                [entry] = (await _chat_tool(world)([again]))["operations"]
+                assert "deadline" not in active.handles  # The word names no row.
+        else:
+            with reflecting(SAID, opened["id"]):
+                entry = await one(world, "graph_commit", again)
+        assert entry["status"] == "admitted", (name, entry)
+        ends[name] = await _end(world, entry["id"])
+    assert ends == {name: end for name, (_, end) in dates.items()}
+
+
+async def test_nora_is_known_by_her_handle_when_a_plan_is_given_an_end(world):
+    herself = f"{UNIT}:nora:nora"
+    await world.entity(herself, pointer_kind="nora", pointer_ref="nora")
+    with reflecting(SAID, herself, context=CHAT):
+        handle = graph_handles({herself})[herself]
+        assert handle != "nora"
+        [entry] = (await _chat_tool(world)([plan(owed_to=handle, citations=[SAID], condition={
+            "form": "act_event", "value": {"own_delivery": True}})]))["operations"]
+    assert await _end(world, entry["id"]) == "12-08"
+
+
+async def _end(world, id_):
+    async with world.engine.connect() as conn:
+        at = await conn.scalar(sa.select(INTENTION.c.deadline).where(INTENTION.c.id == id_))
+    return at and f"{at:%m-%d}"
+
+
+def _chat_tool(world):
+    return _make_graph_commit(SimpleNamespace(
+        intention_admission=service(world, slots(world)), metrics=Metrics()))
 
 
 async def test_a_talk_of_somebody_nobody_knows_any_more_is_not_told(world):

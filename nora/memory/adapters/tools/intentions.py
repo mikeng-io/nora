@@ -466,7 +466,8 @@ async def submit_operations(
         if isinstance(outcome, Refusal) and outcome.reason == "room_busy" and room_busy:
             room_busy()
         for what, how in outcome.put_right if isinstance(outcome, Stored) else ():
-            result["note"] += f" {graph_handles({what})[what]} was {how}."
+            name = what if what == "deadline" else graph_handles({what})[what]
+            result["note"] += f" {name} was {how}."
         outcomes.append(result)
     statuses = {entry["status"] for entry in outcomes}
     if "unavailable" in statuses:
