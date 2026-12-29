@@ -15,11 +15,15 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx
 import pytest
 
+from nora.agent.factory import create_client
+from nora.app.composition_lesson_check import completion_client
 from nora.domain.doctrine_check import (
     SKILL_RULES,
     CheckVerdict,
@@ -54,6 +58,14 @@ LESSON = "when someone asks where to eat, name one place and why, not a list"
     ('{"verdict": "conflict", "rule": true, "why": "x"}', "stop", "error"),
     ('{"verdict": "conflict", "rule": 1}', "stop", "error"),
     ('{"verdict": "conflict", "rule": 1, "why": "  "}', "stop", "error"),
+    ('```json\n{"verdict": "consistent"}\n```', "stop", "consistent"),
+    ('```json\n{"verdict": "conflict",\n "rule": 2, "why": "x"}\n```', "stop", "conflict"),
+    ('```json\n{"verdict": "consistent"}\n```', "length", "error"),
+    ('```json\n{"verdict": "consistent"}', "stop", "error"),
+    ('Here it is:\n```json\n{"verdict": "consistent"}\n```', "stop", "error"),
+    ('```json\n{"verdict": "consistent"}\n```\nBut only just.', "stop", "error"),
+    ('```json\n{"verdict": "consistent"}\n```\n```json\n{"verdict": "fine"}\n```', "stop", "error"),
+    ('It is {"verdict": "consistent"}', "stop", "error"),
 ])
 def test_the_verdict_is_read_strictly(content, finish, outcome):
     got = parse_verdict(content=content, finish_reason=finish, rules=RULES)
@@ -162,6 +174,49 @@ async def test_labelled_cases_count_the_checkers_verdict(capsys, answer, rc, rep
     assert reported in report
     assert f"RESULT cases_failed={rc}/1" in report
     assert client.prompts == [render_check_input(lesson=LESSON, rules=RULES)]
+
+
+@pytest.mark.parametrize(("content", "finish", "outcome"), [
+    ('{"verdict": "consistent"}', "stop", "consistent"),
+    ('```json\n{"verdict": "conflict", "rule": 1, "why": "shares a place"}\n```', "stop",
+     "conflict"),
+    ("I think this lesson is consistent.", "stop", "error"),
+    ('{"verdict": "consistent"}', "length", "error"),
+])
+async def test_a_model_that_offers_no_json_form_is_asked_without_it(content, finish, outcome):
+    def gateway(request: httpx.Request) -> httpx.Response:
+        if "response_format" in json.loads(request.content):
+            return httpx.Response(400, json={"error": {"code": "capability_mismatch"}})
+        return httpx.Response(200, json={
+            "id": "generated", "object": "chat.completion", "created": 0, "model": "judge",
+            "choices": [{"index": 0, "finish_reason": finish,
+                         "message": {"role": "assistant", "content": content}}]})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(gateway)) as transport:
+        check = DoctrineCheck(
+            client=completion_client(
+                create_client(base_url="https://generated.invalid/v1", api_key="generated",
+                              http_client=transport),
+                model="judge", max_tokens=100, temperature=0, timeout_seconds=5, effort="low",
+                agent_name="lesson-check"),
+            law=lambda: ALL_LAW, instruction=lambda: "judge it", timeout_seconds=5)
+        verdict, _ = await check.judge(LESSON)
+    assert verdict.outcome == outcome
+
+
+@pytest.mark.parametrize(("status", "level"), [
+    (400, logging.ERROR), (403, logging.ERROR), (408, logging.WARNING), (429, logging.WARNING),
+    (500, logging.WARNING), (None, logging.WARNING),
+])
+async def test_only_what_the_provider_will_refuse_again_is_an_error_for_the_operator(
+    caplog, status, level,
+):
+    failure = RuntimeError("generated")
+    failure.status_code = status
+    check, _ = _check(failure)
+    verdict, _ = await check.judge(LESSON)
+    assert verdict.outcome == "error"
+    assert [r.levelno for r in caplog.records if "the call failed" in r.message] == [level]
 
 
 class _FakeCheck:

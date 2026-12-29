@@ -5,6 +5,7 @@ unreadable verdict also refuses it because an instrument failure proves nothing.
 from __future__ import annotations
 
 import json
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Literal
@@ -91,16 +92,21 @@ SKILL_RULES = (
 )
 
 
+#: Models put the object they were asked for into one block, whatever they are told.
+_FENCED = re.compile(r"```json\s*\n(.*)\n```", re.DOTALL)
+
+
 def parse_verdict(
     *, content: str, finish_reason: str, rules: Sequence[LawRule],
 ) -> CheckVerdict:
     """Require a known verdict and, for conflicts, a supplied rule number and nonblank reason.
-    Treat malformed answers as errors.
+    The answer is the object alone, bare or in one `json` block; anything else is an error.
     """
     if finish_reason == "length":
         return CheckVerdict("error", why="the answer was cut off")
     try:
-        data = json.loads(content)
+        fenced = _FENCED.fullmatch(content)
+        data = json.loads(fenced[1] if fenced else content)
     except (TypeError, ValueError):
         return CheckVerdict("error", why="the answer is not JSON")
     if not isinstance(data, dict):

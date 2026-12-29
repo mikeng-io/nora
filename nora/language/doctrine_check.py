@@ -157,7 +157,11 @@ class DoctrineCheck:
         except TimeoutError:
             return CheckVerdict("error", why="timeout")
         except Exception as exc:
-            log.warning("doctrine check: the call failed: %s", exc, exc_info=True)
+            # A provider that refuses this request refuses every other: an error, as Sentry shows.
+            status = getattr(exc, "status_code", None) or 0
+            refused = 400 <= status < 500 and status not in (408, 409, 429)
+            log.log(logging.ERROR if refused else logging.WARNING,
+                    "doctrine check: the call failed: %s", exc, exc_info=True)
             return CheckVerdict("error", why=type(exc).__name__)
         return parse_verdict(
             content=(got.content or "").strip(), finish_reason=got.finish_reason or "",
