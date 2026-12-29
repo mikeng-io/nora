@@ -1,4 +1,4 @@
-"""The retrieval service reports when seeds spend the row budget before the walk."""
+"""What the seeds and the walk share is bounded, and the retrieval service reports what was cut."""
 
 from dataclasses import replace
 from datetime import timedelta
@@ -48,12 +48,12 @@ async def read_seed_budget_case(scenario, bounds=BOUNDS, anchors=ANCHORS):
     return await reader.retrieve(READ, anchors, bounds, now=AT)
 
 
-async def test_seeds_exhausting_the_row_budget_disclose_a_partial_walk(scenario):
+async def test_seeds_for_every_place_leave_the_walk_its_own_and_the_cut_is_told(scenario):
     await seed_budget_case(scenario)
     result = await read_seed_budget_case(scenario)
     assert result.status == "partial" and "rows" in result.limits, result
     assert len(result.rows) == BOUNDS.rows
-    assert "walk-only-claim" not in {row.graph_id for row in result.rows}
+    assert "walk-only-claim" in {row.graph_id for row in result.rows}
     spacious = await read_seed_budget_case(scenario, replace(BOUNDS, rows=50))
     assert "walk-only-claim" in {row.graph_id for row in spacious.rows}, spacious
 

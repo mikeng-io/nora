@@ -38,18 +38,44 @@ class _Walk:
     distances: dict[str, int] = field(default_factory=dict)
     limits: dict[RetrievalLimit, None] = field(default_factory=dict)
     cause: str | None = None
+    #: What is shown beside the walk: it takes no place here, and leads on like any other row.
+    beside: frozenset[str] = frozenset()
+    passed: dict[str, int] = field(default_factory=dict)
+    waiting: list[tuple[Candidates, int]] = field(default_factory=list)
 
-    def collect(self, candidates: Candidates, distance: int) -> tuple[str, ...]:
+    @property
+    def reached(self) -> dict[str, int]:
+        return self.passed | self.distances
+
+    def share(self, candidates: Candidates, distance: int) -> tuple[str, ...]:
+        """Give these half of the free places and keep the other half for what they lead to."""
+        free = self.bounds.rows - len(self.distances)
+        self.waiting.append((candidates, distance))
+        return self.collect(candidates, distance, places=self.bounds.rows - free // 2)
+
+    def fill(self) -> None:
+        """Give the places nobody took to what still waits for one."""
+        for candidates, distance in reversed(self.waiting):
+            self.collect(candidates, distance)
+
+    def collect(
+        self, candidates: Candidates, distance: int, *, places: int | None = None,
+    ) -> tuple[str, ...]:
         if candidates.cause is not None:
             self.cause = candidates.cause
         if candidates.outside_window:
             self.limits["time_window"] = None
         added = []
         for graph_id in candidates.ids:
-            if graph_id in self.distances:
+            if graph_id in self.distances or graph_id in self.passed:
                 continue
-            if len(self.distances) == self.bounds.rows:
-                self.limits["rows"] = None
+            if graph_id in self.beside:
+                self.passed[graph_id] = distance
+                added.append(graph_id)
+                continue
+            if len(self.distances) == (places or self.bounds.rows):
+                if places is None:
+                    self.limits["rows"] = None
                 break
             self.distances[graph_id] = distance
             added.append(graph_id)
@@ -58,8 +84,8 @@ class _Walk:
     async def expand(self, graph: ScopedGraph, seeds: tuple[str, ...]) -> None:
         frontier = seeds
         for depth in range(self.bounds.depth + 1):
-            following: list[str] = []
-            neighbours_by_anchor = await graph.walk_frontier(frontier, frozenset(self.distances))
+            links: list[Candidates] = []
+            neighbours_by_anchor = await graph.walk_frontier(frontier, frozenset(self.reached))
             for graph_id in frontier:
                 neighbours = neighbours_by_anchor.get(graph_id, Candidates())
                 if neighbours.cause is not None:
@@ -72,12 +98,12 @@ class _Walk:
                     continue
                 if len(neighbours.ids) > self.bounds.fan_out:
                     self.limits["fan_out"] = None
-                following.extend(self.collect(
-                    Candidates(neighbours.ids[:self.bounds.fan_out]), depth + 1,
-                ))
-            if not following:
+                links.append(Candidates(neighbours.ids[:self.bounds.fan_out]))
+            # One row's many links come after the first of each other row.
+            step = self.share if depth + 1 < self.bounds.depth else self.collect
+            frontier = step(fused(*links), depth + 1)
+            if not frontier:
                 break
-            frontier = tuple(following)
 
 
 @dataclass(frozen=True, slots=True)
@@ -158,19 +184,20 @@ class RetrievalService:
             ):
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
+                    walk.beside = frozenset(row.graph_id for row in claims.rows)
                 degraded = await self._seed(graph, anchors, walk, query)
                 settled = await graph.recent_settled() if anchors.include_settled else Candidates()
                 deeds = await graph.recent_deeds() if anchors.include_settled else Candidates()
                 walk.cause = walk.cause or settled.cause or deeds.cause or graph.left_out
-                if not walk.distances and not settled.ids and not deeds.ids:
+                if not walk.reached and not settled.ids and not deeds.ids:
                     return RetrievalResult(
                         "partial" if walk.limits or walk.cause else "nothing_found", bounds,
                         limits=tuple(walk.limits), cause=walk.cause, claims=claims,
                     )
-                await walk.expand(graph, tuple(walk.distances))
-                fresh = await graph.fresh_items(walk.distances)
+                await walk.expand(graph, tuple(walk.reached))
+                fresh = await graph.fresh_items(walk.reached)
                 for graph_id, claim_id in fresh.links:
-                    distance = walk.distances[claim_id] + 1
+                    distance = walk.reached[claim_id] + 1
                     if distance > bounds.depth:
                         walk.limits["depth"] = None
                     else:
@@ -179,6 +206,7 @@ class RetrievalService:
                     walk.cause = fresh.cause
                 if fresh.outside_window:
                     walk.limits["time_window"] = None
+                walk.fill()
                 for graph_id in (*settled.ids, *deeds.ids):
                     walk.distances.setdefault(graph_id, 0)
                 rows = await graph.load(walk.distances, already_shown)
@@ -284,7 +312,7 @@ class RetrievalService:
         try:
             by_words = await graph.lexical(query)
         except RetrievalUnavailableError as exc:
-            if not walk.distances:
+            if not walk.reached:
                 raise
             return str(exc)
         try:
@@ -296,11 +324,11 @@ class RetrievalService:
                 raise TimeoutError
             vector = await asked.vector
         except Exception as exc:
-            walk.collect(by_words, 0)
-            if not walk.distances:
+            walk.share(by_words, 0)
+            if not walk.reached:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return "query_embedding_failed"
-        walk.collect(fused(by_words, await graph.vector(vector)), 0)
+        walk.share(fused(by_words, await graph.vector(vector)), 0)
         return None
 
 

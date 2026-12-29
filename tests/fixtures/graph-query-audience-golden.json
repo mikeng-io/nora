@@ -35,26 +35,6 @@
         }
       },
       {
-        "id": "generated-topic",
-        "kind": "entity",
-        "basis": "computed",
-        "state": "admitted",
-        "distance": 1,
-        "already_shown": false,
-        "edges": [
-          [
-            "about",
-            "generated-revision",
-            "generated-topic"
-          ]
-        ],
-        "evidence": [],
-        "content": {
-          "name": "Synthetic topic",
-          "aliases": null
-        }
-      },
-      {
         "id": "generated-message",
         "kind": "item",
         "basis": "observed",
@@ -73,6 +53,26 @@
           "body": "Synthetic observed evidence",
           "is_nora": false,
           "sender_name": null
+        }
+      },
+      {
+        "id": "generated-topic",
+        "kind": "entity",
+        "basis": "computed",
+        "state": "admitted",
+        "distance": 1,
+        "already_shown": false,
+        "edges": [
+          [
+            "about",
+            "generated-revision",
+            "generated-topic"
+          ]
+        ],
+        "evidence": [],
+        "content": {
+          "name": "Synthetic topic",
+          "aliases": null
         }
       }
     ]

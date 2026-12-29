@@ -351,11 +351,9 @@ class SqlGraphRead:
         return result
 
     async def edge_batch(
-        self,
-        endpoints: tuple[str, ...],
-        types: tuple[EdgeType, ...] = (),
+        self, endpoints: tuple[str, ...], types: tuple[EdgeType, ...] = (), *, talks: bool = False,
     ) -> tuple[GraphReadResult[GraphRow], dict[str, GraphRow]]:
-        return await read_edges(self, endpoints, types)
+        return await read_edges(self, endpoints, types, talks=talks)
 
     async def lexical(self, query: str, *, titles: bool = False) -> GraphReadResult[GraphRow]:
         return await self._search("lexical", query, None, None, titles=titles)

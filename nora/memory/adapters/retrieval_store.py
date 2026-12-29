@@ -321,10 +321,14 @@ class _EngineRetrieval:
     ) -> Mapping[str, Candidates]:
         if not frontier:
             return {}
-        links, rows = await self._read.edge_batch(frontier)
+        links, rows = await self._read.edge_batch(frontier, talks=self._context_read)
         cause = _cause(links)
         if not links.values:
             return {anchor: Candidates(cause=cause) for anchor in frontier}
+        # In a context a message is its talk: what leads to the one leads to the other.
+        talks = {edge.target: rows[edge.source] for link in links.values
+                 if self._context_read and (edge := link.edge) and edge.type == "cites"
+                 and edge.source in rows and rows[edge.source].source == "graph_exchange"}
         by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
         # A conversation meets a learned skill only through its skill catalogue.
         whole_unit = self._read._audience is not None and self._read._audience.scope.whole_unit
@@ -333,6 +337,9 @@ class _EngineRetrieval:
             if edge is None:
                 continue
             for start, other in ((edge.source, edge.target), (edge.target, edge.source)):
+                if start not in by_anchor and start in talks:
+                    start = talks[start].graph_id
+                other = talks[other].graph_id if other in talks else other
                 if (
                     start not in by_anchor
                     or start not in rows
@@ -349,7 +356,7 @@ class _EngineRetrieval:
                     continue
                 if rows[start].pointer is None or (
                     edge.target == start and edge.type == "about"
-                    and (rows[other].kind in ("claim", "intention")
+                    and (rows[other].kind in ("claim", "intention", "aggregate")
                          or (start in self._identity_seeds and rows[other].kind == "item"))
                 ):
                     by_anchor[start].add(other)
@@ -359,7 +366,6 @@ class _EngineRetrieval:
                     sorted(
                         (rows[key] for key in neighbours),
                         key=lambda row: (
-                            row.kind not in ("claim", "entity", "aggregate"),
                             -row.event_time.timestamp() if row.event_time else 0,
                             row.graph_id,
                         ),
