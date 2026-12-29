@@ -438,11 +438,11 @@ async def test_a_spoken_tag_is_handed_the_voice_tools_and_a_typed_one_is_not():
             seen.append(kw.get("occasion"))
             return super().surface(**kw)
 
-    handed = {}
+    handed, mem = {}, MemoryDeps(engagement_graph_retrieval=object(), intention_admission=object())
     for voice in (True, False):
         pipeline, _metrics, _record_store, background = _build_pipeline(
             defer_tools=True,
-            tool_registry=_Spy(engagement_graph_retrieval=object(), intention_admission=object()),
+            tool_registry=_Spy(collaborators=ToolCollaborators(memory=mem)),
             adapters={"discord": _DiscordFakeAdapter(account="555000111")},
         )
         spoken = dataclasses.replace(_discord_msg(), voice=voice)

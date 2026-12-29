@@ -19,6 +19,8 @@ from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
 from nora.agent.tool_deps import (
     ConversationDeps,
+    LocationDeps,
+    MediaDeps,
     MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
@@ -204,9 +206,17 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     sink = SinkSender()
     access = access or world.access()
     bridge = bridge or world.bridge
-    extra = graph_tools or {}
+    extra = dict(graph_tools or {})
+    known = {
+        "graph_retrieval", "engagement_graph_retrieval", "intention_admission",
+        "relay", "observations", "media_join", "map_reads",
+    }
+    if unknown := set(extra) - known:
+        raise TypeError(f"unsupported graph_tools keys: {sorted(unknown)}")
     registry = ToolRegistry(
         collaborators=ToolCollaborators(
+            media=MediaDeps(media_join=extra.get("media_join")),
+            location=LocationDeps(map_reads=extra.get("map_reads")),
             memory=MemoryDeps(
                 graph_retrieval=extra.get("graph_retrieval"),
                 engagement_graph_retrieval=extra.get("engagement_graph_retrieval"),

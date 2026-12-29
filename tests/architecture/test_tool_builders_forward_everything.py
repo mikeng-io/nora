@@ -74,11 +74,12 @@ def test_the_two_signatures_have_not_drifted_apart() -> None:
     assert group_names == {
         "media", "computer", "location", "memory", "social_web", "conversation", "runtime",
     }
-    turn_fields = {f.name for f in fields(TurnDeps)}
-    collab_fields = {
+    turn_fields = [f.name for f in fields(TurnDeps)]
+    collab_fields = [
         f.name for g in group_names for f in fields(getattr(sample, g))
-    }
-    assert turn_fields.isdisjoint(collab_fields)
+    ]
+    all_fields = turn_fields + collab_fields + [f.name for f in fields(ToolDeps)]
+    assert len(all_fields) == len(set(all_fields))
 
 
 def test_grouped_builders_preserve_bundles_and_reject_flat_kwargs_and_attrs() -> None:
@@ -124,6 +125,11 @@ def test_grouped_builders_preserve_bundles_and_reject_flat_kwargs_and_attrs() ->
         ToolDeps(display_name="Nora")  # type: ignore[call-arg]
     with pytest.raises(TypeError):
         tools_module.build_tools(
+            store=None, conversation_id="g1", conversation_type="group",
+            persons=None, deliverer=None, metrics=None, room=room,
+        )  # type: ignore[call-arg]
+    with pytest.raises(TypeError):
+        tools_module.build_tool_specs(
             store=None, conversation_id="g1", conversation_type="group",
             persons=None, deliverer=None, metrics=None, room=room,
         )  # type: ignore[call-arg]
