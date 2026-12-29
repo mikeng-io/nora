@@ -716,6 +716,29 @@ def test_a_dict_that_raises_while_being_written_is_refused_not_an_error(
     assert result.findings[0].message == f"cannot be written as JSON ({error.__name__})"
 
 
+def test_a_decoder_recursion_error_during_parse_is_refused_not_an_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    raw = _json_doc().encode("utf-8")
+    assert check_document(raw).ok
+
+    calls = 0
+
+    def boom(*args: Any, **kwargs: Any) -> Any:
+        nonlocal calls
+        calls += 1
+        raise RecursionError("maximum recursion depth exceeded")
+
+    with monkeypatch.context() as mp:
+        mp.setattr(checker.json, "loads", boom)
+        result = check_document(raw)
+
+    assert calls == 1
+    assert result.status == "refused"
+    assert not result.ok
+    assert result.findings == (checker.Finding("", "json", "maximum recursion depth exceeded"),)
+
+
 def test_bidi_overrides_are_refused_and_zero_width_characters_are_not() -> None:
     assert _rules(check_document(_page(title="invoice‮txt.exe"))) == {"control_character"}
     assert _rules(check_document(_page({"type": "Code", "props": {"text": "a⁦b"}}))) == {
@@ -841,43 +864,10 @@ def test_idempotence_holds_for_adversarial_strings() -> None:
     import random
 
     alphabet = [
-        "a",
-        "e",
-        "\u0301",
-        "\u030a",
-        "\u0344",
-        "\u0f73",
-        "\u0958",
-        "\ufb2c",
-        "\u212a",
-        "\u037e",
-        "\u2126",
-        "\u1100",
-        "\u1161",
-        "\u11a8",
-        "\ud55c",
-        "\x1b[0m",
-        "\x1b[31m",
-        "\x1b",
-        "\x00",
-        "\u202e",
-        "\u200b",
-        "\n",
-        "\t",
-        " ",
-        "[",
-        "]",
-        "(",
-        ")",
-        "*",
-        "#",
-        "\u6f22",
-        "\u5b57",
-        "\U0001f600",
-        "x",
-        "1",
-        ".",
-        "-",
+        "a", "e", "\u0301", "\u030a", "\u0344", "\u0f73", "\u0958", "\ufb2c", "\u212a", "\u037e",
+        "\u2126", "\u1100", "\u1161", "\u11a8", "\ud55c", "\x1b[0m", "\x1b[31m", "\x1b", "\x00",
+        "\u202e", "\u200b", "\n", "\t", " ", "[", "]", "(", ")", "*", "#", "\u6f22", "\u5b57",
+        "\U0001f600", "x", "1", ".", "-",
     ]
     # Marks that compose with what is next to them, and colour codes that can sit between.
     joiners = [
