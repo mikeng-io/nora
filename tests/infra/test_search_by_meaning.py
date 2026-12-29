@@ -138,14 +138,21 @@ async def test_without_the_meaning_the_words_still_answer_and_it_is_said(scenari
     assert (result["status"], _keys(result)) == ("partial", ["claim:words"])
 
 
-async def test_a_failed_look_for_the_meaning_leaves_what_the_words_found(scenario, monkeypatch):
+@pytest.mark.parametrize("fault", ["at once", "while the rows come"])
+async def test_a_failed_look_for_the_meaning_leaves_what_the_words_found(
+    scenario, monkeypatch, fault,
+):
     real = retrieval_store.ranked_matches
 
     async def broken(read, *asked, embedding=None, **more):
         if embedding is None:
             return await real(read, *asked, **more)
         async with query_engine_matches._scan(read, "ranked_scan"):
-            await read._conn.execute(sa.text("SELECT 1 / 0"))
+            if fault == "at once":
+                await read._conn.execute(sa.text("SELECT 1 / 0"))
+            async with read._conn.stream(sa.text(
+                "SELECT 1 / (200 - n) FROM generate_series(1, 300) n")) as rows:
+                [row async for row in rows]
 
     monkeypatch.setattr(retrieval_store, "ranked_matches", broken)
     assert (await _search(scenario))["status"] == "unavailable"

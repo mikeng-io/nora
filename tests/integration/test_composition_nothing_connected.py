@@ -58,6 +58,7 @@ async def test_a_platform_on_record_as_up_is_signed_out_when_its_bridge_waits(
             source="telegram", scope="", event="transition", outcome="up", at_ms=1)
     finally:
         await engine.dispose()
+    await first.background.cancel_all()
     after = await build_dependencies(on)
 
     assert after.registry.state_of("telegram") == "degraded"
@@ -75,7 +76,8 @@ async def test_nora_does_not_start_on_an_emptied_policy_while_a_platform_is_on(
     """She would end every waiting message as refused (docs/design/identity/access.md)."""
     boot = tmp_path / "config.toml"
     boot.write_text("# booted\n")
-    await build_dependencies(cfg, boot_config=(boot, boot.read_bytes()))
+    before = await build_dependencies(cfg, boot_config=(boot, boot.read_bytes()))
+    await before.background.cancel_all()  # it looks at the file as long as it runs
     (tmp_path / "policy.toml").write_text(emptied)
 
     for _start in range(2):  # a restart is refused as the first was
@@ -97,7 +99,8 @@ async def test_a_start_that_allows_nothing_warns_and_says_when_rooms_were_allowe
     boot.write_text("# booted\n")
     nothing = override_config(cfg, {"platforms.signal.enabled": platform_on})
     if had_rooms:
-        await build_dependencies(nothing, boot_config=(boot, boot.read_bytes()))
+        before = await build_dependencies(nothing, boot_config=(boot, boot.read_bytes()))
+        await before.background.cancel_all()  # it warns too, as long as it runs
     (tmp_path / "policy.toml").write_text('default = "deny"\n')
     caplog.clear()
 

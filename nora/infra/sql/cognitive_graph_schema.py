@@ -10,7 +10,7 @@ from pgvector.sqlalchemy import HALFVEC
 from sqlalchemy.dialects import postgresql as pg
 
 from nora.domain.graph_registration import SourceKind, identities_column
-from nora.infra.sql import activity_schema
+from nora.infra.sql import activity_schema, graph_words
 from nora.infra.sql.graph_deed_schema import attach_deed_keys, graph_deed_table
 from nora.infra.sql.graph_exchange_schema import attach_exchange_keys, graph_exchange_table
 from nora.infra.sql.graph_replay_schema import GRAPH_REPLAY_RECEIPT as GRAPH_REPLAY_RECEIPT
@@ -441,10 +441,6 @@ sa.Index(
     postgresql_where=GRAPH_SEARCH.c.table_name.is_not(None),
 )
 sa.Index(
-    "idx_graph_search_text_trgm", GRAPH_SEARCH.c.text,
-    postgresql_using="gin", postgresql_ops={"text": "gin_trgm_ops"},
-)
-sa.Index(
     "idx_graph_search_embedding_256",
     sa.cast(
         sa.func.subvector(GRAPH_SEARCH.c.embedding, 1, EMBEDDING_INDEXED_DIMENSIONS),
@@ -453,7 +449,9 @@ sa.Index(
     postgresql_using="hnsw",
     postgresql_ops={"embedding_256": "halfvec_cosine_ops"},
 )
-
+graph_words.index_words(GRAPH_SEARCH, CLAIM)
+sa.Index("idx_registry_item_gone", REGISTRY.c.unit, REGISTRY.c.id,
+         postgresql_where=sa.text("kind = 'item' AND state <> 'live'"))
 
 WATCH_RESULT = sa.Table(
     "watch_result", METADATA,
@@ -649,7 +647,6 @@ for _log in ("computer_events", "tool_call_log"):
     METADATA.tables[_log].append_column(sa.Column("act_id", sa.Text))
 
 _attach_registration_planes()
-
 activity_schema.attach_keys()
 attach_deed_keys(GRAPH_DEED)
 attach_exchange_keys(GRAPH_EXCHANGE)
@@ -658,6 +655,9 @@ attach_presence_event_key(PRESENCE_EVENT)
 for _source_name, *_definition in _observed_tables():
     _source = METADATA.tables[_source_name]
     sa.Index(f"idx_q_{_source_name}_graph", _source.c.unit, _source.c.graph_id)
+_source = METADATA.tables["messages"]
+sa.Index("idx_messages_hidden", _source.c.unit, _source.c.graph_id,
+         postgresql_where=sa.text("hidden_at IS NOT NULL"))
 
 for _endpoint in ("src_id", "dst_id"):
     sa.Index(f"idx_q_edge_{_endpoint}_time", EDGE.c.unit, EDGE.c[_endpoint],

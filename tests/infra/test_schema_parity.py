@@ -91,6 +91,21 @@ EXPECTED_EXPRESSION_INDEXES = {
         "(table_name, ((image ->> 'unit'::text)), "
         "COALESCE((image ->> 'graph_id'::text), (image ->> 'id'::text)), recorded_at)"
     ),
+    # The words of each search row, and of what a claim is called: a search asks by the same
+    # expression, or it would cut every text again.
+    "idx_graph_search_words": (
+        "CREATE INDEX idx_graph_search_words ON public.graph_search USING gin "
+        "(nora_graph_word_keys(unit, lineage_room, nora_graph_words(text, true))) "
+        "WITH (fastupdate=off)"
+    ),
+    "idx_claim_called_words": (
+        "CREATE INDEX idx_claim_called_words ON public.claim USING gin "
+        "(nora_graph_word_keys(unit, nora_graph_lineage_room(lineage), nora_graph_words("
+        "((((COALESCE(title, ''::text) || ' '::text) || "
+        "COALESCE(NULLIF(attribute, 'other'::text), ''::text)) || ' '::text) || "
+        "COALESCE(value, ''::text)), true))) WITH (fastupdate=off) "
+        "WHERE (state <> ALL (ARRAY['hidden'::text, 'tombstoned'::text]))"
+    ),
 }
 
 

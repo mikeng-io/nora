@@ -428,7 +428,9 @@ async def test_the_pass_walks_the_graph_from_what_it_was_asked_about(about, aske
     anchor = await _matter(about, content="Unrelated generated words")
     basis = await _belief(about, "claim:about-basis", content={"text": "Another generated line"})
     await _edge(about, anchor, basis, "rests_on")
-    await about.send({"kind": "thread", "id": thread_address(UNIT, anchor)} if asked else None)
+    # The question has no word of theirs: a search by words would find them without being asked.
+    await about.send({"kind": "thread", "id": thread_address(UNIT, anchor)} if asked else None,
+                     text="Why is that?")
     _, shown = await _assembled(about)
 
     assert ({anchor, basis} <= shown) is asked and ({anchor, basis} & shown != set()) is asked

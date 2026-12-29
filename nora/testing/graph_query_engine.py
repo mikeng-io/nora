@@ -405,9 +405,9 @@ class _FakeGraphRead:
 
     async def lexical(self, query: str) -> GraphReadResult[GraphRow]:
         def score(candidate: FakeGraphVersion) -> float:
-            return _similarity(candidate.text, query)
+            return _held(candidate.text, query)
 
-        return self._ranked("lexical", score, lambda version: score(version) >= 0.3)
+        return self._ranked("lexical", score, lambda version: score(version) >= 0.5)
 
     async def vector(self, embedding: list[float], model: str) -> GraphReadResult[GraphRow]:
         def score(candidate: FakeGraphVersion) -> float:
@@ -585,18 +585,10 @@ def _lexical_event_order(version: FakeGraphVersion) -> tuple[bool, float, str]:
     )
 
 
-def _similarity(left: str, right: str) -> float:
-    def trigrams(text: str) -> set[str]:
-        return {
-            word[i : i + 3]
-            for token in text.casefold().split()
-            if token
-            for word in ("  " + token + " ",)
-            for i in range(len(word) - 2)
-        }
-
-    a, b = trigrams(left), trigrams(right)
-    return len(a & b) / len(a | b) if a or b else 0.0
+def _held(text: str, query: str) -> float:
+    """The part of the query's words that a text holds."""
+    asked = set(query.casefold().split())
+    return len(asked & set(text.casefold().split())) / max(1, len(asked))
 
 
 def _cosine(left: tuple[float, ...], right: list[float]) -> float:

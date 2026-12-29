@@ -28,6 +28,9 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine, create_async_en
 #: Postgres costs a large one high enough to compile it, which takes seconds and ignores a cancel.
 _SESSION = {"jit": "off"}
 
+#: What the driver raises while rows stream in, which SQLAlchemy does not make its own error.
+DRIVER_FAULTS: tuple[type[Exception], ...] = (asyncpg.PostgresError, asyncpg.InterfaceError)
+
 #: The system's list on Debian, Ubuntu and Alpine, and on Red Hat. A Python that was not built for
 #: the system may look for it elsewhere.
 _SYSTEM_AUTHORITIES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/tls/certs/ca-bundle.crt")

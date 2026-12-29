@@ -11,6 +11,7 @@ from nora.memory.adapters.query_engine_search import (
     _lexical_key_count,
     _newest_lexical_scope,
     _window_candidates,
+    lexical_ranks,
 )
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, SeedWindow
 from nora.memory.domain.retrieval import RetrievalScope
@@ -61,8 +62,9 @@ async def test_newest_lexical_sample_merges_room_keys_with_bounded_lookahead(sce
         visits, buffers, accesses = plan["rows"], plan["buffers"], plan["access"]
         time = GraphReadTime(AT, event_ceiling=AT,
                              seed_window=SeedWindow(AT - timedelta(days=7), AT))
-        witness = _window_candidates(UNIT, time, scope, (), "common lexical text",
-                                     _lexical_key_count(UNIT, time, scope))
+        keys = _lexical_key_count(UNIT, time, scope)
+        words = lexical_ranks(UNIT, time, scope, "common lexical text", scope=keys)
+        witness = _window_candidates(UNIT, time, scope, (), words, keys)
         assert witness is not None
         statement = sa.select(witness)
         with _statement_count(scenario.engine) as statements:
