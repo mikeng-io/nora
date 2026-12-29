@@ -145,18 +145,14 @@ async def test_a_unit_reflection_holds_every_lookup_and_her_private_tools(scenar
         assert tools[name]["required"].count("room") == 1
 
 
-async def test_a_replayed_reflection_is_not_given_reads_past_its_instant_or_live(scenario):
-    unit = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
-    live = await bound(scenario, unit)
-    replayed = await bound(scenario, unit, replaying=True)
-    as_of_looks = {
-        name for name, spec in NATIVE_TOOLS.items()
-        if spec.tool_class == "look" and spec.as_of and not spec.reported_to_subject
-    }
-    assert live.keys() & {"web_search", "web_fetch", "computer_run"}
-    assert replayed.keys() <= as_of_looks
-    assert not {name for name in replayed if name.startswith("computer_")}
-    assert "web_browse" not in replayed
+@pytest.mark.parametrize("scope", [
+    PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT),
+    PassScope(ReadingRoom("signal", DM), UNIT),
+], ids=["unit", "direct room"])
+async def test_a_replayed_reflection_is_offered_the_tools_of_a_live_one(scenario, scope):
+    live = await bound(scenario, scope)
+    assert {"web_search", "web_fetch", "document_read"} <= live.keys()
+    assert await bound(scenario, scope, replaying=True) == live
 
 
 async def test_a_direct_rooms_reflection_holds_only_scoped_looks_and_no_workspace(scenario):
@@ -202,14 +198,35 @@ async def test_the_catalogue_lists_what_she_must_load_first(scenario):
     assert f'<rm id="{SECOND}"' in model.prompt()
 
 
-async def test_a_replayed_wake_is_not_shown_what_a_proactive_pass_can_do_today(scenario):
+async def test_a_replayed_wake_reads_the_tool_catalogue_a_live_one_reads(scenario):
     await scenario.item("claimed-row")
-    model = WakeModel([])
+
+    async def catalogue(*, replaying: bool) -> str:
+        model = WakeModel([])
+        assert isinstance(await runner(
+            scenario, model, lookup_source=Rig(scenario).source, replaying=replaying,
+        ).run(claim(observation("claimed-row"))), WakeClosed)
+        return model.prompt().split("<tool_catalogue", 1)[1].split("</tool_catalogue>")[0]
+
+    live = await catalogue(replaying=False)
+    assert "- web_search" in live and "Proactive acts per room:" in live
+    assert await catalogue(replaying=True) == live
+
+
+async def test_a_replayed_wake_gets_nothing_of_today_and_does_nothing_outside_the_copy(scenario):
+    await scenario.item("claimed-row")
+    rig = Rig(scenario)
+    calls = [
+        ("web_search", {"query": "venue"}), ("member_list", {"room": FIRST}),
+        ("computer_write", {"path": "note.txt", "content": "generated"}),
+    ]
+    model = WakeModel([ScriptedTurn(tool_calls=calls)])
+    acts = wire.act_envelope(scenario.engine, rig.registration)
     assert isinstance(await runner(
-        scenario, model, lookup_source=Rig(scenario).source, replaying=True,
+        scenario, model, turns=8, lookup_source=rig.source, acts=acts, replaying=True,
     ).run(claim(observation("claimed-row"))), WakeClosed)
-    assert "<tool_catalogue" in model.prompt()
-    assert "Proactive acts per room:" not in model.prompt()
+    assert [answer["status"] for answer in results(model)] == ["unavailable"] * 3
+    assert rig.tasks.rows == {}
 
 
 async def test_a_computer_result_comes_back_to_the_pass_and_to_no_room(scenario):

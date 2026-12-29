@@ -163,7 +163,7 @@ def runner(
         model="scripted", revisions=revisions.current,
         clock=lambda: NOW.astimezone(HKT),  # production injects the reader's zone
         lookups=(WakeLookups(lookup_source, floor.shared_rooms, direct_rooms=floor.direct_rooms,
-                             may_read=floor.may_read)
+                             may_read=floor.may_read, replaying=replaying)
                  if lookup_source is not None else None),
         replaying=replaying, acts=acts,
     )
