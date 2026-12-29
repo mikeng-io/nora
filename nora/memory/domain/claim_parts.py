@@ -13,6 +13,7 @@ from datetime import datetime, time
 from typing import Literal, cast, get_args
 
 from nora.domain.acquaintances import SAME_PERSON
+from nora.domain.names import name_key
 from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import NamedEntity
 from nora.memory.domain.attributes import ATTRIBUTES, known_attribute
@@ -86,7 +87,7 @@ def named_entities(raw: Mapping[str, object], part: str) -> tuple[NamedEntity, .
             aliases = dict.fromkeys(filter(None, (
                 _line(it, VALUE_MAX) for it in (others if isinstance(others, list) else ()))))
             found.append(NamedEntity(name, tuple(aliases)[:MOST_ALIASES],
-                                     same_as if isinstance(same_as, str) else None))
+                                     _given(same_as)))
     return tuple(found[:MOST_NAMED])
 
 
@@ -94,16 +95,23 @@ def with_places(
     named: tuple[NamedEntity, ...], raw: Mapping[str, object], part: str,
 ) -> tuple[NamedEntity, ...]:
     """These, and each place that is given with an ID. One that is among them is not a second."""
-    said = raw.get("places") if part == "situation" else None
-    for place in said if isinstance(said, list) else ():
-        if (isinstance(place, Mapping) and isinstance(same_as := place.get("same_as"), str)
-                and (name := _line(place.get("name"), PLACE_NAME_MAX))):
-            there = [one for one in named if name.casefold() in {
-                called.casefold() for called in (one.name, *one.aliases)}]
+    said, ids = raw.get("places") if part == "situation" else None, dict[str, str]()
+    for one in said if isinstance(said, list) else ():
+        if (isinstance(one, Mapping) and isinstance(name := one.get("name"), str)
+                and (same_as := _given(one.get("same_as")))):
+            ids.setdefault(name_key(name), same_as)
+    for place in _places(said):
+        if same_as := ids.get(name_key(place.name)):
+            there = [one for one in named if name_key(place.name) in one.keys]
             named = tuple(
                 replace(one, same_as=one.same_as or same_as) if one in there else one
-                for one in named) + (() if there else (NamedEntity(name, same_as=same_as),))
+                for one in named) + (() if there else (NamedEntity(place.name, same_as=same_as),))
     return named
+
+
+def _given(same_as: object) -> str | None:
+    """An ID that was given. One left empty says nothing."""
+    return same_as.strip() or None if isinstance(same_as, str) else None
 
 
 def left_the_language(summary: str | None, language: str) -> bool:
@@ -135,7 +143,7 @@ def _places(said: object) -> tuple[EventPlace, ...]:
     for one in said if isinstance(said, list) else ():
         name = _line(one.get("name"), PLACE_NAME_MAX) if isinstance(one, Mapping) else None
         if name is not None:
-            named.setdefault(name.casefold(), EventPlace(
+            named.setdefault(name_key(name) or name, EventPlace(
                 name, town=_line(one.get("town"), PLACE_NAME_MAX)))
     return tuple(named.values())[:MAX_PLACES]
 

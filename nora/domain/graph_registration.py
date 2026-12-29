@@ -109,7 +109,8 @@ def covers(held: InputScope, room: str | None, row: InputScope, its_room: str | 
     entries = tuple(held.lineage.entries())
     return (
         EXPOSURE_ORDER.index(held.exposure) <= EXPOSURE_ORDER.index(row.exposure)
-        and room in {None, its_room, *(entry.origin for entry in row.lineage.entries())}
+        and room in {None, its_room, *(
+            entry.origin for entry in row.lineage.entries() if entry.kind != ACQUAINTANCE)}
         and row.lineage.union(held.lineage) == row.lineage
         and any(entry.kind != ACQUAINTANCE for entry in entries)
         and (room == its_room or all(

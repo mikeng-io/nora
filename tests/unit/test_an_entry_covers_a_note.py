@@ -28,6 +28,7 @@ SOURCES = (
     message(HALL), message(YARD), unresolved(HALL), unresolved(None), LineageEntry(PRESENCE, BEN),
     LineageEntry(SOCIAL, BEN), LineageEntry(PLAY, BEN), LineageEntry(FACE, BEN),
     LineageEntry(FACE, BEN, None, (message(HALL),)), LineageEntry(ACQUAINTANCE, PAUL),
+    LineageEntry(ACQUAINTANCE, PAUL, YARD),
 )
 LINEAGES = (Lineage(), *(
     Lineage.of({ROW: some}) for n in (1, 2) for some in combinations(SOURCES, n)))

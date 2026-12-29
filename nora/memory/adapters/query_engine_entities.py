@@ -6,6 +6,7 @@ from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 from nora.domain.lineage import ACQUAINTANCE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.memory.adapters.query_engine_clock import clock_search
 from nora.memory.adapters.query_engine_matches import _indexed, _told
 from nora.memory.adapters.query_engine_seeds import confirm_seeds
 from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -29,7 +30,9 @@ async def nearest_entities(
     s, e = GRAPH_SEARCH.c, ENTITY.c
     person = sa.func.jsonb_path_exists(sa.cast(e.lineage, JSONB), sa.cast(
         sa.literal(f'$.** ? (@ == "{ACQUAINTANCE}")'), JSONPATH))
+    at = read._time.event_ceiling
     query = _indexed(read, RetrievalAnchors(kind="entity")).where(
+        *(() if at is None else (clock_search(read.unit, at, sources=("entity",)).stands,)),
         s.embedding_model == model, s.embedding.is_not(None), s.graph_id.in_(sa.select(e.id).where(
             e.unit == read.unit, e.pointer_kind.is_(None), person.is_not(True))),
     ).order_by(s.embedding.cosine_distance(embedding), s.graph_id).limit(LEXICAL_SCOPE_ROWS)

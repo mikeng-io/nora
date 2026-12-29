@@ -476,8 +476,7 @@ async def submit_operations(
         _record(metrics, name, "refused")
         return {
             "status": "refused", "operations": outcomes,
-            "note": "Use the operation results to repair individual refusals. Send each again "
-                    "whole, with every field it had.",
+            "note": "Repair each refused operation by its result, and send it again whole.",
         }
     _record(metrics, name, "ok")
     asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)

@@ -68,18 +68,22 @@ class EventPlace:
     town: str | None = None
     looked_up: bool = False
     point: tuple[float, float] | None = None
+    #: The entities that a claim is linked to as this place, so that a revision which keeps the
+    #: place keeps them, whatever they are called.
+    entities: tuple[str, ...] = ()
 
     def to_json(self) -> dict[str, object]:
         held = {"name": self.name, "circle": self.circle_id, "place": self.place_id,
                 "town": self.town, "looked_up": self.looked_up or None,
-                "point": self.point and list(self.point)}
+                "point": self.point and list(self.point), "entities": list(self.entities) or None}
         return {key: value for key, value in held.items() if value is not None}
 
     @classmethod
     def from_json(cls, held: Mapping[str, Any]) -> EventPlace:
         point = held.get("point")
         return cls(held["name"], held.get("circle"), held.get("place"), held.get("town"),
-                   bool(held.get("looked_up")), point and (float(point[0]), float(point[1])))
+                   bool(held.get("looked_up")), point and (float(point[0]), float(point[1])),
+                   tuple(held.get("entities") or ()))
 
 
 def places_from_json(held: object) -> tuple[EventPlace, ...]:

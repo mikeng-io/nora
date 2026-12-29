@@ -119,7 +119,7 @@ class IntentionEvents:
             found, said = {}, tuple([
                 place if place.looked_up else replace(place, town=None) for place in said])
         return tuple([
-            EventPlace(place.name) if found.get(place.name) == ("", "")
+            EventPlace(place.name, entities=place.entities) if found.get(place.name) == ("", "")
             else replace(place, circle_id=circle or None, place_id=key or None)
             for place in said for circle, key in (found.get(place.name, ("", "")),)])
 

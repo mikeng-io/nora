@@ -83,7 +83,6 @@ ENGINE_SQL_OWNERS = (
             "_stay_label",
             "_stay_kind",
             "_live_rows",
-            "_entity_has_successor",
             "_history_rows",
             "_structure_at_route",
             "read_live_structure",
@@ -104,14 +103,15 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.query_engine_reuse", name)
        for name in ("_live_contents", "read_contents")}
     | {
-        # The clock projection: a row's versions held at a replay clock.
+        # The clock projection: a row's versions held at a replay clock, and what came after one.
         ("nora.memory.adapters.query_engine_held", name)
-        for name in ("apply_time_bounds", "read_apply_time", "_held_version", "held_join")
+        for name in ("apply_time_bounds", "read_apply_time", "_held_version", "held_join",
+                     "named_at", "_entity_has_successor")
     }
     | {
         # The clock projection's search side: one set per statement, never per candidate.
         ("nora.memory.adapters.query_engine_clock", name)
-        for name in ("_source_rows", "_changed_exchanges")
+        for name in ("_source_rows", "_named_since", "_changed_exchanges")
     }
     | {
         ("nora.memory.adapters.query_engine_session", name)
@@ -260,7 +260,7 @@ WRITE_SQL_OWNERS = {
     # given by a shown ID, and what the version before it was about. Of these the ID is told.
     ("nora.memory.adapters.named_entities", "entities_called"),
     ("nora.memory.adapters.named_entities", "links_given_up"),
-    ("nora.memory.adapters.named_entities", "is_about_things"),
+    ("nora.memory.adapters.named_entities", "_head"),
     # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
     ("nora.app.recognition_check", "_chats"),
     # The operator's exposure repair: the ids, links and scopes it decides from, and the links it

@@ -240,9 +240,9 @@ async def exact_matches(
     indexed = _indexed(read, request)
     if request.exact_terms and indexed_exact_kinds:
         ceiling = read._time.event_ceiling
-        clock = None if ceiling is None or "media_item" not in indexed_exact_kinds else (
-            clock_search(read.unit, ceiling, sources=("media_item",))
-        )
+        changing = tuple(sorted(indexed_exact_kinds & {"entity", "media_item"}))
+        clock = None if ceiling is None or not changing else clock_search(
+            read.unit, ceiling, sources=changing)
         indexed = indexed.where(
             _literal(s.text if clock is None else clock.text, request.exact_terms),
             s.table_name.in_(sorted(indexed_exact_kinds)),

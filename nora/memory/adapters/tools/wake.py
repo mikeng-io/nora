@@ -150,11 +150,12 @@ _PART_FIELDS = {
         "a project, a client or an outing, and those in places too; an empty list when it is about "
         "people alone, and for a lesson or a skill. name: what people here call it. same_as: the "
         "ID of the very same thing where <entities> or a search shows it, also under another name "
-        "or in another language; look there first. aliases: up to five other names for the very "
-        "same thing, in the languages used here, short, or as people spell it, such as bubble tea, "
-        "珍珠奶茶 and boba; none for what is merely similar or for the kind it belongs to. In a "
-        "revise it sets them anew; an empty list keeps those held, but for one that the text "
-        "named and no longer names."
+        "or in another language; look there first. aliases: up to five other names that people "
+        "here or the thing itself really use for it, short, or as people spell it, such as "
+        "bubble tea, 珍珠奶茶 and boba. Give an everyday word in the other languages used here "
+        "too, and never translate a proper name. None for what is merely similar or for the kind "
+        "it belongs to. In a revise it sets them anew; an empty list keeps those held, but for "
+        "one that the text named and no longer names."
     ),
     "due": (
         "The day a situation has to be done by, such as 2026-10-02 for a bill, a slip or an "

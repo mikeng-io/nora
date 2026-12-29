@@ -14,10 +14,10 @@ from nora.agent.egress import (
     scan_identifiers,
     scan_reply,
 )
-from nora.agent.room import _key
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
 from nora.domain.lineage import PORTAL, split_room
+from nora.domain.names import name_key
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -555,16 +555,19 @@ class AdmissionService:
     async def _with_entities(
         self, choice: Admitted, shown: set[str], rows: Mapping[str, RowFacts],
     ) -> Admitted:
-        """The claim with what it names; a person, or an ID not shown, is refused alone."""
+        """The claim with what it names, but for a kept place that is linked already."""
         claim = fields(choice.proposal)
         if not isinstance(claim, CreateClaim):
             return choice
-        called = {_key(name) for one in claim.entities for name in (one.name, *one.aliases)}
-        held = places_from_json(choice.base.parts.get("places")) if choice.base else ()
-        before = {_key(place.name) for place in held}
-        named = (*claim.entities, *(
-            NamedEntity(place.name, kept=_key(place.name) in before)
-            for place in claim.places if _key(place.name) not in called))
+        called = frozenset[str]().union(*(one.keys for one in claim.entities))
+        places = places_from_json(choice.base.parts.get("places")) if choice.base else ()
+        before = {name_key(place.name) for place in places}
+        named = (*(replace(one, held=tuple(
+            id_ for place in claim.places if name_key(place.name) in one.keys
+            for id_ in place.entities)) for one in claim.entities), *(
+            NamedEntity(place.name, quiet=name_key(place.name) in before)
+            for place in claim.places
+            if not place.entities and name_key(place.name) not in called))
         if not named:
             return choice
         people = await self._identity.members_called(
@@ -572,7 +575,8 @@ class AdmissionService:
         cites = tuple(id_ for id_ in claim.citations if not is_self_act_record(rows[id_]))
         return replace(choice, entities=tuple(replace(
             one, cites=cites, aliases=tuple(name for name in one.aliases if name not in people),
-            refused=not _key(one.name) or one.name in people or one.same_as not in (None, *shown),
+            person=one.name in people,
+            refused=not name_key(one.name) or one.same_as not in (None, *shown),
         ) for one in named))
 
     async def _check_destination(

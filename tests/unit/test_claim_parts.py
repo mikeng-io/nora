@@ -10,6 +10,7 @@ import pytest
 from nora.memory.domain.admission_proposals import CreateClaim, NamedEntity, Revise
 from nora.memory.domain.attributes import ATTRIBUTES, CORE, OTHER
 from nora.memory.domain.claim_parts import unknown_attribute
+from nora.memory.domain.events import MAX_PLACES
 from nora.memory.domain.graph_operations import WAKE_OPERATIONS, parse_graph_operation
 from tests.infra.test_pass_leftovers import CONTEXT
 
@@ -103,6 +104,13 @@ def test_only_a_list_that_names_something_sets_anew_what_a_claim_is_about(part, 
     claim = _parsed(part=part, entities=said)
     assert isinstance(claim, CreateClaim) and claim.replace_entities is sets
     assert bool(claim.entities) is sets
+
+
+def test_no_more_places_are_joined_than_a_plan_has():
+    places = [{"name": f"Hall {n}", "same_as": f"e{n}"} for n in range(MAX_PLACES + 2)]
+    claim = _parsed(part="situation", entities=[], places=places)
+    assert isinstance(claim, CreateClaim)
+    assert len(claim.places) == len(claim.entities) == MAX_PLACES
 
 
 def test_only_a_situation_has_places():

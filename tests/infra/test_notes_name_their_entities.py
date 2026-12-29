@@ -77,9 +77,9 @@ def _note(*things: dict[str, Any], cites: str = "in-group", **more: Any) -> dict
 
 
 async def _write(
-    world: Any, *notes: dict[str, Any], shown: Any = SHOWN, scope: Any = ALONE,
+    world: Any, *notes: dict[str, Any], shown: Any = SHOWN, scope: Any = ALONE, **context: Any,
 ) -> list[dict[str, Any]]:
-    everywhere = ActAuthority(UNIT, pass_context=replace(WAKE, room=None))
+    everywhere = ActAuthority(UNIT, pass_context=replace(WAKE, room=None, **context))
     with act_pass(everywhere, shown=frozenset(shown)):
         answer = (await propose(world, [*notes], scope))["operations"]
         named = {one["id"] for entry in answer for one in entry.get("entities", ())}
@@ -357,17 +357,21 @@ async def test_the_id_decides_before_the_name_and_the_name_before_another_name(w
     assert (_both(named), _both(given)) == ([("pizza", "by-name")], [("pizza", "by-alias")])
 
 
+@pytest.mark.parametrize("given", [{}, {"same_as": "old"}], ids=["by name", "by ID"])
 @pytest.mark.parametrize("how", ["replaced", "merged", "retired", "forgotten"])
-async def test_an_entry_that_holds_no_more_is_not_used(world, how):
+async def test_an_entry_that_holds_no_more_leads_to_what_it_is_now_or_nowhere(world, how, given):
+    """By its name, a new entry is made where nothing is left of the old one. By its ID nothing is
+    made without a word, and the note is stored."""
     await world.entity("old", **HELD)
     [used] = await _write(world, _note(_thing("pizza")))
     assert _ids(used) == {"pizza": "old"}, "the control: as it stands, it is used"
     if how == "replaced":
-        await world.entity("new", replaces="old", **{**HELD, "name": "flatbread"})
+        await world.entity("newer", replaces="old", **{**HELD, "name": "flat bread"})
+        await world.entity("new", replaces="newer", **{**HELD, "name": "flatbread"})
     elif how == "merged":
         await world.entity("new", **{**HELD, "name": "flatbread"})
-        await write_edge(world, "old", "new", "merged_into", basis="inferred",
-                         reasoning="deduced", confidence="high")
+        await write_edge(world, "old", "new", "merged_into", basis="inferred", lineage=SPOKEN,
+                         reasoning="deduced", confidence="high", exposure="external")
     elif how == "retired":
         async with world.engine.begin() as conn:
             await conn.execute(sa.update(ENTITY).where(ENTITY.c.id == "old").values(
@@ -375,8 +379,113 @@ async def test_an_entry_that_holds_no_more_is_not_used(world, how):
     else:
         await SqlMemoryIntake(world.engine, _registration(), world.graph).forget(
             unit=UNIT, author=PERSON, targets=("old",), at=AT)
-    [note] = await _write(world, _note(_thing("pizza"), cites="later"), shown=SHOWN | {"old"})
-    assert _ids(note)["pizza"] not in ("old", "new")
+    was = await _things(world)
+    [note] = await _write(world, _note(_thing("pizza", **given), cites="later"),
+                          shown=SHOWN | {"old"})
+    if how in ("replaced", "merged"):
+        assert _ids(note) == {"pizza": "new"} and was.keys() == (await _things(world)).keys()
+    elif given:
+        assert _ids(note) == {} and was.keys() == (await _things(world)).keys()
+        assert "not linked to pizza" in note["note"] and "still holds" in note["note"]
+    else:
+        assert _ids(note)["pizza"] not in was
+
+
+async def test_a_name_that_something_has_now_is_not_that_of_something_that_was(world):
+    await world.entity("old", **HELD)
+    await world.entity("new", replaces="old", **{**HELD, "name": "flatbread"})
+    await world.entity("other", **{**HELD, "name": "pie", "aliases": ["pizza"]})
+    [note] = await _write(world, _note(_thing("pizza")))
+    assert _ids(note) == {"pizza": "other"}
+
+
+@pytest.mark.parametrize("step", [
+    {"lineage": [*SPOKEN, ["message", None, f"signal:{DM}"]]}, {"exposure": "internal"},
+], ids=["said in private", "internal"])
+async def test_what_an_entry_became_is_not_told_where_a_step_of_it_is_not_known(world, step):
+    await world.entity("old", **HELD)
+    await world.entity("new", **{**HELD, "name": "flatbread"})
+    await write_edge(world, "old", "new", "merged_into", basis="inferred", reasoning="deduced",
+                     confidence="high", **{"lineage": SPOKEN, "exposure": "external", **step})
+    [note] = await _write(world, _note(_thing("pizza", same_as="old")), shown=SHOWN | {"old"})
+    assert _ids(note) == {} and "new" not in str(note.get("entities"))
+
+
+@pytest.mark.parametrize("given", [{}, {"same_as": "pizza"}], ids=["by name", "by ID"])
+async def test_a_pass_over_the_past_knows_nothing_that_came_after_its_clock(world, given):
+    clock, later = AT + timedelta(minutes=30), {"asserted_at": AT + timedelta(hours=1)}
+    await world.entity("pizza", **HELD)
+    await world.entity("new", **{**HELD, "name": "flatbread", **later})
+    await world.entity("wine", **{**HELD, "name": "wine", **later})
+    await write_edge(world, "pizza", "new", "merged_into", basis="inferred", reasoning="deduced",
+                     confidence="high", lineage=SPOKEN, exposure="external", **later)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(ENTITY).where(ENTITY.c.id == "pizza").values(state="merged"))
+    note = _note(_thing("pizza", **given), _thing("wine"))
+    [past] = await _write(world, note, shown=SHOWN | {"pizza"}, clock=clock, ceiling=clock)
+    ids = _ids(past)
+    assert ids["pizza"] == "pizza" and ids["wine"] != "wine"
+    [now] = await _write(world, _note(_thing("pizza", **given)), shown=SHOWN | {"pizza"})
+    assert _ids(now) == {"pizza": "new"}, "the control"
+
+
+@pytest.mark.parametrize("kind", ["claim", "in-group", "ben", "herself"])
+async def test_an_id_of_anything_but_a_thing_makes_nothing_without_a_word(world, kind):
+    [first] = await _write(world, _note())
+    id_ = first["id"] if kind == "claim" else kind
+    [note] = await _write(world, _note(_thing("pizza", same_as=id_)), shown=SHOWN | {id_})
+    assert not await _things(world) and "not linked to pizza" in note["note"]
+    [note] = await _write(world, _note(_thing("pizza", same_as=" ")))
+    assert set(_ids(note)) == {"pizza"}, "an ID left empty is not said"
+
+
+async def test_nobody_known_only_from_a_private_chat_is_matched_or_mentioned(world):
+    """In a group a bakery has the name of somebody who is no member and whom only a private chat
+    told of. Where the group told of them itself, the test above holds."""
+    [paul, _] = await _write(
+        world, {**topic("paul", "person"), "name": "Paul", "citations": ["in-private"]},
+        claim_payload(citations=["in-private"], about=[about("paul")]))
+    [first] = await _write(world, _note(sort="plan", places=[{"name": "Paul"}]))
+    [bakery] = _ids(first).values()
+    assert bakery != paul["id"] and "not linked" not in first["note"]
+    [again] = await _write(world, _note(_thing("the bakery", "Paul"), cites="later"))
+    assert _ids(again) == {"the bakery": bakery}
+
+
+async def test_somebody_with_a_record_but_not_of_the_unit_is_not_mentioned_either(world):
+    await world.entity("guest", pointer_kind="identity", pointer_ref="somebody-else", name="Sam")
+    [note] = await _write(world, _note(_thing("Sam")))
+    assert set(_ids(note)) == {"Sam"} and "not linked" not in note["note"]
+
+
+@pytest.mark.parametrize("name", ["Fixture reader", "Paul", "Nora"])
+async def test_an_id_that_was_given_comes_before_the_name_of_anybody(world, name):
+    """And the thing does not learn the name of a person, nor is it made with one."""
+    await _write(world, {**topic("paul", "person"), "name": "Paul"}, claim_payload(
+        citations=["in-group"], about=[about("paul")]))
+    await world.entity("bakery", **{**HELD, "name": "the bakery"})
+    await world.entity("elsewhere", **{**HELD, "name": "the shop", "origin_room": None, "lineage": [
+        ["message", None, f"signal:{OTHER_ROOM}"]]})
+    here, there, new = await _write(
+        world, _note(_thing(name, same_as="bakery")), _note(_thing(name, same_as="elsewhere")),
+        _note(_thing("oven", name)), shown=SHOWN | {"bakery", "elsewhere"})
+    assert _both(here) == [(name, "bakery")] and _both(there) == [(name, "elsewhere")]
+    things = await _things(world)
+    assert not things["bakery"].aliases and not things[_ids(new)["oven"]].aliases
+
+
+async def test_the_link_to_an_entry_of_another_room_carries_that_room_too(world):
+    """Also where the entry says nothing of where it is from but its room."""
+    for id_, lineage in (("bare", []), ("social", [["social", OTHER, None]])):
+        await world.entity(id_, **{**HELD, "name": id_, "origin_room": f"signal:{OTHER_ROOM}",
+                                   "lineage": lineage})
+    [note] = await _write(world, _note(
+        _thing("one", same_as="bare"), _thing("two", same_as="social")),
+        shown=SHOWN | {"bare", "social"})
+    links = {row.dst_id: row.lineage for row in await _all(world, sa.select(EDGE).where(
+        EDGE.c.src_id == note["id"], EDGE.c.type == "about"))}
+    for id_ in ("bare", "social"):
+        assert ["message", None, f"signal:{OTHER_ROOM}"] in links[id_]
 
 
 @pytest.mark.parametrize("name", ["Fixture reader", "“fixture  READER”", "Nora", "Paul", "「」"])
@@ -487,8 +596,8 @@ async def test_a_revision_without_a_list_gives_up_only_what_its_text_no_longer_n
                                         ("The hall", ("Cedar Hall",))])
 async def test_a_place_given_with_an_id_too_is_joined_once_and_stays_so(world, name, more):
     """Also in a revision that only keeps the place, where the entity may not learn its name."""
-    [first] = await _write(world, _note(_thing("杉堂", what="place")))
-    hall = _ids(first)["杉堂"]
+    [first] = await _write(world, _note(_thing("the old hall", what="place")))
+    hall = _ids(first)["the old hall"]
     plan = _note(_thing(name, *more, what="place", same_as=hall), sort="plan", places=[HALL],
                  citations=["in-group", "in-other"])
     [note] = await _write(world, plan, shown=SHOWN | {hall})
@@ -503,8 +612,8 @@ async def test_a_place_given_with_an_id_too_is_joined_once_and_stays_so(world, n
 
 async def test_a_place_given_with_its_id_alone_uses_the_one_that_is_held(world):
     """By the short handle of the answer before, as the model reads it."""
-    [first] = await _write(world, _note(_thing("杉堂", what="place")))
-    hall = _ids(first)["杉堂"]
+    [first] = await _write(world, _note(_thing("the old hall", what="place")))
+    hall = _ids(first)["the old hall"]
     [handle] = [key for kind, key in first["neighbourhood"]["keys"] if kind == "entity"]
     assert handle != hall
     plan = _note(sort="plan", places=[{**HALL, "same_as": handle}], cites="later")
@@ -513,10 +622,93 @@ async def test_a_place_given_with_its_id_alone_uses_the_one_that_is_held(world):
     assert await _about(world, note["id"]) == [hall]
 
 
+#: What a revision says of the place it had, whether it still has it, and what is new beside it.
+PLACES_SAID = {
+    "not said": ({}, True, set()),
+    "the same": ({"places": [{"name": "“cedar  hall”"}]}, True, set()),
+    "with its town": ({"places": [HALL]}, True, set()),
+    "one more": ({"places": [{"name": "Cedar Hall"}, {"name": "Elm Court"}]}, True, {"Elm Court"}),
+    "another": ({"places": [{"name": "Elm Court"}]}, False, {"Elm Court"}),
+    "none": ({"places": []}, False, set()),
+    "another ID": ({"places": [{"name": "Cedar Hall", "same_as": "annex"}]}, False, {"the annex"}),
+}
+#: What it says of the other things it had, whether it still has them, and what is new.
+THINGS_SAID = {
+    "not said": (None, True, set()), "empty": ([], True, set()),
+    "others": ([_thing("wine")], False, {"wine"}),
+    "the place by its name": ([_thing("Cedar Hall")], False, set()),
+}
+
+
+@pytest.mark.parametrize("linked, retired", [
+    ("by name", False), ("by ID", False), ("by an ID of another room", False), ("by ID", True),
+], ids=["by name", "by ID", "by an ID of another room", "by ID, and retired since"])
+@pytest.mark.parametrize("place", PLACES_SAID)
+async def test_a_place_keeps_what_it_was_linked_as_as_long_as_it_is_kept(
+    world, place, linked, retired,
+):
+    """For every way to say, or not, the places and the other things, twice in a row. A place
+    speaks for its links, the list for all others, and neither for those of the other."""
+    where = f"signal:{OTHER_ROOM}" if linked == "by an ID of another room" else None
+    said = [["message", None, where or f"signal:{ROOM}"]]
+    for id_, name in (("hall", "the old hall"), ("annex", "the annex"), ("pot", "hotpot")):
+        await world.entity(id_, **{**HELD, "name": name, "origin_room": where, "lineage": said})
+    shown = SHOWN | {"hall", "annex", "pot"}
+    first = _note(_thing("supper", same_as="pot"), sort="plan", places=[
+        {"name": "Cedar Hall", **({} if linked == "by name" else {"same_as": "hall"})}])
+    says, stays, beside = PLACES_SAID[place]
+    for named, (things, keeps, new) in THINGS_SAID.items():
+        [base] = await _write(world, first, shown=shown)
+        held = {one["name"]: {it["id"] for it in base["entities"] if it["name"] == one["name"]}
+                for one in base["entities"]}
+        assert ("hall" in held["Cedar Hall"]) is (linked != "by name") and "pot" in held["supper"]
+        if retired:
+            async with world.engine.begin() as conn:
+                await conn.execute(sa.update(ENTITY).where(
+                    ENTITY.c.id.in_(held["Cedar Hall"])).values(state="retired"))
+        change = _note(op="revise", cites="later", sort="plan")
+        del change["entities"]
+        for turn in ("once", "twice"):
+            [base] = await _write(world, {
+                **change, **says, **({} if things is None else {"entities": things}),
+                "base": base["id"]}, shown=shown | {base["id"]})
+            about = {*await _about(world, base["id"])}
+            # What is named is linked: as a thing of its own, or beside an ID of another room.
+            named_yet = named == "the place by its name" or (place == "another ID" and where)
+            gone = held["Cedar Hall"] - ({*held["Cedar Hall"]} - {"hall"} if named_yet else set())
+            assert about >= held["Cedar Hall"] if stays else not about & gone, (named, turn)
+            assert about >= held["supper"] if keeps else not about & held["supper"], (named, turn)
+            called = {row.name for id_, row in (await _things(world)).items()
+                      if id_ in about - held["Cedar Hall"] - held["supper"]}
+            if stays or named != "the place by its name":
+                assert called - {"Cedar Hall"} == beside | new, (named, turn)
+        async with world.engine.begin() as conn:
+            await conn.execute(sa.update(ENTITY).where(ENTITY.c.state == "retired").values(
+                state="admitted"))
+
+
+async def test_a_revision_without_a_title_and_summary_loses_nothing_these_named(world):
+    [first] = await _write(world, _note(_thing("noodles"), title="Supper", summary="Noodles."))
+    change = _note(op="revise", base=first["id"], cites="later", content="They were happy.")
+    for name in ("title", "summary", "entities"):
+        del change[name]
+    [second] = await _write(world, change, shown=SHOWN | {first["id"]})
+    assert await _about(world, second["id"]) == [*_ids(first).values()]
+
+
+async def test_a_kept_place_that_cannot_be_linked_is_told_of_once(world):
+    [first] = await _write(world, _note(sort="plan", places=[{"name": "Fixture reader"}]))
+    assert "not linked to Fixture reader" in first["note"]
+    [second] = await _write(world, _note(op="revise", base=first["id"], cites="later",
+                                         sort="plan"), shown=SHOWN | {first["id"]})
+    assert second["status"] == "admitted" and "not linked" not in second["note"]
+
+
 async def test_a_kept_place_that_was_never_linked_is_linked_by_a_revision(world):
     [first] = await _write(world, _note(sort="plan", places=[HALL]))
     async with world.engine.begin() as conn:
         await conn.execute(sa.delete(EDGE).where(EDGE.c.type == "about"))
+        await conn.execute(sa.update(CLAIM).values(places=[HALL]))
         await conn.execute(sa.update(ENTITY).values(state="retired"))
     change = _note(op="revise", base=first["id"], cites="later", sort="plan")
     [second] = await _write(world, change, shown=SHOWN | {first["id"]})

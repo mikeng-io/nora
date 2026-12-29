@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 from nora.domain.graph_registration import EXPOSURE_ORDER, SourceKind
 from nora.domain.lineage import PORTAL, Lineage, split_room
+from nora.domain.names import name_key
 from nora.memory.domain.graph import Kind
 
 if TYPE_CHECKING:
@@ -186,8 +187,15 @@ class NamedEntity:
     aliases: tuple[str, ...] = ()
     same_as: str | None = None  # the shown entity that is the same thing
     cites: tuple[str, ...] = ()  # what a new one would rest on, as admission found it
-    refused: bool = False
-    kept: bool = False  # a place that the version before had already
+    refused: bool = False  # it has no name, or its ID was not shown
+    person: bool = False  # a member has the name
+    held: tuple[str, ...] = ()  # what the version before links as this place
+    quiet: bool = False  # a place that the version before had already, linked or not
+
+    @property
+    def keys(self) -> frozenset[str]:
+        """What it may be found by, its other names too."""
+        return frozenset(map(name_key, (self.name, *self.aliases)))
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

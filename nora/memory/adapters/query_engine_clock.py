@@ -14,7 +14,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_SEARCH
 from nora.infra.sql.mobility import current_build_id
-from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, METADATA
+from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGE_EDIT, MESSAGES, METADATA, ROW_HISTORY
 from nora.memory.adapters.query_engine_held import Held, held_join
 from nora.memory.adapters.query_engine_rows import RowRoute, content_image, episode_open
 from nora.memory.domain.clock_projection import clock_projection
@@ -71,7 +71,7 @@ def _instant(value: str | None) -> datetime | None:
 @dataclass(frozen=True, slots=True)
 class ClockSearch:
     """The `graph_search` rows whose text a clock changes, with their text then, computed
-    once for a statement: episodes, media items and exchanges changed after the clock."""
+    once for a statement: episodes, entities, media items and exchanges changed after the clock."""
 
     rows: Any
 
@@ -95,7 +95,8 @@ class ClockSearch:
 
 def clock_search(
     unit: str, at: datetime, *,
-    sources: tuple[str, ...] = (*sorted(EPISODE_SOURCES), "media_item", "graph_exchange"),
+    sources: tuple[str, ...] = (
+        *sorted(EPISODE_SOURCES), "entity", "media_item", "graph_exchange"),
 ) -> ClockSearch:
     """The clock state of `unit`'s `graph_search` rows at `at`, as one materialized set."""
     parts = [
@@ -123,12 +124,13 @@ def _source_rows(source: str, unit: str, at: datetime) -> sa.Select[Any]:
     table = METADATA.tables[source].alias(f"clock_{source}")
     indexed = GRAPH_SEARCH.alias(f"clock_indexed_{source}")
     c, s = table.c, indexed.c
-    joined = table.join(indexed, sa.and_(s.unit == c.unit, s.graph_id == c.graph_id))
+    key = c.graph_id if "graph_id" in c else c.id
+    joined, held = table.join(indexed, sa.and_(s.unit == c.unit, s.graph_id == key)), Held()
     if source == "media_item":
         sha = sa.func.jsonb_build_object("sha256", c.sha256, type_=JSONB)
         reading = held_join("media_objects", sha, at, "clock_reading", reading=True)
         joined, held = joined.outerjoin(reading, sa.true()), Held(reading=reading.c.image)
-    else:
+    elif source in EPISODE_SOURCES:
         joined, held = join_held_episode(source, table, joined, at)
     fields = sa.cast(sa.literal(list(SEARCHABLE_SOURCES[source]), ARRAY(sa.Text)),
                      ARRAY(sa.Text))
@@ -146,8 +148,17 @@ def _source_rows(source: str, unit: str, at: datetime) -> sa.Select[Any]:
     ).select_from(joined).where(
         c.unit == unit, s.table_name == source,
         sa.func.coalesce(s.occurred_at, s.asserted_at) <= at,
+        *((_named_since(c, at),) if source == "entity" else ()),
         *((c.build_id == current_build_id(),) if "build_id" in c else ()),
     )
+
+
+def _named_since(c: Any, at: datetime) -> sa.ColumnElement[bool]:
+    """Whether an entity was written again after `at`: only then its names may be others now."""
+    h = ROW_HISTORY.alias("clock_entity_history").c
+    return sa.exists(sa.select(1).where(
+        h.table_name == "entity", h.op == "update", h.recorded_at > at,
+        h.row_key == sa.func.jsonb_build_object("id", c.id, "unit", c.unit, type_=JSONB)))
 
 
 def _changed_exchanges(unit: str, at: datetime) -> sa.Select[Any]:

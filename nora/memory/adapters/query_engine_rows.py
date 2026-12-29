@@ -32,11 +32,13 @@ from nora.infra.sql.schema import (
 from nora.infra.sql.social_item_writes import current_place
 from nora.memory.adapters.query_engine_held import (
     Held,
+    _entity_has_successor,
     _held_version,
     _id_key,
     held_at,
     held_join,
     held_place,
+    named_at,
 )
 from nora.memory.adapters.sighting_limits import sighting_revoked
 from nora.memory.domain.graph import Kind
@@ -401,6 +403,8 @@ def content_image(
     if source in HELD_AT_CLOCK and at is not None:
         row = _held_version(source, _id_key(c.id), at) if held.row is None else held.row
         return sa.case((row.is_(None), sa.null()), else_=held_place(image, row))
+    if source == "entity" and at is not None:
+        return named_at(image, c, at)
     if source == "media_item":
         reading = (
             media_reading(c.sha256, at) if at is None or held.reading is None
@@ -571,20 +575,6 @@ def _live_image(source: str, table: sa.Table, *, clock: Any = None, held: Any = 
 def _built_lineage(lineage: Any, build_lineage: Any) -> Any:
     """A built row's own lineage, else its build's."""
     return sa.case((lineage == sa.cast(sa.literal("{}"), JSONB), build_lineage), else_=lineage)
-
-
-def _entity_has_successor(table: sa.Table) -> sa.ColumnElement[bool]:
-    newer = table.alias("entity_successor").c
-    edge = EDGE.c
-    return sa.or_(
-        sa.exists(sa.select(1).where(
-            newer.unit == table.c.unit, newer.replaces == table.c.id,
-        ).correlate(table)),
-        sa.exists(sa.select(1).where(
-            edge.unit == table.c.unit, edge.src_id == table.c.id,
-            edge.type == "merged_into", edge.state == "live",
-        ).correlate(table)),
-    )
 
 
 def _structure_at_route(source: str) -> sa.ScalarSelect[Any]:

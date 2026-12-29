@@ -54,10 +54,12 @@ from nora.memory.adapters.delivery_arbitration import (
 from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
 from nora.memory.adapters.named_entities import (
+    Meant,
     call_it_too,
     entities_called,
-    is_about_things,
+    limits_of,
     links_given_up,
+    places_are,
 )
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
@@ -79,6 +81,7 @@ from nora.memory.domain.admission_proposals import (
     CreateEntity,
     CreateIntention,
     Link,
+    NamedEntity,
     PassContext,
     Proposal,
     Retire,
@@ -432,41 +435,60 @@ async def _join_entities(
 ) -> Collection[str]:
     """Link a claim to what it names, the IDs into `joined`. Returns what a revision gives up."""
     claim, row, base = fields(decision.proposal), decision.row, decision.base
+    if not isinstance(claim, CreateClaim):
+        return ()
     linked = {link.target for link in decision.links}
+    places: dict[str, list[str]] = {}
     said: dict[str, Any] = {
         "basis": "inferred", "reasoning": claim.reasoning, "confidence": claim.confidence}
     for one in decision.entities:
-        known, given = (None, None) if one.refused else await entities_called(conn, row, one)
-        if one.kept and not known and base and await is_about_things(conn, base):
-            continue  # It may be linked by its ID, under a name that this place does not have.
-        ids = joined.setdefault(one.name, [])
-        if one.refused:
-            continue
-        if known and not known.thing:
-            continue
-        ends = [(end.id, InputScope(end.exposure, Lineage.from_json(end.lineage)))
-                for end in (known, given) if end]
-        if known:
-            await call_it_too(conn, row, known, one)
-        elif one.cites:  # A new one has the limits of the claim and cites what the claim cites.
-            id_ = f"entity:{uuid4().hex}"
-            entity, cites = _serialize(Admitted(
-                CreateEntity(id=id_, scope=claim.scope, name=one.name, aliases=one.aliases, **said),
-                replace(row, id=id_, kind="entity", state="admitted", identities=()),
-                tuple(Link(type="cites", source=id_, target=c, **said) for c in one.cites),
-            ), context)
-            await register(conn, [entity])
-            await conn.execute(sa.insert(ENTITY).values(entity))
-            await write_edges(conn, cites, {id_: "entity"})
-            ends.insert(0, (id_, InputScope(cast(Exposure, row.exposure), row.lineage)))
-        await write_edges(conn, [
-            _edge(row, Link(type="about", source=row.id, target=id_, **said), scope, context)
-            for id_, scope in ends if id_ not in linked], {row.id: row.kind})
-        ids.extend(id_ for id_, _ in ends if id_ not in ids)
-        linked.update(ids)
-    if isinstance(claim, CreateClaim) and base is not None:
-        return await links_given_up(conn, claim, base, linked)
-    return ()
+        if one.held and one.same_as is None:  # It is said again what the place was linked as.
+            meant = await entities_called(
+                conn, row, replace(one, same_as=one.held[0]), context.ceiling or context.clock)
+            if meant.known:
+                await call_it_too(conn, row, meant.known, meant.names)
+            ids = [*one.held]
+        else:
+            ids = await _joined(conn, one, decision, context, said, linked)
+        if ids or not one.quiet:
+            named = joined.setdefault(one.name, [])
+            named.extend(id_ for id_ in ids if id_ not in named)
+        places.update((key, ids) for key in one.keys)
+    kept = await places_are(conn, row, claim, places)
+    return () if base is None else await links_given_up(conn, claim, base, linked, kept)
+
+
+async def _joined(
+    conn: AsyncConnection, one: NamedEntity, decision: Admitted, context: PassContext,
+    said: dict[str, Any], linked: set[str],
+) -> list[str]:
+    """Find or make what one name means and link the claim to it: the IDs, none for a person."""
+    row = decision.row
+    meant = Meant(nobody=True) if one.refused else await entities_called(
+        conn, row, one, context.ceiling or context.clock)
+    ends = [(end.id, limits_of(end)) for end in (meant.given,) if end]
+    if meant.known:
+        await call_it_too(conn, row, meant.known, meant.names)
+        ends.insert(0, (meant.known.id, InputScope(cast(Exposure, row.exposure), row.lineage)))
+    elif one.cites and not meant.nobody:
+        # A new one has the limits of the claim and cites what the claim cites.
+        id_, (name, *aliases) = f"entity:{uuid4().hex}", meant.names
+        entity, cites = _serialize(Admitted(
+            CreateEntity(id=id_, scope=fields(decision.proposal).scope, name=name,
+                         aliases=tuple(aliases), **said),
+            replace(row, id=id_, kind="entity", state="admitted", identities=()),
+            tuple(Link(type="cites", source=id_, target=c, **said) for c in one.cites),
+        ), context)
+        await register(conn, [entity])
+        await conn.execute(sa.insert(ENTITY).values(entity))
+        await write_edges(conn, cites, {id_: "entity"})
+        ends.insert(0, (id_, InputScope(cast(Exposure, row.exposure), row.lineage)))
+    await write_edges(conn, [
+        _edge(row, Link(type="about", source=row.id, target=id_, **said), scope, context)
+        for id_, scope in ends if id_ not in linked], {row.id: row.kind})
+    ids = [id_ for id_, _ in ends]
+    linked.update(ids)
+    return ids
 
 
 def _edge(row: RowFacts, link: Link, held: InputScope, context: PassContext) -> dict[str, Any]:

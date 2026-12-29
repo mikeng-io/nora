@@ -15,19 +15,11 @@ from ..domain.lineage import PORTAL, LiveRoom
 from ..domain.managed import room_scope_id
 from ..domain.management import Scope, ScopeKind
 from ..domain.models import PersonRef, TranscriptRow
+from ..domain.names import name_key as _key
 from ..domain.ports import Roster, RosterSource
 from ..persons import Persons
 
 log = logging.getLogger("nora.agent.room")
-
-# Keep the literal quote variants because replacing ambiguous characters would change which
-# Cantonese names match.
-_WRAPPERS = "「」『』《》〈〉“”‘’\"'()（）[]【】 \t　"  # noqa: RUF001
-
-
-def _key(name: str) -> str:
-    """The one normalisation both sides of a name match go through."""
-    return " ".join(str(name).strip(_WRAPPERS).split()).casefold()
 
 
 @dataclass(frozen=True)

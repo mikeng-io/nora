@@ -50,9 +50,12 @@ async def _plan(scenario, *, event_places=None, **parts):
     return plan["id"]
 
 
-async def _places(scenario, id_):
+async def _places(scenario, id_, *, linked=False):
+    """The places of a claim: what was found of each, or what each is linked as."""
     async with scenario.engine.connect() as conn:
-        return await conn.scalar(sa.select(CLAIM.c.places).where(CLAIM.c.id == id_))
+        places = await conn.scalar(sa.select(CLAIM.c.places).where(CLAIM.c.id == id_))
+    links = [place.pop("entities", None) for place in places or ()]
+    return links if linked else places
 
 
 async def _look(scenario, search, *, known=ADA, times=1):
@@ -71,12 +74,15 @@ async def test_a_place_is_looked_up_once_and_stays_when_the_plan_moves(scenario)
     assert found.asked == [("Cedar Hall", "Kyoto")]
     held = [{**HALL, "looked_up": True, "point": list(POINT)}]
     assert await _places(scenario, plan) == held
+    links = await _places(scenario, plan, linked=True)
+    assert all(links), "looking a place up leaves its links"
     with wake_scope("observed-source", plan):
         [moved] = (await propose(scenario, [claim_payload(
             op="revise", base=plan, part="situation", content="The dinner is a day later.",
             title="Dinner", summary="A day later.", valid_from="2030-11-28T19:00+08:00",
         )]))["operations"]
     assert await _places(scenario, moved["id"]) == held
+    assert await _places(scenario, moved["id"], linked=True) == links
     await _look(scenario, found)
     assert len(found.asked) == 1
 

@@ -8,6 +8,7 @@ from dataclasses import replace
 from datetime import datetime
 from typing import Any, cast
 
+from nora.domain.names import name_key
 from nora.domain.prompt import HKT
 from nora.memory.domain.admission_proposals import CreateClaim, Proposal, Revise, RowFacts
 from nora.memory.domain.claim_parts import is_a_day
@@ -89,10 +90,18 @@ def left_unsaid(proposal: Proposal) -> tuple[tuple[str, ...], tuple[str, str] | 
 def _as_found(
     named: tuple[EventPlace, ...], held: tuple[EventPlace, ...],
 ) -> tuple[EventPlace, ...]:
-    """The named places, each with what was found of it while it is in the same town."""
-    before = {place.name.casefold(): place for place in held}
-    return tuple(was if (was := before.get(place.name.casefold())) is not None
-                 and place.town in (None, was.town) else place for place in named)
+    """The named places, each with what was found of it, and its links, in the same town."""
+    before = {name_key(place.name): place for place in held}
+
+    def found(place: EventPlace) -> EventPlace:
+        was = before.get(name_key(place.name))
+        if was is None:
+            return place
+        if place.town in (None, was.town):
+            return was
+        return replace(place, entities=() if was.town else was.entities)
+
+    return tuple(map(found, named))
 
 
 def _begins_anew(begins: datetime | None, held: Mapping[str, Any]) -> bool:

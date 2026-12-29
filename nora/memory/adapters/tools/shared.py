@@ -121,6 +121,6 @@ def what_is_left(stored: Stored) -> str:
                   "give their person ID, or nora.")
     if unlinked := [name for name, id_ in stored.entities if id_ is None]:
         alone = (f"Stored, but not linked to {', '.join(unlinked)}. Link a person by ID in about. "
-                 "For anything else, cite a record that names it, and give in same_as only an ID "
-                 "you were shown.")
+                 "For anything else, cite a record that names it, and give in same_as only the ID "
+                 "of an entity that you were shown and that still holds.")
     return " ".join(filter(None, (lacks, keeps, nobody, alone)))

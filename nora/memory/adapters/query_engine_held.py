@@ -8,6 +8,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.infra.sql.schema import ROW_HISTORY
 
 #: The versions the row-history trigger wrote at the moment of the write. A
@@ -103,6 +104,23 @@ def _id_key(native: Any) -> Any:
     return sa.func.jsonb_build_object("id", native, type_=JSONB)
 
 
+def named_at(live: Any, c: Any, at: datetime) -> Any:
+    """An entity with the names it had at `at`, for names are added in place. One that a past pass
+    wrote later than its own time has those it was made with, and one without a version its first
+    name alone: it is the entity's time that says whether it was there."""
+    history = ROW_HISTORY.alias("entity_names_history")
+    h, then = history.c, held_at("entity", at, history)
+    version = sa.select(h.image).where(
+        h.table_name == "entity", h.op != "delete",
+        h.row_key == sa.func.jsonb_build_object("id", c.id, "unit", c.unit, type_=JSONB),
+        sa.or_(then, h.op.in_(("insert", "backfill"))),
+    ).order_by(then.desc(), h.recorded_at, h.id).limit(1).correlate_except(history)
+    names = version.scalar_subquery()
+    return live.op("||")(sa.func.jsonb_build_object(
+        "name", sa.func.coalesce(names.op("->")("name"), sa.func.to_jsonb(c.name)),
+        "aliases", names.op("->")("aliases"), type_=JSONB))
+
+
 #: A derived place's own values: what its writer derived, versioned with it. Its graph
 #: placement (state, scope, identity) is registration, read from the live row.
 PLACE_OWN_FIELDS = (
@@ -145,3 +163,21 @@ def place_at(table: Any, at: datetime | None) -> tuple[Any, dict[str, Any]]:
         "valid_from": start,
         "valid_to": end,
     }
+
+
+def _entity_has_successor(
+    table: sa.Table, at: datetime | None = None,
+) -> sa.ColumnElement[bool]:
+    """Whether another entity replaced it or took it in, `at` a past clock by then."""
+    newer = table.alias("entity_successor").c
+    edge = EDGE.c
+    since, joined = (sa.true() if at is None else c.asserted_at <= at for c in (newer, edge))
+    return sa.or_(
+        sa.exists(sa.select(1).where(
+            newer.unit == table.c.unit, newer.replaces == table.c.id, since,
+        ).correlate(table)),
+        sa.exists(sa.select(1).where(
+            edge.unit == table.c.unit, edge.src_id == table.c.id,
+            edge.type == "merged_into", edge.state == "live", joined,
+        ).correlate(table)),
+    )
