@@ -3,7 +3,7 @@
 import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
-from itertools import batched
+from itertools import batched, chain
 from time import monotonic
 from typing import Any, cast
 from uuid import UUID
@@ -16,6 +16,7 @@ from nora.domain.identity import sender_handle
 from nora.domain.lineage import Lineage
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
+from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
@@ -24,7 +25,7 @@ from nora.memory.adapters.query_engine_ranges import (
     enrichment_keys,
     occurrence_counts,
 )
-from nora.memory.adapters.query_engine_rows import handoff_note_revoked
+from nora.memory.adapters.query_engine_rows import _as_of, handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
@@ -134,6 +135,7 @@ async def _load_rows(
         )
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
+    speakers = await _speakers(read, base)
     added = {**await _deed_details(read, base), **await sighted_people(read, base)}
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
@@ -200,10 +202,9 @@ async def _load_rows(
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
                 pointer_ref=ref if not unavailable else None,
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
-                support=claim_support,
-                lesson_tally=lesson_tally,
-                items_since=count,
-                items_since_cause=count_cause,
+                support=claim_support, lesson_tally=lesson_tally,
+                speakers=speakers.get(graph_id, ()),
+                items_since=count, items_since_cause=count_cause,
                 input_digest=(
                     content_digest(row.source, image)
                     if read._time.event_ceiling is not None
@@ -283,6 +284,30 @@ def _answered_revision(image: Mapping[str, Any], covered: set[int]) -> int:
     # Revision 1 is owed when the pass asked for an answer; each later one is a job's outcome.
     owed = [rev for rev in range(1, revision + 1) if rev > 1 or image.get("needs_answer")]
     return next((rev - 1 for rev in owed if rev not in covered), revision)
+
+
+async def _speakers(
+    read: SqlGraphRead, base: Mapping[str, GraphRow],
+) -> dict[str, tuple[str | None, ...]]:
+    """Who said each line of the talks, by the IDs of their messages and never by the text."""
+    # At a clock as the messages stood then, and of nobody where no version tells how one stood.
+    talks = {key: tuple((row.image or {}).get("members") or ()) for key, row in base.items()
+             if read.context and row.source == "graph_exchange" and not row.deleted_source}
+    if not any(talks.values()):
+        return {}
+    wanted = sorted({key for keys in talks.values() for key in keys})
+    m, at = MESSAGES.c, read._time.event_ceiling or read._time.system_at
+    image = sa.func.jsonb_build_object(*chain.from_iterable(
+        (name, m[name]) for name in ("is_nora", "person_id", "sender_id", "hidden_at")))
+    messages = sa.select(m.graph_id, image.label("image"), sa.literal("live").label("op")).where(
+        m.unit == read.unit, m.graph_id.in_(wanted),
+    ) if at is None else _as_of(at, "messages", read.unit, wanted)
+    said = {row.graph_id: None if row.op == "delete" or row.image["hidden_at"] is not None
+            else "nora" if row.image["is_nora"]
+            else row.image["person_id"] or sender_handle(row.image["sender_id"])
+            for row in await read._conn.execute(messages)}
+    return {talk: tuple(said.get(key) for key in keys) for talk, keys in talks.items()
+            if at is None or said.keys() >= set(keys)}
 
 
 async def _deed_details(

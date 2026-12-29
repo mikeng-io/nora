@@ -116,6 +116,7 @@ class SqlGraphRead:
         self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
         self._links_missed = 0  # Rows left out while nobody could look who is whom.
+        self.context = False  # Read for what a pass is shown, not for a call of its own.
 
     def reuse_retrieval_work(self) -> None:
         if self._time.system_at is None:
