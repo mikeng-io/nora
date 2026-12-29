@@ -59,7 +59,10 @@ class InstalledOry:
         self.set_switch(False)
         self.values = today_env(git("show", f"{base_sha()}:docker-compose.yml"), self.runtime)
         self.values.update(ORY_SECRETS | ISSUER_SECRETS | {
-            "NORA_ACCESS_READER_DB_PASSWORD": "generated"})
+            "NORA_ACCESS_READER_DB_PASSWORD": "generated",
+            "DISCORD_CLIENT_ID": "generated",
+            "DISCORD_CLIENT_SECRET": "generated",
+        })
         self.env = write_env(self.runtime / ".env", self.values)
         source = (ROOT / "docker-compose.yml").read_text()
         self.tree = yaml.safe_load(source)
