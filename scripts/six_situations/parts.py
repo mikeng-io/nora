@@ -36,7 +36,8 @@ def _time_line(row: Any, _room: Any, _dm_rooms: Any, handles: Mapping[str, str])
         told[one.graph_id] = (since, f"{since:%a %Y-%m-%d %H:%M}{until} {words} "
                                      f"{handles[one.graph_id]}")
 
-    for event in (row, *row.story.earlier):
+    # One that hangs the earlier ones under the newest has them here; one that does not, as rows.
+    for event in (row, *getattr(row.story, "earlier", ())):
         people = ", ".join(sorted(who.id for who in event.identities if who.id))
         add(event, f"{people} in {event.content.get('district') or 'one place'}")
         for who, where, stay in event.story.elsewhere:
@@ -63,13 +64,16 @@ def without(parts: tuple[str, ...]) -> Iterator[None]:
 
     swaps = {
         "earlier": (events, "_earlier", _none("event", "row")),
+        # Nor does one name another that is there anyway.
+        "like": (events, "_alike", lambda *_: False),
         # Without it nobody is told of as elsewhere at all.
         "whereabouts": (events, "_company", lambda *_: []),
         "shared": (events, "_shared", _none("event", "row")),
         "wording": (import_module("nora.memory.adapters.graph_row_render"), "_event", _time_line),
         "question": (questions, "_asked_of_whereabouts", asks_nothing),
     }
-    patches = [patch.object(*swaps[part]) for part in parts]
+    named = ("like",) if "earlier" in parts and hasattr(events, "_alike") else ()
+    patches = [patch.object(*swaps[part]) for part in (*parts, *named)]
     for one in patches:
         one.start()
     try:
