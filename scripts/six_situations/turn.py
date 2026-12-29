@@ -10,13 +10,17 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Literal
+from unittest.mock import patch
 
 import sqlalchemy as sa
 from aiohttp import web
 from opentelemetry import trace
 from opentelemetry.sdk.trace import TracerProvider
 
+from nora.app import wake_pass
+from nora.app.wake_lookups import WakeLookups
 from nora.domain.run_budget import active_run_budget
+from nora.language.catalogue_render import render_tool_catalogue
 from nora.subject import Subject, deliver, heard, last_row_id, settle, silent_failures, watch
 from nora.subject.eval_evidence import RunEvidence
 from nora.subject.model_gateway import ModelGateway, subject_model_names
@@ -212,6 +216,24 @@ async def _answer(nora: Subject, story: Story, condition: Condition) -> dict[str
     }
 
 
+@contextmanager
+def _told_of_its_acts() -> Iterator[None]:
+    """Tell a reflection what it may do in each room, which only a replay is not told."""
+    acts: list[str] = []
+    bind = WakeLookups.bind
+
+    async def binding(self: WakeLookups, scope: Any, now: datetime) -> list[Any]:
+        acts.append(await self.proactive_summary(scope, now))
+        return await bind(self, scope, now)
+
+    def rendering(catalogue: str) -> Any:
+        return render_tool_catalogue("\n\n".join(filter(None, (catalogue, *acts))))
+
+    with patch.object(WakeLookups, "bind", binding), patch.object(
+            wake_pass, "render_tool_catalogue", rendering):
+        yield
+
+
 async def _reflect(nora: Subject, clock: SemanticClock) -> dict[str, Any]:
     poller = nora.deps.wake_poller
     if poller is None:
@@ -227,8 +249,9 @@ async def _reflect(nora: Subject, clock: SemanticClock) -> dict[str, Any]:
 
     store.settle = settling
     try:
-        await poller.poll(reviews=False)
-        await poller.drain()
+        with _told_of_its_acts():
+            await poller.poll(reviews=False)
+            await poller.drain()
     finally:
         del store.settle
     if not settled:

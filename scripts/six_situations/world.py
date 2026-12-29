@@ -200,7 +200,7 @@ def _policy(story: Story) -> str:
         f'[[conversations]]\nplatform = "signal"\nid = "{room_id(room)}"\nlabel = "{label}"\n'
         f'persons = [{people}]\nunit = "{UNIT}"\n'
         f'location = {"true" if story.whereabouts else "false"}\n'
-        f'home_room = {"true" if number == 0 else "false"}\n')
+        f'home_room = {"true" if number == 0 else "false"}\nproactive = true\n')
         for number, (room, label) in enumerate(story.rooms.items())]
     return 'default = "deny"\n' + "".join(rooms)
 
@@ -225,6 +225,9 @@ async def subject(
         overrides={
             "platforms.signal.enabled": True, "platforms.signal.mode": "bridge",
             "memory.index.embed": True, "memory.index.embedder_url": place.embedder,
+            # What a deployment has switched on and a story has no use for.
+            "identity.backend": "file", "computer.enabled": False, "otp.enabled": False,
+            "heartbeat.enabled": False, "obs.metrics.port": 0,
         })
     cfg = build_config(spec)
     others: dict[str, object] = {f"platforms.{name}.enabled": False
