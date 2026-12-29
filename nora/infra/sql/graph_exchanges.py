@@ -20,6 +20,7 @@ from nora.infra.sql.cognitive_graph_store import (
     pointer_id,
 )
 from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_writes import write_edges
 from nora.infra.sql.item_registration import epoch_ms
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory import (
@@ -265,32 +266,15 @@ async def _write_edges(
         e.id.not_in(ids), e.state == "live",
     ).values(state="retired"))
     r = REGISTRY.c
-    available = set(await conn.scalars(sa.select(r.id).where(
+    kinds = {found.id: found.kind for found in await conn.execute(sa.select(r.id, r.kind).where(
         r.unit == unit, r.id.in_(tuple(target for _, target in targets)),
-    )))
+    ))}
     planes = {key: row[key] for key in (
         "origin_room", "identities", "exposure", "lineage",
         "occurred_at", "asserted_at",
     )}
-    edges = [
+    await write_edges(conn, [
         dict(planes, id=identity, unit=unit, kind="edge", basis="computed", state="live",
              type=kind, src_id=exchange, dst_id=target, writer="SqlExchanges")
-        for identity, (kind, target) in ids.items() if target in available
-    ]
-    if not edges:
-        return
-    registry_rows = [
-        {"id": edge["id"], "unit": unit, "kind": "edge", "table_name": "edge"} for edge in edges
-    ]
-    if historical:
-        for entry in registry_rows:
-            entry["registered_at"] = row["asserted_at"]
-    await conn.execute(insert(REGISTRY).values(registry_rows).on_conflict_do_nothing())
-    statement = insert(EDGE).values(edges)
-    fields = (*planes, "state")
-    await conn.execute(statement.on_conflict_do_update(
-        index_elements=("id", "unit"), set_={key: statement.excluded[key] for key in fields},
-        where=sa.tuple_(*(e[key] for key in fields)).is_distinct_from(
-            sa.tuple_(*(statement.excluded[key] for key in fields)),
-        ),
-    ))
+        for identity, (kind, target) in ids.items() if target in kinds
+    ], kinds | {exchange: "aggregate"}, registered_at=row["asserted_at"] if historical else None)
