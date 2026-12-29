@@ -44,7 +44,7 @@ from nora.app.composition_stores import (
 )
 from nora.app.lifecycle import StartupOwner
 from nora.config import Config
-from nora.config_reload import BootConfig, ReloadFiles
+from nora.config.reload import BootConfig, ReloadFiles
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.infra.google.cloud_auth import shared_google_cloud_credentials
 from nora.infra.sql.revisions import SqlRevisionStore
