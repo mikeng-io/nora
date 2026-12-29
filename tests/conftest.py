@@ -65,6 +65,7 @@ def pytest_unconfigure(config: pytest.Config) -> None:
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item: pytest.Item) -> None:
     item.stash[_SPAN_EXPORT_THREADS] = _span_export_threads()
+    limits.graph_reads_last()
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

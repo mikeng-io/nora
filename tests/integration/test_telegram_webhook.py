@@ -15,6 +15,7 @@ import aiohttp
 import pytest
 import sqlalchemy as sa
 
+from nora.app import telegram_inside
 from nora.app.startup import StartupError
 from nora.app.telegram_inside import TelegramInside
 from nora.app.telegram_receiver import TelegramReceiver
@@ -227,7 +228,9 @@ async def test_a_call_waits_for_telegram_to_say_who_the_bot_is(called, telegram,
 
 @pytest.mark.parametrize(("away", "recorded"), [
     ("refuses the token", "signed_out"), ("refuses the call", "down"), ("never answers", "down")])
-async def test_a_sweep_records_whether_telegram_is_there_now(called, telegram, away, recorded):
+async def test_a_sweep_records_whether_telegram_is_there_now(
+    called, telegram, monkeypatch, away, recorded,
+):
     """No loop runs here, and the status page tells of Telegram by this record alone."""
     token = telegram.token
     async with called.door(telegram=TelegramInside(api_base=telegram.url, port=0)) as door:
@@ -240,12 +243,14 @@ async def test_a_sweep_records_whether_telegram_is_there_now(called, telegram, a
 
         assert await swept() == ["up"]
         api = door.process._telegram._bridge.api
-        with socket.create_server(("127.0.0.1", 0)) as silent:
+        with (socket.create_server(("127.0.0.1", 0)) as silent,
+              monkeypatch.context() as patch):
             if away == "refuses the token":
                 telegram.token = "another"  # noqa: S105 — so the bot's own is refused
             else:
                 port = silent.getsockname()[1] if away == "never answers" else 9
                 api._base_url = f"http://127.0.0.1:{port}"
+                patch.setattr(telegram_inside, "IDENTITY_SECONDS", 1.0)  # no answer comes
             assert await swept() == ["up", recorded]
         telegram.token, api._base_url = token, telegram.url
         assert (await swept())[-1] == "up"

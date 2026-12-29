@@ -13,8 +13,6 @@ from collections.abc import Awaitable
 from pathlib import Path
 from typing import Any
 
-from nora.memory.domain.query_engine import GraphReadBudget
-
 ROOT = str(Path(__file__).resolve().parents[1])
 NORA = f"{ROOT}/nora/"
 SHORT, PASSED = 1.0, 1e-6
@@ -67,18 +65,24 @@ def wait_for(fut: Awaitable[Any], timeout: float | None) -> Awaitable[Any]:
     return _wait_for(fut, _meant(timeout, _asker()))
 
 
-def _read_budget(budget: Any) -> float:
-    # A graph read sets its deadline first, and a machine may stand still before a limit takes it.
-    seconds: float = _SECONDS.__get__(budget)
-    try:
-        return _meant(seconds, NORA) or seconds
-    except RuntimeError:  # read outside a loop
-        return seconds
-
-
-_SECONDS: Any = vars(GraphReadBudget)["seconds"]
-
-
 def install() -> None:
     asyncio.timeout, asyncio.wait_for = timeout, wait_for  # type: ignore[assignment]
-    GraphReadBudget.seconds = property(_read_budget, _SECONDS.__set__)  # type: ignore[assignment]
+
+
+def graph_reads_last() -> None:
+    """The same for a graph read's budget, once a test has imported it: its deadline is set first,
+    and a machine may stand still before a limit takes it."""
+    engine = sys.modules.get("nora.memory.domain.query_engine")
+    budget: Any = getattr(engine, "GraphReadBudget", None)
+    if budget is None or isinstance(vars(budget)["seconds"], property):
+        return
+    slot = vars(budget)["seconds"]
+
+    def seconds(self: Any) -> float:
+        own: float = slot.__get__(self)
+        try:
+            return _meant(own, NORA) or own
+        except RuntimeError:  # read outside a loop
+            return own
+
+    budget.seconds = property(seconds, slot.__set__)
