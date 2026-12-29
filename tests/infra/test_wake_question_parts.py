@@ -69,8 +69,8 @@ class _Clock:
         monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
 
     def ends(self, part: str) -> None:
-        """All the time that `part` has is over."""
-        self.now = self.start + wake_questions._PARTS[part] * (self.until - self.start)
+        """All the time that `part` has is over, by enough for a clock that has run for months."""
+        self.now = self.start + wake_questions._PARTS[part] * (self.until - self.start) + 1e-3
 
 
 def _at(
