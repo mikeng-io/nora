@@ -113,9 +113,9 @@ room do. No model is asked, and nothing under `nora/` is changed: the one more k
 it is read one step far, and `--places` are put in from here.
 
 ```bash
-python -m scripts.six_situations build --workdir DIR --situations traps.yaml
-python -m scripts.six_situations.links run --workdir DIR --situations traps.yaml --places
-python -m scripts.six_situations.links table --workdir DIR --situations traps.yaml
+python -m scripts.six_situations build --workdir DIR --situations scripts/six_situations/traps.yaml
+python -m scripts.six_situations.links run --workdir DIR --situations scripts/six_situations/traps.yaml --places
+python -m scripts.six_situations.links table --workdir DIR --situations scripts/six_situations/traps.yaml
 ```
 
 Without `--places` a link is one more edge under today's rules. In an answer the search alone fills
@@ -142,6 +142,11 @@ reflections, 23 answers, 12 right pairs.
   id. Built twice, all of the above came out the same.
 - One that was taken back in its story, through admission, leaves all three prompts the same to the
   byte as if it had never been.
+
+**Decided on 30 December: no links now.** A right one decides something in 3 of the 12, and each link
+is one more thing that can be wrong. No tool for making them is built. What would reopen it is a
+case that still fails once Nora has both the evenings (`feat/an-event-brings-its-story`) and what
+came of a word of its own, and in which a better search does not find the other end either.
 
 ## On the host, in Nora's image
 
