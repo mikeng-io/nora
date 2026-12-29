@@ -13,7 +13,7 @@ from nora.domain.lineage import ACQUAINTANCE, ROW, Lineage, LineageEntry, messag
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_entities import nearest_entities, versions_of
-from nora.memory.adapters.wake_questions import MAX_ENTITIES, WITH_NOTES
+from nora.memory.adapters.wake_questions import MAX_ENTITIES, NOTES_OF_EACH, WITH_NOTES
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 from nora.testing.query_embedder import DIMENSIONS
@@ -196,6 +196,33 @@ async def test_an_entity_replaced_too_often_to_follow_is_told(home):
     result = await _wake(home)
     assert result.cause is not None and "v-10" in result.shown
     assert not {f"v-{turn}" for turn in range(10)} & result.shown
+
+
+@pytest.mark.parametrize(("before", "whole"), [(8, True), (9, False)])
+async def test_as_many_versions_as_are_followed_are_all_of_them(home, before, whole):
+    await home.entity("v-0")
+    for turn in range(before):
+        await home.entity(f"v-{turn + 1}", replaces=f"v-{turn}")
+    async with _reading(home, GraphReadTime(NOW)) as read:
+        assert read._budget.revision_hops == 8
+        versions, told_whole = await versions_of(read, (f"v-{before}",))
+    assert len(versions[f"v-{before}"]) == 9 and told_whole is whole
+
+
+async def test_notes_that_are_over_take_no_place_of_one_that_holds(home):
+    await home.entity("oven", name="an oven")
+    await _note(home, "holds", about=("oven",), text="Friday")
+    clock = NOW - timedelta(minutes=10)
+    for turn in range(NOTES_OF_EACH):
+        await _note(home, f"over-{turn}", about=("oven",), text=f"over {turn}",
+                    asserted_at=AT + timedelta(minutes=1), valid_from=AT,
+                    valid_to=clock + timedelta(minutes=1))
+    await home.exchange("now", OVEN)
+    await _embed(home, "holds", *(f"over-{turn}" for turn in range(NOTES_OF_EACH)))
+    names = _entities(await _wake(home))
+    assert "“Friday”" in names and "“over" not in names
+    replayed = _entities(await _wake(home, ceiling=clock))  # they held then
+    assert replayed.count("“over") == NOTES_OF_EACH and "Friday" not in replayed
 
 
 async def test_a_replay_names_no_note_by_a_later_link(home):

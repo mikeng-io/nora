@@ -148,7 +148,7 @@ async def test_a_read_that_answers_that_it_could_not_is_told(
     begun, works, calls = _at(monkeypatch, part), getattr(SqlGraphRead, read), []
 
     async def answers(self, *asked, **how):
-        if not begun or begun[-1] != part or (calls.append(1) or len(calls) <= after):
+        if not begun or begun[-1] != part or (calls.append(1) or len(calls) != after + 1):
             return await works(self, *asked, **how)
         unread = GraphReadResult("unavailable", cause="statement_failed")
         return (unread, {}) if read == "edge_batch" else unread

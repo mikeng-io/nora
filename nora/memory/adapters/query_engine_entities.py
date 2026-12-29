@@ -46,7 +46,7 @@ async def versions_of(
     may know of it; and whether these are all."""
     head_of, newer = {head: head for head in heads}, heads
     e, m = ENTITY.c, EDGE.c
-    for _ in range(read._budget.revision_hops):
+    for hop in range(read._budget.revision_hops + 1):
         found = (await read._conn.execute(sa.select(
             e.id, e.replaces, e.replaces,
         ).where(e.unit == read.unit, e.id.in_(newer), e.replaces.is_not(None)).union_all(sa.select(
@@ -57,7 +57,7 @@ async def versions_of(
             tuple({key for _, *keys in found for key in keys}), "structure")}
         before = {older: head_of[head] for head, older, link in found
                   if {older, link} <= known and older not in head_of}
-        if not before:
+        if not before or hop == read._budget.revision_hops:
             break
         head_of |= before
         newer = tuple(before)
@@ -70,13 +70,15 @@ async def versions_of(
 async def notes_about(read: SqlGraphRead, versions: list[str], places: int) -> list[str]:
     """The newest notes about any version of an entity that the readers may be told."""
     c, e = CLAIM.c, EDGE.c
-    end = read._time.seed_end
+    end, time = read._time.seed_end, read._time
+    at = time.event_ceiling or time.system_at or time.clock
     about = sa.select(e.src_id).where(
         e.unit == read.unit, e.dst_id.in_(versions), e.type == "about", e.state == "live",
         sa.func.coalesce(e.occurred_at, e.asserted_at) <= end,
         graph_visible(EDGE), not_about_sighting(e))
     notes = sa.select(c.id).where(
         c.unit == read.unit, c.id.in_(about), c.state == "live",
+        sa.or_(c.valid_to.is_(None), c.valid_to > at),  # one that is over would take a place
         sa.func.coalesce(c.occurred_at, c.asserted_at) <= end, graph_visible(CLAIM),
     ).order_by(c.asserted_at.desc(), c.id)
     return [row.graph_id for row in (await _told(read, notes, places)).rows[:places]]
