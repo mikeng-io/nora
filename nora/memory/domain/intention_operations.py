@@ -9,7 +9,6 @@ from typing_extensions import TypedDict
 from nora.domain.lineage import split_room
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
-    WHEN_SENT,
     AnswerDeed,
     CloseIntention,
     Condition,
@@ -20,6 +19,7 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
     fits_series,
+    when_sent,
 )
 from nora.memory.domain.conditions import (
     Op,
@@ -498,7 +498,7 @@ def _intention(
         raw.get("review_time") or raw.get("deadline"))
     condition: Condition | None
     if (reminder or own_plan) and owner == "nora":
-        condition = WHEN_SENT  # What a reminder waits for.
+        condition = when_sent()  # What a reminder waits for.
     elif raw.get("op") == "revise" and "condition" not in raw:
         condition = None  # admission keeps the one it holds
     else:
