@@ -378,6 +378,16 @@ async def test_what_is_found_takes_only_the_places_of_what_the_walk_reached_last
     assert _keys(base) == ["start"] and result == base
 
 
+async def test_nothing_is_asked_without_a_free_place_or_without_anything_that_came_in(home):
+    await home.entity("start")
+    await home.exchange("now", OVEN)
+    await _embed(home, without="now")  # asking with it would be told
+    base, result = await _add(home, "now-message", rows=1)
+    assert result == base
+    base, result = await _add(home, rows=9, until=0)  # as would be a read without time
+    assert result == base
+
+
 async def test_talks_take_turns_and_lose_none_to_rows_that_are_shown(home):
     await home.entity("start")
     for turn in range(3):

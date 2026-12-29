@@ -43,6 +43,8 @@ class SqlWakeQuestions:
         Whatever happens here until the event-loop time `until`, no row is lost to it."""
         walked = sorted((row for row in base.rows if row.distance), key=lambda row: row.distance)
         free = max(len(walked), base.bounds.rows - len(base.rows) + len(walked))
+        if not came_in or free < 2:
+            return base
         found: tuple[RetrievedRow, ...] = ()
         cause = None
         try:
