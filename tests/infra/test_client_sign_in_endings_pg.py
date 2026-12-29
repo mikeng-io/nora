@@ -15,7 +15,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.authentication import Approval, ClientSignIn
 from nora.domain.changes import CHANGES_CHANNEL, decode_change, management_notice
 from nora.domain.identity import Identifier

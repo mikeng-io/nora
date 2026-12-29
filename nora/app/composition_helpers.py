@@ -8,7 +8,7 @@ from openai.types.shared.reasoning_effort import ReasoningEffort
 
 from nora.app.startup import StartupError
 from nora.config import Config
-from nora.config_models import REASONING_EFFORTS
+from nora.config.models import REASONING_EFFORTS
 from nora.domain.ports import RosterSource
 from nora.engagement.self_presence import PresenceReader
 from nora.platform.discord.adapter import DiscordAdapter

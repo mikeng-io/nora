@@ -10,7 +10,7 @@ from aiohttp import web
 
 from nora.app import work_upkeep
 from nora.app.work_upkeep import Upkeep
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from tests.builders import override_config

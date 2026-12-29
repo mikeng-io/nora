@@ -23,7 +23,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.agent.whereis import circles_from_persons
-from nora.config_identity import IdentityBackendConfig
+from nora.config.identity import IdentityBackendConfig
 from nora.domain.past_days import AudienceSpan, RecordedRoom, RoomKey
 from nora.domain.ports import Roster, RosterSource
 from nora.domain.presence_circles import CircleSharers

@@ -13,7 +13,7 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.config_cards import CardsConfig, check_cards
+from nora.config.api import CardsConfig, check_cards
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 

@@ -17,7 +17,7 @@ from nora.agent.links import LinkCarry
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.app.documents_service import DocumentService
-from nora.config_cards import CardsConfig, check_cards
+from nora.config.api import CardsConfig, check_cards
 from nora.conversation.adapters.tools.cards import with_cards
 from nora.domain.actions import ActionOwner
 from nora.domain.cards import Card, card_record, read_card

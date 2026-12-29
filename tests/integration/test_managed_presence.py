@@ -244,7 +244,7 @@ async def test_failed_or_expired_roster_does_not_authorize_a_provider_refresh(ca
 async def test_managed_factory_requires_explicit_selection_and_never_loads_identity_file(
     case, example_config, tmp_path,
 ):
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 
     cfg = example_config.model_copy(update={
         "presence": PresenceConfig(enabled=True, managed_circle_ids=(CIRCLE,)),
@@ -269,7 +269,7 @@ async def test_managed_factory_requires_explicit_selection_and_never_loads_ident
 
 
 async def test_file_collector_uses_only_its_file_mapping(case, example_config, tmp_path):
-    from nora.config_identity import IdentityBackendConfig
+    from nora.config.identity import IdentityBackendConfig
     from nora.presence.composition import open_collector
 
     path = tmp_path / "generated-file-identity.toml"
@@ -302,7 +302,7 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
 ):
     from aiohttp import ClientSession
 
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
     from nora.domain.managed import ManagedMembership, MembershipState, room_scope_id
     from nora.domain.management import Scope, ScopeKind
     from nora.domain.presence import WireState
@@ -685,7 +685,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
 
     from nora.agent.room import Room
     from nora.app.composition_stores import managed_identity
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
     from nora.location.adapters.tools import build
     from nora.location.wire import presence
     from nora.obs.metrics import Metrics
@@ -736,7 +736,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
 async def test_managed_refresh_wiring_authenticates_before_a_provider_ping(
     case, location, example_config,
 ):
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
     from nora.location.wire import refresh
 
     cfg = example_config.model_copy(update={

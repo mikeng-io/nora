@@ -14,7 +14,7 @@ from aiohttp import ClientSession, TraceConfig, web
 from aiohttp.test_utils import TestServer
 
 from nora.agent.room import Room
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle

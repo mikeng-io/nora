@@ -339,7 +339,7 @@ def _speech_formatter(
     if fmt.mode == "normalise":
         return _NormaliseOnly()
     from nora.agent.speech_format import SpeechFormatter
-    from nora.config_models import provider_for
+    from nora.config.models import provider_for
 
     provider = provider_for(cfg, "speech_format")
     return SpeechFormatter(

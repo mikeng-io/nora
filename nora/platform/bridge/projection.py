@@ -19,7 +19,7 @@ from collections.abc import Awaitable, Callable, Iterable, Mapping, Set
 from pathlib import Path
 from typing import Any, Literal
 
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders
 from nora.obs.metrics import Metrics
 from nora.persons import Persons

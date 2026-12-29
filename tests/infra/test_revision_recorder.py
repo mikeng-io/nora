@@ -166,7 +166,7 @@ def _policy(*, location: bool) -> str:
 async def _reloading(engine: Any, tmp_path: Path) -> tuple[Any, Path, Metrics]:
     # The production holder, recording through the composition's writer, after
     # the start has been recorded.
-    from nora.config_reload import ReloadFiles
+    from nora.config.reload import ReloadFiles
 
     policy = tmp_path / "policy.toml"
     policy.write_text(_policy(location=False), encoding="utf-8")

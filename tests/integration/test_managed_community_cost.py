@@ -13,7 +13,7 @@ import aiohttp
 import pytest
 from sqlalchemy import event, text
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import ObservedMember, OutcomeStatus
 from nora.domain.management import (

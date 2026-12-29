@@ -2,7 +2,7 @@
 
 import pytest
 
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.domain.access_contract import (
     Action,
     Effect,

@@ -17,7 +17,7 @@ from nora.agent.bedrock_models import ModelChoiceError
 from nora.app.model_start import check_models, check_sign_in
 from nora.app.startup import StartupError
 from nora.config import ConfigError
-from nora.config_settings import (
+from nora.config.settings import (
     SETTINGS,
     build,
     held_in_database,
@@ -28,7 +28,7 @@ from nora.config_settings import (
     two_places,
     with_credentials,
 )
-from nora.config_settings_words import RULES, Language
+from nora.config.settings_words import RULES, Language
 from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.infra.sql.managed_operations import record_once
 from nora.infra.sql.settings import Stored, Value, lock_settings, put_setting, stored_settings

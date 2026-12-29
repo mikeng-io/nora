@@ -17,7 +17,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from nora.app.settings import Change, SettingRefusedError, change_settings
 from nora.app.settings_api import manages_settings
 from nora.app.status_api import ByManagement, refused_to_manage
-from nora.config_settings import SETTINGS, build, read_file
+from nora.config.settings import SETTINGS, build, read_file
 from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.domain.managed import OperationConflictError
 from nora.infra.sql.managed_operations import is_recorded

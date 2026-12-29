@@ -15,7 +15,7 @@ import tomllib
 from collections.abc import Awaitable, Callable
 from dataclasses import fields
 from pathlib import Path
-from typing import Any, Generic, Protocol, TypeVar
+from typing import Any, Generic, Protocol, TypeVar, cast
 
 from nora.domain.config_reload import record_reload
 from nora.domain.ports import ChannelDirectory
@@ -26,7 +26,7 @@ from nora.policy import Policy, PolicyError, load_policy
 
 T = TypeVar("T")
 
-log = logging.getLogger("nora.config_reload")
+log = logging.getLogger("nora.config.reload")
 # ponytail: small local files, synchronously hashed every 3s; use a worker only
 # if measured file size or event-loop latency makes this read material.
 POLL_SECONDS = 3.0
@@ -43,7 +43,7 @@ class _Live(Generic[T]):
 
     @property
     def current(self) -> T:
-        return object.__getattribute__(self, "_current")
+        return cast("T", object.__getattribute__(self, "_current"))
 
     def swap(self, value: T) -> None:
         object.__setattr__(self, "_current", value)

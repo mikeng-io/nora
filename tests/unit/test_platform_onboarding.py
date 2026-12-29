@@ -27,7 +27,7 @@ import time
 import pytest
 from pydantic import ValidationError
 
-from nora.config_identity import (
+from nora.config.identity import (
     IdentityBackendConfig,
     ManagedOryConfig,
     OnboardingCollectionConfig,

@@ -29,7 +29,7 @@ from nora.app.composition_onboarding import (
 from nora.app.composition_onboarding import (
     onboarding as build,
 )
-from nora.config_identity import (
+from nora.config.identity import (
     OnboardingCollectionConfig,
     ProvisioningScopeConfig,
 )

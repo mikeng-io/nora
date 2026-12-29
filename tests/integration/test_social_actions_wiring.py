@@ -16,7 +16,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.config_social_actions import SocialActionsConfig
+from nora.config.social import SocialActionsConfig
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.social_actions import ActionOutcome, RateLimit, WriteCap
 from nora.infra.social.action_client import InstagramSocialActionAdapter

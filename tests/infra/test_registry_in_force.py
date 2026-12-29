@@ -16,8 +16,8 @@ import sqlalchemy as sa
 
 from nora.agent.relay import Cleared, Relay
 from nora.app.wake_floor import WakeRoomFloor
-from nora.config_identity import ManagedOryConfig
-from nora.config_reload import LivePolicy
+from nora.config.identity import ManagedOryConfig
+from nora.config.reload import LivePolicy
 from nora.documents.wire import shared_document_room
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, ResourceKind
 from nora.domain.api import Caller, CallerKind

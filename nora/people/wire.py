@@ -12,7 +12,7 @@ if TYPE_CHECKING:
     from aiohttp import ClientSession
     from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-    from nora.config_identity import ManagedOryConfig
+    from nora.config.identity import ManagedOryConfig
     from nora.domain.authentication import App
     from nora.domain.changes import ChangeAudience
     from nora.domain.managed import ObservationFreshness

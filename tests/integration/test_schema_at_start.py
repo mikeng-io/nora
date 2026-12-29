@@ -27,7 +27,7 @@ from nora.analytics.composition import build_rollup, open_rollup
 from nora.app import cli
 from nora.app.composition import build_dependencies
 from nora.config import Config, load
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.infra.sql.engine import DatabaseRefusedError, listen_dsn
 from nora.infra.sql.migrations_runner import (
     alembic_config,

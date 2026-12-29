@@ -34,8 +34,8 @@ from nora.agent import factory
 from nora.app.computer_queue import ComputerQueueRunner, SegmentRegistry
 from nora.app.lifecycle import StartupOwner, close_dependencies
 from nora.config import load
-from nora.config_models import ProviderConfig
-from nora.config_reload import ReloadFiles
+from nora.config.models import ProviderConfig
+from nora.config.reload import ReloadFiles
 from nora.infra.computer.manager import ScopeBrowserManager
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics

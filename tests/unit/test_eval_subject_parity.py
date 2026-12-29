@@ -7,7 +7,7 @@ import tomllib
 import tomlkit
 
 from evals.subject_config import build, divergences
-from nora.config_custody import CustodyConfig
+from nora.config.custody import CustodyConfig
 from nora.subject.obtain import SubjectSpec, _baseline, _with, build_config
 
 

@@ -26,7 +26,7 @@ from nora.people.app.managed_authority import AuthorityService
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
-    from nora.config_identity import ManagedOryConfig
+    from nora.config.identity import ManagedOryConfig
     from nora.policy import Policy
 
 log = logging.getLogger("nora.people.admitted_senders")

@@ -29,7 +29,7 @@ from discord.raw_models import RawThreadDeleteEvent, RawThreadUpdateEvent
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.bridge_queue import StreamReader, stream_name
-from nora.config_reload import LivePolicy
+from nora.config.reload import LivePolicy
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.domain.observations import Observation, SourceScope
 from nora.infra.sql.bridge_store import SqlBridgeStore

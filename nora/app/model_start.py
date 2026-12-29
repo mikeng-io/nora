@@ -11,7 +11,7 @@ from nora.agent.factory import ModelSpec
 from nora.agent.tool_choice import AFTER_SPEAKING
 from nora.app.composition_lesson_check import independent_judge_model
 from nora.config import Config
-from nora.config_models import BEDROCK, provider_for
+from nora.config.models import BEDROCK, provider_for
 
 
 def _specs(cfg: Config) -> Iterator[tuple[str, ModelSpec]]:

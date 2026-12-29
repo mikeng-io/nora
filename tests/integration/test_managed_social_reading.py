@@ -19,7 +19,7 @@ from aiohttp.test_utils import TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.composition import Dependencies, build_dependencies
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,

@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from nora.app.connections_api import manages_credentials
 from nora.app.known_services import known_services
 from nora.app.status_api import ByManagement, managed_read, read_of_held
-from nora.config_settings import SETTINGS, Reader, Setting, same
+from nora.config.settings import SETTINGS, Reader, Setting, same
 from nora.domain.access_contract import Action
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,

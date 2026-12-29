@@ -29,7 +29,7 @@ from nora.app.connections_api import (
 from nora.app.known_services import known_services
 from nora.app.management_routes import who_connects
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.config_models import ModelRoute, ProviderConfig
+from nora.config.models import ModelRoute, ProviderConfig
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action, Effect
 from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import PlatformIdentity

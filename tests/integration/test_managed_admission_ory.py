@@ -2,7 +2,7 @@
 
 import aiohttp
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import Action, Identity, Question, evaluate
 from nora.domain.access_contract import Verdict as ContractVerdict
 from nora.domain.managed import (

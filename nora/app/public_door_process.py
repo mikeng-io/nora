@@ -31,7 +31,7 @@ from nora.app.public_door import (
 )
 from nora.app.stopping import run_until_stopped
 from nora.config import ConfigError, load
-from nora.config_reload import POLL_SECONDS, ReloadFiles
+from nora.config.reload import POLL_SECONDS, ReloadFiles
 from nora.domain.managed import OutcomeStatus, Verdict
 from nora.domain.resource_registry import DiscoveredRooms
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
@@ -53,7 +53,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncEngine
 
     from nora.config import Config
-    from nora.config_api import PublicDoorConfig
+    from nora.config.api import PublicDoorConfig
 
 log = logging.getLogger("nora.app.public_door_process")
 

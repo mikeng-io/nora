@@ -17,7 +17,7 @@ from nora.app.loop_nudges import LoopNudges
 from nora.app.otp import OtpService
 from nora.app.startup import StartupError
 from nora.app.usage import start_usage
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.doctrine.loader import DoctrineError, DoctrineStore
 from nora.domain.compute import ComputeJobStore
 from nora.domain.decision_log import DecisionLogRecorder

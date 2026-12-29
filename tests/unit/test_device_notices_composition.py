@@ -11,7 +11,7 @@ import pytest
 
 from nora.app.composition_loops import area_loops
 from nora.config import Config
-from nora.config_api import ApiConfig
+from nora.config.api import ApiConfig
 from nora.conversation import DeviceNotices, DeviceSweep
 from nora.infra.push_keys import new_key_pair
 from nora.obs.metrics import Metrics

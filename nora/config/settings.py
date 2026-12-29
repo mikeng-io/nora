@@ -19,37 +19,34 @@ from types import MappingProxyType
 from typing import TYPE_CHECKING, Annotated, Any, Literal, get_args, get_origin
 from zoneinfo import available_timezones
 
-from pydantic import BaseModel, ConfigDict, TypeAdapter, ValidationError, ValidationInfo
+from pydantic import BaseModel, TypeAdapter, ValidationError
 
 from nora import secret
-from nora.config_models import BEDROCK, REASONING_EFFORTS, ProviderConfig
-from nora.config_settings_words import WORDS, Language, Words
+from nora.config.common import (
+    _CONTEXT,
+    _NO_MODEL,
+    ConfigError,
+    SettingsConfig,
+    drop_removed_keys,
+    no_model,
+    settings_unread,
+)
+from nora.config.models import BEDROCK, REASONING_EFFORTS, ProviderConfig
+from nora.config.root import Config
+from nora.config.runtime import StoreConfig as _StoreConfig
+from nora.config.settings_words import WORDS, Language, Words
 
 if TYPE_CHECKING:
     from pydantic.fields import FieldInfo
 
-    from nora.config import Config
     from nora.infra.sql.settings import Stored, Value
 
-log = logging.getLogger("nora.config_settings")
+log = logging.getLogger("nora.config.settings")
 
 #: Her model's name where it is in the database and the process does not read it. No provider knows
 #: it. It is the one stand-in: every other declared setting has a default, and the rules across
 #: keys that ask for one are left out there (`settings_unread`).
 UNREAD = "held in the database"
-_CONTEXT, _NO_MODEL = "settings_unread", "no_model"
-
-
-def settings_unread(info: ValidationInfo) -> bool:
-    """Whether the declared settings are unknown here. A rule that asks for one says nothing then:
-    a start that reads them applies it, and every change of a setting does."""
-    return bool(info.context and info.context.get(_CONTEXT))
-
-
-def no_model(info: ValidationInfo) -> bool:
-    """Whether nobody has given her a model yet. A rule about which models go together then says
-    nothing."""
-    return bool(info.context and info.context.get(_NO_MODEL))
 
 
 def lacks_model(data: Mapping[str, Any], stored: Stored) -> bool:
@@ -58,14 +55,6 @@ def lacks_model(data: Mapping[str, Any], stored: Stored) -> bool:
     llm = data.get("llm")
     own = isinstance(llm, dict) and bool(llm.get("base_url"))
     return not stored.get("llm.model") or not (own or stored.get("llm.provider"))
-
-
-class SettingsConfig(BaseModel):
-    """`[settings]`: whether the declared settings are taken from this file or the database."""
-
-    model_config = ConfigDict(extra="forbid", frozen=True)
-
-    source: Literal["file", "database"] = "file"
 
 
 def same(one: Value | None, other: Value | None) -> bool:
@@ -128,8 +117,6 @@ class Setting:
     @cached_property
     def _found(self) -> tuple[FieldInfo, Any]:
         """The config model's field and its default."""
-        from nora.config import Config
-
         model: Any = Config
         default: Any = None
         for part in self.path:
@@ -250,8 +237,6 @@ SETTINGS: Mapping[str, Setting] = MappingProxyType({one.name: one for one in _DE
 
 def read_file(path: Path, source: bytes | None = None) -> dict[str, Any]:
     """The tables of config.toml; `source` is its bytes where they were read already."""
-    from nora.config import ConfigError, drop_removed_keys
-
     if source is None and not path.exists():
         raise ConfigError(f"config file not found: {path}")
     try:  # `source`: what is parsed is what is recorded
@@ -272,8 +257,6 @@ def held_in_database(data: Mapping[str, Any]) -> bool:
 
 def _put(data: dict[str, Any], path: tuple[str, ...], value: Value) -> None:
     """Set one key, making the tables on its way."""
-    from nora.config import Config
-
     # A new table begins as its owner's default has it, because its own class may differ: the
     # picture model named alone would switch picture reading off.
     model: Any = Config
@@ -318,8 +301,6 @@ def build(
     """Validate the whole configuration: the file, with the declared settings of `stored` where it
     is given. A stored value that is not allowed is left out and named; what else is wrong raises
     `ConfigError`. `unread` leaves out the rules that ask for a declared setting."""
-    from nora.config import Config, ConfigError
-
     held = {name: value for name, value in (stored or {}).items() if name in SETTINGS}
     refused = {name for name, value in held.items() if not SETTINGS[name].takes(value)}
     # Two values make a model: while one of them is missing she has none, not half of one.
@@ -356,11 +337,9 @@ def two_places(names: Iterable[str]) -> str:
 
 def database_url(data: Mapping[str, Any], base: Path) -> str:
     """The address of the database that holds the settings, by the name the file gives it."""
-    from nora.config import ConfigError, StoreConfig
-
     store = data.get("store")
     name = (store if isinstance(store, dict) else {}).get(
-        "database_url_env", StoreConfig.model_fields["database_url_env"].default)
+        "database_url_env", _StoreConfig.model_fields["database_url_env"].default)
     try:
         url = secret.resolve(base / "secret.toml").get(str(name), "")
     except secret.SecretError as exc:
@@ -375,7 +354,6 @@ def _read_stored(data: Mapping[str, Any], base: Path) -> tuple[Stored, bool]:
     """What is stored, and whether she may go without a model: none is, and none ever was."""
     from sqlalchemy.exc import SQLAlchemyError
 
-    from nora.config import ConfigError
     from nora.infra.sql.engine import DatabaseRefusedError
     from nora.infra.sql.settings import had_model, read_settings
 
@@ -393,8 +371,6 @@ def _read_stored(data: Mapping[str, Any], base: Path) -> tuple[Stored, bool]:
 def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Config:
     """The configuration from where `[settings] source` says. `reads_settings` is False for a
     process without the database, which may read none of the declared settings."""
-    from nora.config import ConfigError
-
     data, base = read_file(path, source), path.parent
     if not held_in_database(data):
         return build(data, base).config
@@ -423,8 +399,6 @@ def with_credentials(
 ) -> Config:
     """The settings with their credentials at hand, those a start needs demanded. The key of the
     main model is not where the database says who answers it, and says nobody or was not read."""
-    from nora.config import ConfigError
-
     known = cfg.settings.source == "file" or bool(
         cfg.llm.model and (reads_settings or cfg.llm.provider))
 
@@ -452,3 +426,40 @@ def with_credentials(
     except ValueError as exc:  # `SecretError` is one, and what `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg
+
+
+def load(
+    path: Path, *, require_secrets: bool = True, source: bytes | None = None,
+    starting: bool = False, reads_settings: bool = True,
+) -> Config:
+    """Validate settings; runtime loading also resolves required credentials. Schema-only callers
+    pass require_secrets=False, Nora's own start `starting`, and a process without the database
+    `reads_settings=False`. More: docs/operations/configuration.md."""
+    path = Path(path).expanduser().resolve()
+    cfg = read_config(path, source, reads_settings=reads_settings)
+    return with_credentials(cfg, path.parent, require_secrets=require_secrets, starting=starting,
+                            reads_settings=reads_settings)
+
+
+__all__ = [
+    "LONGEST_TEXT",
+    "SETTINGS",
+    "UNREAD",
+    "Built",
+    "Reader",
+    "Setting",
+    "SettingsConfig",
+    "build",
+    "database_url",
+    "held_in_database",
+    "in_two_places",
+    "lacks_model",
+    "load",
+    "no_model",
+    "read_config",
+    "read_file",
+    "same",
+    "settings_unread",
+    "two_places",
+    "with_credentials",
+]

@@ -6,7 +6,7 @@ from typing import Any
 
 import pytest
 
-from nora.config_api import ApiConfig
+from nora.config.api import ApiConfig
 from nora.conversation.domain.notified_devices import valid_address
 from nora.infra.push_keys import load_private_key, new_key_pair
 

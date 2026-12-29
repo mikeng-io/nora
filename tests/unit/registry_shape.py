@@ -3,7 +3,7 @@ ten declared rooms and thirty discovered channels. Every id and name is invented
 
 from pathlib import Path
 
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.domain.registry_rows import RegistryRows
 from nora.domain.resource_registry import ChannelObservation, DiscoveredRooms
 from nora.obs.metrics import Metrics

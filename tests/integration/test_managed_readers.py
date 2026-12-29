@@ -23,7 +23,7 @@ from nora.agent.room import Room
 from nora.app.composition import Dependencies, build_dependencies
 from nora.app.compute_poller import ComputeJobPoller
 from nora.config import Config
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import Identifier, room_handle

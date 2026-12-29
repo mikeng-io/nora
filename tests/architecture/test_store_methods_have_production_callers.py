@@ -201,11 +201,8 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "run_once",
         # The stored channel directory answers the port the Discord directories answer.
         "guild_categories", "guild_channels", "listing_age", "parent_channel", "refresh",
-        # `SqlObservationStore.current` shares the name with
-        # `VersionManifest.current`, `WeatherSource.current` and the two
-        # config watchers (`nora/config_reload.py`,
-        # `nora/instructions/reload.py`) — a `.current(...)` call cannot be
-        # attributed.
+        # Shared with VersionManifest, WeatherSource, and config/instruction
+        # reload watchers (nora/config/reload.py, nora/instructions/reload.py).
         "current",
         # Registration protocols share resolver names with the implementations.
         "conversation", "named_units", "person_id", "platform", "rooms", "subject_id_for",

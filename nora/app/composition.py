@@ -88,7 +88,7 @@ from nora.app.subagent_backend import SubagentBackend
 from nora.app.wake_poller import WakePoller
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
-from nora.config_reload import BootConfig, ReloadFiles
+from nora.config.reload import BootConfig, ReloadFiles
 from nora.doctrine.loader import Doctrine, DoctrineStore
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import DocumentStore

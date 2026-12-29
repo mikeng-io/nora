@@ -298,3 +298,16 @@ def check_notices(api: ApiConfig, *, identity_backend: str) -> None:
     """Refuse notices without managed identity, whose sign-ins the devices belong to."""
     if api.notifications.enabled and identity_backend != "managed":
         raise ValueError('[api.notifications] needs [identity] backend = "managed"')
+
+
+class CardsConfig(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    enabled: bool = False
+
+
+def check_cards(cards: CardsConfig, *, public_api: bool) -> None:
+    """Refuse cards nobody could see or answer: the public API alone serves them."""
+    if cards.enabled and not public_api:
+        raise ValueError(
+            "[cards] enabled needs [api.public] enabled: no card would be seen, no draft approved")

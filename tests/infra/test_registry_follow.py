@@ -13,7 +13,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.app.registry_cli import run_compare, run_import
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.domain.access_contract import Action
 from nora.domain.managed import OperationJournalState, OperationRecord
 from nora.domain.registry_rows import FOLLOWED, IMPORTED, RegistryRefusedError

@@ -43,7 +43,7 @@ def in_toml(text: str) -> str:
 
 
 def check_called(name: str) -> str:
-    """What people call an agent, as every other agent's settings take it (nora/config_api.py)."""
+    """What people call an agent, as every other agent's settings take it (nora/config/api.py)."""
     if not name.strip() or name != name.strip() or len(name) > 64 or not name.isprintable():
         raise RefusedError("what people call an agent is one line of at most 64 characters")
     return name

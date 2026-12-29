@@ -15,7 +15,7 @@ import pytest
 import sqlalchemy as sa
 from aiohttp import web
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
 from nora.domain.management import Scope, ScopeKind

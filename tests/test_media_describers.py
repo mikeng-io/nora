@@ -202,7 +202,7 @@ def test_a_named_provider_whose_key_is_unset_is_not_built(monkeypatch):
     """Fail-closed at composition: a selected provider with no key is omitted so
     `VisionClient` answers unavailable instead of falling back to the default client."""
     from nora.app.composition_media import _direct_describer_clients
-    from nora.config_models import ProviderConfig
+    from nora.config.models import ProviderConfig
 
     providers = {
         "audio_ep": ProviderConfig(base_url="https://audio.invalid/v1", api_key_env="AUDIO_EP_KEY"),

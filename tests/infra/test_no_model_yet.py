@@ -55,7 +55,7 @@ def path(example_config_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 
 
 def _take_out_the_settings(data: dict[str, Any]) -> None:
-    from nora.config_settings import SETTINGS
+    from nora.config.settings import SETTINGS
 
     for setting in SETTINGS.values():
         table: Any = data

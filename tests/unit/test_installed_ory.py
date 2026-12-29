@@ -16,7 +16,7 @@ import pytest
 import yaml
 from pydantic import ValidationError
 
-from nora.config_identity import IdentityBackendConfig
+from nora.config.identity import IdentityBackendConfig
 from scripts import komodo_deploy, release_bundle, secret_delivery
 
 ROOT = Path(__file__).resolve().parents[2]
