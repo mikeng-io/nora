@@ -209,8 +209,8 @@ def _whereabouts(one: dict[str, Any]) -> Whereabouts | None:
               for day, since, until, who, place in one["gone"]))
 
 
-def situations() -> list[Story]:
-    data = yaml.safe_load((HERE / "situations.yaml").read_text(encoding="utf-8"))
+def situations(file: Path | None = None) -> list[Story]:
+    data = yaml.safe_load((file or HERE / "situations.yaml").read_text(encoding="utf-8"))
     begins = datetime.fromisoformat(data["begins"])
     found = []
     for one in data["situations"]:
@@ -226,10 +226,14 @@ def situations() -> list[Story]:
             one["id"], one["kind"], people, rooms, _in_order([*fixed, *life]), begins, ends,
             tuple(one["points"]), datetime.fromisoformat(one["settled"]).replace(tzinfo=ZONE),
             whereabouts,
-            signs={name: tuple(patterns) for name, patterns in one["signs"].items()}))
+            signs={name: tuple(patterns) for name, patterns in one.get("signs", {}).items()}))
     return found
 
 
-def stories(only: tuple[str, ...] = ()) -> list[Story]:
-    """The situations first: they are what the requests are for."""
-    return [one for one in (*situations(), *questions()) if not only or one.id in only]
+def stories(only: tuple[str, ...] = (), file: Path | None = None) -> list[Story]:
+    """The situations first: they are what the requests are for. Those of another `file` stand
+    alone, without the questions."""
+    held = situations(file) if file else [*situations(), *questions()]
+    if missing := set(only) - {one.id for one in held}:
+        raise SystemExit(f"no story is called {', '.join(sorted(missing))}")
+    return [one for one in held if not only or one.id in only]

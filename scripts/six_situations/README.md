@@ -36,7 +36,16 @@ python -m scripts.six_situations sheet --workdir DIR --run live > sheet.md
 
 `--only` names stories. `--run` names a run; one that exists is never written over.
 
-`live` runs one after another. A reflection may ask for 9 requests and an answer for 3, out of
+`--situations FILE` takes another file like [situations.yaml](situations.yaml), in every step alike.
+Its stories stand in databases by their names, so give it a `--workdir` of its own and names that
+are not in the other file. `--prompt FILE` is what a reflection is told in place of
+`nora/prompts/reflection/passes/wake.md`, with the same head; a directory takes the place of all of
+`nora/prompts/reflection`. A world is the same for every prompt and needs no new `build`.
+
+[controls.yaml](controls.yaml) is such a file: two people at lunch, with nothing in it to see.
+
+`live` runs one after another. A reflection may ask for 9 requests (up to 12 with
+`--max-of-a-reflection`) and an answer for 3, out of
 `--max-requests` for all; the reflections go first. It ends at the first answer of the model's side
 that is an error, such as a 429.
 

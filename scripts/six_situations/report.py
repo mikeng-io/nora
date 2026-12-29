@@ -14,7 +14,9 @@ _ORDER = ("ben", "offer", "quiet", "binlo", "approval", "demo")
 
 def _reports(out: Path) -> list[dict[str, Any]]:
     found = [json.loads(path.read_text(encoding="utf-8")) for path in out.glob("*.report.json")]
-    return sorted(found, key=lambda one: (_ORDER.index(one["story"]), one["condition"] == "given"))
+    return sorted(found, key=lambda one: (
+        _ORDER.index(one["story"]) if one["story"] in _ORDER else len(_ORDER), one["story"],
+        one["condition"] == "given"))
 
 
 def _where(found: list[dict[str, str]]) -> str:

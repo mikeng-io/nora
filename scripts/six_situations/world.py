@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import shutil
 import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from contextlib import asynccontextmanager
@@ -90,6 +91,8 @@ class Place:
     embedder: str
     workdir: Path
     config: Path | None = None
+    #: What a reflection is told instead of `passes/wake.md`, or a directory in place of all of it.
+    prompt: Path | None = None
 
     def database(self, name: str) -> str:
         return make_url(self.postgres).set(database=name).render_as_string(hide_password=False)
@@ -100,6 +103,17 @@ class Place:
         target = self.workdir / "config.stated.toml"
         example = (ROOT / "config.example.toml").read_text(encoding="utf-8")
         target.write_text(build(example, STATED), encoding="utf-8")
+        return target
+
+
+    def instructions(self) -> Path | None:
+        """The reflection's instructions with the other text in its place."""
+        if self.prompt is None or self.prompt.is_dir():
+            return self.prompt
+        text = self.prompt.read_bytes()
+        target = self.workdir / f"instructions-{hashlib.sha256(text).hexdigest()[:12]}"
+        shutil.copytree(ROOT / "nora/prompts/reflection", target, dirs_exist_ok=True)
+        (target / "passes/wake.md").write_bytes(text)
         return target
 
 
@@ -213,10 +227,12 @@ async def subject(
             "memory.index.embed": True, "memory.index.embedder_url": place.embedder,
         })
     cfg = build_config(spec)
-    others = {f"platforms.{name}.enabled": False
+    others: dict[str, object] = {f"platforms.{name}.enabled": False
               for name, platform in cfg.platforms if platform.enabled and name != "signal"}
     if story.whereabouts is not None:
         others["analytics.enabled"] = True
+    if (told := place.instructions()) is not None:
+        others["dreamer.dir"] = str(told.resolve())
     spec = replace(spec, overrides={**(spec.overrides or {}), **others})
     members = [{"number": _number(story, who)} for who in story.people]
 

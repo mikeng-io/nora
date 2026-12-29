@@ -273,7 +273,7 @@ async def ask(
               for event in events if event.get("name") == "nora.model.request"]
     prompt = prompt_text(bodies[0]) if bodies else ""
     signs = dict(story.signs or {})
-    if not signs:
+    if story.question:
         signs = {f"line {number}": (re.escape(words),)
                  for number, (_, words) in enumerate(story.decisive.lines, 1)}
         result["speakers_shown"] = sum(
@@ -281,6 +281,7 @@ async def ask(
     calls, words = _done(events)
     report = {
         "story": story.id, "condition": condition, "live": live, "question": story.question,
+        "told": str(place.prompt or ""),
         **result, "signs": {sign: found_in(prompt, patterns) for sign, patterns in signs.items()},
         "tools": calls, "model_said": words, "prompt_characters": len(prompt),
         "requests": budget.requests if budget else len(bodies),

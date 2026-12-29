@@ -27,6 +27,8 @@ from .world import Place, build_world, exists
 #: What all runs of the experiment may ask for together, and what one run may.
 MOST_REQUESTS = 36
 MOST_OF_A_WAKE, MOST_OF_AN_ANSWER = 9, 3
+#: How far `--max-of-a-reflection` may raise the first of them.
+MOST_EVER_OF_A_WAKE = 12
 #: A reflection may write long; this only stops one that does not end.
 MOST_OUTPUT_TOKENS = 150_000
 
@@ -65,10 +67,11 @@ class Runs:
     evidence: RunEvidence
     live: bool
     left: int
+    of_a_wake: int = MOST_OF_A_WAKE
 
     async def one(self, story: Story, condition: Condition) -> bool:
         """Whether another run may follow: not after a refusal or a fault of the model's side."""
-        cap = min(self.left, MOST_OF_A_WAKE if condition == "wake" else MOST_OF_AN_ANSWER)
+        cap = min(self.left, self.of_a_wake if condition == "wake" else MOST_OF_AN_ANSWER)
         if cap < 1:
             print(f"{story.id} {condition}: not run, no request is left", flush=True)
             return False
@@ -107,6 +110,13 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--only", nargs="*", default=(), help="stories by name; all of them")
     parser.add_argument("--config", type=Path, help="the config.toml `evals subject-config` made")
     parser.add_argument("--max-requests", type=int, default=0, help="for live: the cap for all")
+    parser.add_argument("--max-of-a-reflection", type=int, default=MOST_OF_A_WAKE,
+                        choices=range(1, MOST_EVER_OF_A_WAKE + 1), metavar="N",
+                        help=f"for live: up to {MOST_EVER_OF_A_WAKE}")
+    parser.add_argument("--situations", type=Path,
+                        help="another file of situations, in place of this one and the questions")
+    parser.add_argument("--prompt", type=Path,
+                        help="for dry and live: another passes/wake.md, or a whole directory")
     parser.add_argument("--run", default="", help="what the results are kept under")
     return parser.parse_args()
 
@@ -115,13 +125,13 @@ def main() -> None:
     args = _arguments()
     args.workdir.mkdir(parents=True, exist_ok=True)
     out = args.workdir / (args.run or ("live" if args.do in ("live", "sheet") else "dry"))
-    chosen = stories(tuple(args.only))
+    chosen = stories(tuple(args.only), args.situations)
     if args.do in ("table", "sheet"):
         print(tables(out) if args.do == "table" else sheet(out, chosen))
         return
     try:
         place = Place(os.environ["SIX_SITUATIONS_POSTGRES"], os.environ["SIX_SITUATIONS_EMBEDDER"],
-                      args.workdir.resolve(), args.config)
+                      args.workdir.resolve(), args.config, args.prompt)
     except KeyError as missing:
         raise SystemExit(f"set {missing}") from None
     if args.do == "build":
@@ -137,7 +147,8 @@ def main() -> None:
     with eval_live_slot() as lock:
         evidence = RunEvidence(run_id=f"six-situations-{out.name}", lock_fd=lock,
                                metadata={"mode": args.do}, private_root=private)
-        runs = Runs(place, out, evidence, live, args.max_requests if live else MOST_REQUESTS)
+        runs = Runs(place, out, evidence, live, args.max_requests if live else MOST_REQUESTS,
+                    args.max_of_a_reflection)
         try:
             with evidence.capture(tracer_provider()):
                 asyncio.run(_run(runs, chosen))
