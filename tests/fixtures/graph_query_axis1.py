@@ -15,6 +15,7 @@ from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.fixtures.graph_query_cases import request_cases_from_template
 from tests.fixtures.graph_query_shapes import COMMON_REVIEW_TERM, REVIEW_PROBE_NOW
 from tests.fixtures.graph_query_vector_probe import _ROOMS, _time_vector, time_retrieval_vector
+from tests.fixtures.graph_query_word_oracle import word_oracle
 from tests.infra.test_cognitive_graph_admission import PASS
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import BOUNDS, READ, ROOM, UNIT
@@ -26,9 +27,9 @@ _SEARCH_BUDGET = GraphReadBudget(12, 12, 4, 12, 12, 12)
 
 async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):
     async with engine.connect() as conn:
-        return tuple(await conn.scalars(sa.text("""
+        scope = sa.text("""
             WITH newest AS MATERIALIZED (
-                SELECT graph_id, text, exposure,
+                SELECT graph_id, exposure,
                        coalesce(occurred_at, asserted_at) AS event_time
                   FROM graph_search
                  WHERE unit = :unit AND lineage_room = '' AND table_name IS NOT NULL
@@ -37,16 +38,14 @@ async def newest_lexical_oracle(engine, query, ceiling, slots, *, since=None):
                  ORDER BY event_time DESC, graph_id
                  LIMIT :budget
             )
-            SELECT graph_id FROM newest
-            WHERE text % :query AND exposure <> 'operator'
-            ORDER BY similarity(text, :query) DESC, graph_id LIMIT :slots
+            SELECT graph_id FROM newest WHERE exposure <> 'operator'
         """).bindparams(
-            sa.bindparam("ceiling", type_=sa.DateTime(timezone=True)),
-            sa.bindparam("since", type_=sa.DateTime(timezone=True)),
-        ), {
-            "unit": UNIT, "query": query, "ceiling": ceiling, "since": since,
-            "budget": LEXICAL_SCOPE_ROWS, "slots": slots,
-        }))
+            sa.bindparam("ceiling", ceiling, type_=sa.DateTime(timezone=True)),
+            sa.bindparam("since", since, type_=sa.DateTime(timezone=True)),
+            unit=UNIT, budget=LEXICAL_SCOPE_ROWS,
+        )
+        ids = tuple(await conn.scalars(scope))
+        return await word_oracle(conn, query, ids, unit=UNIT, at=ceiling, slots=slots)
 
 
 def _readers(world):

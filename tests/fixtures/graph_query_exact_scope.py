@@ -18,6 +18,7 @@ from nora.memory import GraphReadBudget, GraphReadTime, wire
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, SeedWindow
 from tests.fixtures.graph_query_shapes import _seed_request_messages, seed_review_probe
 from tests.fixtures.graph_query_templates import populated_template, retained_template
+from tests.fixtures.graph_query_word_oracle import word_oracle
 from tests.infra import test_graph_query_lexical as lexical_fixture
 from tests.infra.test_retrieval_scope import AT, READ, ROOM, UNIT
 
@@ -149,13 +150,16 @@ async def exact_scope_requests(world):
         for size in (7_655, LEXICAL_SCOPE_ROWS):
             label = f"lexical_exact_{size}"
             at = AT - timedelta(days=2) + timedelta(seconds=size)
-            expected = tuple(await conn.scalars(sa.text("""
-                SELECT graph_id FROM graph_search
-                 WHERE unit=:unit AND occurred_at <= :at AND text % :query
-                 ORDER BY similarity(text, :query) DESC, graph_id LIMIT :slots
-            """), {"unit": UNIT, "at": at, "query": _COMMON_TERM, "slots": _BUDGET.rows}))
+            scope = tuple(await conn.scalars(sa.text("""
+                SELECT graph_id FROM graph_search WHERE unit=:unit AND occurred_at <= :at
+            """), {"unit": UNIT, "at": at}))
+            expected = await word_oracle(conn, _COMMON_TERM, scope, unit=UNIT, at=at,
+                                         slots=_BUDGET.rows)
             oracle[label] = expected
             cases[label] = partial(lexical, at, expected, audience=True)
+        # Without an audience the words are weighed in every room.
+        expected = await word_oracle(conn, _COMMON_TERM, scope, unit=UNIT, at=at,
+                                     slots=_BUDGET.rows, every_room=True)
         oracle["lexical_common_all_rooms"] = expected
         cases["lexical_common_all_rooms"] = partial(lexical, at, expected, audience=False)
     return cases, oracle

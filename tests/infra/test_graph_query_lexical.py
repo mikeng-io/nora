@@ -111,6 +111,9 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
     assert (ids, result.status) == (oracle, expected_status)
     if expected_status == "partial":
         assert result.stop is not None and result.stop.bound == "breadth"
+        # Her search tool looks as far, and says so too.
+        found = await specs(scenario)["graph_search"](query=query)
+        assert found["status"] == "partial" and "reached a bound" in found["note"], found
 
 
 async def test_lexical_unscoped_above_budget_is_unavailable(scenario):
@@ -167,7 +170,7 @@ async def test_lexical_exact_scoring_does_not_rescan_for_absent_room_keys(scenar
 
     work = await _request_work(scenario.engine, {"lexical": search})
     plan, = (plan for plan in work["lexical"]["plans"]
-             if "lexical_scope_count" in plan["statement"])
+             if "lexical_keys" in plan)
     counted, scored = _lexical_read_parts(plan)
     assert counted <= 7_655 and scored <= 7_655, plan
 

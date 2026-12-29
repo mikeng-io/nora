@@ -26,6 +26,8 @@ _DESC_EXPRESSION_INDEXES = frozenset({
     "idx_messages_conv_ts", "idx_presence_member_ts", "idx_tool_call_log_conv_ts",
     "idx_presence_stays_subject_ts", "idx_presence_trips_subject_started",
     "idx_q_history_graph_at",
+    # The words of a search row and of what a claim is called (0244), as above.
+    "idx_graph_search_words", "idx_claim_called_words",
 })
 
 

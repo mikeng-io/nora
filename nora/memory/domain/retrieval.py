@@ -298,8 +298,8 @@ class SearchMatches:
     unavailable_inputs: bool = False
     #: Rows alike in meaning that no word matched: near, and no answer until whoever asked says so.
     near: tuple[str, ...] = ()
-    #: Why no search by meaning was made though the query asks for one.
-    near_cause: str | None = None
+    #: Why the query was asked in part: without its meaning, or its words in the newest rows alone.
+    cause: str | None = None
 
 
 #: Causes of an unavailable read that say who may read could not be told, not that nobody may.

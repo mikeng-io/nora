@@ -18,12 +18,12 @@ async def seed_census(engine, cases):
     for name, request in cases.items():
         seeds = []
 
-        async def observe(read, operation, query, embedding, model, *, seeds=seeds):
+        async def observe(read, operation, query, embedding, model, *, seeds=seeds, **asked):
             scope = read._audience.scope if read._audience is not None else None
             rooms = (None if scope is None or scope.search_rooms is None
                      else _permitted_room_keys(scope))
             with _statement_count(engine) as statements:
-                result = await search(read, operation, query, embedding, model)
+                result = await search(read, operation, query, embedding, model, **asked)
             ann = any("ann_vector_candidates" in sql for sql, _ in statements)
             seeds.append((read.unit, operation, model, read._time, rooms, result, ann))
             return result

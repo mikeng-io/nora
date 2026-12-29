@@ -505,7 +505,7 @@ async def _trip(scenario, build: int, key: str, start: datetime, roads: list[str
 async def _ranked(scenario, clock: datetime | None, query: str, *, vector=None, budget=BUDGET):
     time = GraphReadTime(_at(23, 0)) if clock is None else GraphReadTime(clock, clock)
     async with _graph(scenario).open_audience(READ, frozenset(), time, budget) as read:
-        rows = await ranked_matches(
+        rows, _ = await ranked_matches(
             read, RetrievalAnchors(query=query), 5,
             **({} if vector is None else {"model": MODEL, "embedding": vector}),
         )

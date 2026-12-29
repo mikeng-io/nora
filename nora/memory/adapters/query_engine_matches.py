@@ -1,7 +1,6 @@
 """Candidate scans for literal coverage and ranked graph search."""
 
 import asyncio
-import re
 from collections import Counter
 from collections.abc import AsyncIterator, Callable, Iterable
 from contextlib import asynccontextmanager
@@ -20,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_SEARCH,
     REGISTRY,
 )
+from nora.infra.sql.engine import DRIVER_FAULTS
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.record_store import _latest_edit
@@ -28,12 +28,13 @@ from nora.memory.adapters.query_engine_clock import clock_search, join_held_epis
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import _search_scope, called_text
+from nora.memory.adapters.query_engine_search import _search_scope, lexical_ranks, newest_scope
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import (
     EPISODE_SOURCES,
+    ITEM_SOURCES,
     ROLLUP_CONTENT_FIELDS,
     SEARCHABLE_SOURCES,
 )
@@ -51,10 +52,6 @@ _BATCH_SIZE = 64
 # Measured on some 4,000 notes and talks: what a question means lies up to 0.49 from it, and
 # what lies nearest to a question about nothing in them begins at 0.54.
 _SEMANTIC_DISTANCE = 0.50
-_LEXICAL_SIMILARITY = 0.45
-#: Letters of the scripts that part their words, and those of the scripts that write them in a row.
-_PARTED = "0-9a-zµß-ʯͰ-ԯ"
-_IN_A_ROW = re.compile("[぀-ヿ㐀-䶿一-鿿豈-﫿฀-໿က-႟ក-៿\U00020000-\U000323af]")
 _INACTIVE = ("hidden", "retired", "superseded", "merged", "tombstoned")
 
 
@@ -160,7 +157,8 @@ async def _scan(read: SqlGraphRead, name: str) -> AsyncIterator[None]:
     try:
         async with scan:
             yield
-    except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
+    # A fault while the rows stream in comes as the driver's own.
+    except (sa.exc.SQLAlchemyError, *DRIVER_FAULTS, TimeoutError) as exc:
         cause = statement_failure(name, exc, started, expired=scan.expired())
         raise RetrievalUnavailableError(cause) from exc
 
@@ -389,15 +387,15 @@ async def ranked_matches(
     read: SqlGraphRead, request: RetrievalAnchors, limit: int,
     *, model: str | None = None, embedding: list[float] | None = None, titles: bool = False,
     besides: tuple[str, ...] = (),
-) -> tuple[GraphRow, ...]:
-    """The rows nearest to the query, by its words or by `embedding`, without those of `besides`.
-    With `titles`, a claim is also matched on what it is called and the value it states, and one
-    matched so ranks before one whose note mentions the words."""
+) -> tuple[tuple[GraphRow, ...], bool]:
+    """The rows nearest to the query, by its words or by `embedding`, without `besides`, and whether
+    the words were looked for in all rows, not in the newest alone. With `titles`, a claim also
+    matches by what it is called and the value it states, and then ranks before a mere mention."""
     if read._time.system_at is not None:
         raise RetrievalUnavailableError("history_search_index_unavailable")
     if request.kind == "message" or request.sender_ids:
-        return ()
-    s = GRAPH_SEARCH.c
+        return (), True
+    s, complete = GRAPH_SEARCH.c, True
     query = _indexed(read, request)
     ceiling = read._time.event_ceiling
     clock = None if ceiling is None else clock_search(read.unit, ceiling)
@@ -409,44 +407,20 @@ async def ranked_matches(
             *(() if clock is None else (clock.stands,)),
         ).order_by(distance, s.graph_id)
     else:
-        rows_at = GRAPH_SEARCH if clock is None else clock.joined()
-        text = s.text if clock is None else clock.text
-        similarity = _nearness(request.query, text)
-        named: sa.ColumnElement[Any] = sa.literal(0.0)
-        if titles:
-            rows_at = rows_at.outerjoin(CLAIM, sa.and_(
-                s.table_name == "claim", CLAIM.c.unit == s.unit, CLAIM.c.id == s.graph_id))
-            named = _nearness(request.query, called_text(ceiling))
-            similarity = sa.func.greatest(similarity, named)
-        query = query.select_from(rows_at).where(similarity >= _LEXICAL_SIMILARITY).order_by(
-            sa.case((s.table_name == "claim", 0), (s.table_name == "entity", 1),
-                    (s.table_name == "graph_exchange", 2), else_=3),
-            (named >= _LEXICAL_SIMILARITY).desc(), similarity.desc(), s.graph_id,
-        )
+        scope = read._audience.scope if read._audience is not None else None
+        async with _scan(read, "ranked_scan"):
+            keys, complete = await newest_scope(read._conn, query, scope)
+        found = lexical_ranks(
+            read.unit, read._time, scope, request.query, scope=keys, clock=clock, titles=titles,
+        ).rows
+        # What was worked out comes before the records it rests on.
+        query = sa.select(s.graph_id).join(found, found.c.graph_id == s.graph_id).where(
+            s.unit == read.unit).order_by(
+            s.table_name.in_(sorted(ITEM_SOURCES)), found.c.named.desc(), found.c.score.desc(),
+            s.graph_id)
     async with _scan(read, "ranked_scan"):
         told = await _told(read, query, min(limit, read._budget.candidates))
-    return tuple(told.rows[:limit])
-
-
-def _nearness(query: str, text: sa.ColumnElement[str]) -> sa.ColumnElement[Any]:
-    """How near `text` is to the query: a full match where it holds each of its words."""
-    near = sa.func.word_similarity(query, text)
-    if not (words := _standing_in_a_row(query)):
-        return near
-    held = sa.and_(*(sa.func.lower(text).regexp_match(word) for word in words))
-    return sa.func.greatest(near, sa.case((held, 1.0), else_=0.0))
-
-
-def _standing_in_a_row(query: str) -> tuple[str, ...]:
-    """A pattern for each word that text without spaces between its words may hold."""
-    # Such text is one long word to `word_similarity`. A word of letters that are parted
-    # elsewhere is never found inside another one.
-    words = query.lower().split()
-    if len(words) != 1 and not _IN_A_ROW.search(query):
-        return ()
-    return tuple(
-        f"(?<![{_PARTED}])" * bool(re.match(f"[{_PARTED}]", word)) + re.escape(word)
-        + f"(?![{_PARTED}])" * bool(re.search(f"[{_PARTED}]$", word)) for word in words)
+    return tuple(told.rows[:limit]), complete
 
 
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:

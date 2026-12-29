@@ -56,6 +56,7 @@ from tests.fixtures.graph_query_vector_probe import (
     fixture_vector_index_ddl,
     request_database,
 )
+from tests.fixtures.graph_query_word_oracle import word_oracle
 from tests.infra.test_graph_query_lexical import QUERY, _fill
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_retrieval_scope import AT, READ, UNIT
@@ -75,14 +76,14 @@ _DIRECT_CASES = tuple(
 
 async def _real_lexical_scope(scenario, searchable, record_property, *, preflight=False):
     await _fill(scenario, searchable - 1, varied=True)
-    await scenario.item("real-lexical-hit", QUERY)
+    await scenario.exchange("real-lexical-hit", QUERY)
     await asyncio.to_thread(
         prepare_graph_query_schema, scenario.engine.url.render_as_string(hide_password=False),
         reader_indexes=True,
     )
     async with scenario.engine.connect() as conn:
         count = await conn.scalar(sa.text("""
-            SELECT count(*) FROM graph_search WHERE unit=:unit AND lineage_room=''
+            SELECT count(*) FROM graph_search WHERE unit=:unit
         """), {"unit": UNIT})
     assert count == searchable
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
@@ -108,13 +109,11 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
     cases = {}
     async with scenario.engine.connect() as conn:
         for name, term in terms.items():
-            oracle = tuple(await conn.scalars(sa.text("""
-                SELECT graph_id FROM (
-                    SELECT graph_id, text FROM graph_search WHERE unit=:unit
-                    ORDER BY coalesce(occurred_at, asserted_at) DESC, graph_id LIMIT :scope
-                ) scoped WHERE text % :term
-                ORDER BY similarity(text, :term) DESC, graph_id LIMIT :limit
-            """), {"unit": UNIT, "scope": LEXICAL_SCOPE_ROWS, "term": term, "limit": budget.rows}))
+            scope = tuple(await conn.scalars(sa.text("""
+                SELECT graph_id FROM graph_search WHERE unit=:unit
+                ORDER BY coalesce(occurred_at, asserted_at) DESC, graph_id LIMIT :scope
+            """), {"unit": UNIT, "scope": LEXICAL_SCOPE_ROWS}))
+            oracle = await word_oracle(conn, term, scope, unit=UNIT, at=AT, slots=budget.rows)
             cases[name] = partial(lexical, term, oracle)
     census = await seed_census(scenario.engine, cases)
     record_property("seed_scope_preflight", json.dumps(census, default=str))
@@ -132,7 +131,7 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
     async with graph.open_audience(READ, frozenset(), GraphReadTime(AT), budget) as read:
         room_keys = _permitted_room_keys(read._audience.scope)
     for reading in work.values():
-        plan, = (plan for plan in reading["plans"] if "lexical_scope_count" in plan["statement"])
+        plan, = (plan for plan in reading["plans"] if "lexical_keys" in plan)
         count, score = _lexical_read_parts(plan)
         assert count <= min(searchable, LEXICAL_SCOPE_ROWS) + len(room_keys) + 1, plan
         assert score <= min(searchable, LEXICAL_SCOPE_ROWS), plan

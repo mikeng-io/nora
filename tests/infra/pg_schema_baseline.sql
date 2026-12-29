@@ -63,6 +63,8 @@ $$;
 $$;
 $$;
 $$;
+$$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -79,6 +81,7 @@ $q$, old_key, new_key, TG_TABLE_NAME, old_part, new_part) INTO content, access;
 $q$, rows_query) INTO content;
 '%s.identities, %s.lineage)';
 '(SELECT * FROM new_rows LIMIT 10000)' END;
+'([\u3005-\u3007\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uac00-\ud7a3\u0e00-\u0eff\u1000-\u109f\u1780-\u17ff\U00020000-\U000323af]+)|([0-9]+(?:[.:][0-9]+)+|[0-9a-z\u00b5\u00df-\u00f6\u00f8-\u02af\u0300-\u0588\u0591-\u05f2\u0620-\u06d3\u06d5-\u0963\u0966-\u0dff\u10a0-\u10ff\u1e00-\u1fff]+|[\u2600-\u27bf\U0001f000-\U0001faff])', 'g') run,
 'AND NOT EXISTS (SELECT FROM %I episode '
 'AND episode.graph_id = search.graph_id AND episode.build_id = %s)',
 'AND unit IS NOT NULL AND graph_id IS NOT NULL ORDER BY unit, graph_id',
@@ -155,6 +158,7 @@ $q$, rows_query) INTO content;
 ) c(k)),
 ) compared WINDOW told AS (PARTITION BY source, scope ORDER BY at_ms, id)
 ) compared WINDOW told AS (PARTITION BY source, scope ORDER BY at_ms, id)
+) cut(word))
 ) p
 ) parted GROUP BY source, scope, outcome, part ORDER BY source, scope, part;
 ) parted GROUP BY source, scope, outcome, part ORDER BY source, scope, part;
@@ -814,6 +818,8 @@ ADD CONSTRAINT uq_watch_result_graph_replaces UNIQUE (replaces);
 ADD CONSTRAINT video_readings_pkey PRIMARY KEY (sha256, provider, model, chunk_seconds, chunk_max, reading_digest);
 ADD CONSTRAINT watch_result_pkey PRIMARY KEY (id);
 ADD CONSTRAINT work_hold_pkey PRIMARY KEY (work);
+ALTER INDEX public.idx_claim_called_words ALTER COLUMN 1 SET STATISTICS 0;
+ALTER INDEX public.idx_graph_search_words ALTER COLUMN 1 SET STATISTICS 0;
 ALTER TABLE ONLY public.access_statement
 ALTER TABLE ONLY public.access_statement
 ALTER TABLE ONLY public.account_relink
@@ -1359,6 +1365,8 @@ AND superseded_at IS NULL;
 AND superseded_at IS NULL;
 AND table_name IS NULL) THEN
 AND text IS DISTINCT FROM candidate.text;
+AS $$
+AS $$
 AS $$
 AS $$
 AS $$
@@ -2261,6 +2269,8 @@ CREATE FUNCTION public.nora_graph_sync_claim_revocation() RETURNS trigger
 CREATE FUNCTION public.nora_graph_sync_forget_revocation() RETURNS trigger
 CREATE FUNCTION public.nora_graph_visibility_hold() RETURNS void
 CREATE FUNCTION public.nora_graph_visibility_lock(p_unit text, p_id text) RETURNS void
+CREATE FUNCTION public.nora_graph_word_keys(unit text, room text, words text[]) RETURNS bigint[]
+CREATE FUNCTION public.nora_graph_words(body text, singles boolean) RETURNS text[]
 CREATE FUNCTION public.nora_handoff_note_revoked(p_unit text, p_started text, p_intention text) RETURNS boolean
 CREATE FUNCTION public.nora_mark_aggregate_target(p_unit text, p_graph text, p_native_message bigint, p_at timestamp with time zone, p_restored boolean) RETURNS void
 CREATE FUNCTION public.nora_mark_message_rollups(p_unit text, p_item jsonb, p_at timestamp with time zone, p_restored boolean, p_family text) RETURNS void
@@ -2303,6 +2313,7 @@ CREATE INDEX idx_bridge_event_conv ON public.bridge_event USING btree (platform,
 CREATE INDEX idx_bridge_work_claim ON public.bridge_work USING btree (state, due_at);
 CREATE INDEX idx_bridge_work_conv ON public.bridge_work USING btree (platform, account_key, conversation_id, ordinal);
 CREATE INDEX idx_browser_tasks_scope_open ON public.browser_tasks USING btree (scope, instance) WHERE (status = 'open'::text);
+CREATE INDEX idx_claim_called_words ON public.claim USING gin (public.nora_graph_word_keys(unit, public.nora_graph_lineage_room(lineage), public.nora_graph_words(((((COALESCE(title, ''::text) || ' '::text) || COALESCE(NULLIF(attribute, 'other'::text), ''::text)) || ' '::text) || COALESCE(value, ''::text)), true))) WITH (fastupdate=off) WHERE (state <> ALL (ARRAY['hidden'::text, 'tombstoned'::text]));
 CREATE INDEX idx_claim_pass ON public.claim USING btree (unit, pass);
 CREATE INDEX idx_compute_jobs_state ON public.compute_jobs USING btree (state);
 CREATE INDEX idx_computer_events_conv_ts ON public.computer_events USING btree (conversation_id, created_at);
@@ -2342,8 +2353,8 @@ CREATE INDEX idx_graph_replay_receipt_input_parent ON public.graph_replay_receip
 CREATE INDEX idx_graph_search_embedding_256 ON public.graph_search USING hnsw (((public.subvector(embedding, 1, 256))::public.halfvec(256)) public.halfvec_cosine_ops);
 CREATE INDEX idx_graph_search_lexical_room_time ON public.graph_search USING btree (unit, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at, origin_room, table_name) WHERE (table_name IS NOT NULL);
 CREATE INDEX idx_graph_search_scope ON public.graph_search USING btree (unit, exposure, origin_room, occurred_at, graph_id);
-CREATE INDEX idx_graph_search_text_trgm ON public.graph_search USING gin (text public.gin_trgm_ops);
 CREATE INDEX idx_graph_search_vector_room_time ON public.graph_search USING btree (unit, embedding_model, lineage_room, COALESCE(occurred_at, asserted_at) DESC, graph_id) INCLUDE (occurred_at, asserted_at) WHERE (embedding IS NOT NULL);
+CREATE INDEX idx_graph_search_words ON public.graph_search USING gin (public.nora_graph_word_keys(unit, lineage_room, public.nora_graph_words(text, true))) WITH (fastupdate=off);
 CREATE INDEX idx_graph_stimulus_claim_pass ON public.graph_stimulus_claim USING btree (pass_id);
 CREATE INDEX idx_graph_stimulus_claim_trigger ON public.graph_stimulus_claim USING btree (unit, trigger_rule, settled) WHERE ((trigger_rule IS NOT NULL) AND (state = 'closed'::text));
 CREATE INDEX idx_graph_stimulus_eligible ON public.graph_stimulus USING btree (unit, eligible_at);
@@ -2366,6 +2377,7 @@ CREATE INDEX idx_messages_conv_platform_message_id ON public.messages USING btre
 CREATE INDEX idx_messages_conv_ts ON public.messages USING btree (conversation_id, ts DESC);
 CREATE INDEX idx_messages_direct_owner ON public.messages USING btree (direct_owner, ts, id) WHERE (direct_owner IS NOT NULL);
 CREATE INDEX idx_messages_dream_lag ON public.messages USING btree (conversation_id, id) WHERE (is_nora = 0);
+CREATE INDEX idx_messages_hidden ON public.messages USING btree (unit, graph_id) WHERE (hidden_at IS NOT NULL);
 CREATE INDEX idx_messages_is_nora ON public.messages USING btree (is_nora);
 CREATE INDEX idx_messages_room_kind ON public.messages USING btree (conversation_id, platform, conversation_type);
 CREATE INDEX idx_messages_unowned_direct ON public.messages USING btree (person_id) WHERE ((conversation_type = 'dm'::text) AND (direct_owner IS NULL));
@@ -2469,6 +2481,7 @@ CREATE INDEX idx_q_tool_call_log_graph ON public.tool_call_log USING btree (unit
 CREATE INDEX idx_q_watch_result_graph ON public.watch_result USING btree (unit, graph_id);
 CREATE INDEX idx_q_watch_result_room_time ON public.watch_result USING btree (unit, origin_room, occurred_at, graph_id);
 CREATE INDEX idx_reasoning_strip_log_path_ts ON public.reasoning_strip_log USING btree (path, created_at);
+CREATE INDEX idx_registry_item_gone ON public.registry USING btree (unit, id) WHERE ((kind = 'item'::text) AND (state <> 'live'::text));
 CREATE INDEX idx_rollup_colocation_key ON public.rollup_colocation USING btree (build_id, unit, valid_from_ms);
 CREATE INDEX idx_rollup_daybook_key ON public.rollup_daybook USING btree (build_id, unit, person_id, local_date);
 CREATE INDEX idx_rollup_outing_key ON public.rollup_outing USING btree (build_id, unit, valid_from_ms);
@@ -3167,6 +3180,7 @@ FROM (public.forget_request f
 FROM (public.messages m
 FROM (public.unit u
 FROM claim c WHERE c.unit = e.unit AND c.id = e.src_id
+FROM generate_series(1, greatest(length(run[1]) - 1, 1)) at WHERE run[1] IS NOT NULL
 FROM generate_series(1, length(ref) - 63) AS pos
 FROM graph_exchange e CROSS JOIN LATERAL
 FROM intention i WHERE i.unit = e.unit AND i.id = e.src_id
@@ -3199,6 +3213,7 @@ FROM service_instance i
 FROM source_health h WHERE h.source = p_source AND h.scope = p_scope AND h.at_ms BETWEEN low AND high
 FROM source_health h WHERE true
 FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
+FROM unnest(words) word)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
 IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
 IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id, NEW.room_id,
@@ -3425,6 +3440,8 @@ LANGUAGE sql IMMUTABLE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE PARALLEL SAFE
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
 LANGUAGE sql IMMUTABLE STRICT
 LANGUAGE sql IMMUTABLE STRICT PARALLEL SAFE
 LANGUAGE sql SECURITY DEFINER
@@ -3447,6 +3464,7 @@ LANGUAGE sql STABLE
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STABLE STRICT
 LANGUAGE sql STRICT
+LATERAL (
 LIMIT 1
 LIMIT 1
 LIMIT 1
@@ -3718,6 +3736,8 @@ SELECT * INTO newest FROM source_health_stretch s
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT *, count(*) FILTER (WHERE begins) OVER told AS part FROM (
 SELECT ARRAY(
+SELECT ARRAY(SELECT hashtextextended(word COLLATE "pg_c_utf8", hashtextextended(
+SELECT ARRAY(SELECT word FROM regexp_matches(
 SELECT CASE
 SELECT CASE WHEN pg_input_is_valid(p_media, 'jsonb')
 SELECT CASE WHEN room IS NOT NULL THEN concat(platform, ':', room) END, ts
@@ -3813,11 +3833,13 @@ SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 SELECT place.label FROM presence_derived_places place
 SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 SELECT rpad(lpad(to_hex(floor(extract(epoch FROM greatest(moment, 'epoch')) * 1000)::bigint),
+SELECT run[2] WHERE run[1] IS NULL
 SELECT s.outcome, s.until_ms FROM source_health_stretch s
 SELECT set_config('nora.graph_visibility', 'held', true);
 SELECT source, scope, outcome, min(at_ms), max(at_ms) FROM (
 SELECT source, scope, outcome, min(at_ms), max(at_ms) FROM (
 SELECT string_agg(leaf #>> '{}', ' ' ORDER BY f.ord, l.ord)
+SELECT substr(run[1], at, 2)
 SELECT table_name INTO source FROM registry WHERE unit = p_unit AND id = p_graph;
 SELECT to_jsonb(m) INTO item FROM messages m WHERE id = p_native_message;
 SELECT to_jsonb(m) INTO parent FROM messages m
@@ -3828,6 +3850,7 @@ SELECT to_jsonb(s) FROM rollup_colocation s
 SELECT to_jsonb(s) FROM rollup_outing s
 SELECT to_jsonb(s) || jsonb_build_object(
 SELECT unit_id INTO NEW.unit_id FROM public.room WHERE id = NEW.room_id;
+SELECT unnest(string_to_array(run[1], NULL)) WHERE singles AND length(run[1]) > 1
 SEQUENCE NAME public.activity_event_id_seq
 SEQUENCE NAME public.activity_session_id_seq
 SEQUENCE NAME public.assess_report_id_seq
@@ -3944,6 +3967,8 @@ UNION
 UNION
 UNION
 UNION
+UNION ALL
+UNION ALL
 UNION ALL
 UNION ALL
 UNION ALL
@@ -4399,6 +4424,7 @@ close_reason text,
 coalesce(item->>'ended_ts', item->>'last_seen_ts')::bigint,
 coalesce(item->>'started_ts', item->>'first_seen_ts')::bigint,
 coalesce(nullif(p_object->>'description', ''),
+coalesce(room, '') COLLATE "pg_c_utf8", hashtextextended(unit COLLATE "pg_c_utf8", 0)))
 code_hash text,
 code_hash text,
 code_version text NOT NULL,
@@ -5219,6 +5245,7 @@ lost_intention text
 lost_room text,
 lost_tools integer DEFAULT 0 NOT NULL,
 low bigint := p_at - 300000;
+lower(body COLLATE "pg_c_utf8"),
 m.hidden_at IS NOT NULL OR EXISTS (
 made_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
 made_at timestamp with time zone NOT NULL,

@@ -10,6 +10,7 @@ from nora.memory.adapters.query_engine_search import _permitted_room_keys
 from nora.memory.adapters.retrieval_store import _EngineRetrieval
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.query_engine import EXACT_VECTOR_SCOPE_ROWS, LEXICAL_SCOPE_ROWS
+from tests.fixtures.graph_query_word_oracle import word_oracle
 
 
 async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
@@ -80,7 +81,7 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
     )
     assert seeds["lexical"].cause == ("lexical_breadth" if lexical_breadth else None)
     assert seeds["vector"].cause == ("vector_candidates" if vector_breadth else None)
-    ranked = tuple(dict.fromkeys((*seeds["exact"].ids, *lex_ids, *vec_ids)))
+    ranked = tuple(dict.fromkeys((*seeds["exact"].ids, *_joined(lex_ids, vec_ids))))
     saturated = len(ranked) >= bounds.rows
     if saturated:
         assert tuple(row.graph_id for row in result.rows) == ranked[:bounds.rows], result
@@ -91,6 +92,13 @@ async def check_seed_walk_budget(engine, invoke, unit, model, *, linked=None):
                        for candidate in frontier.values()), (linked, walk_frontiers)
             assert linked not in {row.graph_id for row in result.rows}, (linked, result)
     return result, saturated
+
+
+def _joined(lex_ids, vec_ids):
+    # Reciprocal ranks: a row that both searches found comes before what one alone found there.
+    places = {key: [ids.index(key) for ids in (lex_ids, vec_ids) if key in ids]
+              for key in (*lex_ids, *vec_ids)}
+    return sorted(places, key=lambda key: -sum(1 / (61 + place) for place in places[key]))
 
 
 async def _ranked_seeds(engine, unit, model, query, bounds, seed_scope):
@@ -108,11 +116,11 @@ async def _ranked_seeds(engine, unit, model, query, bounds, seed_scope):
         lexical_breadth = await conn.scalar(sa.select(sa.func.count()).select_from(
             scope.limit(LEXICAL_SCOPE_ROWS + 1).subquery(),
         )) > LEXICAL_SCOPE_ROWS
-        lexical = tuple(await conn.scalars(
+        told = tuple(await conn.scalars(
             sa.select(s.graph_id).join(newest, s.graph_id == newest.c.graph_id).where(
-                s.unit == unit, s.exposure != "operator", s.text.bool_op("%")(query),
-            ).order_by(sa.func.similarity(s.text, query).desc(), s.graph_id).limit(bounds.rows + 1),
-        ))
+                s.unit == unit, s.exposure != "operator")))
+        lexical = await word_oracle(
+            conn, query, told, unit=unit, at=bounds.ceiling, slots=bounds.rows + 1)
         model_scope = scope.where(s.embedding_model == model, s.embedding.is_not(None))
         vector_breadth = False
         if "approximate_ids" in seed_scope:
@@ -136,19 +144,13 @@ def _check_saturated_limits(result, bounds, seeds, ranked, walk_frontiers, fresh
     # Derive the service limits in the order it encounters them.
     limits = {}
     cause = None
-    selected = set()
+    selected = set(ranked[:bounds.rows])
+    if len(ranked) > bounds.rows:
+        limits["rows"] = None
     for seed in seeds.values():
         cause = seed.cause or cause
         if seed.outside_window:
             limits["time_window"] = None
-        for key in seed.ids:
-            if key in selected:
-                continue
-            if len(selected) == bounds.rows:
-                limits["rows"] = None
-                break
-            selected.add(key)
-    assert selected == set(ranked[:bounds.rows])
     for depth, frontier in enumerate(walk_frontiers):
         for neighbours in frontier.values():
             cause = neighbours.cause or cause

@@ -212,6 +212,8 @@
   "memory/adapters/query_engine_told.py:_picture",
   "memory/adapters/query_engine_told.py:_stands",
   "memory/adapters/query_engine_told.py:says_something",
+  "memory/adapters/query_engine_words.py:_named",
+  "memory/adapters/query_engine_words.py:_with_word",
   "memory/adapters/wake_claims.py:_available"
  ],
  "somebody runs it by hand or it is an import, before or beside a running Nora": [

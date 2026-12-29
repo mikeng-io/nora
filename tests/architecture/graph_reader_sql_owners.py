@@ -133,7 +133,10 @@ ENGINE_SQL_OWNERS = (
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
-            "lexical_candidates",
+            "lexical_ranks",
+            "newest_scope",
+            "_newest",
+            "_talks",
             "lexical_ids",
             "_lexical_key_count",
             "_lexical_range",
@@ -148,6 +151,11 @@ ENGINE_SQL_OWNERS = (
             "_note_lexical_only",
         )
     }
+    # The rows of a scope the search above selected, by the words they hold.
+    | {("nora.memory.adapters.query_engine_words", name)
+       for name in ("word_ranks", "_weighed", "_with_word", "_held", "_named")}
+    # The ids alone of what no read may show, to leave out the talks that hold one.
+    | {("nora.infra.sql.graph_revocations", "withdrawn_messages")}
     | {
         ("nora.memory.adapters.query_engine_ranges", name)
         for name in (

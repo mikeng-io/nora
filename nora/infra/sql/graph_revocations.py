@@ -13,9 +13,11 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from sqlalchemy.sql.selectable import NamedFromClause
 
 from nora.infra.sql.cognitive_graph_schema import (
+    FORGET_REQUEST,
     GRAPH_RESTORE_REVOCATION,
     GRAPH_SEARCH,
     MEDIA_ITEM,
+    REGISTRY,
 )
 from nora.infra.sql.engine import create_readonly_sql_engine
 from nora.infra.sql.graph_revocation_schema import GRAPH_MEDIA_REVOCATION
@@ -377,6 +379,21 @@ def graph_visible(table: NamedFromClause, *, unit: Any = None) -> sa.ColumnEleme
     return ~sa.func.nora_graph_revoked(
         scope, columns.get("graph_id", sa.null()), source,
         sa.cast(columns.get("id", sa.null()), sa.Text),
+    )
+
+
+def withdrawn_messages(unit: str) -> sa.CompoundSelect[Any]:
+    """The messages of a unit that no read may show. `nora_exchange_revoked` asks the same of one
+    talk, message by message; this is for whoever has thousands of talks to ask about."""
+    f, m, r, o = FORGET_REQUEST.c, MESSAGES.c, REGISTRY.c, GRAPH_RESTORE_REVOCATION.c
+    denied = sa.cast(sa.case((o.key_kind == "messages", o.key_value)), sa.BigInteger)
+    return sa.union_all(
+        sa.select(sa.func.unnest(f.targets).label("id")).where(f.unit == unit, f.state == "live"),
+        sa.select(o.key_value).where(o.unit == unit, o.key_kind == "graph"),
+        sa.select(m.graph_id).join(GRAPH_RESTORE_REVOCATION, m.id == denied).where(
+            m.unit == unit, o.unit.in_((unit, ""))),
+        sa.select(m.graph_id).where(m.unit == unit, m.hidden_at.is_not(None)),
+        sa.select(r.id).where(r.unit == unit, sa.text("kind = 'item' AND state <> 'live'")),
     )
 
 

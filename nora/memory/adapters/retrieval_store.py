@@ -135,21 +135,20 @@ class _EngineRetrieval:
                 )
             ranked: tuple[GraphRow, ...] = ()
             near: tuple[GraphRow, ...] = ()
-            near_cause = None
+            cause = None
             if request.query and complete:
-                ranked = await ranked_matches(self._read, request, limit, titles=self._titles)
-                near, near_cause = await self._near(request, vector, (*exact, *ranked))
+                ranked, whole = await ranked_matches(
+                    self._read, request, limit, titles=self._titles)
+                near, cause = await self._near(request, vector, (*exact, *ranked))
+                cause = cause or (None if whole else "lexical_breadth")
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
             cause = statement_failure("search_scan", exc, started)
             raise RetrievalUnavailableError(cause) from exc
         primary = {row.graph_id: row for row in (*exact, *ranked)}
-        order = {"claim": 0, "entity": 1, "aggregate": 2, "intention": 3, "item": 4}
-        derived = sorted(
-            (row for row in primary.values() if row.kind != "item"),
-            key=lambda row: order[row.kind],
-        )
+        # Each search gives its best rows first; only the records it rests on come after them.
+        derived = [row for row in primary.values() if row.kind != "item"]
         raw = [row for row in exact if row.kind == "item"]
         if not derived:
             raw = [row for row in primary.values() if row.kind == "item"]
@@ -158,7 +157,7 @@ class _EngineRetrieval:
         optional = max(0, limit - len(exact))
         prioritized = tuple(row for row in (*derived, *raw) if row.graph_id in exact_ids)
         extra = tuple(row for row in (*derived, *raw) if row.graph_id not in exact_ids)[:optional]
-        picked = tuple(sorted((*prioritized, *extra), key=lambda row: order[row.kind]))[:limit]
+        picked = tuple(sorted((*prioritized, *extra), key=lambda row: row.kind == "item"))[:limit]
         self._claim_keys.update(row.graph_id for row in picked if row.kind == "claim")
         returned_exact = len({row.graph_id for row in exact} & {row.graph_id for row in picked})
         return SearchMatches(
@@ -169,7 +168,7 @@ class _EngineRetrieval:
             bool(raw) and not derived,
             filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,
-            near=tuple(row.graph_id for row in near), near_cause=near_cause,
+            near=tuple(row.graph_id for row in near), cause=cause,
         )
 
     async def _near(
@@ -188,9 +187,10 @@ class _EngineRetrieval:
             return (), "query_embedding_failed"
         try:
             async with self._read._conn.begin_nested():
-                return await ranked_matches(
+                near, _ = await ranked_matches(
                     self._read, request, NEAR_ROWS, model=self._model, embedding=embedding,
-                    besides=tuple(row.graph_id for row in found)), None
+                    besides=tuple(row.graph_id for row in found))
+                return near, None
         except RetrievalUnavailableError as exc:
             if not found:
                 raise
