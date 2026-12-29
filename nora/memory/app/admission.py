@@ -79,6 +79,7 @@ from nora.memory.domain.conditions import (
     trigger_places,
 )
 from nora.memory.domain.matters import MATTERS, same_company
+from nora.memory.domain.named_entities import given_in, with_given, with_named
 from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.memory.domain.write_engine import WriteContext
@@ -236,13 +237,15 @@ class AdmissionService:
             if isinstance(entry, Retire) and entry.confirmed_by in created_claims
         }
         deferred = set(pending.values()) | promotions
+        given = given_in(proposals, shown_ids)  # one name in one call is one thing
         for index, proposal in enumerate(proposals):
             if index in outcomes or index in deferred:
                 continue
             topics = tuple(
                 proposals[pending[key]] for key in topic_targets(proposal) if key in pending
             )
-            outcome, related = await self._try(proposal, context, shown_ids, unknown, topics)
+            outcome, related = await self._try(
+                with_given(proposal, given), context, shown_ids, unknown, topics)
             outcomes[index] = outcome
             if isinstance(outcome, Unavailable) and outcome.commit_uncertain:
                 unknown.add(outcome.id)
@@ -257,6 +260,8 @@ class AdmissionService:
                     outcomes[pending.pop(topic.id)] = Unavailable(topic.id, commit_uncertain=True)
             if isinstance(outcome, Stored):
                 shown_ids.update((outcome.id, *outcome.other_deliveries))
+                shown_ids.update(outcome.made.values())
+                given = {**outcome.made, **given}
                 for topic in related:
                     shown_ids.add(topic.id)
                     outcomes[pending.pop(topic.id)] = topic
@@ -395,9 +400,9 @@ class AdmissionService:
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
-                unknown_people=unknown)
+                unknown_people=unknown, unlinked=choice.unlinked, made=choice.made)
             related = tuple(Stored(topic.row.id, topic.base.id if topic.base else None)
-                            for topic in choice.topics)
+                            for topic in choice.topics if topic.row.id not in choice.made.values())
             if not write:
                 if isinstance(data, CreateClaim) and data.part == "grade":
                     await self._store.check_grade(context.unit, data)
@@ -511,7 +516,7 @@ class AdmissionService:
                 proposal, context, shown, rows, refs, watch_kinds=self._watch_kinds, topics=topics,
             )
             if isinstance(choice, Refusal) or choice.row.delivery_mode != "choose_moment":
-                return choice
+                return await self._with_entities(choice, shown, rows)
             data = fields(proposal)
             prior = choice.base.origin_room if choice.base is not None else context.room
             if data.scope.origin_room is not None:
@@ -546,6 +551,15 @@ class AdmissionService:
             destinations.add(destination.id)
             choices.append(choice)
         return replace(choices[0], deliveries=tuple(choices[1:]))
+
+    async def _with_entities(
+        self, choice: Admitted | Refusal, shown: set[str], rows: Mapping[str, RowFacts],
+    ) -> Admitted | Refusal:
+        claim = None if isinstance(choice, Refusal) else fields(choice.proposal)
+        if isinstance(choice, Refusal) or not isinstance(claim, CreateClaim) or not claim.entities:
+            return choice
+        return with_named(choice, shown, rows, await self._identity.members_called(
+            [name for one in claim.entities for name in (one.name, *one.aliases)], choice.row.unit))
 
     async def _check_destination(
         self, choice: Admitted, destination: RoomReference, field: str,

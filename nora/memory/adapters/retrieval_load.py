@@ -52,7 +52,8 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
             "sender_name": image.get("sender_name"),
             "is_nora": bool(image.get("is_nora")),
         }
-    if source == "entity" and acquaintances_in(Lineage.from_json(image.get("lineage"))):
+    if source == "entity" and image.get("id") in acquaintances_in(
+            Lineage.from_json(image.get("lineage"))):
         return {"name": image.get("name"), "aliases": image.get("aliases"), "no_member": True}
     if source == "graph_exchange":
         return image.get("text")

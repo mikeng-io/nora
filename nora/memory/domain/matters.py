@@ -23,7 +23,7 @@ MATTERS: Final = SORTS[:3]
 SILENT_FOR: Final = EXCHANGE_AGE
 _PIECES = re.compile(r"[\u3400-\u9fff]+|\d+(?:\.\d+)+|[^\W_\u3400-\u9fff]+")
 
-MatterRefusal = Literal["same_matter"]
+MatterRefusal = Literal["same_matter", "entity_like"]
 #: The values of `claim.sort`, as `SORTS` lists them.
 MatterSort = Literal["plan", "question", "ongoing", "noticed"]
 
