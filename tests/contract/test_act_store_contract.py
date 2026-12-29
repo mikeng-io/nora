@@ -153,6 +153,8 @@ async def test_the_count_takes_one_executors_acts_of_one_occasion_since_a_time(
     assert await store.count_since("social.action", "called", before) == 1
     later = datetime.now(UTC) + timedelta(minutes=5)
     assert await store.count_since("social.action", "proactive", later) == 0
+    assert await store.count_since("social.action", "proactive", before, before) == 0
+    assert await store.count_since("social.action", "proactive", before, later) == 2
 
 
 async def test_pass_output_keeps_the_first_row_of_a_kind(store: ActStore) -> None:

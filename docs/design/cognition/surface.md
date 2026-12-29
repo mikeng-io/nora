@@ -112,9 +112,11 @@ beside it.
   request](../voice/live-call.md#call-requests), whose called pass holds only what nobody but the
   caller would notice.
 - A review pass holds only looks at its graded rows and its grades.
-- A replayed pass holds the graph, whose writes land on the copy, and the looks
-  that can answer as of the replayed instant. Every other tool is absent by its
-  class, so a new tool is never replayed by omission.
+- A replayed pass is offered the same tools as a live one and told the same about
+  what a proactive pass could do in each room. Its graph writes land on the copy.
+  A look answers as of the replayed instant; what cannot, and every act outside
+  the graph, answers `unavailable` and does nothing. A tool says of itself that
+  it can answer as of an instant, so a new one is listed and unanswered until it does.
 
 ## Surface per pass
 

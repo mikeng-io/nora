@@ -115,6 +115,36 @@ class CheckedTool(AgentTool):
             yield event
 
 
+class UnansweredTool(AgentTool):
+    """A tool a replay lists as live lists it and never runs: it knows only today, or it acts.
+
+    The call is recorded like any other; its answer is that this could not be done.
+    """
+
+    def __init__(self, tool: Any) -> None:
+        super().__init__()
+        self._tool = tool
+
+    @property
+    def tool_name(self) -> str:
+        return self._tool.tool_name
+
+    @property
+    def tool_spec(self) -> ToolSpec:
+        return self._tool.tool_spec
+
+    @property
+    def tool_type(self) -> str:
+        return "python"
+
+    async def stream(
+        self, tool_use: ToolUse, invocation_state: dict[str, Any], **kwargs: Any,
+    ) -> AsyncGenerator[Any, None]:
+        yield _answer(tool_use, {
+            "status": "unavailable", "note": "This cannot be reached right now. Nothing was done.",
+        })
+
+
 def route_by_room(per_room: Mapping[str, Sequence[Any]]) -> list[Any]:
     """One tool per name across the rooms' tools; a single room needs the same argument."""
     copies: dict[str, dict[str, Any]] = {}
