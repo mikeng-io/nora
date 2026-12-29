@@ -1,7 +1,7 @@
 """Candidate paths keyed by a reached row, an identity or a room."""
 
 from collections.abc import Collection, Mapping
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from functools import cache, lru_cache
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -30,7 +30,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.graph_time_schema import row_time
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import (
@@ -544,3 +544,61 @@ async def unsent_rows(conn: AsyncConnection, unit: str, keys: tuple[str, ...]) -
     if not keys:
         return set()
     return set(await conn.scalars(_unsent(), {"unsent_unit": unit, "unsent_keys": list(keys)}))
+
+
+#: How far a message's own time may lie from that of the act that sent it.
+_BESIDE_ITS_ACT = timedelta(minutes=10)
+
+
+async def own_words(
+    conn: AsyncConnection, unit: str, deeds: tuple[str, ...], plans: tuple[str, ...],
+    rooms: tuple[str, ...] | None,
+) -> tuple[sa.Row[Any], ...]:
+    """What the passes Nora began herself sent, for these deeds or for these plans, in `rooms` or
+    anywhere. No edge leads from a deed to its message: the message's own record names the pass."""
+    d, a, m = GRAPH_DEED.c, NORA_ACT.c, MESSAGES.c
+    said = sa.select(
+        d.graph_id.label("deed"), d.intention_id, m.id, m.graph_id, m.platform,
+        m.conversation_id, m.ts, m.occurred_at,
+    ).distinct().select_from(GRAPH_DEED.join(
+        NORA_ACT, (a.unit == d.unit) & (a["pass"] == d.pass_id) & (a.act_kind == "delivery"),
+    ).join(MESSAGES, sa.and_(
+        m.unit == d.unit, m.origin_room == a.destination, m.is_nora == 1,
+        m.occurred_at.between(a.asserted_at - _BESIDE_ITS_ACT, a.asserted_at + _BESIDE_ITS_ACT),
+        sa.func.strpos(m.raw_json, sa.func.concat('"tag_id": "', d.pass_id, '"')) > 0,
+    ))).where(
+        d.unit == unit, d.occasion == "proactive", d.state == "live", visible_to_reads(GRAPH_DEED),
+        d.graph_id.in_(deeds) | d.intention_id.in_(plans),
+        m.delivery_status == "sent", visible_message_parent(),
+        *(() if rooms is None else (m.origin_room.in_(rooms),)),
+    ).order_by(m.occurred_at, m.id)
+    return tuple(await conn.execute(said))
+
+
+async def words_after(
+    conn: AsyncConnection, unit: str, said: Collection[sa.Row[Any]], until: datetime, each: int,
+) -> tuple[tuple[str, bool, str], ...]:
+    """Up to `until`, each message that quotes one of these and the next `each` lines of its room,
+    as (the message, whether it is quoted, the other one)."""
+    m, before = MESSAGES.c, MESSAGES.alias("before")
+    keys = {(row.platform, row.conversation_id, row.ts): row.graph_id for row in said}
+    if not keys:
+        return ()
+    shown = (m.occurred_at <= until, sa.not_(never_sent(m)), visible_message_parent())
+    line = sa.select(m.graph_id, m.occurred_at, m.id).where(
+        m.unit == before.c.unit, m.origin_room == before.c.origin_room,
+        m.occurred_at > before.c.occurred_at, *shown,
+    ).order_by(m.occurred_at, m.id).limit(each).correlate(before).lateral("line")
+    lines = await conn.execute(sa.select(before.c.graph_id, line.c.graph_id).select_from(
+        before.join(line, sa.true()),
+    ).where(before.c.unit == unit, before.c.id.in_({row.id for row in said})).order_by(
+        line.c.occurred_at, line.c.id))
+    quotes = await conn.execute(sa.select(
+        m.platform, m.conversation_id, m.quoted_ts, m.graph_id,
+    ).where(
+        m.unit == unit, m.is_nora == 0, *shown, m.ts >= min(row.ts for row in said),
+        m.conversation_id.in_({row.conversation_id for row in said}),
+        sa.tuple_(m.platform, m.conversation_id, m.quoted_ts).in_(sorted(keys)),
+    ).order_by(m.occurred_at, m.id))
+    return (*((keys[platform, room, ts], True, key) for platform, room, ts, key in quotes),
+            *((message, False, key) for message, key in lines))

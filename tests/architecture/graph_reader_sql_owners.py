@@ -186,6 +186,9 @@ ENGINE_SQL_OWNERS = (
             "preceding_gathering_ids",
             # Whether a chat that may change hands holds a private word: yes or no alone.
             "private_line_said",
+            # What Nora sent of her own accord and what followed it: ids, times and rooms alone.
+            "own_words",
+            "words_after",
         )
     }
     | {

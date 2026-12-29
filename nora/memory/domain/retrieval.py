@@ -236,10 +236,13 @@ class RetrievedRow:
     room_id: str | None = None
     occurrence_delivery: OccurrenceDelivery | None = None
     source_rooms: frozenset[str] = frozenset()
+    #: What Nora sent for this of her own accord and what came of it, in the order it is told.
+    came_of: tuple[RetrievedReference, ...] = ()
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()
-        references = (ref.graph_id for ref in self.references if not ref.withheld and ref.graph_id)
+        references = (ref.graph_id for ref in (*self.references, *self.came_of)
+                      if not ref.withheld and ref.graph_id)
         return (*own, *references)
 
 

@@ -3,6 +3,7 @@
 import asyncio
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from datetime import datetime
 from itertools import batched
 from time import monotonic
 from typing import Any, cast
@@ -12,8 +13,10 @@ import sqlalchemy as sa
 
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column
-from nora.domain.identity import sender_handle
+from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import Lineage
+from nora.domain.models import RowReactions
+from nora.domain.prompt import clip, evidence_time
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
@@ -23,6 +26,8 @@ from nora.memory.adapters.query_engine_ranges import (
     delivery_keys,
     enrichment_keys,
     occurrence_counts,
+    own_words,
+    words_after,
 )
 from nora.memory.adapters.query_engine_rows import handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
@@ -40,6 +45,7 @@ from nora.memory.adapters.retrieval_load import (
 from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.events import PartOfDay, places_from_json
+from nora.memory.domain.exchanges import exchanges
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.matters import stored_day
 from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphEdge, GraphRow
@@ -135,6 +141,7 @@ async def _load_rows(
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
     added = {**await _deed_details(read, base), **await sighted_people(read, base)}
+    came_of = await _came_of(read, base)
     rows = []
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
@@ -149,9 +156,6 @@ async def _load_rows(
             withheld.note("open_unproven", (graph_id,))
         unavailable = "tombstoned_since" if row.deleted_source else None
         relations, evidence = _row_relations(row, base, all_edges, citation_state)
-        support_row = support.get(("claim_support", graph_id))
-        tally_row = support.get(("lesson_tally", graph_id))
-        claim_support, lesson_tally = _claim_support(support_row), _lesson_tally(tally_row)
         grade = current_grades.get(graph_id, cast(str | None, image.get("grade")))
         refs = tuple(ref for label, key in references.get(graph_id, ())
                      if (ref := _reference(label, key, reference_rows)) is not None)
@@ -200,8 +204,8 @@ async def _load_rows(
                 pointer_kind=cast(PointerKind | None, image.get("pointer_kind")),
                 pointer_ref=ref if not unavailable else None,
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
-                support=claim_support,
-                lesson_tally=lesson_tally,
+                support=_claim_support(support.get(("claim_support", graph_id))),
+                lesson_tally=_lesson_tally(support.get(("lesson_tally", graph_id))),
                 items_since=count,
                 items_since_cause=count_cause,
                 input_digest=(
@@ -217,9 +221,102 @@ async def _load_rows(
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
                 source_rooms=_source_rooms(image),
+                came_of=came_of.get(graph_id, ()),
             )
         )
     return tuple(rows)
+
+
+#: How many people's lines are told of what followed Nora's words, and how much of each line.
+_LINES, _LINE_CHARS = 3, 160
+
+
+async def _came_of(
+    read: SqlGraphRead, base: Mapping[str, GraphRow],
+) -> dict[str, tuple[RetrievedReference, ...]]:
+    """What Nora sent of her own accord for each settled plan and deed, and what came of it."""
+    from nora.infra.sql.record_store import reaction_states
+
+    held = {key: row for key, row in base.items() if row.image is not None}
+    # A plan may have ended as a new version of the one that was carried out.
+    plans = {id_: key for key, row in held.items() if row.kind == "intention"
+             and row.state == "ended" for id_ in (row.replaces, key) if id_}
+    deeds = tuple(key for key, row in held.items() if row.source == "graph_deed")
+    audience, time = read._audience, read._time
+    if audience is None or not (plans or deeds):
+        return {}
+    until = min(time.clock, time.event_ceiling or time.system_at or time.clock)
+    # A chat is told of its own room alone, also where its readers may read of another.
+    rooms = None if audience.scope.whole_unit else tuple(sorted(audience.aliases))
+    try:
+        async with read._conn.begin_nested():
+            sent = await own_words(read._conn, read.unit, deeds, tuple(plans), rooms)
+            after = await words_after(read._conn, read.unit, sent, until, 2 * _LINES)
+            emoji = await reaction_states(read._conn, [one.id for one in sent],
+                                          before_ms=int(until.timestamp() * 1000))
+    except sa.exc.SQLAlchemyError:
+        return {}  # The rows stay readable without what came of them.
+    opened = await read.open_rows(tuple(dict.fromkeys(
+        (*(one.graph_id for one in sent), *(key for _, _, key in after)))))
+    if opened.status == "unavailable" and opened.cause not in _ROW_CAUSES:
+        return {}
+    rows = {row.graph_id: row for row in opened.values
+            if row.state == "live" and row.image and not row.deleted_source}
+    said: dict[str, list[Any]] = defaultdict(list)
+    for one in sent:
+        if one.graph_id in rows:
+            said[plans.get(one.intention_id, one.deed)].append(one)
+    told: dict[str, tuple[RetrievedReference, ...]] = {}
+    for key, words in said.items():
+        own = {one.graph_id: emoji.get(one.id) for one in words if one.deed == words[-1].deed}
+        room, here = (audience.scope.room_keys.get(origin or "", origin or "")
+                      for origin in (rows[words[-1].graph_id].origin_room, held[key].origin_room))
+        place = "" if room == here else f" in {room_handle(room)}"
+        told[key] = _told(f"Sent{place}", own, after, rows, time.clock)
+        # The plan tells it, so its deed only names the plan.
+        told.update({one.deed: (RetrievedReference("carried out", key),)
+                     for one in words if one.deed != key and one.deed in base})
+    return told
+
+
+def _told(
+    sent: str, own: Mapping[str, RowReactions | None], after: Iterable[tuple[str, bool, str]],
+    rows: Mapping[str, GraphRow], now: datetime,
+) -> tuple[RetrievedReference, ...]:
+    """Nora's words, what quotes them, the emoji on them and the next lines, each as what it is."""
+    def line(label: str, key: str, *, at: bool = True) -> RetrievedReference:
+        row, image = rows[key], cast(Mapping[str, Any], rows[key].image)
+        who = "" if image["is_nora"] else (
+            f", {image['person_id'] or sender_handle(image['sender_id'])}")
+        when = f" at {evidence_time(row.event_time or now, now)}" if at else ""
+        return RetrievedReference(
+            f"{label}{when}{who}", key,
+            clip(image.get("current_body", image["body"]) or "", _LINE_CHARS),
+            exposure=str(image["exposure"]), source_rooms=_source_rooms(image))
+
+    found = dict.fromkeys((key, quotes) for message, quotes, key in after if message in own)
+    quoted = [key for key, quotes in found if quotes and key in rows]
+    followed, again = list(own), ""
+    for key in (key for key, quotes in found if not quotes and key not in own):
+        if key not in rows or cast(Mapping[str, Any], rows[key].image)["is_nora"]:
+            again = " before you spoke again"
+            break  # What follows another word of Nora's is told of that one.
+        followed.append(key)
+    talk = next(exchanges(sorted(
+        (int((rows[key].event_time or now).timestamp() * 1000), key) for key in followed)))
+    then = [key for key in talk if key not in own and key not in quoted][:_LINES]
+    put = [label for state in own.values() if state and (label := state.bounded_label(_LINE_CHARS))]
+    told = [line(sent, key) for key in own]
+    told += [line("Quoting it", key) for key in quoted[:_LINES]]
+    told += [RetrievedReference(f"Emoji on it {label}") for label in put]
+    told += [line("Then" if n else "Next in that talk", key, at=False)
+             for n, key in enumerate(then)]
+    # Silence is told only where nothing was left out for its readers.
+    if len(told) == len(own) and all(key in rows for key, _ in found):
+        told.append(RetrievedReference(
+            f"Nobody quoted it, put an emoji on it or went on in that talk{again}"))
+        told += [line("Next in that room", key) for key in followed[len(own):][:1]]
+    return tuple(told)
 
 
 async def _occurrence_deliveries(
