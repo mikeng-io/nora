@@ -1,5 +1,15 @@
 # Changelog
 
+## [8.0.95](https://github.com/mikeng-io/nora/compare/v8.0.94...v8.0.95) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** a deleted answer is told as unread, and by the clock of the read ([a1e855f](https://github.com/mikeng-io/nora/commit/a1e855f25a365b8721898c6df3d5ec2d74aa36cd))
+* **memory:** a deleted line is not told and corrects nothing ([1c82131](https://github.com/mikeng-io/nora/commit/1c82131455e082ca0dc5a4d3dafc3b6ed44f49d6))
+* **memory:** what a member says next may ground a lesson ([98316de](https://github.com/mikeng-io/nora/commit/98316de1f2df88c7a99d4bdc18a6a77bc8842d4d))
+* **memory:** what is no part of a talk does not carry it on ([37d4412](https://github.com/mikeng-io/nora/commit/37d44123bfcc9cde442a26f381d5ae3a30b35f57))
+
 ## [8.0.94](https://github.com/mikeng-io/nora/compare/v8.0.93...v8.0.94) (2026-12-29)
 
 
