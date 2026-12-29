@@ -155,8 +155,8 @@ next pass reads the subjects as they are then. There is no separate self-wake.
 Evals and backfill run the normal reflection loop on a copy that may already
 hold later rows. Reflection reads at or before the replay clock and applies
 current visibility rules ([query engine](query-engine.md#past-time)). Its graph
-writes are admitted to the copy as usual; outside the graph it holds only the
-[looks](surface.md#tool-classes) that can answer as of that moment.
+writes are admitted to the copy as usual. [Tool classes](surface.md#tool-classes)
+says what it is offered outside the graph.
 
 
 ## Time
