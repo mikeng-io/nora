@@ -3,6 +3,8 @@ opened the link, and there alone."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 from nora.domain.ports import ImageResult, MediaLookup
@@ -57,6 +59,14 @@ async def test_a_kept_web_picture_is_the_reference_of_a_still_and_of_a_gif(kept,
 
 async def test_another_room_cannot_use_it(kept):
     assert (await _create(kept["tools"]("g2")))["status"] == "nothing_found"
+    assert kept["generator"].calls == []
+
+
+async def test_only_what_a_link_left_here_is_found_without_a_message(kept):
+    """The index holds what a room made too; its own message is what gives that to the room."""
+    made = replace(kept["index"].objs[PNG_SHA], source="generated")
+    out = await _create(kept["tools"](media=FakeMediaObjectStore([made])))
+    assert out["status"] == "nothing_found"
     assert kept["generator"].calls == []
 
 
