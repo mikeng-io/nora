@@ -434,6 +434,9 @@ async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[st
         e.unit == read.unit, e.dst_id.in_(members), e.type == "cites", e.state == "live",
         r.table_name == "graph_exchange", r.state == "live",
     ).limit(len(members) + 1)
+    if read.follows_links and read._time.event_ceiling is not None:
+        # An answer at a past clock keeps a message that joined its talk only later.
+        statement = statement.where(e.asserted_at <= read._time.event_ceiling)
     async with asyncio.timeout_at(read._deadline):
         links = dict((await read._conn.execute(statement)).tuples().all())
         rows, _ = await _admitted(read, tuple(dict.fromkeys(links.values())))

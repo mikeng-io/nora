@@ -470,7 +470,7 @@ async def test_graph_in_window_real_shape_ceilings(scenario, embedded, record_pr
 
 
 @pytest.mark.parametrize("embedded", (7655, 9612))
-async def test_full_in_window_called_seed_budget_leaves_linked_room_claim_out(
+async def test_full_in_window_called_seed_budget_keeps_a_place_for_the_linked_room_claim(
     scenario, embedded, record_property,
 ):
     pair = await request_growth_templates(scenario, "large", real_unit_growth=True)

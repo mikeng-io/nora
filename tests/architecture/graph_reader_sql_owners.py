@@ -133,7 +133,8 @@ ENGINE_SQL_OWNERS = (
         for name in ("_presence", "_social", "_watch", "item_keys")
     }
     | {("nora.memory.adapters.query_engine_edges", name)
-       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
+       for name in ("_newest_links", "adjacent_ids", "adjacent_structure", "read_edges",
+                    "successor_keys")}
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (

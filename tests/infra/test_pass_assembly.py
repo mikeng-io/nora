@@ -1,6 +1,7 @@
 """Assemble a pass using real scoped anchor and retrieval readers."""
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
@@ -24,7 +25,7 @@ from nora.engagement.self_presence import PresenceReader
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_RESTORE_REVOCATION
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.record_store import SqlRecordStore
-from nora.memory import AnchorItem, CalledInput, ReviewInput, WakeInput, wire
+from nora.memory import AnchorItem, CalledInput, ProactiveInput, ReviewInput, WakeInput, wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.pass_assembly import PassAssembler
 from nora.memory.adapters.retrieval_store import SqlRetrieval
@@ -64,10 +65,14 @@ class CountedRetrieval(SqlRetrieval):
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
         super().__init__(scenario.engine, access, lineage, None)
         self.reads = []
+        self.follows_links = []
 
-    def open_retrieval(self, room, concerns, as_of, bounds, now, *, held=None):
+    @asynccontextmanager
+    async def open_retrieval(self, room, concerns, as_of, bounds, now, **how):
         self.reads.append((room, concerns, as_of, bounds, now))
-        return super().open_retrieval(room, concerns, as_of, bounds, now, held=held)
+        async with super().open_retrieval(room, concerns, as_of, bounds, now, **how) as graph:
+            yield graph
+            self.follows_links.append(graph._read.follows_links)
 
 
 def _assembler(scenario: Scenario) -> PassAssembler:
@@ -258,6 +263,18 @@ async def test_review_skips_intentions_and_renders_only_the_floor_when_nothing_i
     assert len(adapter.reads) == 1
     assert context.blocks == floor
     assert [element.tag for element in _elements(context)] == ["members", "transcript"]
+
+
+@pytest.mark.parametrize("kind", ["called", "proactive", "live", "wake", "review"])
+async def test_only_an_answer_leaves_places_for_what_links_lead_to(scenario, kind):
+    called = await _called(scenario)
+    data = {"wake": WakeInput(()), "review": ReviewInput(guesses=("called-item",)),
+            "proactive": ProactiveInput(None, called.item)}.get(kind, called)
+    assembler, retrieval = _counted(scenario)
+
+    await assembler.assemble(kind, data, (), SCOPE, NOW)
+
+    assert set(retrieval.follows_links) == {kind == "called"}
 
 
 async def test_as_of_passes_through_to_the_real_retrieval(scenario) -> None:

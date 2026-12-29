@@ -351,4 +351,5 @@ class RetrievalReader(Protocol):
     def open_retrieval(
         self, room: ReadingRoom, concerns: frozenset[str], as_of: datetime | None,
         bounds: RetrievalBounds, now: datetime, *, held: ReaderAuthority | None = None,
+        follows_links: bool = False,
     ) -> AbstractAsyncContextManager[ScopedGraph]: ...
