@@ -88,6 +88,9 @@ EXEMPT = {
         "a command the operator runs over stored notes: one authored instruction and a batch of "
         "Nora's own notes, with no occasion, room or conversation to assemble",
     ),
+    "nora/memory/app/named_things.py":
+        "one authored question after a wake about a batch of one group's texts, with the names that "
+        "group uses: the wake has assembled its context and ended",
 }
 
 #: Runs a prompt that other named modules build: rel -> (builders, how).
