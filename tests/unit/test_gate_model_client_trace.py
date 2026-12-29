@@ -172,26 +172,10 @@ async def test_a_broken_tracer_never_costs_a_verdict_already_obtained():
     assert got.finish_reason == "stop"
 
 
-async def test_the_gate_asks_for_json_with_the_instruction_in_the_system_role():
-    """The request shape.
-
-    The ROLE SPLIT: with the instruction and the untrusted transcript
-    concatenated into one user string, a member typing `[assistant]:` would sit
-    in exactly the role the operator's rules occupy. The `json_object` RESPONSE
-    FORMAT and the absence of any tool machinery are required because the SDK's
-    structured output — which converts the schema into a tool specification —
-    holds fewer safety cases than this shape, at a higher prompt-token cost.
-
-    `model`, `max_tokens` and `temperature` are asserted here too. The gate's
-    ceiling is small on purpose — a gate with room to write paragraphs has room
-    to start drafting the reply it must never draft — and its model is its OWN
-    combo, never the tag lane's.
-
-    `tool_choice` must NOT appear. A raw completion sends no tools, so there
-    is nothing for one to select; sending `tool_choice: None` (as Strands does
-    when nothing sets it) makes a thinking-mode provider refuse the call
-    outright.
-    """
+async def test_the_request_has_the_instruction_in_the_system_role_and_demands_no_format():
+    """In one string a member typing `[assistant]:` would sit where the rules do. No tools and no
+    `tool_choice`, which a thinking model refuses, and no `response_format`, which a gateway
+    refuses whose model does not offer it."""
     client = _FakeClient()
     gate_client = _gate_client(client)
     await gate_client.complete(system="the rules", prompt="the room")
@@ -201,7 +185,7 @@ async def test_the_gate_asks_for_json_with_the_instruction_in_the_system_role():
         {"role": "system", "content": "the rules"},
         {"role": "user", "content": "the room"},
     ]
-    assert sent["response_format"] == {"type": "json_object"}
+    assert "response_format" not in sent
     assert sent["reasoning_effort"] == "none"
     assert sent["model"] == "generated-lesson-model"
     assert sent["max_tokens"] == 512
