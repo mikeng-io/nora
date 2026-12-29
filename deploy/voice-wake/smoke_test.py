@@ -11,6 +11,7 @@ import socket
 
 import aiohttp
 import numpy as np
+
 from wakegate.codec import encode_frame, encode_hello
 from wakegate.service import Config, WakeService
 

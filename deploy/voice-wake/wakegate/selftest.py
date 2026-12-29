@@ -12,6 +12,8 @@ import wave
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from .audio import BLOCK_48K, SOURCE_CHANNELS, SOURCE_RATE, downsample_to_16k, stereo_to_mono
 from .gate import WakeGate
 

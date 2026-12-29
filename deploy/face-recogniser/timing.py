@@ -52,6 +52,7 @@ def _cpus() -> str:
 
 def child() -> None:
     import cv2
+
     from facerec.engine import Engine
     data = sys.stdin.buffer.read()
     cv2.setNumThreads(int(os.environ.get("FACE_THREADS", "1")))

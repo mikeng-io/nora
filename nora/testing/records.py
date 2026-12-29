@@ -33,8 +33,6 @@ from nora.domain.ports import (
     RoomActivity,
     Roster,
 )
-from nora.testing.blobs import FakeBlobStore as FakeBlobStore
-from nora.testing.documents import FakeDocumentStore as FakeDocumentStore
 
 
 def transcript_rows(

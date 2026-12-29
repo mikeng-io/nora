@@ -106,13 +106,22 @@ class _ManagementHTTP:
             return _reply("unavailable", 503)
         return None if exists else _reply("denied", 403)
 
+    async def _read_body(self, request: web.Request) -> bytes | web.Response:
+        try:
+            raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
+        except web.HTTPBadRequest:
+            return _reply("invalid_request", 400)
+        if raw is None:
+            return _reply("payload_too_large", 413)
+        return raw
+
     async def execute(self, request: web.Request) -> web.Response:
         credential = self._credential(request)
         if credential is None:
             return _reply("denied", 401)
-        raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
-        if raw is None:
-            return _reply("payload_too_large", 413)
+        raw = await self._read_body(request)
+        if isinstance(raw, web.Response):
+            return raw
         try:
             operation = decode_management_request(raw, actor=credential.actor)
         except ManagementRequestError:
@@ -137,9 +146,9 @@ class _ManagementHTTP:
         credential = self._credential(request)
         if credential is None:
             return _reply("denied", 401)
-        raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
-        if raw is None:
-            return _reply("payload_too_large", 413)
+        raw = await self._read_body(request)
+        if isinstance(raw, web.Response):
+            return raw
         try:
             roster = RosterRequest.model_validate_json(raw)
         except (ValueError, TypeError):
@@ -162,9 +171,9 @@ class _ManagementHTTP:
         credential = self._credential(request)
         if credential is None:
             return _reply("denied", 401)
-        raw = await read_bounded_body(request, limit=MANAGEMENT_MAX_BODY_BYTES)
-        if raw is None:
-            return _reply("payload_too_large", 413)
+        raw = await self._read_body(request)
+        if isinstance(raw, web.Response):
+            return raw
         try:
             query = _ResolveRequest.model_validate_json(
                 raw, strict=True, extra="forbid",

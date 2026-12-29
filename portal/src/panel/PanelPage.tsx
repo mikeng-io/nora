@@ -63,7 +63,7 @@ function Page({ page, item }: Shown) {
 /** All of the width, under the page's own name in the browser's tab. `of`: which instance it is about, where the menu has no room to say it. */
 function Area({ name, of, one = false, children }: { name?: PageName; of: string; /** Whether it is one thing of the page and not the page. */ one?: boolean; children: ReactNode }) {
   useOwnName(name && p(`page.${name}`));
-  return <div className="in wide cp" data-page={name} data-one={one || undefined}><div className="cp-of"><CatchBoundary getResetKey={() => "named"} errorComponent={() => <>{of}</>}><Named name={of} /></CatchBoundary><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
+  return <div className="in wide cp" data-page={name} data-one={one || undefined}><div className="cp-of"><CatchBoundary getResetKey={() => of} errorComponent={() => <>{of}</>}><Named name={of} /></CatchBoundary><button className="ib seeks" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button></div>{children}</div>;
 }
 
 function Nobody() {

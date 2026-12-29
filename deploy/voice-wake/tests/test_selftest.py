@@ -12,6 +12,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+
 from wakegate.audio import OWW_CHUNK
 from wakegate.selftest import DEFAULT_CLIP, run_self_test
 

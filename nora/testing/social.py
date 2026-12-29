@@ -7,8 +7,6 @@ from typing import Any
 from nora.domain.ports import (
     UsernameLookup,
 )
-from nora.testing.blobs import FakeBlobStore as FakeBlobStore
-from nora.testing.documents import FakeDocumentStore as FakeDocumentStore
 
 
 class FakeSocialProvider:

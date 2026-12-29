@@ -19,8 +19,9 @@ from pathlib import Path
 from secrets import token_hex
 
 import boto3
-from aws_lists import MODE_TAG, STACK_TAG, listed, made_for, mode_of, outputs_of, plain, values_of
 from botocore.exceptions import BotoCoreError, ClientError, WaiterError
+
+from aws_lists import MODE_TAG, STACK_TAG, listed, made_for, mode_of, outputs_of, plain, values_of
 from computer_place import COMPUTER_ZONES, NETWORK, taken_down
 from own_domain import (
     CERTIFICATES_IN,

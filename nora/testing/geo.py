@@ -6,8 +6,6 @@ from nora.domain.ports import (
     PlaceArea,
 )
 from nora.domain.presence import haversine_distance_m
-from nora.testing.blobs import FakeBlobStore as FakeBlobStore
-from nora.testing.documents import FakeDocumentStore as FakeDocumentStore
 
 
 class FakeReverseGeocoder:

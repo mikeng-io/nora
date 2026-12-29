@@ -361,3 +361,32 @@ async def test_management_routes_refuse_oversized_bodies(surface, endpoint):
     assert response.status == 413
     assert await response.json() == {"status": "payload_too_large"}
     assert response.headers["Cache-Control"] == "no-store"
+
+
+async def test_management_route_refuses_chunked_oversized_and_corrupt_bodies(surface):
+    from nora.web.management_api import MANAGEMENT_MAX_BODY_BYTES
+
+    client, _ = surface
+
+    async def oversized_chunks():
+        chunk = b"x" * 65536
+        for _ in range((MANAGEMENT_MAX_BODY_BYTES // len(chunk)) + 1):
+            yield chunk
+
+    response = await client.post(
+        "/app/v1/management/operations",
+        headers={**AUTH, "Content-Type": "application/json"},
+        data=oversized_chunks(),
+    )
+    assert response.status == 413
+    assert await response.json() == {"status": "payload_too_large"}
+    assert response.headers["Cache-Control"] == "no-store"
+
+    bad_gzip = await client.post(
+        "/app/v1/management/operations",
+        headers={**AUTH, "Content-Type": "application/json", "Content-Encoding": "gzip"},
+        data=b"not-valid-gzip",
+    )
+    assert bad_gzip.status == 400
+    assert await bad_gzip.json() == {"status": "invalid_request"}
+    assert bad_gzip.headers["Cache-Control"] == "no-store"

@@ -8,9 +8,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from made_up_aws import ACCOUNT, API, PASSWORD, REGION, REGISTRY, Account, Refused, Tools
 
 import deploy
+from made_up_aws import ACCOUNT, API, PASSWORD, REGION, REGISTRY, Account, Refused, Tools
 
 ADDRESS = "postgresql://owner:made-up-password@db.test/nora?sslmode=require"
 NEWER = ADDRESS.replace("made-up", "newer")

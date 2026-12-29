@@ -41,8 +41,6 @@ from nora.domain.ports import (
     JobStatus,
     LaunchRequest,
 )
-from nora.testing.blobs import FakeBlobStore as FakeBlobStore
-from nora.testing.documents import FakeDocumentStore as FakeDocumentStore
 
 
 class FakeComputeBackend:
@@ -678,6 +676,3 @@ class FakeBrowserTabStore:
                 **dict(tab.detail), "closed_at": now.isoformat(),
                 "close_reason": "the VM instance changed"}))
         return len(stale)
-
-
-from nora.testing.stream_redis import FakeStreamRedis as FakeStreamRedis  # noqa: E402
