@@ -63,7 +63,6 @@ from nora.testing.scripted_agent import (
     ScriptedModel,
     ScriptedTurn,
     group_event,
-    limit_stop_reason,
 )
 from nora.testing.social_actions import (
     FakeRecordedSocialItems,
@@ -132,6 +131,5 @@ __all__ = [
     "ScriptedModel",
     "ScriptedTurn",
     "group_event",
-    "limit_stop_reason",
     "transcript_rows",
 ]

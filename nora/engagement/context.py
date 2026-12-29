@@ -75,15 +75,6 @@ _SOURCE_OBJECT_MAX = 12
 _OBSERVATION_TARGET_MAX = 8
 
 
-# Allow 10 s for embedding plus database reads, then continue without prefetch. ponytail: Size the
-# fixed bound from prefetch span latency once enabled.
-PREFETCH_TIMEOUT_SECONDS = 12.0
-
-# Exclude visible messages and attachments to avoid repeats. ponytail: Filtering after the search
-# cutoff can waste slots. Move it into search if results fall short.
-_TRANSCRIPT_KINDS = frozenset({"message", "media"})
-
-
 def _trigger_once(
     rows: tuple[TranscriptRow, ...], msg: NormalizedMessage,
 ) -> tuple[TranscriptRow, ...]:

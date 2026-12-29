@@ -59,7 +59,6 @@ log = logging.getLogger("nora.people.proofs")
 
 ADD_PROOF = "add_proof"
 REMOVE_PROOF = "remove_proof"
-PROOF_KINDS = frozenset({ADD_PROOF, REMOVE_PROOF})
 
 #: A code is six digits, so guessing has to end: this many tries in each stretch of time.
 _TRIES, _STRETCH_SECONDS = 5, 900

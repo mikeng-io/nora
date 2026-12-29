@@ -140,7 +140,6 @@ _ORDER = [
     "checkpoint_update",
     "tool_load",
 ]
-_ORDER_SET = frozenset(_ORDER)
 
 
 def build_tool_specs(

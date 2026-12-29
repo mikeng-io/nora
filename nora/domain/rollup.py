@@ -114,8 +114,6 @@ def tags_sha256(tags: Iterable[TaggedPlace]) -> str:
 
 # --- lineage ------------------------------------------------------------
 
-LineageKind = Literal["presence", "message", "face", "social", "play", "perception"]
-
 
 class LineageEntry(NamedTuple):
     """One `(kind, subject, origin room)` a row rests on. `message` entries

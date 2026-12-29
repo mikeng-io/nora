@@ -30,7 +30,6 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
         "migrate_media_to_rustfs.py",
         "pytest_cost.py",
         "rebuild_room_rosters.py",
-        "replay_presence_corpus.py",
         "snapshot_block_equivalence.py",
     }
 )

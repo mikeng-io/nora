@@ -36,7 +36,6 @@ another only through its root. New code goes to its area.
 | `social/` | web search and fetch, the social networks |
 | `computer/` | the computer unit, its sessions, the browser, artifacts |
 | `documents/` | structured documents the portal renders |
-| `agenda/` | empty: reminders, triggers and watches are in `memory/`, and `app/` fires them |
 | `voice/` | voice channels, speech, music |
 | `calls/` | live calls: the public door's part, the call host and the line to the live pass |
 | `subagents/` | delegated agent work |

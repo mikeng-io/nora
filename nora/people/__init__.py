@@ -68,7 +68,6 @@ from nora.people.app.authentication import AccountSessions as AccountSessions
 from nora.people.app.authentication import (
     PersonAuthenticationError as PersonAuthenticationError,
 )
-from nora.people.app.authentication import identify_person as identify_person
 from nora.people.app.authentication import identify_person_token as identify_person_token
 from nora.people.app.authentication import live_session_ids as live_session_ids
 from nora.people.app.change_audiences import ManagedChangeAudience as ManagedChangeAudience

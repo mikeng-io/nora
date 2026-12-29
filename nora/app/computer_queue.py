@@ -1043,14 +1043,6 @@ class ComputerQueueRunner:
             return False
         return True
 
-    async def run_forever(self, *, tick_seconds: float = 1.0) -> None:
-        while True:
-            try:
-                await self.tick()
-            except Exception:
-                log.exception("computer queue tick failed")
-            await asyncio.sleep(tick_seconds)
-
 
 def _task_id(fields: Mapping[Any, Any]) -> UUID | None:
     raw = fields.get(b"task") or fields.get("task")

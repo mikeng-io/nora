@@ -354,8 +354,3 @@ class FakeObservationStore:
 
     async def aclose(self) -> None:
         pass
-
-
-#: Alias matching the port docstring's naming (`InMemory`-style testing
-#: doubles in `nora/testing/` use either convention; the port names this).
-InMemoryObservationStore = FakeObservationStore

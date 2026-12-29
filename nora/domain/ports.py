@@ -443,9 +443,6 @@ class RecordStore(Protocol):
 
 
 @runtime_checkable
-
-
-@runtime_checkable
 class ObservationStore(Protocol):
     """Scoped observation history and folded heads; `before_ms` keeps rows known by then."""
 

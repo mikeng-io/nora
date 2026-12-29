@@ -44,11 +44,6 @@ FOLLOW_UP_OUTCOMES: tuple[str, ...] = get_args(FollowUpOutcome)
 IntakeOutcome = Literal["queued", "disabled", "malformed", "overflow"]
 INTAKE_OUTCOMES: tuple[str, ...] = get_args(IntakeOutcome)
 
-#: The longest reply the bridge accepts (its `MaxCommentRunes`, Instagram's
-#: own comment limit). A Python `str`'s length is its code-point count, which
-#: is what the bridge's `utf8.RuneCountInString` counts.
-MAX_COMMENT_CHARS = 2200
-
 #: Refuse oversized comments whole because clipping a fact-check can reverse its meaning.
 PUBLIC_REPLY_MAX_CHARS = 320
 

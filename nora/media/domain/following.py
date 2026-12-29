@@ -54,10 +54,6 @@ class Followed:
     #: Clear pictures in a row that were not sure of its name.
     _unsure: int = 0
 
-    @property
-    def known_for(self) -> int:
-        return self._sure.count(self.person)
-
     def saw(self, look: Look, joined: Joined, steady: float) -> None:
         self.look, self.joined, self.steady = look, joined, steady
         self.clear = look if look.clear else self.clear

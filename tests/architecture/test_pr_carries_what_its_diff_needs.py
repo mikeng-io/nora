@@ -17,8 +17,8 @@ def _file(path, lines=1):
 @pytest.mark.parametrize(
     "files,expected",
     [
-        ([_file("nora/agenda/x.py", 51)], {"effort"}),
-        ([_file("nora/agenda/x.py", 50)], set()),
+        ([_file("nora/music/x.py", 51)], {"effort"}),
+        ([_file("nora/music/x.py", 50)], set()),
         ([_file("nora/infra/sql/migrations/versions/0300_x.py")], {"effort"}),
         ([_file("tests/unit/test_x.py", 900), _file("docs/design/x.md", 900)], set()),
         ([_file("nora/agent/egress.py")], {"security"}),
@@ -40,11 +40,11 @@ def _file(path, lines=1):
             set(),
         ),
         (
-            [_file(".agents/skills/nora-dispatch/references/brief.md"), _file("nora/agenda/x.py")],
+            [_file(".agents/skills/nora-dispatch/references/brief.md"), _file("nora/music/x.py")],
             {"mixed-governance"},
         ),
         (
-            [_file("docs/engineering/orchestration.md"), _file("nora/agenda/x.py")],
+            [_file("docs/engineering/orchestration.md"), _file("nora/music/x.py")],
             {"mixed-governance"},
         ),
         (
@@ -52,11 +52,11 @@ def _file(path, lines=1):
                 _file("docs/engineering/code-map.md"),
                 _file("docs/engineering/lessons.md"),
                 _file(".agents/skills/nora-eval/SKILL.md"),
-                _file("nora/agenda/x.py"),
+                _file("nora/music/x.py"),
             ],
             set(),
         ),
-        ([_file(".agents/lanes.md"), _file("nora/agenda/x.py")], {"mixed-governance"}),
+        ([_file(".agents/lanes.md"), _file("nora/music/x.py")], {"mixed-governance"}),
         (
             [
                 _file("docs/engineering/orchestration.md"),

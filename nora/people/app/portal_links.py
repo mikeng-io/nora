@@ -79,8 +79,6 @@ REFUSE_LINK = "refuse_link"
 UNLINK = "unlink"
 AWAIT_ACCOUNT = "await_account"
 CLAIM_ACCOUNT = "claim_account"
-LINK_KINDS = frozenset({
-    LINK_CODE, LINK, APPROVE_LINK, REFUSE_LINK, UNLINK, AWAIT_ACCOUNT, CLAIM_ACCOUNT})
 
 _STEP = "link"
 #: How long an answer is held for the running Nora to say where she is written to: a little more

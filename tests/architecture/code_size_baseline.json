@@ -124,7 +124,7 @@
   }
  },
  "nora/app/computer_queue.py": {
-  "file_lines": 1175
+  "file_lines": 1167
  },
  "nora/app/documents_service.py": {
   "functions": {
@@ -158,10 +158,10 @@
   }
  },
  "nora/domain/ports.py": {
-  "file_lines": 1281
+  "file_lines": 1278
  },
  "nora/domain/rollup.py": {
-  "file_lines": 1034
+  "file_lines": 1032
  },
  "nora/engagement/computer_context.py": {
   "functions": {

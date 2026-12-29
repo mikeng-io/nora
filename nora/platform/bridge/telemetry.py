@@ -70,7 +70,6 @@ QueueStage = Literal[
     "ingest", "stimulus", "turn",
     "receipt", "deliver", "claim", "ack", "custody",
 ]
-QUEUE_STAGES: frozenset[str] = frozenset(get_args(QueueStage))
 
 #: The bounded operation-span names (`queue.claim`, `queue.deliver`,
 #: `queue.ack`, `queue.custody` — the custody-transfer boundary).

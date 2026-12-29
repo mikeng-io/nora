@@ -25,8 +25,6 @@ from .xai_oauth import XaiOAuth
 log = logging.getLogger("nora.image_gen.xai")
 
 XAI_API_BASE = "https://api.x.ai"
-XAI_GENERATIONS_URL = f"{XAI_API_BASE}/v1/images/generations"
-XAI_EDITS_URL = f"{XAI_API_BASE}/v1/images/edits"
 
 #: Enforce the provider's per-edit source image limit before submission.
 XAI_MAX_REFERENCE_IMAGES = 5
