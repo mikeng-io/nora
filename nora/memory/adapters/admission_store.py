@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from datetime import UTC, datetime
-from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -23,7 +22,8 @@ from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.offer_holder import waits_on_offer
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
-from nora.memory.adapters.write_engine import SqlGraphWriteEngine, _lesson_inventory
+from nora.memory.adapters.write_engine import SqlGraphWriteEngine, _lesson_inventory, _serialize
+from nora.memory.domain.admission import Admitted
 from nora.memory.domain.admission_ports import (
     AdmissionUnavailableError,
     LessonChecker,
@@ -57,13 +57,19 @@ class SqlAdmissionStore:
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
 
-    async def repeated(self, unit: str, *asked: Any) -> list[RowFacts]:
+    async def repeated(self, context: PassContext, shown: set[str], row: Admitted,
+                       rooms: set[str]) -> list[RowFacts]:
         try:
             async with self._engine.connect() as conn:
-                ids = await repeated(conn, unit, *asked)
+                ids = await repeated(
+                    conn, context.unit, shown, _serialize(row, context)[0], rooms,
+                    {link.target for link in row.links if link.type == "cites"})
         except sa.exc.SQLAlchemyError as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
-        return [row for key, row in (await self.read(unit, ids)).items() if key in ids]
+        facts = await self.read(context.unit, ids) if ids else {}
+        if not ids <= facts.keys():  # Withdrawn or forgotten since: nobody can say whose it is.
+            raise AdmissionUnavailableError(commit_uncertain=False)
+        return [facts[key] for key in ids]
 
     async def matters_like(
         self, unit: str, at: datetime | None, matter: NewMatter,

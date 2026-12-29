@@ -80,7 +80,7 @@ from nora.memory.domain.conditions import (
     trigger_identity,
     trigger_places,
 )
-from nora.memory.domain.matters import MATTERS, same_company, words_of
+from nora.memory.domain.matters import MATTERS, same_company
 from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
 from nora.memory.domain.write_engine import WriteContext
@@ -376,7 +376,7 @@ class AdmissionService:
             choice = await self._events.settle(choice, rows, identities)
             if isinstance(choice, Refusal):
                 return choice, ()
-            choice, repeats = await self._keep_limits(inputs, choice, context, shown)
+            choice, repeats = await self._keep_limits(choice, context, shown)
             if refusal := await self._same_matter(proposal, choice, context):
                 return refusal, ()
             if base is not None and not keeps_scope(choice.row, base):
@@ -419,31 +419,28 @@ class AdmissionService:
         return replace(stored, trigger=outcome.trigger), related
 
     async def _keep_limits(
-        self, inputs: tuple[ProposalFields, ...], choice: Admitted, context: PassContext,
-        shown: set[str],
+        self, choice: Admitted, context: PassContext, shown: set[str],
     ) -> tuple[Admitted, tuple[str, ...]]:
-        """The choice with the limits of the closed first-hand rows it repeats, and those rows."""
-        row = choice.row
-        if context.occasion != "wake" or context.room is not None:
+        """Each row at the limits of the closed first-hand rows it repeats, and those rows."""
+        if context.occasion not in ("wake", "review") or context.room is not None:
             return choice, ()
-        rooms = {r for r in (row.origin_room, *(e.origin for e in row.lineage.entries())) if r}
-        said = [word for data in inputs for word in _own_words(data)]
-        cited = {link.target for link in choice.links if link.type == "cites"}
-        texts = await self._store.repeated(row.unit, shown, said, rooms, cited)
-        readers = await self._identity.clearances(row.unit, rooms) if texts else []
-        told = {text.id: text for text in texts if _narrowed(row, [text]) != row and not (
-            text.exposure == "external" and any(one.permits(
-                row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
-                source=text.table or text.kind, record=text.id) for one in readers))}
-
-        def kept(one: Admitted) -> Admitted:  # An intention may still be delivered.
-            return replace(one, row=replace(one.row, exposure="internal")
-                           if row.kind == "intention" else _narrowed(one.row, told.values()))
-
-        if told:
-            choice = replace(kept(choice), topics=tuple(map(kept, choice.topics)),
-                             deliveries=tuple(map(kept, choice.deliveries)))
-        return choice, tuple(told)
+        kept, repeats, topics = [], set[str](), len(choice.topics) + 1
+        for part in (choice, *choice.topics, *choice.deliveries):
+            row = part.row
+            rooms = {r for r in (row.origin_room, *(e.origin for e in row.lineage.entries())) if r}
+            texts = await self._store.repeated(context, shown, part, rooms)
+            readers = await self._identity.clearances(row.unit, rooms) if texts else []
+            told = [text for text in texts if _narrowed(row, [text]) != row and not (
+                text.exposure == "external" and any(one.permits(
+                    row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
+                    source=text.table or text.kind, record=text.id) for one in readers))]
+            if told:  # An intention may still be delivered.
+                row = (replace(row, exposure="internal") if row.kind == "intention"
+                       else _narrowed(row, told))
+                repeats.update(text.id for text in told)
+            kept.append(replace(part, row=row))
+        return replace(kept[0], topics=tuple(kept[1:topics]),
+                       deliveries=tuple(kept[topics:])), tuple(sorted(repeats))
 
     async def _same_matter(
         self, proposal: Proposal, choice: Admitted, context: PassContext,
@@ -774,13 +771,6 @@ def _text(value: object, field: str = "") -> Iterable[tuple[str, str]]:
             yield field, f"{value[0]}, {value[1]}"
         for inner in value:
             yield from _text(inner, field)
-
-
-def _own_words(data: ProposalFields) -> list[str]:
-    texts = [getattr(data, name, None) for name in (
-        "name", "content", "title", "summary", "value", "prediction")]
-    texts += [*getattr(data, "aliases", ()), *(p.name for p in getattr(data, "places", ()))]
-    return [word for text in texts if text is not None for word in words_of(str(text))]
 
 
 def _narrowed(row: RowFacts, told: Iterable[RowFacts]) -> RowFacts:

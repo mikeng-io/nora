@@ -265,7 +265,7 @@ def _ask_in_language(result: dict, operations: list, language: str, asked: set[s
             stored["note"] = (
                 "Stored, but not in the language `<rooms>` gives. Revise it now with this ID as "
                 "base, citing the same records: content, title, summary and value in that "
-                "language, names as they are.")
+                f"language, names as they are. {stored['note']}")
     return result
 
 

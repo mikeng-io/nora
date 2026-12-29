@@ -9,20 +9,26 @@ import sqlalchemy as sa
 
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, LiveRoom
 from nora.domain.models import PersonRef
-from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    FORGET_REQUEST,
+    INTENTION,
+    REGISTRY,
+)
 from nora.infra.sql.schema import (
     MESSAGES,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_STAYS,
     ROLLUP_BUILD,
 )
-from nora.memory import ActAuthority, WakeClosed, act_pass
+from nora.memory import ActAuthority, WakeClosed, act_pass, pass_shown
+from nora.memory.app.admission import Stored
 from nora.memory.domain.member_scope import MemberScope, member_permits
 from nora.memory.domain.retrieval import ReadingRoom
 from nora.persons import Life360Membership, Persons
 from nora.policy import Policy
 from nora.testing.scripted_agent import ScriptedTurn
-from tests.infra.test_graph_propose import WAKE, claim_payload, surface
+from tests.infra.test_graph_propose import BASIS, WAKE, about, claim_payload, surface
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_pass_leftovers import opening
 from tests.infra.test_retrieval_scope import (
@@ -36,6 +42,8 @@ from tests.infra.test_retrieval_scope import (
     references,
 )
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_review_admission import REVIEW, proposal
+from tests.infra.test_room_busy import service, slots
 from tests.infra.test_wake_runner import WakeModel, claim, observation, runner
 from tests.test_room_tools import _call
 
@@ -120,9 +128,9 @@ async def reads(offered, *ids):
         assert 'status="ok"' in await _call(offered["graph_read"], id=id_, depth=0)
 
 
-async def notes(offered, content, *citations):
+async def notes(offered, content, *citations, **parts):
     answer = await _call(offered["graph_propose"], operations=[claim_payload(
-        content=content, title="Friday", summary=content, citations=list(citations))])
+        content=content, title="Friday", summary=content, citations=list(citations), **parts)])
     [entry] = answer["operations"]
     assert entry["status"] == "admitted", entry
     return entry
@@ -207,16 +215,147 @@ async def test_what_a_group_said_weeks_ago_is_no_news_to_it(unit, ago, closed, w
     assert await shown_in(unit, entry["id"]) == {"wider", "small", "nora"}
 
 
-async def test_what_nora_never_sent_was_not_said(unit):
-    await unit.item("unsent", "Are we really buying that company?", at=AT - timedelta(weeks=5))
-    async with unit.engine.begin() as conn:
-        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "unsent").values(
-            is_nora=1, delivery_status="failed"))
+async def _withdraw(scenario, graph_id, how):
+    """Take a message back: by its platform, by its person, or at once and for good."""
+    c, r = MESSAGES.c, REGISTRY.c
+    async with scenario.engine.begin() as conn:
+        if how == "forgotten":
+            await conn.execute(sa.insert(REGISTRY).values(id="request", unit=UNIT, kind="item"))
+            await conn.execute(sa.insert(FORGET_REQUEST).values(
+                graph_id="request", unit=UNIT, author=PERSON, targets=[graph_id],
+                delete_now=False, asserted_at=AT))
+        elif how == "hidden":
+            await conn.execute(sa.update(MESSAGES).where(c.graph_id == graph_id).values(
+                hidden_at=1))
+        else:
+            await conn.execute(sa.delete(MESSAGES).where(c.graph_id == graph_id))
+            await conn.execute(sa.update(REGISTRY).where(r.id == graph_id).values(
+                state="tombstoned", content_hash="generated", tombstoned_at=AT))
+
+
+@pytest.mark.parametrize("how", ["hidden", "forgotten", "deleted"])
+async def test_no_note_is_stored_that_may_repeat_what_was_taken_back_meanwhile(unit, how):
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "deal", "moved")
+        await _withdraw(unit, "deal", how)
+        answer = await _call(offered["graph_propose"], operations=[claim_payload(
+            content=LEAKS["words of a smaller group"][2], citations=["moved"])])
+        assert [entry["status"] for entry in answer["operations"]] == ["unavailable"], answer
+    async with unit.engine.connect() as conn:
+        assert not (await conn.scalars(sa.select(CLAIM.c.id))).all()
+
+
+async def test_what_says_nothing_needs_no_comparison(unit):
+    """A line is taken back meanwhile, and a note that has nothing to do with it is retired."""
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "deal", "absent")
+        old = await notes(offered, "Ben is not coming on Friday.", "absent")
+        await _withdraw(unit, "deal", "deleted")
+        answer = await _call(offered["graph_propose"], operations=[{
+            "op": "retire", "base": old["id"], "citations": ["absent"], **BASIS}])
+        assert [entry["status"] for entry in answer["operations"]] == ["admitted"], answer
+
+
+async def test_what_was_deleted_long_ago_holds_no_note_up(unit):
+    """A note is still shown that cites it. Its text was not, so there is nothing to repeat."""
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "deal")
+        old = await notes(offered, "The bakery is ours.", "deal")
+    await _withdraw(unit, "deal", "deleted")
+    with reflection():
+        for id_ in (old["id"], "moved"):
+            await _call(offered["graph_read"], id=id_, depth=1)
+        assert "deal" not in pass_shown()
+        await notes(offered, "The Orchard meeting is on Friday.", "moved")
+
+
+@pytest.mark.parametrize("how", [
+    "failed", "withheld", "pending", "uncertain", "hidden", "forgotten",
+])
+async def test_what_nobody_may_read_there_was_not_said(unit, how):
+    await unit.item("first", "Are we really buying that company?", at=AT - timedelta(weeks=5))
+    if how in ("hidden", "forgotten"):
+        await _withdraw(unit, "first", how)
+    else:
+        async with unit.engine.begin() as conn:
+            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.graph_id == "first").values(
+                is_nora=1, delivery_status=how))
     offered = tools(unit)
     with reflection():
         await reads(offered, "deal", "moved")
         entry = await notes(offered, LEAKS["words of a smaller group"][2], "moved")
     assert await shown_in(unit, entry["id"]) == {"small", "nora"}
+
+
+async def test_each_delivery_is_read_by_the_people_of_its_own_group(unit):
+    """The smaller group said it, so it is no secret there; the wider one is told nothing."""
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "deal", "moved")
+        answer = await _call(offered["graph_commit"], operations=[opening(
+            content=LEAKS["words of a smaller group"][2], citations=["moved"],
+            delivery="choose_moment", rooms=[f"signal:{OTHER_ROOM}", f"signal:{ROOM}"],
+            trigger={"kind": "time", "at": "2098-11-05T12:00:00+08:00", "zone": "Asia/Hong_Kong"},
+        )])
+        assert "deal" in answer["operations"][0]["note"], answer
+    async with unit.engine.connect() as conn:
+        rows = dict((await conn.execute(sa.select(
+            INTENTION.c.origin_room, INTENTION.c.exposure))).tuples().all())
+    assert rows == {f"signal:{OTHER_ROOM}": "external", f"signal:{ROOM}": "internal"}
+
+
+async def test_a_thing_named_beside_an_intention_is_narrowed_like_a_note(unit):
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "stay", "absent")
+        answer = await _call(offered["graph_commit"], operations=[
+            {"op": "create_entity", "what": "subject", "name": "48 Harbour Street", "ref": "place",
+             "citations": ["absent"], **BASIS},
+            opening(content="Ask how Friday went.", citations=["absent"], about=[about("place")]),
+        ])
+        thing, asked = answer["operations"]
+        assert (thing["status"], asked["status"]) == ("admitted", "admitted"), answer
+    assert await shown_in(unit, thing["id"]) == {"small", "nora"}
+    assert "wider" in await shown_in(unit, asked["id"])
+
+
+async def test_a_revision_is_compared_with_what_it_keeps(unit):
+    """What was said nowhere when it was first written may be somebody's address by now."""
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "absent")
+        first = await notes(offered, "Ben is away.", "absent", attribute="address",
+                            value="48 Harbour Street")
+        assert "wider" in await shown_in(unit, first["id"])
+        await reads(offered, "stay")
+        answer = await _call(offered["graph_propose"], operations=[{
+            "op": "revise", "base": first["id"], "part": "fact", "content": "Ben stays away.",
+            "citations": ["absent"], **BASIS}])
+        [entry] = answer["operations"]
+        assert "stay" in entry["note"], answer
+    assert await shown_in(unit, entry["id"]) == {"small", "nora"}
+
+
+async def test_a_judgement_of_the_whole_unit_is_narrowed_like_a_note(unit):
+    await unit.claim("guess", part="guess", prediction="Generated", window_end=AT,
+                     asserted_at=AT - timedelta(minutes=15), state="awaiting_weighing")
+    grade = replace(proposal("confirmed", "guess", ("moved",)),
+                    content=LEAKS["words of a smaller group"][2])
+    [outcome] = (await service(unit, slots(unit)).admit(
+        (grade,), replace(REVIEW, room=None), ("moved", "deal", "guess"))).outcomes
+    assert isinstance(outcome, Stored) and outcome.repeats == ("deal",), outcome
+
+
+async def test_a_note_in_another_language_is_still_told_what_it_repeats(unit):
+    scope = replace(SCOPE, room=UNIT_ITSELF, language="yue-Hant")
+    offered = {tool.tool_name: tool for tool in surface(unit).bind(scope, NOW, lambda: None)}
+    with reflection():
+        await reads(offered, "deal", "moved")
+        entry = await notes(offered, LEAKS["words of a smaller group"][2], "moved")
+    assert "language `<rooms>` gives" in entry["note"] and "deal" in entry["note"], entry
 
 
 async def test_a_post_is_the_whole_units_to_read(unit):

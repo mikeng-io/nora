@@ -1,48 +1,86 @@
-"""Find what was said, shown or where at first hand that a note repeats."""
+"""Which first-hand texts (`TEXTS`) a row to be stored repeats by the words it says (`said`)."""
 
-from collections import defaultdict
-from collections.abc import Collection, Sequence
+from collections.abc import Collection, Iterator, Mapping
+from typing import Any
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.lineage import split_room
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH
-from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_DERIVED_PLACES, PRESENCE_STAYS
-from nora.memory.domain.matters import tells, words_of
+from nora.infra.sql.cognitive_graph_schema import EDGE
+from nora.infra.sql.graph_revocations import graph_visible
+from nora.infra.sql.schema import MESSAGES
+from nora.memory.domain.admission_ports import AdmissionUnavailableError
+from nora.memory.domain.matters import is_chinese, tells, words_of
+from nora.memory.domain.time_trigger import aware_instant
 
-_TEXTS = {
-    "messages": ("body",), "social_item": ("caption", "alt_text", "location"),
-    "presence_stays": ("address",), "presence_derived_places": ("label",),
-    "rollup_colocation": ("place_label",), "rollup_outing": ("place_label", "district", "city"),
+#: Fields of a stored row that hold an id, a time or a word of a closed list. All others are said.
+CODED = frozenset(EDGE.c.keys()) | frozenset((  # noqa: SIM905
+    "part grade attribute sort part_of_day owed_by owed_to owner repeats form done_when_form "
+    "holds_while_form drop_when_form delivery_mode ending source_ref_kind source_ref_value tools "
+    "circle place zone created_by recurrence identity_id platform room graph_id path act_id "
+    "family about field op").split())
+_READ = """(SELECT string_agg(concat_ws(' ', o.title, o.description, CASE WHEN o.media_type
+    LIKE 'audio/%' OR o.title || o.description = '' THEN o.content END), ' ')
+    FROM media_objects o WHERE o.sha256 IN (SELECT {}))"""
+_OFFER = """CASE WHEN source_kind = 'offer' THEN
+    CAST(jsonb_path_query_array({}, '$.**?(@.type()=="string")') AS text) END"""
+#: All that a source says. A test names every other source that can be shown, and why it is none.
+TEXTS = {
+    "messages": f"""concat_ws(' ', body, {_READ.format("nora_attachment_digests(media_json)")},
+        (SELECT string_agg(e.body, ' ') FROM message_edit e WHERE e.message_id = t.id))""",  # noqa: S608
+    "message_edit": "body", "graph_exchange": "text", "media_item": _READ.format("t.sha256"),
+    "social_item": f"""concat_ws(' ', caption, alt_text, location,
+        {_READ.format("unnest(string_to_array(media_ref, ','))")}, (SELECT string_agg(s.place, ' ')
+        FROM social_item_state s WHERE s.network = t.network AND s.item_id = t.item_id))""",  # noqa: S608
+    "presence_stays": """concat_ws(' ', address,
+        (SELECT p.label FROM presence_derived_places p WHERE p.id = t.place_id))""",
+    "presence_derived_places": "label", "rollup_colocation": "place_label",
+    "rollup_outing": "concat_ws(' ', place_label, district, city)",
+    **dict.fromkeys(("activity_event", "activity_session", "rollup_coplay"),
+                    "concat_ws(' ', activity, title)"),
+    "platform_observation": _OFFER.format("payload"),
+    "platform_object_state": _OFFER.format("source_state"),
 }
+_SHOWN = " UNION ALL ".join((
+    "SELECT id, NULL FROM registry WHERE unit = :unit AND id = ANY(:ids) AND state <> 'live' "
+    "AND table_name = ANY(:sources)",
+    *(f"SELECT graph_id, coalesce({text}, '') FROM {source} t WHERE unit = :unit "  # noqa: S608
+      "AND graph_id = ANY(:ids)" for source, text in TEXTS.items())))
+
+
+def said(value: object) -> Iterator[str]:
+    if isinstance(value, str) and aware_instant(value) is None:
+        yield from (word for word in words_of(value) if len(word) > 1 or not is_chinese(word))
+    elif isinstance(value, (Mapping, list, tuple)):
+        for held in ([held for name, held in value.items() if name not in CODED]
+                     if isinstance(value, Mapping) else value):
+            yield from said(held)
 
 
 async def repeated(
-    conn: AsyncConnection, unit: str, ids: Collection[str], said: Sequence[str],
+    conn: AsyncConnection, unit: str, ids: Collection[str], row: Mapping[str, Any],
     rooms: Collection[str], cited: Collection[str],
 ) -> frozenset[str]:
-    s, m, stay, place = GRAPH_SEARCH.c, MESSAGES.c, PRESENCE_STAYS.c, PRESENCE_DERIVED_PLACES.c
-    parts = [
-        *(sa.select(t.c.graph_id, t.c[name]).where(t.c.unit == unit, t.c.graph_id.in_(ids))
-          for table, names in _TEXTS.items() for t in (METADATA.tables[table],) for name in names),
-        sa.select(s.graph_id, s.text).where(s.unit == unit, s.graph_id.in_(ids),
-                                            s.table_name.in_(("graph_exchange", "media_item"))),
-        sa.select(stay.graph_id, place.label).where(
-            stay.unit == unit, stay.graph_id.in_(ids), place.id == stay.place_id)]
-    words: dict[str, set[str]] = defaultdict(set)
-    for key, text in await conn.execute(sa.union_all(*parts)):
-        words[key].update(set(said).intersection(words_of(text or "")))
-    near = {key for key in words if tells(said, words[key])}
-    if not near:
+    says, shown, m = list(said(row)), dict[str, set[str]](), MESSAGES.c
+    if not tells(says, says):  # It retires or links something, and says nothing itself.
         return frozenset()
-    asked = set[str]().union(*(words[key] for key in near))
-    known = set[str]().union(*(words[key] for key in cited & words.keys()))
+    for key, text in await conn.execute(
+            sa.text(_SHOWN), {"unit": unit, "ids": list(ids), "sources": list(TEXTS)}):
+        if text is None:  # Deleted since, so nobody can tell whether the row repeats it.
+            raise AdmissionUnavailableError(commit_uncertain=False)
+        shown[key] = shown.get(key, set()) | set(says).intersection(words_of(text))
+    near = {key for key in shown if tells(says, shown[key])}
+    known = set[str]().union(*(shown[key] for key in cited & shown.keys()))
+    asked = set[str]().union(*(shown[key] for key in near)) - known
+    if not asked:
+        return frozenset()
     # Chinese has no case and no trigrams, so its plan must see the words: a reused one is slow.
     for body in await conn.scalars(sa.select(m.body).where(
             m.unit == unit, sa.tuple_(m.platform, m.conversation_id).in_(map(split_room, rooms)),
-            m.hidden_at.is_(None), m.delivery_status.not_in(("failed", "withheld")),
-            sa.or_(sa.false(), *((m.body.like if w[0] >= "\u3400" else m.body.ilike)(
-                sa.literal(f"%{w}%", literal_execute=True)) for w in asked - known)))):
+            m.hidden_at.is_(None), m.state == "live", graph_visible(MESSAGES),
+            sa.or_(m.is_nora == 0, m.delivery_status == "sent"),
+            sa.or_(*((m.body.like if is_chinese(word) else m.body.ilike)(
+                sa.literal(f"%{word}%", literal_execute=True)) for word in asked)))):
         known.update(asked.intersection(words_of(body)))
-    return frozenset(key for key in near if tells(said, words[key] - known))
+    return frozenset(key for key in near if tells(says, shown[key] - known))

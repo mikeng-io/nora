@@ -52,7 +52,6 @@ class AdmissionIdentity:
             policy, access=access, mode="on", content_checks=content_checks,
             circles=self._file_circles,
         )
-        self._readers = Readers(access, self._lineage)
 
     def resolve_admission_unit(self, ref: str) -> str | None:
         return ref if ref in self._units else None
@@ -151,7 +150,7 @@ class AdmissionIdentity:
     async def clearances(self, unit: str, rooms: Iterable[str]) -> list[Clearance]:
         """What the configured people of each room may be shown, where it is known who they are."""
         try:
-            return [(await self._readers.clearance_for(
+            return [(await Readers(self._access, self._lineage).clearance_for(
                         place.platform, place.conversation_id, place.live))[1]
                     for room in rooms if (place := await self.audience(unit, room))]
         except Exception as exc:

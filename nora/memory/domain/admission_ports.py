@@ -8,7 +8,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Protocol
 
 from nora.domain.doctrine_check import CheckSubject, CheckVerdict, LawRule, Tension
-from nora.memory.domain.admission import Refusal
+from nora.memory.domain.admission import Admitted, Refusal
 from nora.memory.domain.admission_proposals import CreateClaim, PassContext, RowFacts
 from nora.memory.domain.conditions import ItemMatch
 from nora.memory.domain.lesson_admission import LessonInventory
@@ -114,8 +114,8 @@ class AdmissionStore(Protocol):
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]: ...
 
-    async def repeated(self, unit: str, ids: set[str], said: list[str], rooms: set[str],
-                       cited: set[str]) -> list[RowFacts]: ...
+    async def repeated(self, context: PassContext, shown: set[str], row: Admitted,
+                       rooms: set[str]) -> list[RowFacts]: ...
 
     async def recorded(self, unit: str, intention: str, condition: ItemMatch) -> bool: ...
 

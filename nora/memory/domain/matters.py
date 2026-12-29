@@ -107,10 +107,14 @@ def sounds_alike(one: Named, other: Named, common: frozenset[str] = frozenset())
     return within(one.name, other.all) or within(other.name, one.all)
 
 
+def is_chinese(word: str) -> bool:
+    return "\u3400" <= word[0] <= "\u9fff"
+
+
 def words_of(text: str) -> Iterator[str]:
     """What texts are compared by, in order: words, and of Chinese pairs of characters."""
     for piece in _PIECES.findall(text.casefold()):
-        if "\u3400" <= piece[0] <= "\u9fff":
+        if is_chinese(piece):
             yield from (piece[at:at + 2] for at in range(max(1, len(piece) - 1)))
         elif len(piece) > 3 or piece[0].isdigit():
             yield piece
@@ -120,7 +124,7 @@ def tells(said: Iterable[str], words: Collection[str]) -> bool:
     """Whether `said` has two of `words`. Chinese pairs that share a character are one word."""
     count, before = 0, ""
     for word in dict.fromkeys(said):
-        if word in words and not before[-1:] == word[0] >= "\u3400":
+        if word in words and not (is_chinese(word) and before[-1:] == word[0]):
             count, before = count + 1, word
     return count >= 2
 
