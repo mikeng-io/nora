@@ -117,18 +117,17 @@ async def test_a_line_that_was_taken_back_shifts_no_other_to_its_speaker(talk, h
     engine = talk.scenario.engine
     async with engine.begin() as conn:
         key = await conn.scalar(sa.select(MESSAGES.c.graph_id).where(MESSAGES.c.id == gone))
-        if how == "hidden":
-            await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == gone).values(
-                hidden_at=int(datetime.now(UTC).timestamp() * 1000)))
-    if how == "forgotten":
+    if how == "hidden":
+        await talk.store.hide_message(
+            message_id=gone, now_ms=int(datetime.now(UTC).timestamp() * 1000))
+    else:
         await SqlMemoryIntake(engine, talk.registration, SqlCognitiveGraph(engine)).forget(
             unit=UNIT, author=CAT, targets=(key,), at=datetime.now(UTC), delete_now=True)
 
     shown = await talk.shown()
 
     assert "Taken back" not in shown and "cat" not in shown
-    if how == "forgotten":
-        assert "ben: “I can sign off” nora: “Noted”" in shown
+    assert "ben: “I can sign off” nora: “Noted”" in shown
 
 
 @pytest.mark.parametrize("clock", ["ceiling", "as_of"])

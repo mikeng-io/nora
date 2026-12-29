@@ -1,7 +1,7 @@
 """Audience retrieval operations composed on one graph-engine snapshot."""
 
 import asyncio
-from collections.abc import AsyncIterator, Awaitable, Mapping
+from collections.abc import AsyncIterator, Awaitable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import replace
 from datetime import datetime
@@ -77,6 +77,7 @@ class SqlRetrieval:
         now: datetime,
         *,
         held: ReaderAuthority | None = None,
+        follows_links: bool = False,
     ) -> AsyncIterator[ScopedGraph]:
         time = GraphReadTime(
             bounds.ceiling or now, bounds.ceiling, as_of if bounds.ceiling is None else None,
@@ -94,6 +95,7 @@ class SqlRetrieval:
         async with self._engine.open_audience(
             room, concerns, time, budget, consume_request_snapshot=True, held=held,
         ) as read:
+            read.follows_links = follows_links
             yield _EngineRetrieval(read, bounds, self._model, self._titles)
 
 
@@ -108,6 +110,7 @@ class _EngineRetrieval:
         self._model = model
         self._claim_keys: set[str] = set()
         self._identity_seeds: set[str] = set()
+        self._talk_of: dict[str, GraphRow | None] = {}
 
     @property
     def left_out(self) -> str | None:
@@ -297,15 +300,21 @@ class _EngineRetrieval:
             return Candidates()
         return await self._ranked(await self._read.vector(vector, self._model))
 
+    async def _talks(self, rows: Iterable[GraphRow]) -> dict[str, GraphRow]:
+        """By message, the talk that stands for it."""
+        asked = {row.graph_id for row in rows if row.source == "messages"}
+        try:
+            if new := sorted(asked - self._talk_of.keys()):
+                self._talk_of |= dict.fromkeys(new) | await exchange_rows(self._read, tuple(new))
+        except (sa.exc.SQLAlchemyError, GraphReadError, TimeoutError) as exc:
+            raise RetrievalUnavailableError("exchange_lookup_unavailable") from exc
+        return {key: talk for key in asked if (talk := self._talk_of[key])}
+
     async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
         cause = _cause(result)
         rows = result.values
         if self._read.context:
-            members = tuple(row.graph_id for row in rows if row.source == "messages")
-            try:
-                exchanges = await exchange_rows(self._read, members)
-            except (sa.exc.SQLAlchemyError, GraphReadError, TimeoutError) as exc:
-                raise RetrievalUnavailableError("exchange_lookup_unavailable") from exc
+            exchanges = await self._talks(rows)
             rows = tuple({
                 chosen.graph_id: chosen for row in rows
                 if (chosen := exchanges.get(row.graph_id, row))
@@ -324,6 +333,11 @@ class _EngineRetrieval:
         cause = _cause(links)
         if not links.values:
             return {anchor: Candidates(cause=cause) for anchor in frontier}
+        answer = self._read.follows_links
+        talks = await self._talks(rows.values()) if answer else {}
+        rows = rows | {talk.graph_id: talk for talk in talks.values()}
+        # An answer follows talks too, and takes the newest whatever its kind.
+        leads = ("claim", "intention", "aggregate") if answer else ("claim", "intention")
         by_anchor: dict[str, set[str]] = {anchor: set() for anchor in frontier}
         # A conversation meets a learned skill only through its skill catalogue.
         whole_unit = self._read._audience is not None and self._read._audience.scope.whole_unit
@@ -332,11 +346,15 @@ class _EngineRetrieval:
             if edge is None:
                 continue
             for start, other in ((edge.source, edge.target), (edge.target, edge.source)):
+                if start not in by_anchor and start in talks:
+                    start = talks[start].graph_id
+                other = talks[other].graph_id if other in talks else other
                 if (
                     start not in by_anchor
                     or start not in rows
                     or other in seen
                     or other not in rows
+                    or (answer and rows[start].unavailable)
                     or rows[other].state in _INACTIVE
                     or (rows[other].part == SKILL_PART and not whole_unit)
                     or rows[other].part == SIGHTING_PART  # Read beside its item.
@@ -348,7 +366,7 @@ class _EngineRetrieval:
                     continue
                 if rows[start].pointer is None or (
                     edge.target == start and edge.type == "about"
-                    and (rows[other].kind in ("claim", "intention")
+                    and (rows[other].kind in leads
                          or (start in self._identity_seeds and rows[other].kind == "item"))
                 ):
                     by_anchor[start].add(other)
@@ -358,7 +376,7 @@ class _EngineRetrieval:
                     sorted(
                         (rows[key] for key in neighbours),
                         key=lambda row: (
-                            row.kind not in ("claim", "entity", "aggregate"),
+                            not answer and row.kind not in ("claim", "entity", "aggregate"),
                             -row.event_time.timestamp() if row.event_time else 0,
                             row.graph_id,
                         ),
@@ -379,7 +397,9 @@ class _EngineRetrieval:
         until = self._read._time.event_ceiling or self._read._time.clock
         later = await later_evidence(self._read, reached, until)
         cause = _cause(later)
-        for root, item in later.values:
+        talks = {} if not self._read.follows_links else await self._talks(
+            item for _, item in later.values)
+        for root, item in ((root, talks.get(row.graph_id, row)) for root, row in later.values):
             if item.graph_id in distances:
                 continue
             if not self._inside(item.event_time):

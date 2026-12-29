@@ -808,6 +808,9 @@ test('buildMediaPayload shapes per media_type with mimetype from filename', () =
   assert.deepEqual(buildMediaPayload({ mediaType: 'video', buffer: buf, filename: 'v.mp4' }), {
     video: buf, mimetype: 'video/mp4',
   });
+  assert.deepEqual(buildMediaPayload({ mediaType: 'video', buffer: buf, filename: 'v.mp4', animated: true }), {
+    video: buf, gifPlayback: true, mimetype: 'video/mp4',
+  });
   assert.deepEqual(buildMediaPayload({ mediaType: 'audio', buffer: buf }), {
     audio: buf, mimetype: 'audio/ogg; codecs=opus',
   });

@@ -86,6 +86,7 @@ type pagePreview struct {
 type attachedFile struct {
 	Key, Name string
 	MediaType string `json:"media_type"`
+	Animated  bool
 }
 
 type quotedMessage struct {
@@ -132,8 +133,11 @@ func (o *operation) act(actionID string) bridge.Act {
 				"start": s.Start, "length": s.Length, "style": strings.ToUpper(s.Style)})
 		}
 		for _, f := range o.Attachments {
-			attachments = append(attachments, object{
-				"key": f.Key, "file_name": f.Name, "media_type": f.MediaType})
+			attached := object{"key": f.Key, "file_name": f.Name, "media_type": f.MediaType}
+			if f.Animated {
+				attached["animated"] = true
+			}
+			attachments = append(attachments, attached)
 		}
 		a.Request["text"], a.Request["mentions"], a.Request["styles"] = o.Text, mentions, styles
 		a.Request["attachments"], a.Request["preview"], a.Request["quote"] = attachments, nil, nil

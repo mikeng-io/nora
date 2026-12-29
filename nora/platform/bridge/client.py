@@ -34,6 +34,7 @@ from nora.domain.ports import (
 )
 from nora.domain.turn_deadline import seconds_left
 from nora.domain.utf16 import utf16_len
+from nora.platform.bridge.animation import as_played
 from nora.platform.bridge.calls import (
     BridgeAccountGoneError,
     BridgeAwayError,
@@ -381,10 +382,13 @@ class BridgeAdapter(DegradeLatch):
         """Keep target and text positional for wrappers delegating platform sends."""
         if not await self._recipient_allowed(target):
             return SendResult(ok=False)
+        played = await as_played(self.platform, attachments)
+        if played is None:
+            return SendResult(ok=False)
         # Upload custody keys before minting the action ID because each key consumes a send ordinal.
         # Retries must reproduce that order and reject changed bytes.
         keys = []
-        for i, a in enumerate(attachments):
+        for i, a in enumerate(played):
             key = file_key(f"{self.platform}:out-{self._next_action_id('send')}-{i}")
             try:
                 await _once_there(functools.partial(self._calls.put_file, key, a.content))
@@ -392,7 +396,8 @@ class BridgeAdapter(DegradeLatch):
                 # Nothing was asked to be sent yet.
                 log.warning("a file for a message was not taken; nothing sent: %s", exc)
                 return SendResult(ok=False)
-            keys.append({"key": key, "name": a.filename, "media_type": a.media_type})
+            keys.append({"key": key, "name": a.filename, "media_type": a.media_type,
+                         **({"animated": True} if a.animated else {})})
         item = await self._act(self._operation(
             "send", target, self._next_action_id("send"), subject=target.conversation_id,
             text=text,

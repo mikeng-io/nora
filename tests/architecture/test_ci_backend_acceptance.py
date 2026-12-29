@@ -365,12 +365,16 @@ def test_complete_admits_only_the_exact_branch_before_checkout(monkeypatch, ref,
 def test_ci_keeps_manual_dispatch_and_owns_no_complete_jobs():
     root = Path(__file__).resolve().parents[2]
     workflow = yaml.safe_load((root / ".github/workflows/ci.yml").read_text())
-    assert set(workflow[True]) == {"push", "pull_request", "workflow_dispatch"}
+    assert set(workflow[True]) == {"push", "pull_request", "schedule", "workflow_dispatch"}
     assert set(workflow[True]["workflow_dispatch"]["inputs"]) == {
         "level", "tests", "repeat", "context", "stress",
     }
     assert all(not job.startswith("complete-") for job in workflow["jobs"])
     assert "codeql-python" in workflow["jobs"]
+    assert workflow["jobs"]["codeql-python"]["timeout-minutes"] == (
+        "${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule')"
+        " && 30 || 10 }}"
+    )
 
 
 def test_named_dispatch_is_a_single_ten_minute_job():

@@ -247,7 +247,7 @@ class PassAssembler:
                 result = await self._retrieval.retrieve(
                     scope.room, _render_anchors(choice, data, seeds), bounds,
                     concerns=scope.concerns if clock is not None else seeds.concerns,
-                    as_of=scope.as_of, now=now, asked=asked,
+                    as_of=scope.as_of, now=now, asked=asked, follows_links=choice.follows_links,
                     claim_subjects=(
                         ids if set(choice.presentations) & {
                             "profile", "lessons", "intentions_and_situations",

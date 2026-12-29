@@ -27,6 +27,8 @@ class PassDeclaration:
     window: tuple[int, int, int, timedelta]
     #: It begins without words to remember by, so its records are those since yesterday began.
     since_yesterday: bool = False
+    #: What it finds leaves places for what links lead to.
+    follows_links: bool = False
 
     def bounds(
         self, at: datetime, *, clock: datetime | None = None, data: PassInput | None = None,
@@ -52,7 +54,8 @@ _PRESENTATIONS: tuple[Presentation, ...] = (
     "profile", "intentions_and_situations", "lessons", "connected_records",
 )
 _DECLARATIONS: dict[PassName, PassDeclaration] = {
-    "called": PassDeclaration(CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
+    "called": PassDeclaration(
+        CalledInput, _PRESENTATIONS, ("read",), _ENGAGEMENT, follows_links=True),
     "proactive": PassDeclaration(ProactiveInput, _PRESENTATIONS, ("read",), _ENGAGEMENT),
     "live": PassDeclaration(
         CalledInput, ("profile", "intentions_and_situations", "connected_records"), ("read",),

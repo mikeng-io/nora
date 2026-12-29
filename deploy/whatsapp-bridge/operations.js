@@ -25,7 +25,8 @@ function requestOf(op) {
         { start: m.start, length: m.length, recipient: m.account, handle: m.handle })),
       styles: (op.styles ?? []).map((s) => ({ start: s.start, length: s.length, style: s.style.toUpperCase() })),
       preview: op.preview,
-      attachments: (op.attachments ?? []).map((a) => ({ key: a.key, file_name: a.name, media_type: a.media_type })),
+      attachments: (op.attachments ?? []).map((a) => ({ key: a.key, file_name: a.name, media_type: a.media_type,
+        ...(a.animated ? { animated: true } : {}) })),
       quote: op.quote && { ts: ms(op.quote.sent_at), author_id: op.quote.account, platform_message_id: op.quote.id },
     };
     case 'edit': return { target, message_id: op.subject ?? '', text: op.text };

@@ -478,7 +478,7 @@ def test_non_pr_classifier_preserves_all_targets_for_manual_acceptance(
     assert json.loads(values["readers"]) == "ALL"
 
 
-@pytest.mark.parametrize("event_name", ["pull_request", "push", "workflow_dispatch"])
+@pytest.mark.parametrize("event_name", ["pull_request", "push", "schedule", "workflow_dispatch"])
 def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
     tmp_path, monkeypatch, event_name,
 ):
@@ -492,13 +492,16 @@ def test_python_codeql_is_on_demand_but_other_scans_stay_automatic(
     assert ci_plan.main() == 0
     values = dict(line.split("=", 1) for line in output.read_text().splitlines())
     plan = json.loads(values["plan"])
-    assert plan["codeql-python"] == (event_name == "workflow_dispatch")
-    assert all(plan[job] for job in ("codeql-javascript", "codeql-go", "codeql-actions"))
+    scans = {"codeql-python", "codeql-javascript", "codeql-go", "codeql-actions"}
+    assert plan["codeql-python"] == (event_name in ("schedule", "workflow_dispatch"))
+    assert all(plan[job] for job in scans - {"codeql-python"})
+    if event_name == "schedule":
+        assert {job for job, chosen in plan.items() if chosen} == scans
     needs = {job: {"result": "success" if chosen else "skipped"}
              for job, chosen in plan.items()}
     needs["classify"] = {"result": "success"}
     assert ci_plan.verify(plan, needs)
-    if event_name == "workflow_dispatch":
+    if event_name in ("schedule", "workflow_dispatch"):
         needs["codeql-python"]["result"] = "cancelled"
         assert not ci_plan.verify(plan, needs)
 
