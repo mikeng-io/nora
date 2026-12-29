@@ -78,6 +78,8 @@ def test_the_files_of_a_send_are_looked_at_before_one_is_read(
     assert held.files_of([{"key": "a"}, {"key": "gone"}]) == "attachment_missing"
     assert held.files_of([{"key": "a"}, {"key": "b"}, {"key": "a"}]) == "files_too_large"
     assert Custody(None, source="a-bridge").files_of([{"key": "a"}]) == "attachment_missing"
+    # Neither Signal nor Discord can be told that a video is an animation: it is no plain video.
+    assert held.files_of([{"key": "a", "animated": True}]) == "unsupported"
 
 
 @pytest.mark.parametrize("name", ["NORA_BRIDGE_TOKEN", "NORA_BRIDGE_API_TOKEN"])

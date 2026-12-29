@@ -382,6 +382,22 @@ test('what WhatsApp was not asked for is refused in the contract\'s words', asyn
   assert.equal(world.ctx.calls.length, 0);
 });
 
+test('a video marked as an animation plays as a GIF, and one that is not stays a video', async (t) => {
+  const world = await door(t);
+  world.ctx.custody.set('v', Buffer.from('mp4')).set('p', Buffer.from('png'));
+  const send = (id, file) => world.act({ id, attachments: [{ name: 'a.mp4', ...file }] });
+  const video = { key: 'v', media_type: 'video/mp4' };
+  assert.equal((await send('g1', { ...video, animated: true })).outcome, 'complete');
+  assert.equal((await send('g2', video)).outcome, 'complete');
+  assert.deepEqual(world.ctx.calls.map((c) => c[2].gifPlayback), [true, undefined]);
+  // A row says the new word only where it is meant, so an act recorded before stays the same act.
+  assert.deepEqual(['g1', 'g2'].map((id) => world.pg.actions.get(id).request.attachments[0]), [
+    { key: 'v', file_name: 'a.mp4', media_type: 'video/mp4', animated: true },
+    { key: 'v', file_name: 'a.mp4', media_type: 'video/mp4' }]);
+  assert.equal((await send('g3', { key: 'p', media_type: 'image/png', animated: true })).payload.outcome, 'rejected');
+  assert.equal(world.ctx.calls.length, 2);
+});
+
 test('an act nobody was entitled to is denied and leaves no record', async (t) => {
   const world = await door(t);
   const { status, payload } = await world.act({ authority: { kind: 'live_invocation', id: '8' } });

@@ -65,6 +65,8 @@ class Custody:
     def files_of(self, attachments: Sequence[Mapping[str, Any]]) -> list[Path] | str:
         """Where the files of one send are, or why it is refused, before any is read: they go in
         one request, so together they may be no larger than one file."""
+        if any(a.get("animated") for a in attachments):
+            return "unsupported"  # neither Signal nor Discord can be told to play a video so
         found = [self.path(str(a.get("key") or "")) for a in attachments]
         there = [path for path in found if path is not None and path.is_file()]
         if len(there) < len(found):
