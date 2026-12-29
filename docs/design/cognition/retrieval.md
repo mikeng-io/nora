@@ -154,8 +154,10 @@ anchors follow from the pass's input ([loop](loop.md#passes)):
   a [gathering](reflection.md#gather). Its area is searched by the meaning and the words of what came in; what has neither, such as an
   arrival, by its people, place and time. Each talk, picture and post is a question of its own, because one
   vector of four things means none of them. It asks with the vector the index already holds of it as it stood at the clock, so a
-  wake waits for no embedding; one that has none asks by its words alone, and the read says so. The questions are a read of their own after
-  the wake's, with a part of the time that is left: whatever happens in it, the wake keeps what it read. The nearest notes and
+  wake waits for no embedding; one that has none asks by its words alone, and the read says so. The questions come after
+  the wake's own read, with a part of the time that is left. Each step of them reads by itself and has a share of that time: whatever
+  happens in one, the wake keeps what it read and what the other steps found, and is told which one failed. What was found is shown
+  as it stands when it is loaded, a thing that was renamed or joined to another as what it is now. The nearest notes and
   intentions they find lead on to the talks, pictures and posts these cite, one step and no further. What several searches agree on comes
   first, and no question outweighs another. What they find takes at most half the places the anchors left, those of what the walk
   reached last. Beside it, and in no row's place, the **entities** near to what came in are shown, no people among them, the nearest with

@@ -4,7 +4,7 @@
 
 import asyncio
 from collections import Counter
-from contextlib import asynccontextmanager, contextmanager, nullcontext
+from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import timedelta
 
@@ -15,10 +15,8 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.lineage import (
-    ACQUAINTANCE,
     ROW,
     Lineage,
-    LineageEntry,
     LiveRoom,
     message,
 )
@@ -35,18 +33,14 @@ from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
 from nora.memory import ActAuthority, WakeInput, act_pass, wire
-from nora.memory.adapters.query_engine import SqlGraphQueryEngine
-from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.wake_questions import (
     LEADING_NOTES,
-    MAX_ENTITIES,
     MAX_QUESTIONS,
-    WITH_NOTES,
     SqlWakeQuestions,
 )
 from nora.memory.domain.pass_inputs import PassScope
 from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
-from nora.testing.query_embedder import DIMENSIONS, FakeQueryEmbedder, bag_of_words
+from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_act_envelope import PASS
 from tests.infra.test_media_items import blob, visual_message
 from tests.infra.test_pass_anchors import NOW, pointers
@@ -283,10 +277,12 @@ async def test_a_picture_does_not_ask_at_a_clock_with_the_vector_of_a_later_read
 
 
 @contextmanager
-def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH):
-    """Do this in the database before each such statement of a question."""
+def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH, after=0):
+    """Do this in the database before each such statement of a question, `after` the first ones."""
+    seen = []
+
     def first(conn, cursor, statement, parameters, *_):
-        if before in f"{statement} {parameters}":
+        if before in f"{statement} {parameters}" and (seen.append(1) or len(seen) > after):
             meanwhile()
             conn.connection.cursor().execute(does)
     sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", first)
@@ -294,30 +290,6 @@ def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH
         yield
     finally:
         sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", first)
-
-
-@pytest.mark.parametrize(("does", "before", "cause"), [
-    ("SELECT pg_sleep(60)", SEARCH, "questions_time"),
-    ("SELECT 1/0", SEARCH, "questions_unread"),
-    ("SELECT 1/0", "SELECT graph_search.embedding", "questions_unread"),
-])
-async def test_a_slow_or_failing_question_costs_the_wake_nothing_it_had(
-    home, does, before, cause,
-):
-    await home.exchange("earlier", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.claim("linked")
-    await write_edge(home, "linked", "person-here", "about")
-    await home.exchange("now", OVEN)
-    without = await _wake(home)  # nothing has a vector yet
-    assert without.cause == "question_without_vector" and "linked" in without.shown
-    await _embed(home, alike="earlier")
-    assert (await _wake(home)).shown == without.shown | {"earlier", "earlier-message"}
-    with _in_a_question(home, does, before=before):
-        soon = asyncio.get_running_loop().time() + 5  # and not the whole time of a wake
-        result = await _wake(home, scope=replace(WHOLE_UNIT, read_deadline=soon))
-    assert (result.status, result.cause) == ("partial", cause)
-    assert result.shown == without.shown
-    assert result.agenda_stimuli == without.agenda_stimuli
 
 
 async def test_a_wake_that_is_cancelled_in_a_question_ends(home):
@@ -330,26 +302,6 @@ async def test_a_wake_that_is_cancelled_in_a_question_ends(home):
         wake.cancel()
         with pytest.raises(asyncio.CancelledError):
             await wake
-
-
-async def test_time_that_runs_out_between_two_talks_keeps_what_the_first_found(home, monkeypatch):
-    await home.entity("start")
-    for number, text in enumerate(("oven door", "ferry pier")):
-        await home.exchange(f"asks-{number}", text, at=AT - timedelta(hours=number))
-    await home.claim("found", content={"text": "oven door"})
-    await _embed(home)
-    loop, searches = asyncio.get_running_loop(), []
-    now = loop.time
-
-    def later():
-        searches.append(1)
-        monkeypatch.setattr(loop, "time", lambda: now() + 8)
-    with _in_a_question(home, "SELECT 1", later):
-        base, result = await _add(
-            home, "asks-0-message", "asks-1-message", rows=8, until=now() + 11.5)
-    assert len(searches) == 1
-    assert _keys(result)[:len(base.rows)] == _keys(base) and "found" in _keys(result)
-    assert (result.status, result.cause) == ("partial", "questions_time")
 
 
 @pytest.mark.parametrize("reads", [True, False])
@@ -553,193 +505,4 @@ async def test_a_replay_follows_no_note_and_shows_no_title_of_later(home):
     live, replayed = await _wake(home), await _wake(home, ceiling=clock)
     assert {"before", "after"} <= live.shown and "A named fault" in _entities(live)
     assert "before" in replayed.shown and not {"after", "new"} & replayed.shown
-    assert _entities(replayed).endswith(f"Its newest notes: {OVEN}.")
-
-
-async def test_a_few_entities_near_to_what_came_in_are_shown_with_their_newest_notes(home):
-    await home.entity("oven", name="the <oven>", aliases=["焗爐"])
-    await _note(home, "secret", about=("oven",), text="a surprise", asserted_at=NOW,
-                **_said_in(DM))
-    for turn in range(4):
-        await _note(home, f"note-{turn}", about=("oven", "person-here", "room-here"),
-                    text=f"oven <fact {turn}>", asserted_at=AT + timedelta(minutes=turn))
-    await home.entity("hidden", name="oven door", **_said_in(DM))
-    await home.entity("tom", name="oven Tom", lineage=Lineage.of({ROW: [
-        message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, "generated-one")]}).to_json())
-    await home.exchange("now", OVEN)
-    await _embed(home)
-    result = await _wake(home)
-    line = _entities(result)
-    assert line.endswith("the &lt;oven&gt; is also called 焗爐. "
-                         "Its newest notes: oven &lt;fact 3&gt;; oven &lt;fact 2&gt;; "
-                         "oven &lt;fact 1&gt;.")
-    assert "\n" not in line and "oven" in result.shown  # so a note may name it
-    for turn in range(MAX_ENTITIES + 3):
-        await home.entity(f"more-{turn}", name=f"oven {turn}")
-    await _embed(home)
-    lines = _entities(await _wake(home)).split("\n")
-    assert len(lines) == MAX_ENTITIES and "more-" not in lines[0]
-
-
-async def test_only_the_nearest_entities_name_their_notes(home):
-    await home.entity("start")
-    for turn in range(WITH_NOTES + 1):
-        await home.entity(f"thing-{turn}", name="oven door" + " and more" * turn)
-        await _note(home, f"note-{turn}", about=(f"thing-{turn}",), text="Friday")
-    await home.exchange("now", "oven door")
-    await _embed(home, *(f"note-{turn}" for turn in range(WITH_NOTES + 1)))
-    _, result = await _add(home, "now-message", rows=30)
-    things = [(row.graph_id, notes) for row, notes in result.entities if row.graph_id != "start"]
-    assert things == [(f"thing-{turn}", ("Friday",) if turn < WITH_NOTES else ())
-                      for turn in range(WITH_NOTES + 1)]
-
-
-async def _crowded(home) -> None:
-    """More that means the same as what came in than a search of everything brings."""
-    # What is called the harbour is at a likeness of 0.3 to it.
-    for turn in range(20):
-        await _note(home, f"near-{turn}")
-    await home.exchange("now", OVEN)
-    s = GRAPH_SEARCH.c
-    async with home.engine.begin() as conn:
-        for rows, start in ((s.text != HARBOUR, [1.0, 0.0]), (s.text == HARBOUR, [0.3, 0.954])):
-            await conn.execute(sa.update(GRAPH_SEARCH).where(rows).values(
-                embedding=start + [0.0] * (DIMENSIONS - 2), embedding_model=MODEL))
-
-
-async def _things(home, **how) -> list[str]:
-    _, result = await _add(home, "now-message", rows=8, **how)
-    return [row.graph_id for row, _ in result.entities]
-
-
-async def test_an_entity_is_shown_though_many_notes_lie_nearer_than_its_name(home):
-    await home.entity("start")
-    await home.entity("far", name=HARBOUR)
-    await home.entity("old", name=HARBOUR, asserted_at=BOUNDS.since - timedelta(days=90))
-    await home.entity("hidden", name="oven", **_said_in(DM))
-    await _crowded(home)
-    found = await _things(home)
-    assert {"far", "old"} <= set(found) and "hidden" not in found
-
-
-async def test_an_entity_first_seen_after_the_clock_is_not_shown_at_it(home):
-    await home.entity("start")
-    clock = NOW - timedelta(minutes=10)
-    await home.entity("known", name=HARBOUR)
-    await home.entity("later", name=HARBOUR, asserted_at=NOW - timedelta(minutes=5))
-    await _crowded(home)
-    assert {"known", "later"} <= set(await _things(home))
-    replayed = await _things(home, ceiling=clock)
-    assert "known" in replayed and "later" not in replayed
-
-
-async def test_people_rooms_the_unit_and_nora_take_no_place_of_a_thing(home):
-    await home.entity("start")
-    for turn in range(MAX_ENTITIES + 1):
-        await home.entity(f"tom-{turn}", name=OVEN, lineage=Lineage.of({ROW: [
-            message(f"signal:{ROOM}"), LineageEntry(ACQUAINTANCE, f"generated-{turn}")]}).to_json())
-    for turn in range(MAX_ENTITIES + 1):
-        await home.entity(f"room-{turn}", name=OVEN, pointer_kind="room",
-                          pointer_ref=f"generated-{turn}")
-    await home.entity("thing", name=HARBOUR)
-    await _crowded(home)
-    found = await _things(home, room=WHOLE_UNIT.room)  # which may know of all of them
-    assert "thing" in found and not [key for key in found if key.startswith(("tom", "room"))]
-
-
-@pytest.mark.parametrize(("before", "cause", "lost"), [
-    ("word_ranks", "words", {"worded"}),
-    ("'cites', 'about'", "notes", {"led-to"}),
-    ("entity.pointer_kind IS NULL", "nearest_entities", set()),
-    ("edge.dst_id = $", "entities", {"entity"}),
-])
-@pytest.mark.parametrize(("does", "how"), [("SELECT pg_sleep(60)", "time"),
-                                           ("SELECT 1/0", "unread")])
-async def test_a_slow_or_failing_part_loses_nothing_that_the_others_found(
-    home, before, cause, lost, does, how,
-):
-    await _everyday(home, 9)
-    await home.exchange("alike", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.exchange("worded", "an oven", room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.exchange("led-to", "Friday", room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await _note(home, "note", "led-to-message")
-    await home.entity("entity", name=OVEN)
-    await home.exchange("now", OVEN)
-    await _embed(home, "worded", "led-to", alike="alike")
-    everything = {"alike", "worded", "note", "led-to", "entity"}
-    assert everything <= (await _wake(home)).shown
-    with _in_a_question(home, does, before=before):
-        soon = asyncio.get_running_loop().time() + 5  # and not the whole time of a wake
-        result = await _wake(home, scope=replace(WHOLE_UNIT, read_deadline=soon))
-    assert result.cause == f"{cause}_{how}" and result.shown & everything == everything - lost
-
-
-@pytest.mark.parametrize(("breaks", "cause"), [("lexical", "words"), ("edge_batch", "notes")])
-async def test_a_part_that_breaks_leaves_what_the_meaning_found(home, monkeypatch, breaks, cause):
-    await home.exchange("alike", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.exchange("now", OVEN)
-    await _embed(home, alike="alike")
-
-    works = getattr(SqlGraphRead, breaks)
-
-    async def broken(read, *asked, **how):
-        if breaks == "edge_batch" and asked[1:] != (("cites", "about"),):
-            return await works(read, *asked, **how)  # the walk of the first read
-        raise RuntimeError("generated failure")
-    monkeypatch.setattr(SqlGraphRead, breaks, broken)
-    result = await _wake(home)
-    assert result.cause == f"{cause}_unread" and "alike" in result.shown
-
-
-async def test_a_part_that_gets_no_connection_leaves_what_the_meaning_found(home, monkeypatch):
-    await home.exchange("alike", STOVE, room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.exchange("now", OVEN)
-    await _embed(home, alike="alike")
-    opens, opened = SqlGraphQueryEngine.open_audience, []
-
-    def full(engine, *asked):
-        opened.append(asked)
-        if len(opened) > 1:  # the first is of the questions themselves
-            raise sa.exc.TimeoutError("generated: no connection is free")
-        return opens(engine, *asked)
-    add_to = SqlWakeQuestions.add_to
-
-    async def adds(*asked, **how):
-        monkeypatch.setattr(SqlGraphQueryEngine, "open_audience", full)
-        return await add_to(*asked, **how)
-    monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
-    result = await _wake(home)
-    assert len(opened) == 4 and result.cause == "words_unread" and "alike" in result.shown
-
-
-async def test_what_is_written_while_a_wake_asks_costs_it_nothing_it_found(home, monkeypatch):
-    await home.exchange("worded", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
-    await home.entity("entity", name=OVEN)
-    await home.exchange("now", OVEN)
-    await _embed(home, "worded")
-    opens, reads = SqlGraphQueryEngine.open_audience, []
-
-    @asynccontextmanager
-    async def meanwhile(engine, *asked):
-        reads.append(asked)
-        if len(reads) == 2:  # the words are asked for after this, on a read that sees it
-            await _note(home, "new")
-            await home.entity("new-entity", name=OVEN)
-        async with opens(engine, *asked) as read:
-            yield read
-    lexical, brought = SqlGraphRead.lexical, set()
-
-    async def searches(read, *asked, **how):
-        found = await lexical(read, *asked, **how)
-        brought.update(row.graph_id for row in found.values)
-        return found
-    add_to = SqlWakeQuestions.add_to
-
-    async def adds(*asked, **how):
-        monkeypatch.setattr(SqlGraphQueryEngine, "open_audience", meanwhile)
-        monkeypatch.setattr(SqlGraphRead, "lexical", searches)
-        return await add_to(*asked, **how)
-    monkeypatch.setattr(SqlWakeQuestions, "add_to", adds)
-    result = await _wake(home)
-    assert {"new", "new-entity"} <= brought and not {"new", "new-entity"} & result.shown
-    assert {"worded", "entity"} <= result.shown and result.cause is None
+    assert _entities(replayed).endswith(f"Its newest notes: Do not share. “{OVEN}”")

@@ -9,9 +9,8 @@ from time import monotonic
 from typing import Any
 
 import sqlalchemy as sa
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB, JSONPATH, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
 
-from nora.domain.lineage import ACQUAINTANCE
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     EDGE,
@@ -424,21 +423,6 @@ async def ranked_matches(
     return tuple(told.rows[:limit]), complete
 
 
-async def nearest_entities(
-    read: SqlGraphRead, embedding: list[float], model: str, places: int,
-) -> list[GraphRow]:
-    """The things nearest in meaning, however far, since a name is no text, and however old, since
-    a thing is not of a day. No person, room, unit or Nora is among them."""
-    s, e = GRAPH_SEARCH.c, ENTITY.c
-    person = sa.func.jsonb_path_exists(sa.cast(e.lineage, JSONB), sa.cast(
-        sa.literal(f'$.** ? (@ == "{ACQUAINTANCE}")'), JSONPATH))
-    query = _indexed(read, RetrievalAnchors(kind="entity"), outside=True).where(
-        s.embedding_model == model, s.embedding.is_not(None), s.graph_id.in_(sa.select(e.id).where(
-            e.unit == read.unit, e.pointer_kind.is_(None), person.is_not(True))),
-    ).order_by(s.embedding.cosine_distance(embedding), s.graph_id)
-    return (await _told(read, query, places)).rows[:places]
-
-
 async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[str, GraphRow]:
     """Resolve only exchange citations of messages already admitted by the read."""
     if not members:
@@ -455,17 +439,6 @@ async def exchange_rows(read: SqlGraphRead, members: tuple[str, ...]) -> dict[st
         rows, _ = await _admitted(read, tuple(dict.fromkeys(links.values())))
         available = {row.graph_id: row for row in rows if read._time.admits_seed(row.event_time)}
     return {member: available[key] for member, key in links.items() if key in available}
-
-
-async def notes_about(read: SqlGraphRead, entity: str, places: int) -> list[str]:
-    """The newest notes about an entity that the readers may be told."""
-    c, e = CLAIM.c, EDGE.c
-    notes = sa.select(c.id).join(EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id)).where(
-        e.unit == read.unit, e.dst_id == entity, e.type == "about", e.state == "live",
-        c.state == "live", sa.func.coalesce(c.occurred_at, c.asserted_at) <= read._time.seed_end,
-        graph_visible(EDGE), graph_visible(CLAIM), not_about_sighting(e),
-    ).order_by(c.asserted_at.desc(), c.id)
-    return [row.graph_id for row in (await _told(read, notes, places)).rows[:places]]
 
 
 async def claim_seeds(read: SqlGraphRead, subjects: tuple[str, ...], limit: int) -> Candidates:
