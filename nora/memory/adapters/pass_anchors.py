@@ -103,7 +103,6 @@ class _Seeds:
     stimulus_heads: Mapping[str, str] = MappingProxyType({})
     unreadable: frozenset[str] = frozenset()
     matters: tuple[OpenMatter, ...] = ()
-    came_in: tuple[GraphRow, ...] = ()
 
 
 class SqlPassAnchors:
@@ -259,7 +258,7 @@ class SqlPassAnchors:
             *(key for key in companion_seeds if key),
         )))
         return AnchorRead(
-            RetrievalAnchors(graph_ids=ids, query=pass_query(data), came_in=seeds.came_in),
+            RetrievalAnchors(graph_ids=ids, query=pass_query(data)),
             room,
             room_ref,
             {id_: ref for id_, ref in room_ids.items() if ref in readable},
@@ -460,8 +459,6 @@ class _AnchorQueries:
             stimulus_heads=stimulus_heads,
             unreadable=unreadable,
             matters=await self._matters(),
-            came_in=tuple(row for key in claimed_heads if (row := visible[key]).source in (
-                "messages", "media_item", "social_item")),
         )
 
     async def _judge_unopened(

@@ -7,12 +7,10 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager, nullcontext
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from itertools import zip_longest
 from time import monotonic
 from typing import Literal
 
 from nora.domain.memory_index import QueryEmbedder
-from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import (
     Candidates,
     ReaderAuthority,
@@ -23,7 +21,6 @@ from nora.memory.domain.retrieval import (
     RetrievalReader,
     RetrievalResult,
     RetrievalUnavailableError,
-    RetrievedRow,
     ScopedGraph,
     edge_cause,
 )
@@ -31,9 +28,6 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
 
 _EMBED_SECONDS = 3
-#: The parts of the time that is left which a wake's questions, and then the load of what they
-#: found, may take at most.
-_ASKING, _LOADING = 1 / 3, 0.9
 
 
 @dataclass(slots=True)
@@ -42,7 +36,6 @@ class _Walk:
     distances: dict[str, int] = field(default_factory=dict)
     limits: dict[RetrievalLimit, None] = field(default_factory=dict)
     cause: str | None = None
-    kept: int = 0  # places of the bound that are not the walk's
 
     def collect(self, candidates: Candidates, distance: int) -> tuple[str, ...]:
         if candidates.cause is not None:
@@ -53,7 +46,7 @@ class _Walk:
         for graph_id in candidates.ids:
             if graph_id in self.distances:
                 continue
-            if len(self.distances) >= self.bounds.rows - self.kept:
+            if len(self.distances) == self.bounds.rows:
                 self.limits["rows"] = None
                 break
             self.distances[graph_id] = distance
@@ -164,12 +157,10 @@ class RetrievalService:
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
                 degraded = await self._seed(graph, anchors, walk, query)
-                if anchors.came_in:
-                    walk.kept = (bounds.rows - len(walk.distances)) // 2
                 settled = await graph.recent_settled() if anchors.include_settled else Candidates()
                 deeds = await graph.recent_deeds() if anchors.include_settled else Candidates()
                 walk.cause = walk.cause or settled.cause or deeds.cause or graph.left_out
-                if not (walk.distances or settled.ids or deeds.ids or anchors.came_in):
+                if not walk.distances and not settled.ids and not deeds.ids:
                     return RetrievalResult(
                         "partial" if walk.limits or walk.cause else "nothing_found", bounds,
                         limits=tuple(walk.limits), cause=walk.cause, claims=claims,
@@ -188,11 +179,7 @@ class RetrievalService:
                     walk.limits["time_window"] = None
                 for graph_id in (*settled.ids, *deeds.ids):
                     walk.distances.setdefault(graph_id, 0)
-                # All that a wake has without asking is there before it asks.
-                found = await _ask_each(graph, anchors.came_in, walk) if anchors.came_in else {}
                 rows = await graph.load(walk.distances, already_shown)
-                if found:
-                    rows = (*rows, *await _load_found(graph, found, already_shown, walk))
                 walk.cause = walk.cause or graph.left_out
         except RetrievalUnavailableError as exc:
             return RetrievalResult("unavailable", bounds, cause=str(exc), claims=claims)
@@ -208,7 +195,7 @@ class RetrievalService:
             degraded = "occurrences_unavailable"
         degraded = degraded or walk.cause or edge_cause(rows)
         return RetrievalResult(
-            "partial" if degraded or walk.limits else "ok" if rows else "nothing_found",
+            "partial" if degraded or walk.limits else "ok",
             bounds, rows, tuple(walk.limits), degraded,
             sum(not row.already_shown for row in rows), claims=claims,
         )
@@ -313,52 +300,6 @@ class RetrievalService:
             return "query_embedding_failed"
         walk.collect(await graph.vector(vector), 0)
         return None
-
-
-async def _ask_each(
-    graph: ScopedGraph, came_in: tuple[GraphRow, ...], walk: _Walk,
-) -> dict[str, int]:
-    """What is most alike with each thing that came in, by turns, in the places kept for it."""
-    if not walk.kept:
-        walk.limits["rows"] = None
-        return {}
-    until, lists = graph.until(_ASKING), []
-    try:
-        async with graph.aside(until):
-            questions = await graph.questions(came_in)
-    except RetrievalUnavailableError as exc:
-        walk.cause = walk.cause or str(exc)
-        return {}
-    walk.cause = walk.cause or questions.cause
-    for graph_id in questions.asking:
-        try:
-            async with graph.aside(until):
-                near = await graph.alike(graph_id)
-        except RetrievalUnavailableError as exc:
-            near = Candidates(cause=str(exc))
-        walk.cause = walk.cause or near.cause
-        if near.outside_window:
-            walk.limits["time_window"] = None
-        lists.append([key for key in near.ids
-                      if key not in questions.own and key not in walk.distances])
-    turns = tuple(dict.fromkeys(key for turn in zip_longest(*lists) for key in turn if key))
-    if len(turns) > walk.kept:
-        walk.limits["rows"] = None
-    if turns:
-        walk.limits["depth"] = None  # Nothing walks on from what is found here.
-    return dict.fromkeys(turns[:walk.kept], 0)
-
-
-async def _load_found(
-    graph: ScopedGraph, found: dict[str, int], already_shown: frozenset[str], walk: _Walk,
-) -> tuple[RetrievedRow, ...]:
-    try:
-        async with graph.aside(graph.until(_LOADING)):
-            rows = await graph.load(found, already_shown)
-    except RetrievalUnavailableError as exc:
-        walk.cause = walk.cause or str(exc)
-        return ()
-    return tuple(row for row in rows if row.unavailable is None)
 
 
 async def _embed(

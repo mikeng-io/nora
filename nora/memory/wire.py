@@ -97,6 +97,7 @@ from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.wake_claims import SqlWakeClaims
 from nora.memory.adapters.wake_claims import spent_triggers as spent_triggers
 from nora.memory.adapters.wake_claims import wake_history as wake_history
+from nora.memory.adapters.wake_questions import SqlWakeQuestions
 from nora.memory.adapters.watch_page import WATCH_ADAPTERS
 from nora.memory.adapters.watch_results import SqlWatchResults
 from nora.memory.adapters.watch_results import (
@@ -369,6 +370,8 @@ def pass_assembler(
         retrieval(engine, access, lineage, embedder, embedding_model, metrics=metrics,
                   search_titles=search_titles),
         metrics=metrics,
+        questions=SqlWakeQuestions(engine, access, lineage, embedding_model)
+        if embedding_model else None,
     )
 
 

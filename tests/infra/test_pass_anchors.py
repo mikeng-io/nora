@@ -103,8 +103,7 @@ async def test_wake_anchors_claimed_stimuli_items_rooms_people_and_intentions(sc
         GraphStimulus(UNIT, "intention_due", "dependent", AT, "fixture", OTHER_ROOM, OTHER),
     ))
     result = await reader(scenario).build(declaration("wake"), data, SCOPE, NOW)
-    assert [row.graph_id for row in result.anchors.came_in] == ["stimulus-item"]
-    assert replace(result.anchors, came_in=()) == RetrievalAnchors((
+    assert result.anchors == RetrievalAnchors((
         "stimulus-item", "dependent", "touched", "room-here", "room-other",
         "person-other", "person-here",
     ))

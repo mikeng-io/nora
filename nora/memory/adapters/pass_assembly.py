@@ -14,6 +14,7 @@ from nora.memory.adapters.pass_anchors import AnchorRead, SqlPassAnchors
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
 from nora.memory.adapters.review_blocks import review_block
 from nora.memory.adapters.wake_blocks import wake_blocks
+from nora.memory.adapters.wake_questions import SqlWakeQuestions
 from nora.memory.app.act_scope import active_act_authority, seed_pass_rooms
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.graph import PointerKind
@@ -45,8 +46,9 @@ from nora.obs.tracing import annotate, span
 class PassAssembler:
     def __init__(
         self, anchors: SqlPassAnchors, retrieval: RetrievalService,
-        *, metrics: Metrics | None = None,
+        *, metrics: Metrics | None = None, questions: SqlWakeQuestions | None = None,
     ) -> None:
+        self._questions = questions
         self._anchors = anchors
         self._retrieval = retrieval
         self._metrics = metrics
@@ -256,6 +258,13 @@ class PassAssembler:
             seeds = await self._anchors.build(choice, data, failed_scope, now, ceiling=clock)
             result = RetrievalResult("unavailable", bounds, cause=str(exc))
             claims = result
+        if isinstance(data, WakeInput) and self._questions and result.status != "unavailable":
+            heads, at = seeds.stimulus_heads, asyncio.get_running_loop().time()
+            result = await self._questions.add_to(
+                result, tuple(dict.fromkeys(
+                    heads.get(key, key) for s in data.stimuli for key in (s.graph_id, *s.item_refs)
+                )), scope.room, scope.concerns if clock is not None else seeds.concerns,
+                scope.as_of, now, until=at + (deadline - at) / 2)
         records = result
         # A read of its own, after the pass's: one that is stopped cannot take the others with it.
         if choice.since_yesterday and result.status != "unavailable":

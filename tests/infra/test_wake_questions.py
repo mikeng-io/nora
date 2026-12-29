@@ -2,6 +2,8 @@
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
+import asyncio
+from collections import Counter
 from contextlib import contextmanager, nullcontext
 from dataclasses import replace
 from datetime import timedelta
@@ -12,6 +14,8 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.lineage import LiveRoom
+from nora.domain.media import MediaObject
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     FORGET_REQUEST,
@@ -20,24 +24,16 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.media_items import write_media_items
+from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
 from nora.memory import ActAuthority, WakeInput, act_pass, wire
-from nora.memory.adapters.retrieval_store import SqlRetrieval
-from nora.memory.adapters.wake_questions import MAX_QUESTIONS
-from nora.memory.domain.pass_declarations import declaration
+from nora.memory.adapters.wake_questions import MAX_QUESTIONS, SqlWakeQuestions
 from nora.memory.domain.pass_inputs import PassScope
-from nora.memory.domain.query_engine import GraphRow
-from nora.memory.domain.retrieval import (
-    ReadingRoom,
-    RetrievalAnchors,
-    RetrievalBounds,
-    RetrievalUnavailableError,
-    WakeQuestions,
-)
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.testing.query_embedder import FakeQueryEmbedder, bag_of_words
 from tests.infra.test_act_envelope import PASS
 from tests.infra.test_media_items import blob, visual_message
-from tests.infra.test_pass_anchors import NOW, pointers, reader
+from tests.infra.test_pass_anchors import NOW, pointers
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -53,6 +49,7 @@ from tests.infra.test_retrieval_scope import (
 )
 
 MODEL = "generated-model"
+SEARCH = "exact_vector_shortlist"
 WHOLE_UNIT = PassScope(ReadingRoom("", "", expected_unit=UNIT, whole_unit=True), UNIT)
 EARLIER = AT - timedelta(days=30)
 OVEN = "the oven door hangs loose again"
@@ -77,7 +74,7 @@ async def _embed(scenario, *, without: str | None = None) -> None:
                     embedding=bag_of_words(text), embedding_model=MODEL))
 
 
-async def _wake(scenario, *stimuli: GraphStimulus, ceiling=None):
+async def _wake(scenario, *stimuli: GraphStimulus, ceiling=None, scope=WHOLE_UNIT):
     """What a wake is shown, on Ben's message if on nothing else."""
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     embedder = FakeQueryEmbedder()
@@ -88,7 +85,7 @@ async def _wake(scenario, *stimuli: GraphStimulus, ceiling=None):
         UNIT, pass_context=replace(PASS, unit=UNIT, room=None, ceiling=ceiling)))
     with replayed:
         result = await assembler.assemble(
-            "wake", WakeInput(stimuli or (_message("now"),)), (), WHOLE_UNIT, NOW)
+            "wake", WakeInput(stimuli or (_message("now"),)), (), scope, NOW)
     assert embedder.calls == []
     return result
 
@@ -97,15 +94,20 @@ def _message(talk: str, room: str = ROOM, person: str = PERSON) -> GraphStimulus
     return GraphStimulus(UNIT, "new_item", f"{talk}-message", AT, "messages", room, person)
 
 
-async def _questions(scenario, *stimuli: GraphStimulus, scope=WHOLE_UNIT):
-    """What of a wake asks, and what is no answer to it."""
-    seeds = await reader(scenario).build(declaration("wake"), WakeInput(stimuli), scope, NOW)
-    assert (seeds.cause, seeds.partial) == (None, None)
+async def _add(scenario, *came_in: str, rows: int, start=("start",), until: float | None = None):
+    """A finished read from these rows, and the same with what is like what came in."""
+    base = await scenario.service(model=MODEL).retrieve(
+        READ, RetrievalAnchors(start), replace(BOUNDS, rows=rows))
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    store = SqlRetrieval(
+    questions = SqlWakeQuestions(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access), MODEL)
-    async with store.open_retrieval(scope.room, frozenset(), None, BOUNDS, NOW) as graph:
-        return await graph.questions(seeds.anchors.came_in)
+    return base, await questions.add_to(
+        base, came_in, READ, frozenset(), None, NOW,
+        until or asyncio.get_running_loop().time() + 10)
+
+
+def _keys(result) -> list[str]:
+    return [row.graph_id for row in result.rows]
 
 
 async def test_an_earlier_talk_about_the_same_thing_is_shown_without_a_link_to_it(home):
@@ -144,14 +146,13 @@ async def test_what_the_wake_may_not_read_is_not_found(home, why):
 
 
 async def test_a_private_talk_asks_only_in_its_own_room(home):
-    await home.exchange("secret", "a surprise party for the captain", room=DM, dm=True,
-                        person=OTHER)
-    await home.exchange("now", OVEN)
+    await home.exchange("secret", "a surprise party", room=DM, dm=True, person=OTHER)
+    await home.exchange("shared", "a party", room=OTHER_ROOM, person=OTHER, at=EARLIER)
+    await _embed(home)
     secret = _message("secret", DM, OTHER)
-    shared = await _questions(home, _message("now"), secret)
-    assert shared.asking == ("now",) and "secret" not in shared.own
-    private = PassScope(ReadingRoom("signal", DM), UNIT)
-    assert (await _questions(home, secret, scope=private)).asking == ("secret",)
+    assert "shared" not in (await _wake(home, secret)).shown
+    private = PassScope(ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))), UNIT)
+    assert "shared" in (await _wake(home, secret, scope=private)).shown
 
 
 @pytest.mark.parametrize("why", ["not embedded yet", "another model", "folded anew"])
@@ -215,26 +216,38 @@ async def test_a_talk_that_was_another_one_at_the_clock_does_not_ask_with_its_la
     assert "now-message" in replayed.shown
 
 
-async def test_a_row_asks_only_as_it_stands_at_the_clock(home):
-    await home.exchange("now", OVEN, at=EARLIER)
+@pytest.mark.parametrize("later", ["reading", "nothing"])
+async def test_a_picture_does_not_ask_at_a_clock_with_the_vector_of_a_later_reading(home, later):
+    await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
     async with home.engine.begin() as conn:
-        await _edit(conn, "now-message", NOW)
+        native = await visual_message(conn, "sent-with", at=AT, stimulus=None)
+        await write_media_items(conn, native, (blob("sent-with"),))
+        picture = await conn.scalar(sa.select(REGISTRY.c.id).where(
+            REGISTRY.c.table_name == "media_item"))
+    store, sha = SqlMediaObjectStore(home.engine), blob("sent-with").sha256
+    assert await store.save(obj=MediaObject(sha, "image/jpeg", 1, "inbound", "", created_at_ms=1))
+
+    async def read(title):
+        assert await store.comprehend(
+            sha256=sha, title=title, description="", content="", model="fixture")
+    await read("An oven door")
+    clock = await home.now()
+    if later == "reading":
+        await read("A loose oven door")
     await _embed(home)
-    access = IdentityAccess(file_persons=home.persons, file_policy=home.policy)
-    store = SqlRetrieval(
-        home.engine, access, LineagePolicy.from_policy(home.policy, access=access), MODEL)
-    for at, may_ask in ((NOW, True), (NOW - timedelta(minutes=5), False)):
-        async with store.open_retrieval(
-                READ, frozenset(), None, replace(BOUNDS, ceiling=at), NOW) as graph:
-            with nullcontext() if may_ask else pytest.raises(RetrievalUnavailableError):
-                assert "now" in (await graph.alike("now")).ids
+    seen = GraphStimulus(UNIT, "new_item", picture, AT, "media_item", ROOM, PERSON)
+    assert "earlier" in (await _wake(home, seen)).shown
+    replayed = await _wake(home, seen, ceiling=clock)
+    assert ("earlier" in replayed.shown) is (later == "nothing")
+    assert replayed.cause == ("question_without_vector" if later == "reading" else None)
 
 
 @contextmanager
-def _in_a_question(scenario, does: str):
-    """Do this in the database before each search by meaning."""
+def _in_a_question(scenario, does: str, meanwhile=lambda: None, *, before=SEARCH):
+    """Do this in the database before each such statement of a question."""
     def first(conn, cursor, statement, *_):
-        if "exact_vector_shortlist" in statement:
+        if before in statement:
+            meanwhile()
             conn.connection.cursor().execute(does)
     sa.event.listen(scenario.engine.sync_engine, "before_cursor_execute", first)
     try:
@@ -243,9 +256,14 @@ def _in_a_question(scenario, does: str):
         sa.event.remove(scenario.engine.sync_engine, "before_cursor_execute", first)
 
 
-@pytest.mark.parametrize(("does", "cause"), [
-    ("SELECT pg_sleep(60)", "questions_time"), ("SELECT 1/0", "question_unread")])
-async def test_a_slow_or_failing_question_costs_the_wake_nothing_it_had(home, does, cause):
+@pytest.mark.parametrize(("does", "before", "cause"), [
+    ("SELECT pg_sleep(60)", SEARCH, "questions_time"),
+    ("SELECT 1/0", SEARCH, "question_unread"),
+    ("SELECT 1/0", "SELECT graph_search.embedding", "question_unread"),
+])
+async def test_a_slow_or_failing_question_costs_the_wake_nothing_it_had(
+    home, does, before, cause,
+):
     await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
     await home.claim("linked")
     await write_edge(home, "linked", "person-here", "about")
@@ -254,29 +272,43 @@ async def test_a_slow_or_failing_question_costs_the_wake_nothing_it_had(home, do
     assert without.cause == "question_without_vector" and "linked" in without.shown
     await _embed(home)
     assert (await _wake(home)).shown == without.shown | {"earlier", "earlier-message"}
-    with _in_a_question(home, does):
+    with _in_a_question(home, does, before=before):
         result = await _wake(home)
     assert (result.status, result.cause) == ("partial", cause)
     assert result.shown == without.shown
     assert result.agenda_stimuli == without.agenda_stimuli
 
 
-async def test_what_was_found_and_cannot_be_loaded_costs_the_wake_nothing_it_had(home):
-    await home.exchange("earlier", OVEN, room=OTHER_ROOM, person=OTHER, at=EARLIER)
+async def test_a_wake_that_is_cancelled_in_a_question_ends(home):
     await home.exchange("now", OVEN)
-    without = await _wake(home)
     await _embed(home)
+    asking = asyncio.Event()
+    with _in_a_question(home, "SELECT pg_sleep(60)", asking.set):
+        wake = asyncio.create_task(_wake(home))
+        await asking.wait()
+        wake.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await wake
 
-    def fail(conn, cursor, statement, parameters, *_):
-        if "to_jsonb(graph_exchange)" in statement and "earlier" in str(parameters):
-            conn.connection.cursor().execute("SELECT 1/0")
-    sa.event.listen(home.engine.sync_engine, "before_cursor_execute", fail)
-    try:
-        result = await _wake(home)
-    finally:
-        sa.event.remove(home.engine.sync_engine, "before_cursor_execute", fail)
-    assert (result.status, result.cause) == ("partial", "question_unread")
-    assert result.shown == without.shown
+
+async def test_time_that_runs_out_between_two_talks_keeps_what_the_first_found(home, monkeypatch):
+    await home.entity("start")
+    for number, text in enumerate(("oven door", "ferry pier")):
+        await home.exchange(f"asks-{number}", text, at=AT - timedelta(hours=number))
+    await home.claim("found", content={"text": "oven door"})
+    await _embed(home)
+    loop, searches = asyncio.get_running_loop(), []
+    now = loop.time
+
+    def later():
+        searches.append(1)
+        monkeypatch.setattr(loop, "time", lambda: now() + 8)
+    with _in_a_question(home, "SELECT 1", later):
+        base, result = await _add(
+            home, "asks-0-message", "asks-1-message", rows=8, until=now() + 11.5)
+    assert len(searches) == 1
+    assert _keys(result)[:len(base.rows)] == _keys(base) and "found" in _keys(result)
+    assert (result.status, result.cause) == ("partial", "questions_time")
 
 
 @pytest.mark.parametrize("reads", [True, False])
@@ -287,74 +319,96 @@ async def test_a_post_asks_unless_its_person_has_turned_reading_off(home, reads)
     if not reads:
         home.persons = replace(home.persons, _social_off=frozenset({PERSON}))
     post = GraphStimulus(UNIT, "new_item", "post", AT, "social_item", None, PERSON)
-    assert (await _questions(home, post)).asking == (("post",) if reads else ())
     assert ("alike" in (await _wake(home, post)).shown) is reads
 
 
-async def test_talks_ask_before_pictures_and_none_of_it_is_an_answer(home):
+async def test_what_came_in_and_what_is_shown_never_comes_back(home):
+    await home.entity("start")
+    await home.claim("shown", content={"text": OVEN})
+    await write_edge(home, "shown", "start", "about")
+    await home.claim("found", content={"text": OVEN})
+    for talk in ("now", "also-now"):
+        await home.exchange(talk, OVEN)
     async with home.engine.begin() as conn:
         native = await visual_message(conn, "sent-with", at=AT, stimulus=None)
         await write_media_items(conn, native, (blob("sent-with"),))
         picture = await conn.scalar(sa.select(REGISTRY.c.id).where(
             REGISTRY.c.table_name == "media_item"))
-    await home.exchange("now", OVEN, at=AT - timedelta(hours=1))
-    seen = GraphStimulus(UNIT, "new_item", picture, AT, "media_item", ROOM, PERSON)
-    asked = await _questions(home, seen, _message("now"))
-    assert asked == WakeQuestions(
-        ("now", picture), frozenset({"now", "now-message", picture, "sent-with"}))
+    await _embed(home)
+    base, result = await _add(home, "now-message", "also-now-message", picture, rows=40)
+    assert _keys(base) == ["start", "shown"]
+    assert len(set(_keys(result))) == len(result.rows) and "found" in _keys(result)
+    assert not {"now", "also-now", "now-message", "also-now-message", picture} & set(_keys(result))
 
 
-async def test_the_newest_talks_ask_and_what_is_left_out_is_told(home):
-    talks = [f"talk-{hour}" for hour in range(MAX_QUESTIONS + 1)]
-    for hour, talk in enumerate(talks):
-        await home.exchange(talk, OVEN, at=AT - timedelta(hours=hour))
-    asked = await _questions(home, *(_message(talk) for talk in reversed(talks)))
-    assert (asked.asking, asked.cause) == (tuple(talks[:-1]), "questions_bound")
-    assert talks[-1] in asked.own
+async def test_nothing_found_leaves_the_read_as_it_was(home):
+    await home.entity("start")
+    for turn in range(3):
+        await home.claim(f"linked-{turn}")
+        await write_edge(home, f"linked-{turn}", "start", "about")
+    await home.exchange("now", OVEN)
+    await _embed(home)
+    async with home.engine.begin() as conn:  # nothing but the talk has a vector
+        await conn.execute(sa.update(GRAPH_SEARCH).where(
+            GRAPH_SEARCH.c.graph_id != "now").values(embedding=None))
+    base, result = await _add(home, "now-message", rows=4)
+    assert len(base.rows) == 4 and result == base
 
 
-async def test_a_message_in_no_talk_yet_asks_nothing_and_that_is_told(home):
-    await home.item("now-message", OVEN)
-    asked = await _questions(home, _message("now"))
-    assert (asked.asking, asked.cause) == ((), "question_unread")
+async def test_what_is_found_takes_only_the_places_of_what_the_walk_reached_last(home):
+    await home.entity("start")
+    for turn in range(3):
+        for ring, joined in (("near", "start"), ("far", f"near-{turn}")):
+            await home.claim(f"{ring}-{turn}", content={"text": "harbour"})
+            await write_edge(home, f"{ring}-{turn}", joined, "about")
+    for turn in range(5):
+        await home.claim(f"found-{turn}", content={"text": "oven door"})
+    await home.exchange("now", "oven door")
+    await _embed(home)
+
+    def kinds(result):
+        return Counter(key.partition("-")[0] for key in _keys(result))
+    base, result = await _add(home, "now-message", rows=7)
+    assert kinds(base) == {"start": 1, "near": 3, "far": 3}
+    assert kinds(result) == {"start": 1, "near": 3, "found": 3}
+    assert result.status == "partial" and {"rows", "depth"} <= set(result.limits)
+    base, result = await _add(home, "now-message", rows=10)
+    assert kinds(result) == {"start": 1, "near": 3, "far": 2, "found": 4}
+    base, result = await _add(home, "now-message", rows=1)
+    assert _keys(base) == ["start"] and result == base
 
 
-async def _ask(scenario, bounds: RetrievalBounds, *asking: str, **anchors):
-    """Read with one talk for each question, which has those words."""
-    for number, text in enumerate(asking):
-        await scenario.exchange(f"asks-{number}", text, at=AT - timedelta(hours=number))
-    await _embed(scenario)
-    came_in = tuple(GraphRow(UNIT, f"asks-{number}-message", "item", "messages", "live", AT)
-                    for number in range(len(asking)))
-    return await scenario.service(model=MODEL).retrieve(
-        READ, RetrievalAnchors(came_in=came_in, **anchors), bounds)
-
-
-async def test_talks_take_turns_and_their_own_words_take_no_place(home):
-    for turn in range(4):
+async def test_talks_take_turns_and_lose_none_to_rows_that_are_shown(home):
+    await home.entity("start")
+    for turn in range(3):
+        await home.claim(f"shown-{turn}", content={"text": "oven door"})
+        await write_edge(home, f"shown-{turn}", "start", "about")
         await home.claim(f"oven-{turn}", content={"text": f"oven door {turn}"})
         await home.claim(f"ferry-{turn}", content={"text": f"ferry pier {turn}"})
-    found = await _ask(home, replace(BOUNDS, rows=8), "oven door", "ferry pier")
-    kinds = [row.graph_id.partition("-")[0] for row in found.rows]
-    assert sorted(kinds) == ["ferry", "ferry", "oven", "oven"]
-    assert (found.status, found.limits) == ("partial", ("rows", "depth"))
+    for number, text in enumerate(("oven door", "ferry pier")):
+        await home.exchange(f"asks-{number}", text, at=AT - timedelta(hours=number))
+    await _embed(home)
+    _, result = await _add(home, "asks-0-message", "asks-1-message", rows=9)
+    found = [key.partition("-")[0] for key in _keys(result) if key.startswith(("oven", "ferry"))]
+    assert sorted(found) == ["ferry", "ferry", "oven", "oven"]
 
 
-async def test_what_is_found_leaves_the_walk_half_of_the_places(home):
+async def test_of_too_many_talks_the_newest_ask_and_that_is_told(home):
     await home.entity("start")
-    for turn in range(6):
-        await home.claim(f"found-{turn}", content={"text": f"oven door {turn}"})
-        await home.claim(f"linked-{turn}", content={"text": f"harbour {turn}"})
-        await write_edge(home, f"linked-{turn}", "start", "about")
-    result = await _ask(home, replace(BOUNDS, rows=7), "oven door", graph_ids=("start",))
-    kinds = [row.graph_id.partition("-")[0] for row in result.rows]
-    assert (kinds.count("found"), kinds.count("linked"), len(kinds)) == (3, 3, 7)
+    for hour in range(MAX_QUESTIONS + 1):
+        await home.exchange(f"talk-{hour}", OVEN, at=AT - timedelta(hours=hour))
+    await _embed(home, without=f"talk-{MAX_QUESTIONS}")
+    keys = [f"talk-{hour}-message" for hour in reversed(range(MAX_QUESTIONS + 1))]
+    _, result = await _add(home, *keys, rows=8)
+    assert result.cause == "question_unread"  # and not that the oldest has no vector
+    _, result = await _add(home, *keys[1:], rows=8)
+    assert result.cause is None
 
 
-async def test_where_no_place_is_free_nothing_is_asked(home):
+async def test_a_message_in_no_talk_asks_nothing_and_that_is_told(home):
     await home.entity("start")
-    await home.claim("found", content={"text": "oven door"})
-    with _in_a_question(home, "SELECT 1/0"):
-        result = await _ask(home, replace(BOUNDS, rows=1), "oven door", graph_ids=("start",))
-    assert [row.graph_id for row in result.rows] == ["start"]
-    assert (result.status, result.limits, result.cause) == ("partial", ("rows",), None)
+    await home.item("now-message", OVEN)
+    await home.claim("alike", content={"text": OVEN})
+    await _embed(home)
+    base, result = await _add(home, "now-message", rows=8)
+    assert (_keys(result), result.cause) == (_keys(base), "question_unread")
