@@ -22,6 +22,16 @@ def test_every_time_field_she_saves_names_its_format():
             assert all("ISO time with offset" in text for text in described), (tool, name)
 
 
+def test_whoever_saves_or_revises_a_claim_has_to_say_what_it_is_about():
+    schema = _wake_specs()["graph_propose"]["inputSchema"]["json"]
+    owners = [owner for owner in schema["$defs"].values()
+              if "entities" in owner.get("properties", {})]
+    assert len(owners) == 2, "one that creates a claim and one that revises it"
+    for owner in owners:
+        assert "entities" in owner["required"]
+        assert "an empty list when" in owner["properties"]["entities"]["description"]
+
+
 def test_a_time_she_writes_is_read_in_the_form_she_reads():
     from nora.memory.adapters.tools.intentions import resolve_operation_handles
 

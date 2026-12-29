@@ -184,7 +184,8 @@ async def test_an_event_nobody_offered_is_refused_as_any_unknown_field(
                 "status": "refused", "reason": "invalid_field", "field": "event",
                 "note": "Fix the named field and submit that operation again.",
             }],
-            "note": "Use the operation results to repair individual refusals.",
+            "note": "Use the operation results to repair individual refusals. Send each again "
+                    "whole, with every field it had.",
         }
         # The control: where events are offered, a bad one gets a note of its own.
         on = await make(on=True)([opening(event={"since": "Saturday"})])

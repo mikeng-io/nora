@@ -90,6 +90,22 @@ def named_entities(raw: Mapping[str, object], part: str) -> tuple[NamedEntity, .
     return tuple(found[:MOST_NAMED])
 
 
+def with_places(
+    named: tuple[NamedEntity, ...], raw: Mapping[str, object], part: str,
+) -> tuple[NamedEntity, ...]:
+    """These, and each place that is given with an ID. One that is among them is not a second."""
+    said = raw.get("places") if part == "situation" else None
+    for place in said if isinstance(said, list) else ():
+        if (isinstance(place, Mapping) and isinstance(same_as := place.get("same_as"), str)
+                and (name := _line(place.get("name"), PLACE_NAME_MAX))):
+            there = [one for one in named if name.casefold() in {
+                called.casefold() for called in (one.name, *one.aliases)}]
+            named = tuple(
+                replace(one, same_as=one.same_as or same_as) if one in there else one
+                for one in named) + (() if there else (NamedEntity(name, same_as=same_as),))
+    return named
+
+
 def left_the_language(summary: str | None, language: str) -> bool:
     """Whether a summary asked for in Chinese has no Chinese in it. Other languages are not told
     apart, and a title is not looked at, for a name keeps its own script."""

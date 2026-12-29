@@ -353,7 +353,7 @@ def resolve_operation_handles(raw: object) -> object:
     raw = _read_times(raw)
     refs = {"base", "source", "target", "closing_evidence", "graph_id", "deed", "same_as"}
     lists = {"citations", "draws_on", "rests_on", "serves", "about", "written", "where",
-             "entities"}
+             "entities", "places"}
     # An item match compares graph IDs: a place, and the entity a watch is about.
     if raw.get("field") == "place":
         refs.add("value")
@@ -476,7 +476,8 @@ async def submit_operations(
         _record(metrics, name, "refused")
         return {
             "status": "refused", "operations": outcomes,
-            "note": "Use the operation results to repair individual refusals.",
+            "note": "Use the operation results to repair individual refusals. Send each again "
+                    "whole, with every field it had.",
         }
     _record(metrics, name, "ok")
     asks = any(isinstance(outcome, Stored) and outcome.unsaid for outcome in admission_outcomes)

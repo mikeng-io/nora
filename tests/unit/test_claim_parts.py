@@ -79,6 +79,37 @@ def test_a_named_thing_that_does_not_fit_is_left_out_and_its_claim_is_kept(said,
     assert isinstance(claim, CreateClaim) and [*claim.entities] == kept
 
 
+@pytest.mark.parametrize("entities, places, named", [
+    ([], [{"name": "Cedar Hall", "same_as": "e"}], [NamedEntity("Cedar Hall", same_as="e")]),
+    ([], [{"name": "Cedar Hall"}, {"name": "", "same_as": "e"}, {"name": "x", "same_as": 7}], []),
+    ([{"what": "place", "name": "Cedar hall"}], [{"name": " cedar  HALL", "same_as": "e"}],
+     [NamedEntity("Cedar hall", same_as="e")]),
+    ([{"what": "place", "name": "The hall", "aliases": ["Cedar Hall"], "same_as": "f"}],
+     [{"name": "Cedar Hall", "same_as": "e"}], [NamedEntity("The hall", ("Cedar Hall",), "f")]),
+    ([{"what": "game", "name": "go"}], [{"name": "Cedar Hall", "same_as": "e"}],
+     [NamedEntity("go"), NamedEntity("Cedar Hall", same_as="e")]),
+])
+def test_a_place_may_carry_the_id_and_is_one_with_the_entry_of_its_name(entities, places, named):
+    claim = _parsed(part="situation", entities=entities, places=places)
+    assert isinstance(claim, CreateClaim) and [*claim.entities] == named
+    assert claim.replace_entities is bool(entities), "a place alone sets no list anew"
+
+
+@pytest.mark.parametrize("part, said, sets", [
+    ("fact", [{"what": "game", "name": "go"}], True), ("fact", [], False), ("fact", None, False),
+    ("fact", [{"what": "game"}], False), ("lesson", [{"what": "game", "name": "go"}], False),
+])
+def test_only_a_list_that_names_something_sets_anew_what_a_claim_is_about(part, said, sets):
+    claim = _parsed(part=part, entities=said)
+    assert isinstance(claim, CreateClaim) and claim.replace_entities is sets
+    assert bool(claim.entities) is sets
+
+
+def test_only_a_situation_has_places():
+    claim = _parsed(part="fact", entities=[], places=[{"name": "Cedar Hall", "same_as": "e"}])
+    assert isinstance(claim, CreateClaim) and claim.entities == ()
+
+
 def test_a_lesson_is_given_no_part_people_would_read():
     lesson = _parsed(part="lesson", title="Be brief", summary="Short answers.")
     assert (lesson.title, lesson.summary) == (None, None)

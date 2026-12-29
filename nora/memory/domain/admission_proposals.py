@@ -187,6 +187,7 @@ class NamedEntity:
     same_as: str | None = None  # the shown entity that is the same thing
     cites: tuple[str, ...] = ()  # what a new one would rest on, as admission found it
     refused: bool = False
+    kept: bool = False  # a place that the version before had already
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

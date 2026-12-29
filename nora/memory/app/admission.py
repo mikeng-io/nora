@@ -81,6 +81,7 @@ from nora.memory.domain.conditions import (
     trigger_places,
 )
 from nora.memory.domain.deeds import is_self_act_record
+from nora.memory.domain.events import places_from_json
 from nora.memory.domain.matters import MATTERS, same_company
 from nora.memory.domain.revisions import left_unsaid, with_owed, with_what_it_keeps
 from nora.memory.domain.skill_admission import SKILL_PART, SkillRules
@@ -556,8 +557,14 @@ class AdmissionService:
     ) -> Admitted:
         """The claim with what it names; a person, or an ID not shown, is refused alone."""
         claim = fields(choice.proposal)
-        named = (*claim.entities, *(NamedEntity(place.name) for place in claim.places)
-                 ) if isinstance(claim, CreateClaim) else ()
+        if not isinstance(claim, CreateClaim):
+            return choice
+        called = {_key(name) for one in claim.entities for name in (one.name, *one.aliases)}
+        held = places_from_json(choice.base.parts.get("places")) if choice.base else ()
+        before = {_key(place.name) for place in held}
+        named = (*claim.entities, *(
+            NamedEntity(place.name, kept=_key(place.name) in before)
+            for place in claim.places if _key(place.name) not in called))
         if not named:
             return choice
         people = await self._identity.members_called(

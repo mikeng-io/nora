@@ -20,7 +20,13 @@ from nora.memory.domain.admission_proposals import (
     Revise,
     Scope,
 )
-from nora.memory.domain.claim_parts import Thing, claim_parts, named_entities, stated_parts
+from nora.memory.domain.claim_parts import (
+    Thing,
+    claim_parts,
+    named_entities,
+    stated_parts,
+    with_places,
+)
 from nora.memory.domain.comes_back import RepeatsInput, read_repeats
 from nora.memory.domain.events import PartOfDay
 from nora.memory.domain.graph import Confidence, Grade, Reasoning
@@ -74,6 +80,7 @@ class SkillInput(TypedDict):
 class PlaceInput(TypedDict):
     name: str
     town: NotRequired[str]
+    same_as: NotRequired[str]
 
 
 class NamedInput(TypedDict):
@@ -103,7 +110,7 @@ class ClaimFields(EvidenceInput):
     owed_to: NotRequired[str]
     repeats: NotRequired[RepeatsInput]
     about: NotRequired[list[AboutInput]]
-    entities: NotRequired[list[NamedInput]]
+    entities: list[NamedInput]
 
 
 class ClaimInput(ClaimFields):
@@ -238,6 +245,7 @@ def parse_graph_operation(
         body = without_row_header(_string(raw, "content"))
         content: object = _skill_content(raw["skill"], body) if part == SKILL_PART else body
         raw, unnamed = read_revision(raw) if op == "revise" else (raw, frozenset())
+        named = named_entities(raw, part)
         said = stated_parts(raw, part) if op == "revise" else claim_parts(raw, part)
         # The reflection loop alone may say it: whoever only names what is held never links two.
         links_two = part == "fact" and (
@@ -250,7 +258,7 @@ def parse_graph_operation(
             window_end=_instant(raw, "window_end"),
             valid_from=_instant(raw, "valid_from"), valid_to=_instant(raw, "valid_to"),
             links=about_links(raw, graph_id, topics), replace_about="about" in raw,
-            entities=named_entities(raw, part), replace_entities=raw.get("entities") is not None,
+            entities=with_places(named, raw, part), replace_entities=bool(named),
             title=said.title, summary=said.summary,
             attribute=SAME_PERSON if links_two else said.attribute,
             value=said.value, sort=said.sort, part_of_day=said.part_of_day,

@@ -53,7 +53,12 @@ from nora.memory.adapters.delivery_arbitration import (
 )
 from nora.memory.adapters.graph_clock import carry_on, nudge_first_due
 from nora.memory.adapters.lesson_tally import rebuild_lesson_tally
-from nora.memory.adapters.named_entities import call_it_too, entities_called, links_given_up
+from nora.memory.adapters.named_entities import (
+    call_it_too,
+    entities_called,
+    is_about_things,
+    links_given_up,
+)
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.sightings import hold_nameable
 from nora.memory.adapters.skill_reads import skill_inventory
@@ -426,15 +431,17 @@ async def _join_entities(
     conn: AsyncConnection, decision: Admitted, context: PassContext, joined: dict[str, list[str]],
 ) -> Collection[str]:
     """Link a claim to what it names, the IDs into `joined`. Returns what a revision gives up."""
-    claim, row = fields(decision.proposal), decision.row
+    claim, row, base = fields(decision.proposal), decision.row, decision.base
     linked = {link.target for link in decision.links}
     said: dict[str, Any] = {
         "basis": "inferred", "reasoning": claim.reasoning, "confidence": claim.confidence}
     for one in decision.entities:
+        known, given = (None, None) if one.refused else await entities_called(conn, row, one)
+        if one.kept and not known and base and await is_about_things(conn, base):
+            continue  # It may be linked by its ID, under a name that this place does not have.
         ids = joined.setdefault(one.name, [])
         if one.refused:
             continue
-        known, given = await entities_called(conn, row, one)
         if known and not known.thing:
             continue
         ends = [(end.id, InputScope(end.exposure, Lineage.from_json(end.lineage)))
@@ -457,8 +464,8 @@ async def _join_entities(
             for id_, scope in ends if id_ not in linked], {row.id: row.kind})
         ids.extend(id_ for id_, _ in ends if id_ not in ids)
         linked.update(ids)
-    if isinstance(claim, CreateClaim) and decision.base is not None:
-        return await links_given_up(conn, claim, decision.base, linked)
+    if isinstance(claim, CreateClaim) and base is not None:
+        return await links_given_up(conn, claim, base, linked)
     return ()
 
 

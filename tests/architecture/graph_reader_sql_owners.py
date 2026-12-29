@@ -257,6 +257,7 @@ WRITE_SQL_OWNERS = {
     # given by a shown ID, and what the version before it was about. Of these the ID is told.
     ("nora.memory.adapters.named_entities", "entities_called"),
     ("nora.memory.adapters.named_entities", "links_given_up"),
+    ("nora.memory.adapters.named_entities", "is_about_things"),
     # The operator's counts of group rooms: only which rooms and which accounts of Nora, no row.
     ("nora.app.recognition_check", "_chats"),
     # The operator's exposure repair: the ids, links and scopes it decides from, and the links it
