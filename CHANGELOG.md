@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.83](https://github.com/mikeng-io/nora/compare/v8.0.82...v8.0.83) (2026-12-29)
+
+
+### Maintenance
+
+* **memory:** give talks and pictures their edges by the store part ([9109f35](https://github.com/mikeng-io/nora/commit/9109f357a4b655a1db6dab57da90508bf9e312b6))
+
 ## [8.0.82](https://github.com/mikeng-io/nora/compare/v8.0.81...v8.0.82) (2026-12-28)
 
 
