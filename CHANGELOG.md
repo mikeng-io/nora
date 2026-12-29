@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.89](https://github.com/mikeng-io/nora/compare/v8.0.88...v8.0.89) (2026-12-29)
+
+
+### Bug Fixes
+
+* **deps:** a time limit is no longer lost while a connection comes up ([a37f808](https://github.com/mikeng-io/nora/commit/a37f8089ad4f2fa0b6238ae34c0e49815021b025))
+
 ## [8.0.88](https://github.com/mikeng-io/nora/compare/v8.0.87...v8.0.88) (2026-12-29)
 
 
