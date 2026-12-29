@@ -108,7 +108,6 @@ class _EngineRetrieval:
         self._model = model
         self._claim_keys: set[str] = set()
         self._identity_seeds: set[str] = set()
-        self._context_read = False
 
     @property
     def left_out(self) -> str | None:
@@ -256,7 +255,7 @@ class _EngineRetrieval:
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
         try:
-            self._context_read = True
+            self._read.context = True
             return await claim_seeds(self._read, subjects, self._bounds.rows)
         except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError) as exc:
             raise RetrievalUnavailableError("claims_read_unavailable") from exc
@@ -301,7 +300,7 @@ class _EngineRetrieval:
     async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
         cause = _cause(result)
         rows = result.values
-        if self._context_read:
+        if self._read.context:
             members = tuple(row.graph_id for row in rows if row.source == "messages")
             try:
                 exchanges = await exchange_rows(self._read, members)

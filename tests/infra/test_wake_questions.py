@@ -152,6 +152,7 @@ async def test_an_earlier_talk_about_the_same_thing_is_shown_without_a_link_to_i
     result = await _wake(home)
     related = next(b for b in result.blocks if b.name == "connected_records")
     assert "earlier" in result.shown and "the oven door was loose" in str(related.body)
+    assert f"{OTHER}: “" in str(related.body), "who said it"
 
 
 @pytest.mark.parametrize("why", ["other unit", "private", "hidden", "forgotten"])
