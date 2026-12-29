@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.94](https://github.com/mikeng-io/nora/compare/v8.0.93...v8.0.94) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** the lesson check asks without a form its model may not offer ([cfffea3](https://github.com/mikeng-io/nora/commit/cfffea3fdee9cc351ca6f98269eecc4a5ca201d4))
+
 ## [8.0.93](https://github.com/mikeng-io/nora/compare/v8.0.92...v8.0.93) (2026-12-29)
 
 
