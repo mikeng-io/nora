@@ -13,10 +13,11 @@ import pytest
 import yaml
 
 from evals.stories import corpora
-from evals.story_stimulus import outside_bytes
+from evals.story_stimulus import outside_bytes, outside_of
 from nora.domain.presence import WireState
 from nora.subject.story import StoryError, load_story
 from nora.subject.story_places import STILL_MS, Looks, Phones
+from nora.subject.story_unit import bridge_files
 from tests.fixtures.story_pair import EVENTS, MARK, STORY, write_pair
 
 
@@ -91,8 +92,10 @@ def test_an_event_that_breaks_the_form_is_named_with_its_line(story, change, ref
     (lambda d: d["people"]["lou"]["accounts"].clear(), "lou has no signal account"),
     (lambda d: d["people"]["lou"]["accounts"].update(signal="lou"), "is no account id"),
     (lambda d: d["people"]["lou"]["accounts"].update(signal="+85200000001"), "kai's account too"),
-    (lambda d: d["decisions"]["rain"].update(watch_until="2026-11-20T11:00:00+08:00"),
+    (lambda d: d["decisions"]["d1"].update(watch_until="2026-11-20T11:00:00+08:00"),
      "must be starts < live_until < watch_until <= ends"),
+    (lambda d: d["decisions"].update(rain=d["decisions"].pop("d1")),
+     "decisions.rain: must be named d1, d2 and so on"),
     (lambda d: d.update(timezone="UTC"), "timezone: must be Asia/Hong_Kong"),
     (lambda d: d.update(case="x"), "has the unknown case"),
 ])
@@ -110,10 +113,22 @@ def test_the_digest_covers_what_is_played_and_nothing_else(story, tmp_path):
     assert story().digest != before
 
 
+def test_a_story_is_played_from_the_bytes_that_were_read_once(story, tmp_path):
+    images = tmp_path / "pair" / "images"
+    images.mkdir()
+    picture = b"\x89PNG\r\n\x1a\nread first"
+    (images / "m3.png").write_bytes(picture)
+    told = story(events=_set("m3", picture={"description": "a", "file": "images/m3.png"}))
+    (images / "m3.png").write_bytes(picture + b" and changed")
+    (tmp_path / "pair" / "outside.yaml").write_text("[]")
+    assert bridge_files(told)["m3"] == picture
+    assert len(outside_of(told).entries) == 1
+
+
 def test_each_state_is_made_once_and_goes_on_from_the_one_before(story):
     """Two decisions of one time share a case, two of one state share the state."""
-    times = {"early": ("10:30", "11:00"), "late": ("11:50", "12:30"), "same": ("11:50", "12:30"),
-             "longer": ("11:50", "14:00")}
+    times = {"d1": ("10:30", "11:00"), "d2": ("11:50", "12:30"), "d3": ("11:50", "12:30"),
+             "d4": ("11:50", "14:00")}
     told = story(head=lambda d: d.update(decisions={
         key: {"case": key, "live_until": f"2026-11-20T{live}:00+08:00",
               "watch_until": f"2026-11-20T{watch}:00+08:00"}
@@ -127,7 +142,7 @@ def test_each_state_is_made_once_and_goes_on_from_the_one_before(story):
     assert second["from_checkpoint"] == states[0] != states[1]
     assert second["anchor"]["before_ms"] == _ms("2026-11-20T10:30:00+08:00")
     assert {case["id"]: case["from_checkpoint"] for case in tried["cases"]} == {
-        "pair-early": states[0], "pair-late-same": states[1], "pair-longer": states[1]}
+        "pair-d1": states[0], "pair-d2-d3": states[1], "pair-d4": states[1]}
     other = corpora(told, build="b" * 40, k=3)["pair-live"]["cases"][0]["stimuli"][0]
     assert other["checkpoint"] != states[0]  # another build of Nora lives it anew
 

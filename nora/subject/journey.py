@@ -258,7 +258,7 @@ class JourneyDriver:
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
         event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg,
-                                          behind=behind)
+                                          **({"behind": behind} if behind else {}))
         admitted = dict(event)
         if event["state"] == "intentional_skip":
             admitted["outcome"] = DECLINED_AT_ADMISSION

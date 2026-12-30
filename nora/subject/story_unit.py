@@ -128,7 +128,7 @@ def platforms(story: Story) -> frozenset[str]:
 def picture_bytes(event: Event) -> bytes:
     """The bytes the bridge holds: the story's file, or a small picture made of the description."""
     if event.file is not None:
-        return event.file.read_bytes()
+        return event.file
     pixels = b"".join(_digest(given(event.description), str(row)) for row in range(6))
     out = BytesIO()
     Image.frombytes("RGB", (8, 8), pixels).save(out, format="PNG")

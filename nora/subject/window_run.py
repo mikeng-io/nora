@@ -391,7 +391,7 @@ async def run_window(
 ) -> WindowRun:
     """Advance `(since, until]` admission-by-admission through the real wake poller. `stop` is read
     after every drain and raises `WindowStopped` with no wake in flight. `on_the_way` brings in what
-    happens up to each jump. The unit `goes_on` after `until`: a later try is no failure."""
+    happens up to each jump. The unit `goes_on` after `until`: `left_undone` tells what stays."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     clock.begin_window(until)
@@ -426,7 +426,7 @@ async def run_window(
                     await _proactive_state(engine, unit, until, opening_proactive)
                     if heartbeat_on else (False, False, None)
                 )
-                if proactive_parked and not goes_on:
+                if proactive_parked:
                     raise WindowFailedError("window proactive claim parked",
                                         "graph_stimulus_claim claimant=proactive state=parked")
                 if proactive_busy:
@@ -436,11 +436,8 @@ async def run_window(
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
-                if not goes_on:
+                if not (goes_on and step.status == "stranded"):
                     _refuse_wake_step(step.status)
-                elif step.status == "parked":  # Given up after its tries, as in a running Nora.
-                    opening_wake = (await _opening_state(engine, unit))[0]
-                    continue
                 if step.status == "busy":
                     owner = "graph_stimulus_claim claimant=wake state=claimed"
                     await asyncio.sleep(0.02)
@@ -494,6 +491,32 @@ async def run_window(
         unit=unit, since=since, until=until, wakes=wakes,
         unclaimed_context=unclaimed_context,
     )
+
+
+async def left_undone(
+    driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
+) -> tuple[str, ...]:
+    """What she owed by `until` and has not done, by the database and her own rules. `since` anchors
+    the poller's grid. An item that a closed pass left for the next is none: that pass ended."""
+    unit, poller = driver.subject.unit, driver.subject.deps.wake_poller
+    last_tick = _last_poller_tick(since, until, driver.subject.cfg.cognition.tick_seconds)
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with driver.engine.connect() as conn:
+        rows = (await conn.execute(sa.select(c.claimant, c.state, c.pass_id).where(
+            c.unit == unit).distinct())).all()
+    closed = {row.pass_id for row in rows if row.state == "closed"}
+    undone = {f"{row.claimant} {row.state}" for row in rows if row.state != "closed"
+              and not (row.state == "released" and row.pass_id in closed)}
+    step = await poller.next_window_step(unit, clock(), until, claim_until=last_tick)
+    if step.status not in ("done", "stranded"):
+        undone.add(f"wake {step.status}")
+    review = await poller.next_review_step(unit, clock(), last_tick)
+    if review is not None and review[1] == "review_stranded":
+        undone.add("review released")
+    if driver.subject.cfg.heartbeat.enabled and (
+            await _proactive_state(driver.engine, unit, until, frozenset()))[2] is not None:
+        undone.add("proactive due")
+    return tuple(sorted(undone))
 
 
 async def unit_room_scope(

@@ -26,6 +26,8 @@ _OFFSET = timedelta(hours=8)
 _INSTANT = re.compile(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+08:00")
 _KEY = re.compile(r"[a-z][a-z0-9_-]*")
 _ID = re.compile(r"[A-Za-z0-9_-]{1,64}")
+#: A decision's key stands in case ids and evidence, where a word would tell what it is about.
+_DECISION = re.compile(r"d[1-9]\d*")
 _PNG = b"\x89PNG\r\n\x1a\n"
 PLATFORMS = frozenset({"signal", "whatsapp", "discord"})
 #: The kind of identifier an account id is, by its form, on each platform a person can be on.
@@ -96,7 +98,8 @@ class Event:
     mentions: tuple[str, ...] = ()
     link: tuple[str, str] | None = None
     description: str | None = None
-    file: Path | None = None
+    #: The bytes of the story's own file.
+    file: bytes | None = field(default=None, repr=False)
     voice: str | None = None
     #: One place of a stay, both ends of a way, none of an offline span.
     places: tuple[Place, ...] = ()
@@ -117,7 +120,9 @@ class Story:
     rooms: Mapping[str, Room]
     decisions: Mapping[str, Decision]
     events: tuple[Event, ...]
-    #: Over every byte that is played, with the answers of the outside world.
+    #: What the outside world answers, as its file says it; empty where there is none.
+    outside: bytes = field(default=b"", repr=False)
+    #: Over every byte that is played. Each was read once, and is played from here.
     digest: str = field(default="")
 
     @cached_property
@@ -252,6 +257,7 @@ def _decisions(raw: Any, starts: datetime, ends: datetime) -> dict[str, Decision
     decisions = {}
     for key, value in _named(raw, "decisions").items():
         where = f"decisions.{key}"
+        _need(bool(_DECISION.fullmatch(key)), where, "must be named d1, d2 and so on")
         row = _table(value, ("case", "live_until", "watch_until"), where)
         _text(row["case"], f"{where}.case")
         live = _instant(row["live_until"], f"{where}.live_until")
@@ -282,7 +288,7 @@ def _link(value: Any, where: str) -> tuple[str, str]:
     return url, _text(row["title"], f"{where}.title")
 
 
-def _picture(value: Any, event: str, directory: Path, where: str) -> tuple[str, Path | None]:
+def _picture(value: Any, event: str, directory: Path, where: str) -> tuple[str, bytes | None]:
     row = _table(value, ("description", "file"), where)
     description = _text(row["description"], f"{where}.description")
     if row["file"] is None:
@@ -290,9 +296,9 @@ def _picture(value: Any, event: str, directory: Path, where: str) -> tuple[str, 
     _need(row["file"] == f"images/{event}.png", f"{where}.file",
           f"must be images/{event}.png or null")
     path = directory / "images" / f"{event}.png"
-    _need(path.is_file() and not path.is_symlink() and path.read_bytes()[:8] == _PNG,
-          f"{where}.file", "is no PNG file in the story")
-    return description, path
+    data = path.read_bytes() if path.is_file() and not path.is_symlink() else b""
+    _need(data[:8] == _PNG, f"{where}.file", "is no PNG file in the story")
+    return description, data
 
 
 class _Events:
@@ -447,8 +453,8 @@ def load_story(
     decisions = _decisions(row["decisions"], starts, ends)
     events = _Events(directory, people, rooms, ends).read(text.splitlines())
     digest = hashlib.sha256()
-    parts = [head, lines, *(event.file.read_bytes() for event in events if event.file)]
-    for part in (*parts, outside(directory) if outside is not None else b""):
+    answers = outside(directory) if outside is not None else b""
+    for part in (head, lines, *(event.file for event in events if event.file), answers):
         digest.update(hashlib.sha256(part).digest())
-    return Story(directory, name, starts, ends, people, rooms, decisions, events,
+    return Story(directory, name, starts, ends, people, rooms, decisions, events, answers,
                  digest.hexdigest())

@@ -12,18 +12,19 @@ from aiohttp import web
 
 from evals import runner_cli
 from evals.plan import SourceCut, plan_main
+from evals.story_stimulus import IN_A_STORY
 from tests.unit.test_eval_runner_cli import CUT_MS, declared_case, inputs_for  # noqa: F401
 
 
 class _FakeRequest:
-    def __init__(self, body: dict) -> None:
-        self._body = body
+    def __init__(self, body: dict, *, story: bool = False) -> None:
+        self._body, self.app = body, {IN_A_STORY: story}
 
     async def json(self) -> dict:
         return self._body
 
 
-async def test_offline_stub_ends_a_reflection_and_a_turn_and_refuses_other_calls() -> None:
+async def test_offline_reflection_stub_answers_wake_and_refuses_other_calls() -> None:
     wake_req = _FakeRequest({
         "tools": [{"function": {"name": "graph_commit"}}],
         "messages": [{"role": "user", "content": "<changes>pending</changes>"}],
@@ -34,19 +35,15 @@ async def test_offline_stub_ends_a_reflection_and_a_turn_and_refuses_other_calls
     assert resp.headers["x-omniroute-model"] == "offline-reflection-stub"
     assert b"Nothing to write." in resp.body and b"data: [DONE]" in resp.body
 
-    turn_req = _FakeRequest({
+    turn = {
         "tools": [{"function": {"name": "message_send"}}],
         "messages": [{"role": "user", "content": "hello"}],
-    })
-    turn = await runner_cli._offline_reflection_stub(turn_req)  # type: ignore[arg-type]
-    assert turn.status == 200
-
-    other_req = _FakeRequest({
-        "tools": [{"function": {"name": "generated_tool"}}],
-        "messages": [{"role": "user", "content": "hello"}],
-    })
+    }
     with pytest.raises(web.HTTPServiceUnavailable):
-        await runner_cli._offline_reflection_stub(other_req)  # type: ignore[arg-type]
+        await runner_cli._offline_reflection_stub(_FakeRequest(turn))  # type: ignore[arg-type]
+    told = await runner_cli._offline_reflection_stub(
+        _FakeRequest(turn, story=True))  # type: ignore[arg-type]
+    assert told.status == 200
 
 
 async def test_offline_stub_refuses_live_plan() -> None:

@@ -136,16 +136,20 @@ def _entry(number: int, row: Any) -> Entry:
 
 
 def read_outside(path: Path) -> tuple[Entry, ...]:
+    return outside_entries(path.read_bytes(), path.name)
+
+
+def outside_entries(data: bytes, name: str) -> tuple[Entry, ...]:
     """The entries of one `outside.yaml`; the first that is wrong is refused by its number."""
-    rows = yaml.safe_load(path.read_text(encoding="utf-8"))
+    rows = yaml.safe_load(data.decode("utf-8"))
     if not isinstance(rows, list):
-        raise ValueError(f"{path.name} must be a list of entries")
+        raise ValueError(f"{name} must be a list of entries")
     entries = []
     for number, row in enumerate(rows, 1):
         try:
             entries.append(_entry(number, row))
         except ValueError as exc:
-            raise ValueError(f"{path.name} entry {number}: {exc}") from None
+            raise ValueError(f"{name} entry {number}: {exc}") from None
     return tuple(entries)
 
 
@@ -269,7 +273,9 @@ class Outside:
         kind, key = ask.account
         entries = list(self._holding("instagram", now))
         if kind == "picture":  # the story describes its pictures; it has no file of them
-            return (entries[0], answers.DOWN) if entries else None
+            return next(((entry, answers.DOWN) for entry in entries
+                         if entry.state == "ok" and answers.has_picture(
+                             entry.handle, entry.answer, key)), None)
         if kind == "post":
             for entry in entries:
                 if entry.state == "ok":

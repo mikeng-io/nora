@@ -18,7 +18,7 @@ from aiohttp import web
 
 from evals.case import Case, Stimulus, World
 from evals.frontdoor import Settled
-from evals.outside import Outside, read_outside
+from evals.outside import Outside, outside_entries
 from nora.subject.decoder_admission import PinnedDecoders, decoders_admitted
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
@@ -31,6 +31,8 @@ from nora.subject.story_unit import bridge_files, heard, platforms
 MEDIA_KEY_ENV = "NORA_STORY_MEDIA_KEY"
 MEDIA_KEY = base64.b64encode(hashlib.sha256(b"invented pictures").digest()).decode()
 PLAYED = "story.lived"
+#: On the application of a trial's model: the trial plays a story.
+IN_A_STORY = web.AppKey("in_a_story", bool)
 _OUTSIDE = "outside.yaml"
 
 
@@ -57,8 +59,7 @@ def story_of(case: Case) -> Story | None:
 
 
 def outside_of(story: Story) -> Outside | None:
-    path = story.directory / _OUTSIDE
-    return Outside(read_outside(path)) if path.is_file() else None
+    return Outside(outside_entries(story.outside, _OUTSIDE)) if story.outside else None
 
 
 def world_of(case: Case) -> World:
@@ -113,10 +114,10 @@ def story_applications(story: Story | None) -> dict[str, web.Application]:
     return {"speech.stt.endpoint": app}
 
 
-def _receipt(lived: Lived, asked: datetime) -> dict[str, Any]:
+def _receipt(lived: Lived) -> dict[str, Any]:
     return {
         "since_ms": int(lived.since.timestamp() * 1000),
-        "until_ms": int(max(lived.until, asked).timestamp() * 1000),
+        "until_ms": int(lived.until.timestamp() * 1000),
         "turns": len(lived.admitted),
         "events": list(lived.admitted), "private_turns": list(lived.private_turns),
         "wakes": [{"pass_id": wake.pass_id, "at_ms": int(wake.claimed_at.timestamp() * 1000),
@@ -166,4 +167,4 @@ async def run_story_stimulus(
     lived = await player.play(until)
     written = json.loads(json.dumps(asdict(lived), default=str))
     evidence.record(PLAYED, stimulus_id=stimulus.id, **written)
-    return Settled("settled", _receipt(lived, until))
+    return Settled("settled", _receipt(lived))

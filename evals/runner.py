@@ -39,6 +39,7 @@ from evals.projection import UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import (
     MEDIA_INPUT_UNREACHABLE,
+    PLAYED_NOT_JUDGED,
     IndexCoverage,
     ReplaySource,
     checkpoint_source,
@@ -100,7 +101,7 @@ from nora.subject.sandbox_registration import (
     verify_saved_database_revision,
 )
 from nora.subject.sandbox_trial import verify_trial_cut
-from nora.subject.story_play import spare_compiling
+from nora.subject.story_play import prepare_story_database
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
 from nora.subject.window_run import unit_room_scope
@@ -362,9 +363,14 @@ class Runner:
                 if (trial.verdict != ERROR and trial.unmeasured is None
                         and media_gap(case, coverage)):
                     trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
+                if (trial.verdict == PASS and trial.unmeasured is None and not case.expect
+                        and story_of(case) is not None):
+                    trial = replace(trial, unmeasured=PLAYED_NOT_JUDGED)
                 skipped = tuple(dict.fromkeys((*declared_skipped, *not_replayed_kinds(events))))
                 trial = replace(trial, index_coverage=coverage, not_replayed=skipped)
                 result_payload: dict[str, Any] = {"verdict": trial.verdict, "error": trial.error}
+                if trial.unmeasured == PLAYED_NOT_JUDGED:
+                    result_payload["unmeasured"] = trial.unmeasured
                 if skipped:
                     result_payload["not_replayed"] = list(skipped)
                 evidence.result(result_payload)
@@ -497,7 +503,7 @@ class Runner:
         if self.prepared is None:
             await prepare_trial_write_clock(spec.database_url)
         if story_of(case) is not None:
-            await spare_compiling(spec.database_url)
+            await prepare_story_database(spec.database_url)
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
             revocation_authority_url=self._revocation_authority_url)))

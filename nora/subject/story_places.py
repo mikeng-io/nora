@@ -10,6 +10,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.analytics.composition import AnalyticsDependencies, build_rollup
@@ -17,6 +18,10 @@ from nora.domain.presence import WireState
 from nora.infra.life360 import CircleRead, Member, PlacesRead, ReadStatus
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.presence import PresenceStore
+from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
+from nora.infra.sql.projection_time import MAX_HOLD_MS
+from nora.infra.sql.schema_presence import PRESENCE_FIXES
+from nora.infra.sql.schema_rollup import ROLLUP_BUILD
 from nora.infra.sql.source_health import SqlSourceHealthLog
 from nora.presence.collector import CircleSpec, PresenceCollector
 from nora.subject.eval_evidence import EvidenceError
@@ -94,7 +99,10 @@ class Phones:
             arrived_ms=began if stay else None)
 
     async def read_circle(self, *, circle_id: str, now_ms: int) -> CircleRead:
-        return CircleRead(ReadStatus.OK, tuple(self.member(p, now_ms) for p in self._people))
+        return CircleRead(ReadStatus.OK, self.members(now_ms))
+
+    def members(self, at_ms: int) -> tuple[Member, ...]:
+        return tuple(self.member(person, at_ms) for person in self._people)
 
     async def read_places(self, *, circle_id: str, now_ms: int) -> PlacesRead:
         """Nobody in a story has saved a place in the app."""
@@ -137,8 +145,10 @@ class Whereabouts:
     def __init__(self, story: Story, cfg: Any, engine: AsyncEngine, registration: Any) -> None:
         circle = circle_id(story)
         self._circle = CircleSpec(circle, {phone_id(p.key): p.key for p in story.sharing})
+        self._phones, self._looks = Phones(story), Looks.of(story)
+        self._engine = engine
         self._collector = PresenceCollector(
-            client=Phones(story),  # type: ignore[arg-type]  # the client's two reads
+            client=self._phones,  # type: ignore[arg-type]  # the client's two reads
             store=PresenceStore(engine, registration=registration,
                                 aggregate_graph=SqlCognitiveGraph(engine)),
             circles=(self._circle,), cadence_seconds=MOVING_MS / 1000,
@@ -154,8 +164,36 @@ class Whereabouts:
         """One tick of the analytics process; a person it could not fold stops the story."""
         runner = self._analytics.runner
         if runner is None or (through_ms := await runner.projection_time()) is None:
-            return
+            raise EvidenceError("story: the analytics have nothing to fold")
         build_id = await runner.ensure_build(through_ms=through_ms)
         report = await runner.run(build_id=build_id, through_ms=through_ms)
         if report.failed:
             raise EvidenceError("story: the analytics could not fold everybody")
+
+    async def require_kept(self, until_ms: int) -> None:
+        """Every position the phones told before then stands in the database, with who was
+        reachable and who was not, and the last fold that was due took them up."""
+        at_ms = self._looks.between(self._looks.at_ms, -1, until_ms - 1)
+        told = [(member.life360_id, look, member) for look in at_ms
+                for member in self._phones.members(look)]
+        who = self._circle.members
+        fixes = {(who[phone], look, member.lat, member.lng)
+                 for phone, look, member in told if member.has_fix}
+        states, last = set(), dict[str, str]()
+        for phone, look, member in told:
+            if last.get(phone) != member.wire_state.value:
+                last[phone] = member.wire_state.value
+                states.add((who[phone], look, last[phone]))
+        folds_ms = self._looks.between(self._looks.folds_ms, -1, until_ms - 1)
+        f, m, b = PRESENCE_FIXES.c, PRESENCE_MEMBER_STATE.c, ROLLUP_BUILD.c
+        async with self._engine.connect() as conn:
+            kept = {tuple(row) for row in await conn.execute(
+                sa.select(f.person_id, f.ts, f.lat, f.lng))}
+            known = {tuple(row) for row in await conn.execute(
+                sa.select(m.person_id, m.at_ms, m.state))}
+            folded = await conn.scalar(sa.select(b.through_ms).where(b.status == "current"))
+        if kept != fixes or known != states:
+            raise EvidenceError("story: the positions on record are not those the phones told")
+        # The analytics wait that long for a source that is behind the others, such as a quiet room.
+        if folds_ms and (folded is None or folded < folds_ms[-1] - MAX_HOLD_MS):
+            raise EvidenceError("story: the positions were not folded")

@@ -8,6 +8,7 @@ from datetime import UTC, datetime, timedelta
 from textwrap import dedent, indent
 
 import pytest
+from yarl import URL
 
 from evals.outcome import PASS, UNKNOWN
 from evals.outside import outside_world
@@ -333,6 +334,16 @@ async def test_what_is_not_listed_is_a_recorded_gap_and_never_leaves(world, tmp_
         "not in outside.yaml: web_page «https://real.example/page»",
         "not in outside.yaml: instagram «somebody else»",
         "not in outside.yaml: place «Depot»", "not in outside.yaml: place «Yard»"}
+
+
+async def test_a_picture_is_down_by_the_entry_that_shows_it_and_a_gap_where_none_does(world):
+    outside = world(INSTAGRAM).outside
+
+    def answer(name):
+        return outside.answer("GET", URL(f"https://scontent.cdninstagram.com/outside/{name}"), b"")
+
+    assert answer("KilnOne")[0] == "outside:1"
+    assert answer("KilnTwo").startswith("not in outside.yaml: instagram")
 
 
 @pytest.mark.parametrize("asked,verdict", [("tram", PASS), ("ferry", UNKNOWN)])

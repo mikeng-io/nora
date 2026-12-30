@@ -115,21 +115,26 @@ what the outside world answers.
 - **One state for every arm.** The story is lived once up to each time of
   decision and the state is kept as a replay checkpoint, named by the story, the
   time and the build. Every arm and every repeat goes on from a fresh copy of it
-  to where watching ends. What happens at the very time of decision opens the
-  part that is tried.
+  to where watching ends. What happens at the very time of decision, a message
+  or a stay, opens the part that is tried. An answer still being written then
+  ends at that very time, and a kept state holds nothing of a later one.
 - **It knows no case.** What was written for the judge (which event belongs to
   which case, and what is right) is never opened by what plays the story, and
   the notes on people are dropped on reading.
-- **On record as played.** After each part, the messages Nora has on record must
-  be the ones played, in their order and with their words. Otherwise, and when a
-  message is declined at admission or a position is not kept, the trial is ERROR.
+- **Whole, or ERROR.** After each part the database is asked, not the calls that
+  wrote to it. The messages on record must be the ones played: in their order,
+  each by who said it, in the same words, with the words of a voice message.
+  Every position must be there and folded. Nothing that Nora's own rules owed by
+  then may be undone: a reflection that was put back must have closed since, and
+  one given up is a fault. No state is kept of a part that fails.
 - A picture without a file enters with its description as its reading; one with a
   file is read once, by the media model of a live plan, while the story is lived.
 - The outside answers from the story on the trial's own clock. What it does not
   answer is a gap of the world, never "nothing found".
 
-A trial's PASS says only that the story was played and she lived through it. What
-she did is in the evidence: what she wrote and in which room, her plans and
+A case that expects nothing is «played, not judged» in the receipt: the story was
+played whole and she lived through it, and its behavior is UNMEASURED. What she
+did is in the evidence: what she wrote and in which room, her plans and
 notes, the tools she asked and what they answered, tokens, and seconds per phase.
 
 ## What the evidence must connect

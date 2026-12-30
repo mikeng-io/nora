@@ -15,7 +15,7 @@ from collections import defaultdict
 from collections.abc import Callable, Coroutine, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +23,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
 from nora.domain.ports import Roster
-from nora.infra.sql.cognitive_graph_schema import (
-    CLAIM,
-    GRAPH_STIMULUS_CLAIM,
-    INTENTION,
-    REGISTRY,
-)
+from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.revisions import SqlRevisionStore
@@ -40,20 +35,24 @@ from nora.subject.obtain import SemanticClock
 from nora.subject.story import Event, Story, given
 from nora.subject.story_places import Looks, Whereabouts
 from nora.subject.story_private import PrivateRooms
+from nora.subject.story_readback import (
+    require_as_played,
+    require_nothing_later,
+    what_she_did,
+    written_ids,
+)
 from nora.subject.story_unit import (
     account_id,
-    address,
-    body,
     envelope,
     held_picture,
     platforms,
     room_id,
     unit_name,
 )
-from nora.subject.window_run import RecordedWake, has_poller_tick, run_window
+from nora.subject.window_run import RecordedWake, has_poller_tick, left_undone, run_window
+from nora.subject.write_clock import prepare_story_write_clock
 
 _READING_SECONDS = 180.0
-_MOMENT = timedelta(milliseconds=1)
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,7 +60,6 @@ class Lived:
     """What happened between two times of a story."""
 
     since: datetime
-    #: The clock when everything had settled: never before the asked end.
     until: datetime
     said: int
     looks: int
@@ -76,8 +74,6 @@ class Lived:
     sent: tuple[dict[str, Any], ...] = ()
     plans: tuple[dict[str, Any], ...] = ()
     notes: tuple[dict[str, Any], ...] = ()
-    #: What a reflection or a proactive turn has put back for another try, or given up.
-    undone: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass
@@ -110,8 +106,10 @@ async def require_empty(url: str) -> None:
         await engine.dispose()
 
 
-async def spare_compiling(url: str) -> None:
-    """On so little data, compiling a query takes longer than running it."""
+async def prepare_story_database(url: str) -> None:
+    """Every write is at the story's time. On so little data, compiling a query takes longer than
+    running it."""
+    await prepare_story_write_clock(url)
     engine = create_sql_engine(url, autocommit=True)
     try:
         async with engine.connect() as conn:
@@ -124,7 +122,8 @@ async def spare_compiling(url: str) -> None:
 class StoryPlayer:
     """Plays the events in `[since, until)`; whatever came before is in the database already.
 
-    What stands at the very time of a decision is what asks for it, so it opens the part after.
+    What stands at the very time of a decision is what asks for it, so it opens the part after,
+    and what Nora still does at the end is done at that very time.
     """
 
     def __init__(
@@ -160,8 +159,10 @@ class StoryPlayer:
         since = self._clock()
         self._origin = self._ticked = since
         self._clock.begin_window(since)  # so that it can resume at the first word
+        self._clock.end_at(until)
         since_ms, until_ms = self._ms(self._since), self._ms(until)
-        self._looked_ms = since_ms - 1
+        self._looked_ms, self._until_ms = since_ms - 1, until_ms
+        before = await written_ids(self._engine)
         with self._tally.timed("setup"):
             await self._set_up(since)
         said = [e for e in self._story.said if since_ms <= e.stamp_ms < until_ms]
@@ -184,7 +185,7 @@ class StoryPlayer:
                 else:
                     await self._say(event)
             await self._settle(None)
-            await self._live_until(until)
+            await self._live_until(until, ends=True)
             with self._tally.timed("search_index"):  # once, and not in every copy of this state
                 await self._index()
         finally:
@@ -192,17 +193,25 @@ class StoryPlayer:
                 task.cancel()
             await asyncio.gather(*self._answering, return_exceptions=True)
         with self._tally.timed("readback"):
-            await self._require_as_played(until_ms)
-            sent, plans, notes = await self._what_she_did(since)
-            undone = await self._undone()
+            await self._require_whole(until)
+            did = await what_she_did(self._engine, self._story, before)
         tally = self._tally
         return Lived(
-            since=since, until=max(until, self._clock()), said=len(said), looks=tally.looks,
+            since=since, until=until, said=len(said), looks=tally.looks,
             folds=tally.folds, admitted=tuple(tally.admitted),
             private_turns=tuple(tally.private_turns),
-            wakes=tuple(tally.wakes.values()), sent=sent, plans=plans, notes=notes,
-            undone=undone,
+            wakes=tuple(tally.wakes.values()), **did,
             seconds={phase: round(s, 3) for phase, s in tally.seconds.items()})
+
+    async def _require_whole(self, until: datetime) -> None:
+        """By the database: all was played, all that was due is done, and nothing is later."""
+        await require_as_played(self._engine, self._story, self._until_ms)
+        if self._whereabouts is not None:
+            await self._whereabouts.require_kept(self._until_ms)
+        if undone := await left_undone(
+                self._driver, self._clock, since=self._origin, until=until):
+            raise EvidenceError(f"story: she left undone: {', '.join(undone)}")
+        await require_nothing_later(self._engine, until)
 
     @staticmethod
     def _ms(at: datetime) -> int:
@@ -233,14 +242,14 @@ class StoryPlayer:
                 if event.kind == "picture" and event.stamp_ms < self._ms(self._since):
                     await self._deps.blobs.put(data=held_picture(event)[1])
 
-    async def _live_until(self, at: datetime) -> None:
-        """Let Nora do what is due before `at`, unless she is still answering by then."""
+    async def _live_until(self, at: datetime, *, ends: bool = False) -> None:
+        """Let Nora do what is due before `at`, or, until the part `ends`, answer beyond it."""
         await self._settle(at)
-        if self._answering or self._clock() >= at:
+        if self._answering or (self._clock() >= at and not ends):
             await self._look_until(at)
             return
         config = self._driver.subject.cfg.cognition
-        if not has_poller_tick(self._origin, self._ticked, at, config.tick_seconds):
+        if not ends and not has_poller_tick(self._origin, self._ticked, at, config.tick_seconds):
             self._clock.begin_window(at)
             await self._look_until(at)
             self._advance(at, "story")
@@ -261,7 +270,8 @@ class StoryPlayer:
         """Each look of the collector up to `at`, at its own time."""
         if self._whereabouts is None:
             return
-        until_ms = self._ms(at)
+        # A look at the very end of the part shows what begins then, and opens the next.
+        until_ms = min(self._ms(at), self._until_ms - 1)
         with self._tally.timed("places"):
             for look_ms in self._looks.between(self._looks.at_ms, self._looked_ms, until_ms):
                 self._clock.advance_to(datetime.fromtimestamp(look_ms / 1000, UTC))
@@ -347,50 +357,3 @@ class StoryPlayer:
         held = found.objects.get(digest)
         if held is None or not held.comprehended:
             raise EvidenceError("story: a picture was not read")
-
-    async def _require_as_played(self, until_ms: int) -> None:
-        """Nora must have on record what was said up to now: all of it, in order, and no more."""
-        m = MESSAGES.c
-        async with self._engine.connect() as conn:
-            held = (await conn.execute(sa.select(
-                m.ts, m.platform, m.conversation_id, m.body,
-            ).where(m.is_nora == 0).order_by(m.ts, m.platform, m.conversation_id))).all()
-        where = {room.key: address(self._story, room) for room in self._story.rooms.values()}
-        played = sorted((event.stamp_ms, *where[given(event.room)], body(event))
-                        for event in self._story.said if event.stamp_ms < until_ms)
-        if [tuple(row)[:3] for row in held] != [one[:3] for one in played]:
-            raise EvidenceError("story: what Nora has on record is not what was played")
-        if any(one[3] not in (row.body or "") for row, one in zip(held, played, strict=True)):
-            raise EvidenceError("story: a message is on record with other words")
-
-    async def _what_she_did(
-        self, since: datetime,
-    ) -> tuple[tuple[dict[str, Any], ...], tuple[dict[str, Any], ...], tuple[dict[str, Any], ...]]:
-        rooms = {address(self._story, room): room.key
-                 for room in self._story.rooms.values()}
-        m = MESSAGES.c
-        async with self._engine.connect() as conn:
-            sent = tuple({
-                "room": rooms.get((row.platform, row.conversation_id), "elsewhere"),
-                "at_ms": int(row.ts), "text": row.body, "delivery": row.delivery_status,
-            } for row in await conn.execute(sa.select(
-                m.platform, m.conversation_id, m.ts, m.body, m.delivery_status,
-            ).where(m.is_nora == 1, m.ts > self._ms(since)).order_by(m.ts, m.id)))
-            plans, notes = [tuple([dict(row) for row in (await conn.execute(
-                _written(table, since))).mappings()]) for table in (INTENTION, CLAIM)]
-        return sent, plans, notes
-
-
-    async def _undone(self) -> tuple[dict[str, Any], ...]:
-        c = GRAPH_STIMULUS_CLAIM.c
-        async with self._engine.connect() as conn:
-            return tuple([dict(row) for row in (await conn.execute(sa.select(
-                c.claimant, c.kind, c.graph_id, c.state, c.attempts,
-            ).where(c.state.in_(("released", "parked"))).order_by(c.claimed))).mappings()])
-
-
-def _written(table: sa.Table, since: datetime) -> sa.Select[Any]:
-    """The rows of one kind of the graph that she wrote since, without what is empty."""
-    kept = sa.func.jsonb_strip_nulls(sa.func.to_jsonb(sa.literal_column(f'"{table.name}"')))
-    return sa.select(kept.label("row")).select_from(table).where(
-        table.c.asserted_at > since - _MOMENT).order_by(table.c.asserted_at, table.c.id)

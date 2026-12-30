@@ -11,6 +11,7 @@ import subprocess
 from dataclasses import replace
 from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -18,23 +19,28 @@ import yaml
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from evals import runner as runner_module
+from evals import story_stimulus
 from evals.approvals import append_approval
 from evals.arm import _WAKE, REFLECTION
 from evals.case import load_corpus
-from evals.checkpoint import checkpoint_database, checkpoint_start
-from evals.outcome import ERROR, PASS
+from evals.checkpoint import checkpoint_database, checkpoint_start, read_checkpoint
+from evals.outcome import ERROR, PASS, UNMEASURED
 from evals.plan import plan_main
 from evals.runner import Runner
 from evals.runner_cli import OfflineRun, _offline_reflection_stub, run_main
 from evals.stories import corpora, story_main
 from evals.story_stimulus import outside_bytes
 from nora.domain.run_budget import RunBudget
+from nora.infra.life360 import CircleRead, ReadStatus
+from nora.infra.sql.presence import PresenceStore
 from nora.subject import story_play
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import _maintenance, sandbox_database
 from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 from nora.subject.story import load_story
+from nora.subject.story_places import Phones, Whereabouts
 from nora.subject.story_unit import identity_toml, policy_toml
 from tests.fixtures.story_pair import MARK, write_pair
 from tests.integration.subject.eval_runner_support import (
@@ -57,26 +63,34 @@ def _credentials(monkeypatch):
 
 
 @pytest.fixture
-async def empty(clean_pg_url, pg_template):
-    """The name of an empty migrated database; the states kept beside it go with it."""
+async def empty(clean_pg_url, pg_template, tmp_path):
+    """The name of an empty migrated database; the states this test keeps beside it go with it."""
     admin = create_async_engine(_maintenance(clean_pg_url), isolation_level="AUTOCOMMIT")
-    names = sa.text("SELECT datname FROM pg_database WHERE datname LIKE :kept")
-    kept = {"kept": checkpoint_database("story_").replace("_", r"\_") + "%"}
     try:
-        async with admin.connect() as conn:
-            before = set((await conn.execute(names, kept)).scalars())
         async with sandbox_database(clean_pg_url, template=pg_template) as url:
             yield make_url(url).database
+        kept = {name for corpus in tmp_path.rglob("*.yaml")
+                for name in re.findall(r"story_[0-9a-f]{24}", corpus.read_text())}
         async with admin.connect() as conn:
-            for name in set((await conn.execute(names, kept)).scalars()) - before:
-                await conn.execute(sa.text(f'DROP DATABASE "{name}" WITH (FORCE)'))
+            for name in kept:
+                await conn.execute(sa.text(
+                    f'DROP DATABASE IF EXISTS "{checkpoint_database(name)}" WITH (FORCE)'))
     finally:
         await admin.dispose()
 
 
-def _cases(tmp_path, *, k=1):
+def _cases(tmp_path, *, k=1, live_until=None, events=None):
     """The sample's cases as `evals story` writes them: the part that lives, and the one tried."""
-    story = load_story(write_pair(tmp_path / "told"), outside=outside_bytes)
+    told = write_pair(tmp_path / "told")
+    if live_until is not None:
+        head = told / "story.yaml"
+        head.write_text(head.read_text().replace(
+            'live_until: "2026-11-20T11:50:00+08:00"', f'live_until: "{live_until}"'))
+    if events is not None:
+        lines = [json.loads(line) for line in (told / "events.jsonl").read_text().splitlines()]
+        (told / "events.jsonl").write_text("".join(
+            json.dumps(row) + "\n" for row in events({row["id"]: row for row in lines})))
+    story = load_story(told, outside=outside_bytes)
     (tmp_path / "identity.toml").write_text(identity_toml(story))
     cases = []
     for name, corpus in corpora(story, build=tmp_path.name, k=k).items():
@@ -111,6 +125,11 @@ def _shown(request):
     return json.dumps(request["messages"], ensure_ascii=False)
 
 
+def _considered(request):
+    """The message that asked for the turn."""
+    return _shown(request).partition("<message_to_consider")[2]
+
+
 def _offered(request):
     return {tool["function"]["name"] for tool in request.get("tools", ())}
 
@@ -137,7 +156,8 @@ async def test_nora_reads_the_story_as_it_was_told_and_none_of_our_marks(
 
     runner = _runner(tmp_path, story, clean_pg_url, empty, model, example_config_path)
     with evidence_run(tmp_path) as evidence:
-        assert (await runner.run(lived)).verdict == PASS
+        first_trial = await runner.run(lived)
+        assert first_trial.verdict == PASS, first_trial.error
         first = len(requests)
         trial = await runner.run(tried)
         assert (trial.verdict, trial.error) == (PASS, None)
@@ -163,55 +183,159 @@ async def test_nora_reads_the_story_as_it_was_told_and_none_of_our_marks(
     assert story.by_id["m3"].description in said[2]
     for request in requests:
         assert MARK not in json.dumps(request, ensure_ascii=False)
-    # Lou said it to Nora alone: no turn in the shared room is shown it.
+    # Lou said it to Nora alone: that turn remembers the shared room, and none there is shown it.
     turns = [request for request in group if "<changes" not in _shown(request)]
+    alone = [request for request in turns if IN_PRIVATE in _considered(request)]
+    turns = [request for request in turns if request not in alone]
+    assert alone
     assert turns and all(IN_PRIVATE not in _shown(request) for request in turns)
     # Kai's stay and way reached her as her own analytics made them of the positions.
     assert any("Trip_began" in _shown(request) for request in requests)
 
 
-async def test_a_story_that_is_not_on_record_as_played_measures_nothing(
-    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
+def _said_otherwise(monkeypatch, **change):
+    """m2 reaches Nora otherwise than the story has it."""
+    told = story_play.envelope
+    monkeypatch.setattr(story_play, "envelope", lambda story, event, **known: told(
+        story, replace(event, **change) if event.id == "m2" else event, **known))
+
+
+def _after_her_day(monkeypatch, statement, *, times=99):
+    """The database is changed so after the first `times` that Nora was left to herself."""
+    real, done = story_play.run_window, []
+
+    async def then(driver, clock, **asked):
+        run = await real(driver, clock, **asked)
+        if run.wakes and len(done) < times:
+            done.append(run)
+            async with driver.engine.begin() as conn:
+                await conn.execute(sa.text(statement))
+        return run
+
+    monkeypatch.setattr(story_play, "run_window", then)
+
+
+def _she_never_wakes(monkeypatch):
+    async def nothing(_driver, clock, *, until, advance, on_the_way, **_asked):
+        clock.begin_window(until)
+        await on_the_way(until)
+        if until > clock():
+            advance(until, "window_end")
+        return SimpleNamespace(wakes=())
+
+    monkeypatch.setattr(story_play, "run_window", nothing)
+
+
+async def _loses(self, *, fix):
+    return False
+
+
+def _nobody_is_seen_once(monkeypatch):
+    real, looks = Phones.read_circle, []
+
+    async def read(self, *, circle_id, now_ms):
+        looks.append(now_ms)
+        return (CircleRead(ReadStatus.OK, ()) if len(looks) == 3
+                else await real(self, circle_id=circle_id, now_ms=now_ms))
+
+    monkeypatch.setattr(Phones, "read_circle", read)
+
+
+async def _folds_nothing(self):
+    return None
+
+
+async def _leaves_the_real_time(_url):
+    return None
+
+
+_PUT_BACK = "UPDATE graph_stimulus_claim SET state = '{}' WHERE claimant = 'wake'"
+
+
+@pytest.mark.parametrize(("fault", "why"), [
+    (lambda m: _said_otherwise(m, text="no"), "m2 is on record with other words"),
+    (lambda m: _said_otherwise(m, text="yes, one o'clock. Or two"),
+     "m2 is on record with other words"),
+    (lambda m: _said_otherwise(m, who="kai"), "m2 is on record as said by somebody else"),
+    (lambda m: m.setattr(story_stimulus, "heard", lambda *_: "something else"),
+     "the voice of m4 was not heard"),
+    (lambda m: _after_her_day(m, _PUT_BACK.format("released")), "left undone: wake released"),
+    (lambda m: _after_her_day(m, _PUT_BACK.format("parked")), "wake parked"),
+    (_she_never_wakes, "left undone: wake advance"),
+    (lambda m: m.setattr(PresenceStore, "record_fix", _loses), "positions on record are not"),
+    (_nobody_is_seen_once, "positions on record are not"),
+    (lambda m: m.setattr(Whereabouts, "fold", _folds_nothing), "were not folded"),
+    (lambda m: m.setattr(runner_module, "prepare_story_database", _leaves_the_real_time),
+     "of a time after the part's end"),
+], ids=["other words", "more words", "another speaker", "voice not heard", "put back", "given up",
+        "never woke", "position lost", "nobody seen", "not folded", "real time"])
+async def test_a_part_that_was_not_lived_whole_is_an_error_and_keeps_no_state(
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch, fault, why,
 ):
     story, (lived, _) = _cases(tmp_path)
-    told = story_play.envelope
-
-    def other_words(story, event, **known):
-        one = told(story, event, **known)
-        return one if event.id != "m2" else told(
-            story, replace(event, text="no"), **known)
-
-    monkeypatch.setattr(story_play, "envelope", other_words)
+    fault(monkeypatch)
     with evidence_run(tmp_path):
         trial = await _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
                               example_config_path).run(lived)
-    assert trial.verdict == ERROR
-    assert "on record with other words" in (trial.error or "")
+    assert trial.verdict == ERROR and why in (trial.error or ""), trial.error
+    with pytest.raises(EvidenceError, match="not found"):
+        await read_checkpoint(clean_pg_url, lived.stimuli[0].checkpoint)
 
 
-async def test_she_lives_on_after_a_reflection_gave_something_up(
+async def test_what_was_put_back_once_and_taken_up_again_is_no_fault(
     empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
 ):
-    """A claim given up after its tries ends a recorded window; a running Nora sets it aside."""
     story, (lived, _) = _cases(tmp_path)
-    real = story_play.run_window
-
-    async def gives_up(driver, clock, *, on_the_way, **asked):
-        async def then(at):
-            await on_the_way(at)
-            async with driver.engine.begin() as conn:
-                await conn.execute(sa.text(
-                    "UPDATE graph_stimulus_claim SET state = 'parked' "
-                    "WHERE claimant = 'wake' AND state = 'closed'"))
-        return await real(driver, clock, on_the_way=then, **asked)
-
-    monkeypatch.setattr(story_play, "run_window", gives_up)
-    with evidence_run(tmp_path) as evidence:
+    _after_her_day(monkeypatch, _PUT_BACK.format("released"), times=1)
+    with evidence_run(tmp_path):
         trial = await _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
                               example_config_path).run(lived)
-        [played] = [row for row in read_events(evidence.path) if row["kind"] == "story.lived"]
-    assert (trial.verdict, trial.error) == (PASS, None)
-    assert {row["state"] for row in played["undone"]} == {"parked"}
+    assert trial.verdict == PASS, trial.error
+
+
+async def test_a_state_ends_at_its_cut_and_what_begins_there_opens_the_next(
+    empty, clean_pg_url, tmp_path, example_config_path,
+):
+    """Kai is at the pier from the very second of the cut, while Nora still answers the message of
+    the second before."""
+    cut = "2026-11-20T11:40:01+08:00"
+
+    def moved(events):
+        events["p2"]["until"] = events["p3"]["at"] = cut
+        order = ("p1", "m1", "m2", "d1", "p2", "m3", "p3", "m4", "m5")
+        return [events[key] for key in order]
+
+    story, (lived, tried) = _cases(tmp_path, live_until=cut, events=moved)
+    cut_ms = int(datetime.fromisoformat(cut).timestamp() * 1000)
+    asked = []
+
+    async def slow(request):
+        shown = _shown(await request.json())
+        if story.by_id["m3"].description in shown and "<changes" not in shown and not asked:
+            asked.append(shown)
+            await asyncio.sleep(2)
+        return await _offline_reflection_stub(request)
+
+    runner = _runner(tmp_path, story, clean_pg_url, empty, slow, example_config_path)
+    seen = sa.text("SELECT max(ts), count(*) FILTER (WHERE ts = :cut) FROM presence_fixes")
+    with evidence_run(tmp_path) as evidence:
+        trial = await runner.run(lived)
+        assert trial.verdict == PASS, trial.error
+        kept = make_url(clean_pg_url).set(
+            database=checkpoint_database(lived.stimuli[0].checkpoint))
+        engine = create_async_engine(kept)
+        try:
+            async with engine.connect() as conn:
+                assert (await conn.execute(seen, {"cut": cut_ms})).one()[0] < cut_ms
+        finally:
+            await engine.dispose()
+        trial = await runner.run(tried)
+        assert trial.verdict == PASS, trial.error
+        parts = [row for row in read_events(evidence.path) if row["kind"] == "story.lived"]
+    assert asked
+    assert (await read_checkpoint(clean_pg_url, tried.from_checkpoint)).instant_ms == cut_ms
+    assert datetime.fromisoformat(parts[0]["until"]) == datetime.fromisoformat(cut)
+    assert parts[1]["looks"] > 0
 
 
 async def test_two_arms_and_their_repeats_go_on_from_one_kept_state(
@@ -253,6 +377,8 @@ async def test_two_arms_and_their_repeats_go_on_from_one_kept_state(
     assert code == 0, capsys.readouterr()
     lived, *tried = trials
     assert (lived["corpus"], len(tried)) == ("pair-live", 2)
+    assert {(row["execution"], row["validity"], row["behavior"], row["validity_reason"])
+            for row in trials} == {(PASS, PASS, UNMEASURED, "played, not judged")}
     code, other = await go("pair", "--reflection-instruction", str(changed))
     assert code == 0, capsys.readouterr()
     assert len({row["checkpoint"]["generation"] for row in (*tried, *other)}) == 1

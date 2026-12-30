@@ -42,7 +42,7 @@ rooms:
   table: {{platform: signal, kind: group, title: Kai and Lou, people: [kai, lou]}}
   dm_lou: {{platform: signal, kind: direct, title: Lou and Nora, people: [lou]}}
 decisions:
-  rain:
+  d1:
     case: {MARK}-case
     live_until: "2026-11-20T11:50:00+08:00"
     watch_until: "2026-11-20T12:30:00+08:00"

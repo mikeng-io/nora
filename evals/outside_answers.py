@@ -430,6 +430,12 @@ def _code(handle: str, item: dict[str, Any]) -> str:
     return str(item.get("code") or f"P{_digest(f'{handle} {_seconds(_at(item))}') % 10**10:010}")
 
 
+def has_picture(handle: str, answer: Any, path: str) -> bool:
+    """Whether one of the account's posts or stories shows the picture at this path."""
+    return any(URL(_picture(_code(handle, item))).path == path
+               for item in (*answer.get("posts", ()), *answer.get("stories", ())))
+
+
 def _posts(answer: Any, now: datetime) -> list[dict[str, Any]]:
     """What is posted by now, the newest first."""
     return sorted((item for item in answer.get("posts", ()) if _at(item) <= now),

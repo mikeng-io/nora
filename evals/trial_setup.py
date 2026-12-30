@@ -12,7 +12,7 @@ from aiohttp import web
 from evals import situation
 from evals.case import Case, Message
 from evals.projection import SEED_WRITTEN
-from evals.story_stimulus import story_applications, story_of, world_of
+from evals.story_stimulus import IN_A_STORY, story_applications, story_of, world_of
 from nora.subject.bridge_stubs import BridgeStubs, stub_services
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.obtain import Subject
@@ -98,6 +98,7 @@ def applications(
     model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
     if model is not None:
         llm = web.Application()
+        llm[IN_A_STORY] = story_of(case) is not None
         llm.router.add_post("/v1/chat/completions", model)
         apps.update(dict.fromkeys(model_paths, llm))
     elif set(model_paths).intersection(apps):
