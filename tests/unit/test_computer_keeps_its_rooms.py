@@ -27,7 +27,7 @@ from nora.agent.tool_deps import (
 from nora.agent.tools import build_tool_specs
 from nora.app.computer_queue import ComputerAdmission
 from nora.domain.computer import BrowseOutcome, computer_unit_scope
-from nora.domain.computer_context import ComputerContextCaps
+from nora.domain.computer_context import ComputerContextCaps, ComputerView
 from nora.domain.computer_rooms import work_rooms
 from nora.domain.lineage import PORTAL
 from nora.domain.models import NormalizedMessage, PersonRef
@@ -138,6 +138,10 @@ class World:
 
     async def block(self, key: str, *, there: Iterable[str] | None = None) -> str:
         """The computer block as the turn of a message in `key` carries it."""
+        block = render_computer(await self.view(key, there=there))
+        return "" if block is None else block.body.text
+
+    async def view(self, key: str, *, there: Iterable[str] | None = None) -> ComputerView | None:
         platform, policy = PORTAL if key == ANNA else "signal", self.policy()
         access = IdentityAccess.for_files(self.persons, policy)
         injection = TranscriptInjection(
@@ -150,8 +154,7 @@ class World:
                 conversation_type="dm" if platform == PORTAL else "group", timestamp=1,
                 body="hi", raw={}),
             decision=EngageDecision(True, "test"), tag_id="t"))
-        block = render_computer(got.computer)
-        return "" if block is None else block.body.text
+        return got.computer
 
     async def listed(self, key: str, **who: Any) -> list[str] | str:
         got = await self.tools(key, **who)["computer_session_list"]()
@@ -225,8 +228,10 @@ async def test_a_block_reads_the_same_whether_closed_work_is_there_or_not(monkey
         world.at += timedelta(hours=2)
         await world.tools(FRIENDS, "plan the trip")["computer_run"](command="ls trip")
         world.at += timedelta(hours=1)
-        await world.block(GAMES)
-        blocks.append((await world.block(FRIENDS),
+        if busy:
+            await world.block(GAMES)
+        view = await world.view(FRIENDS)
+        blocks.append((render_computer(view).body.text, view.revision,
                        await world.tools(FRIENDS)["computer_session_list"]()))
     assert blocks[0] == blocks[1]
     assert "running unknown" in blocks[0][0], "what runs may be another room's, so it is not said"
@@ -286,14 +291,11 @@ async def test_a_page_that_another_room_went_on_with_is_from_both(world):
 async def test_a_popup_is_from_the_rooms_of_the_page_that_opened_it(world):
     tab = await _work_in_games(world)
     [page] = world.rig.tabs.rows.values()
-    async with world.rig.manager.acquire(SCOPE, page.task_id):
-        world.rig.cdp.targets["popup"] = {
-            "url": "https://scores.example/more", "title": "", "openerId": page.target_id}
-        await world.rig.manager._reconcile(
-            SCOPE, await world.rig.runtime.binding(SCOPE), world.rig.cdp, world.at, owner=None)
+    world.rig.cdp.targets["popup"] = {
+        "url": "https://scores.example/more", "title": "", "openerId": page.target_id}
+    await world.tools(GAMES)["web_browse"](objective="go on", task=tab)
     popup = next(t for t in world.rig.tabs.rows.values() if t.via == "popup")
-    assert str(popup.task_id) == tab
-    assert set(popup.rooms) == set(world.rig.tabs.rows[page.id].rooms)
+    assert str(popup.task_id) == tab and popup.rooms == (f"signal:{GAMES}",)
 
 
 async def test_where_nobody_can_tell_who_is_here_it_is_unavailable_and_never_nothing(world):
@@ -339,3 +341,18 @@ async def test_the_sweep_and_the_cap_still_see_every_rooms_work(world):
         FRIENDS, GAMES}
     world.at += timedelta(hours=1)
     assert await world.rig.manager.sweep(now=NOW + timedelta(hours=1)) == 1
+
+
+async def test_a_row_that_a_store_should_not_have_found_is_kept_back(world, monkeypatch, caplog):
+    tab = await _work_in_games(world)
+    await world.tools(FRIENDS, "plan the trip")["computer_run"](command="ls trip")
+    everywhere = {f"signal:{FRIENDS}", f"signal:{GAMES}"}
+    for store, name in ((world.sessions, "for_scope"), (world.events, "for_scope"),
+                        (world.events, "for_session"), (world.rig.tabs, "for_rooms")):
+        real = getattr(store, name)
+        monkeypatch.setattr(store, name, lambda real=real, **asked: real(
+            **{**asked, "rooms": everywhere}))
+    block = await world.block(FRIENDS)
+    assert "ls trip" in block and "scor" not in block and tab not in block
+    assert await world.listed(FRIENDS) == ["plan the trip"]
+    assert "kept back" in caplog.text
