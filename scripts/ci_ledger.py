@@ -719,11 +719,7 @@ class GitHubReports:
         def noise_for(run_id: int) -> dict | None:
             nonlocal noise_index
             if noise_index is None:
-                try:
-                    noise_index = self._noise_artifacts()
-                except EVIDENCE_ERRORS as exc:
-                    print(f"known-red noise index unavailable: {exc}")
-                    noise_index = {}
+                noise_index = self._noise_artifacts()
             return noise_index.get(run_id)
 
         def collect(past_runs: Iterable[dict]) -> None:

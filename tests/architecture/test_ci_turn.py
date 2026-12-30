@@ -254,3 +254,22 @@ def test_the_newest_ci_run_answers_for_one_cancelled_before_it(
         runs[shas[2]][ci] = {"id": 2, "status": newest[0], "conclusion": newest[1]}
     monkeypatch.setattr(ci_plan, "_base_run", lambda repo, sha: runs[sha])
     assert ci_plan._release_verdict(repo, shas[2]) == code
+
+
+@pytest.mark.parametrize("workflow", ci_plan.ci_ledger.WORKFLOWS, ids=["ci", "complete"])
+@pytest.mark.parametrize(("conclusion", "code"), [
+    ("failure", ci_turn.BLOCKED), ("timed_out", ci_turn.BLOCKED),
+    ("startup_failure", ci_turn.BLOCKED), ("cancelled", 1), ("action_required", 1),
+])
+def test_only_a_run_that_ended_red_blocks_the_release_quietly(
+    tmp_path, monkeypatch, workflow, conclusion, code,
+):
+    done = {"id": 1, "status": "completed", "conclusion": "success"}
+    runs = {path: done | {"state": "executed", "shards_requested": True}
+            for path in ci_plan.ci_ledger.WORKFLOWS}
+    runs[workflow] |= {"conclusion": conclusion}
+    monkeypatch.setattr(ci_plan, "_git", lambda *_: "a" * 40)  # One commit, still master's tip.
+    monkeypatch.setattr(ci_plan, "_base_run", lambda *_: runs)
+    monkeypatch.setattr(ci_turn, "carried_by_a_newer_push", lambda *_: False)
+    assert ci_plan._release_verdict(tmp_path, "a" * 40) == code
+    assert not ci_turn.holds(lambda: code, ci_turn.EARLY)

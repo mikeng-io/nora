@@ -8,7 +8,8 @@ import zipfile
 
 import pytest
 
-from scripts import ci_ledger
+from scripts import ci_ledger, ci_plan
+from tests.architecture.test_ci_backend_acceptance import stage_complete_run
 from tests.architecture.test_ci_plan_ledger import (
     NAME,
     NODE,
@@ -145,3 +146,127 @@ def test_a_hosted_artifact_gives_the_same_attempts_as_its_download(tmp_path):
     attempts = ci_ledger.GitHubReports(tmp_path, REPO, gh).attempts(run)
     assert attempts == ci_ledger.downloaded_attempts(tmp_path, 1, sharded=True)
     assert [NODE in report.passed for report in attempts] == [False, True]
+
+
+def test_a_complete_run_is_green_when_its_failed_test_passes_the_retry(
+    tmp_path, monkeypatch, capsys,
+):
+    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
+    monkeypatch.setattr(ci_plan, "_escape_report", lambda *_: [])
+    shard = tmp_path / "backend-reports/backend-acceptance-shard-0-1"
+    (shard / "phase-0.xml").write_bytes(_xml({NAME: "failure"}))
+    (shard / "pytest-exit").write_text("1")
+    assert ci_plan.main() == 1
+    assert not (tmp_path / ci_ledger.NOISE_FILE).exists()
+    (shard / "retry-phase-0.xml").write_bytes(_xml({NAME: "passed"}))
+    (shard / "retry-exit").write_text("0")
+    assert ci_plan.main() == 0
+    assert f"- noise: {NODE!r}" in capsys.readouterr().out
+    assert json.loads((tmp_path / ci_ledger.NOISE_FILE).read_text()) == {"noise": [NODE]}
+
+
+def _history_runs() -> dict[int, dict]:
+    return {
+        run_id: _master_run(
+            id=run_id, path=ci_ledger.COMPLETE_WORKFLOW, event="push", conclusion="success",
+            created_at=f"2026-01-{run_id - 85:02}T00:00:00Z", head_sha=f"{run_id:040x}",
+            run_attempt=1,
+        )
+        for run_id in range(94, 101)
+    }
+
+
+def test_candidate_history_reads_older_first_attempt_retry_noise_from_summary_artifacts(tmp_path):
+    from scripts.ci_shards import SHARDS
+
+    runs, noisy = _history_runs(), {94, 95}
+    zips_requested, jobs_requested = [], []
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        assert repo == tmp_path and command == "api"
+        path, _, query = endpoint.removeprefix(f"repos/{REPO}/actions/").partition("?")
+        if path.startswith("workflows/"):
+            listed = list(runs.values()) if path == "workflows/complete.yml/runs" else []
+            return json.dumps([{"workflow_runs": listed}])
+        if path == "runs/100":
+            return json.dumps(runs[100])
+        if path == "artifacts" and query.startswith(f"name={ci_ledger.NOISE_ARTIFACT}-1&"):
+            assert "--slurp" in flags
+            return json.dumps([{"artifacts": [
+                {"id": 500 + rid, "name": f"{ci_ledger.NOISE_ARTIFACT}-1", "expired": False,
+                 "workflow_run": {"id": rid}}
+                for rid in sorted(noisy)
+            ]}])
+        resource, raw_id, action = path.split("/")
+        item_id = int(raw_id)
+        if resource == "runs" and action == "jobs":
+            jobs_requested.append(item_id)
+            return json.dumps({"jobs": [{"name": "complete-plan", "conclusion": "success"}]})
+        if resource == "runs" and action == "artifacts":
+            assert item_id in (99, 98), "older attempt-1 runs must not list shard artifacts"
+            return json.dumps([{"artifacts": [
+                {"id": item_id * 100 + i, "name": f"backend-acceptance-shard-{i}-1",
+                 "expired": False}
+                for i in range(SHARDS)
+            ]}])
+        assert resource == "artifacts" and action == "zip" and binary
+        zips_requested.append(item_id)
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            if 500 <= item_id < 600:
+                bundle.writestr(ci_ledger.NOISE_FILE, json.dumps({"noise": [NODE]}))
+            else:
+                bundle.writestr("phase-0.xml", _xml({f"{NAME}[{item_id}]": "passed"}))
+                bundle.writestr("pytest-exit", "0")
+        return archive.getvalue()
+
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
+    history = reports.candidate_history(
+        TODAY, 100, [ci_ledger.Results(passed={NODE})], {}, lambda _: {},
+    )
+    assert ci_ledger.candidates(history, {}, TODAY) == ([NODE], [])
+    assert jobs_requested == [99, 98, 95, 94]
+    assert [aid for aid in zips_requested if aid < 1000] == [595, 594]
+
+
+def test_unreadable_noise_index_leaves_candidate_history_unavailable(tmp_path):
+    from scripts.ci_shards import SHARDS
+
+    runs = _history_runs()
+
+    def gh(repo, command, endpoint, *flags, binary=False):
+        path, _, query = endpoint.removeprefix(f"repos/{REPO}/actions/").partition("?")
+        if path.startswith("workflows/"):
+            listed = list(runs.values()) if path == "workflows/complete.yml/runs" else []
+            return json.dumps([{"workflow_runs": listed}])
+        if path == "runs/100":
+            return json.dumps(runs[100])
+        if path == "artifacts" and query.startswith(f"name={ci_ledger.NOISE_ARTIFACT}-1&"):
+            raise RuntimeError("GitHub API 502")
+        resource, raw_id, action = path.split("/")
+        item_id = int(raw_id)
+        if resource == "runs" and action == "jobs":
+            return json.dumps({"jobs": [{"name": "complete-plan", "conclusion": "success"}]})
+        if resource == "runs" and action == "artifacts":
+            return json.dumps([{"artifacts": [
+                {"id": item_id * 100 + i, "name": f"backend-acceptance-shard-{i}-1",
+                 "expired": False}
+                for i in range(SHARDS)
+            ]}])
+        archive = io.BytesIO()
+        with zipfile.ZipFile(archive, "w") as bundle:
+            bundle.writestr("phase-0.xml", _xml({f"{NAME}[{item_id}]": "passed"}))
+            bundle.writestr("pytest-exit", "0")
+        return archive.getvalue()
+
+    reports = ci_ledger.GitHubReports(tmp_path, REPO, gh)
+    with pytest.raises(RuntimeError, match="GitHub API 502"):
+        reports.candidate_history(TODAY, 100, [ci_ledger.Results(passed={NODE})], {}, lambda _: {})
+
+
+@pytest.mark.parametrize("payload", [
+    b"{}", b'{"noise": "not-a-list"}', b'{"noise": ["invalid-node"]}', b'{"noise": [], "x": 1}',
+])
+def test_parse_noise_rejects_malformed_payloads(payload):
+    with pytest.raises(ValueError):
+        ci_ledger.parse_noise(payload)

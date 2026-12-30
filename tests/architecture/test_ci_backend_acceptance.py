@@ -329,6 +329,7 @@ def test_complete_workflow_triggers_permissions_and_bound():
     noise_upload = verdict["steps"][-1]
     assert noise_upload["uses"].startswith("actions/upload-artifact@")
     assert noise_upload["if"] == "${{ !cancelled() && hashFiles('backend-noise.json') != '' }}"
+    assert noise_upload["continue-on-error"] is True
     assert noise_upload["with"] == {
         "name": "backend-noise-${{ github.run_attempt }}",
         "path": "backend-noise.json",
