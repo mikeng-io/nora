@@ -752,6 +752,7 @@ async def project(
     facts: tuple[EvidenceItem, ...] = (),
     bind: Mapping[str, str | tuple[str, ...]] | None = None,
     span_cursor: tuple[int, int] | None = None,
+    read_by_judge: bool = True,
 ) -> TrialProjection:
     """Project a settled trial, or raise EvidenceError for an invalid measurement.
 
@@ -787,7 +788,8 @@ async def project(
         happened=happened + tuple(outcomes[:-1]), outcome=outcomes[-1], final=final,
         earlier=tuple(inputs[:-1]),
     )
-    projection = fit_projection(projection, sources)
+    if read_by_judge:  # The size limit is a judge's.
+        projection = fit_projection(projection, sources)
     return TrialProjection(
         **{part: getattr(projection, part) for part in PARTS},
         _sources=MappingProxyType(sources),

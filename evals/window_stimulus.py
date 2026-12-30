@@ -330,8 +330,11 @@ async def run_window_stimulus(
         "stimulus.started", stimulus_id=stimulus.id, input=declared,
         at_ms=driver.semantic_now_ms(),
     )
+    # What came before the cut stands in the saved state, with the triggers it raised at the time.
+    cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC) if index == 0 else since
     with clock.held():
-        marked = await mark_window(driver.engine, driver.subject, since=since, until=until)
+        marked = await mark_window(
+            driver.engine, driver.subject, since=max(since, cut), until=until)
     not_replayed = list(marked.not_replayed)
     evidence.record(
         "window.marked", stimulus_id=stimulus.id,
@@ -341,7 +344,7 @@ async def run_window_stimulus(
     cursor = evidence.cursor()
     run = await run_window(
         driver, clock, since=since, until=until, advance=advance,
-        timeout_seconds=timeout_seconds,
+        timeout_seconds=timeout_seconds, keep_unanswered=True,
     )
     closed_passes = tuple(wake.pass_id for wake in run.wakes if wake.state == "closed")
     receipt: dict[str, Any] = {
@@ -361,6 +364,10 @@ async def run_window_stimulus(
             for wake in run.wakes
         ],
         "unclaimed_context": run.unclaimed_context,
+        "given_back": [
+            {"pass_id": deed.pass_id, "trigger": deed.key[0], "state": deed.state}
+            for deed in run.given_back
+        ],
         "window_passes": list(closed_passes),
     }
     if window.item is not None:

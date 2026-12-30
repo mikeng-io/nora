@@ -43,24 +43,46 @@ _RESET_ON_CLONE = (
 )
 
 # The groups, servers and rooms stood in `policy.toml` before they had tables. The first start that
-# followed the file wrote them down in one transaction: they are older than their history says.
-FROM_FILE = ("managed_operation", "resource", "unit", "space", "room", "platform_address")
+# followed the file wrote them down in one operation: they are older than their history says.
+FROM_FILE = ("managed_operation", "resource", "unit", "space", "room", "platform_address",
+             "tool_permit")
 
 
 async def _keep_first_import(conn: AsyncConnection, at: datetime) -> None:
-    """Give back what that first write made, as it wrote it. What came later stays a birth."""
+    """Give back what that first operation made, as it wrote it. What came later stays a birth."""
     # The operation is dated at the cut: a row with a later date is taken for one of the future.
+    # An address names no operation: it is the first one's when written before the next.
     await conn.execute(sa.text("""
+        WITH first AS (
+            SELECT id::text AS id FROM managed_operation
+             WHERE kind = :followed ORDER BY created_at, id LIMIT 1
+        ), operations AS (
+            SELECT h.id AS written, h.image->>'id' = first.id AS is_first
+              FROM row_history h, first
+             WHERE h.table_name = 'managed_operation' AND h.op = 'insert'
+        ), made AS (
+            SELECT h.image->>'id' AS id FROM row_history h, first
+             WHERE h.table_name = 'resource' AND h.op = 'insert'
+               AND h.image->>'operation_id' = first.id
+        ), next AS (
+            SELECT min(written) AS written FROM operations
+             WHERE written > (SELECT written FROM operations WHERE is_first)
+        )
         UPDATE trial_delta d SET image = h.image || CASE d.table_name WHEN 'managed_operation'
                THEN jsonb_build_object('created_at', CAST(:at AS timestamptz),
                                        'updated_at', CAST(:at AS timestamptz))
                ELSE '{}' END
-          FROM row_history h, (SELECT min(created_at) AS at FROM managed_operation
-                                WHERE kind = :followed) first
+          FROM row_history h, first, next
          WHERE d.image IS NULL AND d.table_name = ANY(:tables)
            AND h.table_name = d.table_name AND h.row_key = d.row_key AND h.op = 'insert'
-           AND h.recorded_at BETWEEN first.at AND first.at + interval '10 seconds'
-           AND (d.table_name <> 'managed_operation' OR h.image->>'kind' = :followed)
+           AND CASE d.table_name
+               WHEN 'managed_operation' THEN h.image->>'id' = first.id
+               WHEN 'resource' THEN h.image->>'operation_id' = first.id
+               WHEN 'tool_permit' THEN h.image->>'operation_id' = first.id
+               WHEN 'platform_address' THEN h.id < COALESCE(next.written, h.id + 1)
+                    AND COALESCE(h.image->>'room_id', h.image->>'space_id')
+                        IN (SELECT id FROM made)
+               ELSE h.image->>'id' IN (SELECT id FROM made) END
     """), {"followed": FOLLOWED, "tables": list(FROM_FILE), "at": at})
 
 

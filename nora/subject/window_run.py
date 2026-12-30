@@ -61,6 +61,15 @@ class RecordedWake:
 
 
 @dataclass(frozen=True, slots=True)
+class GivenBack:
+    """A deed that a finished wake left unanswered: it waits for a later wake, or is parked."""
+
+    pass_id: str
+    key: tuple[str, str, str]
+    state: str
+
+
+@dataclass(frozen=True, slots=True)
 class WindowRun:
     """Completed window summary: wakes observed and legitimate unclaimed context."""
 
@@ -69,6 +78,7 @@ class WindowRun:
     until: datetime
     wakes: tuple[RecordedWake, ...]
     unclaimed_context: int
+    given_back: tuple[GivenBack, ...] = ()
 
 
 async def _opening_state(
@@ -136,6 +146,41 @@ async def _proactive_state(
         held = await memory.wire.held_intentions(conn, unit)
         next_due = min((at for graph_id, at in due if (unit, graph_id) not in held), default=None)
     return in_flight, parked, next_due
+
+
+async def _deeds_given_back(
+    engine: AsyncEngine, unit: str, opening_passes: frozenset[str],
+) -> tuple[tuple[GivenBack, ...], bool]:
+    """The deeds this window's finished wakes gave back, and whether anything else was."""
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with engine.connect() as conn:
+        rows = (await conn.execute(sa.select(
+            c.pass_id, c.kind, c.graph_id, c.occurrence, c.state,
+        ).where(
+            c.unit == unit, c.claimant == "wake", sa.or_(
+                c.state == "released",  # Whoever left it: none of it may go unsaid.
+                sa.and_(c.state.in_(("parked", "closed")),
+                        c.pass_id.not_in(sorted(opening_passes)))),
+        ).order_by(c.pass_id, c.kind, c.graph_id, c.occurrence))).all()
+    finished = {row.pass_id for row in rows if row.state == "closed"}
+    left = [row for row in rows if row.state != "closed"]
+    deeds = tuple(
+        GivenBack(row.pass_id, (row.kind, row.graph_id, row.occurrence), row.state)
+        for row in left if row.kind in DEED_STIMULI and row.pass_id in finished
+    )
+    return deeds, len(deeds) < len(left)
+
+
+async def _past_given_back(
+    engine: AsyncEngine, unit: str, opening_passes: frozenset[str], step: memory.WindowStep,
+) -> tuple[memory.WindowStep, frozenset[tuple[str, str, str]]]:
+    """The step when nothing but unanswered deeds holds it, and those of them that are parked."""
+    deeds, other = await _deeds_given_back(engine, unit, opening_passes)
+    if other or not deeds:
+        return step, frozenset()
+    if step.status == "stranded":
+        step = replace(step, status="done")
+    return step, frozenset(deed.key for deed in deeds if deed.state == "parked")
 
 
 async def _recorded_wakes(
@@ -344,6 +389,8 @@ async def _run_candidate(
 
 
 DEFAULT_MAX_WAKES = 100
+#: The triggers a wake must answer. One it leaves unanswered goes back, though the wake finished.
+DEED_STIMULI = frozenset({"leftovers", "job_outcome"})
 
 
 def _refuse_wake_step(status: str) -> None:
@@ -375,11 +422,21 @@ def _record_wakes(unit: str, wakes: Sequence[Any]) -> None:
             )
 
 
+def _record_given_back(unit: str, deeds: Sequence[GivenBack]) -> None:
+    if (evidence := current()) is not None:
+        for deed in deeds:
+            kind, graph_id, occurrence = deed.key
+            evidence.record(
+                "window.given_back", unit=unit, pass_id=deed.pass_id, trigger=kind,
+                graph_id=graph_id, occurrence=occurrence, state=deed.state,
+            )
+
+
 async def run_window(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
-    stop: Callable[[], bool] | None = None,
+    stop: Callable[[], bool] | None = None, keep_unanswered: bool = False,
 ) -> WindowRun:
     """Advance `(since, until]` admission-by-admission through the real wake poller.
 
@@ -430,6 +487,12 @@ async def run_window(
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
+                # Else what a finished wake left unanswered is the caller's to carry on.
+                if keep_unanswered and step.status in ("parked", "stranded"):
+                    step, parked = await _past_given_back(engine, unit, opening_passes, step)
+                    if parked - opening_wake:
+                        opening_wake |= parked
+                        continue
                 _refuse_wake_step(step.status)
                 if step.status == "busy":
                     owner = "graph_stimulus_claim claimant=wake state=claimed"
@@ -470,15 +533,21 @@ async def run_window(
                     raise EvidenceError("window ended with an unsettled due reminder")
                 unclaimed_context = step.unclaimed_context
                 break
-    except TimeoutError:
-        raise WindowFailedError("window exceeded wall-clock bound", owner) from None
+    except (TimeoutError, EvidenceError) as exc:
+        # What was played stays in the evidence, whatever ended the window.
+        _record_wakes(unit, await _recorded_wakes(engine, unit, opening_passes, hist_id))
+        if isinstance(exc, TimeoutError):
+            raise WindowFailedError("window exceeded wall-clock bound", owner) from None
+        raise
     wakes = await _recorded_wakes(engine, unit, opening_passes, hist_id)
+    _record_wakes(unit, wakes)
     if len(wakes) > max_wakes:
         raise EvidenceError("window exceeded wake count bound")
-    _record_wakes(unit, wakes)
+    given_back = (await _deeds_given_back(engine, unit, opening_passes))[0]
+    _record_given_back(unit, given_back)
     return WindowRun(
         unit=unit, since=since, until=until, wakes=wakes,
-        unclaimed_context=unclaimed_context,
+        unclaimed_context=unclaimed_context, given_back=given_back,
     )
 
 

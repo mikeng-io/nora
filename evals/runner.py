@@ -571,8 +571,7 @@ class Runner:
             subject, clock, policy, playback, seed_cursor = opened
             environment = bridge.environment
             assert environment is not None
-            # A called follow-up uses the bridge. It needs no competing background
-            # scheduler racing the window for the same room.
+            # A called follow-up uses the bridge: no scheduler may race the window for its room.
             driven = any(s.window is not None for s in case.stimuli) and all(
                 s.window is not None or s.message is not None for s in case.stimuli)
             driver = JourneyDriver(subject, driven=driven)
@@ -662,7 +661,8 @@ class Runner:
                     since_ms=settled.receipt["since_ms"], until_ms=until_ms) if is_window else ())
                 projection = await self._project(
                     driver, cursor, span.get_span_context(), boundary, scope, facts + room_facts,
-                    tags, trial_cursor if stimulus.wait in OWNER_WAITS else None, seconds=seconds)
+                    tags, trial_cursor if stimulus.wait in OWNER_WAITS else None, seconds=seconds,
+                    read_by_judge=bool(case.expect))
                 measured[stimulus.id] = Measured(
                     projection, now_ms, checks, is_window=is_window,
                     note_facts=await windows.judge_message_facts(
@@ -672,18 +672,18 @@ class Runner:
     async def _project(
         self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
         scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str | tuple[str, ...]],
-        span_cursor: tuple[int, int] | None = None, *, seconds: float | None = None,
+        span_cursor: tuple[int, int] | None = None, *, seconds: float, read_by_judge: bool,
     ) -> TrialProjection:
         """Project a settled stimulus; work rows settle just before their own spans end."""
         evidence = current()
         assert evidence is not None
-        async with asyncio.timeout(self.wait_seconds if seconds is None else seconds):
+        async with asyncio.timeout(seconds):
             while True:
                 try:
                     return await project(
                         evidence, cursor=cursor, root=root, engine=driver.engine,
                         boundary=boundary, effect_scope=scope, facts=facts, bind=bind,
-                        span_cursor=span_cursor)
+                        span_cursor=span_cursor, read_by_judge=read_by_judge)
                 except EvidenceError as exc:
                     if str(exc) != UNSETTLED_SPANS:
                         raise

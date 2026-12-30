@@ -271,6 +271,9 @@ async def test_unique_over_budget_evidence_is_rejected(tmp_path, clean_pg_url):
                 _settle(evidence, "message", "delivered", text="木" * 100_000)
             with pytest.raises(EvidenceError, match="projection exceeds the evidence budget"):
                 await _measure(evidence, cursor, root, engine, boundary)
+            # Where nothing is expected no judge reads it, and the limit is a judge's.
+            whole = await _measure(evidence, cursor, root, engine, boundary, read_by_judge=False)
+            assert whole.final.text == "木" * 100_000
     finally:
         await engine.dispose()
 

@@ -2910,6 +2910,18 @@
     "proof": "Reads the keys of the exact search rows updated in this batch to derive the inline prefix. The batch is used only by online preparation."
   },
   {
+    "module": "nora.subject.past_reflections",
+    "symbol": "closed_reflections",
+    "fingerprint": "77e56f5b7648f03932bd",
+    "count": 1,
+    "owner": "3d60b02d7ecdfdbafb84",
+    "tables": "graph_stimulus_claim",
+    "guard": "excused",
+    "excuse": "wake-bookkeeping",
+    "reachable_from": null,
+    "proof": "Lists the named unit's closed wake claims of a time span, by pass: pass name, claim time, state and trigger keys, to find the real reflections an evaluation replays; no row's words are read."
+  },
+  {
     "module": "nora.subject.sandbox",
     "symbol": "_transcript_at",
     "fingerprint": "43d11fa0f89f771fd8b0",
@@ -6135,9 +6147,9 @@
   {
     "module": "nora.subject.saved_state",
     "symbol": "_keep_first_import",
-    "fingerprint": "d46cf23f0081a6391e1f",
+    "fingerprint": "f61e3619a33ec4ee7a46",
     "count": 1,
-    "owner": "c114d059a6c16c4edd85",
+    "owner": "0790ed1f14e321ba3097",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",
