@@ -785,7 +785,11 @@ def test_release_verdict_follows_complete_push_evidence(
                           conclusion=outcome if status == "completed" else None)
         return json.dumps({"workflow_runs": [] if outcome == "missing" else [run]})
     monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
-    assert ci_plan.main() == {"success": 0, "pending": ci_plan.ci_turn.LATER}.get(verdict, 1)
+    ended_red = ("docs-over-red", "first-parent", "tip-red")  # In the others no run ended red.
+    failed = ci_plan.ci_turn.BLOCKED if request.node.callspec.id in ended_red else 1
+    assert ci_plan.main() == {
+        "success": 0, "pending": ci_plan.ci_turn.LATER, "failure": failed, "unavailable": 1,
+    }[verdict]
     output = capsys.readouterr()
     if verdict == "unavailable":
         assert f"on {tip} unavailable: GitHub API denied access" in output.err

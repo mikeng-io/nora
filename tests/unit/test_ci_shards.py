@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -136,3 +137,97 @@ def test_shard_ledger_imports_before_python_dependencies_are_installed():
         cwd=ROOT, capture_output=True, text=True, check=False,
     )
     assert result.returncode == 0, result.stderr
+
+
+FLAKY = "tests/unit/test_flaky.py"
+
+
+def _run_shard(root: Path, monkeypatch, again: str, count: int = 1) -> tuple[Path, list[dict]]:
+    """Run a generated shard whose tests fail the first time; note what is kept before a retry."""
+    tests = root / "tests/unit"
+    tests.mkdir(parents=True)
+    (root / "pytest.ini").write_text("[pytest]\n")
+    (root / "conftest.py").write_text("pytest_plugins = ['scripts.pytest_gate']\n")
+    (tests / "test_steady.py").write_text("def test_steady():\n    pass\n")
+    (root / FLAKY).write_text(textwrap.dedent(f"""
+        import os
+        from pathlib import Path
+
+        import pytest
+
+        @pytest.mark.parametrize("index", range({count}))
+        def test_flaky(index):
+            seen = Path(f"seen-{{index}}")
+            if not seen.exists():
+                seen.touch()
+                raise AssertionError("the first run fails")
+            {again}
+    """))
+    monkeypatch.chdir(root)
+    monkeypatch.setenv("PYTHONPATH", str(ROOT))
+    monkeypatch.setenv("PYTEST_ADDOPTS", "")
+    monkeypatch.setenv("NORA_TEST_MAX_WORKERS", "2")
+    monkeypatch.setenv("SHARDS", json.dumps([["tests/unit/test_steady.py", FLAKY]]))
+    bundle = root / "complete-result"
+    retries = []
+    run = subprocess.run
+
+    def watched(command, **options):
+        if "--replay" in command:
+            retries.append(_kept(root))
+        return run(command, **options)
+
+    monkeypatch.setattr(ci_shards.subprocess, "run", watched)
+    assert ci_shards.run_shard(0) == 0
+    assert (bundle / "pytest-exit").read_text() == "1"
+    return bundle, retries
+
+
+def _kept(root: Path) -> dict:
+    """What the joined record reads of a shard, with the dependency record pytest wrote."""
+    bundle = root / "complete-result"
+    files = [root / ".testmondata", *(path for path in bundle.iterdir()
+                                      if not path.name.startswith("retry-"))]
+    return {**{str(path): path.read_bytes() for path in files},
+            "fast": ci_shards.fast_class([bundle])}
+
+
+@pytest.mark.parametrize(("again", "code", "red"), [
+    ("return", "0", False),
+    ("raise AssertionError('it fails again')", "1", True),
+    ("pytest.skip('the fake runs nothing')", "0", True),
+])
+def test_a_shard_runs_its_failed_test_once_more_and_the_verdict_reads_it(
+    tmp_path, monkeypatch, again, code, red,
+):
+    bundle, retries = _run_shard(tmp_path, monkeypatch, again)
+    node = f"{FLAKY}::test_flaky[0]"
+
+    assert (bundle / "retry-exit").read_text() == code
+    cases = ci_ledger.junit_cases((bundle / "retry-phase-0.xml").read_bytes())
+    assert [case.node for case in cases] == [node]
+    assert retries == [_kept(tmp_path)]
+    assert {path.name for path in bundle.iterdir()} >= {".testmondata", ci_shards.DURATIONS}
+
+    reports = tmp_path / "backend-reports"
+    reports.mkdir()
+    bundle.rename(reports / "backend-acceptance-shard-0-1")
+    attempts = ci_ledger.downloaded_attempts(reports, 1, sharded=True, count=1)
+    verdict = ci_ledger.compare_attempts(attempts, {}, lambda _: True)
+    assert (verdict.red, verdict.noise) == (({node}, set()) if red else (set(), {node}))
+
+
+@pytest.mark.parametrize(("over", "retried"), [(0, True), (1, False)])
+def test_a_shard_runs_only_a_few_failed_tests_once_more(tmp_path, monkeypatch, over, retried):
+    count = ci_shards.MAX_SHARD_RETRY_NODES + over
+    bundle, retries = _run_shard(tmp_path, monkeypatch, "return", count)
+    assert len(retries) == int(retried)
+    assert (bundle / "retry-exit").exists() is retried
+    assert (bundle / "retry-phase-0.xml").exists() is retried
+
+
+@pytest.mark.parametrize("code", [0, 1, 2])
+def test_a_retry_that_dies_leaves_the_first_failure_alone(tmp_path, monkeypatch, code):
+    bundle, retries = _run_shard(tmp_path, monkeypatch, f"os._exit({code})")
+    assert len(retries) == 1
+    assert not list(bundle.glob("retry-*"))

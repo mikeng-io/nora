@@ -426,17 +426,24 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
 
 
 @pytest.mark.parametrize(("workflow", "name", "limit"), [
-    ("release-please", "release-please", 10), ("ci", "classify", 4),
+    ("release-please", "release-please", 12), ("ci", "classify", 4),
     ("ci", "contracts", 5), ("ci", "graph-reader-pins", 5),
     ("ci", "checks", "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}"),
     ("affected", "affected-plan", 5), ("affected", "acceptance", 4),
     ("affected", "affected-shard", "${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}"),
-    ("complete", "classify", 4), ("complete", "complete-plan", 4),
-    ("complete", "complete-shard", 18), ("complete", "complete-record", 4),
-    ("complete", "complete-verdict", 5)])
+    ("complete", "classify", 10), ("complete", "complete-plan", 4),
+    ("complete", "complete-shard", 18), ("complete", "complete-record", 6),
+    ("complete", "complete-verdict", 10)])
 def test_a_job_has_time_for_both_tries_of_its_checkout_and_its_work(workflow, name, limit):
     job = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"][name]
     assert job["timeout-minutes"] == limit
+
+
+# Jobs that take the whole history, so each try of their checkout has longer.
+_LONG_CHECKOUTS = {
+    "affected-affected-shard", "complete-classify", "complete-complete-shard",
+    "complete-complete-verdict", "release-please-release-please",
+}
 
 
 def _jobs_with_a_checkout() -> list:
@@ -444,14 +451,17 @@ def _jobs_with_a_checkout() -> list:
     found = []
     for workflow in ("ci", "affected", "complete", "release-please", "contribution-content"):
         jobs = yaml.safe_load((ROOT / f".github/workflows/{workflow}.yml").read_text())["jobs"]
-        found += [pytest.param(job, id=f"{workflow}-{name}") for name, job in jobs.items()
-                  if name != "named" and any(step.get("uses", "").startswith("actions/checkout@")
-                                             for step in job.get("steps", ()))]
+        for name, job in jobs.items():
+            if name != "named" and any(step.get("uses", "").startswith("actions/checkout@")
+                                       for step in job.get("steps", ())):
+                key = f"{workflow}-{name}"
+                limits = (3, 5) if key in _LONG_CHECKOUTS else (1, 2)
+                found.append(pytest.param(job, limits, id=key))
     return found
 
 
-@pytest.mark.parametrize("job", _jobs_with_a_checkout())
-def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(job):
+@pytest.mark.parametrize(("job", "limits"), _jobs_with_a_checkout())
+def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(job, limits):
     steps = job["steps"]
     first, second = (s for s in steps if s.get("uses", "").startswith("actions/checkout@"))
     between = steps[steps.index(first) + 1:steps.index(second)]
@@ -459,9 +469,10 @@ def test_a_checkout_that_hangs_is_stopped_and_tried_once_more(job):
     if "defaults" in job:  # that folder does not exist before the checkout
         assert between[0]["working-directory"] == "${{ github.workspace }}"
     assert (first["uses"], first["with"]) == (second["uses"], second["with"])
-    assert (first["timeout-minutes"], first["continue-on-error"]) == (1, True)
+    once, again = limits
+    assert (first["timeout-minutes"], first["continue-on-error"]) == (once, True)
     assert second["if"] == f"steps.{first['id']}.outcome != 'success'"
-    assert second["timeout-minutes"] == 2
+    assert second["timeout-minutes"] == again
     assert "continue-on-error" not in second, "without the code nothing may go on"
 
 
@@ -480,7 +491,7 @@ def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_tok
         < script.index(gate)
         < script.index("git switch -C")
     )
-    assert job["timeout-minutes"] == 10
+    assert job["timeout-minutes"] == 12
     assert job["permissions"]["actions"] == "read"
     assert prepare["env"]["ACTIONS_TOKEN"] == "${{ github.token }}"  # noqa: S105
     assert prepare["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"  # noqa: S105

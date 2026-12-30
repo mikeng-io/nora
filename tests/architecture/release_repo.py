@@ -108,6 +108,8 @@ if state.get("red"):
     sys.exit("Complete verdict: failure")
 if state.get("later"):
     sys.exit(3)
+if state.get("blocked"):
+    sys.exit(4)
 """)
     binary = harness / "bin"
     binary.mkdir()
