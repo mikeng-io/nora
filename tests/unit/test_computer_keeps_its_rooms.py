@@ -34,13 +34,14 @@ from nora.domain.computer import BrowseOutcome, computer_dm_scope, computer_unit
 from nora.domain.computer_context import ComputerContextCaps, ComputerView
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_rooms import work_rooms
-from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts
+from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts, message
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.context import TranscriptInjection
 from nora.infra.computer.manager import MAX_PAGE_TARGETS, TabUnavailable
 from nora.language.computer_render import render_computer
+from nora.memory import gathering, looked_into
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
@@ -258,6 +259,21 @@ async def test_work_of_friends_is_told_in_games_whose_people_are_all_there(world
     await world.tools(FRIENDS, "plan the trip")["computer_run"](command="ls trip")
     assert await world.listed(FRIENDS) == await world.listed(GAMES) == ["plan the trip"]
     assert "ran `ls trip`" in await world.block(GAMES)
+
+
+async def test_a_turn_that_is_told_of_work_keeps_the_room_it_was_done_for(world):
+    tab = await _work_in_games(world)
+    world.people["pair"] = {ANNA, BEN}
+    games = message(f"signal:{GAMES}")
+    assert (await world.view("pair")).rooms == {f"signal:{GAMES}"}
+    for look in (lambda: world.listed("pair"),
+                 lambda: world.tools("pair")["web_browse"](objective="go on", task=tab)):
+        with gathering("signal:pair"):
+            await look()
+            assert games in set(looked_into().entries())
+    with gathering(f"signal:{FRIENDS}"):
+        assert await world.listed(FRIENDS) == "nothing_found"
+        assert games not in set(looked_into().entries()), "nor does it say that there is some"
 
 
 async def test_who_leaves_a_room_is_told_no_more_of_its_work_and_who_joins_is(world):

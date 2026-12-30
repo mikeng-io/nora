@@ -48,6 +48,7 @@ from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRech
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
 from nora.memory.app.pass_sources import gathering as gathering
 from nora.memory.app.pass_sources import looked_into as looked_into
+from nora.memory.app.pass_sources import note_rooms as note_rooms
 from nora.memory.app.pass_sources import note_sources as note_sources
 from nora.memory.app.pass_sources import one_read as one_read
 from nora.memory.app.plan_places import PlansToPlace as PlansToPlace

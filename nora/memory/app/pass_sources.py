@@ -3,7 +3,7 @@ its tools answered, and the rooms alone of what it was shown without having look
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -81,6 +81,11 @@ def note_sources(*made_from: Lineage | None) -> None:
     for lineage in made_from:
         entries = _sources(lineage, held.room)
         held.entries |= entries if told is not None else _rooms(entries, held.room)
+
+
+def note_rooms(rooms: Iterable[str]) -> None:
+    """Note work done in `rooms` that keeps no other sources of its own."""
+    note_sources(Lineage.of({ROW: map(message, rooms)}), None)
 
 
 def _sources(lineage: Lineage | None, room: str | None) -> frozenset[LineageEntry]:

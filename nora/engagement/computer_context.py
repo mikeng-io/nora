@@ -229,6 +229,8 @@ class ComputerContextReader:
                           for s in lapsed_rows[caps.max_lapsed_sessions:]))
         tasks: tuple[TaskLine, ...] | None = None
         tabs: tuple[TabLine, ...] | None = None
+        of = {room for row in (*rows, *open_rows, *lapsed_rows) for room in row_rooms(row)}
+        of |= {room for task in task_rows for room in task_rooms(task.origin)}
         tabs_unavailable = False
         if self._room_tasks is not None and not tasks_unavailable:
             try:
@@ -299,6 +301,7 @@ class ComputerContextReader:
                     )
 
                 tabs = tuple(_line(t) for t in tab_rows)
+                of |= {room for t in tab_rows for room in t.rooms}
             except Exception:
                 log.exception("browser tabs read failed")
                 tabs = None
@@ -316,6 +319,7 @@ class ComputerContextReader:
             instance=instances.get(work.own), state_at=machine.read_at,
             revision=self._revisions[room],
             machine_read=state is not None, machine_shared=machine.shared, unread=work.unread,
+            rooms=frozenset(of),
         )
 
 

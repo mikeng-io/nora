@@ -147,6 +147,14 @@ def test_the_context_a_turn_starts_with_is_part_of_it(job, about, known):
             set() if known else {unresolved(GAMES)})
 
 
+def test_what_a_turn_is_shown_of_the_computer_is_from_the_rooms_it_was_done_for():
+    with gathering(GAMES):
+        note_context(SimpleNamespace(  # type: ignore[arg-type]
+            documents=None, subagents=None, asked_about=None,
+            computer=SimpleNamespace(rooms=frozenset({FRIENDS}))))
+        assert _held() == {message(GAMES), message(FRIENDS), unresolved(GAMES)}
+
+
 async def test_a_job_goes_on_from_what_the_turn_that_gave_it_had_looked_into():
     rig = _Desk()
     with gathering(ITS):

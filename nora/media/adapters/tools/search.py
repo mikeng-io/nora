@@ -28,7 +28,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     OutboundAttachment,
 )
-from nora.memory import remember_tool_words
+from nora.memory import note_rooms, remember_tool_words
 
 log = logging.getLogger("nora.tools")
 
@@ -98,6 +98,8 @@ def _make_media_search(deps):
             return unreadable
         shown = [o for o in found.objects.values() if _in_library(o, clearance)]
         _report_kept_back(found.objects, shown)
+        if shown:
+            note_rooms({obj.room for obj in shown if obj.room})
         # What the search could not look at, or the guard kept back, is not «none».
         if not shown and (clearance.unread or found.objects):
             return unreadable

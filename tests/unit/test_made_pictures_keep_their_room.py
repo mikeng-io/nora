@@ -24,8 +24,10 @@ from nora.agent.tool_deps import (
 )
 from nora.agent.tools import build_tool_specs
 from nora.doctrine.loader import DoctrineStore
+from nora.domain.lineage import message
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import ConversationTarget
+from nora.memory import gathering, looked_into
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import Conversation, Policy
@@ -179,6 +181,13 @@ async def test_a_picture_is_found_and_sent_only_among_the_people_of_its_room(
             closed = await world.send(place)
             assert closed["status"] == "nothing_found", place
             assert closed == await world.send(place, "ffffff"), place
+
+
+async def test_a_turn_that_finds_a_picture_keeps_the_room_it_was_made_in(world) -> None:
+    world.hold(FRIENDS)
+    with gathering(f"signal:{GAMES}"):
+        assert await world.found(GAMES) == [CODE]
+        assert message(f"signal:{FRIENDS}") in set(looked_into().entries())
 
 
 async def test_who_leaves_a_room_loses_its_pictures_and_who_joins_gains_them(world) -> None:
