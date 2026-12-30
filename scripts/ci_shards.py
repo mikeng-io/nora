@@ -39,6 +39,9 @@ INVENTORY_ENV = "NORA_SHARD_INVENTORY"
 # A shard's files expected to take longest, longest first, one a line. `plan_shards` lists them so.
 LONGEST_ENV = "NORA_TEST_LONGEST"
 LISTED = 40
+# More failures than this in one shard are a broken change, not a flake.
+MAX_SHARD_RETRY_NODES = 5
+_COMPLETE_GATE = (sys.executable, "-m", "scripts.pytest_gate", "--listed-skips")
 
 
 def plan_shards(
@@ -109,6 +112,29 @@ def latest_durations(repo: Path) -> None:
     print("No hosted duration record; splitting by file count")
 
 
+def _retry_failed(bundle: Path, reports: list[Path]) -> None:
+    """Run a shard's few failed tests once more; keep only a result the verdict can read."""
+    files = {path.name: path.read_bytes() for path in (*reports, bundle / "pytest-exit")}
+    failed = sorted(ci_ledger.shard_report(files)[0].failed)
+    if not 1 <= len(failed) <= MAX_SHARD_RETRY_NODES:
+        return
+    with tempfile.TemporaryDirectory() as work:
+        manifest, output = Path(work, "failed"), Path(work, "retry")
+        manifest.write_text("\n".join(failed) + "\n")
+        output.mkdir()
+        code = subprocess.run(  # noqa: S603 -- fixed runner and this shard's own test IDs
+            [*_COMPLETE_GATE, "--replay", str(manifest), "--junit-dir", str(output)], check=False,
+        ).returncode
+        print(f"Retried {len(failed)} failed tests of this shard: exit {code}", flush=True)
+        if code not in (0, 1):
+            return
+        retry = {f"retry-{path.name}": path.read_bytes() for path in output.glob("phase-*.xml")}
+    retry["retry-exit"] = str(code).encode()
+    ci_ledger.shard_report(files | retry)
+    for name, data in retry.items():
+        (bundle / name).write_bytes(data)
+
+
 def run_shard(index: int) -> int:
     from scripts import fixture_record
 
@@ -124,8 +150,7 @@ def run_shard(index: int) -> int:
     if record.exists():
         raise ValueError("Complete shards require a fresh testmon database")
     result = subprocess.run(  # noqa: S603 -- fixed runner and explicit test paths
-        [sys.executable, "-m", "scripts.pytest_gate", "--testmon", "--listed-skips",
-         "--junit-dir", str(bundle),
+        [*_COMPLETE_GATE, "--testmon", "--junit-dir", str(bundle),
          "--fixture-usage", str(bundle / fixture_record.RECORD_NAME), *files],
         check=False, env={**os.environ, LONGEST_ENV: "\n".join(planned[:LISTED])},
     )
@@ -154,6 +179,11 @@ def run_shard(index: int) -> int:
     shutil.copyfile(record, bundle / testmon_record.DB_NAME)
     (bundle / DURATIONS).write_text(json.dumps(durations))
     (bundle / "pytest-exit").write_text(str(result.returncode))
+    if result.returncode == 1:
+        try:
+            _retry_failed(bundle, reports)
+        except ci_ledger.EVIDENCE_ERRORS as exc:  # The first failure then stands.
+            print(f"Retry of failed tests is unusable: {type(exc).__name__}: {exc}", flush=True)
     return 0
 
 

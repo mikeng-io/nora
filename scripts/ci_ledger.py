@@ -26,6 +26,7 @@ COMPLETE_WORKFLOW = ".github/workflows/complete.yml"
 WORKFLOWS = (CI_WORKFLOW, COMPLETE_WORKFLOW)
 AFFECTED_WORKFLOW = ".github/workflows/affected.yml"
 INVENTORY = "inventory.json"
+_EXITS = ("pytest-exit", "retry-exit")
 MASTER_EVENTS = ("push", "schedule", "workflow_dispatch")
 EVIDENCE_ERRORS = (
     KeyError, OSError, RuntimeError, ValueError, ET.ParseError, zipfile.BadZipFile,
@@ -268,6 +269,28 @@ def _report_bytes(
     return result
 
 
+def _retry_report_bytes(files: dict[str, bytes]) -> Results | None:
+    """What a shard's failed tests did when it ran them again, or None if it did not."""
+    phases = sorted(name for name in files if re.fullmatch(r"retry-phase-[0-9]+\.xml", name))
+    if not phases and "retry-exit" not in files:
+        return None
+    if "retry-phase-0.xml" not in phases:
+        raise ValueError("shard retry is missing its test phase")
+    result = read_junit(files[name] for name in phases)
+    if files.get("retry-exit", b"").strip() != (b"1" if result.failed else b"0"):
+        raise ValueError("retry exit evidence is missing or disagrees with its JUnit reports")
+    return result
+
+
+def shard_report(files: dict[str, bytes]) -> tuple[Results, Results | None]:
+    """A shard's first results, and those of the failed tests it ran once more."""
+    initial = _report_bytes(files, legacy=False, sharded=True)
+    retry = _retry_report_bytes(files)
+    if retry and not retry.passed | retry.failed.keys() <= initial.failed.keys():
+        raise ValueError("shard retry reports tests that had not failed")
+    return initial, retry
+
+
 def attempt_number(artifact: str, prefix: str = BACKEND_REPORT) -> int:
     match = re.fullmatch(rf"{re.escape(prefix)}-([1-9][0-9]*)", artifact)
     return int(match[1]) if match else 0
@@ -312,28 +335,58 @@ def _shard_snapshots(
     return snapshots
 
 
+def _after_retry(first: Results, retries: Iterable[Results]) -> Results:
+    """Replace what each retry decided; a test it skipped keeps its failure."""
+    after = Results(set(first.passed), {node: set(found) for node, found in first.failed.items()})
+    for retry in retries:
+        for node in retry.passed:
+            after.failed.pop(node, None)
+        after.passed.update(retry.passed)
+        after.failed.update({node: set(found) for node, found in retry.failed.items()})
+    after.passed.difference_update(after.failed)
+    return after
+
+
 def _sharded_attempts(
-    names: Iterable[str], current: int, load: Callable[[str], Results], count: int | None = None,
+    names: Iterable[str], current: int,
+    load: Callable[[str], tuple[Results, Results | None]], count: int | None = None,
 ) -> list[Results]:
     results = []
-    loaded: dict[str, Results] = {}
-    for snapshot in _shard_snapshots(names, current, count):
+    loaded: dict[str, tuple[Results, Results | None]] = {}
+    snapshots = _shard_snapshots(names, current, count)
+    for snapshot in snapshots:
         total = Results()
+        retries = []
         for name in snapshot.values():
             if name not in loaded:
                 loaded[name] = load(name)
-            report = loaded[name]
+            report, retry = loaded[name]
             total.passed.update(report.passed)
             total.failed.update(report.failed)
+            if retry is not None:
+                retries.append(retry)
+                # A later attempt that did not run this shard again starts from its retry.
+                loaded[name] = _after_retry(report, [retry]), None
         total.passed.difference_update(total.failed)
         results.append(total)
+        # Before the last attempt, only a second failure is final: a shard with no retry
+        # still waits for the next attempt.
+        if retries and (snapshot is snapshots[-1] or any(retry.failed for retry in retries)):
+            results.append(_after_retry(total, retries))
     return results
 
 
+def _local_files(path: Path) -> dict[str, bytes]:
+    return {file.name: file.read_bytes() for file in path.rglob("*") if file.is_file()
+            and (file.suffix == ".xml" or file.name in (*_EXITS, INVENTORY))}
+
+
 def _local_report(path: Path, *, sharded: bool = False) -> Results:
-    files = {file.name: file.read_bytes() for file in path.rglob("*") if file.is_file()
-             and (file.suffix == ".xml" or file.name in ("pytest-exit", INVENTORY))}
-    return _report_bytes(files, legacy=False, sharded=sharded)
+    return _report_bytes(_local_files(path), legacy=False, sharded=sharded)
+
+
+def _local_shard_report(path: Path) -> tuple[Results, Results | None]:
+    return shard_report(_local_files(path))
 
 
 def downloaded_attempts(
@@ -346,13 +399,9 @@ def downloaded_attempts(
             # download-artifact unpacks a lone pattern match into `directory` itself.
             lone = f"{SHARD_REPORT}-0-{current}"
             return _sharded_attempts(
-                [lone], current, lambda _: _local_report(directory, sharded=True), count)
+                [lone], current, lambda _: _local_shard_report(directory), count)
         return _sharded_attempts(
-            names,
-            current,
-            lambda name: _local_report(directory / name, sharded=True),
-            count,
-        )
+            names, current, lambda name: _local_shard_report(directory / name), count)
     attempts = {}
     for path in directory.iterdir():
         attempt = attempt_number(path.name)
@@ -528,7 +577,7 @@ class GitHubReports:
         if run["path"] == COMPLETE_WORKFLOW or any(map(shard_attempt, artifacts)):
             return _sharded_attempts(
                 artifacts, run["run_attempt"],
-                lambda name: self._archive(artifacts[name], sharded=True),
+                lambda name: self._archive_shard(artifacts[name]),
             )
         legacy = [artifact for name, artifact in artifacts.items()
                   if name == BACKEND_REPORT or attempt_number(name)]
@@ -538,9 +587,14 @@ class GitHubReports:
             legacy, key=lambda artifact: attempt_number(artifact["name"]),
         )]
 
-    def _archive(self, artifact: dict, *, sharded: bool = False) -> Results:
+    def _archive(self, artifact: dict) -> Results:
         files = {Path(name).name: data for name, data in self.report_files(artifact).items()}
-        return _report_bytes(files, legacy=artifact["name"] == BACKEND_REPORT, sharded=sharded)
+        return _report_bytes(files, legacy=artifact["name"] == BACKEND_REPORT)
+
+    def _archive_shard(self, artifact: dict) -> tuple[Results, Results | None]:
+        return shard_report({
+            Path(name).name: data for name, data in self.report_files(artifact).items()
+        })
 
     def report_files(self, artifact: dict) -> dict[str, bytes]:
         artifact_id = artifact["id"]
@@ -552,7 +606,7 @@ class GitHubReports:
         with zipfile.ZipFile(io.BytesIO(data)) as bundle:
             return {
                 name: bundle.read(name) for name in bundle.namelist()
-                if name.endswith(".xml") or Path(name).name == "pytest-exit"
+                if name.endswith(".xml") or Path(name).name in _EXITS
             }
 
     def failed_on_master(self, run_id: int) -> dict[str, set[str | None]]:

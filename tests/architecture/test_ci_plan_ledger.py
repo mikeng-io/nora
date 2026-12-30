@@ -767,3 +767,18 @@ def test_only_a_run_that_no_release_waits_for_reads_the_history_of_flaky_tests(
 
     assert ci_plan.main() == 0
     assert bool(asked) is read
+
+
+def test_a_complete_run_is_green_when_its_failed_test_passes_the_retry(
+    tmp_path, monkeypatch, capsys,
+):
+    stage_complete_run(tmp_path, monkeypatch, lambda i: _xml({f"{NAME}[{i}]": "passed"}))
+    monkeypatch.setattr(ci_plan, "_escape_report", lambda *_: [])
+    shard = tmp_path / "backend-reports/backend-acceptance-shard-0-1"
+    (shard / "phase-0.xml").write_bytes(_xml({NAME: "failure"}))
+    (shard / "pytest-exit").write_text("1")
+    assert ci_plan.main() == 1
+    (shard / "retry-phase-0.xml").write_bytes(_xml({NAME: "passed"}))
+    (shard / "retry-exit").write_text("0")
+    assert ci_plan.main() == 0
+    assert f"- noise: {NODE!r}" in capsys.readouterr().out
