@@ -80,7 +80,7 @@ async def test_the_stream_keeps_its_files_beside_those_of_direct_messages(
         return 200, len(data), data
 
     # The process boundary: the source fetches HTTPS addresses on Instagram's own hosts only.
-    monkeypatch.setattr("nora.platform.instagram.media.get_bounded", cdn)
+    monkeypatch.setattr("nora.platform.bridge.media.get_bounded", cdn)
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(os.urandom(32)).decode())
     (tmp_path / "identity.toml").write_text(
         f'[persons.ada]\nname = "Ada"\n[[persons.ada.instagram]]\nigid = "{ADA}"\n')

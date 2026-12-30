@@ -141,7 +141,7 @@ async def test_the_flood_guard_kills_through_the_owner_not_the_group(
         rfd, wfd = os.pipe()
         os.write(wfd, b"x" * 4096)
         monkeypatch.setattr(
-            "deploy.computer.computerd.MAX_TRANSFER_BYTES", 1024)
+            "deploy.computer.computer_browser.MAX_TRANSFER_BYTES", 1024)
         # The REAL flood branch: buffer crosses the cap, the guard fires.
         await asyncio.wait_for(Browser._read(browser, rfd), timeout=10)
 
