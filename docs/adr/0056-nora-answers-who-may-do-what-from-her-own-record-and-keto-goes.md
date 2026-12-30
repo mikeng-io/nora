@@ -48,6 +48,8 @@ evaluates all of it from the record. It serves the tests and the file backend.
 - **The evaluator is ours.** A fault in it is a fault in who may do what, with no second product behind it. The
   conformance set, asked of every version, is what stands in its place.
 - **Every access question reads Nora's database**, on the path of every message. It has to stay fast there.
+- **An installation has to be moved once**: names, suspensions and consent out of Kratos, the bridges' admission copy onto the
+  evaluator, and Keto out of every way Nora is installed and backed up. Until then both are kept.
 - **Other applications cannot ask Keto about Nora's permissions.** They ask Nora.
 
 ## Rejected

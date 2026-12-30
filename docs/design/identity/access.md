@@ -149,7 +149,7 @@ a room's members.
 - **A new name or look** is told to whoever sees the person, and a room's new name to whoever may
   view the room.
 - **Whoever is suspended is seen by nobody**, and one that was linked is seen as the identity it
-  became. One whose change is unfinished is missing, and the list says that it is not complete.
+  became.
 
 ### Reading access
 
