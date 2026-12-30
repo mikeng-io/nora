@@ -303,16 +303,29 @@ class LineagePolicy:
             return RenderRoom(None, mode=self.mode, content_checks=self.content_checks)
         portal = (target,) if platform == PORTAL else ()
         mine = (*(r for r in rooms if r.unit == target.unit), *portal)
+        result = await self._read_rooms(mine)
+        room = next(
+            r for r in result.rooms if r.platform == platform and conversation_id in r.ids)
+        return replace(result, room=room).with_live(live)
+
+    async def read_unit(self, unit: str) -> RenderRoom:
+        """A unit's rooms with their people, for what is looked at in no room."""
+        mine = tuple(r for r in self.rooms if r.unit == unit)
+        managed = self._access is not None and not self._access.is_file_backend
+        target = (await self._read_rooms(mine) if managed
+                  else replace(self.render_room(platform="", conversation_id=""), rooms=mine))
+        return replace(target, room=RoomFacts("", frozenset(), unit, frozenset()),
+                       links=await links_in(self._access, unit))
+
+    async def _read_rooms(self, mine: tuple[RoomFacts, ...]) -> RenderRoom:
         scopes = tuple(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in mine)
         snapshot = await self._access.lineage_snapshot(scopes)
         selected = tuple(replace(r, persons=snapshot.members[scope.id],
                                  present=snapshot.present[scope.id],
                                  unnamed=scope.id in snapshot.unnamed)
                          for r, scope in zip(mine, scopes, strict=True))
-        room = next(r for r in selected if r.platform == platform and conversation_id in r.ids)
-        result = RenderRoom(room, rooms=selected, circles=snapshot.circles,
-                            aliases=snapshot.aliases,
-                            mode=self.mode, content_checks=self.content_checks,
-                            unknown_members=snapshot.unknown,
-                            circles_unread=snapshot.circles_unread)
-        return result.with_live(live)
+        return RenderRoom(None, rooms=selected, circles=snapshot.circles,
+                          aliases=snapshot.aliases,
+                          mode=self.mode, content_checks=self.content_checks,
+                          unknown_members=snapshot.unknown,
+                          circles_unread=snapshot.circles_unread)

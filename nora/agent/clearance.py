@@ -39,6 +39,21 @@ class Readers:
             return target, for_room(target)
         return await self._own(target, target.room)
 
+    async def clearance_of(self, person: str, unit: str) -> tuple[RenderRoom, Clearance]:
+        """What one person may be shown of `unit` on a page they alone look at: what their
+        private chat with Nora may show them, where that is held in this unit."""
+        target = await self.lineage.read_unit(unit)
+        target = replace(target, rooms=tuple(r for r in target.rooms if not is_private(r)))
+        person = target.canonical(await self._access.canonical_person(person) or person)
+        former = frozenset(self._access.former_ids_for(person)) | {
+            old for old, now in target.aliases.items() if now == person}
+        chat = self.lineage.portal_room(person)
+        own = frozenset[str]()
+        if (chat is not None and chat.unit == unit
+                and await self._access.direct_holder(PORTAL, person) == person):
+            own = replace(chat, ids=chat.ids | former).references
+        return target, for_oneself(target, person, own)
+
     async def _own(self, target: RenderRoom, here: RoomFacts) -> tuple[RenderRoom, Clearance]:
         """A web chat, which is its holder's under every id they had."""
         # Nobody holds it while they may not use it.

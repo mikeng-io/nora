@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from nora.access import IdentityAccess
+from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.clearance import for_oneself, for_room
@@ -213,6 +214,20 @@ async def test_a_web_chat_of_somebody_in_no_room_of_the_unit_knows_nothing_of_it
     for known in ({"origin": F}, {"source": "social_item"}, {"source": "presence_places"},
                   {"origin": F, "source": "entity", "pointer": True}):
         assert not await _asks(DORA, **known)
+
+
+@pytest.mark.parametrize("person", [ANNA, BEFORE, CARL, DORA])
+async def test_ones_own_pages_show_what_ones_private_chat_may(person) -> None:
+    asked = _access(on={GAMES}, circles=SHARING)
+    readers = Readers(asked.access, asked._lineage)
+    _, chat = await readers.clearance_for(
+        PORTAL, person, LiveRoom(frozenset({ANNA if person == BEFORE else person})))
+    _, page = await readers.clearance_of(person, UNIT)
+    assert page == chat
+    _, away = await readers.clearance_of(person, "other")
+    opened = {key for key in (FRIENDS, GAMES, ELSEWHERE, ANNA) if any(
+        f"{platform}:{key}" in away.rooms for platform in ("signal", PORTAL))}
+    assert opened == ({ELSEWHERE} if person in (ANNA, BEFORE) else set())
 
 
 @pytest.mark.parametrize("source", ["claim", "edge", "presence_stays"])
