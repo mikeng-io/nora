@@ -191,8 +191,7 @@ class ComputerContextReader:
         ]
         # A live queue row IS activity, even before its first audit event lands.
         if not used and not task_rows and not open_rows and not lapsed_rows:
-            return ComputerView(now=now, caps=caps, tmux=(), processes=(),
-                                unread=True) if work.unread else None
+            return _perhaps_more(now, caps) if work.unread else None
         machine = await self._machine(work)
         state = machine.state
         tmux = state.tmux if state is not None else None
@@ -316,9 +315,13 @@ class ComputerContextReader:
             tabs_unavailable=tabs_unavailable,
             instance=instances.get(work.own), state_at=machine.read_at,
             revision=self._revisions[room],
-            machine_read=state is not None, machine_shared=machine.shared,
-            unread=work.unread,
+            machine_read=state is not None, machine_shared=machine.shared, unread=work.unread,
         )
+
+
+def _perhaps_more(now: datetime, caps: ComputerContextCaps) -> ComputerView:
+    """Nothing was found and not everything could be looked at."""
+    return ComputerView(now=now, caps=caps, tmux=(), processes=(), unread=True)
 
 
 def _runs(rows: list[ComputerEvent]) -> tuple[RunLine, ...]:

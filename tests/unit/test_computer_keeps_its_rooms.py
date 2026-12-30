@@ -498,6 +498,8 @@ async def test_a_private_chat_with_a_computer_of_its_own_is_told_of_both(world):
     shown = {s["objective"]: s["status"] for s in (
         await world.tools(ANNA)["computer_session_list"]())["sessions"]}
     assert shown == {"write my diary": "idle", "work out the scores": "running unknown"}
+    later = await world.block(ANNA)
+    assert "open task, idle" in later and "open task, running unknown" in later
     assert await world.listed(GAMES) == ["work out the scores"]
     assert "diary" not in await world.block(GAMES)
     # The page is on the unit's computer, which her chat does not drive.
