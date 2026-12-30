@@ -536,15 +536,15 @@ class Runner:
             computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            revocation_authority_url=self._revocation_authority_url,
-            model_gateway=gateway, embedder=self.embedder, computer=computer,
-            url_world=playback.url_world,
+            revocation_authority_url=self._revocation_authority_url, model_gateway=gateway,
+            embedder=self.embedder, computer=computer, url_world=playback.url_world,
             media_custody_url=custody.url if custody is not None else None)
         playback.bind(environment)
         bridge.environment = environment
         async with aclosing(custody) if custody is not None else nullcontext(), environment:
             clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
                                   stepped=bool(case.stimuli and case.stimuli[0].from_saved))
+            playback.url_world.run_on(clock)
             subject = await obtain(replace(
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)

@@ -16,7 +16,7 @@ from evals.checkpoint import checkpoint_database
 from nora.domain.models import PersonRef
 from nora.subject.case_identity import case_sender_resolver
 from nora.subject.case_world import CaseWorld, action_outcomes
-from nora.subject.url_world import http_url
+from nora.subject.url_world import Outside, http_url
 
 _CASE_KEYS = {
     "id", "version", "anchor", "requires", "counterfactual", "world", "seed",
@@ -64,13 +64,15 @@ class World:
     handles: Mapping[str, str]
     urls: Mapping[str, Any] | None = field(default=None, repr=False)
     actions: dict[str, dict[str, str]] = field(default_factory=dict, repr=False)
+    #: A story's outside (`evals.outside`): it answers what no row of `urls` does.
+    outside: Outside | None = field(default=None, repr=False)
     http: CaseWorld = field(init=False, compare=False, repr=False)
 
     def __post_init__(self) -> None:
         object.__setattr__(self, "actions", action_outcomes(self.actions))
         object.__setattr__(self, "http", CaseWorld({
             "bindings": dict(self.bindings), "endpoints": dict(self.endpoints),
-        } | ({"urls": dict(self.urls)} if self.urls is not None else {})))
+        } | ({"urls": dict(self.urls)} if self.urls is not None else {}), self.outside))
 
 
 @dataclass(frozen=True, slots=True)
