@@ -83,7 +83,7 @@ DATABASE_URL = os.environ["DATABASE_URL"]
 PORT = int(os.environ.get("NORA_BRIDGE_PORT", "18093"))
 JOURNAL_PATH = Path(os.environ["NORA_BRIDGE_JOURNAL"])
 JOURNAL = Journal(JOURNAL_PATH)
-INTAKE = IntakeSettings.from_env(os.environ)
+INTAKE = IntakeSettings.from_env(os.environ) if BOT_TOKEN else None
 PROJ_DIR = Path(os.environ.get("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"))
 CUSTODY_DIR = (
     Path(os.environ["NORA_BRIDGE_ATTACH_DIR"])
@@ -187,6 +187,8 @@ async def main() -> None:
     hub, manager = _voice_graph(cfg, engine, effects)
     voice_guild_ids = hub.guild_ids if hub is not None else frozenset()
 
+    if INTAKE is None:
+        raise SystemExit("NORA_BRIDGE_INTAKE_CREDENTIAL is required")
     producer: IntakeProducer = INTAKE.producer(JOURNAL_PATH)
     metrics = Metrics()
     # Shared durable halves: journal→intake publisher, capture sink, and ledger-fenced actions.

@@ -115,6 +115,13 @@ class ComputerTaskStore(Protocol):
 
     async def enqueue(self, task: ComputerTask) -> ComputerTask: ...
 
+    async def enqueue_and_try_claim(
+        self, task: ComputerTask, *, now: datetime, queue_if_busy: bool = True,
+    ) -> tuple[ComputerTask, bool]:
+        """Insert `task` under the scope lock, claiming it directly as `running` when the scope
+        has no open work. When busy and `queue_if_busy` is False, insert nothing."""
+        ...
+
     async def get(self, task_id: UUID) -> ComputerTask | None: ...
 
     async def claim(self, task_id: UUID, *, now: datetime) -> ComputerTask | None:

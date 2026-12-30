@@ -25,8 +25,8 @@ Before deploying a release without Redis onto a host that still runs `nora-redis
    Store them in `secret.toml` (or `.env` on Compose-only hosts).
 2. **Allow container bridges to reach Nora's private door** by setting `[api] private_host = "0.0.0.0"` in `config.toml` (inside the private Docker network only; never publish port `9110` on a public interface). Remove `redis_url_env` from `[bridges]` and `[computer.scoped]` if present.
 3. **Update the installed release wrapper** (`komodo_deploy.py` and `secret_delivery.py`) before deploying so it validates the new intake credential pairs and `private_host = "0.0.0.0"` before replacing any container.
-4. **Drain in-flight Redis streams** (while the previous release is still running, confirm `XPENDING` and waiting counts are zero on `nq:in:*` and `nq:computer:*`), then deploy the new release so bridges and Nora switch to `intake`.
-5. **Retire `nora-redis`** once `/health` is green and a test message on each active platform lands through `intake`: stop `nora-redis` (`docker stop nora-redis`) and remove `NORA_REDIS_*` / `NORA_COMPUTER_REDIS_URL` from `secret.toml` and `.env`. Keep the `redis-data` volume until you have confirmed nothing needs it, then remove it separately if desired.
+4. **Drain in-flight Redis streams** (stop `whatsapp-bridge` and `instagram-bridge` briefly before the final drain check while the previous Nora is still running, confirm `XPENDING` and waiting counts are zero on `nq:in:*` and `nq:computer:*`), then deploy the new release so bridges and Nora switch to `intake`. Any journal entry carrying only an older Redis stream id is re-posted to `intake` on start (idempotent by source).
+5. **Retire `nora-redis`** once `/health` is green and a test message on each active platform lands through `intake`: stop `nora-redis` (`docker stop nora-redis`) and remove `NORA_REDIS_*` / `NORA_COMPUTER_REDIS_URL` from `secret.toml`, `.env`, and any existing added agents' `secret.toml`. Keep the `redis-data` volume until you have confirmed nothing needs it, then remove it separately if desired.
 
 ## What a bridge keeps, and its first clearing
 

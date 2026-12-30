@@ -180,6 +180,39 @@ test('while the store is away nothing goes', () => world(async (w) => {
   assert.deepEqual([w.ids(), w.files()], [['old'], ['gone']]);
 }));
 
+test('a legacy Redis stream_id mark never counts as handed over, and journal is read before unfinishedSources', () => world(async (w) => {
+  w.journal.append({
+    envelope: {
+      event_id: 'legacy-1', source_key: 'source legacy-1', received_ms: ago(9),
+      attachments: [{ key: 'legacy-file' }], message: {},
+    },
+  });
+  w.journal.append({ enqueued: { event_id: 'legacy-1', stream_id: '1700000000000-0', orig_event_id: 'legacy-1' } });
+  w.file('legacy-file', 9);
+  // Handed over during unfinishedSources(): reading journal first must keep this un-handed arrival.
+  w.journal.append({
+    envelope: {
+      event_id: 'raced-1', source_key: 'source raced-1', received_ms: ago(9),
+      attachments: [{ key: 'raced-file' }], message: {},
+    },
+  });
+  w.file('raced-file', 9);
+  w.allow();
+  const clearing = new Clearing({
+    journal: w.journal, attachments: w.attachments, now: () => NOW,
+    log: (line) => w.said.push(line),
+    store: {
+      unfinishedSources: async () => {
+        w.journal.append({ enqueued: { event_id: 'raced-1', stream_id: 'intake', orig_event_id: 'raced-1' } });
+        return new Set();
+      },
+    },
+  });
+  assert.equal(await clearing.once(), true);
+  assert.deepEqual(w.ids().sort(), ['legacy-1', 'raced-1']);
+  assert.deepEqual(w.files().sort(), ['legacy-file', 'raced-file']);
+}));
+
 test('a file that comes again is as new as one that comes first', () => world(async (w) => {
   const { key } = w.attachments.putInbound(Buffer.from('generated'));
   for (const again of [

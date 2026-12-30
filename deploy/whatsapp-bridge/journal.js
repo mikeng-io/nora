@@ -149,7 +149,7 @@ export class Journal {
     const receipted = new Set();
     const setAside = new Set();
     for (const r of records) {
-      const e = r && r.enqueued && r.enqueued.event_id;
+      const e = r && r.enqueued && r.enqueued.stream_id === 'intake' && r.enqueued.event_id;
       if (typeof e === 'string') enqueued.set(e, r.enqueued);
       const d = r && r.receipted && r.receipted.event_id;
       if (typeof d === 'string') receipted.add(d);

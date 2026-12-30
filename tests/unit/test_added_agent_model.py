@@ -72,6 +72,27 @@ def test_a_plain_name_is_taken():
     assert [check_name(name) for name in ("tim", "tim-two", "a1")] == ["tim", "tim-two", "a1"]
 
 
+def test_shared_networks_keep_their_original_subnets_after_queue_removal(home, monkeypatch):
+    created: dict[str, str] = {}
+
+    def fake_docker(*args: str, **_kwargs: Any) -> str:
+        if args[:2] == ("network", "create"):
+            subnet = args[args.index("--subnet") + 1]
+            created[args[-1]] = subnet
+        return ""
+
+    monkeypatch.setattr(model, "labelled", lambda *_a, **_k: [])
+    monkeypatch.setattr(model, "server", lambda _proj, svc: f"nora-{svc}")
+    monkeypatch.setattr(model, "docker", fake_docker)
+    monkeypatch.setattr(model, "_join", lambda *_a, **_k: None)
+
+    model.make_networks(_agent(home))
+    # Slot 8 belonged to the retired `queue` network (`10.213.0.128/28`); `files` must keep slot 9.
+    assert "nora-tim-queue" not in created
+    assert created["nora-tim-db-ory"] == "10.213.0.112/28"
+    assert created["nora-tim-files"] == "10.213.0.144/28"
+
+
 @pytest.mark.parametrize("platforms", [[], ["signal", "discord", "whatsapp", "instagram"]])
 def test_every_name_in_the_model_is_the_agents_own(release, home, platforms):
     agent = _agent(home, platforms=platforms)

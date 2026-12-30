@@ -508,6 +508,21 @@ class FakeComputerTaskStore:
     async def enqueue(self, task: ComputerTask) -> ComputerTask:
         return self._save(task)
 
+    async def enqueue_and_try_claim(
+        self, task: ComputerTask, *, now: datetime, queue_if_busy: bool = True,
+    ) -> tuple[ComputerTask, bool]:
+        async with self._scope_locks.setdefault(task.scope, asyncio.Lock()):
+            busy = any(
+                t.scope == task.scope and t.status in ("queued", "running")
+                for t in self.rows.values())
+            if not busy:
+                claimed = self._save(replace(
+                    task, status="running", started_at=now, updated_at=now))
+                return claimed, True
+            if not queue_if_busy:
+                return task, False
+            return self._save(task), False
+
     async def get(self, task_id: UUID) -> ComputerTask | None:
         return self.rows.get(task_id)
 

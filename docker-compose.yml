@@ -910,8 +910,8 @@ services:
   # - `nora` is NOT on it, and neither the browser nor the API (which requests pages
   #   itself) shares a network with her. She reaches `firecrawl-relay`, which
   #   forwards one port to the API and opens nothing back.
-  # - Its own Redis: the queue one holds Nora's inbound messages behind `nq:*`
-  #   ACLs, and Firecrawl needs a whole keyspace from inside this network.
+  # - Its own Redis: Firecrawl's upstream BullMQ worker requires Redis on this
+  #   internal network (Nora herself runs without Redis).
   # - No volumes: nothing it holds outlives a scrape, so data directories are tmpfs.
   # Images are upstream's, pinned by digest, outside the release cohort, and behind
   # the `firecrawl` profile: an operator who wants them starts them (deploy/README.md).

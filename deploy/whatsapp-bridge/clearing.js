@@ -24,7 +24,9 @@ export function filesNamed(envelope) {
  * with them. `unfinished` is the set of unfinished `source_digest`s from Postgres, or null when it
  * cannot be told. */
 export function sorted(records, unfinished, limitMs, setAside = []) {
-  const handed = new Set(records.filter((r) => r?.enqueued).map((r) => r.enqueued.event_id));
+  const handed = new Set(
+    records.filter((r) => r?.enqueued?.stream_id === 'intake').map((r) => r.enqueued.event_id),
+  );
   const asideIds = new Set(records.filter((r) => r?.set_aside).map((r) => r.set_aside.event_id));
   const gone = new Set();
   const stays = new Map(); // of each captured event, whether its line does
@@ -99,9 +101,10 @@ export class Clearing {
     if (this.fresh) writeFileSync(this.allowed, '');
     this.fresh = false;
     const limitMs = this.now() - KEPT_MS;
-    const unfinished = this.store ? await this.store.unfinishedSources() : null;
     const records = this.journal.recover();
-    const { gone, named, unfinished: pending } = sorted(records, unfinished, limitMs, this.setAside());
+    const aside = this.setAside();
+    const unfinished = this.store ? await this.store.unfinishedSources() : null;
+    const { gone, named, unfinished: pending } = sorted(records, unfinished, limitMs, aside);
     if (pending && !this.#told.unfinished) {
       this.log(`${pending} arrivals older than seven days stay, with their files: Nora is not known to have finished with them`, 'WARNING');
     }

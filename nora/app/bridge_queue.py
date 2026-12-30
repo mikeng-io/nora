@@ -585,8 +585,8 @@ class WorkRunner:
             retained_observation = (
                 observation_status is not None
                 and observation_status not in ("ok", "refused:scope_refused"))
-            # Obligations commit in ONE transaction, then XACK — durable
-            # downstream ownership precedes the ACK, per the approved baseline.
+            # Obligations commit in ONE transaction — durable downstream
+            # ownership precedes completion, per the approved baseline.
             handed_on = _now_ms()
             downstream = {"trace": envelope.trace, "enqueued_ms": handed_on}
             async with self._store._engine.begin() as conn:

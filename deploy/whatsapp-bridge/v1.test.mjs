@@ -776,11 +776,10 @@ function captureDeps(dir) {
         srcMap.set(env.source_key, env.event_id);
         return { streamId: dedupe.get(env.event_id), eventId: env.event_id };
       }
-      const id = `1-${stream.length}`;
       stream.push(JSON.parse(JSON.stringify(env)));
-      dedupe.set(env.event_id, id);
+      dedupe.set(env.event_id, 'intake');
       srcMap.set(env.source_key, env.event_id);
-      return { streamId: id, eventId: env.event_id };
+      return { streamId: 'intake', eventId: env.event_id };
     },
   };
   const receipts = [];
@@ -911,8 +910,8 @@ test('intake-down events stay journaled and replay hands over exactly once', asy
     deps.producer = {
       async enqueue(env) {
         if (down) throw new Error('ECONNREFUSED');
-        const id = `1-${stream.push(env) - 1}`;
-        return { streamId: id, eventId: env.event_id };
+        stream.push(env);
+        return { streamId: 'intake', eventId: env.event_id };
       },
     };
     const p = createPipeline(deps);
@@ -943,9 +942,9 @@ test('a later capture never overtakes an older journaled head', async () => {
     deps.producer = {
       async enqueue(env) {
         if (down) throw new Error('ECONNREFUSED');
-        const id = `1-${stream.push(env) - 1}`;
+        stream.push(env);
         published.push(env.message.body);
-        return { streamId: id, eventId: env.event_id };
+        return { streamId: 'intake', eventId: env.event_id };
       },
     };
     const p = createPipeline(deps);

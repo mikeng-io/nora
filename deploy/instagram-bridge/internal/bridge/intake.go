@@ -71,10 +71,11 @@ func (e *IntakeUnavailableError) Error() string { return "intake unavailable: " 
 
 // SetAsideEntry is one line in the spool's `.set-aside.jsonl` evidence file.
 type SetAsideEntry struct {
-	EventID  string          `json:"event_id"`
-	Reason   string          `json:"reason"`
-	AtMS     int64           `json:"at_ms"`
-	Envelope json.RawMessage `json:"envelope"`
+	EventID    string          `json:"event_id,omitempty"`
+	Reason     string          `json:"reason,omitempty"`
+	AtMS       int64           `json:"at_ms,omitempty"`
+	Envelope   json.RawMessage `json:"envelope,omitempty"`
+	Unreadable string          `json:"unreadable,omitempty"`
 }
 
 // IntakeSpool keeps refused events beside the journal and watches for the operator's resend marker.
@@ -122,7 +123,7 @@ func (s *IntakeSpool) heldLocked() ([]SetAsideEntry, error) {
 		}
 		var entry SetAsideEntry
 		if err := json.Unmarshal(trimmed, &entry); err != nil {
-			continue
+			entry = SetAsideEntry{Unreadable: string(trimmed)}
 		}
 		out = append(out, entry)
 	}
@@ -167,19 +168,23 @@ func (s *IntakeSpool) SetAsideEntries() ([]SetAsideEntry, error) {
 }
 
 // SetAsideEnvelopes parses and returns every held envelope for clearing attachment protection.
-func (s *IntakeSpool) SetAsideEnvelopes() []*Envelope {
+// Returns any read error so clearing fails closed instead of dropping protected files.
+func (s *IntakeSpool) SetAsideEnvelopes() ([]*Envelope, error) {
 	entries, err := s.SetAsideEntries()
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	var out []*Envelope
 	for _, e := range entries {
+		if len(e.Envelope) == 0 {
+			continue
+		}
 		var env Envelope
 		if json.Unmarshal(e.Envelope, &env) == nil && env.EventID != "" {
 			out = append(out, &env)
 		}
 	}
-	return out
+	return out, nil
 }
 
 // KeepOnly atomically replaces the evidence file with `entries` (or removes it when empty).
@@ -478,7 +483,8 @@ func (p *IntakeProducer) Enqueue(ctx context.Context, envelopeJSON []byte, _ str
 		var aside *EventSetAsideError
 		if errors.As(err, &aside) && p.spool != nil {
 			if serr := p.spool.SetAside(envelopeJSON, eventID, aside.Reason, time.Now().UnixMilli()); serr != nil {
-				slog.Error("failed to persist set-aside event", "error", errClass(serr))
+				slog.Error("failed to persist set-aside event; holding journal head", "error", errClass(serr))
+				return "", "", &IntakeUnavailableError{Reason: "set_aside_write_failed"}
 			}
 			slog.Warn("intake set an event aside", "reason", aside.Reason)
 		}

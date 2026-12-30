@@ -284,7 +284,7 @@ def _nothing_given(monkeypatch, tmp_path, port: int) -> None:
         "NORA_BRIDGE_CORRELATION_KEY": "00" * 32,
         "DATABASE_URL": "postgresql+asyncpg://nobody@127.0.0.1:1/none",
         "NORA_BRIDGE_INTAKE_URL": "http://127.0.0.1:1",
-        "NORA_BRIDGE_INTAKE_CREDENTIAL": "unused",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL": "",
         "NORA_BRIDGE_JOURNAL": str(tmp_path / "journal.jsonl"),
         "NORA_BRIDGE_RECOGNISER": _RECOGNISER,
         "NORA_BRIDGE_CONTROLLER_RECOGNISER": issue_service_credential()[1],
@@ -339,4 +339,18 @@ def test_a_bridge_given_its_credential_still_wants_its_account_key(
     monkeypatch.setenv(credential, "given")
     with pytest.raises(SystemExit, match="NORA_BRIDGE_ACCOUNT_KEY"):
         # Discord's entry refuses as it is read, Telegram's as it starts.
+        _entry(path).serving(dict(os.environ))
+
+
+@pytest.mark.parametrize(("path", "credential"), [
+    ("discord-bridge/entry.py", "DISCORD_BOT_TOKEN"),
+    ("telegram-bridge/entry.py", "TELEGRAM_BOT_TOKEN"),
+])
+def test_a_bridge_given_its_credential_and_account_key_wants_its_intake_credential(
+    path, credential, monkeypatch, tmp_path,
+):
+    _nothing_given(monkeypatch, tmp_path, 1)
+    monkeypatch.setenv(credential, "given")
+    monkeypatch.setenv("NORA_BRIDGE_ACCOUNT_KEY", "acct-1")
+    with pytest.raises(SystemExit, match="NORA_BRIDGE_INTAKE_CREDENTIAL"):
         _entry(path).serving(dict(os.environ))

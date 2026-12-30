@@ -4,7 +4,7 @@ import { strict as assert } from 'node:assert';
 import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
-import { mkdtempSync, rmSync, writeFileSync, appendFileSync, readFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, statSync, writeFileSync, appendFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
@@ -348,23 +348,42 @@ test('plan() phases: enqueue-pending, receipt-pending, settled — in order', ()
   const records = [
     { probe: true },
     { envelope: { event_id: 'v1:a' } },
-    { enqueued: { event_id: 'v1:a', stream_id: '1-0', orig_event_id: 'v1:a' } },
+    { enqueued: { event_id: 'v1:a', stream_id: 'intake', orig_event_id: 'v1:a' } },
     { envelope: { event_id: 'v1:b' }, react: { emoji: '👍' } },
-    { enqueued: { event_id: 'v1:b', stream_id: '1-1', orig_event_id: 'v1:b' } },
+    { enqueued: { event_id: 'v1:b', stream_id: 'intake', orig_event_id: 'v1:b' } },
     { envelope: { event_id: 'v1:c' }, react: { emoji: '👍' } },
     { ambiguous: { stanza_id: 'X' } },
     { envelope: { event_id: 'v1:d' }, react: { emoji: '👍' } },
-    { enqueued: { event_id: 'v1:d', stream_id: '1-3', orig_event_id: 'v1:d' } },
+    { enqueued: { event_id: 'v1:d', stream_id: 'intake', orig_event_id: 'v1:d' } },
     { receipted: { event_id: 'v1:d', action_id: 'v1:d:react:0', state: 'confirmed' } },
+    // An older Redis stream id mark is NOT handed over to intake and must be re-posted.
+    { envelope: { event_id: 'v1:legacy' } },
+    { enqueued: { event_id: 'v1:legacy', stream_id: '1700000000000-0', orig_event_id: 'v1:legacy' } },
   ];
   const plan = j.plan(records);
-  // v1:a enqueued (no react — done); v1:b receipt-pending; v1:c both pending;
-  // v1:d fully settled; ambiguous retained out of the work list.
-  assert.deepEqual(plan.work.map((w) => w.envelope.event_id), ['v1:b', 'v1:c']);
-  assert.equal(plan.pendingEnqueues, 1);
+  assert.deepEqual(plan.work.map((w) => w.envelope.event_id), ['v1:b', 'v1:c', 'v1:legacy']);
+  assert.equal(plan.pendingEnqueues, 2);
   assert.equal(plan.pendingReceipts, 2);
-  assert.equal(plan.work[0].enqueued.stream_id, '1-1');
+  assert.equal(plan.work[0].enqueued.stream_id, 'intake');
   assert.equal(plan.work[1].enqueued, null);
+  assert.equal(plan.work[2].enqueued, null);
+});
+
+test('IntakeSpool uses private permissions and IntakeProducer caps oversized answers', async () => {
+  const dir = tmpDir();
+  try {
+    const spool = new IntakeSpool(path.join(dir, 'intake'));
+    spool.setAside({ event_id: 'v1:priv', source_key: 'sk' }, 'broken', 1000);
+    assert.equal(statSync(spool.directory).mode & 0o777, 0o700);
+    assert.equal(statSync(spool.setAsidePath).mode & 0o777, 0o600);
+    const producer = new IntakeProducer({
+      url: 'http://nora:9110', credential: 'tok', spool,
+      fetchImpl: async () => new Response(
+        `{"outcome":"complete","payload":{"event_id":"${'a'.repeat(1100000)}"}}`, { status: 201 },
+      ),
+    });
+    await assert.rejects(() => producer.handOver({ event_id: 'v1:big-resp' }), IntakeUnavailableError);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test('journal capacity refuses instead of dropping oldest', () => {

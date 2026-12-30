@@ -156,6 +156,27 @@ async def test_terminal_row_frees_the_head(tasks: Any) -> None:
     assert await tasks.try_claim_head(second.id, now=T0) is not None
 
 
+async def test_enqueue_and_try_claim_is_atomic_on_idle_and_busy_scopes(tasks: Any) -> None:
+    first = _task(created=T0)
+    claimed, granted = await tasks.enqueue_and_try_claim(first, now=T0)
+    assert granted and claimed.status == "running" and claimed.started_at == T0
+    # Busy scope with queue_if_busy=True inserts queued; queue_if_busy=False inserts nothing.
+    queued_task = _task(created=T0 + timedelta(seconds=1))
+    queued, q_granted = await tasks.enqueue_and_try_claim(queued_task, now=T0)
+    assert not q_granted and queued.status == "queued"
+    assert (await tasks.get(queued_task.id)) is not None
+    maint = _task(kind="maintenance", created=T0 + timedelta(seconds=2))
+    _, m_granted = await tasks.enqueue_and_try_claim(maint, now=T0, queue_if_busy=False)
+    assert not m_granted
+    assert await tasks.get(maint.id) is None
+    # Concurrent callers on a fresh scope: exactly one wins the running slot.
+    peers = [_task(scope=OTHER, created=T0 + timedelta(milliseconds=i)) for i in range(4)]
+    results = await asyncio.gather(*(
+        tasks.enqueue_and_try_claim(t, now=T0) for t in peers))
+    assert sum(1 for _, won in results if won) == 1
+    assert sum(1 for _, won in results if not won) == 3
+
+
 # --- breadth and lifecycle ------------------------------------------------------
 
 

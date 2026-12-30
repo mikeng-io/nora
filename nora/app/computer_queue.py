@@ -79,6 +79,7 @@ class ComputerAdmission:
         audit: Callable[[ComputerTask, str], Awaitable[None]] | None = None,
         lifecycle: Any = None,
         acts: ComputerTaskActs | None = None,
+        on_change: Callable[[], None] | None = None,
     ) -> None:
         self._tasks = tasks
         self._acts = acts or ComputerTaskActs()
@@ -90,6 +91,15 @@ class ComputerAdmission:
         self._reconcile = reconcile
         self._audit = audit
         self._lifecycle = lifecycle
+        self._on_change = on_change
+
+    def set_on_change(self, on_change: Callable[[], None]) -> None:
+        """Bind the runner's wake-up nudge after both objects exist."""
+        self._on_change = on_change
+
+    def _notify(self) -> None:
+        if self._on_change is not None:
+            self._on_change()
 
     async def _note(self, task: ComputerTask, transition: str) -> None:
         if self._audit is None:
@@ -139,22 +149,26 @@ class ComputerAdmission:
             payload=dict(payload), origin=dict(origin),
             created_at=now, updated_at=now, deadline_at=deadline_at,
         )
-        task = await self._tasks.enqueue(task)
-        claimed = await self._acts.start(task, lambda: self._tasks.try_claim_head(
-            task.id, now=self._clock()))
-        if claimed is not None:
-            return SubmittedTask(task=claimed, granted=True)
+        admitted = await self._acts.start(
+            task, lambda: self._tasks.enqueue_and_try_claim(task, now=self._clock()))
+        if admitted is None:
+            row = await self._tasks.get(task.id)
+            return SubmittedTask(task=task, result=row)
+        stored, granted = admitted
+        if granted:
+            return SubmittedTask(task=stored, granted=True)
+        self._notify()
         # Once the runner owns dispatch, the caller may only observe its terminal result.
         deadline = asyncio.get_running_loop().time() + wait_seconds
         with suppress_instrumentation():  # a poll: each round would be spans in the turn's trace
             while asyncio.get_running_loop().time() < deadline:
-                row = await self._tasks.get(task.id)
+                row = await self._tasks.get(stored.id)
                 if row is None or row.status in TERMINAL:
-                    return SubmittedTask(task=task, result=row)
+                    return SubmittedTask(task=stored, result=row)
                 await asyncio.sleep(self._poll)
-        row = await self._tasks.get(task.id)
+        row = await self._tasks.get(stored.id)
         return SubmittedTask(
-            task=task, result=row if row is not None and row.status in TERMINAL else None)
+            task=stored, result=row if row is not None and row.status in TERMINAL else None)
 
     async def wait_for_grant(self, task_id: UUID, *, until: datetime) -> ComputerTask | None:
         """A worker's wait for its own claim, until the row grants, goes terminal or `until`
@@ -263,6 +277,7 @@ class ComputerAdmission:
             await self._tasks.finish(
                 task_id, status=status, result=cut_result(result), now=self._clock())
             await self._acts.observe_job(str(task_id), await self._tasks.get(task_id))
+            self._notify()
         except Exception:
             log.exception("computer task %s could not write its terminal row", task_id)
             return False
@@ -282,6 +297,7 @@ class ComputerAdmission:
         row = await self._tasks.request_cancel(task_id, now=self._clock())
         if row is None or row.status != RUNNING:
             await self._acts.observe_job(str(task_id), row)
+            self._notify()
             return row
         executor = self.executors.executor(task_id)
         if executor is None:
@@ -382,6 +398,17 @@ class ComputerQueueRunner:
         self._lifecycle = lifecycle
         self._watch_seconds = watch_seconds
         self._watchers: set[asyncio.Task[Any]] = set()
+        self._wake = asyncio.Event()
+
+    def nudge(self) -> None:
+        """Wake the runner immediately when work is queued or a running slot frees."""
+        self._wake.set()
+
+    async def wait(self, seconds: float) -> None:
+        """Wait for a nudge or the periodic reconciliation interval."""
+        with contextlib.suppress(TimeoutError):
+            async with asyncio.timeout(seconds):
+                await self._wake.wait()
 
     async def stop(self, *, drain_seconds: float = 30.0) -> None:
         self.stop_admission()
@@ -451,6 +478,7 @@ class ComputerQueueRunner:
 
     async def tick(self) -> int:
         """One pass over every open scope; how many segments were granted."""
+        self._wake.clear()
         if not self._executors.accepting:
             return 0
         await self.reconcile()
@@ -626,6 +654,7 @@ class ComputerQueueRunner:
             await self._tasks.finish(
                 task_id, status=status, result=cut_result(result), now=self._clock())
             await self._acts.observe_job(str(task_id), await self._tasks.get(task_id))
+            self.nudge()
         except Exception:
             log.exception("computer task %s could not write its terminal row", task_id)
             return False

@@ -145,3 +145,49 @@ func TestIntakeProducerHandOverRefusalSetAsideAndResend(t *testing.T) {
 		t.Fatalf("resend marker not removed: %v", err)
 	}
 }
+
+func TestIntakeSpoolUnwritableHoldsHeadAndPreservesUnreadableLines(t *testing.T) {
+	// Point set-aside file at a directory so os.ReadFile / os.Rename fail even as root.
+	dir := t.TempDir()
+	spool := NewIntakeSpool(filepath.Join(dir, "j.intake"))
+	if err := os.MkdirAll(spool.SetAsidePath(), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+	p, err := NewIntakeProducer(srv.URL, "tok", spool, srv.Client())
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _, err = p.Enqueue(context.Background(), []byte(`{"event_id":"v1:big","source_key":"sk"}`), "sk", "v1:big")
+	var aside *EventSetAsideError
+	if errors.As(err, &aside) {
+		t.Fatalf("unwritable spool must NOT return EventSetAsideError (would advance head): %v", err)
+	}
+	var unavail *IntakeUnavailableError
+	if !errors.As(err, &unavail) {
+		t.Fatalf("want IntakeUnavailableError when spool write fails, got %v", err)
+	}
+	if _, err := spool.SetAsideEnvelopes(); err == nil {
+		t.Fatal("SetAsideEnvelopes must return read error so clearing fails closed")
+	}
+
+	// Corrupt lines in the spool file must be preserved as unreadable across SetAside rewrites.
+	spool2 := NewIntakeSpool(filepath.Join(t.TempDir(), "j2.intake"))
+	if err := os.WriteFile(spool2.SetAsidePath(), []byte("{not-json\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := spool2.SetAside([]byte(`{"event_id":"v1:ok"}`), "v1:ok", "broken", 1000); err != nil {
+		t.Fatal(err)
+	}
+	reloaded := NewIntakeSpool(strings.TrimSuffix(spool2.SetAsidePath(), ".set-aside.jsonl"))
+	entries, err := reloaded.SetAsideEntries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 2 || entries[0].Unreadable != "{not-json" || entries[1].EventID != "v1:ok" {
+		t.Fatalf("corrupt line dropped or mangled: %+v", entries)
+	}
+}

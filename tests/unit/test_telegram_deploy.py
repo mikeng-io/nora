@@ -112,6 +112,9 @@ def test_the_entry_refuses_to_start_without_its_credentials(change, message):
     ({"TELEGRAM_BOT_TOKEN": ""}, "_waiting"),
     ({"TELEGRAM_BOT_TOKEN": "", "NORA_BRIDGE_CONNECTION_URL": "http://nora:9110",
       "NORA_BRIDGE_CONNECTION_CREDENTIAL": "made-up"}, "serve_with_own"),
+    ({"TELEGRAM_BOT_TOKEN": "", "NORA_BRIDGE_INTAKE_CREDENTIAL": "",
+      "NORA_BRIDGE_CONNECTION_URL": "http://nora:9110",
+      "NORA_BRIDGE_CONNECTION_CREDENTIAL": "made-up"}, "serve_with_own"),
     ({"NORA_BRIDGE_CONNECTION_URL": "http://nora:9110",
       "NORA_BRIDGE_CONNECTION_CREDENTIAL": "made-up"}, "_with_the_hosts"),
 ])

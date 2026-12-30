@@ -38,7 +38,7 @@ type clearing struct {
 	journal  *Journal
 	store    unfinishedReader
 	custody  *Custody
-	setAside func() []*Envelope
+	setAside func() ([]*Envelope, error)
 	now      func() time.Time
 	allowed  string
 	begun    string
@@ -47,9 +47,9 @@ type clearing struct {
 	toldWaits, toldFault, toldUnfinished bool
 }
 
-func newClearing(j *Journal, store unfinishedReader, c *Custody, setAside func() []*Envelope) *clearing {
+func newClearing(j *Journal, store unfinishedReader, c *Custody, setAside func() ([]*Envelope, error)) *clearing {
 	if setAside == nil {
-		setAside = func() []*Envelope { return nil }
+		setAside = func() ([]*Envelope, error) { return nil, nil }
 	}
 	cl := &clearing{journal: j, store: store, custody: c, setAside: setAside, now: time.Now,
 		allowed: filepath.Join(filepath.Dir(j.path), clearingAllowed),
@@ -111,6 +111,14 @@ func (c *clearing) once(ctx context.Context) (done bool, err error) {
 		c.fresh = false
 	}
 	limit := c.now().Add(-keptFor)
+	records, ends, upto, err := c.journal.Lines()
+	if err != nil || upto < 0 {
+		return false, err
+	}
+	asideEnvs, err := c.setAside()
+	if err != nil {
+		return false, err
+	}
 	var unfinished map[string]bool
 	if c.store != nil {
 		unfinished, err = c.store.UnfinishedSources(ctx)
@@ -118,11 +126,7 @@ func (c *clearing) once(ctx context.Context) (done bool, err error) {
 			return false, err
 		}
 	}
-	records, ends, upto, err := c.journal.Lines()
-	if err != nil || upto < 0 {
-		return false, err
-	}
-	gone, kept, pending := sortLines(records, unfinished, limit.UnixMilli(), c.setAside())
+	gone, kept, pending := sortLines(records, unfinished, limit.UnixMilli(), asideEnvs)
 	if pending > 0 && !c.toldUnfinished {
 		slog.Warn("arrivals older than seven days stay, with their files: Nora is not known to have finished with them",
 			"arrivals", pending)
@@ -187,7 +191,9 @@ func sortLines(records []json.RawMessage, unfinished map[string]bool, limitMS in
 		lines[i] = readLine(raw)
 		switch lines[i].Type {
 		case recEnqueued:
-			handed[lines[i].EventID] = true
+			if lines[i].StreamID == "intake" {
+				handed[lines[i].EventID] = true
+			}
 		case recSetAside:
 			asideIDs[lines[i].EventID] = true
 		}

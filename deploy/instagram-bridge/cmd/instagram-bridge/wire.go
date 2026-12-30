@@ -111,17 +111,19 @@ func (b bridgeParts) handler(token, writeToken string) http.Handler {
 
 // durableFromEnv builds the durable half. Anything missing is an error, because a bridge that
 // cannot keep what arrives must not start. The account key is opaque, never derived from a platform
-// id at runtime.
-func durableFromEnv(journalPath, intakeURL, intakeCred, dsn, projectionDir, accountKey, keyHex string, keyVersion int) (*durable, error) {
+// id at runtime. Without a credential on disk, intake may be absent until the platform is set up.
+func durableFromEnv(journalPath, intakeURL, intakeCred string, requireIntake bool, dsn, projectionDir, accountKey, keyHex string, keyVersion int) (*durable, error) {
 	var missing []string
 	if journalPath == "" {
 		missing = append(missing, "NORA_BRIDGE_JOURNAL")
 	}
-	if intakeURL == "" {
-		missing = append(missing, "NORA_BRIDGE_INTAKE_URL")
-	}
-	if intakeCred == "" {
-		missing = append(missing, "NORA_BRIDGE_INTAKE_CREDENTIAL")
+	if requireIntake {
+		if intakeURL == "" {
+			missing = append(missing, "NORA_BRIDGE_INTAKE_URL")
+		}
+		if intakeCred == "" {
+			missing = append(missing, "NORA_BRIDGE_INTAKE_CREDENTIAL")
+		}
 	}
 	if keyHex == "" {
 		missing = append(missing, "NORA_BRIDGE_CORRELATION_KEY")
@@ -149,9 +151,11 @@ func durableFromEnv(journalPath, intakeURL, intakeCred, dsn, projectionDir, acco
 	if d.custody, err = bridge.NewCustody(custodyDir); err != nil {
 		return nil, err
 	}
-	spool := bridge.NewIntakeSpool(journalPath + ".intake")
-	if d.intake, err = bridge.NewIntakeProducer(intakeURL, intakeCred, spool, nil); err != nil {
-		return nil, err
+	if requireIntake || (intakeURL != "" && intakeCred != "") {
+		spool := bridge.NewIntakeSpool(journalPath + ".intake")
+		if d.intake, err = bridge.NewIntakeProducer(intakeURL, intakeCred, spool, nil); err != nil {
+			return nil, err
+		}
 	}
 	if dsn != "" {
 		if d.actions, err = bridge.NewActionStore(context.Background(), dsn, "instagram", accountKey); err != nil {

@@ -150,13 +150,17 @@ async def computer_queue_loop(
     runner: _TicksComputerQueue, metrics: Metrics, *, tick_seconds: float = 1.0,
 ) -> None:
     """Continue FIFO grants and stale grant recovery after individual tick failures."""
+    wait = getattr(runner, "wait", None)
     while True:
         try:
             await runner.tick()
         except Exception:
             log.exception("computer queue tick failed")
             metrics.inc("nora_errors_total", stage="computer_queue")
-        await asyncio.sleep(tick_seconds)
+        if wait is not None:
+            await wait(tick_seconds)
+        else:
+            await asyncio.sleep(tick_seconds)
 
 
 class _SweepsBrowserTabs(Protocol):

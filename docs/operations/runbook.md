@@ -438,11 +438,13 @@ answers text; media arrives as sent and unavailable.
    `also_ids`. A person who may write to her privately needs their numeric
    `user_id` (the positive number the same address shows for them) under `[[persons.<id>.telegram]]` in identity.toml and a grant.
 4. Set `TELEGRAM_BRIDGE_ACCOUNT_KEY` in `.env` and the same value as
-   `[platforms.telegram] account_key` in config.toml, with `enabled = true`.
-   Run `nora auth service` twice: the first pair goes in `.env` as
+   `[platforms.telegram] account_key` in config.toml, with `enabled = true` and
+   `[api] private_host = "0.0.0.0"`.
+   Run `nora auth service` three times: the first pair goes in `.env` as
    `TELEGRAM_BRIDGE_CREDENTIAL` and `TELEGRAM_BRIDGE_RECOGNISER`, the second as
    `TELEGRAM_BRIDGE_PROJECTION_CREDENTIAL` and
-   `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`.
+   `TELEGRAM_BRIDGE_PROJECTION_RECOGNISER`, and the third as
+   `TELEGRAM_BRIDGE_INTAKE_CREDENTIAL` and `TELEGRAM_BRIDGE_INTAKE_RECOGNISER`.
 5. Start it with the overlay:
    `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection nora`.
    Nora is recreated with it, as she needs the credential and reads the new platform.

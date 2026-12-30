@@ -85,8 +85,8 @@ function mkDeps(dir, tracer, { logs = [], producer } = {}) {
       // records); a resolved call lands the envelope in the fake stream.
       producer: { async enqueue(env) {
         if (producer) await producer(env);
-        const id = `1-${stream.push(env) - 1}`;
-        return { streamId: id, eventId: env.event_id };
+        stream.push(env);
+        return { streamId: 'intake', eventId: env.event_id };
       } },
       projection: {
         revision: 1, receiptEmoji: '👀',

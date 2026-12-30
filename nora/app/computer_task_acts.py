@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
+from typing import TypeVar
 
 from nora.domain.computer_tasks import ComputerTask
 from nora.domain.lineage import room_key
@@ -13,6 +14,7 @@ from nora.memory import Act, ActAuthority, ActEnvelope, ActInvocation, Outcome, 
 log = logging.getLogger("nora.computer.queue")
 
 _EXECUTOR = "computer.dispatch"
+_T = TypeVar("_T")
 
 
 class ComputerTaskActs:
@@ -35,9 +37,9 @@ class ComputerTaskActs:
         )
 
     async def start(
-        self, task: ComputerTask, claim: Callable[[], Awaitable[ComputerTask | None]],
-    ) -> ComputerTask | None:
-        async def dispatch(_key: str | None) -> ActInvocation[ComputerTask | None]:
+        self, task: ComputerTask, claim: Callable[[], Awaitable[_T]],
+    ) -> _T | None:
+        async def dispatch(_key: str | None) -> ActInvocation[_T]:
             return ActInvocation(await claim(), Outcome("uncertain"))
 
         if self._envelope is None:

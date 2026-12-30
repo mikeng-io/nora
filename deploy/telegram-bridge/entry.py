@@ -105,7 +105,8 @@ def serving(env: dict[str, str]) -> Coroutine[Any, Any, None]:
         return run(config_from_env(env), env) if door is None else _with_the_hosts(env, door)
     if door is None:
         return _waiting(env)
-    config_from_env({**env, "TELEGRAM_BOT_TOKEN": "0:none"})  # a wrong setting stops the start
+    if env.get("NORA_BRIDGE_INTAKE_CREDENTIAL"):
+        config_from_env({**env, "TELEGRAM_BOT_TOKEN": "0:none"})  # a wrong setting stops the start
     return serve_with_own(
         door, waiting=lambda: _waiting(env),
         running=lambda token: run(config_from_env({**env, "TELEGRAM_BOT_TOKEN": token}), env))

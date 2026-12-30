@@ -1156,7 +1156,7 @@ test('the QR Baileys builds fits a terminal of 80 columns', () => {
 });
 
 /** `bridge.js` as compose starts it, on a port the system picks, with a session or without one. */
-function boot(t, accountKey, { session: paired }) {
+function boot(t, accountKey, { session: paired, intakeCred = `nora_service_${'b'.repeat(43)}` }) {
   const root = mkdtempSync(path.join(tmpdir(), 'nora-whatsapp-boot-'));
   if (paired) writeFileSync(path.join(root, 'creds.json'), '{}\n');
   const child = spawn(process.execPath, [
@@ -1166,7 +1166,7 @@ function boot(t, accountKey, { session: paired }) {
       PATH: process.env.PATH, NORA_BRIDGE_ACCOUNT_KEY: accountKey,
       NORA_BRIDGE_JOURNAL: path.join(root, 'journal.jsonl'),
       NORA_BRIDGE_INTAKE_URL: 'http://127.0.0.1:1',
-      NORA_BRIDGE_INTAKE_CREDENTIAL: `nora_service_${'b'.repeat(43)}`,
+      NORA_BRIDGE_INTAKE_CREDENTIAL: intakeCred,
       NORA_BRIDGE_CORRELATION_KEY: '00'.repeat(32), NORA_BRIDGE_PROJECTION_DIR: root,
     },
   });
@@ -1193,10 +1193,17 @@ test('a session without its account key is refused', async (t) => {
   assert.match(said(), /NORA_BRIDGE_ACCOUNT_KEY/);
 });
 
+test('a session without its intake credential is refused', async (t) => {
+  const { child, said } = boot(t, 'default', { session: true, intakeCred: '' });
+  const [code] = await once(child, 'exit');
+  assert.equal(code, 2, said());
+  assert.match(said(), /NORA_BRIDGE_INTAKE_CREDENTIAL/);
+});
+
 test('a session with the key `default` starts: it is what Nora reads where none is named', async (t) => {
   await stays(boot(t, 'default', { session: true }), 'listening');
 });
 
-test('with no session it waits and needs no account key yet', async (t) => {
-  await stays(boot(t, '', { session: false }), 'NOT PAIRED');
+test('with no session it waits and needs neither account key nor intake credential yet', async (t) => {
+  await stays(boot(t, '', { session: false, intakeCred: '' }), 'NOT PAIRED');
 });

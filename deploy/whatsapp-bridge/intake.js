@@ -11,6 +11,7 @@ import path from 'node:path';
 
 export const POST_TIMEOUT_MS = 30_000;
 export const MAX_EVENT_ID_CHARS = 128;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
 const MAX_NESTING = 32;
 const INT_LIMIT = 2n ** 63n;
 const INSTALLATION_REASONS = new Set(['unknown_version', 'unknown_kind']);
@@ -106,9 +107,9 @@ export function sendable(envelope) {
 }
 
 function writeAtomically(filePath, data) {
-  mkdirSync(path.dirname(filePath), { recursive: true });
+  mkdirSync(path.dirname(filePath), { recursive: true, mode: 0o700 });
   const tmp = `${filePath}.tmp`;
-  const fd = openSync(tmp, 'w');
+  const fd = openSync(tmp, 'w', 0o600);
   try {
     writeSync(fd, data);
     fsyncSync(fd);
@@ -156,7 +157,7 @@ export class IntakeSpool {
   }
 
   setAside(envelope, reason, atMs = Date.now()) {
-    mkdirSync(this.directory, { recursive: true });
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const entry = { at_ms: atMs, reason, envelope };
     const held = this.#held();
     let prefix = '';
@@ -165,7 +166,7 @@ export class IntakeSpool {
       if (existing.length > 0 && existing[existing.length - 1] !== 0x0a) prefix = '\n';
     }
     const bytes = Buffer.from(`${prefix}${JSON.stringify(entry)}\n`, 'utf8');
-    const fd = openSync(this.setAsidePath, 'a');
+    const fd = openSync(this.setAsidePath, 'a', 0o600);
     try {
       writeSync(fd, bytes);
       fsyncSync(fd);
@@ -176,7 +177,7 @@ export class IntakeSpool {
   }
 
   keepOnly(entries) {
-    mkdirSync(this.directory, { recursive: true });
+    mkdirSync(this.directory, { recursive: true, mode: 0o700 });
     const body = entries.map((e) => `${JSON.stringify(e)}\n`).join('');
     writeAtomically(this.setAsidePath, Buffer.from(body, 'utf8'));
     this.#setAside = [...entries];
@@ -248,7 +249,27 @@ export class IntakeProducer {
     }
     let answer = null;
     try {
-      const parsed = await resp.json();
+      let parsed = null;
+      if (resp.body && typeof resp.body.getReader === 'function') {
+        const reader = resp.body.getReader();
+        const chunks = [];
+        let total = 0;
+        let truncated = false;
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          total += value.byteLength;
+          if (total > MAX_RESPONSE_BYTES) {
+            truncated = true;
+            await reader.cancel().catch(() => {});
+            break;
+          }
+          chunks.push(Buffer.from(value));
+        }
+        if (!truncated) parsed = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+      } else {
+        parsed = await resp.json();
+      }
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) answer = parsed;
     } catch { /* non-JSON body */ }
     return { status: resp.status, answer };

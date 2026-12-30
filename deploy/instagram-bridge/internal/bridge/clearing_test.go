@@ -61,12 +61,13 @@ func (s *clearingStore) UnfinishedSources(context.Context) (map[string]bool, err
 }
 
 type clearingWorld struct {
-	t        *testing.T
-	now      time.Time
-	journal  *Journal
-	custody  *Custody
-	store    *clearingStore
-	setAside []*Envelope
+	t           *testing.T
+	now         time.Time
+	journal     *Journal
+	custody     *Custody
+	store       *clearingStore
+	setAside    []*Envelope
+	setAsideErr error
 }
 
 func newClearingWorld(t *testing.T) *clearingWorld {
@@ -87,7 +88,9 @@ func newClearingWorld(t *testing.T) *clearingWorld {
 }
 
 func (w *clearingWorld) clearing() *clearing {
-	c := newClearing(w.journal, w.store, w.custody, func() []*Envelope { return w.setAside })
+	c := newClearing(w.journal, w.store, w.custody, func() ([]*Envelope, error) {
+		return w.setAside, w.setAsideErr
+	})
 	c.now = func() time.Time { return w.now }
 	return c
 }
@@ -441,4 +444,56 @@ func TestTheBridgeClearsWhileItRuns(t *testing.T) {
 	if events, _, files, _ := w.left(); len(events)+len(files) != 0 {
 		t.Fatal(events, files)
 	}
+}
+
+type hookedClearingStore struct {
+	onCall func()
+}
+
+func (s *hookedClearingStore) UnfinishedSources(context.Context) (map[string]bool, error) {
+	if s.onCall != nil {
+		s.onCall()
+	}
+	return map[string]bool{}, nil
+}
+
+func TestClearingFailsClosedOnUnreadableSpoolLegacyMarksAndReadOrder(t *testing.T) {
+	// 1. Unreadable spool aborts clearing without deleting anything.
+	w := newClearingWorld(t)
+	w.message("old-1", 9, true)
+	w.setAsideErr = errors.New("spool unreadable")
+	w.allow()
+	if done, err := w.clearing().once(context.Background()); done || err == nil {
+		t.Fatalf("expected error on unreadable spool, got done=%v err=%v", done, err)
+	}
+	events, _, files, _ := w.left()
+	same(t, "events after spool error", events, []string{"old-1"})
+	same(t, "files after spool error", files, []string{AttachmentKey("old-1", 1)})
+
+	// 2. Legacy Redis stream_id mark never counts as handed over, and journal is read before
+	// UnfinishedSources so an arrival handed over concurrently stays protected.
+	w2 := newClearingWorld(t)
+	envLegacy := &Envelope{EventID: "legacy-1", SourceKey: "source legacy-1", ReceivedMS: w2.ago(9).UnixMilli()}
+	w2.add(map[string]any{"type": recEvent, "envelope": envLegacy})
+	w2.add(map[string]any{"type": recEnqueued, "event_id": "legacy-1", "stream_id": "1700000000000-0"})
+	w2.file(AttachmentKey("legacy-1", 1), 9)
+
+	envRaced := &Envelope{EventID: "raced-1", SourceKey: "source raced-1", ReceivedMS: w2.ago(9).UnixMilli()}
+	w2.add(map[string]any{"type": recEvent, "envelope": envRaced})
+	w2.file(AttachmentKey("raced-1", 1), 9)
+	w2.allow()
+
+	hookStore := &hookedClearingStore{
+		onCall: func() {
+			w2.add(map[string]any{"type": recEnqueued, "event_id": "raced-1", "stream_id": "intake"})
+		},
+	}
+	cl := newClearing(w2.journal, hookStore, w2.custody, nil)
+	cl.now = func() time.Time { return w2.now }
+	if done, err := cl.once(context.Background()); err != nil || !done {
+		t.Fatalf("clearing failed: done=%v err=%v", done, err)
+	}
+	events, _, files, _ = w2.left()
+	same(t, "events kept", events, []string{"legacy-1", "raced-1"})
+	same(t, "files kept", files, []string{AttachmentKey("legacy-1", 1), AttachmentKey("raced-1", 1)})
 }

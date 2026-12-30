@@ -546,12 +546,11 @@ func (f *fakeQueue) Enqueue(_ context.Context, payload []byte, sourceKey, eventI
 		f.src[sourceKey] = eventID
 		return prior, eventID, nil
 	}
-	id := fmt.Sprintf("1-%d", len(f.ids)+1)
-	f.ids = append(f.ids, id)
+	f.ids = append(f.ids, "intake")
 	f.envs = append(f.envs, append([]byte(nil), payload...))
-	f.dedupe[eventID] = id
+	f.dedupe[eventID] = "intake"
 	f.src[sourceKey] = eventID
-	return id, eventID, nil
+	return "intake", eventID, nil
 }
 func (f *fakeQueue) count() int { f.mu.Lock(); defer f.mu.Unlock(); return len(f.ids) }
 
@@ -770,13 +769,21 @@ func TestSinkRestartReplay(t *testing.T) {
 		Message: map[string]any{}, Attachments: []Attachment{}, Trace: map[string]any{}}
 	r1, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": env1})
 	r2, _ := json.Marshal(map[string]any{"type": recEnqueued, "event_id": "v1:done",
-		"canonical_event_id": "v1:done", "stream_id": "1-1"})
+		"canonical_event_id": "v1:done", "stream_id": "intake"})
+	envLegacy := &Envelope{V: 1, Platform: "instagram", AccountKey: "acct", Kind: "message",
+		SourceKey: "k-legacy", EventID: "v1:legacy", ConversationID: "room-1",
+		Message: map[string]any{}, Attachments: []Attachment{}, Trace: map[string]any{}}
+	rLegacy, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": envLegacy})
+	rLegacyMark, _ := json.Marshal(map[string]any{"type": recEnqueued, "event_id": "v1:legacy",
+		"canonical_event_id": "v1:legacy", "stream_id": "1700000000000-0"})
 	r3, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": env2})
 	j1.Append(r1)
 	j1.Append(r2)
+	j1.Append(rLegacy)
+	j1.Append(rLegacyMark)
 	j1.Append(r3)
 
-	// Boot 2: replay must enqueue exactly the unconfirmed one.
+	// Boot 2: replay must enqueue both the legacy Redis-marked event and the unconfirmed one.
 	j2, _ := OpenJournal(jpath, 0)
 	q := &fakeQueue{}
 	s := NewSink(SinkConfig{AccountKey: "acct", Key: testKey, KeyVersion: 1,
@@ -787,16 +794,17 @@ func TestSinkRestartReplay(t *testing.T) {
 	startSink(t, ctx, s)
 	defer stopSink(cancel, s)
 	deadline := time.Now().Add(3 * time.Second)
-	for q.count() == 0 && time.Now().Before(deadline) {
+	for q.count() < 2 && time.Now().Before(deadline) {
 		time.Sleep(10 * time.Millisecond)
 	}
-	if q.count() != 1 {
-		t.Fatalf("replay enqueued %d events, want exactly 1 (the unconfirmed)", q.count())
+	if q.count() != 2 {
+		t.Fatalf("replay enqueued %d events, want 2 (legacy Redis mark + unconfirmed)", q.count())
 	}
-	var env map[string]any
-	json.Unmarshal(q.envs[0], &env)
-	if env["event_id"] != "v1:pending" {
-		t.Fatalf("replayed wrong event: %v", env["event_id"])
+	var e0, e1 map[string]any
+	json.Unmarshal(q.envs[0], &e0)
+	json.Unmarshal(q.envs[1], &e1)
+	if e0["event_id"] != "v1:legacy" || e1["event_id"] != "v1:pending" {
+		t.Fatalf("replayed wrong events: %v, %v", e0["event_id"], e1["event_id"])
 	}
 }
 
@@ -1039,7 +1047,7 @@ func TestSinkReceiptRecoveryAfterKill(t *testing.T) {
 		Trace: map[string]any{}, Receipt: map[string]any{"emoji": emoji}}
 	r1, _ := json.Marshal(map[string]any{"type": recEvent, "envelope": env})
 	r2, _ := json.Marshal(map[string]any{"type": recEnqueued, "event_id": "v1:old",
-		"canonical_event_id": "v1:old", "stream_id": "1-1"})
+		"canonical_event_id": "v1:old", "stream_id": "intake"})
 	j1.Append(r1)
 	j1.Append(r2)
 

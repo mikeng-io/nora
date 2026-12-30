@@ -37,6 +37,11 @@ SHARED = {
     "speech": ("stt", ("nora",)),
     "reader": ("firecrawl-relay", ("nora",)),
 }
+#: Slot order for `/28` subnets inside an agent's `/24`. `None` holds the retired `queue` slot so
+#: later shared networks keep their original subnets on existing added agents.
+_NETWORK_SLOTS: tuple[str | None, ...] = (
+    *OWN, "db", "db-ory", None, "files", "embedder", "face-recogniser", "speech", "reader",
+)
 #: Where a listener that asks for no credential binds: a name it has on its own network alone.
 _INSIDE = {
     "kratos": ("ory", "kratos-admin", "SERVE_ADMIN_HOST", "4434"),
@@ -79,7 +84,9 @@ def make_networks(agent: Agent) -> None:
     """Make the agent's networks and bring each shared server to the one it is met on."""
     subnets = list(ipaddress.ip_network(agent.subnet).subnets(new_prefix=28))
     here = set(labelled("network", f"{LABEL}={agent.project}"))
-    for index, name in enumerate([*OWN, *SHARED]):
+    for index, name in enumerate(_NETWORK_SLOTS):
+        if name is None:
+            continue
         wanted = network(agent, name)
         shared = SHARED.get(name)
         part = server(agent.home.project, shared[0]) if shared else None

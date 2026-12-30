@@ -101,17 +101,30 @@ if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0' && URL.canParse(NAMED_ADDRE
   log('NODE_TLS_REJECT_UNAUTHORIZED=0 turns off the server check DATABASE_URL asks for; refusing to start', 'ERROR');
   process.exit(2);
 }
+// -- State ------------------------------------------------------------------
+
+ensureDir(SESSION_ROOT);
+ensureDir(SESSION_DIR);
+
+let sock = null;
+let connected = false;
+// paired = usable auth state exists. Seeded from the presence of creds.json;
+// cleared if WhatsApp tells us loggedOut; set on connection open.
+let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
+
 let callers = null;
 let intakeCfg = null;
 if (!PAIR_MODE) {
   // A half-configured bridge would take messages in that can never reach Nora: refuse to start,
-  // while nothing was received yet.
+  // while nothing was received yet. Without a session nothing is received, so it may wait.
   const refuse = (why) => { log(`${why}; refusing to start`, 'ERROR'); process.exit(2); };
   if (!JOURNAL_PATH) refuse('NORA_BRIDGE_JOURNAL is not set');
-  try {
-    intakeCfg = intakeFromEnv(process.env);
-  } catch (err) {
-    refuse(err.message);
+  if (paired || process.env.NORA_BRIDGE_INTAKE_CREDENTIAL) {
+    try {
+      intakeCfg = intakeFromEnv(process.env);
+    } catch (err) {
+      refuse(err.message);
+    }
   }
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
     refuse('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes)');
@@ -124,22 +137,9 @@ if (!PAIR_MODE) {
   }
   // Without it she can't be told from anybody else. Capture does not depend on that.
   if (!callers.knowsNora) log('NORA_BRIDGE_RECOGNISER is not set: not ready, and nobody is answered', 'ERROR');
-}
-
-// -- State ------------------------------------------------------------------
-
-ensureDir(SESSION_ROOT);
-ensureDir(SESSION_DIR);
-
-let sock = null;
-let connected = false;
-// paired = usable auth state exists. Seeded from the presence of creds.json;
-// cleared if WhatsApp tells us loggedOut; set on connection open.
-let paired = existsSync(path.join(SESSION_DIR, 'creds.json'));
-// Without a session nothing is received, so the bridge may wait without the key.
-if (!PAIR_MODE && paired && !ACCOUNT_KEY) {
-  log('NORA_BRIDGE_ACCOUNT_KEY is not set and a session is here; refusing to start', 'ERROR');
-  process.exit(2);
+  if (paired && !ACCOUNT_KEY) {
+    refuse('NORA_BRIDGE_ACCOUNT_KEY is not set and a session is here');
+  }
 }
 let loggedOut = false;
 let journalBroken = false;
@@ -587,6 +587,7 @@ async function initDurable() {
     }),
   }) : null;
 
+  if (!intakeCfg) return;
   const spool = new IntakeSpool(`${JOURNAL_PATH}.intake`);
   intakeProducer = new IntakeProducer({
     url: intakeCfg.url, credential: intakeCfg.credential, spool, log,

@@ -35,6 +35,37 @@ func TestACredentialWithoutAnAccountKeyIsRefused(t *testing.T) {
 	}
 }
 
+func TestACredentialWithoutIntakeCredentialIsRefused(t *testing.T) {
+	session := given(t, "default")
+	t.Setenv("NORA_BRIDGE_INTAKE_CREDENTIAL", "")
+	paste(t, session)
+	if code := run([]string{"--port", "0", "--session", session}, nil); code != 2 {
+		t.Errorf("no intake credential beside a credential ran (exit %d)", code)
+	}
+}
+
+func TestWithoutACredentialItWaitsWithBlankIntakeCredentialAndEndsWhenOneIsGiven(t *testing.T) {
+	credentialCheck = 10 * time.Millisecond
+	t.Cleanup(func() { credentialCheck = 5 * time.Second })
+	session := given(t, "")
+	t.Setenv("NORA_BRIDGE_INTAKE_CREDENTIAL", "")
+	ended := make(chan int, 1)
+	go func() { ended <- run([]string{"--port", "0", "--session", session}, nil) }()
+
+	select {
+	case code := <-ended:
+		t.Fatalf("a bridge that is not set up ended with blank intake cred (exit %d)", code)
+	case <-time.After(300 * time.Millisecond):
+	}
+	paste(t, session)
+
+	select {
+	case <-ended:
+	case <-time.After(10 * time.Second):
+		t.Fatal("it went on with a credential and blank intake credential")
+	}
+}
+
 // Nora reads the stream named "default" where her settings name none.
 func TestTheKeyDefaultRunsWithACredential(t *testing.T) {
 	session := given(t, "default")

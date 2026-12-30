@@ -322,6 +322,17 @@ async def _scoped_computer_queues(
                 return "quiet"  # host positively confirmed this owned VM is stopped
         return "busy" if verdict is True else "quiet" if verdict is False else "unknown"
 
+    computer_queue_runner = ComputerQueueRunner(
+        tasks=computer_tasks,
+        clock=op_clock,
+        metrics=metrics,
+        on_terminal=_deliver_computer_task,
+        reconcile=_reconcile_scope,
+        executors=computer_segments,
+        audit=_queue_audit,
+        lifecycle=lifecycle,
+        acts=acts,
+    )
     computer_admission = ComputerAdmission(
         tasks=computer_tasks,
         clock=op_clock,
@@ -330,6 +341,7 @@ async def _scoped_computer_queues(
         audit=_queue_audit,
         lifecycle=lifecycle,
         acts=acts,
+        on_change=computer_queue_runner.nudge,
     )
     return ScopedQueuesWiring(
         browser_manager=ScopeBrowserManager(
@@ -345,17 +357,7 @@ async def _scoped_computer_queues(
             effects=memory.EffectRecorder(memory.wire.act_envelope(engine)),
         ),
         computer_admission=computer_admission,
-        computer_queue_runner=ComputerQueueRunner(
-            tasks=computer_tasks,
-            clock=op_clock,
-            metrics=metrics,
-            on_terminal=_deliver_computer_task,
-            reconcile=_reconcile_scope,
-            executors=computer_segments,
-            audit=_queue_audit,
-            lifecycle=lifecycle,
-            acts=acts,
-        ),
+        computer_queue_runner=computer_queue_runner,
         computer_task_backend=ComputerTaskBackend(tasks=computer_tasks),
     )
 

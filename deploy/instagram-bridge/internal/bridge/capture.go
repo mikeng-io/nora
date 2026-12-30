@@ -136,12 +136,8 @@ type transitionState struct {
 	LastSeq int64           // highest committed upstream revision (0 = none)
 }
 
-// captureItem is one unit of drainer work. receiptOnly marks an event that
-// already reached the stream in a previous life (journaled `enqueued`
-// record) but whose receipt action never completed: replay must NOT XADD it
-// again — only finish the pending receipt. canonicalID is the ORIGINAL
-// alias the stream entry was written under; receipt/action identities key
-// on it so a rotated replay still resolves the same reservation.
+// captureItem is one unit of drainer work. receiptOnly finishes a pending receipt without
+// re-posting an already handed-over event; canonicalID keeps the original alias for receipts.
 type captureItem struct {
 	env         *Envelope
 	receiptOnly bool
@@ -538,7 +534,7 @@ func (s *Sink) HandOverReport() HandOverReport {
 // upstream receive starts, and may be tried again when it did not.
 func (s *Sink) Start(ctx context.Context) error {
 	if store, ok := s.actions.(unfinishedReader); ok && s.clearing == nil && s.custody != nil {
-		var setAside func() []*Envelope
+		var setAside func() ([]*Envelope, error)
 		if sr, ok := s.queue.(setAsideReader); ok && sr.Spool() != nil {
 			setAside = sr.Spool().SetAsideEnvelopes
 		}
@@ -569,6 +565,7 @@ func (s *Sink) Start(ctx context.Context) error {
 			Transitions []Transition `json:"transitions"`
 			EventID     string       `json:"event_id"`
 			CanonicalID string       `json:"canonical_event_id"`
+			StreamID    string       `json:"stream_id"`
 			Key         string       `json:"key"`
 			State       string       `json:"state"`
 			Seq         int64        `json:"seq"`
@@ -589,6 +586,9 @@ func (s *Sink) Start(ctx context.Context) error {
 				s.commitTransition(t)
 			}
 		case recEnqueued:
+			if rec.StreamID != "intake" {
+				continue
+			}
 			if rec.CanonicalID == "" {
 				rec.CanonicalID = rec.EventID // pre-final records had no canonical field
 			}
@@ -889,10 +889,8 @@ func (s *Sink) spoolMedia(ctx context.Context, env *Envelope, f mediaFetch) {
 		return
 	}
 	key := AttachmentKey(env.EventID, f.index)
-	// Durable reuse FIRST: a crash after the custody write but before the
-	// XADD replays the original (expired) URL. The deterministic key names
-	// the same object — verify the spool's hash and rewire the ref rather
-	// than re-fetching or falsely degrading bytes we already hold.
+	// Reuse existing custody bytes before re-fetching an expired upstream URL after a crash
+	// between custody write and hand-over.
 	if rec, ok := s.custody.Stat(key); ok {
 		wireRef(ref, rec, env)
 		s.metrics.Count("custody_reused")
