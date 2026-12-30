@@ -302,6 +302,7 @@ async def test_a_state_ends_at_its_cut_and_what_begins_there_opens_the_next(
 
     def moved(events):
         events["p2"]["until"] = events["p3"]["at"] = cut
+        events["m3"] |= {"text": "@Nora got a table", "mentions": ["nora"]}
         order = ("p1", "m1", "m2", "d1", "p2", "m3", "p3", "m4", "m5")
         return [events[key] for key in order]
 
@@ -321,6 +322,7 @@ async def test_a_state_ends_at_its_cut_and_what_begins_there_opens_the_next(
     with evidence_run(tmp_path) as evidence:
         trial = await runner.run(lived)
         assert trial.verdict == PASS, trial.error
+        assert asked
         kept = make_url(clean_pg_url).set(
             database=checkpoint_database(lived.stimuli[0].checkpoint))
         engine = create_async_engine(kept)
@@ -332,7 +334,6 @@ async def test_a_state_ends_at_its_cut_and_what_begins_there_opens_the_next(
         trial = await runner.run(tried)
         assert trial.verdict == PASS, trial.error
         parts = [row for row in read_events(evidence.path) if row["kind"] == "story.lived"]
-    assert asked
     assert (await read_checkpoint(clean_pg_url, tried.from_checkpoint)).instant_ms == cut_ms
     assert datetime.fromisoformat(parts[0]["until"]) == datetime.fromisoformat(cut)
     assert parts[1]["looks"] > 0
