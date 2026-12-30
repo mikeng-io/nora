@@ -387,11 +387,11 @@ async def run_window(
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
     stop: Callable[[], bool] | None = None,
-    on_the_way: Callable[[datetime], Awaitable[None]] | None = None,
+    on_the_way: Callable[[datetime], Awaitable[None]] | None = None, goes_on: bool = False,
 ) -> WindowRun:
     """Advance `(since, until]` admission-by-admission through the real wake poller. `stop` is read
     after every drain and raises `WindowStopped` with no wake in flight. `on_the_way` brings in what
-    happens up to the instant the clock is about to jump to."""
+    happens up to each jump. The unit `goes_on` after `until`: a later try is no failure."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     clock.begin_window(until)
@@ -426,7 +426,7 @@ async def run_window(
                     await _proactive_state(engine, unit, until, opening_proactive)
                     if heartbeat_on else (False, False, None)
                 )
-                if proactive_parked:
+                if proactive_parked and not goes_on:
                     raise WindowFailedError("window proactive claim parked",
                                         "graph_stimulus_claim claimant=proactive state=parked")
                 if proactive_busy:
@@ -436,7 +436,11 @@ async def run_window(
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
-                _refuse_wake_step(step.status)
+                if not goes_on:
+                    _refuse_wake_step(step.status)
+                elif step.status == "parked":  # Given up after its tries, as in a running Nora.
+                    opening_wake = (await _opening_state(engine, unit))[0]
+                    continue
                 if step.status == "busy":
                     owner = "graph_stimulus_claim claimant=wake state=claimed"
                     await asyncio.sleep(0.02)
@@ -473,9 +477,10 @@ async def run_window(
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver, clock)
                         continue
-                if review_step is not None and review_step[1] == "review_stranded":
+                if (review_step is not None and review_step[1] == "review_stranded"
+                        and not goes_on):
                     raise EvidenceError("window ended with failed scheduled review")
-                if proactive_due is not None:
+                if proactive_due is not None and not goes_on:
                     raise EvidenceError("window ended with an unsettled due reminder")
                 unclaimed_context = step.unclaimed_context
                 break

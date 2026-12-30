@@ -23,7 +23,12 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
 from nora.domain.ports import Roster
-from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION, REGISTRY
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    GRAPH_STIMULUS_CLAIM,
+    INTENTION,
+    REGISTRY,
+)
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.media_objects import SqlMediaObjectStore
 from nora.infra.sql.revisions import SqlRevisionStore
@@ -71,6 +76,8 @@ class Lived:
     sent: tuple[dict[str, Any], ...] = ()
     plans: tuple[dict[str, Any], ...] = ()
     notes: tuple[dict[str, Any], ...] = ()
+    #: What a reflection or a proactive turn has put back for another try, or given up.
+    undone: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass
@@ -149,6 +156,7 @@ class StoryPlayer:
     async def play(self, until: datetime) -> Lived:
         since = self._clock()
         self._origin = self._ticked = since
+        self._clock.begin_window(since)  # so that it can resume at the first word
         since_ms, until_ms = self._ms(self._since), self._ms(until)
         self._looked_ms = since_ms - 1
         with self._tally.timed("setup"):
@@ -176,12 +184,14 @@ class StoryPlayer:
         with self._tally.timed("readback"):
             await self._require_as_played(until_ms)
             sent, plans, notes = await self._what_she_did(since)
+            undone = await self._undone()
         tally = self._tally
         return Lived(
             since=since, until=max(until, self._clock()), said=len(said), looks=tally.looks,
             folds=tally.folds, admitted=tuple(tally.admitted),
             private_turns=tuple(tally.private_turns),
             wakes=tuple(tally.wakes.values()), sent=sent, plans=plans, notes=notes,
+            undone=undone,
             seconds={phase: round(s, 3) for phase, s in tally.seconds.items()})
 
     @staticmethod
@@ -231,7 +241,7 @@ class StoryPlayer:
         with self._tally.timed("by_herself"):
             run = await run_window(
                 self._driver, self._clock, since=self._origin, until=at, advance=self._advance,
-                timeout_seconds=self._window_seconds, on_the_way=self._look_until)
+                timeout_seconds=self._window_seconds, on_the_way=self._look_until, goes_on=True)
         # The looks on the way have a phase of their own.
         self._tally.seconds["by_herself"] -= self._tally.seconds["places"] - looking
         self._tally.wakes |= {wake.pass_id: wake for wake in run.wakes}
@@ -289,10 +299,11 @@ class StoryPlayer:
             self._clock.advance_to(datetime.fromtimestamp(event.stamp_ms / 1000, UTC))
             if private is not None:
                 row = await private.say(event, sent[0] if sent is not None else None)
-                waiting = self._told(private, row)
+                waiting = self._told(private, row, len(self._answering))
             else:
                 waiting = self._admitted(event, await self._driver.enqueue_declared(envelope(
-                    self._story, event, own=self._own, accounts=self._accounts)))
+                    self._story, event, own=self._own, accounts=self._accounts)),
+                    len(self._answering))
         self._answering.add(asyncio.create_task(self._answered(waiting, digest)))
 
     async def _answered(self, waiting: Coroutine[Any, Any, None], picture: str | None) -> None:
@@ -301,11 +312,11 @@ class StoryPlayer:
         if picture is not None:
             await self._read(picture)
 
-    async def _told(self, private: PrivateRooms, row: int) -> None:
-        self._tally.private_turns.append(await private.answered(row))
+    async def _told(self, private: PrivateRooms, row: int, behind: int) -> None:
+        self._tally.private_turns.append(await private.answered(row, behind=behind))
 
-    async def _admitted(self, event: Event, canonical: Any) -> None:
-        admitted, _ = await self._driver.settled_declared(canonical)
+    async def _admitted(self, event: Event, canonical: Any, behind: int) -> None:
+        admitted, _ = await self._driver.settled_declared(canonical, behind=behind)
         if admitted.get("outcome") == DECLINED_AT_ADMISSION:
             why = admitted.get("outcome_reason") or "no reason given"
             raise EvidenceError(f"story: {event.id} was declined at admission ({why})")
@@ -352,6 +363,14 @@ class StoryPlayer:
             plans, notes = [tuple([dict(row) for row in (await conn.execute(
                 _written(table, since))).mappings()]) for table in (INTENTION, CLAIM)]
         return sent, plans, notes
+
+
+    async def _undone(self) -> tuple[dict[str, Any], ...]:
+        c = GRAPH_STIMULUS_CLAIM.c
+        async with self._engine.connect() as conn:
+            return tuple([dict(row) for row in (await conn.execute(sa.select(
+                c.claimant, c.kind, c.graph_id, c.state, c.attempts,
+            ).where(c.state.in_(("released", "parked"))).order_by(c.claimed))).mappings()])
 
 
 def _written(table: sa.Table, since: datetime) -> sa.Select[Any]:

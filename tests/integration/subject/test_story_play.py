@@ -37,7 +37,12 @@ from nora.subject.sandbox_restore import REVOCATION_AUTHORITY_ENV
 from nora.subject.story import load_story
 from nora.subject.story_unit import identity_toml, policy_toml
 from tests.fixtures.story_pair import MARK, write_pair
-from tests.integration.subject.eval_runner_support import JUDGE, evidence_run, rubrics
+from tests.integration.subject.eval_runner_support import (
+    JUDGE,
+    GeneratedModel,
+    evidence_run,
+    rubrics,
+)
 from tests.integration.subject.eval_runner_support import inputs_for as inputs_for
 
 REPO = Path(__file__).resolve().parents[3]
@@ -48,6 +53,7 @@ IN_PRIVATE = "I am bringing a cake"
 @pytest.fixture(autouse=True)
 def _credentials(monkeypatch):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    monkeypatch.setenv("TAVILY_API_KEY", "generated-token")
 
 
 @pytest.fixture
@@ -86,7 +92,8 @@ def _runner(tmp_path, story, source, saved, model, config):
         subject=SubjectSpec(
             config=config, database_url="", workdir=tmp_path / "unused",
             policy=policy_toml(story), identity=identity_toml(story),
-            overrides={"heartbeat.enabled": True, "memory.index.embed": False}),
+            overrides={"heartbeat.enabled": True, "memory.index.embed": False,
+                       "search.enabled": True, "search.provider": "tavily"}),
         model=model, judge_model=JUDGE, rubrics=rubrics(tmp_path),
         budget=RunBudget(max_requests=99, max_output_tokens=40_000_000),
         saved_database=saved, build_sha="0" * 40)
@@ -104,6 +111,10 @@ def _shown(request):
     return json.dumps(request["messages"], ensure_ascii=False)
 
 
+def _offered(request):
+    return {tool["function"]["name"] for tool in request.get("tools", ())}
+
+
 def _transcript(request):
     """The messages of the rooms in one request, in their order."""
     return re.findall(r'<m n=[^>]* s=\\"(\w+)\\"[^>]*>(.*?)</m>', _shown(request))
@@ -115,11 +126,14 @@ async def test_nora_reads_the_story_as_it_was_told_and_none_of_our_marks(
     """Told in order with its quote, picture and voice; a private word stays private; the part that
     is tried knows what was lived before it, and the outside answers on the story's clock."""
     story, (lived, tried) = _cases(tmp_path)
-    requests = []
+    requests, page = [], story.by_id["m5"].link[0]
+    looks_it_up = GeneratedModel(first_tool=("web_fetch", {"url": page}))
 
     async def model(request):
         requests.append(await request.json())
-        return await _offline_reflection_stub(request)
+        asked = "is it going to rain?" in _shown(requests[-1]) and "web_fetch" in _offered(
+            requests[-1]) and "<changes" not in _shown(requests[-1])
+        return await (looks_it_up if asked else _offline_reflection_stub)(request)
 
     runner = _runner(tmp_path, story, clean_pg_url, empty, model, example_config_path)
     with evidence_run(tmp_path) as evidence:
@@ -130,15 +144,19 @@ async def test_nora_reads_the_story_as_it_was_told_and_none_of_our_marks(
         played = [row for row in read_events(evidence.path) if row["kind"] == "story.lived"]
 
     assert [row["said"] for row in played] == [5, 1]
+    for part in played:  # what she wrote carries the story's time, in the private room too
+        since, until = (datetime.fromisoformat(part[key]).timestamp() * 1000
+                        for key in ("since", "until"))
+        assert part["sent"] and all(since <= row["at_ms"] <= until for row in part["sent"])
+    assert any("Rain from three." in json.dumps(request["messages"]) for request in requests)
     assert len(played[0]["private_turns"]) == 1
     assert {row["room"] for row in played[0]["sent"]} == {"table", "dm_lou"}
     assert all(row["state"] == "closed" for part in played for row in part["wakes"])
     assert trial.phases is not None and {"copy", "start", "places", "said"} <= trial.phases.keys()
 
     group = [request for request in requests if TOLD[0] in _shown(request)]
-    [asked] = [request for request in requests[first:] if "is it going to rain?" in _shown(request)
-               and "message_send" in _shown(request) + json.dumps(request["tools"])
-               and "<changes" not in _shown(request)]
+    asked = next(request for request in requests[first:] if "message_send" in _offered(request)
+                 and "is it going to rain?" in _shown(request))
     said = [text for who, text in _transcript(asked) if who in story.people]
     assert [next(told for told in TOLD if told in text) for text in said[:4]] == list(TOLD)
     assert 'to=\\"1\\"' in _shown(asked)
@@ -169,6 +187,31 @@ async def test_a_story_that_is_not_on_record_as_played_measures_nothing(
                               example_config_path).run(lived)
     assert trial.verdict == ERROR
     assert "on record with other words" in (trial.error or "")
+
+
+async def test_she_lives_on_after_a_reflection_gave_something_up(
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
+):
+    """A claim given up after its tries ends a recorded window; a running Nora sets it aside."""
+    story, (lived, _) = _cases(tmp_path)
+    real = story_play.run_window
+
+    async def gives_up(driver, clock, *, on_the_way, **asked):
+        async def then(at):
+            await on_the_way(at)
+            async with driver.engine.begin() as conn:
+                await conn.execute(sa.text(
+                    "UPDATE graph_stimulus_claim SET state = 'parked' "
+                    "WHERE claimant = 'wake' AND state = 'closed'"))
+        return await real(driver, clock, on_the_way=then, **asked)
+
+    monkeypatch.setattr(story_play, "run_window", gives_up)
+    with evidence_run(tmp_path) as evidence:
+        trial = await _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
+                              example_config_path).run(lived)
+        [played] = [row for row in read_events(evidence.path) if row["kind"] == "story.lived"]
+    assert (trial.verdict, trial.error) == (PASS, None)
+    assert {row["state"] for row in played["undone"]} == {"parked"}
 
 
 async def test_two_arms_and_their_repeats_go_on_from_one_kept_state(

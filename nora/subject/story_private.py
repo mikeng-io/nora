@@ -102,13 +102,15 @@ class PrivateRooms:
     def operation(event: Event) -> UUID:
         return uuid5(NAMESPACE_URL, f"story/{event.id}")
 
-    async def answered(self, row_id: int) -> str:
-        """Wait until the turn that the message is owed has ended, and return its tag."""
+    async def answered(self, row_id: int, *, behind: int = 0) -> str:
+        """Wait until the turn that the message is owed has ended, `behind` others, and return its
+        tag."""
         work = BRIDGE_WORK.c
         turn = sa.select(work.state, work.payload["tag_id"].astext).where(
             work.kind == "turn", work.event_id.is_(None),
             work.payload["message_row_id"].astext == str(row_id))
-        async with asyncio.timeout(self._driver.subject.cfg.llm.timeout_seconds + 60):
+        async with asyncio.timeout(
+                (self._driver.subject.cfg.llm.timeout_seconds + 60) * (1 + behind)):
             while True:
                 async with self._engine.connect() as conn:
                     state, tag = (await conn.execute(turn)).one()
