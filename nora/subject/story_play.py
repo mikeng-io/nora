@@ -38,6 +38,7 @@ from nora.subject.story_private import PrivateRooms
 from nora.subject.story_unit import (
     account_id,
     address,
+    body,
     envelope,
     held_picture,
     platforms,
@@ -90,17 +91,24 @@ class _Tally:
             self.seconds[phase] += time.monotonic() - started
 
 
-async def open_story(url: str, *, begins: bool) -> None:
-    """Ready a copy for a story: an empty one where it `begins`, else as an earlier part left it."""
+async def require_empty(url: str) -> None:
+    """A story begins in a database that knows nobody and nothing."""
+    engine = create_sql_engine(url)
+    try:
+        async with engine.connect() as conn:
+            for table in (MESSAGES, REGISTRY):
+                if (await conn.execute(sa.select(sa.exists().select_from(table)))).scalar_one():
+                    raise EvidenceError("story: the database it begins in is not empty")
+    finally:
+        await engine.dispose()
+
+
+async def spare_compiling(url: str) -> None:
+    """On so little data, compiling a query takes longer than running it."""
     engine = create_sql_engine(url, autocommit=True)
     try:
         async with engine.connect() as conn:
-            if begins:
-                for table in (MESSAGES, REGISTRY):
-                    if (await conn.execute(sa.select(sa.exists().select_from(table)))).scalar_one():
-                        raise EvidenceError("story: the database it begins in is not empty")
             name = conn.dialect.identifier_preparer.quote_identifier(make_url(url).database or "")
-            # Compiling the queries takes longer than they do on so little.
             await conn.execute(sa.text(f"ALTER DATABASE {name} SET jit = off"))
     finally:
         await engine.dispose()
@@ -166,6 +174,7 @@ class StoryPlayer:
                 task.cancel()
             await asyncio.gather(*self._answering, return_exceptions=True)
         with self._tally.timed("readback"):
+            await self._require_as_played(until_ms)
             sent, plans, notes = await self._what_she_did(since)
         tally = self._tally
         return Lived(
@@ -311,6 +320,21 @@ class StoryPlayer:
         held = found.objects.get(digest)
         if held is None or not held.comprehended:
             raise EvidenceError("story: a picture was not read")
+
+    async def _require_as_played(self, until_ms: int) -> None:
+        """Nora must have on record what was said up to now: all of it, in order, and no more."""
+        m = MESSAGES.c
+        async with self._engine.connect() as conn:
+            held = (await conn.execute(sa.select(
+                m.ts, m.platform, m.conversation_id, m.body,
+            ).where(m.is_nora == 0).order_by(m.ts, m.platform, m.conversation_id))).all()
+        where = {room.key: address(self._story, room) for room in self._story.rooms.values()}
+        played = sorted((event.stamp_ms, *where[given(event.room)], body(event))
+                        for event in self._story.said if event.stamp_ms < until_ms)
+        if [tuple(row)[:3] for row in held] != [one[:3] for one in played]:
+            raise EvidenceError("story: what Nora has on record is not what was played")
+        if any(one[3] not in (row.body or "") for row, one in zip(held, played, strict=True)):
+            raise EvidenceError("story: a message is on record with other words")
 
     async def _what_she_did(
         self, since: datetime,

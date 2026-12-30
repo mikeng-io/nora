@@ -20,7 +20,7 @@ import yaml
 from evals.case import CorpusDefaults
 from evals.plan import REPO, clean_head
 from evals.reflections import _write
-from evals.story_outside import outside_bytes, outside_world
+from evals.story_stimulus import outside_bytes, outside_of
 from nora.subject.bridge_stubs import PLATFORMS as BRIDGES
 from nora.subject.story import Decision, Story, StoryError, load_story
 from nora.subject.story_unit import (
@@ -54,7 +54,6 @@ def _together(decisions: Iterable[Decision]) -> dict[datetime, dict[datetime, li
 def _world(story: Story) -> dict[str, Any]:
     there = platforms(story)
     return {
-        **outside_world(story.directory),
         "transports": {name: "up" if name in there else "not_running" for name in sorted(BRIDGES)},
         "handles": {name: own_account(story, name) for name in sorted(there)},
     }
@@ -109,6 +108,7 @@ def story_main(argv: Sequence[str], *, root: Path = REPO) -> int:
         if args.k < 1:
             raise ValueError("--k must be positive")
         story = load_story(args.directory, outside=outside_bytes)
+        outside_of(story)  # refuses one that is not in its form
         written = corpora(story, build=clean_head(root), k=args.k)
         (args.out / "corpora").mkdir(mode=0o700, parents=True)
         for name, corpus in written.items():

@@ -100,6 +100,7 @@ from nora.subject.sandbox_registration import (
     verify_saved_database_revision,
 )
 from nora.subject.sandbox_trial import verify_trial_cut
+from nora.subject.story_play import spare_compiling
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
 from nora.subject.window_run import unit_room_scope
@@ -495,6 +496,8 @@ class Runner:
     ) -> AsyncIterator[tuple[Subject, SemanticClock, str, Any, tuple[int, int] | None]]:
         if self.prepared is None:
             await prepare_trial_write_clock(spec.database_url)
+        if story_of(case) is not None:
+            await spare_compiling(spec.database_url)
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
             revocation_authority_url=self._revocation_authority_url)))
@@ -504,7 +507,8 @@ class Runner:
             self.embedder.verify(cfg.memory.index)
         # Media bytes are read only to embed them; absent custody leaves media unreachable.
         custody = (SandboxMediaCustody.configured(cfg.media, cfg.credentials)
-                   if self.embedder is not None and self.embedder.upstream else None)
+                   if self.embedder is not None and self.embedder.upstream
+                   and story_of(case) is None else None)  # A story brings its own.
         if custody is not None and (evidence := current()) is not None:
             evidence.protect_credentials((os.environ[USER_ENV], os.environ[PASSWORD_ENV]))
         apps, playback = applications(case, cfg, bridge, None if gateway else self.model)
@@ -513,9 +517,8 @@ class Runner:
             computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            revocation_authority_url=self._revocation_authority_url,
-            model_gateway=gateway, embedder=self.embedder, computer=computer,
-            url_world=playback.url_world,
+            revocation_authority_url=self._revocation_authority_url, model_gateway=gateway,
+            embedder=self.embedder, computer=computer, url_world=playback.url_world,
             media_custody_url=custody.url if custody is not None else None)
         playback.bind(environment)
         bridge.environment = environment
@@ -523,6 +526,7 @@ class Runner:
             async with aclosing(custody) if custody is not None else nullcontext(), environment:
                 clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
                                       stepped=bool(case.stimuli and case.stimuli[0].from_saved))
+                playback.url_world.run_on(clock)
                 subject = await obtain(replace(
                     spec, environment=environment, start=None, semantic_clock=clock))
                 _require(case, subject)

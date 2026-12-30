@@ -12,7 +12,7 @@ from aiohttp import web
 from evals import situation
 from evals.case import Case, Message
 from evals.projection import SEED_WRITTEN
-from evals.story_stimulus import story_applications, story_of
+from evals.story_stimulus import story_applications, story_of, world_of
 from nora.subject.bridge_stubs import BridgeStubs, stub_services
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.obtain import Subject
@@ -76,8 +76,9 @@ def applications(
     """Every service binding of one trial: the world, the bridge stubs and the model."""
     platforms = {f"platforms.{name}.base_url": name for name in type(cfg.platforms).model_fields
                  if getattr(cfg.platforms, name).enabled}
-    playback = case.world.http.playback()
-    case.world.http.request_log = playback.request_log
+    world = world_of(case).http
+    playback = world.playback()
+    world.request_log = playback.request_log
     served: dict[str, str] = {}
     for path, service in playback.bindings.items():
         if path in platforms:

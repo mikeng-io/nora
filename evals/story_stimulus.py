@@ -8,7 +8,7 @@ import json
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping
 from contextlib import contextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from functools import lru_cache
 from pathlib import Path
@@ -16,9 +16,9 @@ from typing import Any
 
 from aiohttp import web
 
-from evals.case import Case, Stimulus
+from evals.case import Case, Stimulus, World
 from evals.frontdoor import Settled
-from evals.story_outside import outside_bytes
+from evals.outside import Outside, read_outside
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
@@ -30,6 +30,13 @@ from nora.subject.story_unit import bridge_files, heard, platforms
 MEDIA_KEY_ENV = "NORA_STORY_MEDIA_KEY"
 MEDIA_KEY = base64.b64encode(hashlib.sha256(b"invented pictures").digest()).decode()
 PLAYED = "story.lived"
+_OUTSIDE = "outside.yaml"
+
+
+def outside_bytes(directory: Path) -> bytes:
+    """What a story's outside world is made of, so that the story's digest covers it."""
+    path = directory / _OUTSIDE
+    return path.read_bytes() if path.is_file() else b""
 
 
 @lru_cache(maxsize=4)
@@ -46,6 +53,17 @@ def _loaded(directory: Path, sha256: str) -> Story:
 def story_of(case: Case) -> Story | None:
     part = case.stimuli[0].story if case.stimuli else None
     return None if part is None else _loaded(part.directory, part.sha256)
+
+
+def outside_of(story: Story) -> Outside | None:
+    path = story.directory / _OUTSIDE
+    return Outside(read_outside(path)) if path.is_file() else None
+
+
+def world_of(case: Case) -> World:
+    """The case's world; a story's own outside answers in it, on the clock of the trial."""
+    story = story_of(case)
+    return case.world if story is None else replace(case.world, outside=outside_of(story))
 
 
 def story_overrides(story: Story | None) -> dict[str, Any]:
@@ -116,7 +134,7 @@ def story_phases(events: Iterable[Mapping[str, Any]]) -> dict[str, float] | None
 def verify_stories(cases: Iterable[Case]) -> None:
     """Refuse a plan whose stories cannot be played, or are not those it was written from."""
     for case in cases:
-        story_of(case)
+        world_of(case)
 
 
 def story_order(case: Case) -> tuple[bool, int]:

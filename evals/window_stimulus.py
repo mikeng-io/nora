@@ -25,7 +25,7 @@ from nora.subject.obtain import SemanticClock
 from nora.subject.past_reflections import play_reflection, recorded_reflection
 from nora.subject.sandbox_trial import trim_trial
 from nora.subject.saved_state import drop_what_no_restore_holds, rewind_saved_state
-from nora.subject.story_play import open_story
+from nora.subject.story_play import require_empty
 from nora.subject.window_hide import (
     NamedDeliveries,
     hide_clone_recorded_deliveries,
@@ -318,7 +318,8 @@ async def prepare_saved_state(
 ) -> None:
     """Take a fresh copy back to the case's start."""
     if any(stimulus.story is not None for stimulus in case.stimuli):
-        await open_story(url, begins=case.from_checkpoint is None)
+        if case.from_checkpoint is None:
+            await require_empty(url)
         return
     if any(stimulus.reflection is not None for stimulus in case.stimuli):
         # Everything as it was recorded at the cut: no later part of the past is played here.
