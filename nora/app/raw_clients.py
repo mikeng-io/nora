@@ -37,7 +37,9 @@ class _StructuredCompletion:
 
 
 class _StructuredCompletionClient:
-    """A bounded JSON-object completion with no tools and its own model span."""
+    """A bounded completion with no tools and its own model span. It never demands JSON on the
+    wire: a gateway whose model does not offer that refuses the call, so the caller's parser is
+    what refuses prose."""
 
     def __init__(
         self,
@@ -66,8 +68,8 @@ class _StructuredCompletionClient:
         request: dict[str, Any] = {
             "model": self._model, "messages": [
                 {"role": "system", "content": system}, {"role": "user", "content": prompt}],
-            "response_format": {"type": "json_object"}, "max_tokens": self._max_tokens,
-            "temperature": self._temperature, "reasoning_effort": self._reasoning_effort,
+            "max_tokens": self._max_tokens, "temperature": self._temperature,
+            "reasoning_effort": self._reasoning_effort,
         }
         # Nest a separate raw generation span under the current trace.
         span = start_raw_model_span(

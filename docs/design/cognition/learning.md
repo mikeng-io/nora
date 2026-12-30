@@ -134,7 +134,9 @@ asks is achieved when everybody has answered.
 
 ## Signals, strongest first
 
-1. A person's correction aimed at Nora: enough alone to ground a lesson about its case.
+1. A person's correction aimed at Nora, or what a member says next in the same talk after something
+   she sent for a plan: enough alone to ground a lesson about its case. That it came next is checked;
+   whether it corrects anything is hers to understand.
    [How far it reaches](expecting.md#how-far-a-correction-reaches) stands in the lesson as likely.
 2. A verdict: whether what she set out to do happened.
 3. Reception — replies, reactions, edits: how an act was received, never

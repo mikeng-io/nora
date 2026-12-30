@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import replace
+from datetime import datetime
 from typing import Any, Literal, cast
 
 import sqlalchemy as sa
@@ -26,10 +27,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_ACT,
     REGISTRY,
 )
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible, visible_message_parent
 from nora.infra.sql.mobility import current_build_id
 from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.infra.sql.social_item_writes import held_place
+from nora.memory.adapters.query_engine_told import _stands
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
 from nora.memory.domain.admission_proposals import (
@@ -136,7 +139,7 @@ class SqlAdmissionRows:
                     break
                 table = METADATA.tables[name]
                 values = await conn.execute(
-                    _select(table, graph_id).where(
+                    _select(table, graph_id, sql_clock(conn, None)).where(
                         table.c[graph_id].in_(keys), table.c.unit == unit
                     )
                 )
@@ -295,7 +298,7 @@ def _about_lineages(table: sa.Table) -> sa.ScalarSelect[Any]:
     ).scalar_subquery()
 
 
-def _select(table: sa.Table, id_column: str) -> sa.Select:
+def _select(table: sa.Table, id_column: str, until: datetime | None) -> sa.Select:
     visibility = (graph_visible(table) if id_column == "graph_id"
                   else ~sa.func.nora_graph_revoked(table.c.unit, table.c.id))
     current: sa.ColumnElement[bool] | None = None
@@ -358,7 +361,10 @@ def _select(table: sa.Table, id_column: str) -> sa.Select:
             stimulus.kind == "strong_cue", stimulus.occurrence == "",
             stimulus.cues.contains(["addresses_nora"]),
         ))
-        needed.append(stimulus.graph_id.is_not(None).label("aimed_at_nora"))
+        aimed = stimulus.graph_id.is_not(None)
+        if table.name in _SPEECH:  # What was taken back corrects nothing.
+            aimed &= _stands(table.c.get("message_id", table.c.id), until)
+        needed.append(aimed.label("aimed_at_nora"))
     if table.name == "message_delete":
         source = source.join(MESSAGES, MESSAGES.c.id == table.c.message_id)
         needed.extend((

@@ -1,5 +1,43 @@
 # Changelog
 
+## [8.0.95](https://github.com/mikeng-io/nora/compare/v8.0.94...v8.0.95) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** a deleted answer is told as unread, and by the clock of the read ([a1e855f](https://github.com/mikeng-io/nora/commit/a1e855f25a365b8721898c6df3d5ec2d74aa36cd))
+* **memory:** a deleted line is not told and corrects nothing ([1c82131](https://github.com/mikeng-io/nora/commit/1c82131455e082ca0dc5a4d3dafc3b6ed44f49d6))
+* **memory:** what a member says next may ground a lesson ([98316de](https://github.com/mikeng-io/nora/commit/98316de1f2df88c7a99d4bdc18a6a77bc8842d4d))
+* **memory:** what is no part of a talk does not carry it on ([37d4412](https://github.com/mikeng-io/nora/commit/37d44123bfcc9cde442a26f381d5ae3a30b35f57))
+
+## [8.0.94](https://github.com/mikeng-io/nora/compare/v8.0.93...v8.0.94) (2026-12-29)
+
+
+### Bug Fixes
+
+* **memory:** the lesson check asks without a form its model may not offer ([cfffea3](https://github.com/mikeng-io/nora/commit/cfffea3fdee9cc351ca6f98269eecc4a5ca201d4))
+
+## [8.0.93](https://github.com/mikeng-io/nora/compare/v8.0.92...v8.0.93) (2026-12-29)
+
+
+### Features
+
+* **memory:** a word of Nora's own says what came of it ([375106e](https://github.com/mikeng-io/nora/commit/375106e90e01c1cc2b2342f1556ea9404d778b6f))
+
+
+### Bug Fixes
+
+* **conversation:** mark internal group claims in room_list culture preview ([163f8d0](https://github.com/mikeng-io/nora/commit/163f8d0d57a346c3e55e0643ab8acac72e72e5ba))
+* **image:** take a generated GIF only when its frames decode and at least two differ ([83b8d71](https://github.com/mikeng-io/nora/commit/83b8d7171ffcc6d499853402f6c0b7553b89ce32))
+* **media:** keep sibling tool name out of image_create docstring ([29fbb07](https://github.com/mikeng-io/nora/commit/29fbb07bc37813989fd47a42d4e69e895f9cad9f))
+* **media:** look at a GIF and make it a video only within limits, in a process that can be killed ([2d819b4](https://github.com/mikeng-io/nora/commit/2d819b44ec2d3e13fe53a19a50bbe905c551323a))
+* **media:** make a picture from a web picture that was opened in the same room ([10378ac](https://github.com/mikeng-io/nora/commit/10378ac8b4d4153ae6e28fbc5f3841fbe1ce0e9d))
+* **media:** tell Nora that a web picture she opened here can be a reference for image_create ([2935e82](https://github.com/mikeng-io/nora/commit/2935e82396bcbd8612d8d0faf073489dc9639a00))
+* **memory:** in an answer what links lead to has places ([30c89cc](https://github.com/mikeng-io/nora/commit/30c89cc0783dbc88d959447281b8b219176df8b1))
+* **memory:** only a reflection is told what came of a settled plan ([12b8375](https://github.com/mikeng-io/nora/commit/12b83755a1f5301cda6e7e3e97c68ffb2486e084))
+* **memory:** the newest links of a walk name their unit themselves ([bf546c9](https://github.com/mikeng-io/nora/commit/bf546c9c4c4ce605cfb27c643a415f4ae73b54a4))
+* **platform:** send a GIF in the form each platform plays, so it moves on WhatsApp ([9c855e4](https://github.com/mikeng-io/nora/commit/9c855e496bf74ed32dd789ccedb60d2591d93485))
+
 ## [8.0.92](https://github.com/mikeng-io/nora/compare/v8.0.91...v8.0.92) (2026-12-29)
 
 

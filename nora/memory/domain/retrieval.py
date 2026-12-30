@@ -238,11 +238,14 @@ class RetrievedRow:
     room_id: str | None = None
     occurrence_delivery: OccurrenceDelivery | None = None
     source_rooms: frozenset[str] = frozenset()
+    #: Of a settled plan, for a reflection alone: what was sent and what followed, each sentence
+    #: with the message it tells.
+    came_of: tuple[tuple[str | None, str], ...] = ()
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()
         references = (ref.graph_id for ref in self.references if not ref.withheld and ref.graph_id)
-        return (*own, *references)
+        return (*own, *references, *(key for key, _ in self.came_of if key))
 
 
 def edge_cause(rows: Iterable[RetrievedRow]) -> str | None:

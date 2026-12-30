@@ -1,6 +1,7 @@
 """Unit tests for pure deed folding and self-act evidence refusal."""
 
 import json
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -128,6 +129,18 @@ def test_tool_deed_hides_arguments_queries_and_results_and_rebuilds_identically(
     assert "secret-query-token" not in first.text
     assert "sensitive-result-payload" not in first.text
     assert "Reply body" not in first.text
+
+
+@pytest.mark.parametrize(("occasion", "said"), [
+    ("called", "Called pass: 1 web search (ok); ended answered."),
+    ("proactive", "Proactive pass: 1 web search (ok); something was sent."),
+])
+def test_only_a_pass_that_somebody_called_can_answer(occasion: str, said: str) -> None:
+    items = (_tool_item("search", "web_search"), _tool_item("word", "message_send"))
+    deed = fold_deed(UNIT, "pass", occasion == "proactive", AT,
+                     tuple(replace(item, occasion=occasion) for item in items))
+    assert deed is not None
+    assert (deed.text, deed.outcome) == (said, "answered")
 
 
 def test_lost_tool_record_marks_deed_incomplete_and_needs_answer() -> None:
