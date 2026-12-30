@@ -43,6 +43,8 @@ class Checkpoint:
     instant_ms: int
     run: str
     generation: str | None = None
+    #: Lived without a model: no trial that asks one may go on from it.
+    offline: bool = False
 
 
 def checkpoint_database(name: str) -> str:
@@ -145,7 +147,8 @@ async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
         if not (isinstance(point.build, str) and isinstance(point.case, str)
                 and type(point.until_ms) is int and type(point.instant_ms) is int
                 and isinstance(point.run, str) and point.instant_ms >= point.until_ms
-                and (point.generation is None or isinstance(point.generation, str))):
+                and (point.generation is None or isinstance(point.generation, str))
+                and type(point.offline) is bool):
             raise TypeError
     except (TypeError, ValueError):
         raise EvidenceError(f"checkpoint {name!r} record unreadable") from None
@@ -153,7 +156,9 @@ async def read_checkpoint(source_url: str, name: str) -> Checkpoint:
 
 
 @asynccontextmanager
-async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetime]:
+async def checkpoint_start(
+    source_url: str, case: Case, *, live: bool = False,
+) -> AsyncIterator[datetime]:
     """Use and record the checkpoint only when it stays stable across the clone."""
     assert case.from_checkpoint is not None
     point = await read_checkpoint(source_url, case.from_checkpoint)
@@ -162,6 +167,9 @@ async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetim
         raise EvidenceError(
             f"checkpoint {case.from_checkpoint!r} ends at {point.until_ms}, "
             f"case anchor is {case.anchor.before_ms}")
+    if live and point.offline:
+        raise EvidenceError(
+            f"checkpoint {case.from_checkpoint!r} was lived without a model: drop it and live it")
     yield datetime.fromtimestamp(point.instant_ms / 1000, UTC)
     if point != await read_checkpoint(source_url, case.from_checkpoint):
         raise EvidenceError(f"checkpoint {case.from_checkpoint!r} changed during restore")
@@ -171,7 +179,7 @@ async def checkpoint_start(source_url: str, case: Case) -> AsyncIterator[datetim
 
 async def save_trial_checkpoint(
     source_url: str, build: str | None, case: Case, database_url: str, now: datetime, *,
-    passed: bool, replace_existing: bool = False,
+    passed: bool, replace_existing: bool = False, offline: bool = False,
 ) -> None:
     """Cut a passing trial's copy as its last stimulus's checkpoint; a later case starts there."""
     last = case.stimuli[-1]
@@ -184,7 +192,7 @@ async def save_trial_checkpoint(
         raise EvidenceError("checkpoint: the run's build SHA is unknown")
     point = Checkpoint(build=build, case=case.id, until_ms=last.ends_ms,
                        instant_ms=int(now.timestamp() * 1000), run=evidence.run_id,
-                       generation=uuid4().hex)
+                       generation=uuid4().hex, offline=offline)
     if await save_checkpoint(source_url, database_url, last.checkpoint, point,
                              replace_existing=replace_existing):
         evidence.record("checkpoint.saved", name=last.checkpoint, **asdict(point))

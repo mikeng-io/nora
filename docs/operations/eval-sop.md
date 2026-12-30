@@ -193,6 +193,21 @@ account. Agents sharing that account must leave approval to the operator.
    plan's. `python -m evals reflections count ARM=RUN_DIRECTORY ...` prints one row per
    reflection and arm. It judges nothing, so a trial's PASS says only that it ran.
 
+   To try Nora on an [invented story](../engineering/evaluation-cognition-loop.md#invented-stories),
+   `python -m evals story DIRECTORY --k K --out OUT` checks the story and writes its
+   two corpora, its identity and its policy: `NAME-live` lives it up to each time of
+   decision and keeps the state, `NAME` goes on from there K times. Pass them to plan
+   and run as `--corpora OUT/corpora --identity OUT/identity.toml --policy OUT/policy.toml`
+   with `--saved-database` naming an empty database that `run_migrations`
+   (`nora/infra/sql/migrations_runner.py`) of this checkout has filled. The selector
+   `story` plans both corpora; for a further arm plan `NAME` alone with its
+   `--reflection-instruction` or `--reflection-model`, and it goes on from the same
+   states. A state belongs to one story and one commit: after a change to either, run
+   `story` again into a new directory. Try the whole path first with an offline plan and
+   `run --offline-stub`, which asks no model. Drop the states it keeps
+   (`nora_eval_ckpt_story_...`) before a live plan of the same commit: a live trial
+   refuses a state that was lived without a model.
+
    Set `NORA_EVAL_SOURCE_URL` and the required `NORA_EVAL_REVOCATION_AUTHORITY_URL`
    privately for plan, template builds, and run. The plan records the authority's
    driver, host, port, and database. Keep that identity consistent for build and run.
@@ -236,7 +251,8 @@ account. Agents sharing that account must leave approval to the operator.
    in a separate process. Use `--concurrency N` to limit simultaneous trials
    of the same case (default 3). Trials requiring the single reserved
    computer run one at a time. The approved caps cover the entire run.
-   Existing replay checkpoints are read-only. Runs never publish new ones.
+   Existing replay checkpoints are read-only. Only the part of an invented story that
+   lives it keeps a new one, and a plan that would make a state again is refused.
 
 ## Durable run evidence
 
@@ -257,6 +273,10 @@ account. Agents sharing that account must leave approval to the operator.
    They identify the checkpoint by name, producing build, run, replay instant,
    and generation. Checkpoints saved before generation IDs were introduced have
    only the earlier provenance fields.
+
+   A trial on an invented story has its seconds per phase in its receipt row and on the
+   run's output. Its `story.lived` event holds what Nora wrote and where, her plans and
+   notes, and every reflection with its time.
 
    Keep prompts, response bodies, room content, restore inputs and credentials
    on the host. Share only approved summaries, counts and opaque references.

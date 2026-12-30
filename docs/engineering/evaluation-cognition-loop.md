@@ -8,6 +8,7 @@ owns:
   - recorded run: "the model outputs of one live trial, kept so the same trial can be replayed deterministically"
   - replay checkpoint: "a saved snapshot of a trial's database copy at a decision point, from which behaviour cases start"
   - unit window: "a span of recorded history replayed through a unit's production wake and proactive paths on a saved database copy"
+  - invented story: "weeks of invented talk, pictures and whereabouts of invented people, lived by Nora from an empty database"
 ---
 
 # Loop suites
@@ -97,6 +98,39 @@ prefix of history runs once and the decision after it runs many times.
   checkpoint.
 - A replay checkpoint is private data and stays on the evaluation host, as the saved
   database does.
+
+## Invented stories
+
+Real history shows what happened and is private. An invented story shows what
+should happen and may be read by anyone who judges it. A story is a directory:
+people, rooms and times of decision, what everybody says, sends and does, and
+what the outside world answers.
+
+- **Lived, not written.** Nora starts from an empty database and gets each event
+  at its own time by the entrance the running Nora has for it: a room's message
+  over its platform's bridge, a private one over her web app, a whereabout as
+  positions that her own collector and analytics make stays and trips of. Her
+  answers, reflections and proactive turns come when her own rules call for
+  them; no case sets a route.
+- **One state for every arm.** The story is lived once up to each time of
+  decision and the state is kept as a replay checkpoint, named by the story, the
+  time and the build. Every arm and every repeat goes on from a fresh copy of it
+  to where watching ends. What happens at the very time of decision opens the
+  part that is tried.
+- **It knows no case.** What was written for the judge (which event belongs to
+  which case, and what is right) is never opened by what plays the story, and
+  the notes on people are dropped on reading.
+- **On record as played.** After each part, the messages Nora has on record must
+  be the ones played, in their order and with their words. Otherwise, and when a
+  message is declined at admission or a position is not kept, the trial is ERROR.
+- A picture without a file enters with its description as its reading; one with a
+  file is read once, by the media model of a live plan, while the story is lived.
+- The outside answers from the story on the trial's own clock. What it does not
+  answer is a gap of the world, never "nothing found".
+
+A trial's PASS says only that the story was played and she lived through it. What
+she did is in the evidence: what she wrote and in which room, her plans and
+notes, the tools she asked and what they answered, tokens, and seconds per phase.
 
 ## What the evidence must connect
 

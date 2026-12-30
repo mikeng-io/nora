@@ -418,7 +418,7 @@ class Runner:
                        "revocation_seconds": time.monotonic() - started}
         elif self.saved_database is not None:
             source = self.saved_database
-            restore = (checkpoint_start(self.source_url, case)
+            restore = (checkpoint_start(self.source_url, case, live=self.model_gateway is not None)
                        if case.from_checkpoint is not None else nullcontext(start))
             if case.from_checkpoint is not None:
                 source = checkpoint_database(case.from_checkpoint)
@@ -581,7 +581,9 @@ class Runner:
         if self.write_checkpoints or story_of(case) is not None:
             await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
                                         clock(), passed=verdict == PASS and not failed,
-                                        replace_existing=self.resave_checkpoints)
+                                        replace_existing=self.resave_checkpoints,
+                                        offline=story_of(case) is not None
+                                        and self.model_gateway is None)
         return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
                      checked, judged, window=window, unmeasured=next((
                          c.reason for c in checked if c.verdict == verdict == UNKNOWN), None))

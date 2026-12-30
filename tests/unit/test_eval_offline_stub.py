@@ -23,7 +23,7 @@ class _FakeRequest:
         return self._body
 
 
-async def test_offline_reflection_stub_answers_wake_and_refuses_other_calls() -> None:
+async def test_offline_stub_ends_a_reflection_and_a_turn_and_refuses_other_calls() -> None:
     wake_req = _FakeRequest({
         "tools": [{"function": {"name": "graph_commit"}}],
         "messages": [{"role": "user", "content": "<changes>pending</changes>"}],
@@ -34,8 +34,15 @@ async def test_offline_reflection_stub_answers_wake_and_refuses_other_calls() ->
     assert resp.headers["x-omniroute-model"] == "offline-reflection-stub"
     assert b"Nothing to write." in resp.body and b"data: [DONE]" in resp.body
 
-    other_req = _FakeRequest({
+    turn_req = _FakeRequest({
         "tools": [{"function": {"name": "message_send"}}],
+        "messages": [{"role": "user", "content": "hello"}],
+    })
+    turn = await runner_cli._offline_reflection_stub(turn_req)  # type: ignore[arg-type]
+    assert turn.status == 200
+
+    other_req = _FakeRequest({
+        "tools": [{"function": {"name": "generated_tool"}}],
         "messages": [{"role": "user", "content": "hello"}],
     })
     with pytest.raises(web.HTTPServiceUnavailable):

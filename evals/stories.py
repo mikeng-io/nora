@@ -32,6 +32,9 @@ from nora.subject.story_unit import (
     policy_toml,
 )
 
+#: The selector of a plan for both corpora: the state is made, then every case goes on from it.
+EVERY = "story"
+
 
 def _ms(at: Any) -> int:
     return int(at.timestamp() * 1000)
@@ -66,7 +69,7 @@ def _case(
     platform, room = address(story, anchor_room(story))
     part = {"directory": str(story.directory), "sha256": story.digest, "until_ms": until_ms}
     return {
-        "id": identifier, "version": 1,
+        "id": identifier, "version": 1, "tags": [EVERY],
         "anchor": {"platform": platform, "conversation_id": room,
                    "before_ms": since_ms},
         **({"from_checkpoint": goes_on_from} if goes_on_from else {}),
@@ -121,5 +124,6 @@ def story_main(argv: Sequence[str], *, root: Path = REPO) -> int:
         return 2
     print(f"{story.name}: {len(story.said)} said, {len(story.spans)} whereabouts, "
           f"{len(story.decisions)} decisions; sha256 {story.digest}")
-    print(f"plan and run {', then '.join(written)} with --corpora {args.out / 'corpora'}")
+    print(f"plan {EVERY!r}, or {' and '.join(map(repr, written))} apart, "
+          f"with --corpora {args.out / 'corpora'}")
     return 0
