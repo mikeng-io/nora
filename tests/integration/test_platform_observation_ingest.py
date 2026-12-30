@@ -1,22 +1,6 @@
-"""The platform-observation durable ingest path against REAL Postgres +
-Redis (docs/design/platform/observations.md, 04).
+"""Platform-observation durable ingest against real Postgres (`docs/design/platform/observations.md`).
 
-Every test drives the production seam `test_bridge_queue` drives —
-`StreamProducer.enqueue` → `StreamReader._register` → `WorkRunner._execute`
-— with the REAL `SqlObservationStore`, `SqlStimulusStore`, harness
-`IngestPipeline` and `permissive_policy` wired the way composition wires
-them (nora/app/composition.py).
-
-The contract under test (docs/design/platform/observations.md): a co-delivered
-message and its observation sidecar are ONE durable source obligation —
-the typed `platform_observation` row + folded `platform_object_state`
-head + ONE ordinal-90 `stimulus` obligation naming BOTH refs — never two
-independent wakes of one event. The utterance's audit + downstream
-obligations still commit; the merged stimulus carries its cues, `waits`
-and person. A deterministic observation failure gets its own
-`failed_retained` obligation rather than riding a `done` marker alone,
-and the stream entry is XACKed only after durable ownership commits.
-"""
+Drives `record_intake_event` → `WorkRunner._execute` with real SQL stores and harness pipelines."""
 
 import json
 from dataclasses import replace
@@ -28,7 +12,6 @@ import sqlalchemy as sa
 from discord.raw_models import RawThreadDeleteEvent, RawThreadUpdateEvent
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from nora.app.bridge_queue import StreamReader, stream_name
 from nora.config.reload import LivePolicy
 from nora.domain.models import EditTarget, NormalizedMessage
 from nora.domain.observations import Observation, SourceScope
@@ -46,7 +29,6 @@ from nora.infra.sql.schema import (
     PLATFORM_OBSERVATION,
 )
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
-from nora.platform.bridge.queue import CONSUMER_GROUP, ensure_group
 from nora.platform.bridge.rehydrate import (
     observation_from_dict,
     observation_to_dict,
@@ -64,9 +46,7 @@ from tests.integration.test_bridge_queue import (
     KEY,
     PLATFORM,
     _envelope,
-    _pending,
-    _produce,
-    _reader,
+    _register_event,
     _runner,
 )
 
@@ -74,13 +54,11 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-async def bridge(clean_pg_url, redis_client):
+async def bridge(clean_pg_url):
     """The same `bridge` fixture test_bridge_queue defines — a real
-    SqlBridgeStore on a fresh database plus the stream's consumer group."""
+    SqlBridgeStore on a fresh database."""
     store = SqlBridgeStore(create_async_engine(clean_pg_url))
-    stream = stream_name(PLATFORM, ACCOUNT)
-    await ensure_group(redis_client, stream)
-    yield store, redis_client, stream
+    yield store
     await store._engine.dispose()
 
 POLL_CREATE = {
@@ -175,37 +153,17 @@ async def _claim_run(store, runner, owner="w-test", *, kind="ingest"):
     return work
 
 
-async def _register(reader: StreamReader, env: Envelope, sid: str) -> None:
-    await reader._redis.xreadgroup(
-        CONSUMER_GROUP, reader._consumer, {reader.stream: ">"}, count=1)
-    await reader._register(sid, {"e": json.dumps(env.to_fields())})
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 async def test_observation_only_unwired_store_is_failed_retained(
-        bridge, redis_client, harness):
+        bridge, harness):
     """A deployment that never wired the observation store: `unavailable`
     (R-27), not `nothing_found` — the obs-only event retains as a
     failure, discharges, and nothing is persisted."""
-    store, _, stream = bridge
+    store = bridge
     obs = _obs(received_ms=5500)
     env = _obs_envelope("obs-unwired", obs)
-    sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    runner = _runner(store, redis_client, harness,
+    runner = _runner(store, harness,
                      allowlist=permissive_policy())  # observations=None
-    await _register(reader, env, sid)
+    await _register_event(store, env)
     await _claim_run(store, runner)
 
     event = await store.event(env.event_id)
@@ -214,22 +172,19 @@ async def test_observation_only_unwired_store_is_failed_retained(
     assert await _obs_rows(store) == []
     work = await _work_rows(store, env.event_id)
     assert len(work) == 1 and work[0]["state"] == "failed_retained"
-    assert await _pending(redis_client, stream) == 0
 
 
 async def test_sidecar_unwired_store_delivers_utterance_and_retains(
-        bridge, redis_client, harness):
+        bridge, harness):
     """The same unwired store under a message+sidecar: the utterance
     delivers, the observation refusal is `unavailable:` — and that
     refusal still gets its own durable `failed_retained` obligation."""
-    store, _, stream = bridge
+    store = bridge
     obs = _obs(received_ms=5510)
     env = _sidecar_envelope("deliverable anyway", 5510, obs)
-    sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    runner = _runner(store, redis_client, harness,
+    runner = _runner(store, harness,
                      allowlist=permissive_policy())  # observations=None
-    await _register(reader, env, sid)
+    await _register_event(store, env)
     await _claim_run(store, runner)
 
     event = await store.event(env.event_id)
@@ -246,7 +201,6 @@ async def test_sidecar_unwired_store_delivers_utterance_and_retains(
     assert retained[0]["state"] == "failed_retained"
     assert retained[0]["result"]["reason"] == (
         "unavailable:observation store unwired")
-    assert await _pending(redis_client, stream) == 0
 
 
 class _HookExplodingStore:
@@ -301,19 +255,17 @@ def _taken_away() -> LivePolicy:
 @pytest.mark.parametrize("allowlist", [Policy(conversations=()), _taken_away()],
                          ids=["not listed", "taken away"])
 async def test_observation_only_scope_refused_is_intentional_skip(
-        bridge, redis_client, harness, allowlist):
+        bridge, harness, allowlist):
     """A room the allowlist does not absorb never persists evidence —
     `scope_refused` is a legitimate non-admission (intentional_skip),
     not a retained failure and not an implicit store."""
-    store, _, stream = bridge
+    store = bridge
     obs = _obs(received_ms=6300)
     env = _obs_envelope("obs-refused-room", obs)
-    sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    runner = _runner(store, redis_client, harness,
+    runner = _runner(store, harness,
                      allowlist=allowlist,
                      observations=SqlObservationStore(store._engine))
-    await _register(reader, env, sid)
+    await _register_event(store, env)
     await _claim_run(store, runner)
 
     event = await store.event(env.event_id)
@@ -322,21 +274,18 @@ async def test_observation_only_scope_refused_is_intentional_skip(
     assert await _obs_rows(store) == []
     work = await _work_rows(store, env.event_id)
     assert len(work) == 1 and work[0]["state"] == "intentional_skip"
-    assert await _pending(redis_client, stream) == 0
 
 
 @pytest.mark.parametrize(("chat", "state", "stored"), [
     ("dm", "intentional_skip", 0), ("group", "done", 1),
 ])
 async def test_an_observation_from_a_private_chat_is_never_stored_even_in_a_listed_room(
-        bridge, redis_client, harness, chat, state, stored):
-    store, _, stream = bridge
+        bridge, harness, chat, state, stored):
+    store = bridge
     env = replace(_obs_envelope("obs-private", _obs(received_ms=6400)), conversation_type=chat)
-    sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    runner = _runner(store, redis_client, harness, allowlist=permissive_policy(),
+    runner = _runner(store, harness, allowlist=permissive_policy(),
                      observations=SqlObservationStore(store._engine))
-    await _register(reader, env, sid)
+    await _register_event(store, env)
     await _claim_run(store, runner)
 
     event = await store.event(env.event_id)
@@ -345,7 +294,7 @@ async def test_an_observation_from_a_private_chat_is_never_stored_even_in_a_list
 
 
 async def test_target_uniqueness_is_measured_after_author_filtering(bridge):
-    store, _, _ = bridge
+    store = bridge
     record_store = SqlRecordStore(store._engine)
 
     async def put(sender, mid):
@@ -374,7 +323,7 @@ async def test_target_uniqueness_is_measured_after_author_filtering(bridge):
 
 
 async def test_late_target_relinks_history_without_a_query_per_observation(bridge):
-    store, _, _ = bridge
+    store = bridge
     observations = SqlObservationStore(store._engine)
     scope = SourceScope(platform=PLATFORM, account_key=ACCOUNT, conversation_id=CONV)
     for i in range(32):
@@ -476,32 +425,29 @@ def _emit_projected(obs, upstream: str) -> Envelope:
 
 
 async def test_discord_thread_observation_in_an_unadmitted_room_is_refused(
-        bridge, redis_client, harness):
+        bridge, harness):
     """A thread event whose parent room is not absorbed never persists
     evidence — the configured-room authorization the repair was
     forbidden to widen, unchanged."""
-    store, _, stream = bridge
+    store = bridge
     obs = _thread_obs("thread_create.json")
     env = _emit_projected(obs, "obs-thread-refused")
-    sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    runner = _runner(store, redis_client, harness,
+    runner = _runner(store, harness,
                      allowlist=Policy(conversations=()),
                      observations=SqlObservationStore(store._engine))
-    await _register(reader, env, sid)
+    await _register_event(store, env)
     await _claim_run(store, runner)
 
     event = await store.event(env.event_id)
     assert event["state"] == "intentional_skip"
     assert event["outcome_reason"] == "scope_refused"
     assert await _obs_rows(store) == []
-    assert await _pending(redis_client, stream) == 0
 
 
 @pytest.mark.parametrize(("ambient", "state"), [(True, "done"), (False, "intentional_skip")])
 async def test_discord_observation_ingest_respects_guild_ambient(
-        bridge, redis_client, harness, tmp_path, ambient, state):
-    store, _, stream = bridge
+        bridge, harness, tmp_path, ambient, state):
+    store = bridge
     obs = _thread_obs("thread_create.json")
     env = _emit_projected(obs, "generated-observation")
     guild, channel = env.conversation_id.split("/")
@@ -515,10 +461,9 @@ async def test_discord_observation_ingest_respects_guild_ambient(
         {guild: {channel: "generated-room"}}, threads={},
     ))
     assert policy.conversation("discord", env.conversation_id) is not None
-    runner = _runner(store, redis_client, harness, allowlist=policy,
+    runner = _runner(store, harness, allowlist=policy,
                      observations=SqlObservationStore(store._engine))
-    sid = await _produce(redis_client, stream, env)
-    await _register(_reader(redis_client, store, stream), env, sid)
+    await _register_event(store, env)
     await _claim_run(store, runner)
 
     event = await store.event(env.event_id)
@@ -529,6 +474,5 @@ async def test_discord_observation_ingest_respects_guild_ambient(
     else:
         assert event["outcome_reason"] == "scope_refused"
         assert await _obs_rows(store) == []
-    assert await _pending(redis_client, stream) == 0
 
 

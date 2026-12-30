@@ -31,7 +31,6 @@ OWN = {"nora": False, "ory": True, "keto-read": True, "ory-issuer": True, "porta
 SHARED = {
     "db": ("db", ("nora", "public-door", "bridges", "bridge-projection")),
     "db-ory": ("db", _ORY),
-    "queue": ("redis", ("nora", "bridges")),
     "files": ("rustfs", ("nora", "public-door")),
     "embedder": ("embedder", ("nora",)),
     "face-recogniser": ("face-recogniser", ("nora", "public-door")),
@@ -231,11 +230,6 @@ def _environment(agent: Agent, name: str, given: dict[str, Any]) -> dict[str, An
     if name == _PROJECTION:
         made["NORA_ACCESS_DATABASE_URL"] = "${NORA_ACCESS_DATABASE_URL:?}"
         made.pop("DATABASE_URL", None)
-    if "NORA_REDIS_URL" in made:
-        role = "consumer" if name == "nora" else "producer"
-        made["NORA_REDIS_URL"] = (f"redis://{agent.queue}-{role}:"
-                                  f"${{NORA_REDIS_{role.upper()}_PASSWORD:?}}@redis:6379/0")
-        made["NORA_QUEUE_PREFIX"] = f"{agent.queue}:"
     if name == "kratos":
         made.update(_passkeys(agent.address))
     if name == "hydra":

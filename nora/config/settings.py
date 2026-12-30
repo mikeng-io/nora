@@ -422,7 +422,11 @@ def with_credentials(
                     secret.require(cfg.credentials, endpoint.api_key_env)
             if cfg.social.accounts.enabled:
                 secret.require(cfg.credentials, cfg.social.accounts.credential_env)
-            cfg.api.check_secrets(cfg.credentials, starting=starting)
+            cfg.api.check_secrets(
+                cfg.credentials,
+                starting=starting,
+                extra_registrations=cfg.bridge_intake_registrations(cfg.credentials),
+            )
     except ValueError as exc:  # `SecretError` is one, and what `check_secrets` refuses
         raise ConfigError(str(exc)) from None
     return cfg

@@ -98,7 +98,6 @@ def test_no_process_is_given_what_would_open_a_servers_every_part(release, home)
     text = json.dumps(made)
     assert "RUSTFS_ROOT" not in text
     assert "$POSTGRES_PASSWORD" not in text and "{POSTGRES_PASSWORD" not in text
-    assert "nq-consumer:" not in text and "nq-producer:" not in text
     environment = {name: one["environment"] for name, one in made["services"].items()}
     assert environment["nora"]["DATABASE_URL"] == "${NORA_MAIN_DATABASE_URL:?}"
     assert environment["public-door"]["DATABASE_URL"] == "${NORA_DOOR_DATABASE_URL:?}"
@@ -108,8 +107,9 @@ def test_no_process_is_given_what_would_open_a_servers_every_part(release, home)
     for platform in agent.platforms:
         ours = environment[f"{platform}-bridge"]
         assert ours["DATABASE_URL"] == f"${{NORA_{platform.upper()}_BRIDGE_DATABASE_URL:?}}"
-        assert ours["NORA_REDIS_URL"].startswith("redis://nq-tim-producer:")
-        assert ours["NORA_QUEUE_PREFIX"] == "nq-tim:"
+        assert ours["NORA_BRIDGE_INTAKE_URL"] == "${NORA_BRIDGE_INTAKE_URL:-http://nora:9110}"
+        assert ours["NORA_BRIDGE_INTAKE_CREDENTIAL"] == (
+            f"${{{platform.upper()}_BRIDGE_INTAKE_CREDENTIAL:-}}")
 
 
 def test_a_part_meets_only_whom_it_calls(release, home):
@@ -120,9 +120,8 @@ def test_a_part_meets_only_whom_it_calls(release, home):
     assert on["kratos"] == {"ory", "db-ory"} and on["hydra"] == {"ory-issuer", "db-ory"}
     assert on["keto"] == {"ory", "keto-read", "db-ory"}
     for platform in agent.platforms:
-        assert on[f"{platform}-bridge"] == {"nora", "db", "queue"}
+        assert on[f"{platform}-bridge"] == {"nora", "db"}
     assert on["bridge-projection"] == {"nora", "keto-read", "db"}
-    assert "queue" not in on["public-door"]
     assert on["kratos-migrate"] == on["keto-migrate"] == {"db-ory"}
     # A shared part that does not run has no network, and nobody waits for it.
     fewer = model.render(release, agent, networks=ALL - {"speech", "reader"}, named={})
@@ -365,29 +364,6 @@ def test_an_address_is_a_host_name_that_no_other_agent_has(home, address):
     with pytest.raises(RefusedError):
         cli.check_address(home, "tim", address)
     assert cli.check_address(home, "tim", "https://Tim.example/") == "https://tim.example"
-
-
-@DOCKER_CLI
-def test_redis_starts_as_ever_until_the_first_agent_is_prepared(home):
-    """The words are in the Compose file for good, and only a line of `.env` lets them speak."""
-    def start(**given: str) -> str:
-        env = home.root / "env"
-        needed = re.findall(r"\$\{([A-Z_]+):?\?", (ROOT / "docker-compose.yml").read_text())
-        env.write_text("".join(f"{name}={value}\n" for name, value in {
-            **dict.fromkeys(needed, "x"), **given}.items()))
-        said = subprocess.run(  # noqa: S603 -- a fixed program
-            ["docker", "compose", "--project-directory", str(home.root), "--env-file", str(env),
-             "-f", str(ROOT / "docker-compose.yml"), "config", "--format", "json"],
-            capture_output=True, text=True, check=True).stdout
-        return json.loads(said)["services"]["redis"]["entrypoint"][-1]
-
-    alone, beside = start(), start(NORA_ADDED_AGENTS="1")
-    more = " { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&"
-    assert "/data/agents" not in alone and beside.replace(more, "") == alone
-    assert beside.index("user nq-inspector") < beside.index(more) < beside.index("chown redis")
-    # `docker inspect` shows this to everybody who may ask Docker: no value of a password is in it.
-    roles = [f"NORA_REDIS_{role}_PASSWORD" for role in ("PRODUCER", "CONSUMER", "INSPECTOR")]
-    assert not [role for role in roles if f"of-{role}" in start(**{r: f"of-{r}" for r in roles})]
 
 
 # --- where it is run ---

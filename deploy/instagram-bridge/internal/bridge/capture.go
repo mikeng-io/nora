@@ -1,7 +1,7 @@
 package bridge
 
 // The durable path every inbound delta takes before Nora can see it: admit (projection) → journal
-// append and fsync → enqueue (Redis Lua) → confirm → optional receipt (event_receipt action).
+// append and fsync → hand-over (Nora intake) → confirm → optional receipt (event_receipt action).
 
 // A journal that cannot be appended to HALTS upstream receive, by the gate the supervisor consults:
 // broken capture stops the source rather than draining it.
@@ -9,9 +9,9 @@ package bridge
 // Transition identity, journal append and the pending append run under captureMu, so journal order
 // IS capture order for every caller of Emit.
 
-// The drainer is the one publisher of the account. It retries the head until Redis takes it, so an
-// outage of any length loses nothing and needs no restart: the journal is the crash boundary, and
-// the pending list its mirror, bounded by the same capacity.
+// The drainer is the one publisher of the account. It retries the head until Nora's intake takes it,
+// so an outage of any length loses nothing and needs no restart: the journal is the crash boundary,
+// and the pending list its mirror, bounded by the same capacity.
 
 import (
 	"context"
@@ -36,18 +36,28 @@ import (
 const (
 	recEvent      = "event"      // {type, envelope}
 	recEnqueued   = "enqueued"   // {type, event_id, canonical_event_id, stream_id, queued_ms}
+	recSetAside   = "set_aside"  // {type, event_id, reason}
 	recReceipted  = "receipted"  // {type, event_id, canonical_event_id, state}
 	recTransition = "transition" // {type, key, state, seq}
 	recAmbiguous  = "ambiguous"  // {type, reason, raw} — retained, never guessed
 )
 
-// Enqueuer is the stream producer the sink needs — *Queue in production, a
-// controllable fake in tests. sourceKey is the canonical identity the
-// source-alias dedupe resolves; canonicalID is the ORIGINAL event alias the
-// entry was written under, which downstream effects must key on.
+// Enqueuer hands envelopes over to intake (*IntakeProducer in production).
+// canonicalID is the original event alias Nora recorded the event under.
 type Enqueuer interface {
 	Enqueue(ctx context.Context, envelopeJSON []byte, sourceKey, eventID string) (streamID, canonicalID string, err error)
-	EnsureGroup(ctx context.Context) error
+}
+
+type resender interface {
+	ResendSetAside(ctx context.Context)
+}
+
+type handOverReporter interface {
+	Report(nowMS int64) HandOverReport
+}
+
+type setAsideReader interface {
+	Spool() *IntakeSpool
 }
 
 // ActionWriter is the bridge_action surface receipts reserve through —
@@ -83,10 +93,7 @@ type Sink struct {
 	// outageTold: this spell of unknown access is already in the log.
 	outageTold bool
 
-	// pending is the in-flight mirror of journaled-but-unconfirmed work.
-	// It is NEVER capacity-dropped: the journal is already the durable
-	// bound, so a Redis outage backs up here (bounded) instead of stranding
-	// accepted events until a restart.
+	// In-flight mirror of journaled-but-unconfirmed work; bounded by the journal.
 	listMu    sync.Mutex
 	pending   []*captureItem
 	pendingHd int // dequeue index; items before it are confirmed
@@ -165,8 +172,8 @@ type SinkConfig struct {
 	OnHalt func(reason string)
 }
 
-// NewSink binds the pipeline. queue may be nil (Redis-less mode: events
-// journal but never confirm — reported, not silently lost).
+// NewSink binds the pipeline. queue may be nil (events journal but never
+// confirm — reported, not silently lost).
 func NewSink(cfg SinkConfig) *Sink {
 	s := &Sink{
 		accountKey:  cfg.AccountKey,
@@ -518,12 +525,24 @@ func (s *Sink) SetReceipt(fn func(ctx context.Context, room, messageID, emoji st
 	s.receipt = fn
 }
 
+// HandOverReport returns the hand-over part's closed health summary.
+func (s *Sink) HandOverReport() HandOverReport {
+	if r, ok := s.queue.(handOverReporter); ok {
+		return r.Report(time.Now().UnixMilli())
+	}
+	return HandOverReport{}
+}
+
 // Start runs preflight and boot: probe → recover → replay pending enqueues
 // and pending receipts → drain. It must complete successfully before
 // upstream receive starts, and may be tried again when it did not.
 func (s *Sink) Start(ctx context.Context) error {
-	if follower, ok := s.queue.(follower); ok && s.clearing == nil && s.custody != nil {
-		s.clearing = newClearing(s.journal, follower, s.custody)
+	if store, ok := s.actions.(unfinishedReader); ok && s.clearing == nil && s.custody != nil {
+		var setAside func() []*Envelope
+		if sr, ok := s.queue.(setAsideReader); ok && sr.Spool() != nil {
+			setAside = sr.Spool().SetAsideEnvelopes
+		}
+		s.clearing = newClearing(s.journal, store, s.custody, setAside)
 	}
 	if err := s.journal.Probe(); err != nil {
 		s.healthy.Store(false)
@@ -540,6 +559,7 @@ func (s *Sink) Start(ctx context.Context) error {
 	s.healthy.Store(true)
 
 	enqueued := map[string]string{} // submitted alias → canonical (original) alias
+	setAside := map[string]bool{}
 	receipted := map[string]bool{}
 	var events []*Envelope
 	for _, raw := range records {
@@ -573,6 +593,8 @@ func (s *Sink) Start(ctx context.Context) error {
 				rec.CanonicalID = rec.EventID // pre-final records had no canonical field
 			}
 			enqueued[rec.EventID] = rec.CanonicalID
+		case recSetAside:
+			setAside[rec.EventID] = true
 		case recReceipted:
 			receipted[rec.EventID] = true
 		case recTransition:
@@ -582,17 +604,13 @@ func (s *Sink) Start(ctx context.Context) error {
 			s.metrics.Count("ambiguous_retained")
 		}
 	}
-	// Re-derive the drainer's work from the journal truth:
-	//   - journaled event, no `enqueued` record → it never reached the
-	//     stream (or its confirm record was lost): enqueue it — the Lua
-	//     dedupe makes a landed-but-unconfirmed XADD idempotent.
-	//   - journaled event + `enqueued` + receipt intent + no `receipted` →
-	//     enqueue is DONE; only the pending receipt finishes, as a
-	//     receiptOnly item carrying the CANONICAL alias the entry was
-	//     written under — the identity the receipt action reserves against,
-	//     stable across crash + correlation-key rotation.
+	// Re-derive drainer work from the journal: unconfirmed events hand over to intake;
+	// enqueued events with pending receipt intent finish only the receipt under canonicalID.
 	var replay []*captureItem
 	for _, env := range events {
+		if setAside[env.EventID] {
+			continue
+		}
 		canon, was := enqueued[env.EventID]
 		switch {
 		case !was:
@@ -605,11 +623,6 @@ func (s *Sink) Start(ctx context.Context) error {
 			s.pushReceipt(&captureItem{env: env, receiptOnly: true, canonicalID: canon})
 		default:
 			s.metrics.Count("duplicate_suppressed")
-		}
-	}
-	if s.queue != nil {
-		if err := s.queue.EnsureGroup(ctx); err != nil {
-			slog.Warn("consumer group not ensured; enqueue will retry", "error", errClass(err))
 		}
 	}
 	var lanes sync.WaitGroup
@@ -633,17 +646,24 @@ func (s *Sink) Start(ctx context.Context) error {
 	return nil
 }
 
-// drain is the single publisher: custody → enqueue → confirm, strictly in journal order. An outage
-// of Redis blocks the head, so later events wait and never overtake it. Receipts are a SECOND lane,
-// which never holds the enqueue head.
+// drain is the single publisher: custody → hand-over → confirm, strictly in journal order. An
+// outage of intake blocks the head, so later events wait and never overtake it. Receipts are a
+// SECOND lane, which never holds the enqueue head.
 func (s *Sink) drain(ctx context.Context) {
+	resendTick := time.NewTicker(2 * time.Second)
+	defer resendTick.Stop()
 	for {
+		if r, ok := s.queue.(resender); ok {
+			r.ResendSetAside(ctx)
+		}
 		item := s.takeHead()
 		if item == nil {
 			select {
 			case <-ctx.Done():
 				return
 			case <-s.wake:
+				continue
+			case <-resendTick.C:
 				continue
 			}
 		}
@@ -777,18 +797,14 @@ func mediaFetches(env *Envelope) []mediaFetch {
 	return keep
 }
 
-// enqueue runs one event through custody → Redis → confirm → receipt.
-// Redis-down retries head-first (bounded by ctx): a later
-// event never overtakes the head of the journal.
+// enqueue runs one event through custody → intake → confirm → receipt.
+// Outages retry head-first; explicitly refused events are set aside without a receipt.
 func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 	env := item.env
 	if s.queue == nil {
 		return // journal holds it; nothing confirms — reported, not lost
 	}
-	// Custody: copy EVERY fetchable media ref into the spool BEFORE the
-	// envelope is marshaled, so the stream never names bytes we do not
-	// hold. A fetch failure marks the ref `unavailable` — honest
-	// degradation the app can read — never a silent "no media arrived".
+	// Copy fetchable media into custody before marshaling; failures mark `unavailable`.
 	if s.custody != nil {
 		for _, f := range mediaFetches(env) {
 			s.spoolMedia(ctx, env, f)
@@ -811,6 +827,17 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 			span.End()
 			break
 		}
+		var aside *EventSetAsideError
+		if errors.As(err, &aside) {
+			observability.Failed(span, aside.Reason)
+			span.End()
+			rec, _ := json.Marshal(map[string]any{
+				"type": recSetAside, "event_id": env.EventID, "reason": aside.Reason,
+			})
+			s.record(rec)
+			s.metrics.Count("set_aside")
+			return
+		}
 		observability.Failed(span, errClass(err))
 		span.End()
 		if ctx.Err() != nil {
@@ -828,17 +855,13 @@ func (s *Sink) enqueue(ctx context.Context, item *captureItem) {
 			backoff *= 2
 		}
 	}
-	// Both aliases ride the confirmation record: event_id is THIS envelope's
-	// (possibly rotated) identity; canonical_event_id is the original alias
-	// the entry was written under — the one receipts/actions key on. Keeping
-	// both is what lets a crash + rotation still resolve the same receipt
-	// reservation on replay.
+	// Keep both event_id and canonical_event_id so replays resolve the original receipt id.
 	rec, _ := json.Marshal(map[string]any{
 		"type": recEnqueued, "event_id": env.EventID,
 		"canonical_event_id": canonicalID,
 		"stream_id":          streamID, "queued_ms": env.QueuedMS,
 	})
-	// Where not even memory took it, a replay enqueues the event again and the Lua answers the same id.
+	// Where not even memory took it, a replay posts the event again and Nora answers the same id.
 	if !s.record(rec) {
 		return
 	}

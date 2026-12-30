@@ -38,21 +38,19 @@ CREDENTIAL, RECOGNISER = issue_service_credential()
 CONTROLLER_CREDENTIAL, CONTROLLER_RECOGNISER = issue_service_credential()
 
 # Every `:?` var docker-compose.yml interpolates — placeholder-but-valid
-# shapes: the redis entrypoint refuses passwords outside [A-Za-z0-9_-],
-# the correlation key is 64 hex chars.
+# shapes: the correlation key is 64 hex chars.
 _DOTENV = {
     "DISCORD_BOT_TOKEN": "fake-token",
     "DISCORD_BRIDGE_ACCOUNT_KEY": "dc-1",
+    "DISCORD_BRIDGE_INTAKE_CREDENTIAL": CREDENTIAL,
     "INSTAGRAM_BRIDGE_ACCOUNT_KEY": "ig-1",
     "NORA_BRIDGE_CORRELATION_KEY": CORRELATION_KEY,
     "NORA_BRIDGE_TOKEN": "test-bridge-token",
-    "NORA_REDIS_CONSUMER_PASSWORD": "consumer-pw",
-    "NORA_REDIS_INSPECTOR_PASSWORD": "inspector-pw",
-    "NORA_REDIS_PRODUCER_PASSWORD": "producer-pw",
     "POSTGRES_PASSWORD": "postgres-pw",
     "RUSTFS_ROOT_PASSWORD": "rustfs-pw",
     "RUSTFS_ROOT_USER": "rustfs",
     "SIGNAL_ACCOUNT": "+85290000102",
+    "SIGNAL_BRIDGE_INTAKE_CREDENTIAL": CREDENTIAL,
     "SIGNAL_BRIDGE_RECOGNISER": RECOGNISER,
     "DISCORD_BRIDGE_RECOGNISER": RECOGNISER,
     "SIGNAL_BRIDGE_ACCOUNT_KEY": "sig-1",
@@ -67,12 +65,6 @@ _DOTENV = {
 _STRIP_PREFIXES = (
     "NORA_", "DATABASE_URL", "DISCORD_", "SIGNAL_", "XDG_DATA_HOME",
     "POSTGRES_", "PYTHONUNBUFFERED")
-
-
-
-def _redis_url(container) -> str:
-    return (f"redis://{container.get_container_host_ip()}:"
-            f"{container.get_exposed_port(6379)}/0")
 
 
 def _rendered_service(name: str, env_file: Path) -> dict:
@@ -121,7 +113,7 @@ def _write_config(
 
 
 def _compose_run(
-    clean_pg_url: str, redis_url: str, tmp_path: Path, *,
+    clean_pg_url: str, tmp_path: Path, *,
     service: str, entry: Path, needs_config_mount: bool,
 ) -> tuple[dict, list[str]]:
     """`(env, argv)` for a host-side run of a deployed entry — the RENDERED
@@ -132,7 +124,8 @@ def _compose_run(
     rendered = svc.get("environment") or {}
     for required in (
             "DATABASE_URL", "NORA_BRIDGE_ATTACH_DIR", "NORA_BRIDGE_JOURNAL",
-            "NORA_REDIS_URL", "NORA_BRIDGE_RECOGNISER",
+            "NORA_BRIDGE_INTAKE_URL", "NORA_BRIDGE_INTAKE_CREDENTIAL",
+            "NORA_BRIDGE_RECOGNISER",
             "NORA_BRIDGE_ACCOUNT_KEY", "NORA_BRIDGE_CORRELATION_KEY"):
         assert required in rendered, (
             f"rendered {service} lost {required} — the entry reads it")
@@ -145,8 +138,6 @@ def _compose_run(
             continue
         if key == "DATABASE_URL":
             env[key] = clean_pg_url                       # fixture endpoint
-        elif key == "NORA_REDIS_URL":
-            env[key] = redis_url                    # fixture endpoint
         elif key == "DISCORD_BOT_TOKEN":
             env[key] = "fake-token"                 # never a platform connect
         elif raw.startswith("/"):
@@ -177,10 +168,9 @@ def _run(argv: list[str], env: dict, *, timeout: float = 30) -> subprocess.Compl
         timeout=timeout)
 
 
-def test_signal_wrapper_refuses_without_account_key(
-        clean_pg_url, _redis_container, tmp_path):
+def test_signal_wrapper_refuses_without_account_key(clean_pg_url, tmp_path):
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="signal-bridge", entry=WRAPPER, needs_config_mount=False)
     del env["NORA_BRIDGE_ACCOUNT_KEY"]
     result = _run(argv, env)
@@ -188,14 +178,13 @@ def test_signal_wrapper_refuses_without_account_key(
     assert "ACCOUNT_KEY" in result.stderr
 
 
-def test_signal_wrapper_reaches_the_cli_boundary(
-        clean_pg_url, _redis_container, tmp_path):
+def test_signal_wrapper_reaches_the_cli_boundary(clean_pg_url, tmp_path):
     """Full rendered env: journal preflight + replay spawn + bridge
     construction all succeed; the process stops at `/usr/local/bin/signal-cli`
     — the image's one real prerequisite — with the honest spawn error, never a
     config/import failure first."""
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="signal-bridge", entry=WRAPPER, needs_config_mount=False)
     result = _run(argv, env)
     assert result.returncode == 1
@@ -208,9 +197,9 @@ def test_signal_wrapper_reaches_the_cli_boundary(
 
 @pytest.mark.parametrize("asked", [False, True], ids=["mended", "asked to stop"])
 async def test_signal_wrapper_tells_a_broken_journal_and_never_starts_signal_cli(
-        clean_pg_url, _redis_container, tmp_path, asked):
+        clean_pg_url, tmp_path, asked):
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="signal-bridge", entry=WRAPPER, needs_config_mount=False)
     folder = Path(env["NORA_BRIDGE_JOURNAL"]).parent
     folder.parent.mkdir(parents=True, exist_ok=True)
@@ -245,10 +234,10 @@ async def test_signal_wrapper_tells_a_broken_journal_and_never_starts_signal_cli
 
 
 def test_discord_entry_refuses_without_account_key(
-        clean_pg_url, _redis_container, tmp_path, example_config_path):
+        clean_pg_url, tmp_path, example_config_path):
     _write_config(example_config_path, tmp_path / "config.toml")
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
     del env["NORA_BRIDGE_ACCOUNT_KEY"]
     result = _run(argv, env)
@@ -257,12 +246,12 @@ def test_discord_entry_refuses_without_account_key(
 
 
 def test_discord_entry_serves_v1_before_connecting(
-        clean_pg_url, _redis_container, tmp_path, example_config_path, refusing_discord):
+        clean_pg_url, tmp_path, example_config_path, refusing_discord):
     """Its part of the API answers before `bridge.start()` has finished its attempt to connect: a
     real `discord.Client` is refused with a made-up token and tries again with the site up."""
     _write_config(example_config_path, tmp_path / "config.toml")
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
     env["DISCORD_API_BASE"] = refusing_discord
     port = int(env["NORA_BRIDGE_PORT"])
@@ -310,7 +299,7 @@ def test_discord_entry_serves_v1_before_connecting(
 
 
 async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
-        clean_pg_url, _redis_container, tmp_path, example_config_path, refusing_discord):
+        clean_pg_url, tmp_path, example_config_path, refusing_discord):
     """The rendered compose environment and a generated config with one audio controller: the
     process has the player of that server, takes its controller's events, refuses those of a
     server that is not configured, and has made its folder for attachments."""
@@ -318,7 +307,7 @@ async def test_discord_entry_owns_the_voice_graph_from_the_deployed_config(
         example_config_path, tmp_path / "config.toml",
         sidecar_endpoint="http://127.0.0.1:1", music_enabled=True)
     env, argv = _compose_run(
-        clean_pg_url, _redis_url(_redis_container), tmp_path,
+        clean_pg_url, tmp_path,
         service="discord-bridge", entry=DISCORD_ENTRY, needs_config_mount=True)
     env["DISCORD_API_BASE"] = refusing_discord
     base = f"http://127.0.0.1:{env['NORA_BRIDGE_PORT']}"

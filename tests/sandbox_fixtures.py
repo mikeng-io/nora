@@ -73,7 +73,7 @@ class OfflineSubjectServices:
     """Own a fresh protocol world per draw. Model requests receive a local outage."""
 
     @asynccontextmanager
-    async def open(self, database_url: str, redis: bool = False) -> AsyncIterator[IsolatedServices]:
+    async def open(self, database_url: str) -> AsyncIterator[IsolatedServices]:
         model = web.Application()
 
         async def unavailable(request: web.Request) -> web.Response:
@@ -101,7 +101,7 @@ class OfflineSubjectServices:
             ])
 
         bridge.router.add_post("/api/v1/rpc", signal_rpc)
-        async with IsolatedServices(database_url=database_url, redis=redis, applications={
+        async with IsolatedServices(database_url=database_url, applications={
             "llm.base_url": model,
             "platforms.signal.base_url": bridge,
         }) as environment:
@@ -112,7 +112,7 @@ class OfflineSubjectServices:
 @asynccontextmanager
 async def offline_subject(spec: SubjectSpec):
     """Compose and close a subject for a test that supplies no external model."""
-    async with OfflineSubjectServices().open(spec.database_url, redis=True) as environment:
+    async with OfflineSubjectServices().open(spec.database_url) as environment:
         yield await obtain(replace(spec, environment=environment))
 
 

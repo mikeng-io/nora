@@ -1,13 +1,10 @@
 package bridge
 
-// Focused contract proofs for the durable-capture half. Every test here
-// guards a REAL production seam: identity minting, the fsynced journal, the
-// frozen Lua text, admission, and the emit ordering. A break in any of them
-// turns a named test red.
+// Focused contract proofs for durable capture: identity, fsynced journal,
+// intake hand-over, admission, and emit ordering.
 
 import (
 	"context"
-	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -112,55 +109,6 @@ func TestEnvelopeRequiredFields(t *testing.T) {
 	}
 	if _, ok := m["admission_rev"]; !ok {
 		t.Fatal("admission_rev must serialize even when null")
-	}
-}
-
-// --- queue ------------------------------------------------------------------
-
-// The frozen Lua text's sha1 is the contract's cross-language pin.
-func TestEnqueueScriptSHA1(t *testing.T) {
-	sum := sha1.Sum([]byte(EnqueueScript))
-	if got := hex.EncodeToString(sum[:]); got != "1f85b82d28739797b95784c0b7c3a118007ecadd" {
-		t.Fatalf("enqueue script sha1 = %s, contract pins 1f85b82d28739797b95784c0b7c3a118007ecadd", got)
-	}
-	if !strings.Contains(EnqueueScript, `'e', ARGV[1]`) {
-		t.Fatal("script must write the single field 'e'")
-	}
-	if !strings.Contains(EnqueueScript, `return {prior, orig}`) {
-		t.Fatal("script must return {stream_id, canonical_event_id}")
-	}
-}
-
-// Key namespaces are the contract's, verified against a constructed queue.
-func TestQueueNamespaces(t *testing.T) {
-	q, err := NewQueue("redis://localhost:6379/0", "instagram", "acct-9", "nora-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer q.Close()
-	if q.stream != "nq:in:instagram:acct-9" {
-		t.Fatalf("stream = %q, want nq:in:instagram:acct-9", q.stream)
-	}
-	if q.dedupe != "nq:dedupe:" {
-		t.Fatalf("dedupe prefix = %q", q.dedupe)
-	}
-	if q.src != "nq:src:" {
-		t.Fatalf("src prefix = %q", q.src)
-	}
-	if q.group != "nora-v1" {
-		t.Fatalf("group = %q", q.group)
-	}
-}
-
-func TestAnotherAgentsQueueKeepsToItsOwnPart(t *testing.T) {
-	t.Setenv("NORA_QUEUE_PREFIX", "nq-two:")
-	q, err := NewQueue("redis://localhost:6379/0", "instagram", "acct-9", "nora-v1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer q.Close()
-	if q.stream != "nq-two:in:instagram:acct-9" || q.dedupe != "nq-two:dedupe:" || q.src != "nq-two:src:" {
-		t.Fatalf("keys = %q %q %q", q.stream, q.dedupe, q.src)
 	}
 }
 
@@ -577,13 +525,12 @@ type fakeQueue struct {
 	dedupe map[string]string
 }
 
-func (f *fakeQueue) EnsureGroup(context.Context) error { return nil }
 func (f *fakeQueue) Enqueue(_ context.Context, payload []byte, sourceKey, eventID string) (string, string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.down.Load() || f.failN > 0 {
 		f.failN--
-		return "", "", errors.New("redis down")
+		return "", "", errors.New("intake down")
 	}
 	if f.src == nil {
 		f.src = map[string]string{}

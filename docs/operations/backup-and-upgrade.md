@@ -41,8 +41,7 @@ the keys in the settings. Take it together, prove it, and restore it together.
 | browser profile of [Nora's own accounts](../../deploy/accounts-sandbox/README.md) (when installed) | inside its sandbox; `nora-accounts save` writes it to a file | her own X and LinkedIn sign-ins |
 
 The steps below take everything down to the social write state. Copy the last four yourself: they hold private
-files and signed-in sessions. Redis is not in the set; what matters there is also in PostgreSQL and the
-bridge journals.
+files and signed-in sessions.
 
 Keep each set outside the installation directory, readable by you alone and encrypted at rest. **Keep one copy on
 another machine, and the keys of `secret.toml` and of the backup store itself in a third place**, such as a password
@@ -182,7 +181,7 @@ For exact `nora-computer backup`, `nora-computer restore`, timer setup and verif
 
 This replaces what is there. Use the release that made the set (`images.txt`): an older one stops at a newer
 schema. The containers and volumes must exist, so on a new server install that release first, with the kept
-`.env` and `secret.toml`, and let it start once: Redis and the object store keep the passwords they are first given. To
+`.env` and `secret.toml`, and let it start once: the object store keeps the password it is first given. To
 undo an upgrade, select the older release on `deployments` first ([rollback](#rollback)), but do not deploy it yet.
 
 **1. Put today's state aside.** Do steps 1 to 3 of [Take a backup](#take-a-backup) in a shell of its own. That
@@ -303,7 +302,7 @@ migrate the restored database again. So only what no release owns is started her
 
 ```bash
 exec 9>&-
-awk '$2 ~ /^(redis|rustfs|embedder|face-recogniser|firecrawl-.*)$/ {print $1}' "$BACKUP/running.txt" | xargs -r docker start
+awk '$2 ~ /^(rustfs|embedder|face-recogniser|firecrawl-.*)$/ {print $1}' "$BACKUP/running.txt" | xargs -r docker start
 xargs -r systemctl --user start < "$BACKUP/units.txt"
 ```
 
@@ -411,8 +410,8 @@ Six upgrades need extra care before deploying:
 - **With a PostgreSQL of your own that is older than 18:** upgrade the server first. The least version is **18**. On an
   older one the new release looks before it changes anything, says what it needs and does not start, and the release before
   still runs with that database. The PostgreSQL that comes with Compose is new enough.
-- **A Redis from before its `default` user could load its file:** without [these steps](bridge-operations.md#before-redis-first-starts-with-its-loading-rights)
-  the first `docker compose up -d` can have Nora answer messages that are days old.
+- **Cutting over from a release that used Redis:** follow [the intake cutover steps](bridge-operations.md#cutting-an-existing-host-over-from-redis)
+  before deploying, to provision `<PLATFORM>_BRIDGE_INTAKE_*` credentials and set `[api] private_host = "0.0.0.0"`.
 - **Protocol changes between Nora and bridges/voice:** follow the stop/replace order in [bridge operations](bridge-operations.md#replacing-the-bridges-together-with-nora).
 - **`signal-cli` upgrades:** its store can migrate one way. Take and prove a backup first.
 - **From a release with workspaces:** the [instance](../design/identity/resources.md) is the top of the tree, and

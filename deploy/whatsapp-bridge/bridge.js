@@ -13,11 +13,10 @@ import {
   DEFAULT_CONNECTION_CONFIG, DisconnectReason, decryptPollVote, downloadMediaMessage,
   fetchLatestWaWebVersion, makeWASocket, proto, useMultiFileAuthState,
 } from '@whiskeysockets/baileys';
-import { createClient } from 'redis';
 import pg from 'pg';
 
 import { Journal, JournalError } from './journal.js';
-import { StreamProducer, streamName } from './queue.js';
+import { IntakeProducer, IntakeSpool, intakeFromEnv } from './intake.js';
 import { Projection } from './projection.js';
 import { AttachmentStore } from './media.js';
 import { ActionStore, receiptIntentIds } from './store.js';
@@ -82,7 +81,6 @@ const { dir: SESSION_DIR, fresh: FRESH_SESSION } = PAIR_MODE
 
 // -- Settings of a bridge that serves (README.md) ---------------------------
 const JOURNAL_PATH = process.env.NORA_BRIDGE_JOURNAL || '';
-const REDIS_URL = process.env.NORA_REDIS_URL || '';
 const CORRELATION_KEY_HEX = process.env.NORA_BRIDGE_CORRELATION_KEY || '';
 const KEY_VERSION = parseInt(process.env.NORA_BRIDGE_CORRELATION_KEY_VERSION || '1', 10) || 1;
 // Required once a session is here, opaque: the stream/account leg the app's account_key must
@@ -104,12 +102,17 @@ if (process.env.NODE_TLS_REJECT_UNAUTHORIZED === '0' && URL.canParse(NAMED_ADDRE
   process.exit(2);
 }
 let callers = null;
+let intakeCfg = null;
 if (!PAIR_MODE) {
   // A half-configured bridge would take messages in that can never reach Nora: refuse to start,
   // while nothing was received yet.
   const refuse = (why) => { log(`${why}; refusing to start`, 'ERROR'); process.exit(2); };
   if (!JOURNAL_PATH) refuse('NORA_BRIDGE_JOURNAL is not set');
-  if (!REDIS_URL) refuse('NORA_REDIS_URL is not set');
+  try {
+    intakeCfg = intakeFromEnv(process.env);
+  } catch (err) {
+    refuse(err.message);
+  }
   if (!/^[0-9a-fA-F]+$/.test(CORRELATION_KEY_HEX) || CORRELATION_KEY_HEX.length < 32) {
     refuse('NORA_BRIDGE_CORRELATION_KEY must be a hex HMAC key (>=16 bytes)');
   }
@@ -162,8 +165,7 @@ let projection = null;
 let attachments = null;
 let actionStore = null;
 let pipeline = null;
-let redisClient = null;
-let redisUp = false;
+let intakeProducer = null;
 let pgPool = null;
 // One serial chain for every journal/enqueue/compaction step — a capture's
 // append and a replay drain can never interleave out of order.
@@ -585,34 +587,19 @@ async function initDurable() {
     }),
   }) : null;
 
-  redisClient = createClient({
-    url: REDIS_URL,
-    socket: { reconnectStrategy: (retries) => Math.min(1000 * 2 ** Math.min(retries, 5), 30000) },
-    // Offline commands reject immediately — a queued XADD that flushes later
-    // would sit ahead of newer captures on the chain; the journal + dedupe
-    // make rejection the cheaper, idempotent path.
-    disableOfflineQueue: true,
+  const spool = new IntakeSpool(`${JOURNAL_PATH}.intake`);
+  intakeProducer = new IntakeProducer({
+    url: intakeCfg.url, credential: intakeCfg.credential, spool, log,
   });
-  redisClient.on('ready', () => {
-    redisUp = true;
-    log('redis connected — draining journal');
-    if (pipeline) pipeline.pump()?.catch(captureDied);
-  });
-  redisClient.on('end', () => { redisUp = false; });
-  redisClient.on('error', (err) => { redisUp = false; log(`redis error: ${err?.code || err?.name || 'error'}`, 'WARNING'); });
-  try {
-    await redisClient.connect();
-  } catch (err) {
-    redisUp = false;
-    log(`redis unavailable at boot (${err?.code || err?.name || 'error'}) — capture journals until it returns`, 'WARNING');
-  }
-
-  const producer = new StreamProducer(redisClient, streamName('whatsapp', ACCOUNT_KEY));
-  new Clearing({ journal, producer, attachments, log }).start();
+  new Clearing({
+    journal, store: actionStore, attachments,
+    setAside: () => spool.setAsideEntries().map((e) => e.envelope).filter(Boolean),
+    log,
+  }).start();
   pipeline = createPipeline({
     platform: 'whatsapp', accountKey: ACCOUNT_KEY,
     correlationKey: Buffer.from(CORRELATION_KEY_HEX, 'hex'), keyVersion: KEY_VERSION,
-    journal, producer, projection, attachments,
+    journal, producer: intakeProducer, projection, attachments,
     downloadMedia: async (rawMsg) => {
       if (!sock || !connected) throw new Error('not_connected');
       return downloadMediaMessage(rawMsg, 'buffer', {},
@@ -627,14 +614,11 @@ async function initDurable() {
     metrics, jlog, tracer, onBroken: captureDied,
   });
 
-  if (redisUp) {
-    await onChain(() => pipeline.replay());
-  }
-  // Periodic drain — a Redis flap or a mid-run outage leaves the journal
-  // pending; the head-first drain publishes it back in order.
+  await onChain(() => pipeline.replay());
+  // Periodic drain — if Nora restarted or refused temporarily, retry in order.
   const drainTimer = setInterval(() => {
-    if (redisUp && pipeline) pipeline.pump()?.catch(captureDied);
-  }, 60000);
+    if (pipeline) pipeline.pump()?.catch(captureDied);
+  }, 5000);
   drainTimer.unref();
 }
 
@@ -685,7 +669,7 @@ const server = PAIR_MODE ? null : http.createServer(createPart({
   health: () => healthParts({ setUp: paired || loggedOut, signedIn: paired && !loggedOut,
     connected: Boolean(sock && connected),
     broken: journalBroken, unknown: projection?.accessUnknown ?? null,
-    stale: Boolean(projection?.stale), queue: redisUp }),
+    stale: Boolean(projection?.stale), handOver: intakeProducer?.report() ?? {} }),
   metrics, tracer, log,
 }));
 
@@ -729,7 +713,7 @@ if (!PAIR_MODE) {
 }
 
 // Durable bootstrap BEFORE upstream receive: journal probe → custody dir →
-// projection → Redis → journal replay, all ahead of the first stanza.
+// projection → intake → journal replay, all ahead of the first stanza.
 if (!PAIR_MODE) {
   // A journal that can't be replayed is as broken as one that can't be written.
   await initDurable().catch((err) => {

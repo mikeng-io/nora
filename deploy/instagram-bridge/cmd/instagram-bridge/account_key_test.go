@@ -12,7 +12,8 @@ import (
 // What compose hands a bridge: the infrastructure's settings, and the account key as given.
 func given(t *testing.T, accountKey string) (session string) {
 	t.Setenv("NORA_BRIDGE_JOURNAL", filepath.Join(t.TempDir(), "journal.jsonl"))
-	t.Setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
+	t.Setenv("NORA_BRIDGE_INTAKE_URL", "http://127.0.0.1:1")
+	t.Setenv("NORA_BRIDGE_INTAKE_CREDENTIAL", "nora_service_"+strings.Repeat("b", 43))
 	t.Setenv("NORA_BRIDGE_CORRELATION_KEY", strings.Repeat("00", 32))
 	t.Setenv("NORA_BRIDGE_PROJECTION_DIR", t.TempDir())
 	t.Setenv("NORA_BRIDGE_ACCOUNT_KEY", accountKey)

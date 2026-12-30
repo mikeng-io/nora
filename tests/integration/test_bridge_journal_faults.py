@@ -16,18 +16,21 @@ from types import SimpleNamespace
 from typing import Any
 
 import pytest
-import redis.asyncio as aioredis
+import sqlalchemy as sa
 
+from nora.app.api import build_private_door, private_operations
+from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.self_presence import transport_state
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.schema import BRIDGE_EVENT
 from nora.obs.metrics import Metrics
 from nora.platform.bridge import journal as journals
 from nora.platform.bridge import service
 from nora.platform.bridge.calls import BridgeEndpoint
 from nora.platform.bridge.client import BridgeAdapter
+from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal
-from nora.platform.bridge.queue import StreamProducer
 from nora.platform.bridge.service import JournalCaptureSink, JournalPublisher
 from nora.platform.bridge.serving import bridge_services
 from nora.platform.discord.bridge_app import DiscordBridge
@@ -35,7 +38,7 @@ from nora.platform.telegram.bot_api import BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 from nora.testing.signal_daemon import FakeSignalDaemon
 from nora.testing.telegram_bot_api import FakeBotApi
-from nora.web.v1.services import issue_service_credential
+from nora.web.v1.services import Services, issue_service_credential
 from tests.bridge_worlds import World, signal_wrapper
 from tests.fakes import FakeDiscordClient
 from tests.ports import lease_port
@@ -43,6 +46,7 @@ from tests.ports import lease_port
 pytestmark = pytest.mark.integration
 
 GOOD, _GOOD = issue_service_credential()
+INTAKE_CRED, _INTAKE_REC = issue_service_credential()
 OWN, SOMEBODY = "+85290000001", "+85290000002"
 ROOMS = {"signal": "Z3JvdXA=", "telegram": "-1001000000001", "discord": "4111/4222"}
 
@@ -54,10 +58,10 @@ class _Around(World):
 
 
 class Life:
-    """One bridge as its process runs it, over a platform and a queue. `alive` runs one life."""
+    """One bridge as its process runs it, over a platform and `intake`. `alive` runs one life."""
 
-    def __init__(self, world: World, redis_url: str) -> None:
-        self.world, self.redis_url, self.kept = world, redis_url, world.kept
+    def __init__(self, world: World, intake: IntakeSettings) -> None:
+        self.world, self.intake, self.kept = world, intake, world.kept
         self.path = world.kept / "journal.jsonl"
         self.address = ""
         self.sent = 0
@@ -95,9 +99,9 @@ class SignalLife(Life):
         port = lease_port()
         cfg = wrapper.BridgeConfig(
             **self.shared, signal_http=self.url, signal_account=OWN, port=port,
-            redis_url=self.redis_url, database_url=self.world.database_url,
+            database_url=self.world.database_url,
             journal_path=self.path, attach_dir=self.kept / "attachments",
-            projection_dir=self.kept)
+            projection_dir=self.kept, intake=self.intake)
         self.address = f"http://127.0.0.1:{port}"
 
         async def _daemon(*_args: Any, **_kwargs: Any) -> Any:
@@ -137,13 +141,12 @@ class TelegramLife(Life):
     @asynccontextmanager
     async def alive(self) -> AsyncIterator[None]:
         engine = create_sql_engine(self.world.database_url)
-        queue = aioredis.from_url(self.redis_url)
         bridge = TelegramBridge(
             TelegramBridgeConfig(
                 **self.shared, bot_token="1:made-up", api_base=self.url,  # noqa: S106
-                port=0, redis_url=self.redis_url, database_url="", journal_path=self.path,
-                projection_dir=self.kept),
-            api=BotApi("1:made-up", base_url=self.url), redis_client=queue,
+                port=0, database_url="", journal_path=self.path,
+                projection_dir=self.kept, intake=self.intake),
+            api=BotApi("1:made-up", base_url=self.url),
             store=SqlBridgeStore(engine), metrics=Metrics())
         self.address = await self.world.serve(bridge.routes())
         try:
@@ -151,7 +154,7 @@ class TelegramLife(Life):
                 yield
         finally:
             await bridge.close()
-            await queue.aclose()
+            await bridge.producer.close()
             await engine.dispose()
 
 
@@ -169,9 +172,9 @@ class DiscordLife(Life):
     @asynccontextmanager
     async def alive(self) -> AsyncIterator[None]:
         """The gateway stays connected throughout."""
-        queue, journal = aioredis.from_url(self.redis_url), Journal(self.path)
-        publisher = JournalPublisher(
-            journal=journal, producer=StreamProducer(queue, "nq:in:discord:account"))
+        journal = Journal(self.path)
+        producer = self.intake.producer(self.path)
+        publisher = JournalPublisher(journal=journal, producer=producer)
         self.bridge = DiscordBridge(
             **self.shared, client=FakeDiscordClient([]),
             projection=lambda: {"enabled": True, "rooms": [ROOMS["discord"]]},
@@ -192,7 +195,7 @@ class DiscordLife(Life):
                 yield
         finally:
             await self.bridge.close()
-            await queue.aclose()
+            await producer.close()
 
 
 @asynccontextmanager
@@ -212,7 +215,7 @@ LIVES: dict[str, type[Life]] = {
 
 @pytest.fixture(params=sorted(LIVES))
 async def life(
-    request: pytest.FixtureRequest, clean_pg_url: str, redis_client: Any, tmp_path: Path,
+    request: pytest.FixtureRequest, clean_pg_url: str, tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Life]:
     for module, name in ((journals, "JOURNAL_RETRY_SECONDS"), (service, "JOURNAL_RETRY_SECONDS"),
@@ -221,13 +224,21 @@ async def life(
     (tmp_path / f"{request.param}.json").write_text(json.dumps({
         "revision": 1, "generated_ms": 1, "enabled": True, "rooms": [ROOMS[request.param]],
         "dm_allowed_senders": [], "receipt_emoji": None, "room_receipt_senders": {}}))
-    where = redis_client.connection_pool.connection_kwargs
     world = _Around(clean_pg_url, tmp_path)
     world.platform = request.param
     async with world:
-        one = LIVES[request.param](
-            world, f"redis://{where['host']}:{where['port']}/{where.get('db') or 0}")
-        one.queue = redis_client
+        store = SqlBridgeStore(world.engine)
+        reg = ServiceRegistration(
+            name=f"{request.param}-bridge", contracts=frozenset({ContractName.INTAKE}),
+            kinds=frozenset({"intake.event"}), sources=frozenset({request.param}),
+            platform_account=f"{request.param}:account")
+        door = build_private_door(
+            routes=(), metrics=Metrics(), token="",
+            operations=private_operations(SimpleNamespace(bridge_runtime=SimpleNamespace(
+                store=store))),
+            services=Services([(reg, _INTAKE_REC)]))
+        intake_url = await world.serve(door)
+        one = LIVES[request.param](world, IntakeSettings(intake_url, INTAKE_CRED))
         await one.open()
         yield one
 
@@ -242,10 +253,16 @@ async def _until(so: Callable[[], Any], what: str) -> None:
 
 
 async def _arrived(life: Life, *texts: str) -> None:
-    """These and no others lie in Nora's queue, each once and in this order."""
+    """These and no others lie in Nora's `bridge_event` table, each once and in this order."""
     async def _said() -> list[str]:
-        entries = await life.queue.xrange(f"nq:in:{life.world.platform}:account")
-        return [json.loads(fields[b"e"])["message"]["body"] for _, fields in entries]
+        async with life.world.engine.connect() as conn:
+            rows = (await conn.execute(
+                sa.select(BRIDGE_EVENT.c.payload)
+                .where(BRIDGE_EVENT.c.platform == life.world.platform,
+                       BRIDGE_EVENT.c.account_key == "account")
+                .order_by(BRIDGE_EVENT.c.seq)
+            )).scalars().all()
+        return [row["envelope"]["message"]["body"] for row in rows]
 
     async def _all() -> bool:
         return len(await _said()) >= len(texts)

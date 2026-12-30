@@ -41,7 +41,6 @@ from nora.testing import (
     FakeComputerEventStore,
     FakeComputerTaskStore,
     FakeSandboxRuntime,
-    FakeStreamRedis,
 )
 from tests.fakes import limits_end_once
 
@@ -80,7 +79,7 @@ def bindings_for(tmp_path):
 
 def admission_for_tests(tmp_path):
     return ComputerAdmission(
-        tasks=FakeComputerTaskStore(), redis=FakeStreamRedis(),
+        tasks=FakeComputerTaskStore(),
         clock=lambda: datetime.now(UTC),
         executors=SegmentRegistry(pending_dir=tmp_path / "journal"),
         reconcile=AsyncMock(return_value="quiet"),

@@ -125,11 +125,6 @@ class Agent:
         return "nora_" + self.name.replace("-", "_")
 
     @property
-    def queue(self) -> str:
-        """The first part of its keys and of its users in Redis."""
-        return f"nq-{self.name}"
-
-    @property
     def bucket(self) -> str:
         return f"nora-{self.name}-media"
 

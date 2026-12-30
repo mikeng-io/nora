@@ -1,12 +1,6 @@
-// Package bridge is the durable-capture half of the Instagram transport:
-// the normalized nora-bridge-wire v1 envelope, its source identity, the
-// fsynced capture journal, the Redis Streams producer, the admission
-// projection reader and the action/custody facade behind /v1.
-//
-// The wire contract is frozen in docs/design/platform/README.md and
-// mirrored field-for-field from the lead's Python reference
-// (nora/platform/bridge/envelope.py). Nothing here invents a competing
-// format: a divergence is a contract failure, not a style choice.
+// Package bridge implements the nora-bridge-wire v1 envelope, fsynced journal,
+// intake hand-over producer, admission projection reader, and /v1 action facade
+// mirroring nora/platform/bridge/envelope.py (docs/design/platform/README.md).
 package bridge
 
 import (

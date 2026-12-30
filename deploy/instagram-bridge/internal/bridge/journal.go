@@ -30,7 +30,7 @@ func journalErrorf(format string, args ...any) *JournalError {
 	return &JournalError{msg: fmt.Sprintf(format, args...)}
 }
 
-// DefaultMaxBytes bounds the journal. The contract calls Redis-down
+// DefaultMaxBytes bounds the journal. The contract calls intake-down
 // buffering bounded; 512 MiB of ~2 KB envelopes is ~250k events of runway.
 const DefaultMaxBytes int64 = 512 << 20
 

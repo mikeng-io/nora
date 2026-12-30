@@ -1,28 +1,16 @@
 {
-  "about": "What a bridge may let go of, for the bridges in all three languages. `given` is the last queue entry Nora was given, `waiting` those she has not finished.",
-  "finished": [
-    {"entry": "100-0", "given": "200-0", "waiting": [], "finished": true},
-    {"entry": "200-0", "given": "200-0", "waiting": [], "finished": true},
-    {"entry": "200-1", "given": "200-0", "waiting": [], "finished": false},
-    {"entry": "99-5", "given": "100-0", "waiting": [], "finished": true},
-    {"entry": "1000-0", "given": "999-0", "waiting": [], "finished": false},
-    {"entry": "100-0", "given": "200-0", "waiting": ["100-0"], "finished": false},
-    {"entry": "150-0", "given": "200-0", "waiting": ["100-0"], "finished": true},
-    {"entry": null, "given": "200-0", "waiting": [], "finished": false}
-  ],
+  "about": "What a bridge may let go of, for the bridges in all three languages. `unfinished` is the ids whose recording in Nora is not over.",
   "clearing": {
-    "given": "50-0",
-    "waiting": ["30-0"],
+    "unfinished": ["waiting-old"],
     "lines": [
-      {"id": "finished-old", "days": 9, "entry": "10-0", "files": 1, "goes": true},
-      {"id": "waiting-old", "days": 8.5, "entry": "30-0", "files": 1, "goes": false},
-      {"id": "not-given-old", "days": 8.2, "entry": "60-0", "files": 1, "goes": false},
-      {"id": "not-queued-old", "days": 8.1, "entry": null, "files": 1, "goes": false},
+      {"id": "finished-old", "days": 9, "handed": true, "files": 1, "goes": true},
+      {"id": "waiting-old", "days": 8.5, "handed": true, "files": 1, "goes": false},
+      {"id": "not-handed-old", "days": 8.1, "handed": false, "files": 1, "goes": false},
       {"unclear": true, "days": 8, "goes": true},
-      {"id": "finished-new", "days": 6.9, "entry": "40-0", "files": 1, "goes": false},
+      {"id": "finished-new", "days": 6.9, "handed": true, "files": 1, "goes": false},
       {"unclear": true, "days": 6, "goes": false}
     ],
-    "unfinished": 3,
+    "unfinished_count": 2,
     "other_files": [
       {"name": "nobody-names-old", "days": 8, "goes": true},
       {"name": "nobody-names-new", "days": 6, "goes": false}

@@ -559,10 +559,6 @@ class FakeComputerTaskStore:
             task, cancel_requested_at=task.cancel_requested_at or now,
             updated_at=now))
 
-    async def unannounced(self, *, limit: int) -> list[ComputerTask]:
-        return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
-                if t.status == "queued"][:limit]
-
     async def interrupted(self, *, older_than: datetime, limit: int) -> list[ComputerTask]:
         return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
                 if t.status == "running"
@@ -577,7 +573,7 @@ class FakeComputerTaskStore:
                            finished_at=now, updated_at=now))
 
     async def open_for_scope(self, scope: str, *, limit: int) -> list[ComputerTask]:
-        return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
+        return [t for t in sorted(self.rows.values(), key=lambda t: (t.created_at, str(t.id)))
                 if t.scope == scope and t.status in ("queued", "running")][:limit]
 
     async def open_scopes(self, *, limit: int) -> list[str]:

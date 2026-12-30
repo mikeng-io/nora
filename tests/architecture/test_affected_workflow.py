@@ -128,7 +128,7 @@ def _services(tmp_path: Path, broken: str | None, **env: str) -> subprocess.Comp
     """Run the script with a stand-in for each of its tools, of which `broken` fails."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "bin").mkdir()
-    for name, path in (("apt", "scripts/ci-apt-baseline.sh"), ("redis", "scripts/install-redis.sh"),
+    for name, path in (("apt", "scripts/ci-apt-baseline.sh"),
                        ("chromium", "scripts/ci-chromium.sh"), ("ory", "bin/docker"),
                        ("python", "bin/python3"), ("sudo", "bin/sudo"), ("ffmpeg", "bin/ffmpeg"),
                        ("ffprobe", "bin/ffprobe")):
@@ -147,7 +147,7 @@ def _services(tmp_path: Path, broken: str | None, **env: str) -> subprocess.Comp
     )
 
 
-@pytest.mark.parametrize("broken", [None, "apt", "redis", "chromium", "ory", "ffprobe"])
+@pytest.mark.parametrize("broken", [None, "apt", "chromium", "ory", "ffprobe"])
 def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
     """The parts run side by side, and one that fails still fails the step, with its output."""
     run = _services(tmp_path, broken)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
@@ -72,6 +73,7 @@ from nora.config.runtime import (
 from nora.config.search import SearchConfig
 from nora.config.social import SocialConfig
 from nora.config.speech import SpeechConfig
+from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.connections import OutsideKey, model_service
 
 #: `[memory]` keys of a removed section. Named so an old file is told to delete
@@ -221,7 +223,7 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     agent: AgentConfig = AgentConfig()
     content_checks: ContentChecksConfig = ContentChecksConfig()
     platforms: PlatformsConfig
-    # The durable inbound handoff: platforms with `mode = "bridge"` read `redis_url_env`.
+    # Durable bridge work queue settings.
     bridges: BridgesConfig = Field(default_factory=BridgesConfig)
     work_queue: WorkQueueConfig = WorkQueueConfig()
     llm: LLMConfig
@@ -391,3 +393,50 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
                 "delivers the finished clip)"
             )
         return self
+
+    def bridge_intake_registrations(
+        self, credentials: Mapping[str, str] | None = None,
+    ) -> tuple[tuple[ServiceRegistration, str], ...]:
+        """Automatic `intake` registrations for enabled bridged platforms whose
+        `intake_recogniser_env` is present and not already registered under `[api.services]`."""
+        creds = self.credentials if credentials is None else credentials
+        explicit = {
+            reg.platform_account
+            for reg, _ in self.api.registrations()
+            if ContractName.INTAKE in reg.contracts and reg.platform_account
+        }
+        names = {reg.name for reg, _ in self.api.registrations()}
+        extra: list[tuple[ServiceRegistration, str]] = []
+        for platform, section in self.platforms:
+            if not (section.enabled and getattr(section, "mode", "direct") == "bridge"):
+                continue
+            if platform == "telegram" and getattr(section, "webhook", False):
+                continue
+            account = f"{platform}:{section.account_key}"
+            if account in explicit:
+                continue
+            env = section.intake_recogniser_env
+            if not creds.get(env, ""):
+                continue
+            svc_name = f"{platform}-bridge"
+            if svc_name in names:
+                svc_name = f"{platform}-bridge-intake"
+            names.add(svc_name)
+            extra.append((
+                ServiceRegistration(
+                    name=svc_name,
+                    contracts=frozenset({ContractName.INTAKE}),
+                    kinds=frozenset({"intake.event"}),
+                    sources=frozenset({platform}),
+                    platform_account=account,
+                ),
+                env,
+            ))
+        return tuple(extra)
+
+    def service_registrations(
+        self, credentials: Mapping[str, str] | None = None,
+    ) -> tuple[tuple[ServiceRegistration, str], ...]:
+        """Every private-door service registration: `[api.services]` plus bridged platforms'
+        automatic `intake` registrations."""
+        return self.api.registrations() + self.bridge_intake_registrations(credentials)

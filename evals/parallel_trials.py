@@ -129,8 +129,8 @@ def _worker(
     channel: Connection, stop: Connection, lock: int, directory: Path, metadata: dict[str, Any],
     run_id: str, runner: Runner, case: Case, number: int,
 ) -> None:
-    """A fresh interpreter owns tracing, network patches, Redis and the trial's event file."""
-    os.setsid()  # A forced shutdown must also reach this worker's Redis.
+    """A fresh interpreter owns tracing, network patches and the trial's event file."""
+    os.setsid()
     with channel, stop, os.fdopen(lock, "rb") as held:
         _prefill_capture()
         evidence = RunEvidence(

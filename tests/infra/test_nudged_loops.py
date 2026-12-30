@@ -127,7 +127,7 @@ async def test_a_rooms_work_starts_when_it_is_recorded(engine, held, kind, said)
     nudges, store = _Counted(), SqlBridgeStore(engine)
     if said:
         send_after_commit(engine, nudges)
-    runner = _Runner(store=store, redis=None, ingest=None, engagement=None, adapters={},
+    runner = _Runner(store=store, ingest=None, engagement=None, adapters={},
                      slots=ConversationSlots(maxlen=1, spawn=asyncio.ensure_future),
                      nudges=nudges)
 

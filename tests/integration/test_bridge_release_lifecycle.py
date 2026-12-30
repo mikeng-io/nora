@@ -20,7 +20,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 INDEPENDENT = {
-    'redis', 'signal-bridge', 'discord-bridge', 'whatsapp-bridge',
+    'signal-bridge', 'discord-bridge', 'whatsapp-bridge',
     'instagram-bridge', 'bridge-projection',
 }
 
@@ -138,13 +138,12 @@ def test_app_only_release_preserves_bridge_and_publisher_containers(
     compose, manifest_v1 = bundle.render(
         yaml.safe_load((ROOT / 'docker-compose.yml').read_text()),
         images(bundle), 'v9.9.9', 'a' * 40)
-    assert set(manifest_v1['services']) | {'redis'} >= INDEPENDENT
+    assert set(manifest_v1['services']) >= INDEPENDENT
 
     runtime = tmp_path / 'runtime'
     runtime.mkdir()
     (runtime / 'config.toml').write_text('[example]\nenabled=true\n')
-    (runtime / 'secret.toml').write_text(
-        '[credentials]\nNORA_REDIS_CONSUMER_PASSWORD="synthetic"\n')
+    (runtime / 'secret.toml').write_text('[credentials]\n')
     control = tmp_path / 'control'
     control.mkdir()
     fixture = Fixture(control)

@@ -22,7 +22,7 @@ def on_docker_hub(image: str) -> bool:
 
 def test_redis_mirror_matches_deployed_digest():
     services = yaml.safe_load((ROOT / "docker-compose.yml").read_text())["services"]
-    assert pinned("redis:7.4-alpine") == services["redis"]["image"]
+    assert pinned("redis:7.4-alpine") == services["firecrawl-redis"]["image"]
 
 
 def test_ci_fixtures_use_the_inventory_and_keep_their_local_reference(monkeypatch):

@@ -7,12 +7,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.app.bridge_queue import (
-    INGEST_NS,
-    StreamReader,
-    WorkRunner,
-    stream_name,
-)
+from nora.app.bridge_queue import INGEST_NS, WorkRunner
+from nora.app.bridge_reader import record_intake_event
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -37,7 +33,6 @@ from nora.ingest.policy import TriggerTextPolicy
 from nora.obs.metrics import Metrics
 from nora.people.app.managed_authority import AuthorityService
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
-from nora.platform.bridge.queue import CONSUMER_GROUP, StreamProducer, ensure_group
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.registry import MediaSourceRegistry
 from nora.policy import Conversation, Policy
@@ -191,40 +186,17 @@ def _bridge_envelope(body: str, ts: int) -> Envelope:
     )
 
 
-async def _pending_count(redis_client, stream: str) -> int:
-    info = await redis_client.xpending(stream, CONSUMER_GROUP)
-    return info["pending"] if isinstance(info, dict) else info[0]
-
-
-async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
-    engine, redis_client,
-):
+async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(engine):
     pipeline, backend, _, _, _ = await _pipeline(engine)
     store = SqlBridgeStore(engine)
-    account_key = "+00000000001"
-    stream = stream_name("signal", account_key)
-    await ensure_group(redis_client, stream)
 
     env1 = _bridge_envelope("nora.000 first", 1_790_000_001_000)
     env2 = _bridge_envelope("second ambient", 1_790_000_002_000)
-    producer = StreamProducer(redis_client, stream)
-    sid1, _ = await producer.enqueue(env1)
-    sid2, _ = await producer.enqueue(env2)
-
-    reader = StreamReader(
-        platform="signal", account_key=account_key, redis=redis_client, store=store,
-    )
-    # Deliver via xreadgroup so the consumer group owns both entries as pending.
-    batch = await redis_client.xreadgroup(
-        CONSUMER_GROUP, reader._consumer, {stream: ">"}, count=10,
-    )
-    for _stream, entries in batch:
-        for sid, fields in entries:
-            await reader._register(sid, fields)
-    assert (sid1, sid2) and await _pending_count(redis_client, stream) == 2
+    await record_intake_event(store, env1)
+    await record_intake_event(store, env2)
 
     runner = WorkRunner(
-        store=store, redis=redis_client, ingest=pipeline, engagement=None,
+        store=store, ingest=pipeline, engagement=None,
         slots=ConversationSlots(maxlen=8, spawn=lambda task: task.close()),
         adapters={}, metrics=Metrics(), allowlist=pipeline._allowlist,
     )
@@ -257,7 +229,6 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
             owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}),
         )
         assert overtake is None
-        assert await _pending_count(redis_client, stream) == 2
         assert await _message_count(engine) == 0
 
         async with engine.begin() as conn:
@@ -270,21 +241,19 @@ async def test_bridge_access_outage_reparks_in_order_without_spending_attempts(
 
     assert 1 <= delays[0] < delays[2] < delays[5] <= 60
 
-    # Authority returns: env1 records and acks first, then env2 in order.
+    # Authority returns: env1 records first, then env2 in order.
     backend.down = False
     work1 = await store.claim_next(
         owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}),
     )
     assert work1 is not None and work1.event_id == env1.event_id
     await runner._execute(work1)
-    assert await _pending_count(redis_client, stream) == 1
 
     work2 = await store.claim_next(
         owner="w-test", lease_seconds=60, kinds=frozenset({"ingest"}),
     )
     assert work2 is not None and work2.event_id == env2.event_id
     await runner._execute(work2)
-    assert await _pending_count(redis_client, stream) == 0
 
     async with engine.connect() as conn:
         bodies = list((await conn.execute(
@@ -327,19 +296,12 @@ async def test_a_person_blocked_until_a_change_is_confirmed_is_recorded_not_wait
     assert await _message_count(engine) == 1
 
 
-async def test_a_busy_conversation_lock_spends_no_attempt(engine, redis_client):
+async def test_a_busy_conversation_lock_spends_no_attempt(engine):
     pipeline, backend, _, _, _ = await _pipeline(engine)
     store = SqlBridgeStore(engine)
-    reader = StreamReader(
-        platform="signal", account_key="+00000000001", redis=redis_client, store=store,
-    )
-    await ensure_group(redis_client, reader.stream)
-    sid, _ = await StreamProducer(redis_client, reader.stream).enqueue(
-        _bridge_envelope("hello", 1_790_000_001_000))
-    [(_, fields)] = await redis_client.xrange(reader.stream, sid, sid)
-    await reader._register(sid, fields)
+    await record_intake_event(store, _bridge_envelope("hello", 1_790_000_001_000))
     runner = WorkRunner(
-        store=store, redis=redis_client, ingest=pipeline, engagement=None,
+        store=store, ingest=pipeline, engagement=None,
         slots=ConversationSlots(maxlen=8, spawn=lambda task: task.close()),
         adapters={}, metrics=Metrics(), allowlist=pipeline._allowlist,
     )

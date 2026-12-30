@@ -20,11 +20,11 @@ from nora.web.v1.services import Services, issue_service_credential
 
 
 def service_directory(cfg: Config) -> Services:
-    """The services `[api.services]` registers, each with the recogniser its `recogniser_env`
-    names in secret.toml; raises on a missing, malformed or shared one."""
+    """The services `[api.services]` and enabled bridged platforms register, each with the
+    recogniser named in secret.toml; raises on a missing, malformed or shared one."""
     values = cfg.credentials
     return Services(
-        (registration, values.get(env, "")) for registration, env in cfg.api.registrations()
+        (registration, values.get(env, "")) for registration, env in cfg.service_registrations()
     )
 
 
@@ -124,8 +124,10 @@ async def cmd_auth_service(_args: argparse.Namespace) -> int:
         "Give the credential to the service alone; Nora does not keep it and it is not shown "
         "again. Put the recogniser in secret.toml under the name the service's "
         "[api.services.<name>] recogniser_env gives, then restart both.\n"
-        "For one of the platform bridges it is the other way round: the credential is Nora's, as "
-        "<PLATFORM>_BRIDGE_CREDENTIAL, and the recogniser the bridge's, as "
-        "<PLATFORM>_BRIDGE_RECOGNISER. Make a pair of its own for each bridge.\n"
+        "For one of the platform bridges, make two pairs of its own: one for Nora calling the "
+        "bridge (<PLATFORM>_BRIDGE_CREDENTIAL for Nora, <PLATFORM>_BRIDGE_RECOGNISER for the "
+        "bridge), and one for the bridge posting to Nora's intake "
+        "(<PLATFORM>_BRIDGE_INTAKE_CREDENTIAL for the bridge, "
+        "<PLATFORM>_BRIDGE_INTAKE_RECOGNISER for Nora).\n"
     )
     return 0

@@ -49,7 +49,6 @@ from nora.testing import (
     FakeComputerEventStore,
     FakeComputerTaskStore,
     FakeSandboxRuntime,
-    FakeStreamRedis,
 )
 
 NOW = datetime(2026, 2, 1, tzinfo=UTC)
@@ -65,7 +64,7 @@ async def test_answered_native_work_must_hold_scope_while_guest_is_busy():
         observations.append(scope)
         return "busy"
 
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
                                   clock=lambda: NOW, reconcile=busy)
     first = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     assert first.granted
@@ -81,7 +80,7 @@ async def test_answered_native_work_must_hold_scope_while_guest_is_busy():
 
 async def test_running_owner_blocks_same_scope_and_allows_other_scope():
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
                                   clock=lambda: NOW)
     first = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     second = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
@@ -91,14 +90,14 @@ async def test_running_owner_blocks_same_scope_and_allows_other_scope():
 
 
 async def test_live_result_and_deferred_outbox_must_not_both_win(monkeypatch):
-    jobs, redis = FakeComputeJobStore(), FakeStreamRedis()
+    jobs = FakeComputeJobStore()
     store = FakeComputerTaskStore(outbox=jobs)
     # `quiet` reconcile: the guest confirmed stopped, so the terminal row
     # commits — the interleaving under test is AFTER that commit.
     async def quiet(scope):
         return "quiet"
 
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=lambda: NOW,
+    admission = ComputerAdmission(tasks=store, clock=lambda: NOW,
                                   reconcile=quiet)
     persisted, release = asyncio.Event(), asyncio.Event()
     original = store.finish
@@ -113,7 +112,7 @@ async def test_live_result_and_deferred_outbox_must_not_both_win(monkeypatch):
     async def deliver(row):
         await deliver_computer_task(row, jobs=jobs, tasks=store, clock=lambda: NOW)
 
-    runner = ComputerQueueRunner(tasks=store, redis=redis, clock=lambda: NOW,
+    runner = ComputerQueueRunner(tasks=store, clock=lambda: NOW,
                                  executors=admission.executors,
                                  on_terminal=deliver)
     first = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={
@@ -141,7 +140,7 @@ async def test_live_result_and_deferred_outbox_must_not_both_win(monkeypatch):
 
 async def test_terminal_segment_cannot_authorize_new_nested_work():
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
                                   clock=lambda: NOW)
     first = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     await store.finish(first.task.id, status="done", result={}, now=NOW)
@@ -159,7 +158,7 @@ async def test_live_parent_still_inherits_nested_work():
     its nested inheritance — the refusal is for dead authority, not for
     nesting."""
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
                                   clock=lambda: NOW)
     first = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     assert first.granted
@@ -181,7 +180,7 @@ async def test_a_running_but_unowned_segment_cannot_authorize_nested_work():
     another process's live segment — authorizes nothing here: the child
     falls to its own admission, and the running row holds the scope."""
     store = FakeComputerTaskStore()
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(),
+    admission = ComputerAdmission(tasks=store,
                                   clock=lambda: NOW)
     first = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     assert first.granted
@@ -225,7 +224,7 @@ def _authority_harness(tmp_path, *, requester: str):
     )
     policy = Policy(conversations=(convo,), _by_id={("signal", cid): convo})
     tasks, runtime = FakeComputerTaskStore(), FakeSandboxRuntime()
-    admission = ComputerAdmission(tasks=tasks, redis=FakeStreamRedis(), clock=lambda: NOW)
+    admission = ComputerAdmission(tasks=tasks, clock=lambda: NOW)
     registry = ToolRegistry(
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
@@ -568,38 +567,10 @@ async def test_strict_input_token_cap_still_refuses():
         budget.finished()
 
 
-async def test_stream_group_retries_transient_errors():
-    """NOGROUP/transient group failures must NOT mark the stream ready —
-    only an actual create or BUSYGROUP proves the consumer group exists."""
-    from nora.app.computer_queue import ComputerQueueRunner
-    store = FakeComputerTaskStore()
-
-    class FlakyRedis(FakeStreamRedis):
-        def __init__(self):
-            super().__init__()
-            self.fail = True
-
-        async def xgroup_create(self, *a, **kw):
-            if self.fail:
-                raise RuntimeError("generated transient group error")
-            return await super().xgroup_create(*a, **kw)
-
-    flaky = FlakyRedis()
-    runner = ComputerQueueRunner(tasks=store, redis=flaky, clock=lambda: NOW)
-    stream = f"nq:computer:{SCOPE}"
-    await runner._group(stream)   # transient failure: logged, NOT ready
-    assert stream not in runner._group_ready
-    flaky.fail = False
-    await runner._group(stream)
-    assert stream in runner._group_ready
-    # A second call proves the group through BUSYGROUP, not another create.
-    await runner._group(stream)
-
-
 async def test_fake_election_rolls_back_on_outbox_failure():
     jobs = FakeComputeJobStore()
     store = FakeComputerTaskStore(outbox=jobs)
-    admission = ComputerAdmission(tasks=store, redis=FakeStreamRedis(), clock=lambda: NOW)
+    admission = ComputerAdmission(tasks=store, clock=lambda: NOW)
     row = (await admission.submit(scope="ab" * 16, kind="native", payload={}, origin={})).task
     await store.finish(row.id, status="done", result={"task": "original"}, now=NOW)
     jobs.create = AsyncMock(side_effect=RuntimeError("generated outbox failure"))

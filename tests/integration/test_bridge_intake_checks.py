@@ -18,7 +18,7 @@ from aiohttp import web
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.api import build_private_door, private_operations
-from nora.app.bridge_reader import record_event, stream_name
+from nora.app.bridge_reader import record_event
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.infra.sql.bridge_store import SqlBridgeStore
 from nora.obs.metrics import Metrics
@@ -145,13 +145,12 @@ async def test_the_loser_of_two_ids_posted_at_once_for_different_sources_ends_in
     assert again.value.reason == "source_conflict"
 
 
-async def test_a_redelivered_first_seen_id_on_the_queue_route_is_new_as_before(door) -> None:
+async def test_a_redelivered_first_seen_id_keeps_one_event_and_open_work(door) -> None:
     envelope = Envelope.from_fields(BASES[0])
-    entry = (stream_name(envelope.platform, envelope.account_key), "1-0")
     seen = []
     for _ in range(2):
         async with door.store._engine.begin() as conn:
-            seen.append(await record_event(door.store, conn, envelope, entry=entry))
+            seen.append(await record_event(door.store, conn, envelope))
     assert [(r.event_id, r.is_new, r.open_work) for r in seen] == [
         (envelope.event_id, True, True), (envelope.event_id, True, True)]
 

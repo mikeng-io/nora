@@ -77,12 +77,12 @@ Every process of the first agent is PostgreSQL's superuser and the object store'
 read any other agent. `nora instance prepare` changes it. Do it days before the first `add`, and see that she is well on it.
 
 - **It says what it will do and asks.** It refuses, with nothing changed, while one of her processes is not well or would
-  keep a server's own password, or while Redis still needs [its step](bridge-operations.md#before-redis-first-starts-with-its-loading-rights).
-- **What stops:** PostgreSQL and Redis start anew, for some seconds each, then her own processes. With Compose alone the command
+  keep a server's own password.
+- **What stops:** PostgreSQL starts anew, for some seconds, then her own processes. With Compose alone the command
   starts those too. On a release host it ends with a request: run `DeployStack`, then the same command once more.
   Do it soon. `.env` has the new lines by then, so the next release that comes by itself switches her processes.
-- **What stays:** names, networks, volumes, data and addresses. One marked block in `.env` is new, the server allows 360
-  connections, enough for three agents, and Redis reads the other agents' users as it starts.
+- **What stays:** names, networks, volumes, data and addresses. One marked block in `.env` is new, and the server allows 360
+  connections, enough for three agents.
 - Logins that you [made yourself](configuration.md#a-database-login-for-each-process) are used and stay.
 
 **It only goes forward, and may be stopped anywhere.** Both logins work until all is done, so run the same command again:
@@ -91,7 +91,7 @@ read any other agent. `nora instance prepare` changes it. Do it days before the 
 |---|---|---|
 | it refused before anything | runs, untouched | mend what it names, run it again |
 | the logins are made, `.env` has no block | runs on the old ones | run it again |
-| `.env` has the block, PostgreSQL or Redis was starting anew | runs; the server may be down | run it again |
+| `.env` has the block, PostgreSQL was starting anew | runs; the server may be down | run it again |
 | her processes were being replaced, Compose alone | **some or all may be down** | run it again |
 | her processes were being replaced by a deployment | **some or all may be down** | [settle the attempt](../../deploy/komodo/README.md#failure-and-recovery), `DeployStack`, run it again |
 | `.env` has the block, on a release host | runs on the old ones **until the next deployment, also one that comes by itself** | `DeployStack`, run it again |
@@ -102,7 +102,7 @@ Run it again too when `add` says that something is missing, such as connections 
 anew for all.
 
 **The way back** is two steps, while no added agent is there. Take the marked block out of `.env`. Then start her processes anew: `DeployStack`,
-or with Compose alone `nora instance up`. The unused logins, the connections and Redis do no harm and stay. A login
+or with Compose alone `nora instance up`. The unused logins and connections do no harm and stay. A login
 that you make later has to be given `CONNECT` on its database, which nobody has by itself any more.
 
 **What you start yourself with the superuser's address** can still read every agent. The command names what is logged in that
@@ -117,8 +117,8 @@ change the first agent's, then run `nora instance up <name>`. What the web app c
 
 - **Its containers** are the first agent's own definitions with other names, networks and files: `nora-tim-nora` and so on.
   Look at one with `docker logs nora-tim-nora`.
-- **On the servers** it has the databases `nora_tim`, `nora_tim_kratos`, `nora_tim_keto` and `nora_tim_hydra`, the bucket
-  `nora-tim-media` and the keys `nq-tim:*`, each with users that open nothing else.
+- **On the servers** it has the databases `nora_tim`, `nora_tim_kratos`, `nora_tim_keto` and `nora_tim_hydra` and the bucket
+  `nora-tim-media`, each with users that open nothing else.
 - **It has none of** voice, calls, the computer, presence, analytics or social accounts, and no Telegram bridge.
 - **The model that [checks what she learns](configuration.md)** is `[judge] model` in its `config.toml`, `nora-judge` until you change it.
   That is a name at the provider of whoever wrote Nora. `add` says so at its end, and so does the web app among the steps
@@ -150,8 +150,6 @@ each database by hand first.
 
 - **Connections.** Each added agent's logins hold at most 120 together, so a new agent fails by itself before it
   takes the first one's.
-- **Redis' memory and the disk** are shared without a limit. One agent's backlog can stop every bridge from
-  handing over; each keeps what it could not. `delete` tells how many keys an agent has.
 - **A server you made anew by hand** has lost what joins it to the others. `list` says *CUT OFF*, and
   `nora instance up` joins it again.
 

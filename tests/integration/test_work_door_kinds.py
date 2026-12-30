@@ -324,10 +324,10 @@ async def test_a_turn_whose_process_was_killed_is_taken_up_once_its_hold_has_end
     bridge = TelegramBridge(TelegramBridgeConfig(
         account_key=ACCOUNT, services=bridge_services(HERS_RECOGNISED),
         bot_token=telegram.token, api_base=api, port=0,
-        redis_url="", database_url=clean_pg_url, journal_path=tmp_path / "journal" / "t.jsonl",
+        database_url=clean_pg_url, journal_path=tmp_path / "journal" / "t.jsonl",
         projection_dir=tmp_path, correlation_key=b"generated", key_version=1,
         intake=IntakeSettings("http://127.0.0.1:1", "unused")),
-        api=BotApi(telegram.token, base_url=api), redis_client=None, store=store,
+        api=BotApi(telegram.token, base_url=api), store=store,
         metrics=Metrics())
     bridge.me = BotSelf(int(SELF), frozenset({"nora_test_bot"}))
     world = make(llm={"base_url": model.url})

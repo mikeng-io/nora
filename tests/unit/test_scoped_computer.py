@@ -29,7 +29,7 @@ import pytest
 
 from nora.app.computer_delivery import ComputerTaskBackend
 from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner, current_segment
-from nora.app.computer_registry import GROUP, ORPHAN_AFTER, _stream
+from nora.app.computer_registry import ORPHAN_AFTER
 from nora.domain.computer import (
     OpResult,
     SandboxStatus,
@@ -56,7 +56,6 @@ from nora.testing import (
     FakeComputerSessionStore,
     FakeComputerTaskStore,
     FakeScopeEndpoints,
-    FakeStreamRedis,
 )
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
@@ -107,23 +106,25 @@ async def test_claim_head_respects_fifo_per_scope() -> None:
 
 
 async def test_admission_grants_head_and_queues_the_collision() -> None:
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock())
     one = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     assert one.granted
     two = await admission.submit(scope=SCOPE, kind="native", payload={},
                                  origin={}, wait_seconds=0.0)
     assert not two.granted and two.result is None
-    # The queued collision has its stream pointer.
-    assert len(redis.streams[_stream(SCOPE)]) == 1
+    # The queued collision sits in the durable table.
+    assert {r.id: r.status for r in await store.open_for_scope(SCOPE, limit=10)} == {
+        one.task.id: "running", two.task.id: "queued",
+    }
     # A different scope still grants immediately.
     three = await admission.submit(scope=OTHER, kind="native", payload={}, origin={})
     assert three.granted
 
 
 async def test_nested_call_inherits_the_slot() -> None:
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock())
     parent = task(scope=SCOPE)
     await store.enqueue(parent)
     # Inheritance needs a LIVE grant: the row running and this registry
@@ -138,15 +139,14 @@ async def test_nested_call_inherits_the_slot() -> None:
         current_segment.reset(token)
         admission.executors.unregister(parent.id, asyncio.current_task())
     assert got.inherited and not got.granted
-    # No new row, no stream entry: a child never queues behind its parent.
+    # No new row: a child never queues behind its parent.
     assert [r.id for r in store.rows.values()] == [parent.id]
-    assert _stream(SCOPE) not in redis.streams
 
 
 async def test_runner_grants_head_then_executes_and_delivers() -> None:
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     delivered: list[ComputerTask] = []
     ran: list[str] = []
@@ -163,7 +163,7 @@ async def test_runner_grants_head_then_executes_and_delivers() -> None:
         return {"status": "ok", "answer": "the durable answer"}
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), watch_seconds=0.01,
+        tasks=store, clock=clock(), watch_seconds=0.01,
         on_terminal=collect, dispatch={"native": executor},
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     blocker = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
@@ -193,9 +193,9 @@ async def test_runner_grants_head_then_executes_and_delivers() -> None:
 
 
 async def test_cancelled_queued_task_never_starts() -> None:
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
-    runner = ComputerQueueRunner(tasks=store, redis=redis, clock=clock())
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock())
+    runner = ComputerQueueRunner(tasks=store, clock=clock())
     one = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     two = await admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
     assert one.granted
@@ -207,13 +207,12 @@ async def test_cancelled_queued_task_never_starts() -> None:
 
 
 async def test_deadline_and_orphan_close_never_replay() -> None:
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), watch_seconds=0.01,
+        tasks=store, clock=clock(), watch_seconds=0.01,
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     stale = task(deadline=NOW - timedelta(seconds=1))
     await store.enqueue(stale)
-    await redis.xadd(_stream(SCOPE), {"task": str(stale.id)})
     await runner.tick()
     row = await store.get(stale.id)
     assert row is not None and row.status == "cancelled"
@@ -497,9 +496,9 @@ async def test_backend_polls_the_terminal_row() -> None:
 async def test_run_segment_cancel_reaches_the_executor() -> None:
     """A cancel on a RUNNING task reaches its real asyncio executor: the
     work is cancelled and DRAINED, and only then does the row close."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     granted = await admission.submit(scope=SCOPE, kind="native",
                                      payload={}, origin={})
@@ -527,14 +526,14 @@ async def test_owner_lost_busy_scope_stays_blocked() -> None:
     """A running row whose executor is gone: the VM's ACTUAL state decides.
     Busy or unknown keeps the scope blocked — an idle grant is not proof the
     old command stopped — quiet lets it close interrupted."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     verdicts = iter(["busy", "quiet"])
 
     async def verdict(scope: str) -> str:
         return next(verdicts)
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), reconcile=verdict)
+        tasks=store, clock=clock(), reconcile=verdict)
     orphan = replace(task(), status="running", started_at=NOW)
     store.rows[orphan.id] = orphan
     # Busy: the row keeps running and nothing behind it is granted.
@@ -551,14 +550,14 @@ async def test_orphan_bound_never_closes_a_busy_vm() -> None:
     """The 45-min orphan bound is still not permission to close on age:
     a VM that answers BUSY keeps its running row — only the guest's own
     `quiet` lets the lost owner close `interrupted`."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     verdict = ["busy"]
 
     async def reconcile(scope: str) -> str:
         return verdict[0]
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), reconcile=reconcile)
+        tasks=store, clock=clock(), reconcile=reconcile)
     old = replace(task(), status="running",
                   started_at=NOW - timedelta(hours=1))
     store.rows[old.id] = old
@@ -576,12 +575,12 @@ async def test_orphan_bound_never_closes_a_busy_vm() -> None:
 async def test_worker_row_is_never_runner_dispatched() -> None:
     """A `worker` segment is claimed by its OWN submitter's wait_for_grant:
     the runner has no dispatcher for the kind and must not run it."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     ran: list[str] = []
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         dispatch={"native": lambda row: ran.append("native") or {}})
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
+    admission = ComputerAdmission(tasks=store, clock=clock())
     got = await admission.submit(scope=SCOPE, kind="worker",
                                  payload={"job": "j1"}, origin={})
     # Head grants to the submitter directly — the worker executes itself.
@@ -591,12 +590,11 @@ async def test_worker_row_is_never_runner_dispatched() -> None:
 
 
 async def test_deferred_dispatch_rebuilds_the_durable_request() -> None:
-    """Restart-shaped proof: a queued row plus a stream entry is EVERYTHING
+    """Restart-shaped proof: a queued row is EVERYTHING
     a fresh runner needs — no in-memory closure survives a restart."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     row = task()
     await store.enqueue(row)
-    await redis.xadd(_stream(SCOPE), {"task": str(row.id)})
     seen: list[dict] = []
 
     async def executor(t: ComputerTask) -> dict:
@@ -605,7 +603,7 @@ async def test_deferred_dispatch_rebuilds_the_durable_request() -> None:
 
     # A NEW runner, a NEW admission — the in-process state is gone.
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         dispatch={"native": executor},
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     assert await runner.tick() == 1
@@ -805,8 +803,8 @@ async def test_submit_refuses_a_scope_that_moved() -> None:
     resolving a DIFFERENT partition — the room's unit or DM anchor moved
     under the queued row — is `unavailable`, never run under the old
     grant, never retargeted, never enqueued."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock())
     parent = task(scope=SCOPE)
     await store.enqueue(parent)
     # A live parent — running, owned by a registered executor — is the
@@ -828,14 +826,12 @@ async def test_submit_refuses_a_scope_that_moved() -> None:
     assert same.inherited
     # The only durable row is the parent's — nothing reached the new scope.
     assert [r.id for r in store.rows.values()] == [parent.id]
-    assert _stream(OTHER) not in redis.streams
 
 
 async def test_terminal_undelivered_row_is_rediscovered() -> None:
-    """A terminal row the stream never carried — or whose delivery failed —
-    is re-driven from the TABLE until `delivered_at` lands: a last row with
-    no open siblings and no pointer is never stranded."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    """A terminal row whose delivery failed is re-driven from the TABLE until
+    `delivered_at` lands: a last row with no open siblings is never stranded."""
+    store = FakeComputerTaskStore()
     delivered: list[uuid.UUID] = []
     attempts: list[uuid.UUID] = []
 
@@ -847,9 +843,9 @@ async def test_terminal_undelivered_row_is_rediscovered() -> None:
         await store.mark_delivered(row.id, now=NOW)
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), on_terminal=flaky)
+        tasks=store, clock=clock(), on_terminal=flaky)
     last = replace(task(), status="done", finished_at=NOW)
-    store.rows[last.id] = last  # terminal, undelivered, no stream entry
+    store.rows[last.id] = last  # terminal, undelivered
     assert await runner.tick() == 0
     row = await store.get(last.id)
     assert row is not None and row.delivered_at is None  # failed: stays
@@ -858,40 +854,35 @@ async def test_terminal_undelivered_row_is_rediscovered() -> None:
     assert delivered == [last.id] and row.delivered_at is not None
 
 
-async def test_settle_never_acks_a_row_that_is_not_terminal() -> None:
-    """A row whose `finish` write never landed is neither delivered nor
-    acked — the pending pointer drives the pass that reconciles it."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+async def test_settle_ignores_a_row_that_is_not_terminal() -> None:
+    """A row whose `finish` write never landed is never delivered."""
+    store = FakeComputerTaskStore()
     delivered: list[uuid.UUID] = []
 
     async def collect(row: ComputerTask) -> None:
         delivered.append(row.id)
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), on_terminal=collect)
+        tasks=store, clock=clock(), on_terminal=collect)
     row = replace(task(), status="running", started_at=NOW)
     store.rows[row.id] = row
-    mid = await redis.xadd(_stream(SCOPE), {"task": str(row.id)})
-    key = (_stream(SCOPE), GROUP)
-    redis.pending.setdefault(key, []).append(mid)
-    await runner._settle(_stream(SCOPE), mid, row)
+    await runner._settle(row)
     fresh = await store.get(row.id)
     assert fresh.delivered_at is None and delivered == []
-    assert mid in redis.pending[key]  # unacked: the pointer survives
 
 
 async def test_cancel_without_executor_keeps_a_busy_vm_blocked() -> None:
     """A running row with no local executor: `cancel` asks the GUEST — busy
     keeps the row running and the scope excluded; quiet closes it
     `interrupted`, never `cancelled` on a flag alone."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     verdicts = ["busy"]
 
     async def probe(scope: str) -> str:
         return verdicts[-1]
 
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(), reconcile=probe)
+        tasks=store, clock=clock(), reconcile=probe)
     running = replace(task(), status="running", started_at=NOW)
     store.rows[running.id] = running
     row = await admission.cancel(running.id)
@@ -906,9 +897,9 @@ async def test_caller_cancel_never_orphans_the_executor() -> None:
     """A cancelled CALLER leaves the segment registered and running: the
     executor — not the awaiter — owns the row's terminal write, and the
     registry entry ends when the executor does."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     granted = await admission.submit(scope=SCOPE, kind="native",
                                      payload={}, origin={})
@@ -1094,9 +1085,9 @@ async def test_cleanup_claims_the_scopes_elected_owner(monkeypatch) -> None:
     `maintenance` row claimed by `try_claim_head`, executed through
     `run_segment`, and closed `done` — the cleanup is a segment, not a
     second admission path beside the FIFO."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     rig = _wired(monkeypatch, tasks=store, segments=admission)
     _register(rig.runtime)
@@ -1120,8 +1111,8 @@ async def test_cleanup_never_runs_beside_a_live_owner(monkeypatch) -> None:
     """A `running` row IS an owner: the sweep's claim fails and no guest
     effect runs — no tab close, no browser stop — and no `maintenance`
     row is left parked in the queue either."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock())
     rig = _wired(monkeypatch, tasks=store, segments=admission)
     _register(rig.runtime)
     rig.runtime.browser_running = True  # cleanup-worthy state
@@ -1140,8 +1131,8 @@ async def test_cleanup_waits_behind_queued_work_never_jumps_the_fifo(
         monkeypatch) -> None:
     """Queued real work outranks housekeeping: with rows ahead, the sweep
     claims nothing and writes nothing — cleanup never waits in line."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock())
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock())
     rig = _wired(monkeypatch, tasks=store, segments=admission)
     _register(rig.runtime)
     rig.runtime.browser_running = True
@@ -1158,9 +1149,9 @@ async def test_a_submit_waits_for_cleanup_then_takes_the_scope(
     the maintenance row a real submit stays queued; once the segment
     closes, that same row can be granted — the successor runs only after
     the cleanup owner released the scope."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     rig = _wired(monkeypatch, tasks=store, segments=admission)
     _register(rig.runtime)
@@ -1206,13 +1197,11 @@ async def test_a_leaked_queued_maintenance_row_is_closed_never_started() -> None
     call it was written: still `queued` when the runner sees it means the
     submitter died between the two — the runner closes it, never
     executes it, and the queued work behind it proceeds."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     leaked = task(kind="maintenance")
     behind = task(created=NOW + timedelta(seconds=1))
     await store.enqueue(leaked)
     await store.enqueue(behind)
-    await redis.xadd(_stream(SCOPE), {"task": str(leaked.id)})
-    await redis.xadd(_stream(SCOPE), {"task": str(behind.id)})
     ran: list[str] = []
 
     async def executor(row: ComputerTask) -> dict:
@@ -1220,7 +1209,7 @@ async def test_a_leaked_queued_maintenance_row_is_closed_never_started() -> None
         return {"status": "ok"}
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), watch_seconds=0.01,
+        tasks=store, clock=clock(), watch_seconds=0.01,
         dispatch={"native": executor},
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     assert await runner.tick() >= 0
@@ -1249,9 +1238,9 @@ async def test_an_uncertain_fast_reply_holds_the_scope_until_quiet() -> None:
         await quiet.wait()
         return verdict["v"]
 
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(), reconcile=reconcile)
+        tasks=store, clock=clock(), reconcile=reconcile)
 
     async def uncertain() -> dict:
         return {"status": "unavailable", "uncertain": True,
@@ -1300,9 +1289,9 @@ async def test_an_uncertain_reply_with_a_busy_guest_never_lets_go() -> None:
     async def reconcile(scope: str) -> str:
         return verdict["v"]
 
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(), reconcile=reconcile)
+        tasks=store, clock=clock(), reconcile=reconcile)
 
     async def uncertain() -> dict:
         return {"status": "unavailable", "uncertain": True}
@@ -1336,8 +1325,8 @@ async def test_an_uncertain_queued_reply_holds_the_scope() -> None:
     async def reconcile(scope: str) -> str:
         return verdict["v"]
 
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock(),
+    store = FakeComputerTaskStore()
+    admission = ComputerAdmission(tasks=store, clock=clock(),
                                   reconcile=reconcile)
     blocker = await admission.submit(scope=SCOPE, kind="native", payload={},
                                      origin={})
@@ -1355,7 +1344,7 @@ async def test_an_uncertain_queued_reply_holds_the_scope() -> None:
                 "stdout": "kept-bytes"}
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), watch_seconds=0.01,
+        tasks=store, clock=clock(), watch_seconds=0.01,
         dispatch={"native": executor}, reconcile=reconcile)
     assert await runner.tick() == 1
     await asyncio.sleep(0.1)
@@ -1377,9 +1366,9 @@ async def test_a_failed_finish_keeps_the_result_with_its_owner() -> None:
     executor: the row is RUNNING and undelivered while the store is down,
     and reconciliation's retry persists the original result — stdout,
     handles and all — and only then marks it delivered."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     real_finish = store.finish
     fail = {"on": True}
@@ -1416,7 +1405,7 @@ async def test_a_failed_finish_keeps_the_result_with_its_owner() -> None:
 
     fail["on"] = False
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), watch_seconds=0.01,
+        tasks=store, clock=clock(), watch_seconds=0.01,
         executors=admission.executors,
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     fail["on"] = True
@@ -1444,9 +1433,9 @@ async def test_a_failed_finish_on_the_runner_retries_before_delivery() -> None:
     """The deferred path keeps the typed reply when `finish` fails: the
     stream entry stays pending (never acked, never delivered) and the
     next reconcile persists the ORIGINAL result — not `interrupted`."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     blocker = await admission.submit(scope=SCOPE, kind="native", payload={},
                                      origin={})
@@ -1478,7 +1467,7 @@ async def test_a_failed_finish_on_the_runner_retries_before_delivery() -> None:
                 "stdout": "kept-bytes"}
 
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), watch_seconds=0.01,
+        tasks=store, clock=clock(), watch_seconds=0.01,
         on_terminal=collect, dispatch={"native": executor},
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     await runner.tick()
@@ -1554,9 +1543,9 @@ async def test_maintenance_cannot_run_beside_a_running_task() -> None:
     """The maintenance segment is claimed through the SAME FIFO as user
     work: while a task is running, `browser_stop` cannot be admitted —
     the guest reaper is not a second lifecycle owner."""
-    store, redis = FakeComputerTaskStore(), FakeStreamRedis()
+    store = FakeComputerTaskStore()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     first = await admission.submit(scope=SCOPE, kind="native", payload={},
                                    origin={})

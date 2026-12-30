@@ -16,7 +16,6 @@ SEAMS = {
     "openai": "httpx or httpx2 send seam for the model and media SDK",
     "strands": "OpenAI client send seam; MCP HTTP uses httpx, MCP stdio is refused",
     "discord": "aiohttp for direct REST and Gateway; voice sockets require isolation",
-    "redis": "socket guard admits only the case's Redis Unix socket",
     "sqlalchemy": "case database DSN and socket guard for the asyncpg transport",
     "asyncpg": "the change listener's one connection to the engine's own database DSN; "
                "the socket guard as for sqlalchemy, and no subject opens the public door",

@@ -20,7 +20,6 @@ from pathlib import Path
 from typing import Any
 
 import aiohttp
-import redis.asyncio as aioredis
 from aiohttp import web
 
 import nora.memory as memory
@@ -54,7 +53,6 @@ from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError, until_writable
 from nora.platform.bridge.operations import WAIT, BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
-from nora.platform.bridge.queue import StreamProducer, stream_name
 from nora.platform.bridge.rehydrate import (
     message_from_dict,
     message_to_dict,
@@ -104,20 +102,15 @@ class BridgeConfig:
     signal_http: str
     signal_account: str
     port: int
-    redis_url: str
     database_url: str
     journal_path: Path
     attach_dir: Path
     projection_dir: Path
     correlation_key: bytes
     key_version: int
-    intake: IntakeSettings | None = None  # set: handed over through `intake`, not Redis
+    intake: IntakeSettings
     #: Where signal-cli downloads to. The bridge takes each file from it into its own folder.
     download_dir: Path = Path("/data/signal-cli/attachments")
-
-    @property
-    def stream(self) -> str:
-        return stream_name(PLATFORM, self.account_key)
 
     @classmethod
     def from_env(cls) -> BridgeConfig:
@@ -128,7 +121,6 @@ class BridgeConfig:
             signal_http=os.environ.get("SIGNAL_CLI_HTTP", "http://127.0.0.1:18080"),
             signal_account=os.environ["SIGNAL_ACCOUNT"],
             port=int(os.environ.get("NORA_BRIDGE_PORT", "18090")),
-            redis_url=os.environ.get("NORA_REDIS_URL", ""),
             intake=IntakeSettings.from_env(os.environ),
             database_url=os.environ["DATABASE_URL"],
             journal_path=Path(os.environ["NORA_BRIDGE_JOURNAL"]),
@@ -262,7 +254,6 @@ class Bridge:
         sender: Any | None = None,
         reactor: Any | None = None,
         rpc_client: Callable[..., Any] | None = None,
-        redis_client: Any | None = None,
         store: SqlBridgeStore | None = None,
         metrics: Metrics | None = None,
         effects: memory.EffectRecorder | None = None,
@@ -272,9 +263,7 @@ class Bridge:
         self._metrics = metrics
         self._admission = AdmissionList(cfg.projection_dir / f"{PLATFORM}.json")
         self._unknown_access = UnknownAccessDrops(PLATFORM, metrics)
-        self.redis = None if cfg.intake else redis_client or aioredis.from_url(cfg.redis_url)
-        self.producer = (cfg.intake.producer(cfg.journal_path) if cfg.intake
-                         else StreamProducer(self.redis, cfg.stream))
+        self.producer = cfg.intake.producer(cfg.journal_path)
         self.store = store or SqlBridgeStore(create_sql_engine(cfg.database_url))
         self.journal = Journal(cfg.journal_path)
         # `dm_recipients=None`: the identity.toml DM check lives app-side in
@@ -463,11 +452,7 @@ class Bridge:
                 trace=dict(carrier),
                 admission_rev=int(proj.get("revision") or 0),
             )
-            # Journal FIRST — the durable spool precedes any queue call. The
-            # sink freezes the receipt INTENT into the envelope at capture
-            # (never re-derived on replay), appends the record, and wakes
-            # the publisher loop — the ONE writer to Redis, so a recovered
-            # head can never be outrun by a new event.
+            # Journal first: freezes receipt intent at capture and wakes the sole intake publisher.
             await self._sink.capture(env)
             for i, obs in enumerate(observations[1:], start=1):
                 okind = obs.object_kind
@@ -594,11 +579,11 @@ class Bridge:
             if state != "unavailable":
                 del self._pending_receipts[canonical_id]
 
-    # ---- sole publisher: journal head → Redis, ordered, never skipped ------
+    # ---- sole publisher: journal head → intake, ordered, never skipped -----
 
     async def replay_journal(self) -> None:
         """The shared `JournalPublisher` loop — the ONE writer from journal
-        to Redis; `_handle` only appends through the sink and wakes it."""
+        to Nora's intake; `_handle` only appends through the sink and wakes it."""
         await self._publisher.run()
 
     def read_to_the_end(self) -> None:

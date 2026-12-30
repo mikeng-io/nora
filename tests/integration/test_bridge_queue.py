@@ -1,26 +1,17 @@
-"""The platform-bridge handoff against REAL Postgres + Redis
-(docs/design/platform/README.md).
+"""Platform-bridge handoff against real Postgres (`docs/design/platform/README.md`).
 
-Every test drives the production seam: `StreamProducer.enqueue` (the dedupe
-Lua) → `StreamReader._register` (atomic event+obligation) →
-`WorkRunner._execute` (claim, ingest under `tx_hook`, obligation commit, then
-XACK — never in a `finally`). The pipelines are the harness's real
-`IngestPipeline`/`EngagementPipeline`; only the agent runner, Honcho and the
-transport adapter are fakes — the same fakes every tag-path test uses.
-"""
+Drives `record_intake_event` → `WorkRunner._execute` with the real SQL store and
+harness `IngestPipeline`/`EngagementPipeline`."""
 
 import asyncio
-import contextlib
-import json
 from dataclasses import replace
 
 import pytest
 import sqlalchemy as sa
-from redis.asyncio.retry import Retry
-from redis.backoff import NoBackoff
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from nora.app.bridge_queue import StreamReader, WorkRunner, stream_name
+from nora.app.bridge_queue import WorkRunner
+from nora.app.bridge_reader import INTAKE_STREAM, record_intake_event
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -38,7 +29,6 @@ from nora.infra.sql.schema import BRIDGE_WORK, MESSAGES
 from nora.people import RoomManagement
 from nora.people.app.managed import ManagedServices
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
-from nora.platform.bridge.queue import CONSUMER_GROUP, StreamProducer, ensure_group
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.testing import ScriptedTurn
 from nora.testing.grant_store import FakeGrantStore
@@ -82,24 +72,15 @@ def _envelope(body: str, ts: int, *, dedupe_suffix: str | None = None,
 
 
 @pytest.fixture
-async def bridge(clean_pg_url, redis_client):
+async def bridge(clean_pg_url):
     store = SqlBridgeStore(create_async_engine(clean_pg_url))
-    stream = stream_name(PLATFORM, ACCOUNT)
-    await ensure_group(redis_client, stream)
-    yield store, redis_client, stream
+    yield store
     await store._engine.dispose()
 
 
-def _reader(redis_client, store, stream) -> StreamReader:
-    r = StreamReader(platform=PLATFORM, account_key=ACCOUNT,
-                     redis=redis_client, store=store)
-    assert r.stream == stream
-    return r
-
-
-def _runner(store, redis_client, harness, **kw) -> WorkRunner:
+def _runner(store, harness, **kw) -> WorkRunner:
     return WorkRunner(
-        store=store, redis=redis_client,
+        store=store,
         ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement,
         slots=harness._engagement._slots,
@@ -107,65 +88,19 @@ def _runner(store, redis_client, harness, **kw) -> WorkRunner:
         metrics=harness.metrics, **kw)
 
 
-async def _pending(redis_client, stream) -> int:
-    info = await redis_client.xpending(stream, CONSUMER_GROUP)
-    return info["pending"] if isinstance(info, dict) else info[0]
+async def _register_event(store, env: Envelope):
+    return await record_intake_event(store, env)
 
 
-async def _produce(redis_client, stream, env: Envelope) -> str:
-    sid, _canonical = await StreamProducer(redis_client, stream).enqueue(env)
-    return sid
-
-
-async def _wait_event(store, event_id: str):
-    for _ in range(150):
-        row = await store.event(event_id)
-        if row is not None:
-            return row
-        await asyncio.sleep(0.1)
-    raise TimeoutError(f"event {event_id} never registered")
-
-
-async def test_reader_survives_idle_socket_deadline_then_registers_event(bridge):
-    store, redis, stream = bridge
-    # A retry must not hide a healthy idle read hitting the socket deadline.
-    redis.set_retry(Retry(NoBackoff(), 0))
-    reader = _reader(redis, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        done, _ = await asyncio.wait({task}, timeout=6)
-        assert not done, "healthy idle stream must not terminate the reader"
-        env = _envelope("after idle", 1007)
-        sid = await _produce(redis, stream, env)
-        event = await _wait_event(store, env.event_id)
-        assert event["stream_id"] == sid
-        assert await _pending(redis, stream) == 1
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-
-
-async def test_signal_event_flows_audit_work_and_xack(bridge, redis_client, harness):
-    store, _, stream = bridge
+async def test_signal_event_flows_audit_and_work(bridge, harness):
+    store = bridge
     env = _envelope("hello room", 1000)
-    sid = await _produce(redis_client, stream, env)
+    await _register_event(store, env)
 
-    reader = _reader(redis_client, store, stream)
-    reader_task = asyncio.create_task(reader._read())
-    try:
-        event = await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        reader_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await reader_task
-    assert event["stream_id"] == sid
-    # Registration commits the ingest obligation but does NOT ack.
-    assert await _pending(redis_client, stream) == 1
+    event = await store.event(env.event_id)
+    assert event is not None and event["stream"] == INTAKE_STREAM
 
-    runner = _runner(store, redis_client, harness)
+    runner = _runner(store, harness)
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     assert work is not None and work.kind == "ingest"
     await runner._execute(work)
@@ -179,89 +114,43 @@ async def test_signal_event_flows_audit_work_and_xack(bridge, redis_client, harn
             MESSAGES.c.id == event["payload"]["message_row_id"]))).all()
     assert len(rows) == 1
     assert event["state"] == "done"
-    assert await _pending(redis_client, stream) == 0  # ack AFTER the commit
 
 
-async def test_projection_revision_survives_registration_ingest_and_ack(bridge, harness):
-    store, redis_client, stream = bridge
+async def test_projection_revision_survives_registration_and_ingest(bridge, harness):
+    store = bridge
     revision = (1 << 53) - 1
     env = replace(_envelope("revision boundary", 1002), admission_rev=revision)
-    sid = await _produce(redis_client, stream, env)
-    batch = await redis_client.xreadgroup(
-        CONSUMER_GROUP, "revision-reader", {stream: ">"}, count=1)
-    claimed_sid, fields = batch[0][1][0]
-    await _reader(redis_client, store, stream)._register(claimed_sid, fields)
+    await _register_event(store, env)
 
     event = await store.event(env.event_id)
     assert event is not None and event["admission_rev"] == revision
-    assert event["stream_id"] == sid
-    assert await _pending(redis_client, stream) == 1
     work = await store.claim_next(owner="revision-worker", lease_seconds=60)
     assert work is not None and work.kind == "ingest"
-    await _runner(store, redis_client, harness)._execute(work)
+    await _runner(store, harness)._execute(work)
 
     event = await store.event(env.event_id)
     assert event["admission_rev"] == revision
     assert event["payload"]["message_row_id"]
     assert event["state"] == "done"
-    assert await _pending(redis_client, stream) == 0
 
 
-async def test_duplicate_delivery_registers_once_and_acks_when_owned(
-        bridge, redis_client, harness):
-    store, _, stream = bridge
+async def test_duplicate_delivery_registers_once(bridge):
+    store = bridge
     env = _envelope("twice", 1001)
-    sid1 = await _produce(redis_client, stream, env)
-    sid2 = await _produce(redis_client, stream, env)  # Lua dedupe: same sid
-    assert sid2 == sid1  # producer returns the ORIGINAL stream id
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    first = await _register_event(store, env)
+    second = await _register_event(store, env)
+    assert second.event_id == first.event_id
     async with store._engine.connect() as conn:
         work_rows = (await conn.execute(sa.select(BRIDGE_WORK))).all()
     assert len(work_rows) == 1  # one ingest obligation, not two
 
 
-async def test_rotated_alias_replay_returns_original_entry(
-        bridge, redis_client):
-    """The regression a bare alias-dedupe misses: after a correlation-key
-    rotation the same source mints a NEW event_id — the Lua must still return
-    the original stream id and XADD nothing (no second entry, no second
-    receipt)."""
-    _, redis, stream = bridge
-    v1 = _envelope("rotated", 1003, key_version=1)
-    sid1, canon1 = await StreamProducer(redis, stream).enqueue(v1)
-    v2 = _envelope("rotated", 1003, key_version=2)  # new alias, same source
-    assert v2.event_id != v1.event_id
-    sid2, canon2 = await StreamProducer(redis, stream).enqueue(v2)
-    assert sid2 == sid1
-    # Downstream effects (receipt, action ids) key on the CANONICAL id — the
-    # rotated retry's new alias never escapes into a second effect.
-    assert canon2 == canon1 == v1.event_id
-    assert await redis.xlen(stream) == 1
-
-
-async def test_audit_hook_rolls_back_atomically(bridge, redis_client, harness):
+async def test_audit_hook_rolls_back_atomically(bridge, harness):
     """A hook that raises inside append's transaction leaves NO row: no
     message, no stamped mapping — the work retries clean, not half-written."""
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("boom", 1002)
-    await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    await _register_event(store, env)
 
     real_run = harness.handler._dispatcher._ingest.run
 
@@ -273,7 +162,7 @@ async def test_audit_hook_rolls_back_atomically(bridge, redis_client, harness):
             return await real_run(message=message, tx_hook=exploding_hook,
                                   durable=durable)
 
-    runner = _runner(store, redis_client, harness)
+    runner = _runner(store, harness)
     runner._ingest = ExplodingIngest()
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     await runner._execute(work)
@@ -282,28 +171,17 @@ async def test_audit_hook_rolls_back_atomically(bridge, redis_client, harness):
         row = (await conn.execute(sa.select(BRIDGE_WORK).where(
             BRIDGE_WORK.c.id == work.id))).mappings().one()
     assert row["state"] == "retryable_failure"
-    assert await _pending(redis_client, stream) == 1  # still pending
 
 
-async def test_audit_failure_is_retryable_not_silence(
-        bridge, redis_client, harness, tmp_path):
+async def test_audit_failure_is_retryable_not_silence(bridge, harness):
     """A swallowed audit failure (`audit_refused`) retires as a typed failure,
     never an `intentional_skip`. The fault is a tx_hook explosion — the
     same-commit write the bridge adds to the audit append — because
     `db_append_fails` only fails `is_nora=True` appends and can never reach
     an inbound user message's audit write."""
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("lost write", 1003)
-    await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    await _register_event(store, env)
 
     real_run = harness.handler._dispatcher._ingest.run
 
@@ -315,7 +193,7 @@ async def test_audit_failure_is_retryable_not_silence(
             return await real_run(message=message, tx_hook=exploding_hook,
                                   durable=durable)
 
-    runner = _runner(store, redis_client, harness)
+    runner = _runner(store, harness)
     runner._ingest = ExplodingIngest()
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     await runner._execute(work)
@@ -328,42 +206,29 @@ async def test_audit_failure_is_retryable_not_silence(
             BRIDGE_WORK.c.id == work.id))).mappings().one()
     assert row["state"] == "retryable_failure"
     assert row["result"]["outcome"] == "audit_refused"
-    assert await _pending(redis_client, stream) == 1
 
 
-async def test_kill_after_commit_before_ack_recovers(
-        bridge, redis_client, harness, monkeypatch):
-    """Commit obligations, die before XACK: the entry stays pending, the next
-    registration finds the event's work all terminal and acks then."""
-    store, _, stream = bridge
+async def test_reclaim_after_committed_audit_does_not_duplicate_message(
+        bridge, harness, monkeypatch):
+    """Crash after audit commit before work completion: reclaim skips re-ingest,
+    re-derives the gate, and finishes with one audit row."""
+    store = bridge
     env = _envelope("crash window", 1004)
-    sid = await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-    runner = _runner(store, redis_client, harness)
+    await _register_event(store, env)
+    runner = _runner(store, harness)
     runner._gate = harness.handler._dispatcher._ingest._policy
-    monkeypatch.setattr(runner, "_ack",
-                        lambda w: (_ for _ in ()).throw(RuntimeError("killed")))
+    orig_observe = runner._maybe_observe_sender
+    monkeypatch.setattr(runner, "_maybe_observe_sender",
+                        lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("killed")))
     work = await store.claim_next(owner="w-test", lease_seconds=60)
-    with contextlib.suppress(RuntimeError):
-        await runner._execute(work)
-    assert await _pending(redis_client, stream) == 1  # died BEFORE the ack
-
-    # The exception retired the obligation retryably — a pending entry whose
-    # registration must NOT ack while work is still owed.
-    await reader._register(sid, {"e": json.dumps(env.to_fields())})
-    assert await _pending(redis_client, stream) == 1
+    await runner._execute(work)
 
     # Reclaim: the committed-audit replay guard skips re-ingest, re-derives the
-    # gate, re-commits obligations idempotently, THEN acks.
-    monkeypatch.undo()
+    # gate, and finishes idempotently.
+    monkeypatch.setattr(runner, "_maybe_observe_sender", orig_observe)
+    async with store._engine.begin() as conn:
+        await conn.execute(sa.update(BRIDGE_WORK).where(
+            BRIDGE_WORK.c.id == work.id).values(due_at=sa.text("now() - interval '1 second'")))
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     await runner._execute(work)
     async with store._engine.connect() as conn:
@@ -371,26 +236,16 @@ async def test_kill_after_commit_before_ack_recovers(
             BRIDGE_WORK.c.id == work.id))).mappings().one()
         assert len((await conn.execute(sa.select(MESSAGES))).all()) == 1
     assert row["state"] == "done"
-    assert await _pending(redis_client, stream) == 0
 
 
 async def test_turn_reclaim_after_started_action_is_uncertain_not_replayed(
-        bridge, redis_client, harness):
+        bridge, harness):
     """A turn whose first attempt STARTED an action must not re-run the model:
     reclaim marks it `uncertain` and the engagement pipeline is never re-entered."""
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("nora reply please", 1005)
-    await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-    runner = _runner(store, redis_client, harness)
+    await _register_event(store, env)
+    runner = _runner(store, harness)
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     await runner._execute(work)  # ingest → engages → turn obligation
 
@@ -424,25 +279,16 @@ async def test_turn_reclaim_after_started_action_is_uncertain_not_replayed(
 
 
 async def test_turn_runs_admission_persisted_before_effects(
-        bridge, redis_client, harness_factory):
+        bridge, harness_factory):
     """run_durable persists the admission verdict inside the work row BEFORE
     any send — a reclaimed attempt reuses it instead of re-debouncing."""
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": "bridge reply"})],
         final_text="bridge reply")])
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("nora say something", 1006)
-    await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-    runner = _runner(store, redis_client, h)
+    await _register_event(store, env)
+    runner = _runner(store, h)
     await runner._execute(await store.claim_next(owner="w-test", lease_seconds=60))
 
     turn = await store.claim_next(owner="w-test", lease_seconds=60)
@@ -458,26 +304,11 @@ async def test_turn_runs_admission_persisted_before_effects(
     assert h.sink.texts == ["bridge reply"]
 
 
-async def test_concurrent_claims_skip_locked(bridge, redis_client, harness):
+async def test_concurrent_claims_skip_locked(bridge):
     """Two claimants must not take the same row: SKIP LOCKED is the fencing."""
-    store, _, stream = bridge
+    store = bridge
     for i in range(3):
-        await _produce(redis_client, stream, _envelope(f"m{i}", 2000 + i))
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        for _ in range(150):
-            async with store._engine.connect() as conn:
-                n = len((await conn.execute(
-                    sa.select(BRIDGE_WORK))).all())
-            if n == 3:
-                break
-            await asyncio.sleep(0.1)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        await _register_event(store, _envelope(f"m{i}", 2000 + i))
     async with store._engine.begin() as conn:
         last = (await conn.execute(sa.select(sa.func.max(BRIDGE_WORK.c.id)))).scalar_one()
         await conn.execute(sa.update(BRIDGE_WORK).where(
@@ -510,23 +341,22 @@ class _CommitGateStore(SqlBridgeStore):
 
 
 async def test_claim_cancelled_while_receipt_in_flight_reparks_committed_row(
-        bridge, redis_client, harness, clean_pg_url):
+        bridge, harness, clean_pg_url):
     """A cancel inside the claim commit used to orphan the row `running`
     under a dead owner until lease expiry: `work` bound only AFTER the
     await returned, so the receipt was unreachable. The claim must instead
     be shielded and its receipt awaited, then reparked."""
-    store, _, _ = bridge
+    store = bridge
     async with store._engine.begin() as conn:
         await store.enqueue_work(
             conn, event_id=None, kind="ingest", ordinal=0,
             platform=PLATFORM, account_key=ACCOUNT, conversation_id=CONV,
-            payload={"stream": stream_name(PLATFORM, ACCOUNT),
-                     "stream_id": "1-1"})
+            payload={})
 
     gate = asyncio.Event()
     gated = _CommitGateStore(create_async_engine(clean_pg_url), gate=gate)
     try:
-        runner = _runner(gated, redis_client, harness)
+        runner = _runner(gated, harness)
         task = asyncio.ensure_future(
             runner._claim_next(frozenset({"ingest"})))
         # Hold until the claim COMMITTED — `running` in the database, the
@@ -552,26 +382,16 @@ async def test_claim_cancelled_while_receipt_in_flight_reparks_committed_row(
         await gated._engine.dispose()
 
 
-async def test_receipt_is_bridge_owned_no_app_obligation(
-        bridge, redis_client, harness):
+async def test_receipt_is_bridge_owned_no_app_obligation(bridge, harness):
     """An envelope carrying `receipt` produces NO app-side receipt
     obligation: the queued ack is emitted by the bridge's producer once per
     canonical event. The app enqueues nothing — a second receipt workflow
     would double-send across retries and key rotation."""
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("with receipt", 1007, receipt={"emoji": "👍"})
-    await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+    await _register_event(store, env)
 
-    runner = _runner(store, redis_client, harness)
+    runner = _runner(store, harness)
     await runner._execute(await store.claim_next(owner="w-test", lease_seconds=60))
     async with store._engine.connect() as conn:
         kinds = [r.kind for r in
@@ -582,7 +402,7 @@ async def test_receipt_is_bridge_owned_no_app_obligation(
 async def test_reserve_action_one_execute_under_concurrency(bridge):
     """Two simultaneous callers on one action_id: exactly ONE gets 'execute'
     (prepared→started CAS), the other gets 'replay' — never two effects."""
-    store, _, _ = bridge
+    store = bridge
     req = {"op": "send", "target": {"id": "g-bridge"}, "text": "once"}
 
     async def attempt(owner_id: str, generation: int):
@@ -599,7 +419,7 @@ async def test_reserve_action_one_execute_under_concurrency(bridge):
 
 async def test_reserve_action_rejects_stale_generation_and_foreign_owner(
         bridge):
-    store, _, _ = bridge
+    store = bridge
     req = {"op": "send", "target": {"id": "g-bridge"}, "text": "once"}
     async with store._engine.begin() as conn:
         verdict, _ = await store.reserve_action(
@@ -668,19 +488,6 @@ async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
     return management, bindings
 
 
-async def _register_event(store, redis_client, stream, env) -> None:
-    await _produce(redis_client, stream, env)
-    reader = _reader(redis_client, store, stream)
-    task = asyncio.create_task(reader._read())
-    try:
-        await _wait_event(store, env.event_id)
-    finally:
-        reader.stop()
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
-
-
 async def _claim_kind(store, kind: str, *, owner="w-test"):
     """Claim rows until one of `kind` comes up (siblings may interleave)."""
     for _ in range(6):
@@ -693,19 +500,18 @@ async def _claim_kind(store, kind: str, *, owner="w-test"):
 
 
 async def test_a_bare_room_command_is_bridged_as_command_work_and_replies(
-        bridge, redis_client, harness_factory):
+        bridge, harness_factory):
     """The bare-command guard: revert the `room_command` branch in
     `_run_ingest` and no turn work exists — this goes red on `turn is
     None`. A `!!!member` with no trigger must not wait on `decision.engage`."""
     management, bindings = await _managed_room()
     harness = await harness_factory(room_commands=management)
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("!!!member register", 1010,
                     mentions=frozenset({"+00000000009"}))
-    await _register_event(store, redis_client, stream, env)
+    await _register_event(store, env)
 
-    runner = _runner(store, redis_client, harness,
-                     room_command=management.is_command)
+    runner = _runner(store, harness, room_command=management.is_command)
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     assert work is not None and work.kind == "ingest"
     await runner._execute(work)
@@ -733,18 +539,17 @@ async def test_a_bare_room_command_is_bridged_as_command_work_and_replies(
 
 
 async def test_a_tagged_room_command_still_rides_the_command_occasion(
-        bridge, redis_client, harness_factory):
+        bridge, harness_factory):
     """A command that ALSO carries the trigger (`nora` is the trigger text)
     is still a command: engage=True in the decision, `room_command` in the
     payload, no model turn behind it."""
     management, _bindings = await _managed_room()
     harness = await harness_factory(room_commands=management)
-    store, _, stream = bridge
+    store = bridge
     env = _envelope("!!!member add nora", 1011)
-    await _register_event(store, redis_client, stream, env)
+    await _register_event(store, env)
 
-    runner = _runner(store, redis_client, harness,
-                     room_command=management.is_command)
+    runner = _runner(store, harness, room_command=management.is_command)
     work = await store.claim_next(owner="w-test", lease_seconds=60)
     assert work is not None and work.kind == "ingest"
     await runner._execute(work)
@@ -765,20 +570,19 @@ async def test_a_tagged_room_command_still_rides_the_command_occasion(
 
 
 async def test_ordinary_and_edited_bridge_messages_never_become_command_work(
-        bridge, redis_client, harness_factory):
+        bridge, harness_factory):
     """Negative controls on the SAME predicate: an ordinary message and an
     edit carrying `!!!member` text are both verified non-commands — no
     command work, no reply, no model."""
     management, _bindings = await _managed_room()
     harness = await harness_factory(room_commands=management)
-    store, _, stream = bridge
+    store = bridge
     ordinary = _envelope("hello room", 1012)
     edited = _envelope("!!!member add", 1013, edit_of=EditTarget(sent_ts=5))
-    await _register_event(store, redis_client, stream, ordinary)
-    await _register_event(store, redis_client, stream, edited)
+    await _register_event(store, ordinary)
+    await _register_event(store, edited)
 
-    runner = _runner(store, redis_client, harness,
-                     room_command=management.is_command)
+    runner = _runner(store, harness, room_command=management.is_command)
     for _env in (ordinary, edited):
         work = await _claim_kind(store, "ingest")
         assert work is not None

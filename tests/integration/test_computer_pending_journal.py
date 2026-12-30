@@ -22,7 +22,7 @@ import pytest
 from nora.app.computer_queue import ComputerAdmission
 from nora.app.computer_registry import SegmentRegistry, _persist_pending
 from nora.domain.computer_tasks import ComputerTask
-from nora.testing import FakeComputerTaskStore, FakeStreamRedis
+from nora.testing import FakeComputerTaskStore
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 SCOPE = "a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6"
@@ -62,7 +62,7 @@ def _rig(pending_dir, *, reconcile=None):
     executors = SegmentRegistry(pending_dir=pending_dir)
     tasks = _FailingTasks()
     admission = ComputerAdmission(
-        tasks=tasks, redis=FakeStreamRedis(),
+        tasks=tasks,
         clock=lambda: NOW, executors=executors,
         reconcile=reconcile or (lambda scope: asyncio.sleep(0, "quiet")))
     return executors, tasks, admission

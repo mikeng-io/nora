@@ -40,7 +40,6 @@ from nora.platform.bridge.intake import IntakeSettings
 from nora.platform.bridge.journal import Journal, JournalError, until_writable
 from nora.platform.bridge.operations import BridgeActionRecords, platform_effect
 from nora.platform.bridge.projection import projected_room_unit
-from nora.platform.bridge.queue import StreamProducer, stream_name
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.bridge.service import (
     DurableActionService,
@@ -83,20 +82,15 @@ class TelegramBridgeConfig:
     bot_token: str = field(repr=False)  # the bot's whole Telegram credential
     api_base: str
     port: int
-    redis_url: str = field(repr=False)
     database_url: str = field(repr=False)
     journal_path: Path
     projection_dir: Path
     correlation_key: bytes = field(repr=False)
     key_version: int
-    intake: IntakeSettings | None = None  # set: handed over through `intake`, not Redis
+    intake: IntakeSettings
 
     def __repr__(self) -> str:
         return f"TelegramBridgeConfig(account_key={self.account_key!r})"
-
-    @property
-    def stream(self) -> str:
-        return stream_name(PLATFORM, self.account_key)
 
     @property
     def lock_path(self) -> Path:
@@ -132,7 +126,7 @@ class ReaderLock:
 
 class TelegramBridge:
     def __init__(
-        self, cfg: TelegramBridgeConfig, *, api: BotApi, redis_client: Any,
+        self, cfg: TelegramBridgeConfig, *, api: BotApi,
         store: SqlBridgeStore, metrics: Any | None = None,
         effects: EffectRecorder | None = None,
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
@@ -141,15 +135,13 @@ class TelegramBridge:
             raise ValueError("account_key must be a set, opaque value")
         self.cfg = cfg
         self.api = api
-        self.redis = redis_client
         self.store = store
         self._metrics = metrics
         self._admission_list = AdmissionList(cfg.projection_dir / f"{PLATFORM}.json")
         self._sleep = sleep
         self.journal = Journal(cfg.journal_path)
         self.lock = ReaderLock(cfg.lock_path)
-        self.producer = (cfg.intake.producer(cfg.journal_path) if cfg.intake is not None
-                         else StreamProducer(redis_client, cfg.stream))
+        self.producer = cfg.intake.producer(cfg.journal_path)
         self._publisher = JournalPublisher(
             journal=self.journal, producer=self.producer, metrics=metrics)
         self.clearing = clearing_of(
@@ -399,6 +391,8 @@ class TelegramBridge:
     async def close(self) -> None:
         self.stop_publishing()
         self.lock.release()
+        with contextlib.suppress(Exception):
+            await self.producer.close()
         with contextlib.suppress(Exception):
             await self.api.close()
 

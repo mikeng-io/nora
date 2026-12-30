@@ -36,7 +36,6 @@ import {
 import { parseEvent } from './normalize.js';
 import { buildEnvelope } from './envelope.js';
 import { Journal } from './journal.js';
-import { StreamProducer, streamName } from './queue.js';
 import { createPipeline } from './pipeline.js';
 
 const DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), 'testdata', 'platform-observations');
@@ -548,33 +547,24 @@ test('a reaction stanza with no source clock keeps its ambiguity honestly', () =
  */
 async function capturedEnvelopes(events, { room = GROUP } = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'obsq-'));
-  const redis = (() => {
-    const store = new Map(); const stream = [];
-    return {
-      stream,
-      async evalSha(_s, { keys, arguments: args }) {
-        const orig = store.get(keys[1]);
-        if (orig) {
-          const prior = store.get(keys[2] + orig);
-          if (prior) return [prior, orig];
-        }
-        const prior = store.get(keys[3]);
-        if (prior) { store.set(keys[1], args[1]); return [prior, args[1]]; }
-        const id = `1-${stream.length}`;
-        stream.push({ id, fields: { e: args[0] } });
-        store.set(keys[3], id); store.set(keys[1], args[1]);
-        return [id, args[1]];
-      },
-      async eval(_s, args) { return this.evalSha(_s, args); },
-    };
-  })();
+  const bySource = new Map();
+  const stream = [];
+  const producer = {
+    async enqueue(env) {
+      const prior = bySource.get(env.source_key);
+      if (prior) return { streamId: 'intake', eventId: prior };
+      bySource.set(env.source_key, env.event_id);
+      stream.push(env);
+      return { streamId: 'intake', eventId: env.event_id };
+    },
+  };
   try {
     const journal = new Journal(path.join(dir, 'capture'));
     const pipeline = createPipeline({
       platform: 'whatsapp', accountKey: 'acct-1',
       correlationKey: KEY, keyVersion: 1,
       journal,
-      producer: new StreamProducer(redis, streamName('whatsapp', 'acct-1')),
+      producer,
       projection: {
         revision: 1, receiptEmoji: null,
         admitted: (cid) => cid === room, admitsCommand: () => false,
@@ -586,7 +576,7 @@ async function capturedEnvelopes(events, { room = GROUP } = {}) {
     });
     for (const ev of events) await pipeline.capture(ev, null);
     await pipeline.pump();
-    return redis.stream.map((e) => JSON.parse(e.fields.e));
+    return stream;
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -646,32 +636,23 @@ test('a denied room admits no observation at all', async () => {
 
 async function runCapture(events, { room = GROUP, journalPath } = {}) {
   const jpath = journalPath || path.join(mkdtempSync(path.join(tmpdir(), 'obsq-')), 'capture');
-  const redis = (() => {
-    const store = new Map(); const stream = [];
-    return {
-      stream,
-      async evalSha(_s, { keys, arguments: args }) {
-        const orig = store.get(keys[1]);
-        if (orig) {
-          const prior = store.get(keys[2] + orig);
-          if (prior) return [prior, orig];
-        }
-        const prior = store.get(keys[3]);
-        if (prior) { store.set(keys[1], args[1]); return [prior, args[1]]; }
-        const id = `1-${stream.length}`;
-        stream.push({ id, fields: { e: args[0] } });
-        store.set(keys[3], id); store.set(keys[1], args[1]);
-        return [id, args[1]];
-      },
-      async eval(_s, args) { return this.evalSha(_s, args); },
-    };
-  })();
+  const bySource = new Map();
+  const stream = [];
+  const producer = {
+    async enqueue(env) {
+      const prior = bySource.get(env.source_key);
+      if (prior) return { streamId: 'intake', eventId: prior };
+      bySource.set(env.source_key, env.event_id);
+      stream.push(env);
+      return { streamId: 'intake', eventId: env.event_id };
+    },
+  };
   const journal = new Journal(jpath);
   const pipeline = createPipeline({
     platform: 'whatsapp', accountKey: 'acct-1',
     correlationKey: KEY, keyVersion: 1,
     journal,
-    producer: new StreamProducer(redis, streamName('whatsapp', 'acct-1')),
+    producer,
     projection: {
       revision: 1, receiptEmoji: null,
       admitted: (cid) => cid === room, admitsCommand: () => false,
@@ -684,7 +665,7 @@ async function runCapture(events, { room = GROUP, journalPath } = {}) {
   for (const ev of events) await pipeline.capture(ev, null);
   await pipeline.pump();
   return {
-    envs: redis.stream.map((e) => JSON.parse(e.fields.e)),
+    envs: stream,
     records: new Journal(jpath).recover(),
     journalPath: jpath,
   };

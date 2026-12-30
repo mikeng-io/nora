@@ -1,7 +1,6 @@
-"""Record intent before publishing because an unannounced queued row can be republished. A
-stream entry only points to the task. Maintenance and callers share the same elected owner.
-Close interrupted work without replay because its effects are uncertain. A row that never
-reached running may requeue: nothing ran.
+"""Record intent durably in PostgreSQL `computer_tasks`. Maintenance and callers share the same
+elected owner. Close interrupted work without replay because its effects are uncertain. A row that
+never reached running may stay queued: nothing ran.
 """
 
 from __future__ import annotations
@@ -132,18 +131,13 @@ class ComputerTaskStore(Protocol):
 
     async def finish(self, task_id: UUID, *, status: str,
                      result: Mapping[str, Any], now: datetime) -> None:
-        """running → a terminal state, the result persisted BEFORE the stream
-        entry is acknowledged. A no-op when the row already left `running`."""
+        """running → a terminal state, persisted before delivery. A no-op when the row already
+        left `running`."""
         ...
 
     async def request_cancel(self, task_id: UUID, *, now: datetime) -> ComputerTask | None:
         """Mark a queued task cancelled, a running one cancel-requested; the
         row as it now stands. A terminal row returns itself unchanged."""
-        ...
-
-    async def unannounced(self, *, limit: int) -> list[ComputerTask]:
-        """`queued` rows whose stream entry may never have been published:
-        the publish-gap reconciliation read."""
         ...
 
     async def interrupted(self, *, older_than: datetime, limit: int) -> list[ComputerTask]:
@@ -161,7 +155,7 @@ class ComputerTaskStore(Protocol):
 
     async def open_scopes(self, *, limit: int) -> list[str]:
         """Every scope with a non-terminal row: the granter's breadth read,
-        from the table — the record of truth — never a stream SCAN."""
+        from the table — the record of truth."""
         ...
 
     async def mark_delivered(self, task_id: UUID, *, now: datetime) -> None:

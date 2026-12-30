@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import replace
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
 
@@ -41,10 +40,8 @@ def health_route(
     doctrine_store: Any,
     registry: Any = None,
     clock: Callable[[], float] = time.time,
-    queue_set_aside: Callable[[], Awaitable[Mapping[str, tuple[int, float | None]]]] | None = None,
 ) -> CollectionRoute[HealthPart]:
-    """Declare the `system` `health` collection and one-item read route. `queue_set_aside` says
-    what Nora keeps of the queue, for a platform whose bridge keeps nothing itself."""
+    """Declare the `system` `health` collection and one-item read route."""
 
     async def _measure() -> tuple[datetime, tuple[HealthPart, ...]]:
         measurement = await measure_health(
@@ -55,12 +52,6 @@ def health_route(
             clock=clock,
             include_accounts=False,
         )
-        kept = await queue_set_aside() if queue_set_aside is not None else {}
-        measurement = replace(measurement, platforms=tuple(
-            replace(plat, set_aside=kept[plat.platform][0],
-                    set_aside_oldest_seconds=kept[plat.platform][1])
-            if plat.set_aside is None and plat.platform in kept else plat
-            for plat in measurement.platforms))
         return measurement.observed_at, _parts_from_measurement(measurement)
 
     return measured_health_route(

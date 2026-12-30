@@ -28,7 +28,6 @@ from nora.testing import (
     FakeComputerEventStore,
     FakeComputerSessionStore,
     FakeComputerTaskStore,
-    FakeStreamRedis,
 )
 from tests.unit.test_computerd_processes import UID, _proc
 from tests.unit.test_scoped_computer import NOW, UNIT_SCOPE, _register, _wired, clock
@@ -95,8 +94,7 @@ async def test_managed_browser_tree_does_not_hide_native_work(tmp_path, monkeypa
 
     monkeypatch.setattr(registry_module, "DRAIN_SECONDS", 0.001)
     store = FakeComputerTaskStore()
-    redis = FakeStreamRedis()
-    admission = ComputerAdmission(tasks=store, redis=redis, clock=clock(), reconcile=reconcile)
+    admission = ComputerAdmission(tasks=store, clock=clock(), reconcile=reconcile)
     got = await admission.submit(scope=UNIT_SCOPE, kind="browse", payload={}, origin={})
 
     async def timed_out():
@@ -104,7 +102,7 @@ async def test_managed_browser_tree_does_not_hide_native_work(tmp_path, monkeypa
 
     await admission.run_segment(got.task, timed_out())
     runner = ComputerQueueRunner(
-        tasks=store, redis=redis, clock=clock(), executors=admission.executors, reconcile=reconcile
+        tasks=store, clock=clock(), executors=admission.executors, reconcile=reconcile
     )
     for _ in range(3):
         await runner.tick()
@@ -128,7 +126,6 @@ async def test_managed_browser_tree_does_not_hide_native_work(tmp_path, monkeypa
 @pytest.mark.asyncio
 async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
     store = FakeComputerTaskStore()
-    redis = FakeStreamRedis()
     rig = _wired(monkeypatch, tasks=store)
     _register(rig.runtime, scope=UNIT_SCOPE)
     runner = WebBrowseRunner(
@@ -143,7 +140,7 @@ async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
 
     monkeypatch.setattr(WebBrowseRunner, "_drive", drive)
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(),
+        tasks=store, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
     segment = await admission.submit(
         scope=UNIT_SCOPE, kind="browse", payload={"tool": "web_browse", "args": {}}, origin={}
@@ -340,9 +337,8 @@ def test_manifest_preserves_guest_owners_and_verifies_restore(tmp_path):
 async def test_retry_retains_consumed_marker_until_delivery_stamp_persists(fail_terminal):
     jobs = FakeComputeJobStore()
     store = FakeComputerTaskStore(outbox=jobs)
-    redis = FakeStreamRedis()
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=clock(), reconcile=lambda scope: asyncio.sleep(0, "quiet")
+        tasks=store, clock=clock(), reconcile=lambda scope: asyncio.sleep(0, "quiet")
     )
     got = await admission.submit(
         scope=UNIT_SCOPE,
@@ -388,7 +384,6 @@ async def test_retry_retains_consumed_marker_until_delivery_stamp_persists(fail_
 
     runner = ComputerQueueRunner(
         tasks=store,
-        redis=redis,
         clock=clock(),
         executors=admission.executors,
         reconcile=lambda scope: asyncio.sleep(0, "quiet"),
@@ -443,7 +438,6 @@ async def test_retry_retains_consumed_marker_until_delivery_stamp_persists(fail_
         third.task.id, "done", {"status": "ok", "answer": "settle-path"})
     await store.finish(third.task.id, status="done", now=NOW,
                        result={"status": "ok", "answer": "settle-path"})
-    await runner._settle(
-        "stream-settle", "0-9", await store.get(third.task.id))
+    await runner._settle(await store.get(third.task.id))
     assert admission.executors.pending_result(third.task.id) is None
     assert (await store.get(third.task.id)).delivered_at is not None

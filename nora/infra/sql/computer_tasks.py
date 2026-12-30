@@ -1,5 +1,5 @@
-"""Claim the scope's single running slot atomically. Record terminal state before stream
-acknowledgement. Cancel queued tasks directly and flag running ones without deleting history.
+"""Claim the scope's single running slot atomically. Record terminal state before delivery. Cancel
+queued tasks directly and flag running ones without deleting history.
 """
 
 from __future__ import annotations
@@ -129,13 +129,6 @@ class SqlComputerTaskStore:
                     sa.select(T).where(T.c.id == task_id))).first()
         return _row(row) if row is not None else None
 
-    async def unannounced(self, *, limit: int) -> list[ComputerTask]:
-        async with self._engine.connect() as conn:
-            rows = (await conn.execute(
-                sa.select(T).where(T.c.status == QUEUED)
-                .order_by(T.c.created_at).limit(limit))).all()
-        return [_row(r) for r in rows]
-
     async def interrupted(self, *, older_than: datetime, limit: int) -> list[ComputerTask]:
         older_than = ensure_utc_event(older_than, field="older_than")
         async with self._engine.connect() as conn:
@@ -162,12 +155,11 @@ class SqlComputerTaskStore:
                 sa.select(T).where(
                     T.c.scope == scope,
                     T.c.status.in_((QUEUED, RUNNING)))
-                .order_by(T.c.created_at).limit(limit))).all()
+                .order_by(T.c.created_at, T.c.id).limit(limit))).all()
         return [_row(r) for r in rows]
 
     async def open_scopes(self, *, limit: int) -> list[str]:
-        """The scopes with any open row: the runner's breadth read, from the
-        table itself — the record of truth — never a Redis SCAN."""
+        """The scopes with any open row: the runner's breadth read from the table itself."""
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
                 sa.select(T.c.scope).where(

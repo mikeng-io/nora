@@ -119,12 +119,12 @@ class TelegramInside:
                 TelegramBridgeConfig(
                     account_key=settings.account_key, bot_token=token,
                     services=bridge_services(recogniser_of(credential) if credential else ""),
-                    api_base=self._api_base, port=address.port, redis_url="",
+                    api_base=self._api_base, port=address.port,
                     database_url=database_url, projection_dir=kept,
                     correlation_key=bytes.fromhex(key), key_version=1,
                     # Telegram keeps what is not recorded yet: the journal and its way out rest.
                     journal_path=kept / "unused", intake=IntakeSettings("", "")),
-                api=BotApi(token, base_url=self._api_base), redis_client=None,
+                api=BotApi(token, base_url=self._api_base),
                 store=SqlBridgeStore(engine),
                 effects=memory.EffectRecorder(memory.wire.bridge_act_envelope(engine)))
         except ValueError as exc:

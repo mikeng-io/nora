@@ -51,7 +51,7 @@ __all__ = [
 log = logging.getLogger("nora.bridge.projection")
 
 #: The platforms contract v1 serves: the projection file is `{platform}.json`,
-#: one stream `nq:in:{platform}:{account_key}` behind it.
+#: one `(platform, account_key)` intake scope behind it.
 PLATFORMS: tuple[str, ...] = ("signal", "discord", "whatsapp", "instagram", "telegram")
 
 DEFAULT_PROJECTION_DIR = "/bridge-projection"

@@ -190,7 +190,7 @@ async def _main(args: argparse.Namespace) -> int:
                     print(f"message {args.message_id} is not held at --at",
                           file=sys.stderr)
                     return 2
-                async with recording.open(url, redis=True) as environment:
+                async with recording.open(url) as environment:
                     spec = SubjectSpec(
                         database_url=url, workdir=subject_workdir,
                         room=(row.platform, row.conversation_id),

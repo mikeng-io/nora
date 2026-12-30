@@ -114,21 +114,15 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     names = [s.get("name") for s in steps]
     full = next(s for s in steps if s.get("name") == "Selected backend acceptance")
     startup = next(s for s in steps if s.get("name") == "Start disposable pinned Ory services")
-    redis = next(s for s in steps if s.get("name") == "Install Redis for isolated eval subjects")
     browser = next(s for s in steps if s.get("name") == "Install browser test dependencies")
     baseline = next(s for s in steps if s.get("name") == "Configure baseline apt indexes")
     assert "docker compose -p nora-ory-contract -f deploy/ory/compose.yaml up" in startup["run"]
     assert names.index(startup["name"]) < names.index(full["name"])
     assert names.index(full["name"]) < names.index("Remove disposable services and data")
     assert full["if"] == "github.event_name == 'workflow_dispatch'"
-    assert redis["if"] == full["if"]
-    assert names.index(redis["name"]) < names.index(full["name"])
-    assert redis["run"].strip() == "bash scripts/install-redis.sh"
     assert baseline["run"].strip() == "bash scripts/ci-apt-baseline.sh"
     assert baseline["if"] == full["if"]
-    assert names.index(baseline["name"]) < names.index(redis["name"])
     assert names.index(baseline["name"]) < names.index(browser["name"])
-    installer = (Path(__file__).resolve().parents[2] / "scripts/install-redis.sh").read_text()
     baseline_script = (
         Path(__file__).resolve().parents[2] / "scripts/ci-apt-baseline.sh"
     ).read_text()
@@ -139,8 +133,6 @@ def test_manual_full_backend_runs_with_its_pinned_ory_dependencies():
     assert "run_logged sudo apt-get update" in baseline_script
     assert "grep -q 'packages.microsoft.com'" in baseline_script
     assert "apt_variants_configured" in baseline_script
-    assert "apt" not in installer  # A slow package server held one machine in fifty up.
-    assert "scripts.ci_images ref redis:7.4-bookworm" in installer
     assert browser["if"] == full["if"]
     assert names.index(browser["name"]) < names.index(full["name"])
     assert browser["run"].strip() == "bash scripts/ci-chromium.sh --with-deps"

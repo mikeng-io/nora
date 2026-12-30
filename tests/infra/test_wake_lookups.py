@@ -51,7 +51,6 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
     FakeSocialActionAdapter,
-    FakeStreamRedis,
 )
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.infra.test_pass_anchors import NOW
@@ -82,10 +81,10 @@ class Rig:
         self.tasks = FakeComputerTaskStore()
         self.runtime = FakeSandboxRuntime()
         self.admission = ComputerAdmission(
-            tasks=self.tasks, redis=FakeStreamRedis(), clock=lambda: NOW,
+            tasks=self.tasks, clock=lambda: NOW,
             reconcile=lambda scope: asyncio.sleep(0, "quiet"),
             acts=ComputerTaskActs(
-                FakeStreamRedis(), wire.act_envelope(scenario.engine, registration),
+                wire.act_envelope(scenario.engine, registration),
                 registration.scope,
             ),
         )

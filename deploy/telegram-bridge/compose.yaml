@@ -34,7 +34,8 @@ services:
       # http://nora:9110, and what `nora auth service` printed for a service of this connection.
       - NORA_BRIDGE_CONNECTION_URL=${TELEGRAM_BRIDGE_CONNECTION_URL:-}
       - NORA_BRIDGE_CONNECTION_CREDENTIAL=${TELEGRAM_BRIDGE_CONNECTION_CREDENTIAL:-}
-      - NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0
+      - NORA_BRIDGE_INTAKE_URL=${NORA_BRIDGE_INTAKE_URL:-http://nora:9110}
+      - NORA_BRIDGE_INTAKE_CREDENTIAL=${TELEGRAM_BRIDGE_INTAKE_CREDENTIAL:-}
       # Who may ask it, as for the Signal bridge.
       - NORA_BRIDGE_RECOGNISER=${TELEGRAM_BRIDGE_RECOGNISER:-}
       - NORA_BRIDGE_PROJECTION_RECOGNISER=${TELEGRAM_BRIDGE_PROJECTION_RECOGNISER:-}
@@ -61,7 +62,6 @@ services:
       retries: 10
       start_period: 30s
     depends_on:
-      redis: {condition: service_started}
       db: {condition: service_healthy}
     logging:
       driver: json-file
@@ -79,5 +79,6 @@ services:
       telegram-bridge: {condition: service_healthy, required: false}
     environment:
       - TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}
+      - TELEGRAM_BRIDGE_INTAKE_RECOGNISER=${TELEGRAM_BRIDGE_INTAKE_RECOGNISER:-}
       # What she knows it by when it asks for its token ([api.services.telegram-bridge]).
       - NORA_SERVICE_TELEGRAM_BRIDGE=${NORA_SERVICE_TELEGRAM_BRIDGE:-}

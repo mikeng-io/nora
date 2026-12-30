@@ -591,10 +591,10 @@ async def test_composed_default_admission_keeps_database_wall_timestamps(
     })
     spec = replace(run.spec, database_url=clean_pg_url, room=ROOM)
     bridge = BridgeStubs(case.world.transports, case.world.handles)
-    env = IsolatedServices(database_url=clean_pg_url, applications={}, redis=True)
+    env = IsolatedServices(database_url=clean_pg_url, applications={})
     cfg = build_config(replace(spec, environment=env))
     apps, _ = _applications(case, cfg, bridge, model)
-    async with IsolatedServices(database_url=clean_pg_url, applications=apps, redis=True) as env:
+    async with IsolatedServices(database_url=clean_pg_url, applications=apps) as env:
         bridge.environment = env
         with evidence_run(tmp_path):
             subject = await obtain(replace(spec, environment=env))

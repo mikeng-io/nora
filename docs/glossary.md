@@ -396,7 +396,7 @@
 | sign-in code | a one-time code Nora delivers to a person's own chat account, which signs in that person and nobody else |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | sign-in secret | what Discord or Telegram knows Nora's sign-in page by, and the sign-ins of her own site accounts, held in a file at the host |  | [design/system/settings.md](design/system/settings.md) |
 | sign-in step | a request on the public door that takes part in proving who somebody is, or in the sign-in of a client or an app, and does nothing else: made before anyone knows who is asking, except the steps that need the browser's session |  | [design/web/sign-in.md](design/web/sign-in.md) |
-| signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
+| signal bridge | the wrapper that supervises the unmodified signal-cli and owns capture, hand-over and the platform contract for Signal |  | [design/platform/signal.md](design/platform/signal.md) |
 | signed note | what Discord signs on each request it passes to an app it shows: which account sent it, to which application, and until when |  | [design/web/sign-in.md](design/web/sign-in.md) |
 | silent failure | Nora is silent when a turn fails, so broken looks like quiet; failures are made legible by counters and traces, never by error text to the room |  | [design/obs/README.md](design/obs/README.md) |
 | situation | a claim about changing circumstances, a plan or an event, which needs the time it happened or is due to make sense; never a profile part |  | [design/cognition/claims.md](design/cognition/claims.md) |
@@ -432,7 +432,7 @@
 | Tabular Rule | a number that updates reserves its width and uses tabular figures |  | [design/appearance/typography.md](design/appearance/typography.md) |
 | tag | a message that addresses Nora by mention, reply or trigger text and opens one called pass |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | target provenance | code-verified classification of a social action target as a listed unit member, a user-supplied target from the current turn, or an untrusted external reference |  | [design/social/actions.md](design/social/actions.md) |
-| telegram bridge | the only reader of Nora's Telegram bot account, which owns its capture, queueing and the platform contract for Telegram |  | [design/platform/telegram.md](design/platform/telegram.md) |
+| telegram bridge | the only reader of Nora's Telegram bot account, which owns its capture, hand-over and the platform contract for Telegram |  | [design/platform/telegram.md](design/platform/telegram.md) |
 | telegram receiver | the process that records what Telegram posts and starts Nora for it, where nothing runs between messages |  | [design/platform/telegram.md](design/platform/telegram.md) |
 | telling | one matter shown row by row in the order it came about, from the words somebody said to what Nora will do next |  | [design/web/graph.md](design/web/graph.md) |
 | tension | a lesson or learned skill refused because it would loosen law, recorded with the law it conflicts with at operator exposure and never read by Nora |  | [design/cognition/boundaries.md](design/cognition/boundaries.md) |

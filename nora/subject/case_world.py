@@ -302,12 +302,11 @@ class CaseWorld:
         return WorldPlayback(self._data)
 
     @asynccontextmanager
-    async def open(self, database_url: str, redis: bool = False) -> AsyncIterator[IsolatedServices]:
+    async def open(self, database_url: str) -> AsyncIterator[IsolatedServices]:
         playback = self.playback()
         self.request_log = playback.request_log
         environment = IsolatedServices(
             database_url=database_url,
-            redis=redis,
             applications=playback.applications(),
             url_world=playback.url_world,
             promote_denials=True,

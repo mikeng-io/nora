@@ -27,7 +27,7 @@ processes there are, what each holds, and what passes between them. How she thin
 ```mermaid
 flowchart TB
     accTitle: The processes and stores of Nora
-    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process, through a queue or through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces. The public door asks the face recogniser about a picture somebody opened, and passes a live call's sound and pictures to the call host, which calls the main process and a speech model.
+    accDescr: People reach Nora through chat platforms, a voice channel and the portal. A bridge per platform hands events to the main process through the private door of her API. The portal calls the public door, a separate process. The main process, the public door, the collector and analytics share one PostgreSQL database. The main process calls models, the computer, the web reader and helpers for embedding, speech and faces. The public door asks the face recogniser about a picture somebody opened, and passes a live call's sound and pictures to the call host, which calls the main process and a speech model.
 
     People(["People"]) --> Platforms["Chat platforms"]
     People --> Portal["Portal<br>in the browser"]
@@ -37,7 +37,7 @@ flowchart TB
     VoiceRoom <--> Audio["Audio controller,<br>wake gate, speech to text"]
     Portal <--> Door["Public door<br>of Nora's API"]
 
-    Bridges -->|"events, by queue or intake"| Nora["Main process<br>ingest, engagement loop,<br>reflection loop, delivery"]
+    Bridges -->|"events, by intake"| Nora["Main process<br>ingest, engagement loop,<br>reflection loop, delivery"]
     Nora -->|"acts"| Bridges
     Audio <--> Nora
     Door <-->|"a call's sound and pictures"| CallHost["Call host"]
@@ -96,14 +96,13 @@ or several side by side. Everything else on this page describes one instance.
 | each instance has its own | the instances of an installation share |
 |---|---|
 | name, address and [character](../agent/doctrine.md#placement-by-source-of-truth-not-topic) | the release they run |
-| main process, public door and bridges | the servers of PostgreSQL, the queue and the object store |
-| database, bucket and part of the queue, which only its own processes can open | the helpers that keep nothing between calls: embedder, face recogniser, speech to text, web reader, outbound gateway |
+| main process, public door and bridges | the servers of PostgreSQL and the object store |
+| database and bucket, which only its own processes can open | the helpers that keep nothing between calls: embedder, face recogniser, speech to text, web reader, outbound gateway |
 | [connections](connections.md) with their credentials, and [settings](settings.md) | law and practice, which no instance may loosen |
 | people, access, groups and memory, and the identity services that keep them | |
 | [optional parts](#required-and-optional) that hold an account or keep something, where it has them | |
 
-- **What one holds, no other can read.** Each database, each bucket and each part of the
-  queue opens for its own users and refuses every other. So no row says whose it is, and no query can return another agent's memory.
+- **What one holds, no other can read.** Each database and each bucket opens for its own users and refuses every other. So no row says whose it is, and no query can return another agent's memory.
 - **A person is known to each by itself**, signs in to each and is let in by each. Suspending somebody,
   or linking two of their accounts, at one agent says nothing to another.
 - **Two agents may be in one server, and in one channel.** Each has its own account there, and its own
@@ -122,7 +121,7 @@ or several side by side. Everything else on this page describes one instance.
 - **Each has an address of its own, on a host name of its own.** A port is not enough, because a browser gives
   a cookie to every port of a host. A session or a token of one is nobody at another: its cookies
   name the host alone, a cookie set for the domain above it is not read, and a passkey is made for that host and not for the domain above it.
-- **What one needs is the same everywhere**: a database, a bucket, a part of a queue, identity services, an address and its
+- **What one needs is the same everywhere**: a database, a bucket, identity services, an address and its
   inside secrets. How they are made is the deployment's: containers on one host, a stack of a cloud.
 - **So one is added where Nora is deployed, by one command of that deployment**, which prints its [set-up
   link](connections.md#set-up-from-nothing). No door can do it, for whoever starts processes controls the host, and a page would
@@ -140,12 +139,11 @@ or several side by side. Everything else on this page describes one instance.
 | **PostgreSQL** | the record of what happened, the [Cognitive Graph](../cognition/storage.md), access, documents, jobs and operations | the main process, the public door, the collector and analytics; a bridge only to record its own [acts](../platform/README.md#outbound) and to check what each one answers |
 | **master key** | the key that opens the [credentials](connections.md#credentials) PostgreSQL holds sealed | the main process alone |
 | **object store** | the bytes of media and files, named by their hash | the main process and the public door |
-| **queue** | events a bridge has captured and Nora has not finished with | bridges write it, the main process reads it |
 | **a bridge's journal** | events captured and not yet handed over, and the platform session | that bridge alone |
 | **the computer's workspaces** | files a scope's work leaves for its next turn | the computer alone |
 
-PostgreSQL and the object store cannot be rebuilt, so they are backed up together. The queue
-and the journals hold what is on its way to PostgreSQL, and search indexes and counts are
+PostgreSQL and the object store cannot be rebuilt, so they are backed up together. The journals
+hold what is on its way to PostgreSQL, and search indexes and counts are
 rebuilt from it. The master key is backed up apart from both. The identity services keep sessions, credentials and permissions in
 databases of their own on the same server.
 
@@ -200,8 +198,7 @@ known, looked up, guarded and recorded.
 
 The main process, PostgreSQL and the identity services are what makes a Nora. With these alone she
 runs, connected to nothing, until somebody [sets her up](connections.md#set-up-from-nothing). People then
-reach her through the public door or a bridge. A bridge needs the projection publisher and, unless it
-hands over by `intake`, the queue. The rest are **optional parts**.
+reach her through the public door or a bridge. A bridge needs the projection publisher. The rest are **optional parts**.
 
 | left out | what follows |
 |---|---|

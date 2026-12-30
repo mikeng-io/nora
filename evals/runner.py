@@ -535,7 +535,7 @@ class Runner:
         if "computer" in case.requires and self.computer_scope is not None:
             computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
-            database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
+            database_url=spec.database_url, applications=apps, promote_denials=True,
             revocation_authority_url=self._revocation_authority_url,
             model_gateway=gateway, embedder=self.embedder, computer=computer,
             url_world=playback.url_world,

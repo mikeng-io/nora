@@ -116,12 +116,12 @@ class BridgeStubs:
     ) -> None:
         """Bind case-owned bridge sends and reactions to the production action ledger."""
         self._clock_ms, self._outcomes = clock_ms, outcomes
-        for reader in runtime.readers:
-            if reader._platform in _PLATFORMS:
-                self._actions[reader._platform] = BridgeActionRecords(DurableActionService(
-                    store=runtime.store, platform=reader._platform, account_key=reader._account_key,
-                    execute=partial(self._execute, reader._platform), receipt_intents=frozenset,
-                    ops=ACTION_OPS), source=f"{reader._platform}-bridge")
+        for platform, account_key in runtime.accounts.items():
+            if platform in _PLATFORMS:
+                self._actions[platform] = BridgeActionRecords(DurableActionService(
+                    store=runtime.store, platform=platform, account_key=account_key,
+                    execute=partial(self._execute, platform), receipt_intents=frozenset,
+                    ops=ACTION_OPS), source=f"{platform}-bridge")
 
     async def _execute(self, platform: str, action: Mapping[str, Any]) -> ActionReply:
         if self.transports.get(platform, "up") != "up":

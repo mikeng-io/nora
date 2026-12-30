@@ -57,7 +57,6 @@ async def make(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_conf
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
     monkeypatch.setenv("TELEGRAM_BRIDGE_CREDENTIAL", HERS)
     monkeypatch.setenv(RECOGNISER_ENV, RECOGNISER)
-    monkeypatch.delenv("NORA_REDIS_URL", raising=False)
     bridge = Bridge()
     url = str((await aiohttp_server(bridge.app())).make_url("")).rstrip("/")
 
@@ -85,7 +84,7 @@ RUNS_AT_HOME = Counter({
     "OtpService.send_forever": 1, "ProactivePoller.run": 1, "ReloadFiles.run": 1,
     "RoomRounds.run": 1, "SmallCopies.run": 1,
     "SocialPerception.run": 1, "SocialPoller.run": 1, "StoryMediaExpiry.run": 1,
-    "StreamReader.run": 3, "SummonsConsumer.run": 1, "WakePoller.run": 1,
+    "SummonsConsumer.run": 1, "WakePoller.run": 1,
     "WorkRunner._claim_loop": 5, "WorkRunner.run": 1, "_persist_discovered_rooms": 1,
     "debounce_sweep_loop": 1, "event_loop_lag_loop": 1, "graph_embed_loop": 1, "heartbeat": 1,
     "keep_leases": 1, "prune_loop": 5, "record_messages_forever": 1, "record_model_forever": 1,
@@ -143,16 +142,19 @@ def _tasks_beside(before: set[asyncio.Task]) -> Counter[str]:
     return running
 
 
-async def test_a_home_start_still_starts_every_task_it_did(make, monkeypatch, redis_client):
+async def test_a_home_start_still_starts_every_task_it_did(make, monkeypatch):
     """A task left out at home raises nothing, so each is named here: a new one is added on
     purpose, and a missing one is a fault."""
+    from nora.web.v1.services import issue_service_credential
+
     assert _started_in_the_source() == STARTED_AT_HOME.read_text()
-    at = redis_client.connection_pool.connection_kwargs
-    monkeypatch.setenv("NORA_REDIS_URL", f"redis://{at['host']}:{at['port']}/0")
     monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(b"k" * 32).decode())
     for name in ("NORA_OTP_SECRET", "NORA_OTP_API_TOKEN", "NORA_BRIDGE_TOKEN",
                  "SIGNAL_BRIDGE_CREDENTIAL", "DISCORD_BRIDGE_CREDENTIAL"):
         monkeypatch.setenv(name, name * 2)
+    for name in ("SIGNAL_BRIDGE_INTAKE_RECOGNISER", "DISCORD_BRIDGE_INTAKE_RECOGNISER",
+                 "TELEGRAM_BRIDGE_INTAKE_RECOGNISER"):
+        monkeypatch.setenv(name, issue_service_credential()[1])
     path = make(heartbeat={"enabled": True}, compute={"enabled": True}, otp={"enabled": True},
                 subagent={"enabled": True}).config
     cfg = tomllib.loads(path.read_text())
@@ -180,20 +182,28 @@ async def test_a_home_start_still_starts_every_task_it_did(make, monkeypatch, re
         await app.shutdown()
 
 
-async def test_it_starts_with_no_redis_and_opens_no_loop_reader_or_listener(make):
+async def test_it_starts_and_opens_no_loop_or_listener(make):
     world = make(heartbeat={"enabled": True}, compute={"enabled": True})
     before = asyncio.all_tasks()
     async with world.door() as door:
         deps = door.deps
         assert deps.registry.is_live("telegram") and "signal" not in deps.registry
-        assert (deps.bridge_runtime.redis, deps.bridge_runtime.readers) == (None, [])
+        assert deps.bridge_runtime.inspector is None
         # Whatever the test above names would be a task here.
         assert _tasks_beside(before) == Counter()
 
 
-async def test_at_home_a_bridge_without_redis_still_refuses_to_start(make):
+async def test_at_home_a_bridge_without_an_intake_recogniser_still_refuses_to_start(
+    make, monkeypatch,
+):
+    monkeypatch.delenv("TELEGRAM_BRIDGE_INTAKE_RECOGNISER", raising=False)
+    monkeypatch.delenv(RECOGNISER_ENV, raising=False)
+    path = make().config
+    cfg = tomllib.loads(path.read_text())
+    cfg.get("api", {}).pop("services", None)
+    path.write_text(tomli_w.dumps(cfg))
     with pytest.raises(StartupError, match="refusing to start deaf"):
-        await build_app(make().config)
+        await build_app(path)
 
 
 @pytest.mark.parametrize("kept", [True, False], ids=["pool", "no kept connection"])
@@ -311,7 +321,7 @@ async def test_no_read_of_the_private_door_leaves_anything_running(make, monkeyp
         for path in paths:
             async with door.http.get(f"{door.private_url}{path}", headers={
                     "Authorization": "Bearer generated-operator-token"}) as resp:
-                # The queues are Redis's, and there is none: unavailable, never empty.
+                # No queue inspector runs on the work door: unavailable, never empty.
                 expected = {503} if path.startswith("/v1/system/queues") else {200, 404}
                 assert resp.status in expected, (path, await resp.text())
         assert "/v1/contract" in paths and _tasks_beside(before) == Counter()

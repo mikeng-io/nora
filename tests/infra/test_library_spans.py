@@ -1,5 +1,5 @@
-"""The spans the stock instrumentors make, read as the exporter would send them. Postgres and Redis
-are real, because their drivers and their error texts are what is read here."""
+"""The spans the stock instrumentors make, read as the exporter would send them. Postgres is
+real, because its driver and error texts are what is read here."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import aiohttp
 import botocore.exceptions
 import httpx
 import pytest
-import redis.asyncio as aioredis
 import sqlalchemy as sa
 import urllib3
 import yarl
@@ -111,15 +110,14 @@ def _any_host(server: TestServer) -> aiohttp.ClientSession:
     return aiohttp.ClientSession(proxy=server.make_url("/"))
 
 
-async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_them(
-    leaving, clean_pg_url, redis_client, server,
+async def test_postgres_and_http_calls_are_children_of_the_work_that_made_them(
+    leaving, clean_pg_url, server,
 ):
     engine = create_sql_engine(clean_pg_url)
     try:
         with leaving.work():
             async with engine.connect() as conn:
                 await conn.execute(sa.text("SELECT 1"))
-            await redis_client.set("key", "value")
             async with aiohttp.ClientSession() as session, session.get(server.make_url("/health")):
                 pass
     finally:
@@ -127,7 +125,7 @@ async def test_postgres_redis_and_http_calls_are_children_of_the_work_that_made_
     spans = leaving.all()
     (work,) = [s for s in spans if s.name == "work"]
     under = {s.name for s in spans if s.parent and s.parent.span_id == work.context.span_id}
-    assert {"SELECT", "SET", "GET /health"} <= under
+    assert {"SELECT", "GET /health"} <= under
     assert dict(work.resource.attributes).items() >= {
         "service.name": "nora", "service.version": "1.2.3"}.items()
 
@@ -329,30 +327,23 @@ async def test_noras_span_tells_a_database_error_without_the_value(
 
 @pytest.mark.parametrize("wrapped", [False, True], ids=["itself", "behind-another"])
 async def test_noras_span_tells_an_address_error_by_its_type(
-    leaving, server, redis_client, monkeypatch, wrapped,
+    leaving, server, monkeypatch, wrapped,
 ):
     monkeypatch.setattr(trace, "get_tracer", leaving.provider.get_tracer)
     address = f"http://api.example.org:{server.port}/bot{BOT_TOKEN}/getMe?circle={PHONE}"
 
-    async def ask_http() -> None:
-        async with _any_host(server) as session:
-            await session.get(address)
-
-    async def ask_redis() -> None:
-        await redis_client.xreadgroup(ACCOUNT, PHONE, {f"nora:{ACCOUNT}": ">"})
-
-    for ask in (ask_http, ask_redis):
-        with pytest.raises(Exception, match=r"Synthetic|some\.account"), nora_span("turn"):
-            try:
-                await ask()
-            except Exception as exc:
-                if wrapped:
-                    raise RuntimeError(str(exc)) from exc
-                raise
+    with pytest.raises(Exception, match=r"Synthetic"), nora_span("turn"):
+        try:
+            async with _any_host(server) as session:
+                await session.get(address)
+        except Exception as exc:
+            if wrapped:
+                raise RuntimeError(str(exc)) from exc
+            raise
     _assert_nothing_private(leaving.all(), "turn")
     turns = [left for left in leaving.all() if left.name == "turn"]
     assert [list(event.attributes) for turn in turns for event in turn.events] == [
-        ["exception.type"], ["exception.type"]]
+        ["exception.type"]]
 
 
 async def test_an_error_of_the_database_lists_no_bound_value(clean_pg_url):
@@ -377,29 +368,12 @@ def test_noras_span_tells_any_other_error_whole(leaving, monkeypatch):
     assert "LookupError" in turn.events[0].attributes["exception.stacktrace"]
 
 
-async def test_a_redis_command_leaves_without_its_keys_and_arguments(
-    leaving, redis_client: aioredis.Redis,
-):
-    stream = f"nora:{ACCOUNT}:{ROOM}"
-    with leaving.work():
-        await redis_client.xadd(stream, {"text": WORDS})
-        async with redis_client.pipeline() as pipe:
-            await pipe.set(PHONE, WORDS).get(PHONE).execute()
-        with pytest.raises(aioredis.ResponseError, match=ACCOUNT):
-            await redis_client.xreadgroup(ACCOUNT, PHONE, {stream: ">"})
-    spans = leaving.calls()
-    _assert_nothing_private(spans, "XADD", "SET GET", "XREADGROUP")
-    (refused,) = [span for span in spans if not span.status.is_ok]
-    assert [set(event.attributes) for event in refused.events] == [{"exception.type"}]
-
-
 async def test_an_idle_poll_makes_no_span_and_the_same_call_inside_a_turn_makes_one(
-    leaving, clean_pg_url, redis_client, server,
+    leaving, clean_pg_url, server,
 ):
     engine = create_sql_engine(clean_pg_url)
 
     async def poll() -> None:
-        await redis_client.xread({"idle": "0"}, block=1)
         async with engine.connect() as conn:
             await conn.execute(sa.text("SELECT 1"))
         async with aiohttp.ClientSession() as session, session.get(server.make_url("/health")):
@@ -412,7 +386,7 @@ async def test_an_idle_poll_makes_no_span_and_the_same_call_inside_a_turn_makes_
             await poll()
     finally:
         await engine.dispose()
-    assert {"XREAD", "SELECT", "GET /health"} <= {span.name for span in leaving.calls()}
+    assert {"SELECT", "GET /health"} <= {span.name for span in leaving.calls()}
 
 
 @pytest.mark.parametrize(("status", "outcome"), [(200, "ok"), (503, "unavailable")])

@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.api import build_private_door, private_operations
 from nora.app.bridge_queue import WorkRunner
-from nora.app.bridge_reader import record_event, stream_name
+from nora.app.bridge_reader import record_event
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import NormalizedMessage
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -102,26 +102,25 @@ async def _rows(store) -> dict[str, list[Any]]:
                                     ("work", BRIDGE_WORK))}
 
 
-async def test_an_event_by_either_route_records_one_event_one_work_and_one_answer(door) -> None:
-    queued, handed = _envelope("by the queue", 1000), _envelope("by intake", 2000)
+async def test_an_event_records_one_event_one_work_and_one_answer(door) -> None:
+    direct, handed = _envelope("recorded directly", 1000), _envelope("by intake", 2000)
     async with door.store._engine.begin() as conn:
-        first = await record_event(door.store, conn, queued,
-                                   entry=(stream_name(PLATFORM, ACCOUNT), "1-0"))
+        first = await record_event(door.store, conn, direct)
     status, answer = await _submit(door, handed)
     assert (status, answer["outcome"]) == (200, "complete")
     assert answer["payload"] == {"id": handed.event_id, "kind": "event",
                                  "event_id": handed.event_id, "reason": None}
 
-    for envelope, canonical in ((queued, first.event_id), (handed, handed.event_id)):
+    for envelope, canonical in ((direct, first.event_id), (handed, handed.event_id)):
         again = await _submit(door, envelope)
         rotated = await _submit(door, replace(envelope, event_id=event_id(
             envelope.source_key, key=KEY, key_version=2)))
         for _, repeat in (again, rotated):
             assert (repeat["outcome"], repeat["payload"]["event_id"]) == ("complete", canonical)
     rows = await _rows(door.store)
-    assert sorted(r["id"] for r in rows["events"]) == sorted([queued.event_id, handed.event_id])
+    assert sorted(r["id"] for r in rows["events"]) == sorted([direct.event_id, handed.event_id])
     assert [(r["event_id"], r["kind"]) for r in rows["work"]] == [
-        (queued.event_id, "ingest"), (handed.event_id, "ingest")]
+        (direct.event_id, "ingest"), (handed.event_id, "ingest")]
     assert len(rows["aliases"]) == 2
     by_id = {r["id"]: r for r in rows["events"]}
     assert (by_id[handed.event_id]["stream"], by_id[handed.event_id]["stream_id"]) == (
@@ -256,18 +255,7 @@ async def test_a_wrong_credential_is_refused_and_a_broken_event_is_set_aside(doo
     assert (await _rows(door.store))["events"] == []
 
 
-class _AckSpy:
-    """A Redis that records every acknowledgement it is asked for."""
-
-    def __init__(self) -> None:
-        self.acked: list[Any] = []
-
-    async def xack(self, *args: Any) -> int:
-        self.acked.append(args)
-        return 1
-
-
-async def test_the_discord_bridges_publisher_hands_over_without_redis_and_its_work_runs(
+async def test_the_discord_bridges_publisher_hands_over_over_intake_and_its_work_runs(
     door, harness, tmp_path,
 ) -> None:
     journal = Journal(tmp_path / "discord.journal")
@@ -288,9 +276,8 @@ async def test_the_discord_bridges_publisher_hands_over_without_redis_and_its_wo
         await producer.close()
     assert json.loads(producer.spool.position_path.read_text())["offset"] == 1
 
-    spy = _AckSpy()
     runner = WorkRunner(
-        store=door.store, redis=spy, ingest=harness.handler._dispatcher._ingest,
+        store=door.store, ingest=harness.handler._dispatcher._ingest,
         engagement=harness._engagement, slots=harness._engagement._slots,
         adapters={PLATFORM: harness.sink}, metrics=harness.metrics)
     work = await door.store.claim_next(owner="w-intake", lease_seconds=60)
@@ -300,4 +287,3 @@ async def test_the_discord_bridges_publisher_hands_over_without_redis_and_its_wo
         state = (await conn.execute(sa.select(BRIDGE_WORK.c.state).where(
             BRIDGE_WORK.c.id == work.id))).scalar_one()
     assert state not in ("pending", "running")
-    assert spy.acked == []

@@ -1042,11 +1042,13 @@ test('a reaction or revoke naming no target is dropped', () => {
 
 // -- The process as a whole ---------------------------------------------------
 
-/** What a bridge needs to start. Nothing listens at Redis, and the session was never paired. */
+/** What a bridge needs to start. Nothing listens at intake, and the session was never paired. */
 function settings(more = {}) {
   const kept = mkdtempSync(path.join(tmpdir(), 'bridge-start-'));
   return { PATH: process.env.PATH, NORA_BRIDGE_JOURNAL: path.join(kept, 'journal.jsonl'),
-    NORA_REDIS_URL: 'redis://127.0.0.1:1', NORA_BRIDGE_CORRELATION_KEY: '00'.repeat(32),
+    NORA_BRIDGE_INTAKE_URL: 'http://127.0.0.1:1',
+    NORA_BRIDGE_INTAKE_CREDENTIAL: `nora_service_${'b'.repeat(43)}`,
+    NORA_BRIDGE_CORRELATION_KEY: '00'.repeat(32),
     NORA_BRIDGE_ACCOUNT_KEY: 'acct-1', NORA_BRIDGE_PROJECTION_DIR: kept,
     NORA_BRIDGE_SESSION_DIR: path.join(kept, 'session'), ...more };
 }
@@ -1162,7 +1164,9 @@ function boot(t, accountKey, { session: paired }) {
   ], {
     env: {
       PATH: process.env.PATH, NORA_BRIDGE_ACCOUNT_KEY: accountKey,
-      NORA_BRIDGE_JOURNAL: path.join(root, 'journal.jsonl'), NORA_REDIS_URL: 'redis://127.0.0.1:1/0',
+      NORA_BRIDGE_JOURNAL: path.join(root, 'journal.jsonl'),
+      NORA_BRIDGE_INTAKE_URL: 'http://127.0.0.1:1',
+      NORA_BRIDGE_INTAKE_CREDENTIAL: `nora_service_${'b'.repeat(43)}`,
       NORA_BRIDGE_CORRELATION_KEY: '00'.repeat(32), NORA_BRIDGE_PROJECTION_DIR: root,
     },
   });

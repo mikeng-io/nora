@@ -24,6 +24,7 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
     from nora.domain.ports import PlatformIdentity
     from nora.platform.bridge.client import BridgeAdapter
     from nora.platform.signal.adapter import SignalAdapter
+    from nora.web.v1.services import issue_service_credential
 
     async def signal_down(self):
         raise RuntimeError("signal-cli unreachable")
@@ -32,7 +33,7 @@ async def test_a_degraded_signal_still_composes_with_another_platform_live(cfg, 
         return PlatformIdentity(platform="instagram", primary="18247361241432477")
 
     monkeypatch.setenv("INSTAGRAM_BRIDGE_CREDENTIAL", "generated-credential")
-    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
+    monkeypatch.setenv("INSTAGRAM_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
     monkeypatch.setattr(SignalAdapter, "resolve_identity", signal_down)
     monkeypatch.setattr(BridgeAdapter, "resolve_identity", instagram_up)
 
@@ -94,9 +95,11 @@ async def test_bridge_mode_without_a_credential_for_the_bridge_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     """Composition owns this check, BEFORE the registry: no adapter is built
     and no bridge is asked who Nora is."""
+    from nora.web.v1.services import issue_service_credential
+
     url, calls = await _self_counter(aiohttp_server)
     monkeypatch.delenv(cfg.platforms.signal.credential_env, raising=False)
-    monkeypatch.setenv(cfg.bridges.redis_url_env, "redis://127.0.0.1:1/0")
+    monkeypatch.setenv(cfg.platforms.signal.intake_recogniser_env, issue_service_credential()[1])
     with pytest.raises(StartupError, match=cfg.platforms.signal.credential_env):
         await build_dependencies(override_config(cfg, {
             "platforms.signal.mode": "bridge", "platforms.signal.base_url": url}))
@@ -108,10 +111,12 @@ async def test_one_credential_for_two_bridges_refuses_to_start(
         cfg, monkeypatch, aiohttp_server, other):
     """What one bridge was shown would open the other, or the audio controller. The settings are
     named, never the value."""
+    from nora.web.v1.services import issue_service_credential
+
     second = (cfg.platforms.telegram.credential_env if other == "telegram"
               else cfg.speech.tts.controller_credential_env)
     url, calls = await _self_counter(aiohttp_server)
-    monkeypatch.setenv(cfg.bridges.redis_url_env, "redis://127.0.0.1:1/0")
+    monkeypatch.setenv(cfg.platforms.signal.intake_recogniser_env, issue_service_credential()[1])
     for name in (cfg.platforms.signal.credential_env, second):
         monkeypatch.setenv(name, "the-same-made-up-one")
     with pytest.raises(StartupError) as refused:
@@ -123,12 +128,12 @@ async def test_one_credential_for_two_bridges_refuses_to_start(
     assert calls == []
 
 
-async def test_bridge_mode_without_a_redis_url_refuses_to_start(
+async def test_bridge_mode_without_an_intake_recogniser_refuses_to_start(
         cfg, monkeypatch, aiohttp_server):
     url, calls = await _self_counter(aiohttp_server)
     monkeypatch.setenv(cfg.platforms.signal.credential_env, "t")
-    monkeypatch.delenv(cfg.bridges.redis_url_env, raising=False)
-    with pytest.raises(StartupError, match=r"bridges\.redis_url_env"):
+    monkeypatch.delenv(cfg.platforms.signal.intake_recogniser_env, raising=False)
+    with pytest.raises(StartupError, match=cfg.platforms.signal.intake_recogniser_env):
         await build_dependencies(override_config(cfg, {
             "platforms.signal.mode": "bridge", "platforms.signal.base_url": url}))
     assert calls == []

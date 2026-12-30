@@ -2,10 +2,6 @@
 # What a machine of backend tests needs. No part uses another, so it waits only for the slowest.
 set -euo pipefail
 
-redis() {
-  bash scripts/install-redis.sh
-}
-
 drawing() {
   # Ubuntu's server is slow now and then, so only the machine whose tests draw a chart asks it.
   local found=0
@@ -48,7 +44,7 @@ images() {
   done
 }
 
-names=(redis drawing browser ory media images)
+names=(drawing browser ory media images)
 pids=()
 for name in "${names[@]}"; do
   # Each line is printed as it comes, so a part that hangs still shows how far it got.

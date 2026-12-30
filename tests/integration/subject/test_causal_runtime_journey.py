@@ -14,9 +14,9 @@ from jsonschema import validate
 from opentelemetry import trace
 
 from nora.__main__ import App
+from nora.app.bridge_reader import record_intake_event
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_ACTION, MESSAGES
-from nora.platform.bridge.queue import StreamProducer
 from nora.subject.environment import IsolatedServices
 from nora.subject.eval_evidence import RunEvidence, read_events, validate_events
 from nora.subject.journey import envelope, settled_event
@@ -112,27 +112,27 @@ async def test_real_app_bridge_admission_settles_before_cancellation(
         apps["platforms.signal.base_url"] = signal_actions(owners).app()
         apps["platforms.signal.base_url"].router.add_post("/api/v1/rpc", daemon.rpc)
     async with IsolatedServices(database_url=clean_pg_url,
-                                applications=apps, redis=True) as env:
+                                applications=apps) as env:
         subject = await obtain(replace(spec, environment=env))
         app = App(cfg=subject.cfg, deps=subject.deps)
         runtime = subject.deps.bridge_runtime
         owners["actions"] = action_records(runtime, env)
-        reader = runtime.readers[0]
+        account_key = runtime.accounts["signal"]
         engine = create_sql_engine(clean_pg_url)
         task = asyncio.create_task(app.run())
         try:
             async with asyncio.timeout(60):
-                while not await runtime.redis.exists(reader.stream):
+                while app._health_runner is None:
                     if task.done():
                         await task
                         pytest.fail("app stopped before bridge startup")
                     await asyncio.sleep(0.01)
             assert app._health_runner is not None
             assert not task.done()
-            incoming = envelope(reader, room, int(time.time() * 1000), tagged=tagged)
-            producer = StreamProducer(runtime.redis, reader.stream)
-            stream_id, canonical = await producer.enqueue(incoming)
-            assert canonical == incoming.event_id and stream_id
+            incoming = envelope(account_key, room, int(time.time() * 1000), tagged=tagged)
+            recorded_intake = await record_intake_event(runtime.store, incoming)
+            canonical = recorded_intake.event_id
+            assert canonical == incoming.event_id
             event, work = await settled_event(engine, canonical, task, cfg=subject.cfg)
             async with engine.connect() as conn:
                 recorded = (await conn.execute(sa.select(MESSAGES).where(

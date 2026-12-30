@@ -18,9 +18,8 @@ from . import files, model, neighbours
 from .docker import StepError, docker, inspect, labelled, named, of_service, server
 from .objects import Objects
 from .postgres import PER_AGENT, PROCESSES, Postgres, checked_with, new_password
-from .queue import SWITCH, Queue
 from .record import Installation, RefusedError, write_private
-from .release import Release, clear_unstarted, delivery, migrate, nora_at_database
+from .release import Release, delivery, migrate, nora_at_database
 
 OWNER = "nora_owner"
 _BEGIN = "# --- made by `nora instance`: the first agent's own logins ---"
@@ -79,8 +78,6 @@ def missing(home: Installation, *, more: int = 1) -> list[str]:
         left.append(f"{', '.join(ill)} is not well, or still starting")
     if postgres.room() < more * PER_AGENT:
         left.append("PostgreSQL allows too few connections")
-    if not server(home.project, "redis") or not Queue(home).shared():
-        left.append("Redis takes no other agent's users")
     if home.manifest and not neighbours.read_by_the_first(home):
         left.append("her public door cannot read who else is here")
     return left
@@ -97,7 +94,7 @@ This makes the first agent and its servers ready for others. It is done once:
                store, for with today's they could read any other agent. Her tables get an owner of
                their own, and from now on a release migrates as a step of its own. The lines are
                added to {home.root / '.env'}.
-  it stops     PostgreSQL and Redis start anew, for some seconds each. {last}
+  it stops     PostgreSQL starts anew, for some seconds. {last}
   if stopped   she runs on the old logins or the new ones. Run the same command again.
 """
 
@@ -105,26 +102,14 @@ This makes the first agent and its servers ready for others. It is done once:
 def refuse(home: Installation, release: Release) -> None:
     """Say whatever would stop it later, before anything is changed."""
     services = release.model["services"]
-    if "NORA_FILES_USER" not in json.dumps(services) or SWITCH not in json.dumps(services["redis"]):
+    if "NORA_FILES_USER" not in json.dumps(services):
         raise RefusedError("this release cannot make room for another agent: bring the "
                            "installation to a newer one first")
-    redis = inspect("container", Queue(home).container)[0]["Config"]
-    if redis["Image"] != services["redis"]["image"]:
-        raise RefusedError("Redis here is not the one of this release: bring it up to date first")
-    _refuse_old_messages(home)
     if not server(home.project, "nora"):
         raise RefusedError("the first agent does not run; start it first")
     if ill := _not_well(home):
         raise RefusedError(f"{', '.join(ill)} of the first agent is not well: mend that first")
     _refuse_lasting_passwords(home)
-
-
-def _refuse_old_messages(home: Installation) -> None:
-    """Made anew, a Redis that could not load its file brings back what earlier starts left out."""
-    if any("'user default off'" in " ".join(row["Config"]["Entrypoint"] or ())
-           for row in inspect("container", *_containers(home, "redis"))):
-        raise RefusedError("Redis here has no rights to load its own file: do the steps of "
-                           "docs/operations/bridge-operations.md for it first")
 
 
 def start_servers(home: Installation) -> None:
@@ -141,9 +126,8 @@ def prepare(home: Installation, release: Release) -> bool:
     postgres, objects = Postgres(home), Objects(home)
     lines = {**_logins(home, release, postgres), **_files_user(home, objects)}
     neighbours.tell_all(home)
-    _write_lines(home, {**lines, SWITCH: "1"})
+    _write_lines(home, lines)
     _make_room(postgres)
-    _open_redis(home)
     if not home.manifest and _behind(home):
         bring_up_first(home, release)
     elif not _behind(home):
@@ -235,37 +219,6 @@ def _answers(postgres: Postgres) -> None:
         else:
             return
     raise StepError("PostgreSQL does not come back")
-
-
-def _open_redis(home: Installation) -> None:
-    """Start Redis with the part of its start that reads the others' users (docker-compose.yml)."""
-    clear_unstarted(home.project, ["redis"])
-    if (runs := server(home.project, "redis")) and _opened(home, 1):
-        return
-    _refuse_old_messages(home)
-    if runs:
-        Queue(home).make_keeper()
-    whole = _resolved(home)
-    alone: dict[str, Any] = {
-        part: whole[part] for part in ("name", "networks", "volumes") if part in whole}
-    alone["services"] = {"redis": whole["services"]["redis"]}
-    docker("compose", "-p", home.project, "--project-directory", str(home.root), "-f", "-",
-           "up", "-d", "--no-deps", "--no-build", "--pull", "never", "--force-recreate", "redis",
-           step="start Redis anew", log=home.control / "failed", given=json.dumps(alone),
-           env=_environment(home))
-    if not _opened(home, 60):
-        raise StepError("Redis does not come back")
-
-
-def _opened(home: Installation, tries: int) -> bool:
-    for _ in range(tries):
-        try:
-            if Queue(home).shared():
-                return True
-        except (StepError, RefusedError):
-            pass  # it is not up yet
-        time.sleep(1)
-    return False
 
 
 def bring_up_first(home: Installation, release: Release) -> None:

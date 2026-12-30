@@ -72,7 +72,6 @@ from nora.testing.social_actions import (
     InMemoryActStore,
 )
 from nora.testing.social_stream import FakeSocialSource
-from nora.testing.stream_redis import FakeStreamRedis
 from nora.testing.summons_ledger import InMemorySummonsLedger
 
 __all__ = [
@@ -123,7 +122,6 @@ __all__ = [
     "FakeSocialSource",
     "FakeSocialSubjectIndex",
     "FakeSteamPresenceProvider",
-    "FakeStreamRedis",
     "FakeToolCallLogStore",
     "FakeTranscriber",
     "FakeVideoReadingStore",

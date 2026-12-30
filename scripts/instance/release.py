@@ -13,7 +13,6 @@ from typing import Any
 from . import files, model
 from .docker import StepError, docker, inspect, labelled, server
 from .postgres import Postgres
-from .queue import Queue
 from .record import LABEL, Agent, Installation, RefusedError, write_private
 
 try:
@@ -41,10 +40,6 @@ class Release:
         return self.model["services"]["nora"]["image"]
 
     @property
-    def redis_start(self) -> str:
-        return self.model["services"]["redis"]["entrypoint"][-1]
-
-    @property
     def called(self) -> str:
         """What tells one release from another: the images, for a build on this host has no name."""
         if self.home.manifest:
@@ -66,14 +61,8 @@ def bring_up(agent: Agent, release: Release) -> None:
     log = agent.home.control / "failed"
     files.write_seed(agent, release.image)
     files.let_nora_read(agent, release.image)
-    if not Queue(agent.home).shared():
-        raise RefusedError("Redis takes no other agent's users: `nora instance prepare` repairs it")
     model.make_networks(agent)
     Postgres(agent.home).close_all()  # a database made or restored since lets everybody in
-    kept = files.secrets_of(agent)
-    Queue(agent.home).allow(agent, {
-        role: kept[f"NORA_REDIS_{role.upper()}_PASSWORD"]
-        for role in ("producer", "consumer", "inspector")}, release.redis_start)
     rendered = model.render(release.model, agent, networks=model.present(agent),
                             named=_named_credentials(agent), settings=_state_of_files(agent))
     write_private(made / "compose.json", json.dumps(rendered, indent=1))

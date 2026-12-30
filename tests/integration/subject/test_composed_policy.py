@@ -81,7 +81,7 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
         return deps
 
     monkeypatch.setattr(module, "build_dependencies", observe)
-    environment = IsolatedServices(database_url=clean_pg_url, applications=apps, redis=True)
+    environment = IsolatedServices(database_url=clean_pg_url, applications=apps)
     instant = datetime(2026, 1, 1, tzinfo=UTC)
     if restored:
         engine = create_sql_engine(clean_pg_url)

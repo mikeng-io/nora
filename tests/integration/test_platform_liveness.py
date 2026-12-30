@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.__main__ import _listen_when_live
 from nora.app import runtime
-from nora.app.bridge_queue import StreamReader, WorkRunner
+from nora.app.bridge_queue import WorkRunner
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import PlatformIdentity, ReactionResult, SendResult
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -92,29 +92,6 @@ async def _bridge(aiohttp_server):
     return str(server.make_url("")).rstrip("/"), bridge.actions
 
 
-class _CountingRedis:
-    """Every stream call the reader makes is counted by name; the first call
-    runs `on_first` (the ordering probe) and then stops the reader."""
-
-    def __init__(self, on_first=None) -> None:
-        self.calls: list[str] = []
-        self._on_first = on_first
-
-    def __getattr__(self, name):
-        async def call(*args, **kwargs):
-            self.calls.append(name)
-            if self._on_first is not None and len(self.calls) == 1:
-                self._on_first()
-            raise asyncio.CancelledError
-        return call
-
-
-class _ElectedStore:
-    @contextlib.asynccontextmanager
-    async def advisory_lock(self, namespace, key):
-        yield True
-
-
 async def _settle() -> None:
     for _ in range(10):
         await asyncio.sleep(0)
@@ -177,7 +154,7 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     for adapter in (bridge_root, discord_bridge):
         await adapter.close()
 
-    # ---- inbound: listener, stream reader, work claim -------------------
+    # ---- inbound: listener, work claim ----------------------------------
     fake = FakePlatformAdapter(identities=[RuntimeError("logged out"), IDENTITY])
     registry = AdapterRegistry(adapters={"telegram": fake})
     fake.degrade("logged out")
@@ -185,10 +162,6 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
     listen = asyncio.ensure_future(runtime.supervise_adapter(runtime.SupervisedAdapter(
         platform="telegram", listen=functools.partial(
             _listen_when_live, registry, fake, {"on_message": _ignore})), metrics))
-    redis = _CountingRedis()
-    reader = asyncio.ensure_future(StreamReader(
-        platform="telegram", account_key="a", redis=redis, store=_ElectedStore(),
-        wait_live=functools.partial(registry.wait_live, "telegram")).run())
 
     engine = create_async_engine(clean_pg_url)
     store = SqlBridgeStore(engine)
@@ -196,25 +169,22 @@ async def test_a_degraded_platform_hears_and_sends_nothing_until_promoted(
         await conn.execute(sa.insert(BRIDGE_WORK).values(
             kind="stimulus", ordinal=0, platform="telegram", account_key="a",
             conversation_id="g/1", payload={}))
-    runner = WorkRunner(store=store, redis=None, ingest=None, engagement=None,
+    runner = WorkRunner(store=store, ingest=None, engagement=None,
                         slots=None, adapters={},
                         live_platforms=registry.live_platforms)
     try:
         await _settle()
         assert fake.listen_calls == 0
-        assert redis.calls == [], "no XAUTOCLAIM, no XREADGROUP while degraded"
         assert await runner._claim_next(frozenset({"stimulus"})) is None
 
         await registry.recover("telegram", sleep=_no_wait)
         await _settle()
         assert fake.listen_calls == 1
-        assert redis.calls, "the reader made its first stream call once live"
         work = await runner._claim_next(frozenset({"stimulus"}))
         assert work is not None and work.platform == "telegram"
     finally:
         listen.cancel()
-        reader.cancel()
-        await asyncio.gather(listen, reader, return_exceptions=True)
+        await asyncio.gather(listen, return_exceptions=True)
         await engine.dispose()
 
 

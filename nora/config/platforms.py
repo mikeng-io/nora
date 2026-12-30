@@ -19,6 +19,7 @@ class TelegramPlatformConfig(BaseModel):
     mode: Literal["bridge"] = "bridge"
     account_key: str = "default"
     credential_env: str = "TELEGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
+    intake_recogniser_env: str = "TELEGRAM_BRIDGE_INTAKE_RECOGNISER"
     webhook: bool = False
     bot_token_env: str = "TELEGRAM_BOT_TOKEN"  # noqa: S105 — names a variable, not a secret
     webhook_secret_env: str = "TELEGRAM_WEBHOOK_SECRET"  # noqa: S105 — names a variable
@@ -43,20 +44,20 @@ class SignalPlatformConfig(BaseModel):
     account: str
     # "direct" (default): base_url is signal-cli's JSON-RPC/HTTP daemon.
     # "bridge": base_url is the standalone signal-bridge's action API —
-    # inbound then arrives over Redis Streams, not SSE (docs/design/platform/).
+    # inbound then arrives over Nora's private door `intake`, not SSE (docs/design/platform/).
     mode: Literal["direct", "bridge"] = "direct"
-    # The stream's account leg: an explicit opaque key, NOT derived from the
-    # registered number — it must equal signal-bridge's NORA_BRIDGE_ACCOUNT_KEY
-    # or the reader and producer name different streams.
+    # The account leg: an explicit opaque key, NOT derived from the registered
+    # number — it must equal signal-bridge's NORA_BRIDGE_ACCOUNT_KEY.
     account_key: str = "default"
     credential_env: str = "SIGNAL_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
+    intake_recogniser_env: str = "SIGNAL_BRIDGE_INTAKE_RECOGNISER"
     # Resolve Nora's ID per platform: no single configured ID identifies her across networks.
     enabled: bool
 
 
 class DiscordPlatformConfig(BaseModel):
     """Direct mode uses Discord's own endpoints. Bridge mode delegates Gateway
-    ownership and consumes Redis events."""
+    ownership and posts inbound events through `intake`."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -67,6 +68,7 @@ class DiscordPlatformConfig(BaseModel):
     base_url: str = "http://discord-bridge:18093"
     account_key: str = "default"
     credential_env: str = "DISCORD_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
+    intake_recogniser_env: str = "DISCORD_BRIDGE_INTAKE_RECOGNISER"
 
 
 class WhatsAppPlatformConfig(BaseModel):
@@ -80,6 +82,7 @@ class WhatsAppPlatformConfig(BaseModel):
     mode: BridgeOnly = "bridge"
     account_key: str = "default"
     credential_env: str = "WHATSAPP_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
+    intake_recogniser_env: str = "WHATSAPP_BRIDGE_INTAKE_RECOGNISER"
 
 
 class InstagramPlatformConfig(BaseModel):
@@ -93,15 +96,14 @@ class InstagramPlatformConfig(BaseModel):
     mode: BridgeOnly = "bridge"
     account_key: str = "default"
     credential_env: str = "INSTAGRAM_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
+    intake_recogniser_env: str = "INSTAGRAM_BRIDGE_INTAKE_RECOGNISER"
 
 
 class BridgesConfig(BaseModel):
-    """Bridge mode requires the shared Redis stream. Name its environment variable
-    here to keep credentials out of config."""
+    """Durable bridge work queue settings."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    redis_url_env: str = "NORA_REDIS_URL"
     lease_seconds: int = 300
 
 

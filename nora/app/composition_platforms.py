@@ -12,7 +12,12 @@ from typing import Any
 import nora.memory as memory
 import nora.people as people_area
 from nora.agent.room import Room
-from nora.app.bridge_endpoints import bridge_endpoint, shared_by_bridges, unknown_to_bridges
+from nora.app.bridge_endpoints import (
+    bridge_endpoint,
+    shared_by_bridges,
+    unknown_intake_bridges,
+    unknown_to_bridges,
+)
 from nora.app.composition_helpers import _presence_reader
 from nora.app.connecting import up_unless_set_aside
 from nora.app.startup import StartupError
@@ -183,7 +188,7 @@ async def adapters(
     voice_guild_ids: Any, voice_hub: Any, engine: Any,
     owner: Any = None, signal_consent: Any = None, access: Any = None, loops: bool = True,
 ) -> AdaptersWiring:
-    # Bridge misconfiguration (no bearer, no Redis URL) is refused before any
+    # Bridge misconfiguration (no bearer, no intake recogniser) is refused before any
     # adapter exists: a retry cannot cure it, so it never reaches the registry,
     # where an identity failure only degrades one platform (platform-liveness.md).
     bridged = bridge_platforms(cfg.platforms)
@@ -197,10 +202,9 @@ async def adapters(
         if shared := shared_by_bridges(cfg):
             raise StartupError(f"{', '.join(shared)} hold one credential: each bridge needs its "
                                "own, as `nora auth service` prints one")
-        if loops and not cfg.credentials.get(cfg.bridges.redis_url_env, ""):
+        if loops and (missing_intake := unknown_intake_bridges(cfg, bridged)):
             raise StartupError(
-                f"bridge mode is enabled for {bridged} but "
-                f"${cfg.bridges.redis_url_env} (bridges.redis_url_env) is not "
+                f"bridge mode is enabled for {bridged} but {', '.join(missing_intake)} is not "
                 "set — refusing to start deaf"
             )
     scope = engine.get_execution_options()["item_registration"].scope

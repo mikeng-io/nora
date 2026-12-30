@@ -55,14 +55,14 @@ _HANDOFF = {
 async def test_a_turn_saved_before_the_upgrade_is_answered(bridge, harness_factory):
     h = await harness_factory(script=[ScriptedTurn(
         tool_calls=[("message_send", {"text": "late reply"})], final_text="late reply")])
-    store, redis, _ = bridge
+    store = bridge
     async with store._engine.begin() as conn:
         await conn.execute(sa.insert(BRIDGE_WORK).values(
             kind="turn", ordinal=1, platform=PLATFORM, account_key=ACCOUNT,
             conversation_id=CONV, payload=_TURN,
         ))
     turn = await store.claim_next(owner="w-test", lease_seconds=60)
-    await _runner(store, redis, h)._execute(turn)
+    await _runner(store, h)._execute(turn)
     await h.drain()
     [row] = await _work_rows(store, kind="turn")
     assert (row["state"], h.sink.texts) == ("done", ["late reply"])
@@ -70,13 +70,13 @@ async def test_a_turn_saved_before_the_upgrade_is_answered(bridge, harness_facto
 
 async def test_an_ingest_recorded_before_the_upgrade_still_owes_its_turn(bridge, harness):
     """The stop fell between the recorded message and its turn."""
-    store, redis, stream = bridge
+    store = bridge
     env = _envelope("nora say something", 1000)
-    await _register_event(store, redis, stream, env)
+    await _register_event(store, env)
     async with store._engine.begin() as conn:
         await store.patch_event(conn, env.event_id, {"message_row_id": 1, "handoff": _HANDOFF})
     work = await store.claim_next(owner="w-test", lease_seconds=60)
-    await _runner(store, redis, harness)._execute(work)
+    await _runner(store, harness)._execute(work)
     [ingest] = await _work_rows(store, kind="ingest")
     [turn] = await _work_rows(store, kind="turn")
     assert (ingest["state"], turn["state"]) == ("done", "pending")

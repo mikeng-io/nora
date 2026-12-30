@@ -178,6 +178,7 @@
 | adr | [adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md](adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md) | An agent is an instance with a database, a sign-in and processes of its own; one host may hold several |
 | adr | [adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md](adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md) | Settings, rooms and outside credentials live in Nora's database and are changed while she runs |
 | adr | [adr/0055-everything-is-read-on-one-path-with-clearance-in-front.md](adr/0055-everything-is-read-on-one-path-with-clearance-in-front.md) | Everything Nora holds is read on one path, with Clearance in front of the search and asked again after it |
+| adr | [adr/0056-remove-redis-and-use-postgres-and-intake.md](adr/0056-remove-redis-and-use-postgres-and-intake.md) | Nora removes Redis and hands bridge events over through intake and dispatches computer work from PostgreSQL |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
 | guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |

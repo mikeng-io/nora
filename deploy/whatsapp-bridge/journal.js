@@ -147,11 +147,14 @@ export class Journal {
   plan(records) {
     const enqueued = new Map();
     const receipted = new Set();
+    const setAside = new Set();
     for (const r of records) {
       const e = r && r.enqueued && r.enqueued.event_id;
       if (typeof e === 'string') enqueued.set(e, r.enqueued);
       const d = r && r.receipted && r.receipted.event_id;
       if (typeof d === 'string') receipted.add(d);
+      const s = r && r.set_aside && r.set_aside.event_id;
+      if (typeof s === 'string') setAside.add(s);
     }
     const work = [];
     let pendingEnqueues = 0;
@@ -159,6 +162,7 @@ export class Journal {
     for (const r of records) {
       if (!r || !r.envelope) continue;
       const id = r.envelope.event_id;
+      if (setAside.has(id)) continue;
       const mark = enqueued.get(id) || null;
       const owesEnqueue = !mark;
       const owesReceipt = !!r.react && !receipted.has(id);

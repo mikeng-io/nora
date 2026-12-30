@@ -9,10 +9,10 @@ from typing import Any
 import pytest
 
 from nora.app.api import build_private_door, private_routes
-from nora.app.bridge_queue import BridgeRuntime, StreamReader
+from nora.app.bridge_queue import BridgeRuntime
 from nora.app.queues_api import queues_route
 from nora.obs.metrics import Metrics
-from nora.platform.bridge.inspection import QueueInspection, QueueInspector, StreamSnapshot
+from nora.platform.bridge.inspection import QueueInspection, QueueInspector
 from nora.platform.registry import AdapterRegistry
 
 TOKEN = "synthetic-operator-token-queues"  # noqa: S105 — synthetic test fixture
@@ -21,9 +21,9 @@ ACCOUNT = "synthetic-account-handle"
 LIST = "/v1/system/queues"
 
 
-class _DeadRedis:
-    async def time(self) -> Any:
-        raise ConnectionError("synthetic-redis-down")
+class _DeadEngine:
+    def connect(self) -> Any:
+        raise ConnectionError("synthetic-db-down")
 
 
 class _FixedInspector:
@@ -32,38 +32,23 @@ class _FixedInspector:
     def __init__(self, readings: dict[str, QueueInspection]) -> None:
         self.readings = readings
 
-    async def inspect(self, streams: Any, *, platform: str = "") -> QueueInspection:
+    async def inspect(self, platform: str = "") -> QueueInspection:
         return self.readings[platform]
 
 
-def _reading(
-    *, waiting: int | None = 0, db_status: str = "ok", error: str | None = None,
-    truncated: bool = False, coherent: bool = True,
-) -> QueueInspection:
+def _reading(*, db_status: str = "ok") -> QueueInspection:
     """A reading as the inspector builds it: a degraded one keeps empty mappings."""
-    stream = StreamSnapshot(
-        stream=f"nq:in:x:{ACCOUNT}", waiting=None if error else waiting,
-        waiting_oldest_ms=1500 if waiting and not error else None,
-        pending=None if error else 0, truncated=truncated, error=error, coherent=coherent,
-    )
     return QueueInspection(
-        status=(
-            "ok" if coherent and not (error or truncated) and db_status == "ok"
-            else "unavailable"
-        ),
-        platform="x", db_status=db_status, streams=(stream,),
+        status="ok" if db_status == "ok" else "unavailable",
+        platform="x", db_status=db_status,
         deferred={"pending": 2} if db_status == "ok" else {},
         uncertain_actions=0 if db_status == "ok" else None,
     )
 
 
 def _runtime(inspector: Any, *platforms: str) -> BridgeRuntime:
-    readers = [
-        StreamReader(platform=p, account_key=ACCOUNT, redis=None, store=None)
-        for p in platforms
-    ]
     return BridgeRuntime(
-        redis=None, store=None, readers=readers, runner=None, inspector=inspector,
+        store=None, runner=None, accounts=dict.fromkeys(platforms, ACCOUNT), inspector=inspector,
     )
 
 
@@ -96,41 +81,29 @@ async def test_an_unmeasured_section_is_unavailable_and_never_reads_as_empty(
     aiohttp_client: Any,
 ) -> None:
     inspector = _FixedInspector({
-        "signal": _reading(waiting=3, db_status="unavailable"),
-        "discord": _reading(error="ConnectionError"),
-        "whatsapp": _reading(truncated=True, db_status="skipped"),
-        "telegram": _reading(waiting=4, coherent=False),
+        "signal": _reading(db_status="unavailable"),
+        "discord": _reading(db_status="ok"),
+        "whatsapp": _reading(db_status="skipped"),
     })
     client = await _client(
-        aiohttp_client, _runtime(inspector, "signal", "discord", "whatsapp", "telegram"),
+        aiohttp_client, _runtime(inspector, "signal", "discord", "whatsapp"),
     )
 
     status, body = await _read(client)
 
     assert (status, body["outcome"], body["from"]["complete"]) == (200, "ok", False)
     assert body["from"]["failed"] == [
-        "bridge.queues.discord.inbound", "bridge.queues.signal.work",
-        "bridge.queues.telegram.inbound",
-        "bridge.queues.whatsapp.inbound", "bridge.queues.whatsapp.work",
+        "bridge.queues.signal.work",
+        "bridge.queues.whatsapp.work",
     ]
     items = {item["id"]: item for item in body["payload"]["items"]}
     unmeasured_work = {
         "state": "unavailable", "deferred": None, "retained": None,
         "uncertain_actions": None, "oldest_due_seconds": None,
     }
-    unmeasured_inbound = {
-        "state": "unavailable", "waiting": None, "waiting_oldest_seconds": None,
-        "pending": None, "pending_oldest_seconds": None,
-    }
-    assert items["signal"]["work"] == unmeasured_work
-    assert (items["signal"]["inbound"]["waiting"],
-            items["signal"]["inbound"]["waiting_oldest_seconds"]) == (3, 1.5)
-    assert items["discord"]["inbound"] == unmeasured_inbound
+    assert items["signal"] == {"id": "signal", "work": unmeasured_work}
     assert items["discord"]["work"]["deferred"] == {"pending": 2}
-    assert items["telegram"]["inbound"] == unmeasured_inbound
-    assert items["whatsapp"] == {
-        "id": "whatsapp", "inbound": unmeasured_inbound, "work": unmeasured_work,
-    }
+    assert items["whatsapp"] == {"id": "whatsapp", "work": unmeasured_work}
     one_status, one = await _read(client, f"{LIST}/whatsapp")
     assert (one_status, one["outcome"], one["payload"]) == (503, "unavailable", None)
 
@@ -144,18 +117,18 @@ async def test_a_measured_zero_is_ok_and_an_unknown_platform_is_nothing_found(
 
     _, body = await _read(client)
     assert body["from"]["complete"] is True
-    assert body["payload"]["items"][0]["inbound"]["waiting"] == 0
+    assert body["payload"]["items"][0]["work"]["uncertain_actions"] == 0
     _, one = await _read(client, f"{LIST}/signal")
     assert (one["outcome"], one["payload"]["work"]["state"]) == ("ok", "ok")
     _, missing = await _read(client, f"{LIST}/instagram")
     assert (missing["outcome"], missing["payload"]) == ("nothing_found", None)
 
 
-@pytest.mark.parametrize("wiring", ["no-inspector", "dead-redis"])
+@pytest.mark.parametrize("wiring", ["no-inspector", "dead-db"])
 async def test_nothing_measured_at_all_is_unavailable(aiohttp_client: Any, wiring: str) -> None:
     runtime = {
         "no-inspector": _runtime(None, "signal"),
-        "dead-redis": _runtime(QueueInspector(_DeadRedis()), "signal"),
+        "dead-db": _runtime(QueueInspector(engine=_DeadEngine()), "signal"),
     }[wiring]
     client = await _client(aiohttp_client, runtime)
 

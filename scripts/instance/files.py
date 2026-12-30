@@ -12,7 +12,6 @@ from typing import Any
 from .docker import docker, server
 from .model import seed_file
 from .postgres import new_password, owner, reader
-from .queue import ROLES
 from .record import Agent, RefusedError, write_private
 
 #: Made in the release's own image, for only it knows their form.
@@ -82,8 +81,8 @@ def make_secrets(agent: Agent, image: str) -> dict[str, str]:
     """Every inside secret of the agent, each made once and kept."""
     kept = secrets_of(agent)
     wanted = [f"{platform.upper()}_BRIDGE_{kind}" for platform in agent.platforms
-              for kind in ("", "PROJECTION_") if f"{platform.upper()}_BRIDGE_{kind}CREDENTIAL"
-              not in kept]
+              for kind in ("", "PROJECTION_", "INTAKE_")
+              if f"{platform.upper()}_BRIDGE_{kind}CREDENTIAL" not in kept]
     made: dict[str, str] = {}
     if wanted or "MEDIA_ENCRYPTION_KEY" not in kept:
         answer = json.loads(in_image(image, "-c", _IN_THE_IMAGE, str(len(wanted)),
@@ -91,7 +90,6 @@ def make_secrets(agent: Agent, image: str) -> dict[str, str]:
         for name, (credential, recogniser) in zip(wanted, answer["pairs"], strict=True):
             made |= {f"{name}CREDENTIAL": credential, f"{name}RECOGNISER": recogniser}
         made.setdefault("MEDIA_ENCRYPTION_KEY", answer["media"])
-    made |= {f"NORA_REDIS_{role.upper()}_PASSWORD": new_password() for role in ROLES}
     made |= {name: new_password()[:length] for name, length in _ORY_SECRETS.items()}
     made |= {f"{platform.upper()}_BRIDGE_ACCOUNT_KEY": f"{platform}-{agent.name}"
              for platform in agent.platforms}
@@ -193,6 +191,46 @@ def write_settings(agent: Agent, public_key: str, called: str) -> None:
         write_private(path, told)
 
 
+_SETTINGS_STATIC = """\
+[llm]
+max_tokens = 2000
+temperature = 0.7
+timeout_seconds = 360
+
+[llm.limits]
+turns = 20
+total_tokens = 1024000
+output_tokens = 12000
+
+[engagement]
+policy = "trigger_text"
+"""
+
+_SETTINGS_STORE_OBS = """\
+[store]
+data_dir = "/app/data"
+migrate_at_start = false
+max_per_conversation = 500
+context_window = 40
+
+[obs.logging]
+level = "INFO"
+format = "json"
+
+[obs.metrics]
+port = 9100
+
+[obs.tracing]
+enabled = false
+exporter = "file"
+endpoint = ""
+
+[evals.langfuse]
+enabled = false
+host = "http://127.0.0.1:3100"
+"""
+
+
 def settings(agent: Agent, public_key: str, called: str) -> str:
     """Only what has no default, or not this one. The release's own check says what is missing."""
     first = toml(agent.home.root / "config.toml").get("doctrine", {})
@@ -221,51 +259,18 @@ account = ""
 account_key = "signal-{agent.name}"
 credential_env = "SIGNAL_BRIDGE_CREDENTIAL"
 
-[llm]
-max_tokens = 2000
-temperature = 0.7
-timeout_seconds = 360
-
-[llm.limits]
-turns = 20
-total_tokens = 1024000
-output_tokens = 12000
-
-[engagement]
-policy = "trigger_text"
-
+{_SETTINGS_STATIC}
 [engagement.trigger]
 text = {in_toml(called.lower())}
 min_interval_seconds = 5
 
-[store]
-data_dir = "/app/data"
-migrate_at_start = false
-max_per_conversation = 500
-context_window = 40
-
+{_SETTINGS_STORE_OBS}
 [doctrine]
 dir = "nora/doctrine"
 reload = "mtime"
 strict = true
 language_hint = {language}
 canary = "{new_password()}"
-
-[obs.logging]
-level = "INFO"
-format = "json"
-
-[obs.metrics]
-port = 9100
-
-[obs.tracing]
-enabled = false
-exporter = "file"
-endpoint = ""
-
-[evals.langfuse]
-enabled = false
-host = "http://127.0.0.1:3100"
 
 [identity]
 backend = "managed"
@@ -277,6 +282,9 @@ kratos_public_url = "http://kratos:4433"
 keto_read_url = "http://keto:4466"
 keto_write_url = "http://keto:4467"
 {issuer[1] if agent.secure else ''}
+[api]
+private_host = "0.0.0.0"
+
 [api.public]
 enabled = true
 portal_origin = "{agent.address}"

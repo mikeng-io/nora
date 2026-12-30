@@ -23,8 +23,6 @@ from nora.platform.bridge.clearing import (
     Clearing,
     clearing_of,
     finished_by_intake,
-    finished_by_queue,
-    is_finished,
 )
 from nora.platform.bridge.envelope import Envelope, canonical_digest
 from nora.platform.bridge.intake import IntakeProducer, IntakeSpool
@@ -52,37 +50,42 @@ async def _until(true: Callable[[], bool]) -> None:
     raise AssertionError("it never came to that")
 
 
-class _Queue:
-    """What Redis answers, by a source's name; `sent` is what was handed over to it."""
+class _Store:
+    def __init__(self, *unfinished: str) -> None:
+        self.unfinished = frozenset(canonical_digest(f"source {name}") for name in unfinished)
+        self.away = False
 
-    def __init__(self, entries: dict[str, str | None] | None = None, *, given: str = "50-0",
-                 waiting: tuple[str, ...] = ()) -> None:
-        self.entries, self.given, self.waiting = entries or {}, given, waiting
+    async def unfinished_sources(self, *, platform: str, account_key: str) -> frozenset[str]:
+        assert (platform, account_key) == ("signal", "example")
+        if self.away:
+            raise ConnectionError
+        return self.unfinished
+
+
+class _Intake(IntakeProducer):
+    def __init__(self, spool: IntakeSpool) -> None:
+        super().__init__(url="http://nora.invalid", credential="", spool=spool)
         self.sent: list[str] = []
         self.away = False
 
-    async def reached(self) -> tuple[str, frozenset[str]]:
+    async def hand_over(self, envelope: Envelope) -> str:
         if self.away:
             raise ConnectionError
-        return self.given, frozenset(self.waiting)
-
-    async def entries_of(self, sources: list[str]) -> list[str | None]:
-        return [self.entries.get(source.removeprefix("source ")) for source in sources]
-
-    async def enqueue(self, envelope: Envelope) -> tuple[str, str]:
         self.sent.append(envelope.event_id)
-        return "1-0", envelope.event_id
+        return envelope.event_id
 
 
 class _World:
-    """A journal, its folder and a publisher that has handed over all that lies there."""
+    """A journal, its folder and a publisher that hands over through `intake`."""
 
-    def __init__(self, folder: Path, queue: _Queue) -> None:
-        self.path, self.files, self.queue = folder / "journal" / "j.jsonl", folder / "files", queue
+    def __init__(self, folder: Path, store: _Store | None = None) -> None:
+        self.path, self.files = folder / "journal" / "j.jsonl", folder / "files"
+        self.store = store or _Store()
         self.files.mkdir(parents=True)
         self.path.parent.mkdir()
         self.journal = Journal(self.path)
-        self.publisher = JournalPublisher(journal=self.journal, producer=queue)  # type: ignore[arg-type]
+        self.producer = _Intake(IntakeSpool(self.path.with_name("j.intake")))
+        self.publisher = JournalPublisher(journal=self.journal, producer=self.producer)
 
     def file(self, name: str, *, days: float) -> Path:
         path = self.files / name
@@ -92,10 +95,19 @@ class _World:
         return path
 
     def clearing(self, **other: Any) -> Clearing:
-        return Clearing(**{
-            "journal": self.journal, "journal_path": self.path, "publisher": self.publisher,
-            "finished": finished_by_queue(self.queue), "folders": (self.files,),  # type: ignore[arg-type]
-            "now": lambda: NOW, **other})
+        if "finished" in other:
+            return Clearing(**{
+                "journal": self.journal, "journal_path": self.path, "publisher": self.publisher,
+                "folders": (self.files,), "now": lambda: NOW, **other})
+        sleep = other.pop("sleep", None)
+        clearing = clearing_of(
+            journal=self.journal, journal_path=self.path, publisher=self.publisher,
+            producer=self.producer, store=self.store, folders=(self.files,),  # type: ignore[arg-type]
+            **other)
+        clearing._now = lambda: NOW
+        if sleep is not None:
+            clearing._sleep = sleep
+        return clearing
 
     def allow(self) -> None:
         (self.path.parent / ALLOWED).touch()
@@ -116,21 +128,15 @@ class _World:
 
 @pytest.fixture
 def world(tmp_path) -> _World:
-    return _World(tmp_path, _Queue({"old": "10-0", "new": "40-0"}))
-
-
-@pytest.mark.parametrize("case", CASES["finished"], ids=lambda case: str(case))
-def test_an_entry_is_finished_only_when_it_was_given_and_waits_no_more(case) -> None:
-    assert is_finished(case["entry"], case["given"], case["waiting"]) is case["finished"]
+    return _World(tmp_path)
 
 
 async def test_only_what_is_old_and_finished_goes_with_the_files_nothing_else_names(
         tmp_path, caplog) -> None:
     case = CASES["clearing"]
-    world = _World(tmp_path, _Queue(
-        {line["id"]: line["entry"] for line in case["lines"] if "id" in line},
-        given=case["given"], waiting=tuple(case["waiting"])))
+    world = _World(tmp_path, _Store(*case["unfinished"]))
     files = {}
+    blocked = {line["id"] for line in case["lines"] if "id" in line and not line["handed"]}
     for line in case["lines"]:
         if "id" in line:
             name = f"file-of-{line['id']}"
@@ -142,16 +148,27 @@ async def test_only_what_is_old_and_finished_goes_with_the_files_nothing_else_na
                 "received_ms": int((NOW - line["days"] * DAY_SECONDS) * 1000)}})
     for other in case["other_files"]:
         files[other["name"]] = other["goes"], world.file(other["name"], days=other["days"])
+    # Stop the producer at the first unhanded entry so the publisher runs and services `shorten`
+    # while leaving `not-handed-old` past the publisher's offset.
+    real_hand_over = world.producer.hand_over
+
+    async def gated_hand_over(envelope: Envelope) -> str:
+        if envelope.event_id in blocked:
+            raise ConnectionError("not handed over yet")
+        return await real_hand_over(envelope)
+
+    world.producer.hand_over = gated_hand_over  # type: ignore[method-assign]
     world.allow()
     with caplog.at_level(logging.INFO):
         async with world.publishing():
+            await _until(lambda: len(world.producer.sent) == 2)
             assert await world.clearing().once()
     assert world.names() == [
         line["id"] for line in case["lines"] if "id" in line and not line["goes"]]
     assert sum("ambiguous" in r for r in world.journal.recover()) == 1
     assert {name for name, (_, path) in files.items() if not path.exists()} == {
         name for name, (goes, _) in files.items() if goes}
-    assert f"{case['unfinished']} arrivals older than seven days stay" in caplog.text
+    assert f"{case['unfinished_count']} arrivals older than seven days stay" in caplog.text
 
 
 async def test_the_first_clearing_of_an_installation_says_what_it_would_take_and_waits(
@@ -162,6 +179,7 @@ async def test_the_first_clearing_of_an_installation_says_what_it_would_take_and
     before = world.path.read_bytes()
     clearing = world.clearing()
     async with world.publishing():
+        await _until(lambda: world.producer.sent == ["old"])
         assert not await clearing.once()
         assert not await clearing.once()
         assert world.path.read_bytes() == before
@@ -182,6 +200,7 @@ async def test_a_new_installation_clears_by_itself(world) -> None:
     clearing = world.clearing()
     world.journal.append({"envelope": _envelope("old", days=9)})
     async with world.publishing():
+        await _until(lambda: world.producer.sent == ["old"])
         assert await clearing.once()
         assert await world.clearing().once()
     assert world.names() == []
@@ -195,32 +214,35 @@ async def test_an_installation_that_holds_anything_is_not_new(world, held) -> No
     else:
         world.journal.append({"envelope": _envelope("old", days=9)})
     async with world.publishing():
+        if held == "a line":
+            await _until(lambda: world.producer.sent == ["old"])
         assert not await world.clearing().once()
 
 
-async def test_while_the_queue_is_away_nothing_goes_and_the_bridge_goes_on(
+async def test_while_the_store_is_away_nothing_goes_and_the_bridge_goes_on(
         world, caplog) -> None:
     world.journal.append({"envelope": _envelope("old", days=9, files=("gone",))})
     old = world.file("gone", days=9)
     world.allow()
-    world.queue.away = True
+    world.store.away = True
     looks = 0
 
     async def sleep(_seconds: float) -> None:
         nonlocal looks
         looks += 1
         if looks == 4:
-            world.queue.away = False
+            world.store.away = False
         if looks == 6:
             raise asyncio.CancelledError
         await asyncio.sleep(0)
 
     async with world.publishing():
+        await _until(lambda: world.producer.sent == ["old"])
         with pytest.raises(asyncio.CancelledError):
             await world.clearing(sleep=sleep).run()
     assert caplog.text.count("nothing is cleared for now (ConnectionError)") == 1
-    assert not old.exists(), "it is tried again, and works once the queue is back"
-    assert world.queue.sent == ["old"]
+    assert not old.exists(), "it is tried again, and works once Postgres is back"
+    assert world.producer.sent == ["old"]
 
 
 async def test_what_arrives_meanwhile_stays_and_each_line_is_handed_over_once(world) -> None:
@@ -229,7 +251,7 @@ async def test_what_arrives_meanwhile_stays_and_each_line_is_handed_over_once(wo
     world.allow()
 
     async def finished(lines: Any) -> set[int]:
-        await _until(lambda: world.queue.sent == ["old", "new"])
+        await _until(lambda: world.producer.sent == ["old", "new"])
         # The copy is not made yet, and a message arrives.
         world.journal.append({"envelope": _envelope("meanwhile", days=0)})
         return {place for place, _ in lines}
@@ -238,9 +260,9 @@ async def test_what_arrives_meanwhile_stays_and_each_line_is_handed_over_once(wo
         assert await world.clearing(finished=finished).once()
         world.journal.append({"envelope": _envelope("after", days=0)})
         world.publisher.wake()
-        await _until(lambda: "after" in world.queue.sent)
+        await _until(lambda: "after" in world.producer.sent)
     assert world.names() == ["new", "meanwhile", "after"]
-    assert world.queue.sent == ["old", "new", "meanwhile", "after"]
+    assert world.producer.sent == ["old", "new", "meanwhile", "after"]
 
 
 async def test_a_file_that_comes_again_stays(world, monkeypatch) -> None:
@@ -294,6 +316,7 @@ async def test_a_copy_that_does_not_become_the_journal_leaves_nothing(
 
         monkeypatch.setattr(Journal, at, failing)
     async with world.publishing():
+        await _until(lambda: world.producer.sent == ["old"])
         with pytest.raises((JournalError, TimeoutError)):
             await clearing.once()
         assert world.path.read_bytes() == before
@@ -326,15 +349,6 @@ async def test_a_journal_that_does_not_take_lines_is_left_alone(world) -> None:
     assert not await world.clearing().once()
 
 
-class _Store:
-    def __init__(self, *unfinished: str) -> None:
-        self.unfinished = frozenset(canonical_digest(f"source {name}") for name in unfinished)
-
-    async def unfinished_sources(self, *, platform: str, account_key: str) -> frozenset[str]:
-        assert (platform, account_key) == ("signal", "example")
-        return self.unfinished
-
-
 async def test_over_intake_a_line_goes_once_handed_over_and_recorded(world) -> None:
     for name in ("recorded", "still open", "not handed over"):
         world.journal.append({"envelope": _envelope(name, days=9)})
@@ -344,32 +358,18 @@ async def test_over_intake_a_line_goes_once_handed_over_and_recorded(world) -> N
     assert await finished(lines) == {0}
 
 
-class _Intake(IntakeProducer):
-    def __init__(self, spool: IntakeSpool) -> None:
-        super().__init__(url="http://nora.invalid", credential="", spool=spool)
-        self.sent: list[str] = []
-
-    async def hand_over(self, envelope: Envelope) -> str:
-        self.sent.append(envelope.event_id)
-        return envelope.event_id
-
-
 @pytest.mark.parametrize("newer", [("new",), ()], ids=["some stay", "none stays"])
 async def test_the_place_kept_over_intake_is_right_in_the_shorter_journal(
         tmp_path, newer, caplog) -> None:
-    world = _World(tmp_path, _Queue())
-    producer = _Intake(IntakeSpool(world.path.with_name("j.intake")))
-    world.publisher = JournalPublisher(journal=world.journal, producer=producer)
+    world = _World(tmp_path)
+    producer = world.producer
     for name, days in (("old", 9), ("older file", 9), *((name, 1) for name in newer)):
         world.journal.append({"envelope": _envelope(name, days=days)})
     kept = world.file("set-aside", days=9)
     producer.spool.set_aside(
         Envelope.from_fields(_envelope("refused", days=9, files=("set-aside",))), "broken", at_ms=1)
     world.allow()
-    clearing = clearing_of(
-        journal=world.journal, journal_path=world.path, publisher=world.publisher,
-        producer=producer, store=_Store(), folders=(world.files,))  # type: ignore[arg-type]
-    clearing._now = lambda: NOW
+    clearing = world.clearing()
     async with world.publishing():
         await _until(lambda: len(producer.sent) == 2 + len(newer))
         assert await clearing.once()

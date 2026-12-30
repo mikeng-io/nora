@@ -3,14 +3,7 @@ const generatedChallenge0 = randomUUID();
 const generatedChallenge1 = randomUUID();
 const generatedChallenge2 = randomUUID();
 const generatedChallenge3 = randomUUID();
-/**
- * /v1 surface tests: media custody, bridge_action reservation semantics
- * (fake pg that behaves like Postgres, including conflict rows), the
- * reserve→fence→execute→record pipeline, Baileys payload shapes, and the
- * capture pipeline end to end with fake Redis.
- *
- * Run: node --test v1.test.mjs
- */
+/** /v1 surface tests: custody, bridge_action reservation, Baileys shapes, and intake capture. */
 import { test } from 'node:test';
 import { strict as assert } from 'node:assert';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -23,7 +16,6 @@ import { ActionRejected, executors, recipientToJid, runAction } from './actions.
 import { createPipeline } from './pipeline.js';
 import { Projection } from './projection.js';
 import { Journal } from './journal.js';
-import { StreamProducer } from './queue.js';
 import { Metrics } from './obs.js';
 import { REQ, fakeCtx, fakePg, workRow } from './testing/fakes.mjs';
 
@@ -911,7 +903,7 @@ test('no receipt is sent for unaddressed group messages', async () => {
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
-test('redis-down events stay journaled and replay enqueues exactly once', async () => {
+test('intake-down events stay journaled and replay hands over exactly once', async () => {
   const dir = tmpDir();
   try {
     const { journal, stream, receipts, deps } = captureDeps(dir);
@@ -957,7 +949,7 @@ test('a later capture never overtakes an older journaled head', async () => {
       },
     };
     const p = createPipeline(deps);
-    // Two captures while Redis is down — both journal, neither publishes.
+    // Two captures while intake is down — both journal, neither publishes.
     await p.capture(EVENT, {});
     await p.capture({ ...EVENT, id: '3EB0F2', text: 'second' }, {});
     await p.replay();

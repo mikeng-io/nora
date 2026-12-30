@@ -15,9 +15,8 @@ from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
-from redis.exceptions import ConnectionError as RedisConnectionError
-from redis.exceptions import TimeoutError as RedisTimeoutError
 
+from nora.app.bridge_reader import record_intake_event
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
@@ -29,7 +28,6 @@ from nora.infra.sql.schema import (
     MESSAGES,
 )
 from nora.platform.bridge.envelope import Envelope, canonical_source_key
-from nora.platform.bridge.queue import StreamProducer
 
 # The evals read an envelope's message through this module.
 from nora.platform.bridge.rehydrate import message_from_dict as message_from_dict
@@ -54,18 +52,18 @@ DECLINED_AT_ADMISSION = "declined_at_admission"
 
 
 def envelope(
-    reader: Any, room: str, timestamp: int, *,
+    account_key: str, room: str, timestamp: int, *,
     body: str = "Generated bridge admission input.", tagged: bool = False,
 ) -> Envelope:
     """One inbound bridge envelope, shaped the way the platform emits it."""
     source = canonical_source_key(
-        "signal", reader._account_key, room, "message", str(timestamp))
+        "signal", account_key, room, "message", str(timestamp))
     message = NormalizedMessage(
         "signal", room, "group", "+852111", "Miles", timestamp, body,
         {"dataMessage": {"message": body}}, message_id=str(timestamp),
         mentions=frozenset({"generated-self"}) if tagged else frozenset())
     return Envelope(
-        platform="signal", account_key=reader._account_key, kind="message",
+        platform="signal", account_key=account_key, kind="message",
         source_key=source, event_id="generated-admission", conversation_id=room,
         conversation_type="group", sender_id="+852111", sender_name="Miles",
         sent_ms=timestamp, received_ms=timestamp,
@@ -74,7 +72,7 @@ def envelope(
 
 
 def message_envelope(
-    subject: Any, reader: Any, sender: PersonRef, text: str, *, mention: bool,
+    subject: Any, account_key: str, sender: PersonRef, text: str, *, mention: bool,
     event_id: str, stamp: int,
 ) -> Envelope:
     """Journal a declared case's sender, mentions and clock. Keep the stimulus span current so the
@@ -92,9 +90,9 @@ def message_envelope(
     carrier: dict[str, str] = {}
     TraceContextTextMapPropagator().inject(carrier)
     return Envelope(
-        platform=platform, account_key=reader._account_key, kind="message",
+        platform=platform, account_key=account_key, kind="message",
         source_key=canonical_source_key(
-            platform, reader._account_key, room, "message", f"{stamp}:{event_id}"),
+            platform, account_key, room, "message", f"{stamp}:{event_id}"),
         event_id=event_id, conversation_id=room, conversation_type="group",
         sender_id=account, sender_name=sender.name, sent_ms=stamp, received_ms=stamp,
         queued_ms=stamp, time_quality="upstream", message=message_to_dict(message),
@@ -172,82 +170,49 @@ class JourneyDriver:
         await self._wait_for_bridge()
 
     async def _wait_for_bridge(self) -> None:
-        connection_error: Exception | None = None
-        try:
-            async with asyncio.timeout(_BRIDGE_START_SECONDS):
-                while True:
-                    try:
-                        if await self.runtime.redis.exists(self.runtime.readers[0].stream):
-                            return
-                    except (RedisConnectionError, RedisTimeoutError) as exc:
-                        connection_error = exc
-                        if self.subject.environment.redis_exit_status is not None:
-                            break
-                    else:
-                        connection_error = None
-                    self._require_running()
-                    await asyncio.sleep(0.01)
-        except TimeoutError:
-            pass
-        if connection_error is not None:
-            chain: list[str] = []
-            pending: list[BaseException] = [connection_error]
-            seen: set[int] = set()
-            while pending:
-                error = pending.pop()
-                if id(error) in seen:
-                    continue
-                seen.add(id(error))
-                chain.append(f"{type(error).__module__}.{type(error).__qualname__}")
-                pending.extend(link for link in (error.__context__, error.__cause__)
-                               if link is not None)
-            status = self.subject.environment.redis_exit_status
-            detail = f"; redis-server exit status {status}" if status is not None else ""
-            types = ", ".join(chain)
-            raise EvidenceError(f"isolated Redis connection failed ({types}{detail})") from None
-        self._require_running()
-        raise EvidenceError("the bridge reader never came up") from None
+        async with asyncio.timeout(_BRIDGE_START_SECONDS):
+            while self.app._health_runner is None:
+                self._require_running()
+                await asyncio.sleep(0.01)
+            self._require_running()
 
     async def ingress(self, body: str, *, event_id: str,
                       tagged: bool = False) -> tuple[Envelope, Any, Any]:
-        """Send generated input through the bridge and return its own admission evidence. Mention
+        """Send generated input through intake and return its own admission evidence. Mention
         the generated self so admission decides engagement."""
-        reader = self.runtime.readers[0]
-        _, room = self.subject.room
+        platform, room = self.subject.room
+        account_key = (self.runtime.accounts.get(platform)
+                       or next(iter(self.runtime.accounts.values())))
         timestamp = self.semantic_now_ms()
-        original = envelope(reader, room, timestamp, body=body, tagged=tagged)
+        original = envelope(account_key, room, timestamp, body=body, tagged=tagged)
         incoming = replace(original, event_id=event_id,
             message={**(original.message or {}), "body": body,
                      "raw": {"dataMessage": {"message": body}}})
-        producer = StreamProducer(self.runtime.redis, reader.stream)
-        _, canonical = await producer.enqueue(incoming)
+        recorded = await record_intake_event(self.runtime.store, incoming)
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
-        event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg)
+        event, work = await settled_event(
+            self.engine, recorded.event_id, self.task, cfg=self.subject.cfg)
         if event["state"] != "done":
             raise EvidenceError(f"bridge admission ended {event['state']!r}")
         return incoming, dict(event), [dict(row) for row in work]
 
-    def _declared_reader(self, declared: Envelope) -> Any:
-        """The reader owning the declared stream; a foreign (platform, account) is unavailable."""
-        reader = next((r for r in self.runtime.readers
-                       if r._platform == declared.platform
-                       and r._account_key == declared.account_key), None)
-        if reader is None:
+    def _require_declared_account(self, declared: Envelope) -> None:
+        """Verify the declared envelope names a bridged platform and account the runtime owns."""
+        if self.runtime.accounts.get(declared.platform) != declared.account_key:
             raise EvidenceError(
-                "the declared input names no running bridge reader")
-        return reader
+                "the declared input names no running bridge account")
 
     async def ingress_declared(self, declared: Envelope) -> tuple[Envelope, Any, Any]:
-        """Use the owning platform and account stream. Preserve declared actor, identity and sent,
+        """Record a declared envelope through intake. Preserve declared actor, identity and sent,
         received and queued times through admission. Return explicit declines and raise on
         unexpected states."""
-        reader = self._declared_reader(declared)
-        producer = StreamProducer(self.runtime.redis, reader.stream)
-        _, canonical = await producer.enqueue(declared)
+        self._require_declared_account(declared)
+        recorded = await record_intake_event(self.runtime.store, declared)
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
-        event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg)
+        event, work = await settled_event(
+            self.engine, recorded.event_id, self.task, cfg=self.subject.cfg)
         admitted = dict(event)
         if event["state"] == "intentional_skip":
             admitted["outcome"] = DECLINED_AT_ADMISSION
@@ -258,13 +223,14 @@ class JourneyDriver:
     def message_envelope(
         self, sender: PersonRef, text: str, *, mention: bool, event_id: str, stamp: int,
     ) -> Envelope:
-        """The case sender's message for this subject's Signal room and bridge reader."""
+        """The case sender's message for this subject's room and bridged account."""
         platform, _ = self.subject.room
-        reader = next((r for r in self.runtime.readers if r._platform == platform), None)
-        if reader is None:
-            raise EvidenceError("the subject composed no bridge reader for the case room")
+        account_key = self.runtime.accounts.get(platform)
+        if account_key is None:
+            raise EvidenceError("the subject composed no bridge account for the case room")
         return message_envelope(
-            self.subject, reader, sender, text, mention=mention, event_id=event_id, stamp=stamp)
+            self.subject, account_key, sender, text, mention=mention,
+            event_id=event_id, stamp=stamp)
 
     async def _owner_actions(self, owner: str) -> list[Any]:
         async with self.engine.connect() as conn:

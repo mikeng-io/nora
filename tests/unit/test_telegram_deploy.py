@@ -66,6 +66,7 @@ def test_the_overlay_runs_one_unpublished_bridge_on_the_private_network():
     assert projection["TELEGRAM_BRIDGE_ACCOUNT_KEY"] == "${TELEGRAM_BRIDGE_ACCOUNT_KEY:-default}"
     assert overlay["services"]["nora"]["environment"] == [
         "TELEGRAM_BRIDGE_CREDENTIAL=${TELEGRAM_BRIDGE_CREDENTIAL:-}",
+        "TELEGRAM_BRIDGE_INTAKE_RECOGNISER=${TELEGRAM_BRIDGE_INTAKE_RECOGNISER:-}",
         "NORA_SERVICE_TELEGRAM_BRIDGE=${NORA_SERVICE_TELEGRAM_BRIDGE:-}"]
 
 
@@ -80,7 +81,8 @@ def _entry():
 _ENV = {
     "NORA_BRIDGE_ACCOUNT_KEY": "tg-acct-1",
     "TELEGRAM_BOT_TOKEN": "7000000001:GENERATEDfakeTokenValue_0123456789abc",
-    "NORA_REDIS_URL": "redis://redis:6379/0",
+    "NORA_BRIDGE_INTAKE_URL": "http://nora:9110",
+    "NORA_BRIDGE_INTAKE_CREDENTIAL": "generated-intake-cred",
     "DATABASE_URL": "postgresql+asyncpg://nora:generated@db:5432/nora",
     "NORA_BRIDGE_JOURNAL": "/data/bridge/journal/telegram.jsonl",
     "NORA_BRIDGE_CORRELATION_KEY": "00" * 32,
@@ -90,8 +92,8 @@ _ENV = {
 def test_the_entry_reads_its_environment_and_keeps_the_token_out_of_its_repr():
     cfg = _entry().config_from_env({**_ENV, "TELEGRAM_API_BASE": "http://elsewhere.invalid"})
     assert cfg.api_base == "https://api.telegram.org", "no setting can send the token elsewhere"
-    assert (cfg.account_key, cfg.port, cfg.stream) == ("tg-acct-1", 18094,
-                                                       "nq:in:telegram:tg-acct-1")
+    assert (cfg.account_key, cfg.port) == ("tg-acct-1", 18094)
+    assert cfg.intake is not None and cfg.intake.url == "http://nora:9110"
     assert "GENERATEDfake" not in repr(cfg)
 
 

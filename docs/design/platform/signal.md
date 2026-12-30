@@ -2,7 +2,7 @@
 class: design
 subject: how Signal joins Nora through a wrapped signal-cli account
 owns:
-  - signal bridge: the wrapper that supervises the unmodified signal-cli and owns capture, queueing and the platform contract for Signal
+  - signal bridge: the wrapper that supervises the unmodified signal-cli and owns capture, hand-over and the platform contract for Signal
 area: platform
 links:
   - {to: docs/design/platform/README.md, rel: uses}
@@ -14,7 +14,7 @@ links:
 ## Account and service boundary
 
 The Signal bridge supervises the unmodified `signal-cli` executable and adds
-capture, the queue and the common platform contract around it. The executable's
+capture, hand-over and the common platform contract around it. The executable's
 own account and device store stays where it is and is private to the bridge;
 nothing else holds Signal keys. The first time, whoever [connects it](../system/connections.md#how-each-is-made)
 scans a code with the phone of the account, and Nora becomes a device of it. After that the account is never relinked, re-registered,
@@ -44,7 +44,7 @@ The bridge subscribes to the executable's event stream continuously and
 journals each admitted event before anything else
 ([platform](README.md)). If capture breaks, the bridge stops the executable and
 exits rather than leave a healthy-looking daemon draining messages it cannot
-keep. A failure of the queue alone may continue capture while the journal holds
+keep. A failure of the hand-over alone may continue capture while the journal holds
 every event.
 
 Signal offers no transactional hand-off, so a message delivered to the

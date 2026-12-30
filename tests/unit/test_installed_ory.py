@@ -251,14 +251,37 @@ _GONE_ENV = ("KIMI_CODE_API_KEY", "OPENCODE_GO_API_KEY", "NORA_OTP_API_TOKEN")
 
 def _allow_servers_settings(old: dict, new: dict) -> None:
     _allow_database_settings(old["db"], new["db"])
-    # Redis may load its own file, its command holds no password, and a bridge may ask what Nora has
-    # finished with. No release makes it again: the host's own step brings all three.
-    asks = "+script|load +xgroup|create "
-    old["redis"]["entrypoint"] = [
-        re.sub(r'case "[^"$]+" in(?= \*\S+ echo \'nora-redis: (\w+) )', r'case "$$\1" in', part)
-        .replace("'user default off'", "'user default off resetpass ~* &* +@all'")
-        .replace(f"{asks}+ping", f"{asks}+xinfo|groups +xpending +ping")
-        for part in old["redis"]["entrypoint"]]
+    if "redis" in old and "redis" in new:
+        asks = "+script|load +xgroup|create "
+        old["redis"]["entrypoint"] = [
+            re.sub(r'case "[^"$]+" in(?= \*\S+ echo \'nora-redis: (\w+) )', r'case "$$\1" in', part)
+            .replace("'user default off'", "'user default off resetpass ~* &* +@all'")
+            .replace(f"{asks}+ping", f"{asks}+xinfo|groups +xpending +ping")
+            for part in old["redis"]["entrypoint"]]
+
+
+def _allow_redis_removal(old_model: dict, new_model: dict, old_services: list[str]) -> None:
+    """Nora's queue moved from Redis to Postgres and `intake`."""
+    if "redis" not in old_model["services"] or "redis" in new_model["services"]:
+        return
+    old_model["services"].pop("redis")
+    old_model.get("volumes", {}).pop("redis-data", None)
+    if "redis" in old_services:
+        old_services.remove("redis")
+    bridges = ("signal-bridge", "discord-bridge", "whatsapp-bridge", "instagram-bridge")
+    for name in ("nora", *bridges):
+        old_svc = old_model["services"][name]
+        new_svc = new_model["services"][name]
+        old_svc.get("depends_on", {}).pop("redis", None)
+        if old_svc.get("depends_on") == {}:
+            old_svc.pop("depends_on")
+        old_svc.get("environment", {}).pop("NORA_REDIS_URL", None)
+        if name == "nora":
+            for platform in ("SIGNAL", "DISCORD", "WHATSAPP", "INSTAGRAM"):
+                assert new_svc["environment"].pop(f"{platform}_BRIDGE_INTAKE_RECOGNISER") == ""
+        else:
+            assert new_svc["environment"].pop("NORA_BRIDGE_INTAKE_URL") == "http://nora:9110"
+            assert new_svc["environment"].pop("NORA_BRIDGE_INTAKE_CREDENTIAL") == ""
 
 
 def _allow_database_settings(old_db, new_db):
@@ -362,12 +385,11 @@ def test_base_wrapper_accepts_the_key_off_release(release, tmp_path, record_prop
         if name not in old_bridge:
             assert new_bridge.pop(name) == ""
     _allow_servers_settings(old_model["services"], new_model["services"])
-    # What a page waits for is never swapped, and the embedder has room for what it holds.
-    for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake", "redis"):
+    _allow_redis_removal(old_model, new_model, old_services)
+    for name in ("nora", "db", "presence", "embedder", "face-recogniser", "voice-wake"):
         before, after = old_model["services"].get(name, {}), new_model["services"].get(name, {})
         for limit in ("mem_limit", "memswap_limit", "mem_reservation"):
-            if limit in after:
-                after.pop(limit)
+            if after.pop(limit, None) is not None:
                 before.pop(limit, None)
     old_check, new_check = (model["services"]["bridge-projection"]["healthcheck"]
                             for model in (old_model, new_model))

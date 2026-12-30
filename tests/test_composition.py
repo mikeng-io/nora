@@ -340,11 +340,13 @@ async def test_an_enabled_instagram_gets_its_own_roster_even_while_degraded(cfg,
     Without one `member_list` is `unavailable`, `location_read` refuses and mentions stay plain
     text; a checkpoint clears without restart. The READ fails closed."""
     from nora.platform.bridge.client import BridgeRoster
+    from nora.web.v1.services import issue_service_credential
 
     monkeypatch.setenv("INSTAGRAM_BRIDGE_CREDENTIAL", "generated-credential")
     monkeypatch.setenv("WHATSAPP_BRIDGE_CREDENTIAL", "another-credential")
+    monkeypatch.setenv("INSTAGRAM_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
+    monkeypatch.setenv("WHATSAPP_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
     monkeypatch.setattr("nora.platform.registry._BRIDGE_IDENTITY_WAIT_SECONDS", 0)
-    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
     deps = await build_dependencies(override_config(cfg, {
         "platforms.instagram.enabled": True,
         "platforms.instagram.base_url": "http://127.0.0.1:1",
@@ -366,10 +368,11 @@ async def test_the_agents_composed_rosters_record_what_they_see(cfg, tmp_path, m
     """The agent (`boot_config`) records each platform's roster read on change
     (`nora.app.audience`); any other composition, a subject, records none."""
     from nora.app.audience import RecordingRoster
+    from nora.web.v1.services import issue_service_credential
 
     monkeypatch.setenv("WHATSAPP_BRIDGE_CREDENTIAL", "generated-credential")
+    monkeypatch.setenv("WHATSAPP_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
     monkeypatch.setattr("nora.platform.registry._BRIDGE_IDENTITY_WAIT_SECONDS", 0)
-    monkeypatch.setenv("NORA_REDIS_URL", "redis://127.0.0.1:1/0")
     on = override_config(cfg, {
         "platforms.whatsapp.enabled": True, "platforms.whatsapp.base_url": "http://127.0.0.1:1",
     })

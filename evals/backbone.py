@@ -671,7 +671,7 @@ async def _drive_draw(case: Case, spec: Spec, *, recording: RecordedServices) ->
     try:
         async with (
             _sandbox_for(spec, now) as database_url,
-            recording.open(database_url, redis=True) as environment,
+            recording.open(database_url) as environment,
             contextlib.AsyncExitStack() as owned,
         ):
             subject, spec = await _prepare_subject(

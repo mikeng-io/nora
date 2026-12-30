@@ -73,7 +73,7 @@ async def test_repeat_drives_use_independent_sql_boundaries(
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     source = await _seed(clean_pg_url, pg_template, tmp_path)
-    async with OfflineSubjectServices().open(clean_pg_url, redis=True) as environment:
+    async with OfflineSubjectServices().open(clean_pg_url) as environment:
         subject = await obtain(SubjectSpec(
             database_url=source.url,
             workdir=tmp_path / "repeat-drive",

@@ -191,7 +191,8 @@ def process(example_config_path: Path, tmp_path: Path, monkeypatch) -> Process:
         "NORA_BRIDGE_CORRELATION_KEY": "00" * 32,
         "NORA_BRIDGE_JOURNAL": str(tmp_path / "journal.jsonl"),
         "NORA_BRIDGE_ATTACH_DIR": str(tmp_path / "attachments"),
-        "NORA_REDIS_URL": "redis://127.0.0.1:1/0", "DISCORD_BOT_TOKEN": "generated",
+        "NORA_BRIDGE_INTAKE_URL": "http://127.0.0.1:1",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL": "generated", "DISCORD_BOT_TOKEN": "generated",
         "TELEGRAM_BOT_TOKEN": "7000000001:generated", "SIGNAL_ACCOUNT": "+85290000100",
     }.items():
         monkeypatch.setenv(name, value)

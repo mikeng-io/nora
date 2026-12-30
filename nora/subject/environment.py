@@ -7,7 +7,6 @@ import contextlib
 import errno
 import os
 import platform
-import shutil
 import socket
 import ssl
 import subprocess
@@ -16,7 +15,6 @@ from collections.abc import Iterable, Mapping
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from tempfile import TemporaryDirectory
 from types import TracebackType
 from typing import Any, Never
 from unittest.mock import patch
@@ -109,14 +107,13 @@ def _destination_category(value: Any) -> str:
 
 
 class IsolatedServices:
-    """Own HTTP and optional Redis through teardown. Preserve missing-route errors and refuse
+    """Own case-local HTTP services through teardown. Preserve missing-route errors and refuse
     unbound destinations including hardcoded endpoints. Admit declared models and embedders per
     request. Simulate only external services."""
 
     def __init__(self, *, database_url: str,
                  applications: Mapping[str, web.Application],
                  revocation_authority_url: str | None = None,
-                 redis: bool = False,
                  model_gateway: ModelGateway | None = None,
                  embedder: EmbedderDependency | None = None,
                  url_world: UrlWorld | None = None, computer: EvalComputer | None = None,
@@ -125,7 +122,6 @@ class IsolatedServices:
         self._revocation_authority_url = revocation_authority_url
         self._media_custody_url = media_custody_url
         self._applications = dict(applications)
-        self._redis = redis
         self._gateway = model_gateway
         self._embedder = embedder
         self._url_world, self._computer = url_world, computer
@@ -134,12 +130,9 @@ class IsolatedServices:
         self._promote_denials = promote_denials
         self._egress: ResolvedGateway | None = None
         self.urls: dict[str, str] = {}
-        self.redis_url = ""
         self.denied: list[dict[str, str]] = []
         self.unavailable_hits: list[UnavailableHit] = []
         self._runners: list[web.AppRunner] = []
-        self._process: asyncio.subprocess.Process | None = None
-        self._directory: TemporaryDirectory[str] | None = None
         self._patches = contextlib.ExitStack()
         self._active = False
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -157,10 +150,6 @@ class IsolatedServices:
     @property
     def active(self) -> bool:
         return self._active
-
-    @property
-    def redis_exit_status(self) -> int | None:
-        return self._process.returncode if self._process is not None else None
 
     @property
     def computer_endpoint(self) -> ScopedEndpoint | None:
@@ -233,10 +222,9 @@ class IsolatedServices:
 
     def owns(self, url: str) -> bool:
         origin = http_origin(url)
-        return self.active and bool(url) and (
-            url == self.redis_url or any(
-                origin == http_origin(owned)
-                for owned in self.urls.values()))
+        return self.active and bool(url) and any(
+            origin == http_origin(owned)
+            for owned in self.urls.values())
 
     def bind_config(self, cfg: Any) -> Any:
         """Change resource addresses, retaining behavior and API base paths."""
@@ -297,17 +285,19 @@ class IsolatedServices:
             raise ValueError("model dispatch requires a case-owned service boundary")
         variable = f"NORA_SUBJECT_DATABASE_URL_{uuid.uuid4().hex}"
         cfg = _with(cfg, "store.database_url_env", variable)
-        cfg._credentials = {**cfg.credentials, variable: self.database_url}
-        if self.redis_url:
-            self._patches.enter_context(_environment_patch({
-                cfg.bridges.redis_url_env: self.redis_url,
-                cfg.computer.scoped.redis_url_env: self.redis_url,
-                # Bridge mode refuses to start without what its bridges know Nora by
-                # (docs/design/platform/README.md «Startup»);
-                # the case-owned bridges are local, so generated ones serve.
-                **{name: cfg.credentials.get(name) or uuid.uuid4().hex for name in (
-                    platform.credential_env for _, platform in cfg.platforms)},
-            }))
+        # Bridge mode refuses to start without what its bridges know Nora by and what Nora
+        # recognises each bridge's intake credential by (docs/design/platform/README.md «Startup»);
+        # the case-owned bridges are local, so generated ones serve.
+        from nora.web.v1.services import issue_service_credential
+
+        bridge_creds: dict[str, str] = {}
+        for _, plat_cfg in cfg.platforms:
+            if not cfg.credentials.get(plat_cfg.credential_env):
+                bridge_creds[plat_cfg.credential_env] = uuid.uuid4().hex
+            if not cfg.credentials.get(plat_cfg.intake_recogniser_env):
+                _, recogniser = issue_service_credential()
+                bridge_creds[plat_cfg.intake_recogniser_env] = recogniser
+        cfg._credentials = {**cfg.credentials, **bridge_creds, variable: self.database_url}
         return cfg
 
     def _declared_endpoint(self, url: str) -> bool:
@@ -388,8 +378,6 @@ class IsolatedServices:
                 self.urls[key] = f"http://127.0.0.1:{port}"
                 bound[id(application)] = self.urls[key]
                 self._addresses.add(("127.0.0.1", port))
-            if self._redis:
-                await self._start_redis()
             # Read-only media custody is admitted like the revocation authority.
             for url in (self.database_url, self._revocation_authority_url, self._media_custody_url):
                 if url is not None:
@@ -434,30 +422,6 @@ class IsolatedServices:
             return await handler(request)
 
         return coverage
-
-    async def _start_redis(self) -> None:
-        executable = shutil.which("redis-server")
-        if executable is None:
-            raise RuntimeError("isolated bridge execution requires redis-server")
-        self._directory = TemporaryDirectory(prefix="nora-eval-redis-", dir="/tmp")
-        path = str(Path(self._directory.name) / "redis.sock")
-        self._unix.add(path)
-        self.redis_url = f"unix://{path}"
-        self._process = await asyncio.create_subprocess_exec(
-            executable, "--port", "0", "--unixsocket", path,
-            "--unixsocketperm", "700", "--save", "", "--appendonly", "no",
-            "--dir", self._directory.name,
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT)
-        if self._process.stdout is None:
-            raise RuntimeError("isolated Redis has no readiness stream")
-        async with asyncio.timeout(5):
-            while True:
-                line = await self._process.stdout.readline()
-                if not line:
-                    status = await self._process.wait()
-                    raise EvidenceError(f"isolated Redis exited before readiness (status {status})")
-                if b"ready to accept connections" in line.lower():
-                    break
 
     def _released(self) -> bool:
         """Dead owner loops count as released so abandoned teardown cannot poison later cases."""
@@ -765,8 +729,6 @@ class IsolatedServices:
     def _unwind_guard(self) -> None:
         self._active = False
         self._patches.close()
-        if self._directory is not None:
-            self._directory.cleanup()
 
     async def _close(self, owner: asyncio.Task[Any] | None) -> None:
         errors: list[BaseException] = []
@@ -788,11 +750,6 @@ class IsolatedServices:
                 except BaseException as error:  # noqa: BLE001 -- finish cleanup, then re-raise all causes
                     errors.append(error)
         finally:
-            try:
-                if self._process is not None and self._process.returncode is None:
-                    self._process.terminate()
-                    await self._process.wait()
-            finally:
-                self._unwind_guard()
+            self._unwind_guard()
         if errors:
             raise BaseExceptionGroup("evaluation dependency cleanup failed", errors)

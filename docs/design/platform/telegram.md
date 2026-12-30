@@ -2,7 +2,7 @@
 class: design
 subject: how Telegram joins Nora through a bot account and the telegram bridge
 owns:
-  - telegram bridge: the only reader of Nora's Telegram bot account, which owns its capture, queueing and the platform contract for Telegram
+  - telegram bridge: the only reader of Nora's Telegram bot account, which owns its capture, hand-over and the platform contract for Telegram
   - telegram receiver: "the process that records what Telegram posts and starts Nora for it, where nothing runs between messages"
 area: platform
 links:
@@ -125,4 +125,4 @@ The bot's identity is read from Telegram before anything is captured. A refused
 token [needs somebody](../system/connections.md#how-one-stands); an unreachable Telegram is a lost connection and is
 retried. A second reader, or a webhook set on the bot, stops a bridge that asks: it
 reports the other holder and removes neither, because the other holder may be the rightful
-one. Health tells the token, the reading, the journal and the queue apart.
+one. Health tells the token, the reading, the journal and the hand-over apart.

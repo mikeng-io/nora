@@ -25,7 +25,7 @@ from aiohttp import ClientSession, web
 from nora.__main__ import build_app
 from nora.app import source_health
 from nora.app.api import build_private_door, private_routes
-from nora.app.bridge_queue import BridgeRuntime, stream_name
+from nora.app.bridge_queue import BridgeRuntime
 from nora.app.composition_media import _build_media_custody
 from nora.config import load as load_config
 from nora.domain.media import MediaRef
@@ -37,6 +37,7 @@ from nora.platform.discord.adapter import DiscordAdapter
 from nora.platform.discord.bridge_control import BridgeDiscordAdapter
 from nora.platform.signal.adapter import SignalAdapter
 from nora.subject.platform_bridge import SaidByPlatform, StandInBridge
+from nora.web.v1.services import issue_service_credential
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -98,19 +99,16 @@ def _bridge(platform: str, account: str) -> web.Application:
 
 
 @pytest.fixture
-async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url,
-              _redis_container, example_config_path):
+async def env(tmp_path, monkeypatch, aiohttp_server, clean_pg_url, example_config_path):
     """An all-bridge deployment: signal + discord both `mode = "bridge"`,
-    real disposable Postgres and Redis behind the env vars composition
-    reads, fake bridge HTTP behind each `base_url`."""
+    real disposable Postgres behind the env vars composition reads,
+    fake bridge HTTP behind each `base_url`."""
     monkeypatch.setenv("OMNIROUTE_API_KEY", "test-key")
-    redis_url = (
-        f"redis://{_redis_container.get_container_host_ip()}:"
-        f"{_redis_container.get_exposed_port(6379)}")
-    monkeypatch.setenv("NORA_REDIS_URL", redis_url)
     monkeypatch.setenv("NORA_BRIDGE_TOKEN", TOKEN)
     for platform in ("signal", "discord"):
         monkeypatch.setenv(f"{platform.upper()}_BRIDGE_CREDENTIAL", f"{platform}-{TOKEN}")
+        monkeypatch.setenv(
+            f"{platform.upper()}_BRIDGE_INTAKE_RECOGNISER", issue_service_credential()[1])
 
     signal_bridge = await aiohttp_server(_bridge("signal", "+00000000100"))
     discord_bridge = await aiohttp_server(_bridge("discord", "999999999"))
@@ -151,15 +149,14 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
     app = await build_app(env)
     try:
         deps = app.deps
-        # The runtime is real and complete: elected readers named by the
-        # actual account keys, the inspector on the SAME redis+engine+metrics,
-        # the metrics primed as real series.
+        # The runtime is real and complete: accounts named by the actual
+        # account keys, the inspector on the SAME engine+metrics, the
+        # metrics primed as real series.
         rt = deps.bridge_runtime
         assert isinstance(rt, BridgeRuntime)
         assert isinstance(rt.inspector, QueueInspector)
-        assert {r.stream for r in rt.readers} == {
-            stream_name("signal", "sig-1"), stream_name("discord", "dc-1")}
-        assert all(r._metrics is deps.metrics for r in rt.readers)
+        assert rt.accounts == {"signal": "sig-1", "discord": "dc-1"}
+        assert rt.inspector._metrics is deps.metrics
         # `get` answers 0 only because prime CREATED the series — an
         # unprimed counter is absent entirely.
         assert deps.metrics.get(
@@ -179,7 +176,6 @@ async def test_bridge_mode_builds_the_runtime_and_only_proxies(env):
         assert deps.voice_hub is None
         assert deps.voice_events is None
         assert deps.woken_utterances is not None
-        # The reader-facing health read crosses the real redis socket.
         assert (await rt.health())["ok"] is True
     finally:
         await app.shutdown()
@@ -190,18 +186,9 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
                                                                 aiohttp_client):
     """`App.run` itself: the inspector loop is spawned beside `run()`, the
     queue routes serve on the authenticated health app, and shutdown stops
-    the runtime and closes its Redis client."""
+    the runtime."""
     app = await build_app(env)
     monkeypatch.setattr(source_health, "SAMPLE_SECONDS", 0.05)
-    closed: list[bool] = []
-    orig_aclose = app.deps.bridge_runtime.redis.aclose
-
-    async def _record_aclose():
-        closed.append(True)
-        await orig_aclose()
-
-    monkeypatch.setattr(app.deps.bridge_runtime.redis, "aclose",
-                        _record_aclose)
     try:
         run = asyncio.ensure_future(app.run())
         port = None
@@ -243,10 +230,9 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
                 headers={"Authorization": f"Bearer {TOKEN}"})
             assert auth.status == 200
             body = await auth.json()
-            assert stream_name("signal", "sig-1") in body
-            assert stream_name("discord", "dc-1") in body
+            assert set(body) == {"signal", "discord"}
             for snap in body.values():
-                # Every stream measured — a bounded real read, status in
+                # Every platform measured — a bounded real read, status in
                 # the closed inspection vocabulary.
                 assert snap["status"] in ("ok", "nothing_found",
                                           "unavailable")
@@ -257,8 +243,7 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
                 "/v1/system/queues", headers={"Authorization": f"Bearer {TOKEN}"})).json()
             items = {i["id"]: i for i in queues["payload"]["items"]}
             assert set(items) == {"signal", "discord"}
-            assert {(i["inbound"]["state"], i["work"]["state"]) for i in items.values()} == {
-                ("ok", "ok")}
+            assert {i["work"]["state"] for i in items.values()} == {"ok"}
             health = await s.get(
                 f"http://127.0.0.1:{port}/app/v1/bridge/health",
                 headers={"Authorization": f"Bearer {TOKEN}"})
@@ -269,7 +254,5 @@ async def test_app_run_spawns_inspection_and_mounts_the_readout(env,
         with contextlib.suppress(asyncio.CancelledError):
             await run
         await app.shutdown()
-    # The shutdown path actually ran: the runtime was stopped (readers +
-    # lanes + inspector share `_stop`) and the Redis client was closed.
+    # The shutdown path actually ran: the runtime was stopped (lanes + inspector share `_stop`).
     assert app.deps.bridge_runtime._stop.is_set()
-    assert closed == [True]

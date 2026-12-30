@@ -225,7 +225,7 @@ class SignalWorld(World):
         wrapper = signal_wrapper()
         self.bridge = wrapper.Bridge(wrapper.BridgeConfig(
             account_key=ACCOUNT, services=SERVICES[self.platform], signal_http=self.platform_url,
-            signal_account=OWN, port=0, redis_url="", database_url=self.database_url,
+            signal_account=OWN, port=0, database_url=self.database_url,
             journal_path=self.kept / "journal.jsonl", attach_dir=self.kept / "attachments",
             projection_dir=self.kept, correlation_key=b"made-up-key", key_version=1,
             intake=IntakeSettings("http://127.0.0.1:1", "made-up")),
@@ -251,11 +251,11 @@ class TelegramWorld(World):
         self.bridge = TelegramBridge(
             TelegramBridgeConfig(
                 account_key=ACCOUNT, services=SERVICES[self.platform], bot_token=_BOT_TOKEN,
-                api_base=self.platform_url, port=0, redis_url="", database_url=self.database_url,
+                api_base=self.platform_url, port=0, database_url=self.database_url,
                 journal_path=self.kept / "journal.jsonl", projection_dir=self.kept,
                 correlation_key=b"made-up-key", key_version=1,
                 intake=IntakeSettings("http://127.0.0.1:1", "made-up")),
-            api=BotApi(_BOT_TOKEN, base_url=self.platform_url), redis_client=None,
+            api=BotApi(_BOT_TOKEN, base_url=self.platform_url),
             store=SqlBridgeStore(self.engine), metrics=Metrics())
         assert await self.bridge.identify()
         self.records = self.bridge.records

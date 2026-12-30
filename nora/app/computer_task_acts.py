@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 from nora.domain.computer_tasks import ComputerTask
 from nora.domain.lineage import room_key
@@ -18,10 +17,9 @@ _EXECUTOR = "computer.dispatch"
 
 class ComputerTaskActs:
     def __init__(
-        self, redis: Any, envelope: ActEnvelope | None = None,
+        self, envelope: ActEnvelope | None = None,
         scope: RegistrationScope | None = None,
     ) -> None:
-        self._redis = redis
         self._envelope = envelope
         self._scope = scope
 
@@ -36,44 +34,16 @@ class ComputerTaskActs:
             from_pass=from_pass,
         )
 
-    async def _publish(self, stream: str, job_id: str) -> ActInvocation[None]:
-        await self._redis.xadd(stream, {"task": job_id})
-        # The SQL worker owns the verdict. A stream acknowledgement is only a wakeup.
-        return ActInvocation(None, Outcome("uncertain"))
-
     async def start(
-        self, task: ComputerTask, stream: str, claim: Callable[[], Awaitable[ComputerTask | None]],
+        self, task: ComputerTask, claim: Callable[[], Awaitable[ComputerTask | None]],
     ) -> ComputerTask | None:
-        async def dispatch(key: str | None) -> ActInvocation[ComputerTask | None]:
-            claimed = await claim()
-            if claimed is None:
-                try:
-                    await self._publish(stream, key or str(task.id))
-                except Exception:  # noqa: BLE001 - the queue's recovery owns ambiguous publishes
-                    log.warning("computer task publish failed; the reconcile pass will")
-            return ActInvocation(claimed, Outcome("uncertain"))
+        async def dispatch(_key: str | None) -> ActInvocation[ComputerTask | None]:
+            return ActInvocation(await claim(), Outcome("uncertain"))
 
         if self._envelope is None:
             return (await dispatch(str(task.id))).value
         invoked = await self._envelope.invoke(self._declare(task, from_pass=True), dispatch)
         return invoked.value if invoked is not None else None
-
-    async def recover(self, task: ComputerTask, stream: str) -> None:
-        job_id = str(task.id)
-        if self._envelope is None:
-            await self._publish(stream, job_id)
-            return
-
-        async def publish(key: str | None) -> ActInvocation[None]:
-            if key is None:
-                raise ValueError("computer dispatch requires its job id")
-            return await self._publish(stream, key)
-
-        act = await self._envelope.by_key(_EXECUTOR, job_id)
-        if act is None:
-            await self._envelope.invoke(self._declare(task, from_pass=False), publish)
-        else:
-            await self._envelope.settle(act, replay=publish)
 
     async def observe_job(self, job_id: str, job: ComputerTask | None) -> None:
         if self._envelope is None:

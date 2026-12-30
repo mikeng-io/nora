@@ -117,7 +117,8 @@ func run(args []string, instead *standIn) int {
 		"timeline_configured", docs.Timeline != "")
 	d, err := durableFromEnv(
 		envStr("NORA_BRIDGE_JOURNAL", ""),
-		envStr("NORA_REDIS_URL", ""),
+		envStr("NORA_BRIDGE_INTAKE_URL", ""),
+		envStr("NORA_BRIDGE_INTAKE_CREDENTIAL", ""),
 		envStr("DATABASE_URL", ""),
 		envStr("NORA_BRIDGE_PROJECTION_DIR", "/bridge-projection"),
 		accountKey,

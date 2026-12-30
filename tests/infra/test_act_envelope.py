@@ -2,7 +2,7 @@
 
 import asyncio
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -14,7 +14,6 @@ from strands.tools.mcp.mcp_agent_tool import MCPAgentTool
 
 from nora.agent.mcp import MCPClient, McpMount, aggregate_budgeted_tools, build_mcp_tools
 from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner
-from nora.app.computer_registry import _stream
 from nora.app.computer_task_acts import ComputerTaskActs
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.cognitive_graph_schema import (
@@ -37,7 +36,6 @@ from nora.platform.discord.bridge_app import DiscordBridge
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_commands import register
 from nora.policy import Policy
-from nora.testing import FakeStreamRedis
 from nora.web.v1.services import Services
 from tests.contract.test_computer_event_store_contract import _event
 from tests.fakes import FakeDiscordCommands
@@ -316,21 +314,6 @@ async def test_unscoped_discord_writes_still_go_out_through_the_envelope(acts, k
     assert await _rows(engine, REGISTRY) == []
 
 
-class _LostFirstPublish(FakeStreamRedis):
-    def __init__(self, accepted):
-        super().__init__()
-        self.accepted = accepted
-        self.attempts = []
-
-    async def xadd(self, stream, fields):
-        self.attempts.append(fields["task"])
-        if len(self.attempts) > 1:
-            return await super().xadd(stream, fields)
-        if self.accepted:
-            await super().xadd(stream, fields)
-        raise TimeoutError("fixture lost Redis acknowledgement")
-
-
 @pytest.mark.parametrize("writes", [False, True], ids=["read", "write"])
 @pytest.mark.parametrize("times_out", [False, True], ids=["success", "timeout"])
 async def test_mounted_mcp_is_recorded_and_never_reinvoked(acts, writes, times_out, monkeypatch):
@@ -384,12 +367,10 @@ async def test_mounted_mcp_is_recorded_and_never_reinvoked(acts, writes, times_o
     assert outcome["verdict"] == ("uncertain" if times_out else "done")
 
 
-@pytest.mark.parametrize("accepted", [True, False], ids=["lost-ack", "dropped"])
-async def test_computer_dispatch_settles_with_the_same_job_key(acts, accepted, monkeypatch):
+async def test_computer_dispatch_settles_with_the_same_job_key(acts, monkeypatch):
     envelope, engine = acts
     tasks = SqlComputerTaskStore(engine)
-    redis = _LostFirstPublish(accepted)
-    dispatch = ComputerTaskActs(redis, envelope)
+    dispatch = ComputerTaskActs(envelope)
     scope = "a1b2c3d4e5f6a7b8"
     now = datetime(2026, 2, 1, 12, tzinfo=UTC)
     ran = []
@@ -407,21 +388,16 @@ async def test_computer_dispatch_settles_with_the_same_job_key(acts, accepted, m
         return "quiet"
 
     admission = ComputerAdmission(
-        tasks=tasks, redis=redis, clock=clock, acts=dispatch, reconcile=quiet,
+        tasks=tasks, clock=clock, acts=dispatch, reconcile=quiet,
     )
     workers = [
-        ComputerQueueRunner(tasks=tasks, redis=redis, clock=clock, acts=dispatch,
+        ComputerQueueRunner(tasks=tasks, clock=clock, acts=dispatch,
                             dispatch={"native": execute}, reconcile=quiet)
         for _ in range(2)
     ]
     head = await admission.submit(scope=scope, kind="native", payload={}, origin={})
     queued = await admission.submit(scope=scope, kind="native", payload={}, origin={})
     assert head.granted and not queued.granted
-    assert len(redis.streams.get(_stream(scope), [])) == int(accepted)
-    now += timedelta(seconds=11)
-    await workers[0].reconcile()
-    assert len(redis.streams[_stream(scope)]) == 1 + int(accepted)
-    assert redis.attempts == [str(queued.task.id)] * 2
 
     await admission.finish(head.task.id, status="done", result={})
     arrive = asyncio.Barrier(2)
@@ -458,15 +434,14 @@ async def test_computer_dispatch_settles_with_the_same_job_key(acts, accepted, m
 async def test_delegated_job_results_cite_the_dispatch_act(acts, status, verdict):
     envelope, engine = acts
     store = SqlComputerTaskStore(engine)
-    redis = FakeStreamRedis()
     now = datetime(2026, 2, 1, tzinfo=UTC)
-    dispatch = ComputerTaskActs(redis, envelope)
+    dispatch = ComputerTaskActs(envelope)
 
     async def quiet(_scope):
         return "quiet"
 
     admission = ComputerAdmission(
-        tasks=store, redis=redis, clock=lambda: now, reconcile=quiet, acts=dispatch,
+        tasks=store, clock=lambda: now, reconcile=quiet, acts=dispatch,
     )
     with act_pass(ActAuthority(PASS.unit, room=PASS.room, pass_context=PASS)):
         launched = await admission.submit(
@@ -477,7 +452,7 @@ async def test_delegated_job_results_cite_the_dispatch_act(acts, status, verdict
         result={"visible": "generated", "reasoning": "PRIVATE_EVENT"},
     ))
     if status is None:
-        restarted = ComputerTaskActs(redis, envelope)
+        restarted = ComputerTaskActs(envelope)
         await restarted.observe_job(str(launched.task.id), None)
     else:
         await admission.finish(

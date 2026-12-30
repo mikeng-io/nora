@@ -230,12 +230,11 @@ class RecordedServices:
         return Playback(self._data)
 
     @asynccontextmanager
-    async def open(self, database_url: str, redis: bool = False) -> AsyncIterator[IsolatedServices]:
+    async def open(self, database_url: str) -> AsyncIterator[IsolatedServices]:
         playback = self.playback()
         applications = playback.applications()
         environment = IsolatedServices(
             database_url=database_url,
-            redis=redis,
             model_gateway=self.model_gateway,
             applications={
                 binding: applications[name] for binding, name in playback.bindings.items()
