@@ -65,6 +65,7 @@ async def build_computer(
         computer_scope_for=scoped.computer_scope_for,
         computer_sessions=stores.computer_sessions,
         computer_tasks=scoped.computer_tasks,
+        engine=engine,
         metrics=metrics,
     )
     return ComputerWiring(

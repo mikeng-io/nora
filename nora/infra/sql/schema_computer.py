@@ -136,9 +136,11 @@ COMPUTER_SESSIONS = sa.Table(
     ),
 )
 
-# One open session per room guarantees concurrent calls open at most one.
-UQ_COMPUTER_SESSIONS_OPEN_SCOPE = sa.Index(
-    "uq_computer_sessions_open_scope", COMPUTER_SESSIONS.c.scope,
+# One open session per room on its computer: concurrent calls open at most one, and no room's
+# work goes on in another's.
+UQ_COMPUTER_SESSIONS_OPEN_ROOM = sa.Index(
+    "uq_computer_sessions_open_room", COMPUTER_SESSIONS.c.scope,
+    COMPUTER_SESSIONS.c.platform, COMPUTER_SESSIONS.c.conversation_id,
     unique=True, postgresql_where=sa.text("status = 'open'"),
 )
 

@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -16,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.computer_events import ComputerEvent, normalise_computer_event
 from nora.domain.computer_tasks import current_segment
 from nora.infra.sql.act_item_planes import executor_item_planes
+from nora.infra.sql.computer_rooms import from_rooms
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import COMPUTER_EVENTS, COMPUTER_SESSIONS
 from nora.memory import without_reasoning
@@ -74,23 +76,30 @@ class SqlComputerEventStore:
         return [_row_to_event(r) for r in rows]
 
     async def for_scope(
-        self, *, scope: str, since: datetime, limit: int,
+        self, *, scopes: Collection[str], rooms: Collection[str], since: datetime, limit: int,
     ) -> list[ComputerEvent]:
         legacy = sa.select(COMPUTER_SESSIONS.c.scope).where(
-            COMPUTER_SESSIONS.c.stopped_at_detail["workspace_scope"].astext == scope,
+            COMPUTER_SESSIONS.c.stopped_at_detail["workspace_scope"].astext.in_(scopes),
         )
         stmt = (sa.select(COMPUTER_EVENTS)
-                .where(sa.or_(COMPUTER_EVENTS.c.scope == scope,
+                .where(sa.or_(COMPUTER_EVENTS.c.scope.in_(scopes),
                               COMPUTER_EVENTS.c.scope.in_(legacy)),
+                       from_rooms(COMPUTER_EVENTS.c.platform, COMPUTER_EVENTS.c.conversation_id,
+                                  COMPUTER_EVENTS.c.actor, rooms),
                        COMPUTER_EVENTS.c.created_at >= since, graph_visible(COMPUTER_EVENTS))
                 .order_by(COMPUTER_EVENTS.c.created_at.desc()).limit(limit))
         async with self._engine.connect() as conn:
             return [_row_to_event(r) for r in (await conn.execute(stmt)).all()]
 
-    async def for_session(self, *, session_id: UUID, limit: int) -> list[ComputerEvent]:
+    async def for_session(
+        self, *, session_id: UUID, rooms: Collection[str], limit: int,
+    ) -> list[ComputerEvent]:
         stmt = (
             sa.select(COMPUTER_EVENTS)
-            .where(COMPUTER_EVENTS.c.session_id == session_id, graph_visible(COMPUTER_EVENTS))
+            .where(COMPUTER_EVENTS.c.session_id == session_id,
+                   from_rooms(COMPUTER_EVENTS.c.platform, COMPUTER_EVENTS.c.conversation_id,
+                              COMPUTER_EVENTS.c.actor, rooms),
+                   graph_visible(COMPUTER_EVENTS))
             .order_by(COMPUTER_EVENTS.c.created_at.desc())
             .limit(limit)
         )

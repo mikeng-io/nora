@@ -250,7 +250,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "assess.py", "audit_log.py", "audit_log_reads.py", "record_store.py", "bridge_store.py",
         "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
-        "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
+        "computer_rooms.py", "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
         "changes.py", "connections.py", "credentials.py", "decision_log.py", "documents.py",
         "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",

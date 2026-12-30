@@ -4,6 +4,7 @@ closed because a failed close leaves the tab live.
 
 from __future__ import annotations
 
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -19,6 +20,7 @@ from nora.domain.browser_tasks import (
     normalise_tab,
 )
 from nora.domain.computer_events import ensure_utc_event
+from nora.infra.sql.computer_rooms import names_only
 from nora.infra.sql.schema import BROWSER_TASKS as T
 
 _FIELDS = (
@@ -57,6 +59,21 @@ class SqlBrowserTabStore:
                 .order_by(T.c.last_activity_at.desc()).limit(limit))).all()
         return [_row(r) for r in rows]
 
+    async def for_rooms(
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
+    ) -> list[BrowserTab]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(
+                sa.select(T).where(T.c.scope.in_(scopes), names_only(T.c.detail["rooms"], rooms))
+                .order_by(T.c.last_activity_at.desc()).limit(limit))).all()
+        return [_row(r) for r in rows]
+
+    async def for_task(self, scope: str, task_id: UUID) -> list[BrowserTab]:
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(
+                sa.select(T).where(T.c.scope == scope, T.c.task_id == task_id))).all()
+        return [_row(r) for r in rows]
+
     async def open_for_scope(self, scope: str, *, instance: str) -> list[BrowserTab]:
         async with self._engine.connect() as conn:
             rows = (await conn.execute(
@@ -66,15 +83,21 @@ class SqlBrowserTabStore:
         return [_row(r) for r in rows]
 
     async def touch(self, tab_id: UUID, *, now: datetime,
-                    url: str = "", title: str = "", segment_id: UUID | None = None) -> None:
+                    url: str = "", title: str = "", segment_id: UUID | None = None,
+                    rooms: Sequence[str] | None = None) -> None:
         now = ensure_utc_event(now, field="now")
         values: dict[str, Any] = {"last_activity_at": now}
         if url:
             values["last_url"] = url
         if title:
             values["last_title"] = title
+        noted: dict[str, Any] = {}
         if segment_id is not None:
-            values["detail"] = T.c.detail.op("||")({"segment_id": str(segment_id)})
+            noted["segment_id"] = str(segment_id)
+        if rooms is not None:
+            noted["rooms"] = list(rooms)
+        if noted:
+            values["detail"] = T.c.detail.op("||")(noted)
         async with self._engine.begin() as conn:
             await conn.execute(
                 sa.update(T).where(T.c.id == tab_id, T.c.status == OPEN)
