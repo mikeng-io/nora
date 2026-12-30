@@ -606,6 +606,7 @@ KNOWN_CALLS = {
  'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
  # The saved-state rewind resets runtime tables on a disposable trial clone.
  'subject/saved_state.py': {
+     'drop_what_no_restore_holds sa.delete METADATA.tables[table]': 1,
      'rewind_saved_state sa.delete METADATA.tables[table]': 1,
      'rewind_saved_state sa.delete ROW_HISTORY': 1,
      '_prune_event_children sa.delete child': 1,

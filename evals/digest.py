@@ -56,6 +56,7 @@ _FIELDS = {
     "world.unavailable": ("service", "method", "path", "reason", "fetch_attempt", "host",
                           "component"),
     "world.fetch": ("url", "method", "attempt", "host", "component", "declaration", "matched_row"),
+    "reflection.played": ("pass_id", "at_us", "stimuli", "state", "unanswered"),
     "window.wake": ("unit", "pass_id", "at_ms", "item_count", "state"),
     "window.marked": ("stimulus_id", "since_ms", "until_ms", "counts", "not_replayed"),
     "window.not_replayed": ("not_replayed",),

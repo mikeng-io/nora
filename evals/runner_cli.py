@@ -22,6 +22,7 @@ from aiohttp import web
 from opentelemetry import trace
 
 from evals.approvals import ApprovalError, require_approval, trusted_path
+from evals.arm import arm_options, arm_overrides, planned_arm, with_model
 from evals.backbone import _prefill_capture
 from evals.calibrate import calibration_evidence_root
 from evals.case import Anchor, Case
@@ -184,7 +185,9 @@ class OfflineRun:
         if clean_head(self.root) != plan.subject_sha:
             raise ValueError("subject SHA changed")
         live = plan.model_gateway is not None
-        cfg = read_eval_model_config(args.config, lock.subject_model)
+        if planned_arm(args) != plan.arm:
+            raise ValueError("the reflection's instruction or model is not the planned one")
+        cfg = with_model(read_eval_model_config(args.config, lock.subject_model), plan.arm)
         if live and live_gateway(cfg, lock) != plan.model_gateway:
             raise ValueError("model gateway changed")
         if EmbedderDependency.configured(cfg.memory.index, live=live) != plan.embedder:
@@ -197,6 +200,7 @@ class OfflineRun:
         if plan.restore_check is not None:
             plan.restore_check.verify()
         subject, trials = self._load_trials(plan, args)
+        subject = replace(subject, overrides={"llm.model": lock.subject_model})
         if (saved := getattr(args, "saved_database", None)) is not None:
             await verify_replay_sources(args.source_url, saved, (case for _, case, _ in trials))
         rubrics = load_rubrics(self.rubrics)
@@ -276,13 +280,18 @@ class OfflineRun:
         if getattr(args, "offline_stub", False) and prepared.plan.model_gateway is not None:
             raise ValueError("--offline-stub cannot be combined with a --live plan")
         if saved_database is None and any(
-            s.window is not None for _, case, _ in prepared.trials for s in case.stimuli
+            s.from_saved for _, case, _ in prepared.trials for s in case.stimuli
         ):
             raise ValueError("window stimuli require --saved-database")
         # Concurrent runs share the source they read; replacing it waits for every reader.
         reading.enter_context(source_db_lock(args.source_url))
         plan = prepared.plan
         directory = ReceiptDirectory(args.evidence_root)
+        subject = prepared.subject
+        prepared = replace(prepared, subject=replace(subject, overrides={
+            **(subject.overrides or {}), **arm_overrides(
+                plan.arm, getattr(args, "reflection_instruction", None),
+                root=self.root, directory=directory.path)}))
         stack = AsyncExitStack()
         commits = await asyncio.to_thread(template_commits, self.root) if reuse else ()
         templates = RegisteredTemplates(
@@ -339,7 +348,7 @@ class OfflineRun:
         plan, lock = prepared.plan, prepared.lock
         budget = RunBudget(max_requests=plan.budget.max_requests,
                            max_output_tokens=plan.budget.max_output_tokens)
-        spec = replace(prepared.subject, overrides={"llm.model": lock.subject_model})
+        spec = prepared.subject
         smoke = [trial for trial in prepared.trials if "smoke" in trial[1].tags]
         rest = [trial for trial in prepared.trials if "smoke" not in trial[1].tags]
         secrets = read_eval_credentials(spec.config) if spec.config else ()
@@ -450,6 +459,7 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
     parser.add_argument("--resave-checkpoints", action="store_true", help=argparse.SUPPRESS)
     parser.add_argument("--corpora", type=Path, default=CORPORA,
                         help="corpus directory (default: evals/corpora)")
+    arm_options(parser)
     parser.add_argument("--offline-stub", action="store_true",
                         help="answer reflection wakes with a local no-op stub (no model calls)")
     source_option(parser)

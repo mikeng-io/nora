@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.sightings import PictureFaces, said_beside
 from nora.domain.social_consent import SocialOff, who_is_off
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, MEDIA_ITEM
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.room_pictures import looked_at, named_in_rooms
 from nora.infra.sql.schema import FACE_WEIGHED
@@ -75,14 +76,14 @@ class SqlRoomPictureNames:
         named = EDGE.join(CLAIM, sa.and_(
             c.unit == e.unit, c.id == e.src_id, c.part == SIGHTING_PART, c.state == "live",
             c.exposure == "external", graph_visible(CLAIM)))
-        unseen, waits = looked_at(p)
-        query = sa.select(
-            p.message_id, p.sha256, p.platform, p.conversation_id, c.identities,
-            unseen.label("unseen"), waits.label("waits"),
-        ).select_from(shown.outerjoin(named, sa.and_(
-            e.unit == p.unit, e.dst_id == p.graph_id, e.type == "cites",
-        )).outerjoin(FACE_WEIGHED, sa.and_(w.unit == p.unit, w.graph_id == p.graph_id)))
         async with self._engine.connect() as conn:
+            unseen, waits = looked_at(p, sql_clock(conn, sa.func.now()))
+            query = sa.select(
+                p.message_id, p.sha256, p.platform, p.conversation_id, c.identities,
+                unseen.label("unseen"), waits.label("waits"),
+            ).select_from(shown.outerjoin(named, sa.and_(
+                e.unit == p.unit, e.dst_id == p.graph_id, e.type == "cites",
+            )).outerjoin(FACE_WEIGHED, sa.and_(w.unit == p.unit, w.graph_id == p.graph_id)))
             rows = (await conn.execute(query)).all()
         rooms = await self._rooms({(row.platform, row.conversation_id) for row in rows})
         rows = [row for row in rows if (row.platform, row.conversation_id) in rooms]

@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.infra.sql.history import CAPTURE_SETTING
+from nora.infra.sql.history import CAPTURE_SETTING, NOT_RESTORED
 from nora.infra.sql.schema import METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import copied_tables
 from nora.subject.eval_evidence import EvidenceError
@@ -39,6 +39,13 @@ _SAVED_INPUTS = (_GRAPH_SOURCES - _GRAPH_HEADS) | {
 _RESET_ON_CLONE = (
     "bridge_action", "bridge_work", "bridge_event_alias", "bridge_event", "browser_tasks",
     "compute_job_lease", "computer_tasks", "room_hold", "work_hold",
+)
+
+# What a reflection reads of the tables that no restore holds. Each stays up to the cut.
+_READ_AS_OF_THE_CUT = (
+    "face_reference",  # A picture waits for a look only where somebody's face is known.
+    "face_weighed",  # A picture says whether it was looked at.
+    "tag_trace",  # A learned skill is admitted by what came of the turns it cites.
 )
 
 
@@ -101,5 +108,28 @@ async def rewind_saved_state(url: str, before_ms: int) -> None:
             if changed & _GRAPH_HEADS:
                 await _refresh_graph(conn)
             await require_no_orphans(conn)
+    finally:
+        await engine.dispose()
+
+
+async def drop_what_no_restore_holds(url: str, before_ms: int) -> None:
+    """Leave a fresh saved clone what a restore leaves, and what a reflection reads besides."""
+    if not is_disposable_clone(make_url(url).database or ""):
+        raise EvidenceError("saved state rewind requires a disposable eval clone")
+    at = _moment(before_ms)
+    engine = harness_engine(url)
+    try:
+        async with engine.begin() as conn:
+            await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+            clocks = await future_predicates(conn)
+            params = cut_parameters(at, before_ms, at)
+            # The rewind itself trims the history and refreshes the search rows.
+            for table in NOT_RESTORED.keys() - {"row_history", "graph_search"}:
+                if not table.startswith("graph_") and table not in _READ_AS_OF_THE_CUT:
+                    await conn.execute(sa.delete(METADATA.tables[table]))
+                elif later := clocks["public", table].observed_sql():
+                    await conn.execute(sa.text(
+                        f'DELETE FROM "{table}" WHERE {later}'  # noqa: S608
+                    ), params)
     finally:
         await engine.dispose()

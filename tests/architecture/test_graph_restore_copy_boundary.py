@@ -30,6 +30,8 @@ _COPY_HISTORY = f"{_COPY}._copy_history"
 _TRIM = "nora.subject.sandbox_trial.trim_trial"
 _SAVED = "nora.subject.saved_state.rewind_saved_state"
 _HEADS = "nora.subject.saved_state._head_keys"
+_NOT_HELD = "nora.subject.saved_state.drop_what_no_restore_holds"
+_PREPARE_SAVED = "evals.window_stimulus.prepare_saved_state"
 _VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
 _GATE = "nora.subject.sandbox_trial._gate"
 _REGISTRATION = "nora.subject.sandbox_registration"
@@ -67,7 +69,8 @@ _REFERENCES = Counter({
     (_BUILDER, "nora.subject.sandbox_trial._stage"): 1,
     (_BUILDER, "nora.subject.sandbox_trial._stage_clock_updates"): 1,
     (_TRIM, _REWIND): 1,
-    (_SAVED, "evals.runner.Runner.setup"): 1,
+    (_TRIM, _PREPARE_SAVED): 1,
+    (_SAVED, _PREPARE_SAVED): 1,
     (_HEADS, _SAVED): 2,
     (_DELETE_ACTIONS, _SAVED): 1,
     (_FK_GATE, _SAVED): 1,
@@ -90,9 +93,11 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # These bodies establish custody, including the empty and different target,
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
-    _TRIM: "d8dcc8494e2c7de9208d",
+    _TRIM: "15fc1b07a9ceb0a160d8",
     _SAVED: "90bc34f6fea5de32e1f2",
     _HEADS: "c3e048f8a5a97f58c614",
+    _NOT_HELD: "daf34fc023b4b183bc6a",
+    _PREPARE_SAVED: "663b8cdeba55b068d8e9",
     _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "2e40344388fb5a62934b",
@@ -106,12 +111,12 @@ _COPY_BODIES = {
     _SURVEY: "f4c8f9be57fd0014949c",
     _PREPARE: "66f8f613668c0e777057",
     _SURVEY_GATE: "4a6086f4e7c161e32b9e",
-    "nora.subject.sandbox_trial._trim": "8d51edbbeb2f30e7574a",
-    "evals.runner.Runner.prepare_moments": "28d8143ebd55d97f2e9f",
+    "nora.subject.sandbox_trial._trim": "0c0f721162d482ab197a",
+    "evals.runner.Runner.prepare_moments": "cdd46fe332f9dd15089b",
     "evals.runner.Runner._moment_templates": "3a11bad7907acf2f8814",
     # Shared setup owns rewind and cut verification. Restore still gates composition on setup.
     "evals.runner.Runner._restore": "5f38e95596bf3f7e6f42",
-    "evals.runner.Runner.setup": "dc2acc1bafdc67cdeb2c",
+    "evals.runner.Runner.setup": "ed5e1974aac6452dd169",
     _AS_OF: "04e4cf33f9945aea1ded",
     _APPEND_ONLY: "b8c9489274fe981f2964",
     _BUILDER: "55b7635e8c9ed562012b",
@@ -214,7 +219,8 @@ def require_trusted_restore_copy_boundary() -> None:
 
 
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
-    assert site == _MOMENT_SEAL or f"{site.module}.{site.symbol}" in {_SAVED, _HEADS} or (
+    symbol = f"{site.module}.{site.symbol}"
+    assert site == _MOMENT_SEAL or symbol in {_SAVED, _HEADS, _NOT_HELD} or (
         site.module in {
             "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
             "nora.subject.trial_foreign_keys",

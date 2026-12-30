@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from nora.access import IdentityAccess
 from nora.domain.social_consent import who_is_off
 from nora.infra.sql.cognitive_graph_schema import EDGE, MEDIA_ITEM
+from nora.infra.sql.engine import sql_clock
 from nora.infra.sql.room_pictures import looked_at, named_in_rooms
 from nora.infra.sql.schema import FACE_WEIGHED, MESSAGES
 from nora.memory.domain.sightings import NOT_TOLD, SIGHTING_PART
@@ -117,7 +118,7 @@ class RoomSightings:
         shown = named_in_rooms(MEDIA_ITEM.c.unit == self._unit,
                                MEDIA_ITEM.c.graph_id.in_(sorted(pictures))).subquery()
         p = shown.c
-        unseen, waits = looked_at(p)
+        unseen, waits = looked_at(p, sql_clock(self._conn, sa.func.now()))
         rows = (await self._conn.execute(sa.select(
             p.graph_id, p.platform, p.conversation_id, unseen.label("unseen"),
             waits.label("waits"),

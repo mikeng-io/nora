@@ -504,6 +504,22 @@ def test_checkpoint_fields_are_validated(tmp_path):
         with pytest.raises(ValueError, match=match):
             _load(tmp_path / "bad.yaml", _corpus("generated", broken))
 
+
+def test_a_recorded_reflection_is_its_cases_only_stimulus(tmp_path):
+    again = {"id": "r", "reflection": "wake:generated"}
+    good = {**_case("generated.again", 1, []), "stimuli": [again], "expect": []}
+    (stimulus,) = _load(tmp_path / "good.yaml", _corpus("generated", good)).cases[0].stimuli
+    assert stimulus.reflection == "wake:generated" and stimulus.from_saved
+    message = {"id": "m", "message": {"text": "generated input"}}
+    for stimuli, match in (
+        ([again, message], "only stimulus"),
+        ([{**again, "capture": {"x": "claim"}}], "captures nothing"),
+        ([{**again, "window": {"until_ms": 5000}}], "expected exactly one"),
+    ):
+        with pytest.raises(ValueError, match=match):
+            _load(tmp_path / "bad.yaml", _corpus("generated", {**good, "stimuli": stimuli}))
+
+
 def test_reflection_keeps_only_the_refuting_send_and_engagement_judges_the_called_turn():
     cases = _repo_corpus("reflection").cases + _repo_corpus("engagement").cases
     windows = {c.id: s.window for c in cases for s in c.stimuli if s.window is not None}

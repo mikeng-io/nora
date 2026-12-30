@@ -203,6 +203,27 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "Reads which pass held the exact claim that is taken again; "
         "only pass names are returned.",
     ),
+    # Which reflections there were, for an evaluation that plays one of them again.
+    Site("nora.subject.past_reflections", "closed_reflections", "77e56f5b7648f03932bd"): (
+        "3d60b02d7ecdfdbafb84",
+        "Lists the named unit's closed wake claims of a time span, by pass: pass name, claim "
+        "time, state and trigger keys, to find the real reflections an evaluation replays; no "
+        "row's words are read.",
+    ),
+    Site("nora.subject.past_reflections", "recorded_reflection", "aa81757d8523b59da6ab"): (
+        "6706ceb85e26db37511e",
+        "Reads the claims and the recording times of one named past pass, to run it again on a "
+        "copy; trigger keys, times and states only, no row's words.",
+    ),
+    Site("nora.subject.past_reflections", "recorded_reflection", "d3a38dd0ab511a212832"): (
+        "6706ceb85e26db37511e",
+        "Reads when the one named past pass was first recorded as taken up; a time only.",
+    ),
+    Site("nora.subject.past_reflections", "play_reflection", "a89ea014e34419393191"): (
+        "4211a27072cfcf8823ef",
+        "Reads the kind and state of the claims that the replayed pass left open, on the "
+        "disposable copy; no row's words.",
+    ),
 } | {
     # A told look starts no later pass, so the due list also reads its own delivery's verdict.
     Site("nora.memory.adapters.proactive_claims", symbol, fingerprint): (owner, proof)

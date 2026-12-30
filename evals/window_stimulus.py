@@ -22,6 +22,9 @@ from nora.domain.media import without_media_markers
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
+from nora.subject.past_reflections import play_reflection, recorded_reflection
+from nora.subject.sandbox_trial import trim_trial
+from nora.subject.saved_state import drop_what_no_restore_holds, rewind_saved_state
 from nora.subject.window_hide import (
     NamedDeliveries,
     hide_clone_recorded_deliveries,
@@ -307,6 +310,38 @@ def _window_bounds(
     if until <= now:
         raise EvidenceError("window end precedes semantic clock")
     return since, until
+
+
+async def prepare_saved_state(
+    url: str, case: Case, cut: datetime, handles: dict[str, str],
+) -> None:
+    """Take a fresh copy back to the case's start."""
+    if any(stimulus.reflection is not None for stimulus in case.stimuli):
+        # Everything as it was recorded at the cut: no later part of the past is played here.
+        now = datetime.now(UTC)  # What the rewind itself registers comes after it, and may.
+        await drop_what_no_restore_holds(url, case.anchor.before_ms)
+        await trim_trial(url, case.anchor.before_ms, now, registration_cut=now,
+                        mobility_from_history=True)
+        return
+    if case.from_checkpoint is None:
+        await rewind_saved_state(url, case.anchor.before_ms)
+    await prepare_called_replays(url, case, cut, handles)
+    await hide_window_deliveries(url, case, cut)
+
+
+async def run_recorded_reflection(
+    case: Case, driver: JourneyDriver, stimulus: Stimulus, clock: SemanticClock, saved_url: str,
+) -> Settled:
+    """Run a past reflection again with what it took up, at the instant it did."""
+    evidence = current()
+    assert evidence is not None and stimulus.reflection is not None
+    cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+    claim = await recorded_reflection(saved_url, stimulus.reflection, cut)
+    evidence.record("stimulus.started", stimulus_id=stimulus.id,
+                    input={"reflection": claim.pass_id}, at_ms=driver.semantic_now_ms())
+    unanswered = await play_reflection(driver, clock, claim)
+    return Settled("settled", {
+        "pass": claim.pass_id, "stimuli": len(claim.stimuli), "unanswered": unanswered})
 
 
 async def run_window_stimulus(

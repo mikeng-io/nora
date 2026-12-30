@@ -118,7 +118,8 @@ async def test_a_stimulus_is_projected_once_its_open_span_finishes(clean_pg_url,
             root, attempt = await _settled_stimulus(evidence, tracer, settle=True)
             projecting = asyncio.create_task(run._project(
                 SimpleNamespace(engine=engine), cursor, root.get_span_context(), boundary,
-                EffectScope("generated-unit", (("signal", "generated-room"),), ()), (), {}))
+                EffectScope("generated-unit", (("signal", "generated-room"),), ()), (), {},
+                seconds=5, read_by_judge=True))
             await asyncio.sleep(0.3)
             assert not projecting.done()
             attempt.end()
@@ -140,7 +141,8 @@ async def test_only_an_unfinished_span_is_waited_for(clean_pg_url, tmp_path):
             with pytest.raises(EvidenceError, match="stimulus unsettled"):
                 await asyncio.wait_for(run._project(
                     SimpleNamespace(engine=engine), cursor, root.get_span_context(), boundary,
-                    EffectScope("generated-unit", (("signal", "generated-room"),), ()), (), {}),
+                    EffectScope("generated-unit", (("signal", "generated-room"),), ()), (), {},
+                    seconds=5, read_by_judge=True),
                     timeout=2)
     finally:
         await engine.dispose()
