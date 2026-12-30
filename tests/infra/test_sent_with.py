@@ -11,10 +11,10 @@ import pytest
 import sqlalchemy as sa
 
 from nora.infra.sql.schema import MEDIA_OBJECTS
-from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.threads_api import _to_detail
 from nora.memory.app.subject_claims import SubjectClaimReads
 from nora.memory.domain.threads import thread_address
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge, intention
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
@@ -119,7 +119,7 @@ async def test_a_source_of_a_belief_says_what_it_was_sent_with(scenario):
     await claim(scenario, "claim:dog", part="fact", identities=[A])
     await edge(scenario, "claim:dog", "item:dog", "cites")
     read = await SubjectClaimReads(
-        read=SqlSubjectClaims(scenario.engine).read, bindings=_Bindings(),
+        read=claims_page(scenario, UNIT).read, bindings=_Bindings(),
         viewer_access=_Graph(scenario).ask, screen=_screen()).list_claims(A, unit=UNIT)
     (found,) = read.payload.items
     assert [(source.text, [(thing.kind, thing.description) for thing in source.attached])

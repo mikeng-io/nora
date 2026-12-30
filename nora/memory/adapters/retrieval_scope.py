@@ -11,7 +11,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from nora.access import IdentityAccess, SocialPreferenceUnavailableError
 from nora.agent.clearance import Readers, is_private
 from nora.agent.lineage import LineagePolicy
-from nora.domain.clearance import for_nobody
+from nora.domain.clearance import Clearance, for_nobody
 from nora.domain.lineage import (
     PORTAL,
     Lineage,
@@ -39,6 +39,22 @@ class RetrievalAccess:
         self.access = access
         self._readers = Readers(access, lineage)
         self._lineage = self._readers.lineage
+
+    async def of_oneself(self, unit: str, person: str) -> Clearance:
+        """What one signed-in person may be shown of `unit` on their own pages: what their private
+        chat may show them. Raises where nobody can tell, which is never that there is nothing."""
+        if self.access.is_file_backend:  # A page needs somebody who signed in.
+            raise RetrievalUnavailableError("member_access_unavailable")
+        try:
+            target, clearance = await self._readers.clearance_of(person, unit)
+        except Exception as exc:
+            raise RetrievalUnavailableError(read_cause(exc)) from exc
+        # Unread circles alone close only what tells where somebody was, which is asked of each
+        # record. Of anything else a room of theirs, or their private chat, may be missing.
+        only_circles = target.circles_unread and not target.unknown_members and clearance.here
+        if clearance.unread and not only_circles:
+            raise RetrievalUnavailableError("access_view_unavailable")
+        return clearance
 
     def _document_rooms(self, rooms: Iterable[RoomFacts]) -> frozenset[str]:
         """The rooms whose own people are all known, by who each is for today."""

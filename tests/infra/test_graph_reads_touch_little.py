@@ -5,20 +5,17 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator
-from dataclasses import replace
 from datetime import timedelta
 from types import SimpleNamespace as Row
 from typing import Any
-from uuid import NAMESPACE_DNS, uuid5
 
 import pytest
 import sqlalchemy as sa
 
-from nora.access import IdentityAccess
 from nora.infra.sql.cognitive_graph_schema import CLAIM
 from nora.memory.adapters.query_engine_holdings import range_rows
 from nora.memory.adapters.query_engine_ranges import newest_room_items
-from nora.memory.adapters.subject_claims import SqlSubjectClaims
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, UNIT, claim_values, write_edge
 from tests.infra.test_retrieval_scope import scenario as scenario
 
@@ -68,7 +65,7 @@ async def test_only_the_newest_claims_evidence_is_asked_for(
             f"claim-{n}", identities=[PERSON], exposure="external", origin_room=ROOM,
             asserted_at=AT - timedelta(days=n)))
         await write_edge(scenario, f"claim-{n}", f"said-{n}", "cites")
-    claims = SqlSubjectClaims(scenario.engine)
+    claims = claims_page(scenario, UNIT)
     whole = {"unit": UNIT, "viewer": PERSON, "viewer_rooms": {("signal", READ.conversation_id)}}
     every = {claim["id"]: claim for claim in await claims.read(**whole)}
     assert len(every) == 5 and all(claim["evidence"] for claim in every.values())
@@ -94,30 +91,25 @@ async def test_the_newest_items_of_a_room_are_found_by_its_time_and_not_among_al
     assert await _pages(scenario, *sent[0]) < 150
 
 
-async def test_a_rooms_kind_is_looked_up_and_not_read_from_every_line(
+async def test_who_may_know_a_claim_is_asked_once_and_never_of_each(
     scenario: Any, sent: list[tuple[str, Any]],
 ) -> None:
-    # The person's direct room holds one old line, the shared one thousands of newer ones; what
-    # a third is has no line to tell, so it is neither and its claim is not shown.
-    direct = str(uuid5(NAMESPACE_DNS, "touch-little.direct"))
-    persons = replace(
-        scenario.persons, index={**scenario.persons.index, ("signal", direct): PERSON})
-    for room, line in ((direct, {"dm": True, "at": AT - timedelta(days=900)}),
-                       (READ.conversation_id, {}), ("no-line-tells", None)):
-        if line is not None:
-            await scenario.item(f"in-{room}", room=room, exposure="external", **line)
-        await scenario.graph.create(CLAIM, claim_values(
-            f"claim-{room}", identities=[PERSON], exposure="external",
-            origin_room=f"signal:{room}"))
-    await _many_lines(scenario, f"in-{READ.conversation_id}")
-    claims = SqlSubjectClaims(
-        scenario.engine, access=IdentityAccess(file_persons=persons, file_policy=scenario.policy))
-    sent.clear()
-    shown = await claims.read(unit=UNIT, viewer=PERSON, viewer_rooms=())
-    assert {claim["id"]: claim["dm_origin"] for claim in shown} == {
-        f"claim-{direct}": True, f"claim-{READ.conversation_id}": False}
-    (statement, params), = [one for one in sent if "room_kinds" in one[0]]
-    assert await _pages(scenario, statement, params) < 150
+    """However many claims are about somebody, the page puts the same few questions."""
+    await scenario.item("line", exposure="external")
+    claims, asked = claims_page(scenario, UNIT), []
+    for start, stop in ((0, 2), (2, 40)):
+        for n in range(start, stop):
+            await scenario.graph.create(CLAIM, claim_values(
+                f"claim-{n}", identities=[PERSON], exposure="external",
+                origin_room=(ROOM, "signal:somewhere-else")[n % 2]))
+            await write_edge(scenario, f"claim-{n}", "line", "cites")
+        sent.clear()
+        shown = await claims.read(
+            unit=UNIT, viewer=PERSON, viewer_rooms={("signal", READ.conversation_id)})
+        assert len(shown) == stop // 2 and all(claim["evidence"] for claim in shown)
+        asked.append(list(sent))
+    few, many = asked
+    assert len(few) == len(many)
 
 
 async def test_a_page_of_holdings_opens_little_more_than_it_shows() -> None:

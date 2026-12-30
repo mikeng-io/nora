@@ -6,12 +6,12 @@ import sqlalchemy as sa
 from alembic import command
 from sqlalchemy.engine import make_url
 
-from nora.access import IdentityAccess
 from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_SEARCH
 from nora.infra.sql.migrations_runner import alembic_config
 from nora.memory import wire
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.domain.claim_parts import ClaimParts
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_propose import (
     about,
     claim_payload,
@@ -37,8 +37,7 @@ async def _parts(scenario) -> dict[str, tuple]:
 
 
 async def _read(scenario) -> dict[str, dict]:
-    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    rows = await wire.subject_claims(scenario.engine, access=access).read(
+    rows = await claims_page(scenario, UNIT).read(
         unit=UNIT, viewer=PERSON, viewer_rooms=frozenset({("signal", ROOM)}))
     return {row["id"]: row for row in rows}
 

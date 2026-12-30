@@ -19,6 +19,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.clearance import Clearance
 from nora.domain.media import COVER_ROLE, HANDLE_CHARS
 from nora.domain.sent import words_and_sent
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
@@ -236,23 +237,26 @@ async def newest_media(
 
 
 async def media_shown(
-    conn: AsyncConnection, unit: str, messages: Collection[str],
+    conn: AsyncConnection, unit: str, messages: Collection[str], clearance: Clearance,
 ) -> dict[str, dict[str, str]]:
     """What each picture of `messages`, which the reader may see, shows: by the message's graph
-    id and the picture's handle there. One that was revoked, or not described, is missing."""
+    id and the picture's handle there. One that they may not see, was revoked or is not described
+    is missing."""
     if not messages:
         return {}
     m, p = MESSAGES.c, METADATA.tables["media_item"].c
     found = await conn.execute(sa.select(
         m.graph_id, sa.func.left(p.sha256, HANDLE_CHARS),
         media_reading(p.sha256, None)["description"].astext,
+        p.graph_id, p.origin_room, p.lineage,
     ).join(MESSAGES, m.id == p.message_id).where(
         m.unit == unit, p.unit == unit, m.graph_id.in_(sorted(messages)), p.state == "live",
         graph_visible(METADATA.tables["media_item"], unit=unit),
         ~sa.func.nora_media_revoked(unit, p.sha256)))
     shown: dict[str, dict[str, str]] = {}
-    for message, handle, description in found:
-        if description:
+    for message, handle, description, record, origin, lineage in found:
+        if description and clearance.permits(
+                lineage, origin=origin, source="media_item", record=record):
             shown.setdefault(message, {})[handle] = description
     return shown
 

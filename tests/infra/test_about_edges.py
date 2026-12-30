@@ -11,8 +11,10 @@ from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.app.admission import AdmissionService, Stored
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import AddEdge, Link, Revise, Scope
-from nora.memory.wire import admission, subject_claims
+from nora.memory.wire import admission
+from nora.policy import Conversation
 from nora.testing.room_slots import FakeRoomSlots
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_cognitive_graph_admission import (
     CLAIM_PROPOSAL,
     PASS,
@@ -21,6 +23,7 @@ from tests.infra.test_cognitive_graph_admission import (
     _rows,
 )
 from tests.infra.test_cognitive_graph_admission import engine as admitted_message_engine
+from tests.infra.test_retrieval_scope import Scenario
 
 engine = admitted_message_engine
 
@@ -90,7 +93,11 @@ async def test_a_claim_about_a_person_is_shown_to_that_person(engine: AsyncEngin
     context = replace(PASS, room=None)
     result = await _service(engine).admit((claim,), context, (*claim.citations, pointer))
     assert result.outcomes == (Stored(claim.id),)
-    shown = await subject_claims(engine).read(
+    persons, policy, _ = _authority()
+    here = Conversation("signal", frozenset({"room-1"}), frozenset({PERSON.person_id}),
+                        primary_id="room-1", unit=PASS.unit)
+    shown = await claims_page(Scenario(engine, persons, replace(
+        policy, conversations=(here,), _by_id={("signal", "room-1"): here})), PASS.unit).read(
         unit=PASS.unit, viewer=PERSON.person_id, viewer_rooms=(),
     )
     assert [row["id"] for row in shown] == [claim.id]

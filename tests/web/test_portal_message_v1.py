@@ -36,7 +36,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import BRIDGE_WORK, MEMORY_OPERATION, MESSAGES
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
-from nora.memory.wire import memory_intake, subject_claims, thread_stops
+from nora.memory.wire import memory_intake, thread_stops
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.persons import Persons
@@ -51,7 +51,7 @@ from tests.infra.test_item_registration import (
     _registration,
     engine,  # noqa: F401
 )
-from tests.web.test_intake_operations_v1 import SCOPE_A, VIEW_A, _DirectRooms, _person
+from tests.web.test_intake_operations_v1 import SCOPE_A, VIEW_A, _person, claims_reader
 
 PERSON, OTHER, FORMER = "fixture-portal-ada", "fixture-portal-bob", "fixture-portal-ada-before"
 TOKENS = {who: f"synthetic-portal-token-{n}" for n, who in enumerate((PERSON, OTHER, FORMER))}
@@ -142,7 +142,7 @@ async def make_world(engine: Any, aiohttp_client: Any, *, answered: bool = True)
     lines = SqlPortalLines(records=records, owe_turn=owe_turn)
     common = {"bindings": bindings, "sessions": sessions, "topology": topology,
               "authority": authority}
-    reader = subject_claims(engine, access=_DirectRooms())  # type: ignore[arg-type]
+    reader = claims_reader(engine, bindings=bindings, authority=authority, topology=topology)
     app = build_public_door(
         routes=public_routes(
             **common, screen=lambda _text: None, direct_access=access,

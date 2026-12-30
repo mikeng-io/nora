@@ -12,12 +12,13 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION, REGISTRY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.memory.adapters.subject_claims import _claim_rooms, _content_text
+from nora.memory.adapters.subject_claims import _content_text
 from nora.memory.domain.admission_proposals import CreateClaim, Link, Revise, Scope
 from nora.memory.domain.events import EventPlace, places_from_json
 from nora.memory.domain.matters import PLAN
 from nora.memory.domain.operator_changes import DATED_PART
 from nora.memory.domain.plan_days import HeldPlan
+from nora.memory.domain.row_sources import rooms_of
 from nora.memory.domain.situation_ends import OpenSituation
 
 _C = CLAIM.c
@@ -56,7 +57,7 @@ class SqlOpenSituations:
                 sa.select(sa.func.count()).select_from(CLAIM).where(*open_ones, held))
         return tuple(OpenSituation(
             row.unit, row.id, _content_text(row.content), row.told_at, row.valid_from,
-            (row.exposure, frozenset(_claim_rooms(row.origin_room, row.lineage)),
+            (row.exposure, rooms_of(row._mapping),
              frozenset(row.identities)),
         ) for row in rows), left or 0
 
@@ -73,7 +74,7 @@ class SqlOpenSituations:
             ).order_by(told, _C.id).limit(limit))).all()
         return tuple(HeldPlan(
             row.unit, row.id, _content_text(row.content), row.told_at, row.valid_to,
-            (row.exposure, frozenset(_claim_rooms(row.origin_room, row.lineage)),
+            (row.exposure, rooms_of(row._mapping),
              frozenset(row.identities)),
         ) for row in rows)
 

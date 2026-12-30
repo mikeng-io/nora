@@ -14,7 +14,6 @@ import sqlalchemy as sa
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import Lineage
 from nora.domain.prompt import clip, evidence_time
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -62,6 +61,7 @@ from nora.memory.domain.retrieval import (
     RetrievedRow,
     RetrievedSupport,
 )
+from nora.memory.domain.row_sources import rooms_of
 from nora.memory.domain.time_trigger import decode_time_trigger
 
 #: Causes that withhold single rows, which the load marks or leaves out; any other fails it.
@@ -223,7 +223,7 @@ async def _load_rows(
                 references=refs,
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
-                source_rooms=_source_rooms(image), came_of=came_of.get(graph_id, ()),
+                source_rooms=rooms_of(image), came_of=came_of.get(graph_id, ()),
             )
         )
     return tuple(rows)
@@ -526,16 +526,7 @@ def _reference(
     content = image.get("content") if label not in ("witness", "confirmed by") else None
     return RetrievedReference(
         label, key, content, exposure=str(image.get("exposure", "internal")),
-        source_rooms=_source_rooms(image),
-    )
-
-
-def _source_rooms(image: Mapping[str, Any]) -> frozenset[str]:
-    """Every room a row came from: its origin and each one its lineage reached."""
-    origin = cast(str | None, image.get("origin_room"))
-    lineage = Lineage.from_json(image.get("lineage"), origin=origin)
-    return frozenset(
-        room for room in (origin, *(entry.origin for entry in lineage.entries())) if room
+        source_rooms=rooms_of(image),
     )
 
 

@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from nora.domain.acquaintances import LINES, Before
+from nora.domain.clearance import Clearance
 from nora.domain.lineage import ACQUAINTANCE, PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, read_live_structure
 
@@ -58,6 +59,13 @@ def hides_somebody(before: Before, source: str, image: Mapping[str, Any]) -> boo
     return before.unread and any(
         entry.kind == ACQUAINTANCE
         for entry in Lineage.from_json(image.get("lineage")).entries())
+
+
+def closed_unread(clearance: Clearance, source: str, image: Mapping[str, Any]) -> bool:
+    """Whether a row that `clearance` closes may be closed only because a list it goes by could
+    not be read: who an acquaintance is, or who tells where they are."""
+    return hides_somebody(clearance.before, source, image) or (clearance.unread and any(
+        entry.kind == PRESENCE for entry in Lineage.from_json(image.get("lineage")).entries()))
 
 
 def _may_recover(audience: _Audience, source: str, image: Mapping[str, Any]) -> bool:
