@@ -17,15 +17,17 @@ from nora.agent.toolkit.transcript import (
     _transcript_messages,
 )
 from nora.agent.turn_recording import record_requirement
-from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
+    ROW,
+    Lineage,
     room_key,
 )
+from nora.domain.lineage import message as message_lineage
 from nora.domain.media import TranscriptKind
 from nora.domain.observation_render import SourceEvent
 from nora.domain.observations import SourceScope
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import remember_tool_words
+from nora.memory import note_sources, remember_tool_words
 from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.tools")
@@ -144,6 +146,9 @@ async def _transcript_search__query(c):
                 self_name=c.display_name,
             )
         status = result.get("status", "unavailable")
+        if c.room is not None:  # It searches the record of this room alone.
+            note_sources(Lineage.of({ROW: (
+                message_lineage(room_key(c.room.platform, c.bound_conversation_id)),)}))
         hits = [
             {"who": hit["who"], "line": _file_handles(hit["line"])}
             for hit in result.get("said_by", ())

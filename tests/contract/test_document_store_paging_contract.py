@@ -11,16 +11,22 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from nora.domain.documents import DocumentCursor, DocumentSummary, RevisionIn
+from nora.domain.documents import DocumentCursor, DocumentReader, DocumentSummary, RevisionIn
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import DOCUMENT_REVISION, DOCUMENTS
 from nora.testing import FakeDocumentStore
+from nora.testing.documents import named_in
 
 SHA_A = "a" * 64
 SHA_B = "b" * 64
 ROOM_A = ("signal", "room-a")
 ROOM_B = ("signal", "room-b")
+
+
+def _as(person: str, rooms: frozenset[tuple[str, str]]) -> DocumentReader:
+    """`person` named by `rooms`; the other rooms here name nobody."""
+    return named_in(person, rooms, kept={ROOM_A, ROOM_B} - rooms)
 
 
 def _rev(title: str, sha: str = SHA_A, *, text: str | None = None) -> RevisionIn:
@@ -126,7 +132,7 @@ async def test_page_visible_walks_once_with_time_ties_revision_and_archive(
     await set_time(id_oldest, 1, t_oldest)
 
     rooms = frozenset({ROOM_A})
-    page_1 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2)
+    page_1 = await store.page_visible(reader=_as("person_a", rooms), limit=2)
     assert [d.id for d in page_1.items] == [id_newest, id_tie_1]
     assert page_1.has_more is True
 
@@ -141,13 +147,13 @@ async def test_page_visible_walks_once_with_time_ties_revision_and_archive(
 
     cursor_1 = page_1.next
     assert cursor_1 is not None
-    page_2 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2, after=cursor_1)
+    page_2 = await store.page_visible(reader=_as("person_a", rooms), limit=2, after=cursor_1)
     assert [d.id for d in page_2.items] == [id_tie_2, id_tie_3]
     assert page_2.has_more is True
 
     cursor_2 = page_2.next
     assert cursor_2 is not None
-    page_3 = await store.page_visible(person_id="person_a", rooms=rooms, limit=2, after=cursor_2)
+    page_3 = await store.page_visible(reader=_as("person_a", rooms), limit=2, after=cursor_2)
     assert [d.id for d in page_3.items] == [id_oldest]
     assert page_3.has_more is False
 
@@ -156,7 +162,7 @@ async def test_page_visible_walks_once_with_time_ties_revision_and_archive(
     assert id_hidden not in {d.id for d in seen}
 
     # A new walk sees the newest revisions first.
-    fresh = await store.page_visible(person_id="person_a", rooms=rooms, limit=2)
+    fresh = await store.page_visible(reader=_as("person_a", rooms), limit=2)
     assert [d.id for d in fresh.items] == [id_tie_3, id_newest]
 
 
@@ -192,8 +198,7 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
 
     # Literal search matches `%` and `_` literally, never as SQL wildcards.
     search_page = await store.page_visible(
-        person_id="person_a",
-        rooms=frozenset({ROOM_A}),
+        reader=_as("person_a", frozenset({ROOM_A})),
         limit=10,
         query="% literal_match_token",
     )
@@ -202,8 +207,7 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
 
     # Archived state lists only archived documents; deleted never appears.
     archived_page = await store.page_visible(
-        person_id="person_a",
-        rooms=frozenset({ROOM_A}),
+        reader=_as("person_a", frozenset({ROOM_A})),
         limit=10,
         state="archived",
     )
@@ -213,22 +217,21 @@ async def test_page_visible_enforces_visibility_state_and_literal_search(
     # One room's documents leave out the person's own of another room.
     for room, titles in ((ROOM_A, {doc_a, doc_decoy}), (ROOM_B, set())):
         one_room = await store.page_visible(
-            person_id="person_a", rooms=frozenset({ROOM_A}), limit=10, within=frozenset({room}))
+            reader=_as("person_a", frozenset({ROOM_A})), limit=10, within=frozenset({room}))
         assert {d.id for d in one_room.items} == titles
     own_there = await store.page_visible(
-        person_id="person_b", rooms=frozenset(), limit=10, within=frozenset({ROOM_A}))
+        reader=_as("person_b", frozenset()), limit=10, within=frozenset({ROOM_A}))
     assert own_there.items == ()
 
     # A cursor from person B's page reveals nothing of person B's to person A.
     b_page = await store.page_visible(
-        person_id="person_b", rooms=frozenset({ROOM_B}), limit=1,
+        reader=_as("person_b", frozenset({ROOM_B})), limit=1,
     )
     assert [d.id for d in b_page.items] == [doc_b]
     b_doc = b_page.items[0]
     foreign_cursor = DocumentCursor(b_doc.updated_at, b_doc.updated_at, b_doc.id)
     a_with_b_cursor = await store.page_visible(
-        person_id="person_a",
-        rooms=frozenset({ROOM_A}),
+        reader=_as("person_a", frozenset({ROOM_A})),
         limit=10,
         after=foreign_cursor,
     )
@@ -272,16 +275,16 @@ async def test_a_walk_cannot_start_while_a_revision_may_still_commit(
         async with engine.connect() as writer:
             await _open_revision(writer, doc_b)  # stamped now, committed after the walk starts
             with pytest.raises(RuntimeError, match="still being written"):
-                await store.page_visible(person_id="person_a", rooms=rooms, limit=1)
+                await store.page_visible(reader=_as("person_a", rooms), limit=1)
             # The read took no lock: another writer is not held up by it or by this one.
             other = await asyncio.wait_for(store.add_revision(
                 document_id=doc_a, base_revision=1, revision=_rev("a2")), timeout=5)
             assert other.status == "ok"
             await writer.commit()
-        first = await store.page_visible(person_id="person_a", rooms=rooms, limit=1)
+        first = await store.page_visible(reader=_as("person_a", rooms), limit=1)
         assert first.next is not None
         rest = await store.page_visible(
-            person_id="person_a", rooms=rooms, limit=1, after=first.next)
+            reader=_as("person_a", rooms), limit=1, after=first.next)
         assert [d.id for d in (*first.items, *rest.items)] == [doc_a, doc_b]
     finally:
         await store.aclose()
@@ -299,9 +302,9 @@ async def test_an_unrelated_open_revision_never_gives_a_falsely_short_list(
             await _open_revision(writer, doc_b)  # Bob's revision in a room Alice is not in
             doc_a = await _create(store, title="a")
             with pytest.raises(RuntimeError, match="still being written"):
-                await store.page_visible(person_id="person_a", rooms=rooms, limit=5, query="a")
+                await store.page_visible(reader=_as("person_a", rooms), limit=5, query="a")
             await writer.commit()
-        page = await store.page_visible(person_id="person_a", rooms=rooms, limit=5, query="a")
+        page = await store.page_visible(reader=_as("person_a", rooms), limit=5, query="a")
         assert [d.id for d in page.items] == [doc_a] and page.has_more is False
     finally:
         await store.aclose()

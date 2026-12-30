@@ -1385,7 +1385,7 @@ async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(doc
     assert obj.provenance["job_id"] == str(out["job"].id)
     assert obj.provenance["prompt"] == "a mascot waves"
     assert obj.provenance["backend_job_id"] == "T123@1790000000"
-    assert (await media.lookup_search(query="mascot", sources=("generated",))).objects
+    assert (await media.lookup_search(query="mascot", rooms=("signal:conv-1",))).objects
     # Sent: the clip itself, on her message, and no link anywhere.
     adapter = out["adapter"]
     assert adapter.texts == ["Your clip is ready!"]

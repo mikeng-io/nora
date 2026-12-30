@@ -8,6 +8,7 @@ from nora.agent.subagent_desk import JobView
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.domain.subagent import Decision, SubagentBrief
+from nora.memory import looked_into
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
@@ -171,6 +172,7 @@ def _make_subagent_create(deps):
             ),
             inputs=tuple(str(p) for p in inputs or ()),
             document_ids=tuple(str(i) for i in document_ids or ()),
+            sources=seen.to_json() if (seen := looked_into()) is not None else None,
         )
         out = await subagent.create(
             platform=room.platform if room is not None else "",

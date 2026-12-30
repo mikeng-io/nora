@@ -31,6 +31,7 @@ CAT = "aabbcc" + "0" * 58
 CAT_TWIN = "aabbcc" + "f" * 58          # shares the 6-hex handle with CAT
 DOG = "112233" + "0" * 58
 PHOTO = "ddeeff" + "0" * 58
+ROOM, OTHER_ROOM = "signal:g1", "signal:g2"
 
 
 def _obj(
@@ -40,9 +41,23 @@ def _obj(
     return MediaObject(
         sha256=sha256, media_type="image/png", size=4, source=source,
         description=prompt if description is None else description,
-        provenance={"prompt": prompt, "title": prompt[:80], "platform": "signal"},
+        provenance={"prompt": prompt, "title": prompt[:80], "platform": "signal",
+                    "conversation_id": "g1"},
         created_at_ms=created_at_ms,
     )
+
+
+async def _search(store: MediaObjectStore, query: str, **more: Any) -> tuple[MediaObject, ...]:
+    """What a search within the room of `_obj` finds, from an index that could be read."""
+    found = await store.lookup_search(query=query, rooms=(ROOM,), **more)
+    assert found.available
+    return tuple(found.objects.values())
+
+
+async def _prefix(store: MediaObjectStore, handle: str, **more: Any) -> list[str]:
+    found = await store.lookup_prefix(handle=handle, rooms=(ROOM,), **more)
+    assert found.available
+    return list(found.objects)
 
 
 @pytest.fixture(scope="module")
@@ -91,9 +106,9 @@ def test_both_implementations_satisfy_the_port() -> None:
 
 async def test_an_unknown_object_is_a_miss_on_every_read(store):
     assert await store.get(sha256=CAT) is None
-    assert await store.by_prefix(handle="aabbcc") == ()
-    assert await store.search(query="cat") == ()
-    assert await store.search(query="") == ()
+    assert await _prefix(store, "aabbcc") == []
+    assert await _search(store, "cat") == ()
+    assert await _search(store, "") == ()
 
 
 async def test_a_saved_object_reads_back_whole(store):
@@ -120,7 +135,7 @@ async def test_save_is_first_source_wins_and_still_answers_true(store):
 async def test_search_matches_a_word_in_the_description_case_insensitively(store):
     await store.save(obj=_obj(CAT, prompt="A Cat on a sofa"))
     await store.save(obj=_obj(DOG, prompt="a dog in the park"))
-    hits = await store.search(query="cat")
+    hits = await _search(store, "cat")
     assert [h.sha256 for h in hits] == [CAT]
 
 
@@ -129,23 +144,23 @@ async def test_search_matches_a_word_carried_only_by_the_provenance(store):
     image whose description was rewritten by a describer is still findable by
     the prompt that made it."""
     await store.save(obj=_obj(CAT, prompt="birthday card for miles", description="a greeting card"))
-    hits = await store.search(query="birthday")
+    hits = await _search(store, "birthday")
     assert [h.sha256 for h in hits] == [CAT]
 
 
 async def test_search_ands_every_word_in_any_order(store):
     await store.save(obj=_obj(CAT, prompt="birthday card for miles"))
     await store.save(obj=_obj(DOG, prompt="birthday cake"))
-    assert [h.sha256 for h in await store.search(query="miles birthday")] == [CAT]
-    assert await store.search(query="birthday sofa") == ()
+    assert [h.sha256 for h in await _search(store, "miles birthday")] == [CAT]
+    assert await _search(store, "birthday sofa") == ()
 
 
 async def test_an_empty_query_lists_the_newest_first_up_to_the_limit(store):
     await store.save(obj=_obj(CAT, created_at_ms=1_000))
     await store.save(obj=_obj(DOG, prompt="a dog", created_at_ms=3_000))
     await store.save(obj=_obj(PHOTO, prompt="a photo", created_at_ms=2_000))
-    assert [h.sha256 for h in await store.search(query="")] == [DOG, PHOTO, CAT]
-    assert [h.sha256 for h in await store.search(query="", limit=2)] == [DOG, PHOTO]
+    assert [h.sha256 for h in await _search(store, "")] == [DOG, PHOTO, CAT]
+    assert [h.sha256 for h in await _search(store, "", limit=2)] == [DOG, PHOTO]
 
 
 async def test_search_can_be_scoped_to_sources(store):
@@ -154,26 +169,22 @@ async def test_search_can_be_scoped_to_sources(store):
     to set; the store must honour it exactly."""
     await store.save(obj=_obj(CAT, prompt="a cat", source="generated"))
     await store.save(obj=_obj(DOG, prompt="a cat", source="inbound"))
-    hits = await store.search(query="cat", sources=("generated", "fetched"))
+    hits = await _search(store, "cat", sources=("generated", "fetched"))
     assert [h.sha256 for h in hits] == [CAT]
-    everything = await store.search(query="cat")
+    everything = await _search(store, "cat")
     assert {h.sha256 for h in everything} == {CAT, DOG}
 
 
-async def test_lookup_search_is_search_with_the_availability_axis(store):
-    """Same matches, same newest-first order, same scope; the mapping is the
-    result, and `since_ms` keeps only objects created at or after it."""
+async def test_lookup_search_keeps_order_scope_and_age(store):
+    """Newest first, within the sources asked for, and `since_ms` keeps only objects created at
+    or after it."""
     await store.save(obj=_obj(CAT, prompt="a cat", created_at_ms=1_000))
     await store.save(obj=_obj(DOG, prompt="a cat", created_at_ms=3_000))
     await store.save(obj=_obj(PHOTO, prompt="a cat", source="inbound", created_at_ms=2_000))
-    found = await store.lookup_search(query="cat", sources=("generated", "fetched"))
-    assert found.available and list(found.objects) == [DOG, CAT]
-    recent = await store.lookup_search(query="cat", since_ms=2_000)
-    assert list(recent.objects) == [DOG, PHOTO]
-    nothing = await store.lookup_search(query="sofa")
-    assert (nothing.available, dict(nothing.objects)) == (True, {})
-    assert tuple(found.objects.values()) == await store.search(
-        query="cat", sources=("generated", "fetched"))
+    found = await _search(store, "cat", sources=("generated", "fetched"))
+    assert [h.sha256 for h in found] == [DOG, CAT]
+    assert [h.sha256 for h in await _search(store, "cat", since_ms=2_000)] == [DOG, PHOTO]
+    assert await _search(store, "sofa") == ()
 
 
 async def test_by_prefix_surfaces_every_collision_newest_first(store):
@@ -183,30 +194,61 @@ async def test_by_prefix_surfaces_every_collision_newest_first(store):
     await store.save(obj=_obj(CAT, prompt="cat one", created_at_ms=1_000))
     await store.save(obj=_obj(CAT_TWIN, prompt="cat two", created_at_ms=2_000))
     await store.save(obj=_obj(DOG, prompt="a dog"))
-    hits = await store.by_prefix(handle="aabbcc")
-    assert [h.sha256 for h in hits] == [CAT_TWIN, CAT]
-    assert [h.sha256 for h in await store.by_prefix(handle="aabbcc", limit=1)] == [CAT_TWIN]
-    found = await store.lookup_prefix(handle="aabbcc")
-    assert found.available and set(found.objects) == {h.sha256 for h in hits}
-    empty = await store.lookup_prefix(handle="ffffff")
-    assert (empty.available, dict(empty.objects)) == (True, {})
+    assert await _prefix(store, "aabbcc") == [CAT_TWIN, CAT]
+    assert await _prefix(store, "aabbcc", limit=1) == [CAT_TWIN]
+    assert await _prefix(store, "ffffff") == []
+
+
+def _in(room: dict[str, object] | None, sha256: str, at_ms: int) -> MediaObject:
+    return MediaObject(sha256=sha256, media_type="image/png", size=4, source="generated",
+                       description="a cat", provenance=room, created_at_ms=at_ms)
+
+
+async def test_only_the_rooms_asked_for_are_searched_and_before_the_limit(store):
+    """Newer rows of another room do not push an open one out of a short answer."""
+    other: dict[str, object] = {"platform": "signal", "conversation_id": "g2"}
+    for index in range(3):
+        await store.save(obj=_in(other, f"aabbcc{index}" + "1" * 57, 5_000 + index))
+    await store.save(obj=_obj(CAT, created_at_ms=1_000))
+    found = await store.lookup_search(query="", rooms=(ROOM,), limit=2)
+    assert list(found.objects) == [CAT]
+    held = await store.lookup_prefix(handle="aabbcc", rooms=(ROOM,), limit=2)
+    assert list(held.objects) == [CAT]
+    both = await store.lookup_search(query="", rooms=(ROOM, OTHER_ROOM), limit=10)
+    assert len(both.objects) == 4
+
+
+@pytest.mark.parametrize("provenance", [
+    None, {}, {"platform": "signal"}, {"conversation_id": "g1"},
+    {"platform": "", "conversation_id": "g1"}, {"platform": "signal", "conversation_id": ""},
+    {"platform": None, "conversation_id": "g1"},
+])
+async def test_a_row_that_names_no_room_is_in_none(store, provenance):
+    await store.save(obj=_in(provenance, CAT, 1_000))
+    rooms = (ROOM, "signal:", ":g1", "None:g1", "g1")
+    searched = await store.lookup_search(query="", rooms=rooms)
+    held = await store.lookup_prefix(handle="aabbcc", rooms=rooms)
+    assert searched.available and held.available
+    assert (dict(searched.objects), dict(held.objects)) == ({}, {})
+
+
+async def test_no_room_at_all_finds_nothing(store):
+    await store.save(obj=_obj(CAT))
+    searched = await store.lookup_search(query="", rooms=())
+    held = await store.lookup_prefix(handle="aabbcc", rooms=())
+    assert (searched.available, dict(searched.objects), dict(held.objects)) == (True, {}, {})
 
 
 async def test_an_unreachable_database_answers_false_and_empty_and_never_raises(broken):
-    """The SQL store's `except Exception` arms: a write that could not land
-    answers False (media stays deliverable), and every read is empty. The
-    tools above turn that into `unavailable`; a raise here would surface as a
-    turn failure instead."""
+    """The SQL store's `except Exception` arms: a write that could not land answers False (media
+    stays deliverable), and no read finds anything. The tools above turn that into
+    `unavailable`; a raise here would surface as a turn failure instead."""
     assert await broken.save(obj=_obj()) is False
     assert await broken.get(sha256=CAT) is None
-    assert await broken.search(query="cat") == ()
-    assert await broken.by_prefix(handle="aabbcc") == ()
-    # `lookup_search` carries the axis `search` collapses, for the same reason.
-    searched = await broken.lookup_search(query="cat")
+    # A search and a prefix read say that nobody could look, never that there is nothing.
+    searched = await broken.lookup_search(query="cat", rooms=(ROOM,))
     assert (searched.available, dict(searched.objects)) == (False, {})
-    # `lookup_prefix` carries the axis `by_prefix` collapses: unreachable is
-    # `available=False`, never an empty success.
-    unread = await broken.lookup_prefix(handle="aabbcc")
+    unread = await broken.lookup_prefix(handle="aabbcc", rooms=(ROOM,))
     assert (unread.available, dict(unread.objects)) == (False, {})
     # `comprehend` runs in a SPAWNED task, where an exception would surface
     # only as a done-callback log line. A lost comprehension costs one re-read
@@ -349,8 +391,8 @@ async def test_search_finds_a_word_carried_only_by_the_title_or_the_content(stor
         content="Q3 targets: 40%", model="glm",
     )
 
-    assert [h.sha256 for h in await store.search(query="whiteboard")] == [CAT]
-    assert [h.sha256 for h in await store.search(query="Q3")] == [CAT]
+    assert [h.sha256 for h in await _search(store, "whiteboard")] == [CAT]
+    assert [h.sha256 for h in await _search(store, "Q3")] == [CAT]
 
 
 # ---- what an EMPTY incoming field may not do (round two F4, round three N7)

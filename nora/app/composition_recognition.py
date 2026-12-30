@@ -6,13 +6,14 @@ from __future__ import annotations
 import functools
 import importlib
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
 from nora.agent.clearance import closed_lines
 from nora.agent.face_names import tells_faces
 from nora.agent.room import Room
+from nora.domain.lineage import LiveRoom
 from nora.domain.live import LiveSet
 from nora.persons import DIRECT_PLATFORMS
 
@@ -90,6 +91,18 @@ def close_lines(
     for reader in readers:
         reader.closed = closed
     return lineage
+
+
+def people_there(
+    access: Any, rosters: Any, registry: Any,
+) -> Callable[[str, str], Awaitable[LiveRoom]]:
+    """Who is in a room now, for what is shown to all of them."""
+    room_for = _who_is_there(access, rosters, registry)
+
+    async def there(platform: str, chat: str) -> LiveRoom:
+        return (await room_for(platform, chat).scope()).live()
+
+    return there
 
 
 def _who_is_there(access: Any, rosters: Any, registry: Any) -> Callable[[str, str], Room]:

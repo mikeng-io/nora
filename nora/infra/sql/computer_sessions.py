@@ -5,7 +5,7 @@ expiration because a fresh call can supersede a sweep.
 from __future__ import annotations
 
 import uuid
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -22,7 +22,8 @@ from nora.domain.computer_sessions import (
     ensure_utc_event,
     normalise_session,
 )
-from nora.infra.sql.schema import COMPUTER_SESSIONS
+from nora.infra.sql.computer_rooms import from_rooms, in_rooms, tasks_from_rooms
+from nora.infra.sql.schema import COMPUTER_SESSIONS, COMPUTER_TASKS
 
 T = COMPUTER_SESSIONS
 # Migration leaves the original scope, session IDs and state untouched.
@@ -53,7 +54,7 @@ class SqlComputerSessionStore:
     ) -> tuple[ComputerSession, bool] | None:
         now = ensure_utc_event(now, field="now")
         async with self._engine.begin() as conn:
-            found = await self._touch(conn, scope, now)
+            found = await self._touch(conn, scope, platform, conversation_id, now)
             if found is not None:
                 return found, False
             if not open_new:
@@ -66,7 +67,8 @@ class SqlComputerSessionStore:
                     actor=actor, created_by_tag=tag_id,
                 )
                 .on_conflict_do_nothing(
-                    index_elements=[T.c.scope], index_where=sa.text("status = 'open'"),
+                    index_elements=[T.c.scope, T.c.platform, T.c.conversation_id],
+                    index_where=sa.text("status = 'open'"),
                 )
                 .returning(T)
             )).first()
@@ -74,17 +76,21 @@ class SqlComputerSessionStore:
                 return _row(inserted), True
             # A concurrent call opened it between the two statements: continue
             # that one (READ COMMITTED, so this UPDATE sees its commit).
-            found = await self._touch(conn, scope, now)
+            found = await self._touch(conn, scope, platform, conversation_id, now)
         if found is None:
             raise RuntimeError("computer session neither continued nor opened")
         return found, False
 
     @staticmethod
-    async def _touch(conn: AsyncConnection, scope: str, now: datetime) -> ComputerSession | None:
+    async def _touch(
+        conn: AsyncConnection, scope: str, platform: str, conversation_id: str, now: datetime,
+    ) -> ComputerSession | None:
         row = (await conn.execute(
             sa.update(T)
             .where(T.c.id == (
-                sa.select(T.c.id).where(_workspace_scope == scope, T.c.status == OPEN)
+                sa.select(T.c.id).where(
+                    _workspace_scope == scope, T.c.platform == platform,
+                    T.c.conversation_id == conversation_id, T.c.status == OPEN)
                 .order_by(T.c.last_activity_at.desc(), T.c.id.desc()).limit(1).scalar_subquery()
             ), T.c.status == OPEN)
             .values(
@@ -104,15 +110,26 @@ class SqlComputerSessionStore:
             return [_row(r) for r in (await conn.execute(stmt)).all()]
 
     async def for_scope(
-        self, *, scope: str, limit: int,
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
     ) -> list[ComputerSession]:
         stmt = (
             sa.select(T)
-            .where(_workspace_scope == scope)
+            .where(_workspace_scope.in_(scopes),
+                   from_rooms(T.c.platform, T.c.conversation_id, T.c.actor, rooms))
             .order_by(T.c.last_activity_at.desc()).limit(limit)
         )
         async with self._engine.connect() as conn:
             return [_row(r) for r in (await conn.execute(stmt)).all()]
+
+    async def used_beside(self, *, scope: str, rooms: Collection[str]) -> bool:
+        q = COMPUTER_TASKS.c
+        stmt = sa.select(sa.or_(
+            sa.exists().where(_workspace_scope == scope,
+                              ~in_rooms(T.c.platform, T.c.conversation_id, rooms)),
+            sa.exists().where(q.scope == scope, q.kind != "maintenance",
+                              ~tasks_from_rooms(rooms))))
+        async with self._engine.connect() as conn:
+            return bool((await conn.execute(stmt)).scalar())
 
     async def note_resources(
         self, session_id: UUID, *, tmux: Sequence[str], now: datetime,

@@ -29,6 +29,7 @@ from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_asked_about import turn_reads
 from nora.conversation import SqlOwedTurns, SqlPortalLines, about_names, messages_route
 from nora.documents.app.asked_about import AskedAboutDocuments
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import (
     ANYONE,
     Action,
@@ -69,6 +70,7 @@ from nora.people import AuthorityService, named_viewable_rooms
 from nora.people.wire import door_people
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
@@ -275,6 +277,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
     app = build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, screen=screen, documents=documents,
+            document_readers=ClearedReaders(access, lineage),
             topology=topology, authority=authority, direct_access=world.access(),
             primary_unit=lambda: UNIT, transcript=transcript, places=places,
             people=door_people(world.engine, managed, room_label=lambda _platform, key: key),
@@ -558,7 +561,8 @@ async def test_a_document_whose_room_was_lost_during_the_read_has_no_name(about)
         return frozenset({("signal", GROUP)}) if asked <= kept else frozenset()
 
     names = AskedAboutDocuments(
-        store=about.documents, named_rooms=rooms, screen=lambda _: None).names
+        store=about.documents, readers=FakeDocumentReaders(rooms),
+        screen=lambda _: None).names
     kept = 2
     assert await names(PERSON, frozenset({ref})) == {ref: SAID}
     kept, asked = 1, 0
@@ -570,7 +574,7 @@ async def test_the_documents_of_a_page_are_read_together(about):
     refs = frozenset(AboutReference("document", key) for key in keys)
 
     async def rooms(_viewer: str) -> frozenset[tuple[str, str]]:
-        return frozenset()
+        return frozenset({(PORTAL, PERSON)})
 
     statements: list[str] = []
     listen = (about.world.engine.sync_engine, "before_cursor_execute",
@@ -578,7 +582,8 @@ async def test_the_documents_of_a_page_are_read_together(about):
     sa.event.listen(*listen)
     try:
         found = await AskedAboutDocuments(
-            store=about.documents, named_rooms=rooms, screen=lambda _: None).names(PERSON, refs)
+            store=about.documents, readers=FakeDocumentReaders(rooms),
+            screen=lambda _: None).names(PERSON, refs)
     finally:
         sa.event.remove(*listen)
 

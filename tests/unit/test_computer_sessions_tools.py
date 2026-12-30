@@ -26,6 +26,7 @@ from nora.agent.room import Room
 from nora.agent.tool_deps import (
     ComputerDeps,
     MediaDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
     ToolDeps,
@@ -43,6 +44,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import room_lineage
 
 GROUP = "g-sessions"
 SCOPE = computer_unit_scope(GROUP)
@@ -80,7 +82,7 @@ def _tools(
     room = Room(
         platform="signal",
         conversation_id=GROUP,
-        roster_source=FakeRosterSource(groups={GROUP: ()}),
+        roster_source=FakeRosterSource(groups={GROUP: (frozenset({"+85290000101"}),)}),
         persons=persons,
         self_ids=frozenset({"+85290000100"}),
     )
@@ -100,6 +102,7 @@ def _tools(
             ),
             collaborators=ToolCollaborators(
                 media=MediaDeps(blob_store=FakeBlobStore()),
+                memory=MemoryDeps(lineage=room_lineage(persons, GROUP, people=("miles",))),
                 computer=ComputerDeps(
                     computer=runtime,
                     computer_events=events,

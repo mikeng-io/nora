@@ -242,6 +242,7 @@ async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, perso
             assert await media.save(obj=MediaObject(
                 sha256=blob.sha256, media_type=blob.media_type, size=blob.size,
                 source="generated", description="Overlay fixture", created_at_ms=100,
+                provenance={"platform": "signal", "conversation_id": "g1"},
             ))
         message = await _append(record_store, 1, "Keep this caption", (_REVOKED, _VISIBLE))
         tools = _tools(persons, record_store, media, FakeBlobStore(), CountingVision(), "g1")
@@ -255,8 +256,8 @@ async def test_legacy_overlay_denies_media_to_scoped_readers(clean_pg_url, perso
             await install_revocations_in(conn, overlay)
 
         lookup = await scoped.lookup(sha256s=digests)
-        search = await scoped.lookup_search(query="Overlay fixture")
-        prefix = await scoped.lookup_prefix(handle=_REVOKED.handle)
+        search = await scoped.lookup_search(query="Overlay fixture", rooms=("signal:g1",))
+        prefix = await scoped.lookup_prefix(handle=_REVOKED.handle, rooms=("signal:g1",))
         transcript_result = await tools["transcript_read"](kind="all")
         assert lookup.available and search.available and prefix.available
         assert {

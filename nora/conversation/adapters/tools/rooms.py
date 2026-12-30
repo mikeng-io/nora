@@ -50,6 +50,7 @@ from nora.memory import (
     DO_NOT_SHARE,
     PointerKind,
     ReadingRoom,
+    note_sources,
     remember_internal,
     remember_kept_here,
     remember_tool_words,
@@ -520,6 +521,7 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
             if all(cite.deleted_source for cite in row.evidence):
                 continue
             summary = mask_coordinates(text.strip().splitlines()[0])
+            note_sources(row.made_from)
             if scan_identifiers(summary, content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "This room's profile could not be shown."}
             marker = read.origin_marker(row)

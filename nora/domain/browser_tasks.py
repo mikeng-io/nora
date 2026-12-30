@@ -5,12 +5,14 @@ on another task's page or a replacement VM.
 from __future__ import annotations
 
 import re
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
 from nora.domain.computer_events import ensure_utc_event
+from nora.domain.computer_rooms import named_rooms
 
 __all__ = [
     "CLOSED", "EXPIRED", "OPEN", "TAB_STATUSES", "BrowserTab",
@@ -41,6 +43,11 @@ class BrowserTab:
     last_title: str = ""
     detail: Any = field(default_factory=dict)
 
+    @property
+    def rooms(self) -> tuple[str, ...]:
+        """The rooms whose work was done in it; none where that was not kept."""
+        return named_rooms(self.detail.get("rooms"))
+
     def __post_init__(self) -> None:
         if self.status not in TAB_STATUSES:
             raise ValueError(f"unknown browser tab status {self.status!r}")
@@ -68,8 +75,18 @@ class BrowserTabStore(Protocol):
     async def get(self, tab_id: UUID) -> BrowserTab | None: ...
 
     async def for_scope(self, scope: str, *, limit: int) -> list[BrowserTab]:
-        """The scope's rows, newest first, any status — the `<computer>`
-        block's read (an expired tab is reported expired, not hidden)."""
+        """The scope's rows, newest first, any status: the sweep's read, for housekeeping."""
+        ...
+
+    async def for_rooms(
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
+    ) -> list[BrowserTab]:
+        """The tabs on the computers `scopes` whose every room is among `rooms`, newest first, any
+        status — the `<computer>` block's read (an expired tab is reported expired, not hidden)."""
+        ...
+
+    async def for_task(self, scope: str, task_id: UUID) -> list[BrowserTab]:
+        """Every tab a task ever had on this computer, popups included."""
         ...
 
     async def open_for_scope(self, scope: str, *, instance: str) -> list[BrowserTab]:
@@ -78,9 +95,11 @@ class BrowserTabStore(Protocol):
         ...
 
     async def touch(self, tab_id: UUID, *, now: datetime,
-                    url: str = "", title: str = "", segment_id: UUID | None = None) -> None:
+                    url: str = "", title: str = "", segment_id: UUID | None = None,
+                    rooms: Sequence[str] | None = None) -> None:
         """Activity on a bound tab moves `last_activity_at` (authorized work
-        refreshes; page timers do not — only rows a caller touches move)."""
+        refreshes; page timers do not — only rows a caller touches move).
+        `rooms` replaces the rooms whose work was done in it."""
         ...
 
     async def set_status(self, tab_id: UUID, *, status: str, now: datetime,

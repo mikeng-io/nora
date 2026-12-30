@@ -11,10 +11,14 @@ from uuid import uuid4
 
 import pytest
 
+from nora.access import IdentityAccess
+from nora.agent.clearance import Readers
+from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tool_deps import (
     ComputerDeps,
     MediaDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
     ToolDeps,
@@ -24,9 +28,11 @@ from nora.agent.tools import build_tool_specs
 from nora.domain.computer import computer_scope, computer_unit_scope
 from nora.domain.computer_context import ComputerContextCaps
 from nora.domain.computer_leases import ComputerLeases, lease_key
+from nora.domain.lineage import LiveRoom
 from nora.engagement.computer_context import ComputerContextReader
 from nora.obs.metrics import Metrics
-from nora.persons import load_persons
+from nora.persons import Persons, load_persons
+from nora.policy import Conversation, Policy
 from nora.testing import (
     FakeBlobStore,
     FakeBrowserRunner,
@@ -44,11 +50,29 @@ ROOMS = {
 }
 
 
+_LISTED = tuple(
+    Conversation(platform, frozenset({cid}), frozenset({"miles"}), primary_id=cid, unit=unit)
+    for (platform, cid), unit in ROOMS.items())
+POLICY = Policy(_LISTED, _by_id={(c.platform, c.primary_id): c for c in _LISTED})
+
+
+async def _read(reader, platform, cid):
+    """The block's view of a room where Miles is."""
+    access = IdentityAccess.for_files(Persons({}, {}), POLICY)
+    _, clearance = await Readers(
+        access, LineagePolicy.from_policy(POLICY, access=access),
+    ).clearance_for(platform, cid, LiveRoom(frozenset({"miles"})))
+    return await reader.read(platform=platform, conversation_id=cid, clearance=clearance,
+                             unit=ROOMS.get((platform, cid), ""))
+
+
 @pytest.fixture
 def kit(tmp_path):
     identity = tmp_path / "identity.toml"
     identity.write_text('[persons.miles]\nfirst_name = "Miles"\n')
     persons = load_persons(identity)
+    persons = replace(persons, index={(platform, "miles"): "miles" for platform, _ in ROOMS})
+    lineage = LineagePolicy.from_policy(POLICY, access=IdentityAccess.for_files(persons, POLICY))
     runtime, sessions = FakeSandboxRuntime(), FakeComputerSessionStore()
     events = FakeComputerEventStore(sessions=sessions)
     leases, browser = ComputerLeases(live_wait_seconds=0.02), FakeBrowserRunner()
@@ -58,7 +82,8 @@ def kit(tmp_path):
             platform=platform,
             conversation_id=cid,
             persons=persons,
-            roster_source=FakeRosterSource(groups={cid: ()}),
+            roster_source=FakeRosterSource(
+                groups={cid: (frozenset({"miles"}),)}, platform=platform),
             self_ids=frozenset(),
         )
         specs = build_tool_specs(
@@ -77,6 +102,7 @@ def kit(tmp_path):
                 ),
                 collaborators=ToolCollaborators(
                     media=MediaDeps(blob_store=FakeBlobStore()),
+                    memory=MemoryDeps(lineage=lineage),
                     computer=ComputerDeps(
                         computer=runtime,
                         computer_events=events,
@@ -109,11 +135,12 @@ async def test_signal_discord_and_whatsapp_share_one_unit_but_private_room_has_i
     private = tools("signal", "private")
     assert (await private["computer_read"](path="report.txt"))["status"] == "nothing_found"
     listed = await discord["computer_session_list"]()
-    assert listed["status"] == "ok" and len(listed["sessions"]) == 1
+    assert listed["status"] == "ok" and len(listed["sessions"]) == 3, "everybody is in all three"
     shared = [
         s for s in sessions.sessions.values() if s.workspace_scope == computer_unit_scope("team")
     ]
-    assert len(shared) == 1 and shared[0].platform == "signal" and shared[0].conversation_id == "s"
+    assert {(s.platform, s.conversation_id) for s in shared} == {
+        ("signal", "s"), ("discord", "d"), ("whatsapp", "w")}
     assert {
         (e.platform, e.conversation_id) for e in events.events if e.tool == "computer_edit"
     } == {("whatsapp", "w")}
@@ -184,13 +211,13 @@ async def test_browser_and_context_bind_the_same_unit_as_the_tools(kit):
         unit_for=lambda p, c: ROOMS.get((p, c)),
     )
     signal, discord, private = await asyncio.gather(
-        reader.read(platform="signal", conversation_id="s"),
-        reader.read(platform="discord", conversation_id="d"),
-        reader.read(platform="signal", conversation_id="private"),
+        _read(reader, "signal", "s"), _read(reader, "discord", "d"),
+        _read(reader, "signal", "private"),
     )
     assert signal is not None and discord is not None and private is None
-    assert signal.open_sessions[0].session.id == discord.open_sessions[0].session.id
-    assert await reader.read(platform="signal", conversation_id="unknown") is None
+    ids = [{s.session.id for s in view.open_sessions} for view in (signal, discord)]
+    assert ids[0] == ids[1] and len(ids[0]) == 3
+    assert await _read(reader, "signal", "unknown") is None
 
 
 async def test_migrated_recent_audit_keeps_unit_context_visible_after_the_lapsed_window(kit):
@@ -220,7 +247,7 @@ async def test_migrated_recent_audit_keeps_unit_context_visible_after_the_lapsed
         metrics=Metrics(),
         unit_for=lambda p, c: ROOMS.get((p, c)),
     )
-    view = await reader.read(platform="discord", conversation_id="d")
+    view = await _read(reader, "discord", "d")
     assert view is not None and len(view.runs) == 1 and view.machine_read
     assert view.runs[0].command == "legacy work"
-    assert await reader.read(platform="signal", conversation_id="private") is None
+    assert await _read(reader, "signal", "private") is None

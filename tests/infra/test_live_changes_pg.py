@@ -55,6 +55,7 @@ from nora.infra.sql.engine import create_sql_engine, listen_dsn
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, named_viewable_rooms
 from nora.testing import FakeMediaObjectStore
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -62,6 +63,7 @@ from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangeTimings
 from nora.web.v1.changes import ChangeStream, notice_frame
 from tests.fakes import answering
+from tests.web.document_readers import managed_readers
 
 CONTENT = ChangeKind.CONTENT_CHANGED
 
@@ -244,8 +246,11 @@ async def _v1(live: Live, aiohttp_client: Any) -> Any:
     a = live.access
     door = build_public_door(
         routes=(), metrics=Metrics(), bindings=a["bindings"], sessions=sessions,
-        operations=public_operations(documents=live.store, topology=a["topology"],
-                                     authority=a["authority"]),
+        operations=public_operations(
+            documents=live.store, topology=a["topology"], authority=a["authority"],
+            document_readers=managed_readers(
+                (ROOM_A, ROOM_B), bindings=a["bindings"], topology=a["topology"],
+                authority=a["authority"], unit="family")),
     )
     return await aiohttp_client(door)
 
@@ -312,7 +317,7 @@ async def test_noras_document_tools_publish_through_the_same_store(live: Live) -
         store=live.store, records=_NoTranscript(),  # type: ignore[arg-type]
         media=FakeMediaObjectStore(), media_window=0,
         room_ids=lambda _p, cid: frozenset({cid}), is_person=answering(lambda p: p == "alice"),
-        rooms_of=rooms_of,
+        readers=FakeDocumentReaders(rooms_of),
     )
     made = await tools.publish(platform=ROOM_A[0], conversation_id=ROOM_A[1], person_id="alice",
                                raw=_spec("Trip"), written_by="tag:1")

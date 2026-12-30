@@ -34,6 +34,7 @@ from tests.unit.test_web_browse_tool import (
     bindings_for,
     gateway_reply,
     registry_for,
+    roster_of,
 )
 
 SITE = """<!doctype html><title>Offer lookup</title>
@@ -167,6 +168,7 @@ async def _dispatch(registry, admission, bindings, unit, args):
     dispatch = ComputerToolDispatch(
         registry=registry, store=None, persons=bindings["persons"],
         metrics=bindings["metrics"], policy=policy, scope_for=lambda *_: scope,
+        rosters={"signal": roster_of(room_id)},
     )
     task = asyncio.current_task()
     admission.executors.register(row.id, task)
@@ -265,7 +267,8 @@ async def test_registered_web_browse_journey(tmp_path, aiohttp_server):
 
             other_unit = "generated-other-unit"
             other_scope = computer_unit_scope(other_unit)
-            foreign_registry = registry_for(browser, manager, admission, unit=other_unit)
+            foreign_registry = registry_for(browser, manager, admission, unit=other_unit,
+                                            room="generated-other-room")
             foreign_bindings = {**bindings, "conversation_id": "generated-other-room"}
             refused = await _dispatch(foreign_registry, admission, foreign_bindings, other_unit, {
                 "objective": "Check whether the offer is still shown.",

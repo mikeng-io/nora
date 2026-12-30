@@ -25,6 +25,7 @@ from nora.infra.sql.schema import (
 from nora.memory.adapters.graph_search import rebuild_graph_search
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, SEARCHABLE_SOURCES
 from nora.obs.metrics import Metrics
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import answering
 from tests.infra.test_item_registration import _PERSON, _ROOM, _UNIT, _registration, _Writer
 from tests.infra.test_item_registration import engine as graph_test_engine
@@ -526,6 +527,62 @@ async def test_a_forgotten_intention_is_no_longer_found_by_what_it_says(scenario
     assert after["keys"] == [["intention", "search-control"]]
 
 
+async def test_a_document_is_found_only_where_everything_it_was_made_from_is_known(scenario):
+    from nora.app.documents_service import DocumentService
+    from nora.domain.lineage import Lineage, message
+    from nora.infra.sql.documents import SqlDocumentStore
+    from nora.memory import ActEnvelope, EffectRecorder, gathering, note_sources
+    from tests.infra.test_graph_read_tools import specs
+    from tests.infra.test_pass_leftovers import wiring
+    from tests.infra.test_retrieval_scope import (
+        AT,
+        BOUNDS,
+        OTHER_ROOM,
+        PERSON,
+        READ,
+        ROOM,
+        UNIT,
+        references,
+    )
+    from tests.unit.test_document_tools import _doc
+
+    _, acts = wiring(scenario, clock=lambda: AT)
+    service = DocumentService(
+        readers=FakeDocumentReaders(), store=SqlDocumentStore(scenario.engine), records=object(),
+        media=object(), media_window=4, room_ids=lambda _, room: frozenset({room}),
+        is_person=answering(lambda _: True), writes=EffectRecorder(ActEnvelope(acts)),
+        room_unit=lambda *_: UNIT)
+
+    async def publish(title, *looked, **kwargs):
+        with gathering(f"signal:{ROOM}"):
+            note_sources(*(Lineage.of({"row": (message(f"signal:{room}"),)}) for room in looked))
+            made = await service.publish(
+                platform="signal", conversation_id=ROOM, person_id=PERSON, written_by="tag",
+                raw=_doc(title), **kwargs)
+        assert made.status == "ok"
+        return made.document_id
+
+    search = specs(scenario)["graph_search"]
+    own = await publish("Skytrain itinerary")
+    await publish("Harbour itinerary", OTHER_ROOM)
+
+    assert "Skytrain" in (await search(exact_terms=["Skytrain"]))["rows"]
+    assert (await search(exact_terms=["Harbour"]))["status"] == "nothing_found"
+    # Come upon by its record and not by its words, it is closed too.
+    async with scenario.engine.connect() as conn:
+        records = dict((await conn.execute(sa.select(
+            GRAPH_SEARCH.c.text, GRAPH_SEARCH.c.graph_id,
+        ).where(GRAPH_SEARCH.c.table_name == "nora_act_outcome"))).all())
+    assert len(records) == 2
+    found = await scenario.service().retrieve(READ, references(*records.values()), BOUNDS)
+    assert [row.graph_id for row in found.rows] == [
+        key for text, key in records.items() if "Skytrain" in text]
+
+    # A revision made from more closes the whole document, the earlier text too.
+    await publish("Skytrain timetable", OTHER_ROOM, document_id=own, base_revision=1)
+    assert (await search(exact_terms=["Skytrain"]))["status"] == "nothing_found"
+
+
 async def test_document_outcome_indexes_only_current_active_work_and_refuses_echo(scenario):
     from nora.app.documents_service import DocumentService
     from nora.domain.documents import handle_of
@@ -544,6 +601,7 @@ async def test_document_outcome_indexes_only_current_active_work_and_refuses_ech
     services, acts = wiring(scenario, clock=lambda: AT)
     store = SqlDocumentStore(scenario.engine)
     service = DocumentService(
+        readers=FakeDocumentReaders(),
         store=store, records=object(), media=object(), media_window=4,
         room_ids=lambda _, room: frozenset({room}), is_person=answering(lambda _: True),
         writes=EffectRecorder(ActEnvelope(acts)), room_unit=lambda *_: UNIT,

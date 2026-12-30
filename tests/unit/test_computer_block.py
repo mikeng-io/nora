@@ -32,11 +32,14 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeSandboxRuntime,
 )
+from tests.builders import only_room
 from tests.fakes import SkippedTime
 
 NOW = datetime(2026, 9, 30, 12, tzinfo=UTC)
 ROOM = "g-block"
 SCOPE = computer_unit_scope(ROOM)
+#: The room is the only one of its unit.
+HERE = only_room(ROOM, ROOM)
 EVENT_TIME = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}[+-]\d{2}:\d{2}")
 
 
@@ -118,7 +121,8 @@ class CountingRuntime(FakeSandboxRuntime):
 def _reader(runtime, sessions, events, caps=None, tasks=None):
     return ComputerContextReader(
         unit_for=lambda platform, cid: cid,
-        sessions=sessions, events=events, runtime=runtime, tasks=tasks,
+        sessions=sessions, events=events, runtime=runtime,
+        room_tasks=tasks, tasks=tasks,
         caps=caps or ComputerContextCaps(), clock=lambda: NOW, metrics=Metrics(),
     )
 
@@ -145,8 +149,7 @@ async def test_an_inactive_room_renders_nothing_and_costs_no_vm_read():
     events = FakeComputerEventStore()
     for row in _run_rows("ls", NOW - timedelta(days=8), 0):  # outside active_days
         await events.append(row)
-    view = await _reader(runtime, FakeComputerSessionStore(), events).read(
-        platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, FakeComputerSessionStore(), events).read(**HERE)
     assert view is None and runtime.state_reads == 0
 
 
@@ -156,8 +159,7 @@ async def test_an_active_room_renders_recent_files_and_runs_with_ages():
     events = FakeComputerEventStore()
     for row in _run_rows("python fit.py", NOW - timedelta(minutes=5), 2):
         await events.append(row)
-    view = await _reader(runtime, FakeComputerSessionStore(), events).read(
-        platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, FakeComputerSessionStore(), events).read(**HERE)
     block = render_computer(view)
     assert block is not None
     assert "file projects/trip/prices.csv · 3 B · changed 2026-09-30T11:48+00:00" in block.body.text
@@ -170,8 +172,7 @@ async def test_files_older_than_the_recent_window_are_left_out():
     events = FakeComputerEventStore()
     for row in _run_rows("ls", NOW - timedelta(days=1), 0):
         await events.append(row)
-    view = await _reader(runtime, FakeComputerSessionStore(), events).read(
-        platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, FakeComputerSessionStore(), events).read(**HERE)
     assert view is not None and view.files == ()
 
 
@@ -183,7 +184,7 @@ async def test_a_lapsed_task_shows_within_its_window_and_is_gone_after():
     await sessions.expire(s.id, seen_last_activity_at=s.last_activity_at, reason="idle",
                           now=NOW - timedelta(hours=23))
     runtime, events = FakeSandboxRuntime(), FakeComputerEventStore()
-    view = await _reader(runtime, sessions, events).read(platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, sessions, events).read(**HERE)
     block = render_computer(view)
     assert block is not None
     stopped = "lapsed task, stopped 2026-09-29T13:00+00:00 (no activity; files kept)"
@@ -193,7 +194,7 @@ async def test_a_lapsed_task_shows_within_its_window_and_is_gone_after():
         unit_for=lambda platform, cid: cid, sessions=sessions, events=events, runtime=runtime,
                                   caps=ComputerContextCaps(), metrics=Metrics(),
                                   clock=lambda: NOW + timedelta(hours=2))
-    assert await later.read(platform="signal", conversation_id=ROOM) is None
+    assert await later.read(**HERE) is None
 
 
 async def test_a_machine_that_cannot_be_read_still_renders_the_database_half():
@@ -202,8 +203,7 @@ async def test_a_machine_that_cannot_be_read_still_renders_the_database_half():
                                     objective="fit", actor="tag", tag_id="t", now=NOW)
     runtime = FakeSandboxRuntime()
     runtime.down = True
-    view = await _reader(runtime, sessions, FakeComputerEventStore()).read(
-        platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, sessions, FakeComputerEventStore()).read(**HERE)
     block = render_computer(view)
     assert block is not None
     assert "open task" in block.body.text and "could not be read" in block.body.text
@@ -338,7 +338,7 @@ async def test_a_slow_machine_does_not_delay_the_block_past_its_budget():
         metrics=metrics,
     )
     with SkippedTime() as time_:
-        view = await reader.read(platform="signal", conversation_id=ROOM)
+        view = await reader.read(**HERE)
     assert time_.passed == 0.2
     block = render_computer(view)
     assert block is not None
@@ -352,8 +352,7 @@ async def test_an_unreadable_machine_shows_an_open_task_as_running_unknown_never
     await _open_session(sessions)
     runtime = FakeSandboxRuntime()
     runtime.down = True
-    view = await _reader(runtime, sessions, FakeComputerEventStore()).read(
-        platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, sessions, FakeComputerEventStore()).read(**HERE)
     body = render_computer(view).body.text
     assert "open task, running unknown" in body and "idle" not in body
 
@@ -368,12 +367,12 @@ async def test_a_good_machine_read_is_kept_for_the_cache_window():
         caps=ComputerContextCaps(state_cache_seconds=30), clock=lambda: NOW,
         metrics=Metrics(), monotonic=lambda: tick[0],
     )
-    await reader.read(platform="signal", conversation_id=ROOM)
+    await reader.read(**HERE)
     tick[0] = 29.0
-    await reader.read(platform="signal", conversation_id=ROOM)
+    await reader.read(**HERE)
     assert runtime.state_reads == 1
     tick[0] = 31.0
-    await reader.read(platform="signal", conversation_id=ROOM)
+    await reader.read(**HERE)
     assert runtime.state_reads == 2
 
 
@@ -435,7 +434,7 @@ async def test_a_link_the_room_made_shows_with_the_artifact_id_that_revises_it()
                               artifact_id="art_theirs")):
         await events.append(row)
     view = await _reader(FakeSandboxRuntime(clock=lambda: NOW), FakeComputerSessionStore(),
-                         events).read(platform="signal", conversation_id=ROOM)
+                         events).read(**HERE)
     body = render_computer(view).body.text
     assert ('link "Trip report" · artifact_id art_1 · https://portal.example.net/artifacts/art_1 · '
             "from out/r.html · revised 2026-09-30T11:50+00:00") in body
@@ -466,8 +465,7 @@ async def test_a_nohup_job_shows_as_running_and_keeps_its_task_active():
                           started=NOW - timedelta(minutes=17))
     sessions = FakeComputerSessionStore()
     await _open_session(sessions)  # last active 3 h ago: idle without a job
-    view = await _reader(runtime, sessions, FakeComputerEventStore()).read(
-        platform="signal", conversation_id=ROOM)
+    view = await _reader(runtime, sessions, FakeComputerEventStore()).read(**HERE)
     body = render_computer(view).body.text
     assert ("process 159 `python tick.py --every 60` · running · "
             "started 2026-09-30T11:43+00:00") in body
@@ -487,8 +485,10 @@ def test_a_command_is_escaped_exactly_once():
 def _task_row(kind: str, *, status="running") -> ComputerTask:
     return ComputerTask(
         id=uuid.uuid4(), scope=SCOPE, kind=kind, status=status,
-        payload={}, origin={}, created_at=NOW - timedelta(minutes=2),
-        updated_at=NOW, started_at=NOW - timedelta(minutes=2))
+        payload={}, created_at=NOW - timedelta(minutes=2),
+        updated_at=NOW, started_at=NOW - timedelta(minutes=2),
+        origin={} if kind == "maintenance" else {
+            "platform": "signal", "conversation_id": ROOM, "actor": "tag"})
 
 
 async def test_a_maintenance_row_alone_never_keeps_the_block_alive():
@@ -500,7 +500,7 @@ async def test_a_maintenance_row_alone_never_keeps_the_block_alive():
     view = await _reader(
         FakeSandboxRuntime(clock=lambda: NOW),
         FakeComputerSessionStore(), FakeComputerEventStore(),
-        tasks=tasks).read(platform="signal", conversation_id=ROOM)
+        tasks=tasks).read(**HERE)
     assert view is None
 
 
@@ -513,7 +513,7 @@ async def test_a_maintenance_row_never_renders_beside_real_work():
     view = await _reader(
         FakeSandboxRuntime(clock=lambda: NOW),
         FakeComputerSessionStore(), FakeComputerEventStore(),
-        tasks=tasks).read(platform="signal", conversation_id=ROOM)
+        tasks=tasks).read(**HERE)
     assert view is not None and view.tasks is not None
     assert [t.kind for t in view.tasks] == ["native"]
     block = render_computer(view)

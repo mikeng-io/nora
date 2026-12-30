@@ -56,7 +56,7 @@ from nora.testing import (
     FakeSandboxRuntime,
     FakeTranscriber,
 )
-from nora.testing.documents import FakeDocumentStore
+from nora.testing.documents import FakeDocumentReaders, FakeDocumentStore
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -204,6 +204,7 @@ async def door(world: World, aiohttp_client: Any) -> Door:
             portal_answered=True, sent_files=taken.sent, **people),
         blobs=public_blobs(
             bindings=bindings, documents=FakeDocumentStore(), topology=topology,
+            document_readers=FakeDocumentReaders(),
             authority=AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(),
                                        topology),
             blobs=blobs, uploads=taken, line_files=LineFileReads(

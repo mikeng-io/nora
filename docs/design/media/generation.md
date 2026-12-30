@@ -95,7 +95,7 @@ Nora's canonical self image is one operator-supplied picture of her
 the requested picture, and it preserves recognition, not a composition to copy.
 A person's photo is that person, never Nora.
 
-It is the one held item that resolves across rooms, and the exception is
+It is the one held item that resolves in every room, whoever is there, and the exception is
 narrow: only a full handle whose recorded role is exactly the self role, and
 only when no match exists in the room's own media. A short handle resolves to
 nothing. No URL or data reference is accepted, and no other role, operator

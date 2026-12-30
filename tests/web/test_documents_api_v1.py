@@ -48,6 +48,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.web.document_readers import managed_readers
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 EXPIRES = NOW + timedelta(hours=24)
@@ -174,12 +175,16 @@ async def _setup_world(
         Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
         Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
     )
+    readers = managed_readers(
+        (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
+        authority=authority, unit=UNIT.id)
     door_metrics = metrics if metrics is not None else Metrics()
     app = build_public_door(
         routes=public_routes(
             bindings=bindings,
             sessions=sessions,
             documents=store,
+            document_readers=readers,
             topology=topology,
             authority=authority,
             room_label=lambda p, c: labels.get((p, c), ""),
@@ -341,7 +346,7 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
         assert detail["spec"]["root"]["props"]["title"] == "Alice v1"
         assert detail["media"] == [SHA_MEDIA]
 
-    # If Alice loses Room A membership, she still reads doc_own (as creator), without room name.
+    # Losing Room A closes what Alice asked for there too.
     await _publish(
         statements,
         authority,
@@ -349,9 +354,7 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
     )
     own_after_leave = await client.get(f"/v1/files/documents/{doc_own}", headers=HEADERS_A)
     assert own_after_leave.status == 200
-    after_detail = (await own_after_leave.json())["payload"]
-    assert after_detail["room"] is None
-    assert after_detail["created_by"] == {"id": "alice", "name": "Alice"}
+    assert (await own_after_leave.json())["outcome"] == "nothing_found"
 
     # Bob's document and unknown UUID produce byte-equal answers (ignoring when and trace).
     unknown_id = uuid4()
@@ -436,16 +439,20 @@ async def test_revisions_list_and_single_revision_show_writer_and_spec(
 
 
 class _RevokeOnSecondAskGrantStore(FakeGrantStore):
-    """Revokes ROOM_A on the second `ask()` call of a request (between first check and release)."""
+    """Revokes ROOM_A when a request asks its first question again (between check and release)."""
 
     def __init__(self, *, fail_second: bool = False) -> None:
         super().__init__()
         self.calls = 0
+        self.first: tuple[Any, ...] = ()
         self.arm = False
         self.fail_second = fail_second
 
     async def ask(self, questions: Any, registry: Any) -> Any:
-        if self.arm:
+        questions = tuple(questions)
+        if self.arm and self.calls == 0:
+            self.first = questions
+        if self.arm and questions == self.first:
             self.calls += 1
             if self.calls == 2:
                 if self.fail_second:

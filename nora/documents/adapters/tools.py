@@ -524,6 +524,20 @@ async def _document_publish__record(c):
                 "findings": c._document_findings(c.out.findings),
             },
         )
+    if c.out.status == "refused" and "closed_to_a_reader" in c.rules:
+        _record(c.metrics, c.tool, "bad_arguments", reason="closed_to_a_reader")
+        return (
+            True,
+            None,
+            {
+                "status": "bad_arguments",
+                "note": (
+                    "Nothing was stored: somebody who may read this document may not know all that "
+                    "you looked at in this turn. Do not call again now. Say it could not be saved "
+                    "here, and offer to make it from this room alone when somebody asks anew."
+                ),
+            },
+        )
     if c.out.status == "refused":
         _record(c.metrics, c.tool, "bad_arguments", reason="findings")
         return (

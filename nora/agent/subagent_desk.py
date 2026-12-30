@@ -174,7 +174,7 @@ class SubagentDesk:
             decisions=brief.decisions,
             inputs=tuple(workspace_path(p) or "" for p in brief.inputs),
             document_ids=tuple(i.strip() for i in brief.document_ids),
-            deliverable=brief.deliverable.strip(),
+            deliverable=brief.deliverable.strip(), sources=brief.sources,
         )
         try:
             backend_job_id = await worker.launch(request=LaunchRequest(

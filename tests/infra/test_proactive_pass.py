@@ -58,6 +58,7 @@ from nora.obs.metrics import Metrics
 from nora.policy import Policy
 from nora.subject import sandbox_as_of
 from nora.testing import FakeRosterSource
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from tests.fakes import SinkSender, answering
@@ -330,19 +331,18 @@ async def test_due_turn_reads_only_shared_destination_and_rechecks_policy(scenar
                   for r in scenario.policy.rooms())
     scenario.policy = Policy(rooms, _by_id={(r.platform, cid): r for r in rooms for cid in r.ids})
     store = FakeDocumentStore()
-
-    async def shared(unit, platform, cid):
-        return unit == UNIT and platform == "signal" and cid in allowed
+    readers = FakeDocumentReaders(kept={("signal", OTHER_ROOM)}, shared=lambda unit, room: (
+        unit == UNIT and room[0] == "signal" and room[1] in allowed))
 
     def ids(platform, cid):
         return scenario.policy.conversation(platform, cid).ids
 
     service = DocumentService(
-        store=store, records=None, media=FakeMediaObjectStore((), fail=False), media_window=1,
-        room_ids=ids, is_person=answering(lambda p: p == PERSON), shared_room=shared,
+        readers=readers, store=store, records=None, media=FakeMediaObjectStore((), fail=False),
+        media_window=1, room_ids=ids, is_person=answering(lambda p: p == PERSON),
     )
     index = DocumentsContextReader(store=store, room_ids=ids, clock=lambda: NOW,
-                                   metrics=Metrics(), shared_room=shared, timeout=60)
+                                   metrics=Metrics(), readers=readers, timeout=60)
     docs = [await service.publish(platform="signal", conversation_id=cid, person_id=PERSON,
                                   raw=_doc(title), written_by="tag")
             for cid, title in [(alias, "Shared itinerary"), (OTHER_ROOM, "Elsewhere")]]

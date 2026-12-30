@@ -18,6 +18,7 @@ from nora.domain.graph_stimuli import WakeKind
 from nora.domain.identity import room_handle
 from nora.domain.lineage import split_room
 from nora.memory.app.acts import ActEnvelope
+from nora.memory.app.pass_sources import gathering
 from nora.memory.domain.act_executors import EXECUTORS
 from nora.memory.domain.acts import (
     Act,
@@ -322,8 +323,10 @@ def act_event(
     if authority.pass_context and authority.pass_context.occasion == "wake":
         active.wake_writes = WakeWrites()
     token = _active_pass.set(active)
+    context = authority.pass_context
     try:
-        yield active
+        with gathering(authority.room if context is None else context.room):
+            yield active
     finally:
         _active_pass.reset(token)
 

@@ -47,7 +47,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The old web app's list was its only production caller. The door pages with a cursor "
             "instead. Tests read the store through it: move them, then remove it.",
         )
-        for key in (("computer_exports.py", "list_shared"), ("documents.py", "list_visible"))
+        for key in (("computer_exports.py", "list_shared"),)
     },
     **{
         ("audit_log_reads.py", name): _Pin(
@@ -171,7 +171,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "write",  # The audit log and the music queue both declare this verb.
         "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
-        "recent", "recent_before", "record", "resolve", "save", "search",
+        "recent", "recent_before", "record", "resolve", "save",
         "begin", "make", "opens",  # The set-up link, its three steps and other areas' own.
         "apply",
         "release",  # compute job leases; `asyncio.Lock`-shaped holders share the verb.
@@ -250,7 +250,7 @@ _STORE_MODULES: frozenset[str] = frozenset(
         "assess.py", "audit_log.py", "audit_log_reads.py", "record_store.py", "bridge_store.py",
         "tension.py",
         "compute_jobs.py", "computer_events.py", "computer_exports.py",
-        "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
+        "computer_rooms.py", "computer_sessions.py", "computer_tasks.py", "browser_tabs.py",
         "changes.py", "connections.py", "credentials.py", "decision_log.py", "documents.py",
         "fetched_pages.py", "owed_readings.py",
         "geocode_cache.py",

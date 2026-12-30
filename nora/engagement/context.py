@@ -12,10 +12,12 @@ from datetime import datetime
 from typing import Any
 
 from nora.access import IdentityAccess
+from nora.agent.clearance import Readers
 from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
+from nora.agent.room import Room
 from nora.domain.asked_about import (
     AboutNamesPartlyReadError,
     AboutReads,
@@ -146,6 +148,7 @@ class TranscriptInjection:
         self._ai_peer = ai_peer
         self._display_name = display_name
         self._policy = policy
+        self._persons = persons
         # Join media objects because stored bodies contain placeholders. None keeps the stored text.
         self._media_join = media_join
         # WHERE SHE IS: the room, the unit's other rooms with live transport
@@ -234,12 +237,27 @@ class TranscriptInjection:
         return rows[start:]
 
     async def _computer(self, msg: NormalizedMessage) -> ComputerView | None:
-        """Return None without a reader or an applicable room computer."""
-        if self._computer_reader is None:
+        """Her computer work that whoever is here now may know of; None without any."""
+        if self._computer_reader is None or self._lineage is None:
+            return None
+        try:
+            live = (await Room(
+                platform=msg.platform, conversation_id=msg.conversation_id,
+                roster_source=self._rosters.get(msg.platform), persons=self._persons,
+                access=self._access, self_ids=self._self_ids,
+            ).scope()).live()
+            place, clearance = await Readers(self._access, self._lineage).clearance_for(
+                msg.platform, msg.conversation_id, live)
+        except Exception as error:  # noqa: BLE001 — the type alone: a message can name a person
+            log.warning("who may know of the computer's work was not read (%s)",
+                        type(error).__name__)
+            self._metrics.inc("nora_errors_total", stage="computer_context",
+                              platform=msg.platform)
             return None
         return await traced_read("computer", "read", self._computer_reader.read(
             platform=msg.platform, conversation_id=msg.conversation_id,
-            conversation_type=msg.conversation_type,
+            conversation_type=msg.conversation_type, clearance=clearance,
+            unit=place.room.unit if place.room is not None else "",
         ))
 
     async def _documents(
