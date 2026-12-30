@@ -27,6 +27,8 @@ from nora.domain.lineage import (
     own_room_lineage,
     unresolved,
 )
+from nora.domain.managed import CheckResult, Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.retrieval import ReadingRoom
@@ -56,7 +58,8 @@ def _access(
         Conversation("signal", frozenset({key}), frozenset(names), primary_id=key,
                      unit="other" if key == ELSEWHERE else UNIT, location=key in on)
         for key, names in people.items())
-    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms}, _primary=UNIT)
+    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms}, _primary=UNIT,
+                    dm_persons=frozenset({ANNA, BEN, CARL, DORA}))
     persons = Persons({who: PersonRef(who, who.title()) for who in (ANNA, BEN, CARL, DORA)},
                       {}, _subject_aliases={BEFORE: ANNA}, _suspended=frozenset(suspended))
     access = IdentityAccess.for_files(persons, policy)
@@ -228,6 +231,43 @@ async def test_ones_own_pages_show_what_ones_private_chat_may(person) -> None:
     opened = {key for key in (FRIENDS, GAMES, ELSEWHERE, ANNA) if any(
         f"{platform}:{key}" in away.rooms for platform in ("signal", PORTAL))}
     assert opened == ({ELSEWHERE} if person in (ANNA, BEFORE) else set())
+
+
+async def test_a_suspended_person_or_nobody_known_is_shown_nothing_on_a_page() -> None:
+    asked = _access(on={GAMES}, circles=SHARING, suspended={ANNA})
+    readers = Readers(asked.access, asked._lineage)
+    for person in (ANNA, BEFORE, "nobody"):
+        _, page = await readers.clearance_of(person, UNIT)
+        assert (page.rooms, page.here, page.groups, page.unit) == (set(), set(), set(), False)
+        assert page.oneself is None and not page.locates((ANNA,))
+
+
+@pytest.mark.parametrize("verdict", [Verdict.DENIED, Verdict.UNAVAILABLE])
+async def test_a_page_keeps_a_private_chat_from_who_may_not_use_one(verdict, monkeypatch) -> None:
+    asked = _access()
+    readers = Readers(asked.access, asked._lineage)
+
+    async def check(**question: Any) -> CheckResult:
+        assert question == {
+            "scope": Scope(ScopeKind.UNIT, UNIT), "person_id": ANNA, "permit": "direct"}
+        return CheckResult(verdict)
+
+    monkeypatch.setattr(asked.access, "check", check)
+    _, page = await readers.clearance_of(ANNA, UNIT)
+    assert not page.here and A not in page.rooms and {F, G} <= page.rooms
+    assert page.unread is (verdict is Verdict.UNAVAILABLE)
+
+
+@pytest.mark.parametrize("fault", ["unknown_members", "circles_unread"])
+async def test_a_page_says_that_a_list_was_not_read(fault, monkeypatch) -> None:
+    asked = _access()
+    read = LineagePolicy.read_unit
+
+    async def failing(self: LineagePolicy, unit: str) -> RenderRoom:
+        return replace(await read(self, unit), **{fault: True})
+
+    monkeypatch.setattr(LineagePolicy, "read_unit", failing)
+    assert (await Readers(asked.access, asked._lineage).clearance_of(ANNA, UNIT))[1].unread
 
 
 @pytest.mark.parametrize("source", ["claim", "edge", "presence_stays"])
