@@ -75,7 +75,8 @@ async def test_only_the_newest_claims_evidence_is_asked_for(
     assert [claim["id"] for claim in newest] == ["claim-0", "claim-1"]
     assert all(claim == every[claim["id"]] for claim in newest)
     (_, asked), = [(text, params) for text, params in sent if "claim_citations" in text]
-    assert {value for value in asked if str(value).startswith("claim-")} == {"claim-0", "claim-1"}
+    assert {value for value in asked if str(value).startswith("edge:")} == {
+        f"edge:cites:claim-{n}:said-{n}" for n in range(2)}
 
 
 async def test_the_newest_items_of_a_room_are_found_by_its_time_and_not_among_all(

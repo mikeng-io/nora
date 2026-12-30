@@ -599,9 +599,9 @@ async def test_portal_keeps_the_own_claim_but_never_shows_dm_evidence_to_a_nonme
 
 
 async def test_a_claim_about_somebody_is_not_theirs_to_see_from_a_room_they_are_not_in(scenario):
-    """This page showed it once, with its room called private. A page shows what one's private
-    chat with Nora may, and what is said in a room stays with its people, also when it is about
-    somebody who would like to see it (docs/design/principles.md, 6 and 8)."""
+    """A page shows what one's private chat with Nora may, and what is said in a room stays with
+    its people, also when it is about somebody who would like to see it
+    (docs/design/principles.md, 6 and 8)."""
     await scenario.claim("said-of-them", identities=[PERSON, OTHER], exposure="external",
                          origin_room=f"signal:{OTHER_ROOM}")
     read = claims_page(scenario, UNIT).read

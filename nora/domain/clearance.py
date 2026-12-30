@@ -5,7 +5,7 @@ searches within its rooms, and each record that was found is asked about again (
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nora.domain.acquaintances import Before, closed_to
@@ -55,12 +55,33 @@ class Clearance:
     players: frozenset[str] | None = None
     #: The one reader, whose own whereabouts and play are always its own to hear.
     oneself: str | None = None
-    #: Whether a list it rests on could not be read: what is closed may be open, so a refusal
-    #: says that nobody could look, and never that there is nothing.
+    #: Whether who is in a room, or what a reader may use, could not be read: a room that is closed
+    #: may be open, so a refusal says that nobody could look, and never that there is nothing.
     unread: bool = False
+    #: As `located`, had everybody there shared it: only where who shares could not be read.
+    could_tell: tuple[frozenset[str], ...] | None = None
     #: What was held of one of the readers before they joined, which is closed to them.
     before: Before = field(default_factory=Before)
     aliases: Mapping[str, str] = field(default_factory=dict, repr=False)
+
+    @property
+    def location_unread(self) -> bool:
+        """Whether nobody could look who tells where they are, or to whom."""
+        return self.unread or self.could_tell is not None
+
+    def unsure(
+        self, raw: Any, *, origin: str | None, source: str, record: str | None = None,
+    ) -> bool:
+        """Whether a record is closed only because nobody could look who an acquaintance is or who
+        tells where they are. One that is closed whatever those say is simply closed."""
+        about: dict[str, Any] = {"origin": origin, "source": source, "record": record}
+        if self.permits(raw, **about):
+            return False
+        read = replace(self, before=replace(self.before, unread=False, lines_unread=False))
+        if self.could_tell is not None:
+            read = replace(read, located=self.could_tell,
+                           told_here=self.told_here or bool(self.could_tell))
+        return read.permits(raw, **about)
 
     def _person(self, person: str) -> str:
         return self.aliases.get(person, person)
@@ -137,15 +158,17 @@ def _references(rooms: Iterable[RoomFacts]) -> frozenset[str]:
     return frozenset(reference for room in rooms for reference in room.references)
 
 
-def _told(target: RenderRoom, rooms: Iterable[RoomFacts]) -> tuple[frozenset[str], ...]:
-    """Who says in each of `rooms` where they are: all in it who share it, if location is on."""
+def _told(
+    target: RenderRoom, rooms: Iterable[RoomFacts], *, anybody: bool = False,
+) -> tuple[frozenset[str], ...]:
+    """Who in each of `rooms` with location on shares where they are; `anybody` is all in it."""
     sharing = frozenset(target.canonical(person) for circle in target.circles for person in circle)
     here, live = target.room, target.live
     now = live.person_ids if live is not None and not live.recorded else None
-    return tuple(
-        sharing & frozenset(map(
-            target.canonical, now if room is here and now is not None else room.in_room))
+    there = (frozenset(map(
+        target.canonical, now if room is here and now is not None else room.in_room))
         for room in rooms if room.location)
+    return tuple(there if anybody else (sharing & people for people in there))
 
 
 def before_in(target: RenderRoom) -> Before:
@@ -167,8 +190,10 @@ def before_in(target: RenderRoom) -> Before:
             not told or here.unnamed or (live is not None and live.unnamed > 0)))
 
 
-def _unread(target: RenderRoom) -> bool:
-    return target.unknown_members or target.circles_unread
+def _could_tell(
+    target: RenderRoom, rooms: Iterable[RoomFacts],
+) -> tuple[frozenset[str], ...] | None:
+    return _told(target, rooms, anybody=True) if target.circles_unread else None
 
 
 def _counted(target: RenderRoom, here: RoomFacts) -> bool:
@@ -194,13 +219,15 @@ def for_room(target: RenderRoom) -> Clearance:
         open_ += tuple(room for room, people in held
                        if readers <= people and not room.references & here.references)
         unit = readers <= frozenset[str]().union(*(people for _, people in held))
-    located = _told(target, open_) if here.location and _counted(target, here) else ()
+    tells = open_ if here.location and _counted(target, here) else ()
+    located = _told(target, tells)
     told_here = bool(located) and any(
         located[0] & _known(room, target) for room in groups)
     return Clearance(
         here.references, _references(open_), unit=unit, groups=_references(groups),
         located=located, told_here=told_here, aliases=target.aliases, before=before_in(target),
-        unread=_unread(target) or live is None or not live.available or live.degraded
+        could_tell=_could_tell(target, tells),
+        unread=target.unknown_members or live is None or not live.available or live.degraded
         or not (live.person_ids or live.unnamed))
 
 
@@ -211,7 +238,8 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
     mine = tuple(room for room in groups if identity in _known(room, target))
     return Clearance(own, own | _references(mine), unit=bool(mine), located=_told(target, mine),
                      groups=_references(groups if mine else ()), oneself=identity,
-                     unread=_unread(target), aliases=target.aliases,
+                     unread=target.unknown_members, could_tell=_could_tell(target, mine),
+                     aliases=target.aliases,
                      before=closed_to(target.links, frozenset({identity}),
                                       canonical=target.canonical))
 

@@ -46,13 +46,11 @@ class RetrievalAccess:
         if self.access.is_file_backend:  # A page needs somebody who signed in.
             raise RetrievalUnavailableError("member_access_unavailable")
         try:
-            target, clearance = await self._readers.clearance_of(person, unit)
+            _, clearance = await self._readers.clearance_of(person, unit)
         except Exception as exc:
             raise RetrievalUnavailableError(read_cause(exc)) from exc
-        # Unread circles alone close only what tells where somebody was, which is asked of each
-        # record. Of anything else a room of theirs, or their private chat, may be missing.
-        only_circles = target.circles_unread and not target.unknown_members and clearance.here
-        if clearance.unread and not only_circles:
+        # Who shares where they are closes only what tells of it, which is asked of each record.
+        if clearance.unread:
             raise RetrievalUnavailableError("access_view_unavailable")
         return clearance
 

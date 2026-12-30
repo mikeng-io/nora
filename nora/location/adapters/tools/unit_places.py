@@ -38,5 +38,5 @@ async def unit_places_here(deps: Any) -> UnitPlaces | None:
         return None
     if clearance is not None and clearance.permits(None, origin=None, source="presence_places"):
         return UnitPlaces(places)
-    unread = clearance is None or clearance.unread
+    unread = clearance is None or clearance.location_unread
     return UnitPlaces(unread=frozenset(name_key(p.name) for p in places) if unread else frozenset())

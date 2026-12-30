@@ -126,7 +126,7 @@ async def resolvable_places(
         out: list[SavedPlace] = []
         for circle in circles:
             if not names_places(clearance, circle):
-                if clearance.unread:
+                if clearance.location_unread:
                     return None
                 continue
             out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
@@ -173,7 +173,7 @@ def presence_refusal(clearance: Clearance | None) -> Literal["unread", "off"] | 
     """Why nobody may be located in front of these readers, or None where somebody may be."""
     if clearance is not None and may_locate(clearance):
         return None
-    return "unread" if clearance is None or clearance.unread else "off"
+    return "unread" if clearance is None or clearance.location_unread else "off"
 
 
 def asked_about(
