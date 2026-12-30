@@ -47,7 +47,7 @@ from nora.testing import (
     ScriptedTurn,
 )
 from nora.testing.documents import FakeDocumentReaders
-from tests.fakes import SkippedTime, answering
+from tests.fakes import ANYBODY, SkippedTime, answering
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
     MILES,
@@ -466,7 +466,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
         f'id = "{ROOM}"\nlabel = "{ROOM}"\npersons = ["miles"]\n'
     )
     poller = ComputeJobPoller(
-        policy=load_policy(policy_file),
+        sending=ANYBODY, policy=load_policy(policy_file),
         store=desk._jobs, backends={SUBAGENT_KIND: backend}, speak=path.speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
         tick_seconds=1.0, clock=lambda: NOW, documents=service,

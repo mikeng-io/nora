@@ -14,6 +14,7 @@ from nora.domain.models import NormalizedMessage
 from nora.engagement.context import TranscriptInjection
 from nora.persons import load_persons
 from nora.policy import load_policy
+from tests.fakes import ANYBODY
 
 IDENTITY = """
 [persons.miles_novak]
@@ -137,7 +138,7 @@ async def test_the_fire_path_fills_room_members_through_build_context(tmp_path):
         'default = "deny"\n[[conversations]]\nplatform = "signal"\nid = "conv-1"\n'
         'label = "c"\npersons = ["miles_novak"]\nunit = "u"\n')
     path = FirePath(
-        persons=persons, records=FakeRecordStore(),
+        sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=None, metrics=Metrics(),  # type: ignore[arg-type]
         runner=None, adapters={}, registry=None,  # type: ignore[arg-type]
         canary="c", display_name="Nora", ai_peer="nora", context_window=40,

@@ -11,6 +11,8 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
+from nora.domain.lineage import ROW, Lineage, room_key, unresolved
+
 
 class NaiveComputeJobDatetimeError(ValueError):
     """A datetime reached `ComputeJobStore` without a timezone."""
@@ -75,6 +77,15 @@ class ComputeJob:
     # when; `None` for a job that wrote none.
     checkpoint: Mapping[str, Any] | None = None
     checkpoint_at: datetime | None = None
+
+
+def job_sources(job: ComputeJob, ended_with: Any = None) -> tuple[Lineage, ...]:
+    """What a job's result was made from: what the pass that launched it had looked into, which its
+    payload keeps, and what its worker had. One that says neither stays in its room."""
+    room = room_key(job.platform, job.conversation_id)
+    kept = [Lineage.from_json(raw, origin=room)
+            for raw in (job.payload.get("sources"), ended_with) if raw is not None]
+    return tuple(kept) or (Lineage.of({ROW: (unresolved(room),)}),)
 
 
 @dataclass(frozen=True, slots=True)

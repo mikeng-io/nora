@@ -103,7 +103,7 @@ def path(
     proactive_runner: Any, quote_window: Any,
     reasoning_strip_store: Any, registry: Any, rosters: Any, runner: Any,
     shared: Any, slots: Any, tag_trace_store: Any, tool_call_log_store: Any,
-    tool_registry: Any, graph: EngagementGraph,
+    tool_registry: Any, graph: EngagementGraph, sending: Any,
 ) -> PathWiring:
     fire_path = None
     if cfg.compute.enabled:
@@ -121,7 +121,7 @@ def path(
             reasoning_strip_store=reasoning_strip_store,
             event_registry={"proactive": proactive_occasion},
             standing_store_timeout_seconds=cfg.standing.store_timeout_seconds,
-            decisions=decision_log, presence=presence_reader,
+            decisions=decision_log, presence=presence_reader, sending=sending,
         )
     _path_lost_jobs(
         metrics, background, lost_jobs, slots, allowlist, fire_path, access)
@@ -169,7 +169,7 @@ def compute_poller(
     allowlist: Any, background: Any, blobs: Any, cfg: Any,
     clock: Any, compute_backends: Any, compute_jobs: Any, document_service: Any,
     fire_path: Any, media_objects: Any, metrics: Any, slots: Any,
-    access: Any = None, persons: Any = None, nudges: Any = None,
+    sending: Any, access: Any = None, persons: Any = None, nudges: Any = None,
 ) -> ComputePollerWiring:
     durable_kinds = _durable_kinds(compute_backends)
     # Any process that can open a job renews its leases, whether or not it polls: the keeper runs
@@ -201,6 +201,7 @@ def compute_poller(
             # `speak`, NOT `run`: `run` is the heartbeat's reminder-shaped
             # adapter and would need rows this occasion does not have.
             speak=fire_path.speak,
+            sending=sending,
             # The SAME `slots` every other path into a conversation holds.
             # Two would be two locks and no serialisation at all.
             slots=slots,

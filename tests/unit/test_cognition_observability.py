@@ -24,7 +24,7 @@ from nora.app.wake_poller import WakePoller
 from nora.config import CognitionConfig
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import PlatformIdentity
-from nora.domain.models import ConversationTarget
+from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.memory import (
     AssembledPass,
     DueIntention,
@@ -52,6 +52,7 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import TraceIdentityProcessor, build_sampler, span
 from nora.persons import Persons
 from nora.policy import Policy
+from tests.fakes import ANYBODY
 
 _NOW = datetime(2026, 12, 18, 0, 0, tzinfo=UTC)
 
@@ -562,13 +563,11 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
     )
     fire = ProactiveFire(
         room, agent, SimpleNamespace(assemble=_assemble_proactive), _Claims(), _Acts(), _Recheck(),
-        lambda: _NOW,
+        lambda: _NOW, ANYBODY,
     )
     claim = ProactiveClaim(
         DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,
     )
-    from nora.domain.models import NormalizedMessage, TagContext
-
     message = NormalizedMessage("signal", "dm-1", "dm", "", None, 0, "", {}, admitted_unit="home")
     ctx = TagContext("proactive:1", message, None, (), 0.0, room_members=(), presence=None)
     monkeypatch.setattr(fire, "_context", lambda *_a, **_k: asyncio.sleep(0, result=ctx))
@@ -581,8 +580,6 @@ async def test_proactive_fire_counts_spoke_and_deliberate_silence_only(
 @pytest.mark.asyncio
 async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence(monkeypatch):
     from nora.app import proactive_fire as mod
-    from nora.domain.models import NormalizedMessage, TagContext
-
     metrics = Metrics()
     captured: dict[str, object] = {}
     real_build = mod.deliver.build
@@ -674,7 +671,7 @@ async def test_proactive_fire_does_not_count_guard_refusal_as_deliberate_silence
     )
     fire = ProactiveFire(
         room, agent, SimpleNamespace(assemble=_assemble_proactive), _Claims(), acts, _Recheck(),
-        lambda: _NOW,
+        lambda: _NOW, ANYBODY,
     )
     claim = ProactiveClaim(
         DueIntention("home", "int-1", None, "p1", _NOW, None, "occ-1"), _NOW,

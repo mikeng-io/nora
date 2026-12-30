@@ -46,8 +46,12 @@ from nora.memory.app.condition_matcher import DeliveryAudiences as DeliveryAudie
 from nora.memory.app.delivery_arbitration import DeliveryArbitration as DeliveryArbitration
 from nora.memory.app.delivery_arbitration import DeliveryRecheck as DeliveryRecheck
 from nora.memory.app.effects import EffectRecorder as EffectRecorder
+from nora.memory.app.pass_sources import before_the_model as before_the_model
 from nora.memory.app.pass_sources import gathering as gathering
 from nora.memory.app.pass_sources import looked_into as looked_into
+from nora.memory.app.pass_sources import looked_up as looked_up
+from nora.memory.app.pass_sources import note_beside as note_beside
+from nora.memory.app.pass_sources import note_looked_up as note_looked_up
 from nora.memory.app.pass_sources import note_rooms as note_rooms
 from nora.memory.app.pass_sources import note_sources as note_sources
 from nora.memory.app.pass_sources import one_read as one_read

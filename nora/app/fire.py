@@ -19,21 +19,22 @@ from datetime import datetime
 from typing import Any
 
 from nora.access import IdentityAccess
+from nora.agent.before_sending import BeforeSending
 from nora.agent.catalog.model import turn_occasion
 from nora.agent.guards import ReplyGuard
 from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.relay import failed_as
-from nora.agent.reply_access import Pause, asked_by
+from nora.agent.reply_access import Pause, ReplyAccess, asked_by
 from nora.agent.room import Room
 from nora.agent.surface import ToolSurface
 from nora.doctrine.loader import DoctrineStore
 from nora.domain import audience as audience_names
 from nora.domain.cognition_remind import INTENTS
-from nora.domain.compute import ComputeJob, DocumentReadBack
+from nora.domain.compute import ComputeJob, DocumentReadBack, job_sources
 from nora.domain.decision_log import DecisionLogRecorder
-from nora.domain.events import Event, EventFactory
+from nora.domain.events import Event, EventFactory, as_message
 from nora.domain.external_files import render_file_links
 from nora.domain.framing import (
     ComputeBody,
@@ -44,11 +45,12 @@ from nora.domain.framing import (
     RelayHeader,
     RequestBody,
 )
+from nora.domain.lineage import Lineage
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media import MediaBlob
 from nora.domain.media_join import MediaJoin
-from nora.domain.models import NormalizedMessage, PersonRef, TagContext, TranscriptRow
+from nora.domain.models import PersonRef, TagContext, TranscriptRow
 from nora.domain.ports import (
     JobResult,
     JobStatus,
@@ -72,7 +74,13 @@ from nora.engagement.graph_context import EngagementGraph
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, turn
 from nora.engagement.stages.invoke import AgentRunner
-from nora.memory import record_pass_failure, record_pass_silence, seed_pass_shown, settle_pass
+from nora.memory import (
+    note_looked_up,
+    record_pass_failure,
+    record_pass_silence,
+    seed_pass_shown,
+    settle_pass,
+)
 from nora.obs.determination import Determination, Verdict, log_determination, window_from
 from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
@@ -91,6 +99,7 @@ FAILED_POLICY = "failed_policy"
 FAILED_TIMEOUT = "failed_timeout"
 FAILED_ERROR = "failed_error"
 SILENT = "silent"
+WAITS = "waits"  # nobody could tell who may know a job's result: nothing left, and it may later
 
 # Check pending and firing actions alongside recorded decisions before acting. Any of them
 # unread withholds the act; the rest of the view only degrades the prompt.
@@ -105,6 +114,7 @@ class _FireTurnState:
     """Mutable turn state read in `finally` even if setup fails before invocation."""
 
     handle: deliver.DeliveryHandle | None = None
+    permit: ReplyAccess | None = None
     stop_reason: str | None = None
     completed: bool = False
 
@@ -183,11 +193,13 @@ def compute_occasion(
         ),
         attachments=attachments,
         media_blobs=(kept,) if attachments and kept is not None else (),
+        sources=job_sources(job, result.sources),
     )
 
 
 def relay_occasion(
     *, destination: Any, requester: PersonRef, text: str, from_platform: str,
+    sources: tuple[Lineage, ...] = (),
 ) -> Event:
     """Carry a requested message to a different room under the destination's
     delivery guards. Never call `adapter.send` directly: that would bypass the
@@ -197,7 +209,7 @@ def relay_occasion(
         conversation_type="group", person_id=requester.person_id,
         body=text, speaker=requester.name,
         header=lambda tagger, now: RelayHeader(requester, from_platform).render(),
-        kind="relay", commit_intentions=True,
+        kind="relay", commit_intentions=True, sources=sources,
     )
 
 
@@ -209,7 +221,7 @@ def lost_job_occasion(job: ComputeJob) -> Event:
         conversation_type=job.conversation_type, person_id=job.requester_person_id,
         body=LostJobBody(written_title(job.payload) or job.task).render(),
         header=lambda tagger, now: LostJobHeader(tagger).render(),
-        kind="compute_lost",
+        kind="compute_lost", sources=job_sources(job),
     )
 
 
@@ -220,6 +232,7 @@ class FirePath:
         self, *, persons: Persons, records: RecordStore, doctrine_store: DoctrineStore,
         metrics: Metrics, runner: AgentRunner, adapters: Mapping[str, PlatformAdapter],
         registry: ToolRegistry, canary: str, display_name: str, ai_peer: str,
+        sending: BeforeSending,
         context_window: int, limits: dict[str, Any], timeout_seconds: float,
         clock: Callable[[], datetime], defer_tools: bool = False,
         media_join: MediaJoin | None = None, quote_window: QuoteWindow | None = None,
@@ -237,7 +250,7 @@ class FirePath:
         access: Any = None,  # `nora.access.IdentityAccess`; `None` → file `Persons` reads
         pause: Pause = asyncio.sleep,
     ) -> None:
-        self._pause = pause
+        self._pause, self._sending = pause, sending
         self._tag_trace_store = tag_trace_store
         self._shared_reader = shared
         # Bound storage waits because the heartbeat holds the conversation slot throughout the turn.
@@ -312,7 +325,7 @@ class FirePath:
             self._action_state(occasion),
         )
         return TagContext(
-            tag_id=uuid.uuid4().hex, message=_synthetic_message(occasion, ref), tagger=ref,
+            tag_id=uuid.uuid4().hex, message=as_message(occasion, ref), tagger=ref,
             transcript=transcript, started_at=time.perf_counter(),
             presence=presence, room_members=members, shared=shared,
             lineage_room=(
@@ -466,10 +479,19 @@ class FirePath:
             ctx.tag_id, occasion.kind, occasion.conversation_id,
             occasion.person_id or "-", doctrine.sha256,
         )
+        note_looked_up(*occasion.sources)
+        room = Room(
+            platform=occasion.platform, conversation_id=occasion.conversation_id,
+            roster_source=self._rosters.get(occasion.platform), access=self._access,
+            # Omit an invented requester so room tools report unavailable scope when unowned.
+            tagger=ctx.tagger, self_ids=self_ids,
+        )
+        state.permit = asked_by(self._access, occasion, self._metrics, self._pause,
+                                sending=self._sending, room=room)
         handle = deliver.build(
             store=self._records, adapter=bound_adapter,
             target=ctx.message.target(), doctrine=doctrine, canary=self._canary,
-            send_permitted=asked_by(self._access, occasion, self._metrics, self._pause),
+            send_permitted=state.permit.allowed,
             tag_id=ctx.tag_id, nora_sender_id=identity.primary,
             conversation_id=occasion.conversation_id, budgets=self._registry.budgets(),
             terminal=self._registry.terminal_tools(), metrics=self._metrics,
@@ -487,12 +509,6 @@ class FirePath:
             content_checks=self._registry.content_checks,
         )
         state.handle = handle
-        room = Room(
-            platform=occasion.platform, conversation_id=occasion.conversation_id,
-            roster_source=self._rosters.get(occasion.platform), access=self._access,
-            # Omit an invented requester so room tools report unavailable scope when unowned.
-            tagger=ctx.tagger, self_ids=self_ids,
-        )
         fire_convo = (
             self._policy.conversation(occasion.platform, occasion.conversation_id)
             if self._policy is not None
@@ -542,6 +558,7 @@ class FirePath:
     async def _finalize_turn(
         self, *, occasion: Event, ctx: TagContext, handle: deliver.DeliveryHandle,
         proactive: bool, failure: str | None, stop_reason: str | None, final_text: str,
+        waits: bool = False,
     ) -> str:
         """Record pass failure, decline or delivery state and return the fire outcome."""
         await record_pass_failure(
@@ -555,6 +572,8 @@ class FirePath:
             ),
         )
         if not handle.deliverer.delivered:
+            if waits:
+                return WAITS
             if failure is not None:
                 return failed_as(failure, occasion.kind, handle.deliverer)
             if proactive:
@@ -615,6 +634,7 @@ class FirePath:
             return await self._finalize_turn(
                 occasion=occasion, ctx=setup.ctx, handle=setup.handle, proactive=proactive,
                 failure=failure, stop_reason=stop_reason, final_text=final_text,
+                waits=occasion.kind == "compute" and bool(state.permit and state.permit.waits),
             )
         except Exception:
             log.exception("fire turn failed (tag=%s); staying silent", ctx.tag_id)
@@ -778,14 +798,3 @@ class FirePath:
                 conversation_id=occasion.conversation_id,
                 verdict=d.verdict, reason=d.disposition,
             )
-
-
-def _synthetic_message(occasion: Event, ref: PersonRef | None) -> NormalizedMessage:
-    """Falsy sender_id and timestamp block reactions. Keep voice false for deferred text."""
-    return NormalizedMessage(
-        platform=occasion.platform, conversation_id=occasion.conversation_id,
-        conversation_type=occasion.conversation_type, sender_id="",
-        sender_name=ref.name if ref is not None else occasion.speaker,
-        # 0, not None, because the field is int.
-        timestamp=0, body=occasion.body, raw={},
-    )

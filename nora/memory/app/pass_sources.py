@@ -3,7 +3,7 @@ its tools answered, and the rooms alone of what it was shown without having look
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -32,6 +32,11 @@ class LookedInto:
     #: Where what cannot say its sources stays; None in a pass over a whole unit.
     room: str | None
     entries: set[LineageEntry] = field(default_factory=set)
+    #: Each thing put before the model, by all of its limits, and those of them a tool brought.
+    records: set[Lineage] = field(default_factory=set)
+    looked_up: set[Lineage] = field(default_factory=set)
+    #: Whether something came without saying where it is from.
+    untold: bool = False
 
 
 @dataclass(slots=True)
@@ -51,6 +56,7 @@ def gathering(room: str | None, *, before: Lineage | None = None) -> Iterator[No
     held = LookedInto(room, {message(room)} if room is not None else set())
     if before is not None:
         held.entries |= _sources(before, room)
+        held.records.add(_known(before, room))
     # A pass that a tool starts is not one of that tool's reads.
     token, told = _looked.set(held), _told.set(None)
     try:
@@ -76,11 +82,32 @@ def note_sources(*made_from: Lineage | None) -> None:
     is not known; one whose section is empty rests on nothing."""
     if (told := _told.get()) is not None:
         told.sources = True
+    _note(made_from, looked_up=told is not None)
+
+
+def note_looked_up(*made_from: Lineage | None) -> None:
+    """Note what was looked up for this pass outside of any read of its own, by all its limits."""
+    _note(made_from, looked_up=True)
+
+
+def note_beside(*made_from: Lineage | None) -> None:
+    """Note what an answer shows beside what was looked for: it counts as shown unasked. With
+    nothing given, the answer rests on nothing."""
+    if (told := _told.get()) is not None:
+        told.sources = True
+    _note(made_from, looked_up=False)
+
+
+def _note(made_from: Iterable[Lineage | None], *, looked_up: bool) -> None:
     if (held := _looked.get()) is None:
         return
     for lineage in made_from:
-        entries = _sources(lineage, held.room)
-        held.entries |= entries if told is not None else _rooms(entries, held.room)
+        entries, known = _sources(lineage, held.room), _known(lineage, held.room)
+        held.entries |= entries if looked_up else _rooms(entries, held.room)
+        held.untold = held.untold or lineage is None or not lineage.sections
+        held.records.add(known)
+        if looked_up:
+            held.looked_up.add(known)
 
 
 def note_rooms(rooms: Iterable[str]) -> None:
@@ -92,6 +119,10 @@ def _sources(lineage: Lineage | None, room: str | None) -> frozenset[LineageEntr
     if lineage is None or not lineage.sections:
         return frozenset({unresolved(room)})
     return frozenset(entry for _, entries in lineage.sections for entry in entries)
+
+
+def _known(lineage: Lineage | None, room: str | None) -> Lineage:
+    return Lineage.of({ROW: _sources(lineage, room)})
 
 
 def _rooms(entries: frozenset[LineageEntry], room: str | None) -> frozenset[LineageEntry]:
@@ -111,3 +142,30 @@ def looked_into() -> Lineage | None:
     """The sources of all this pass was shown so far; None where nothing gathers them."""
     held = _looked.get()
     return None if held is None else Lineage.of({ROW: held.entries})
+
+
+@dataclass(frozen=True, slots=True)
+class BeforeTheModel:
+    """All that a pass was shown so far, each thing by all of its limits."""
+
+    records: frozenset[Lineage]
+    #: Whether some of it did not say where it is from. It was for those who were there.
+    untold: bool
+
+
+def before_the_model() -> BeforeTheModel | None:
+    """What this pass was shown; None where nothing gathers it."""
+    held = _looked.get()
+    return None if held is None else BeforeTheModel(frozenset(held.records), held.untold)
+
+
+def looked_up(asked_in: Collection[str] = ()) -> Lineage | None:
+    """The sources of what this pass looked up itself, without the room it was asked in, under
+    any of its references: whoever asks there may carry their own words across. None where nothing
+    gathers them."""
+    held = _looked.get()
+    if held is None:
+        return None
+    here = {message(room) for room in (held.room, *asked_in) if room is not None}
+    return Lineage.of({ROW: frozenset[LineageEntry]().union(*(
+        _sources(lineage, held.room) for lineage in held.looked_up)) - here})

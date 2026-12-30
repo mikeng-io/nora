@@ -27,26 +27,29 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.agent.tools import build_tool_specs
+from nora.app.computer_delivery import deliver_computer_task
 from nora.app.computer_dispatch import ComputerToolDispatch
 from nora.app.computer_queue import ComputerAdmission
 from nora.app.computer_sweeper import ComputerSessionSweeper, SweepRules
+from nora.domain.compute import job_sources
 from nora.domain.computer import BrowseOutcome, computer_dm_scope, computer_unit_scope
 from nora.domain.computer_context import ComputerContextCaps, ComputerView
 from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_rooms import work_rooms
-from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts, message
+from nora.domain.lineage import PORTAL, ROW, Lineage, RenderRoom, RoomFacts, message
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.context import TranscriptInjection
 from nora.infra.computer.manager import MAX_PAGE_TARGETS, TabUnavailable
 from nora.language.computer_render import render_computer
-from nora.memory import gathering, looked_into
+from nora.memory import gathering, looked_into, note_looked_up
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
     FakeBlobStore,
+    FakeComputeJobStore,
     FakeComputerEventStore,
     FakeComputerSessionStore,
     FakeComputerTaskStore,
@@ -556,6 +559,19 @@ async def test_a_queued_task_is_judged_by_who_is_in_the_room_when_it_runs(world)
     got = await world.run_queued(second)
     assert (got["status"], got["reason"]) == ("unavailable", "expired")
     assert world.rig.tabs.rows[page.id].detail == page.detail, "nobody went on with it"
+
+
+async def test_a_task_that_ends_later_keeps_what_the_turn_that_gave_it_had_looked_into(world):
+    found, jobs = message(f"signal:{FRIENDS}"), FakeComputeJobStore()
+    world.tasks._outbox = jobs
+    with gathering(f"signal:{GAMES}"):
+        note_looked_up(Lineage.of({ROW: (found,)}))
+        await world.tools(GAMES, "work out the scores")["computer_run"](command="ls")
+    [task] = world.tasks.rows.values()
+    later = world.tasks.rows[task.id] = replace(task, delivered_at=None)
+    await deliver_computer_task(later, jobs=jobs, tasks=world.tasks, clock=lambda: world.at)
+    [job] = world.tasks.filed_jobs
+    assert {found, message(f"signal:{GAMES}")} <= set(job_sources(job)[0].entries())
 
 
 async def test_a_pass_over_the_unit_leaves_files_untold_once_one_of_its_rooms_has_left(world):

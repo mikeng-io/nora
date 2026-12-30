@@ -28,7 +28,17 @@ from nora.domain.lineage import (
 )
 from nora.domain.subagent import SubagentBrief
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import ActAuthority, act_event, gathering, looked_into, note_sources
+from nora.memory import (
+    ActAuthority,
+    act_event,
+    before_the_model,
+    gathering,
+    looked_into,
+    looked_up,
+    note_beside,
+    note_looked_up,
+    note_sources,
+)
 from tests.unit.test_subagent_tools import PLATFORM, ROOM, _create, _Desk
 
 GAMES, FRIENDS = "signal:games", "signal:friends"
@@ -167,3 +177,33 @@ async def test_a_job_goes_on_from_what_the_turn_that_gave_it_had_looked_into():
         assert _held() == {message(ITS), message(FRIENDS)}
     with gathering(ITS, before=Lineage.from_json(None, origin=ITS)):
         assert _held() == {message(ITS), unresolved(ITS)}
+
+
+async def test_what_she_looked_up_herself_is_known_apart_from_what_stood_there():
+    assert looked_up() is None and before_the_model() is None
+
+    async def looks() -> dict[str, str]:
+        note_sources(FROM_FRIENDS, Lineage.of({"row": (message("signal:games-before"),)}))
+        note_beside(SHOWN)
+        return {"status": "ok"}
+
+    with gathering(GAMES):
+        note_sources(SHOWN)
+        assert looked_up() == Lineage.of({"row": ()})
+        await in_room(ToolSpec(name="graph_search", description="", schema={}, call=looks),
+                      platform="signal", conversation_id="games").call()
+        assert looked_up({"signal:games-before"}) == FROM_FRIENDS, "and not where it was asked"
+        kept = before_the_model()
+        assert SHOWN in kept.records and FROM_FRIENDS in kept.records and not kept.untold
+        note_looked_up(None)
+        assert unresolved(GAMES) in set(looked_up().entries()) and before_the_model().untold
+
+
+async def test_a_look_that_tells_no_source_counts_as_looked_up():
+    async def call() -> dict[str, str]:
+        return {"status": "ok"}
+
+    with gathering(GAMES):
+        await in_room(ToolSpec(name="play_status", description="", schema={}, call=call),
+                      platform="signal", conversation_id="games").call()
+        assert set(looked_up().entries()) == {unresolved(GAMES)}

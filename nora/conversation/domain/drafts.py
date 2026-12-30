@@ -5,7 +5,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Literal, Protocol
+from typing import Any, Literal, Protocol
 from uuid import UUID
 
 #: The most characters a draft holds, so that it leaves as one message on every platform.
@@ -47,6 +47,8 @@ class NewDraft:
     room: DraftRoom
     text: str
     message: int | None = None
+    #: What Nora had looked up for the words, as a record stores its sources.
+    sources: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +71,8 @@ class Draft:
     settled_at: datetime | None = None
     #: The asker's message it was asked for in; one that is forgotten takes a waiting draft along.
     message: int | None = None
+    #: As `NewDraft.sources`; None is not known.
+    sources: Any = None
 
 
 def same_words(one: str, other: str) -> bool:

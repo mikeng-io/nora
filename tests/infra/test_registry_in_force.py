@@ -61,6 +61,7 @@ from nora.people.app.identity_resolution import IdentityResolver
 from nora.people.app.management_reach import read_reach, resource_id, scope_of
 from nora.people.app.roster_provisioning import RosterProvisioning
 from nora.people.wire import managed_services
+from tests.fakes import ANYBODY
 from tests.infra.registry_desk import (
     CLUB_SERVER,
     CLUBS,
@@ -445,7 +446,8 @@ async def _relayed(_: ManagedServices, held: LivePolicy) -> bool:
 
     async def up(_: str) -> TransportState:
         return "up"
-    relay = Relay(policy=held, access=SimpleNamespace(permitted=permitted), transport=up)
+    relay = Relay(
+        sending=ANYBODY, policy=held, access=SimpleNamespace(permitted=permitted), transport=up)
     return isinstance(await relay.clear_to_send(
         room="Board", text="on my way", requester=PersonRef("bo", "Bo"), from_platform=HELP[0],
         from_conversation_id=HELP[1]), Cleared)

@@ -6521,6 +6521,7 @@ source_revision text,
 source_state jsonb,
 source_state text CONSTRAINT social_item_state_state_not_null NOT NULL,
 sources jsonb,
+sources jsonb,
 space.id,
 space.unit_id AS parent_id
 space_id uuid,

@@ -143,23 +143,6 @@ class SqlPassAnchors:
             anchors[kind, ref] = EntityAnchor(pointers.get((kind, canonical), ""), canonical, kind)
         return room, dm_rooms, anchors
 
-    async def still_visible(
-        self, ids: tuple[str, ...], unit: str, room: ReadingRoom, now: datetime,
-    ) -> bool:
-        """Whether `room` may be shown each of these rows, or nobody may any more."""
-        time, reading = GraphReadTime(now), replace(room, expected_unit=unit)
-        async with self._engine.request_snapshot():
-            async with self._engine.open_audience(
-                reading, frozenset(), time, _ANCHOR_BUDGET,
-            ) as read:
-                shown = {row.graph_id for row in await _structure(read, ids)}
-            if not (hidden := tuple(key for key in ids if key not in shown)):
-                return True
-            async with self._engine.open_mechanical(unit, time, _ANCHOR_BUDGET) as read:
-                rows = await _structure(read, hidden)
-        # A row that is not found is not known to be gone.
-        return len(rows) == len(hidden) and all(_gone(row) for row in rows)
-
     async def build(
         self,
         declaration: PassDeclaration,

@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 
 from nora.domain.compute import ComputeJob, ComputeJobState, ComputeJobStore
 from nora.domain.video import VIDEO_KIND, VideoRequest, VideoStart, clip_counts
+from nora.memory import looked_into
 
 log = logging.getLogger("nora.agent.video_desk")
 
@@ -187,7 +188,9 @@ class VideoDesk:
                     return VideoOutcome("unavailable", reason="uncertain")
                 return VideoOutcome(started.status, reason=started.reason)
             row = _row(
-                request=request, payload={**request.as_payload(), **started.params},
+                request=request, payload={
+                    **request.as_payload(), **started.params,
+                    **({"sources": seen.to_json()} if (seen := looked_into()) else {})},
                 backend_job_id=started.job_id, platform=platform,
                 conversation_id=conversation_id, conversation_type=conversation_type,
                 requester_person_id=requester_person_id, tag_id=tag_id,

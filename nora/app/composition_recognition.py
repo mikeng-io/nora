@@ -10,6 +10,7 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from typing import Any
 
+from nora.agent.before_sending import BeforeSending
 from nora.agent.clearance import closed_lines
 from nora.agent.face_names import tells_faces
 from nora.agent.room import Room
@@ -103,6 +104,11 @@ def people_there(
         return (await room_for(platform, chat).scope()).live()
 
     return there
+
+
+def before_sending(access: Any, rosters: Any, registry: Any, lineage: Any) -> BeforeSending:
+    """What asks once more who may know something, just before it leaves."""
+    return BeforeSending(access, lineage, _who_is_there(access, rosters, registry))
 
 
 def _who_is_there(access: Any, rosters: Any, registry: Any) -> Callable[[str, str], Room]:

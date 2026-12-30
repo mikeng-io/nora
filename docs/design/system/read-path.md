@@ -149,6 +149,8 @@ sequenceDiagram
 
 - **Every way out does this**: a reply, a planned message, a relay, a draft, the result of a job, a file, a picture and what is said aloud in a
   room. An answer to somebody still there costs one read of who is there.
+- **What did not say where it is from was for those who were there.** Once somebody has joined, what was made with it is
+  not sent, for it cannot be asked about again.
 - **What goes to somebody outside**, a provider asked or a network posted to, has everybody as its readers.
 
 ## The guard

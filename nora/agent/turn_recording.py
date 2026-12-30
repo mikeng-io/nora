@@ -13,7 +13,7 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.ports import ToolSpec
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message, room_key
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import note_sources, one_read
+from nora.memory import note_looked_up, note_sources, one_read
 
 _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
     "turn_item_requirements", default=None,
@@ -82,7 +82,7 @@ def in_room(spec: ToolSpec, *, platform: str, conversation_id: str) -> ToolSpec:
                 return await spec.call(*args, **kwargs)
         finally:
             if not told.sources and not _room_disclosed(spec.name) and _brings_in(spec.name):
-                note_sources(None)
+                note_looked_up(None)
             local = _room_disclosed(spec.name)
             if spec.name == "message_send":
                 local = kwargs.get("room") is None and kwargs.get("reaction") is None

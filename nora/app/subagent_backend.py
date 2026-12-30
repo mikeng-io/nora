@@ -271,6 +271,7 @@ class SubagentBackend:
             return JobResult(
                 status=JobStatus.FAILED, error="it was cancelled", failure_reason="cancelled",
                 document_ids=job.progress.document_ids, trace_id=job.progress.trace_id,
+                sources=job.progress.sources,
             )
         out = job.outcome
         if out is None:
@@ -280,13 +281,13 @@ class SubagentBackend:
                 status=JobStatus.FAILED, error=out.error or REASON_TEXT["error"],
                 failure_reason=out.failure_reason, document_ids=out.document_ids,
                 trace_id=job.progress.trace_id, checkpoint=job.progress.checkpoint_payload(),
-                checkpoint_at=job.progress.stamp(),
+                checkpoint_at=job.progress.stamp(), sources=job.progress.sources,
             )
         return JobResult(
             status=JobStatus.SUCCEEDED, summary=out.report, report=out.report,
             document_ids=out.document_ids, trace_id=job.progress.trace_id,
             checkpoint=job.progress.checkpoint_payload(),
-            checkpoint_at=job.progress.stamp(),
+            checkpoint_at=job.progress.stamp(), sources=job.progress.sources,
         )
 
     async def cancel(self, *, job_id: str) -> None:

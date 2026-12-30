@@ -61,7 +61,7 @@ from nora.testing import FakeRosterSource
 from nora.testing.documents import FakeDocumentReaders
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
-from tests.fakes import SinkSender, answering
+from tests.fakes import SinkSender, answering, asks_clearance
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_condition_matcher import _health
 from tests.infra.test_condition_triggers import _TEXT
@@ -145,7 +145,7 @@ def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=
         wait_for=immediate_wait_for)
     turn = ProactiveFire(room, agent, wire.pass_assembler(
         scenario.engine, access, lineage, FakeQueryEmbedder(), None), claims, acts,
-        wire.delivery_arbitration(scenario.engine, policy), clock)
+        wire.delivery_arbitration(scenario.engine, policy), clock, asks_clearance(room, lineage))
     poller = ProactivePoller(
         claims, slots() if room_slots is None else room_slots,
         ProactiveLanding(scenario.policy, access, {sender.platform}), turn, clock,

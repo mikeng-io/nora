@@ -73,6 +73,8 @@ class SubagentProgress(HookProvider):
         #: The job's Langfuse trace id, set by the runner inside its span; the backend returns it
         #: and the compute poller writes it to the row when it marks the job.
         self.trace_id: str | None = None
+        #: What the worker had looked into when it ended, set by the runner; None is not known.
+        self.sources: Any = None
         self._document_ids: list[str] = []
 
     @property
