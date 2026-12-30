@@ -191,11 +191,9 @@ def _spaced(column: sa.ColumnElement[str]) -> sa.ColumnElement[str]:
 def _visible(reader: DocumentReader) -> sa.ColumnElement[bool]:
     """Where `reader` may find anything; each document found is asked about again."""
     room = sa.tuple_(_D.platform, _D.conversation_id)
-    # Where a list was not read, all is looked at, so that what may be missing is known.
-    if reader.unread or any(held.unread for held in reader.places.values()):
-        return room.in_(sorted(reader.asked | reader.places.keys()))
     alike: dict[tuple[frozenset[str], bool], list[RoomKey]] = {}
-    for key, held in reader.places.items():
+    # Also where only a list that was not read keeps them out, so that what may be missing is known.
+    for key, held in reader.reach.items():
         alike.setdefault((held.rooms, key in reader.kept), []).append(key)
     return sa.or_(sa.false(), *(
         sa.and_(

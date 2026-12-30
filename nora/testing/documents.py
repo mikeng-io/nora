@@ -39,7 +39,6 @@ from nora.domain.lineage import RenderRoom, RoomFacts
 
 def named_in(
     person_id: str, rooms: Iterable[RoomKey], *, kept: Iterable[RoomKey] = (),
-    unread: bool = False,
 ) -> DocumentReader:
     """One person as their pages read them: `rooms` name them, `kept` name nobody. Made by
     Clearance, which is asked with these rooms alone."""
@@ -48,10 +47,10 @@ def named_in(
                             frozenset({person_id}) if key in named else None)
              for key in named | open_}
     target = RenderRoom(RoomFacts("", frozenset(), "unit", frozenset()),
-                        tuple(facts.values()), mode="on", unknown_members=unread)
+                        tuple(facts.values()), mode="on")
     return DocumentReader(
         {key: for_oneself(target, person_id, room.references) for key, room in facts.items()},
-        open_, frozenset({person_id}), named | open_, unread)
+        open_, frozenset({person_id}))
 
 
 class FakeDocumentReaders:
@@ -365,7 +364,6 @@ class FakeDocumentStore:
             if doc_id in placed
             and (d := self._stored(doc_id)) is not None
             and (within is None or (d.summary.platform, d.summary.conversation_id) in within)
-            and reader.may_read(d.summary)
             and d.summary.state == listed
             and (
                 not needle
@@ -377,6 +375,7 @@ class FakeDocumentStore:
                 or placed[doc_id] < after.updated_at
                 or (placed[doc_id] == after.updated_at and doc_id > after.document_id)
             )
+            and reader.may_read(d.summary)
         ]
         seen.sort(key=lambda p: p[1].id)
         seen.sort(key=lambda p: p[0], reverse=True)

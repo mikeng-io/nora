@@ -324,7 +324,7 @@ class DocumentReads:
             )
             now = await self._readers.oneself(viewer)
             if now.unread and not sliced.items:
-                raise DocumentsUnreadError  # Never "nothing" while a list of people is missing.
+                raise DocumentsUnreadError  # A room of theirs may be missing: never "nothing".
             rooms = now.rooms
             self._in(rooms, room)  # Lost meanwhile, it is nothing found.
             kept = tuple(item for item in sliced.items if now.may_read(item))

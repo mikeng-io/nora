@@ -1,5 +1,5 @@
-"""What a pass looked into: where everything came from that was put before the model or returned by
-a tool so far. What the pass makes is made from that, so it keeps these sources."""
+"""What a pass looked into. What it makes is made from that, so it keeps these sources: all of what
+its tools answered, and the rooms alone of what it was shown without having looked."""
 
 from __future__ import annotations
 
@@ -8,7 +8,23 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 
-from nora.domain.lineage import ROW, Lineage, LineageEntry, message, unresolved
+from nora.domain.lineage import (
+    ACQUAINTANCE,
+    FACE,
+    MESSAGE,
+    PERCEPTION,
+    PLAY,
+    PRESENCE,
+    ROW,
+    SOCIAL,
+    Lineage,
+    LineageEntry,
+    message,
+    unresolved,
+)
+
+#: What says something of a person, and nothing of a room where it names none.
+_OF_A_PERSON = frozenset({PRESENCE, PLAY, SOCIAL})
 
 
 @dataclass(slots=True)
@@ -33,12 +49,14 @@ _told: ContextVar[Told | None] = ContextVar("read_told_its_sources", default=Non
 def gathering(room: str | None, *, before: Lineage | None = None) -> Iterator[None]:
     """Gather for one pass in `room`. `before`: what the pass that asked for it had looked into."""
     held = LookedInto(room, {message(room)} if room is not None else set())
-    token = _looked.set(held)
+    if before is not None:
+        held.entries |= _sources(before, room)
+    # A pass that a tool starts is not one of that tool's reads.
+    token, told = _looked.set(held), _told.set(None)
     try:
-        if before is not None:
-            note_sources(before)
         yield
     finally:
+        _told.reset(told)
         _looked.reset(token)
 
 
@@ -54,18 +72,34 @@ def one_read() -> Iterator[Told]:
 
 
 def note_sources(*made_from: Lineage | None) -> None:
-    """Note what the pass is shown now, each by its sources. None, or a lineage without a section,
+    """Note what the pass is given now, each by its sources. None, or a lineage without a section,
     is not known; one whose section is empty rests on nothing."""
     if (told := _told.get()) is not None:
         told.sources = True
-    held = _looked.get()
-    if held is None:
+    if (held := _looked.get()) is None:
         return
     for lineage in made_from:
-        if lineage is None or not lineage.sections:
-            held.entries.add(unresolved(held.room))
-        else:
-            held.entries.update(e for _, entries in lineage.sections for e in entries)
+        entries = _sources(lineage, held.room)
+        held.entries |= entries if told is not None else _rooms(entries, held.room)
+
+
+def _sources(lineage: Lineage | None, room: str | None) -> frozenset[LineageEntry]:
+    if lineage is None or not lineage.sections:
+        return frozenset({unresolved(room)})
+    return frozenset(entry for _, entries in lineage.sections for entry in entries)
+
+
+def _rooms(entries: frozenset[LineageEntry], room: str | None) -> frozenset[LineageEntry]:
+    """The rooms that `entries` and what they had read are from, and nothing else of them."""
+    found = set[LineageEntry]()
+    for entry in Lineage.of({ROW: entries}).entries():
+        if entry.kind in _OF_A_PERSON or (entry.kind in (FACE, PERCEPTION) and entry.reads):
+            found |= {message(entry.origin)} if entry.origin is not None else set()
+        elif entry.kind in (MESSAGE, FACE) and entry.origin is not None:
+            found.add(message(entry.origin))
+        elif entry.kind != ACQUAINTANCE:  # That one says of whom, and never from where.
+            found.add(unresolved(entry.origin or room))
+    return frozenset(found)
 
 
 def looked_into() -> Lineage | None:

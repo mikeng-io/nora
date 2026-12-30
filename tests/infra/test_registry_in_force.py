@@ -22,7 +22,6 @@ from nora.config.reload import LivePolicy
 from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, ResourceKind
 from nora.domain.api import Caller, CallerKind
-from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import Identifier
 from nora.domain.identity_resolution import ResolutionStatus
 from nora.domain.lineage import room_key
@@ -479,8 +478,7 @@ async def _reflection(services: ManagedServices, held: LivePolicy) -> bool:
 async def _document(services: ManagedServices, held: LivePolicy) -> bool:
     readers = ClearedReaders(services.access, LineagePolicy.from_policy(
         held, access=services.access), refresh=held.refresh)
-    alone = DocumentAuthority("club", frozenset({HELP}), 0, alone=True)
-    return HELP in (await readers.in_room(*HELP, alone)).asked
+    return await readers.cleared(*HELP, "bo", None, None)
 
 
 @pytest.mark.parametrize("way", [

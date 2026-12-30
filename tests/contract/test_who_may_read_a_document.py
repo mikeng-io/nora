@@ -4,6 +4,7 @@ it, over both implementations of `DocumentStore`. Placeholders."""
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
+from dataclasses import fields, replace
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -11,13 +12,31 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.ports import ToolSpec
+from nora.agent.turn_recording import in_room
 from nora.app.documents_service import DocumentService
 from nora.documents import encode_blob_key
 from nora.documents.app.reads import DocumentReads
 from nora.documents.wire import ClearedReaders
 from nora.domain.api import ReadOutcome
-from nora.domain.documents import DocumentReader, RevisionIn, handle_of
-from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message, unresolved
+from nora.domain.documents import (
+    DocumentReader,
+    DocumentsUnreadError,
+    RevisionIn,
+    handle_of,
+)
+from nora.domain.lineage import (
+    PORTAL,
+    PRESENCE,
+    ROW,
+    Lineage,
+    LineageEntry,
+    LiveRoom,
+    RenderRoom,
+    RoomFacts,
+    message,
+    unresolved,
+)
 from nora.domain.models import PersonRef
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.memory import gathering, note_sources
@@ -47,6 +66,9 @@ class World:
         self.pictures: dict[UUID, str] = {}
         self.suspended: set[str] = set()
         self.unasked = False  # Nobody could look who is in a room.
+        self.unread: set[str] = set()  # Rooms whose people could not be read.
+        self.sharing: set[str] = set()  # Who shares where they are.
+        self.sharing_unread = False
 
     @property
     def readers(self) -> ClearedReaders:
@@ -60,13 +82,36 @@ class World:
             {who: PersonRef(who, who.title()) for who in EVERYBODY}, {},
             _suspended=frozenset(self.suspended)), policy)
 
+        lineage = LineagePolicy.from_policy(policy, access=access)
+        read_unit, read_room = lineage.read_unit, lineage.read_room
+
+        def as_read(target: RenderRoom) -> RenderRoom:
+            """What the lists of people that managed identity could not read look like."""
+            def facts(room: RoomFacts) -> RoomFacts:
+                lost = bool(room.ids & self.unread)
+                return replace(room, persons=None if lost else room.persons, present=frozenset()
+                               if lost else room.persons, location=room.primary_id == FRIENDS)
+            return replace(
+                target, rooms=tuple(map(facts, target.rooms)),
+                room=facts(target.room) if target.room is not None else None,
+                unknown_members=bool(self.unread), circles_unread=self.sharing_unread,
+                circles=() if self.sharing_unread else (frozenset(self.sharing),))
+
         async def who_is_there(platform: str, room: str) -> LiveRoom | None:
             who = self.people.get(room, {room})
             return None if self.unasked else LiveRoom(
                 frozenset(EVERYBODY if isinstance(who, str) else who))
 
-        return ClearedReaders(
-            access, LineagePolicy.from_policy(policy, access=access), who_is_there=who_is_there)
+        class AsRead(LineagePolicy):
+            async def read_unit(self, unit: str) -> RenderRoom:
+                return as_read(await read_unit(unit))
+
+            async def read_room(self, **kwargs: Any) -> RenderRoom:
+                return as_read(await read_room(**kwargs))
+
+        return ClearedReaders(access, AsRead(**{
+            field.name: getattr(lineage, field.name) for field in fields(lineage)}),
+            who_is_there=who_is_there)
 
     @property
     def service(self) -> DocumentService:
@@ -256,7 +301,7 @@ async def test_the_database_looks_only_where_the_reader_may(
                             ((_from(G),), GAMES)):
         await world.made(*revisions, room=room)
     reader = await world.readers.oneself(CARL)
-    monkeypatch.setattr(DocumentReader, "permits", lambda *_: True)
+    monkeypatch.setattr(DocumentReader, "may_read", lambda *_: True)
     page = await world.store.page_visible(reader=reader, limit=9)
     assert [item.id for item in page.items] == [opened]
 
@@ -283,17 +328,90 @@ async def test_what_nobody_could_look_up_is_unavailable_and_a_room_still_shows_i
     assert await world.in_room(own, ANNA) == "ok"
 
 
-async def test_a_list_of_people_that_was_not_read_is_never_nothing(
-    world: World, monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    await world.made(_from(G))
-
-    async def unread(self: ClearedReaders, person: str) -> DocumentReader:
-        return DocumentReader(asked=frozenset({("signal", GAMES)}), unread=True)
-
+async def test_a_list_of_people_that_was_not_read_is_never_nothing(world: World) -> None:
     key = await world.made(_from(G))
-    monkeypatch.setattr(ClearedReaders, "oneself", unread)
+    world.unread = {GAMES}
     assert set((await world.verdicts(ANNA, key)).values()) == {"unavailable"}
+    empty = await world.store.page_visible(
+        reader=await world.readers.oneself(ANNA), limit=9, state="archived")
+    assert empty.items == ()  # and yet it is not said
+    reads = DocumentReads(store=world.store, bindings=FakeBindingStore(), readers=world.readers,
+                          blobs=world.blobs, primary_room=lambda _platform, room: room)
+    assert (await reads.list_documents(ANNA, state="archived")).outcome is ReadOutcome.UNAVAILABLE
+
+
+async def test_what_is_closed_whatever_an_unread_list_says_is_as_if_it_did_not_exist(
+    world: World,
+) -> None:
+    trip = "trip"
+    world.people[trip] = {ANNA, DORA}
+    world.unread = {trip}
+    shut = await world.made(_from(G))  # Carl is not in Games, and that was read.
+    both = await world.made(_from(F, f"signal:{trip}", G), room=FRIENDS)
+    opened = await world.made(_from(F), room=FRIENDS)
+    for key, verdict in ((shut, "nothing_found"), (both, "nothing_found"), (opened, "ok")):
+        assert set((await world.verdicts(CARL, key)).values()) == {verdict}
+    assert await world.in_room(both, CARL, FRIENDS) == "refused"
+    # One that only that list keeps from Carl.
+    doubted = await world.made(_from(F, f"signal:{trip}"), room=FRIENDS)
+    assert set((await world.verdicts(CARL, doubted)).values()) == {"unavailable"}
+    assert await world.in_room(doubted, CARL, FRIENDS) == "unavailable"
+
+
+async def test_who_shares_where_they_are_opens_and_closes_what_tells_of_it(world: World) -> None:
+    async def found(key: UUID) -> set[str]:
+        return set((await world.verdicts(CARL, key)).values())
+
+    told = await world.made([*_from(F), [PRESENCE, ANNA, F]], room=FRIENDS)
+    of_dora = await world.made([*_from(F), [PRESENCE, DORA, F]], room=FRIENDS)
+    assert (await found(told), await found(of_dora)) == ({"nothing_found"}, {"nothing_found"})
+    world.sharing = {ANNA}
+    assert (await found(told), await found(of_dora)) == ({"ok"}, {"nothing_found"})
+    world.sharing_unread = True
+    # The list fails for the first alone, and Dora is not in Friends, whoever shares.
+    assert await found(told) == {"unavailable"}
+    assert (await world.verdicts(CARL, of_dora))["open"] == "nothing_found"
+    assert await world.in_room(told, CARL, FRIENDS) == "unavailable"
+    assert await world.in_room(of_dora, CARL, FRIENDS) == "refused"
+
+
+async def test_a_save_waits_only_for_a_list_that_could_change_it(world: World) -> None:
+    trip = "trip"
+    world.people[trip] = {ANNA, BEN}
+    world.unread = {trip}
+    cleared = world.readers.cleared
+    assert await cleared("signal", GAMES, ANNA, None, _from(G, F))
+    with pytest.raises(DocumentsUnreadError):
+        await cleared("signal", GAMES, ANNA, None, _from(G, f"signal:{trip}"))
+    # Carl is not in Games, whatever the list of the trip says.
+    assert not await cleared("signal", FRIENDS, ANNA, None, _from(F, f"signal:{trip}", G))
+
+
+async def test_a_turn_shown_where_somebody_is_makes_no_document_that_closes_with_it(
+    world: World,
+) -> None:
+    where = Lineage.of({ROW: (LineageEntry(PRESENCE, ANNA, F), message(F))})
+    world.sharing = {ANNA}
+
+    async def look() -> dict[str, str]:
+        note_sources(where)
+        return {"status": "ok"}
+
+    with gathering(G):
+        note_sources(where)  # Before the model, and not asked for.
+        shown = await world.publish()
+    with gathering(G):
+        await in_room(ToolSpec(name="where_is", description="", schema={}, call=look),
+                      platform="signal", conversation_id=GAMES).call()
+        asked = await world.publish()
+    for made in (shown, asked):
+        assert made.status == "ok"
+        assert await world.read_by(made.document_id) == {ANNA, BEN}, "Friends is kept"
+    world.sharing = set()
+    assert await world.read_by(shown.document_id) == {ANNA, BEN}
+    assert await world.read_by(asked.document_id) == {ANNA}, "one's own is always one's own"
+    world.people[FRIENDS] = {ANNA, CARL}
+    assert await world.read_by(shown.document_id) == {ANNA}
 
 
 async def test_a_document_keeps_the_rooms_its_pass_looked_into(world: World) -> None:

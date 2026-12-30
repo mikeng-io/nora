@@ -6,7 +6,7 @@ exactly like an unknown id, never a distinct "forbidden", so an id never confirm
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args, runtime_checkable
@@ -15,7 +15,7 @@ from uuid import UUID
 from nora.domain.api import ContractName
 from nora.domain.changes import Change
 from nora.domain.clearance import Clearance
-from nora.domain.lineage import PRESENCE, ROW, Lineage, room_key, unresolved
+from nora.domain.lineage import ROW, Lineage, room_key, unresolved
 
 #: A room as the policy keys it: `(platform, conversation_id)`.
 RoomKey = tuple[str, str]
@@ -118,6 +118,22 @@ class DocumentsUnreadError(RuntimeError):
     """What is closed might be open: a list of people it rests on could not be read."""
 
 
+def open_to(
+    held: Clearance | None, might: Clearance | None, every: Iterable[Any], *, origin: str,
+) -> bool | None:
+    """Whether all of `every` sources are open to who holds `held`; None where they would be only
+    under `might`, which is `held` had every list been read. What is closed under both is closed."""
+    every, source = tuple(every), "document_revision"
+    if held is not None and all(
+            held.permits(sources, origin=origin, source=source) for sources in every):
+        return True
+    if might is not None and all(
+            might.permits(sources, origin=origin, source=source)
+            or might.unsure(sources, origin=origin, source=source) for sources in every):
+        return None
+    return False
+
+
 @dataclass(frozen=True, slots=True)
 class DocumentReader:
     """Who a document is read for, asked anew for each answer: the rooms whose documents are
@@ -128,15 +144,24 @@ class DocumentReader:
     kept: frozenset[RoomKey] = frozenset()
     #: Every id of the one reader, for what they asked for.
     makers: frozenset[str] = frozenset()
-    #: Every room it was asked of, readable or not.
-    asked: frozenset[RoomKey] = frozenset()
-    #: Whether the people of a room could not be read, so what is closed may be open.
-    unread: bool = False
+    #: `places` had every list of people been read; a room that is not here is as in `places`.
+    might: Mapping[RoomKey, Clearance] = field(default_factory=dict)
 
     @property
     def rooms(self) -> frozenset[RoomKey]:
         """The rooms that name the reader."""
         return frozenset(self.places) - self.kept
+
+    @property
+    def reach(self) -> dict[RoomKey, Clearance]:
+        """Where a document may be theirs to read, or may only for a list that was not read."""
+        return {**self.places, **self.might}
+
+    @property
+    def unread(self) -> bool:
+        """Whether a room may be missing only because its people could not be read."""
+        return any(room not in self.places or not held.rooms <= self.places[room].rooms
+                   for room, held in self.might.items())
 
     def opens_no_more_than(self, earlier: DocumentReader) -> bool:
         """Whether nothing was opened since `earlier`, so what that found is still all there is."""
@@ -144,34 +169,17 @@ class DocumentReader:
             room in earlier.places and held.rooms <= earlier.places[room].rooms
             for room, held in self.places.items())
 
-    def doubts(self, summary: DocumentSummary) -> bool:
-        """Whether a document that is closed might be open, had every list been read."""
-        room = (summary.platform, summary.conversation_id)
-        if room not in self.asked:
-            return False
-        held = self.places.get(room)
-        origin = room_key(*room)
-        return self.unread or (held is not None and held.unread and any(
-            entry.kind == PRESENCE for sources in summary.sources
-            for entry in Lineage.from_json(sources, origin=origin).entries()))
-
-    def permits(self, summary: DocumentSummary) -> bool:
-        """Whether every revision is open to the reader: one they may not read closes them all."""
-        room = (summary.platform, summary.conversation_id)
-        held = self.places.get(room)
-        if held is None or (room in self.kept and summary.created_by not in self.makers):
-            return False
-        origin = room_key(*room)
-        return all(held.permits(sources, origin=origin, source="document_revision")
-                   for sources in summary.sources)
-
     def may_read(self, summary: DocumentSummary) -> bool:
-        """`permits`, raising where nobody could tell."""
-        if self.permits(summary):
-            return True
-        if self.doubts(summary):
+        """Whether every revision is open to the reader: one they may not read closes them all.
+        Raises where it is closed only because nobody could look."""
+        room = (summary.platform, summary.conversation_id)
+        if room in self.kept and summary.created_by not in self.makers:
+            return False
+        held = self.places.get(room)
+        found = open_to(held, self.might.get(room, held), summary.sources, origin=room_key(*room))
+        if found is None:
             raise DocumentsUnreadError
-        return False
+        return found
 
 
 class DocumentReaders(Protocol):
