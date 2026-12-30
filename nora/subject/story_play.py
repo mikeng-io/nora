@@ -150,6 +150,9 @@ class StoryPlayer:
                          if any(room.direct for room in story.rooms.values()) else None)
         self._own = {p: subject.deps.registry.identity_for(p).primary for p in platforms(story)}
         self._accounts = {r._platform: r._account_key for r in driver.runtime.readers}
+        if (embed := subject.deps.memory_embed) is not None:
+            # Its own list names units with a group room; a story may have a private room alone.
+            embed._units = lambda: (subject.unit,)
         self._answering: set[asyncio.Task[None]] = set()
         self._tally = _Tally()
 
