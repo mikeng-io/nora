@@ -203,7 +203,9 @@ class MediaObject:
         its provenance names none."""
         prov = self.provenance or {}
         platform, conversation_id = prov.get("platform"), prov.get("conversation_id")
-        return room_key(platform, conversation_id) if platform and conversation_id else None
+        if not (platform and conversation_id):
+            return None
+        return room_key(str(platform), str(conversation_id))
 
 
 @dataclass(frozen=True)
