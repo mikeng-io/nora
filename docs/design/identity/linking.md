@@ -166,7 +166,7 @@ authority, then publishes the binding, alias and grants together.
   identity for a different effect is a conflict, not a retry.
 - Each step ends in one of the API's [operation
   outcomes](../api/conventions.md#operations); one whose ownership moved after approval is
-  rejected. Part-committed work is never reported complete, and access depending on the unfinished remainder stays blocked.
+  rejected. What the sign-in service still owes is reported as owed, never as complete.
 
 ## After a link
 
