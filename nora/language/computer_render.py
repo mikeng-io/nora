@@ -115,7 +115,10 @@ def render_computer(view: ComputerView | None) -> ContextBlock | None:
     # The instance binds the handles. The clock carries this read's observation number.
     if view.instance:
         lines.append(_Line(f"computer instance {view.instance}", None))
-    if not view.machine_read:
+    if view.machine_shared:
+        lines.append(_Line("running jobs and files are not listed: this computer is shared, and "
+                           "they carry no room", None))
+    elif not view.machine_read:
         lines.append(_Line("the computer itself could not be read", None))
     else:
         tmux = sorted(view.tmux or (), key=lambda tm: (tm.created, tm.name), reverse=True)

@@ -11,22 +11,27 @@ from uuid import UUID
 
 from nora.agent.security import looks_like_coordinate, scan_identifiers
 from nora.agent.toolkit.results import _record
+from nora.computer.adapters.tools.open_work import (
+    close_owned_tabs,
+    job_running,
+    owns_tabs,
+    session_events,
+    tab_refusal,
+)
 from nora.computer.adapters.tools.shared import (
     _COMPUTER_BUSY_BACKGROUND,
     _COMPUTER_BUSY_LIVE,
     _COMPUTER_OFF,
     _COMPUTER_UNRECORDED,
+    _COMPUTER_WHO_IS_HERE,
     _SESSION_EVENTS_READ,
     _SESSION_LIST_READ,
     _clip,
 )
-from nora.domain.computer import (
-    anything_running,
-)
 from nora.domain.computer_events import (
     CANCELLED,
-    ComputerEvent,
 )
+from nora.domain.computer_rooms import row_rooms, task_rooms
 from nora.domain.computer_sessions import (
     EXPIRED,
     age,
@@ -42,7 +47,7 @@ log = logging.getLogger("nora.tools")
 async def _session_list_entries(
     rows,
     *,
-    scope,
+    own,
     wanted,
     limit,
     now,
@@ -54,14 +59,13 @@ async def _session_list_entries(
     """Rows that match the asked `status`, newest first, each with its progress line."""
     chosen: list[dict[str, object]] = []
     for row in rows:
-        if row.workspace_scope != scope:
-            continue
         shown = shown_status(
             row,
             now=now,
             idle_after=idle_after,
             lapsed_visible=lapsed_visible,
-            tmux_running=running if row.status != EXPIRED else False,
+            tmux_running=False if row.status == EXPIRED
+            else running if row.workspace_scope == own else None,
         )
         if wanted is not None and shown not in wanted:
             continue
@@ -94,10 +98,8 @@ def _make_computer_session_list(deps):
     _computer_begin = deps.computer_ctx._computer_begin
     _computer_finish = deps.computer_ctx._computer_finish
     _computer_off = deps.computer_ctx._computer_off
-    _session_events = _make__session_events(deps)
-    bound_computer_scope = deps.computer_ctx.bound_computer_scope
+    _open_work = deps.computer_ctx._open_work
     computer_bounds = deps.computer_ctx.computer_bounds
-    computer_ready = deps.computer_ctx.computer_ready
     now_fn = deps.now_fn
 
     async def computer_session_list(
@@ -120,7 +122,9 @@ def _make_computer_session_list(deps):
         started = now_fn()
         operation_id = uuid.uuid4()
         request: dict[str, object] = {"status": status, "limit": limit}
-        if computer_sessions is None or not computer_ready or computer is None:
+        work = await _open_work()
+        # A private chat may have no computer of its own and still ask of its unit's.
+        if computer_sessions is None or computer is None or (work and not work.scopes):
             await _computer_off(tool, operation_id, started=started, request=request)
             return dict(_COMPUTER_OFF)
         # Audited like `computer_read`: it reads the computer's state too.
@@ -131,11 +135,13 @@ def _make_computer_session_list(deps):
         try:
             idle_after = timedelta(minutes=computer_bounds.idle_after_minutes)
             lapsed_visible = timedelta(hours=computer_bounds.lapsed_visible_hours)
+            if work is None:
+                outcome = "unavailable"
+                return dict(_COMPUTER_WHO_IS_HERE)
             try:
-                rows = await computer_sessions.for_scope(
-                    scope=bound_computer_scope,
-                    limit=_SESSION_LIST_READ,
-                )
+                rows = work.kept(await computer_sessions.for_scope(
+                    scopes=work.scopes, rooms=work.rooms, limit=_SESSION_LIST_READ,
+                ), row_rooms, source="computer_sessions")
             except Exception:
                 log.exception("computer_session_list read failed")
                 outcome = "unavailable"
@@ -147,24 +153,23 @@ def _make_computer_session_list(deps):
                 }
             # Running tmux jobs keep sessions active. Unknown state leaves activity as the only
             # evidence, never proof that nothing is running.
-            state = await computer.state(scope=bound_computer_scope)
-            running = anything_running(state)
+            running = await job_running(deps, work)
             wanted = {
                 "open": {"active", "idle", "running unknown"},
                 "lapsed": {"lapsed"},
                 "expired": {"lapsed", "expired"},
             }.get(status)
             chosen = await _session_list_entries(
-                rows, scope=bound_computer_scope, wanted=wanted, limit=limit,
+                rows, own=work.own, wanted=wanted, limit=limit,
                 now=now, idle_after=idle_after, lapsed_visible=lapsed_visible,
-                running=running, events_of=_session_events,
+                running=running, events_of=session_events(deps, work),
             )
             if not chosen:
                 outcome = "nothing_found"
                 return {
                     "status": "nothing_found",
                     "sessions": [],
-                    "note": "No task on your computer in this room matches. Say so "
+                    "note": "No task on your computer matches. Say so "
                     "plainly; don't invent one.",
                 }
             outcome = "ok"
@@ -194,24 +199,6 @@ def _make_computer_session_list(deps):
             )
 
     return computer_session_list
-
-
-def _make__session_events(deps):
-    computer_events = deps.computer_events
-
-    async def _session_events(session_id: UUID) -> list[ComputerEvent] | None:
-        if computer_events is None:
-            return None
-        try:
-            return await computer_events.for_session(
-                session_id=session_id,
-                limit=_SESSION_EVENTS_READ,
-            )
-        except Exception:
-            log.exception("computer session events read failed")
-            return None
-
-    return _session_events
 
 
 def _make_web_browse(deps):
@@ -285,6 +272,7 @@ def _make_retrieve(deps):
 
 def _browse_context(deps, objective, start_url, task, runner, tool_name):
     return SimpleNamespace(
+        deps=deps,
         objective=objective,
         start_url=start_url,
         task=task,
@@ -384,6 +372,8 @@ def _make_computer_capture(deps):
                 "reason": "task is not a task id",
                 "note": "Pass the task id a web_browse reply or the computer block gives.",
             }
+        if (refusal := await tab_refusal(deps, task_uuid)) is not None:
+            return refusal
         session_id = await _computer_session("computer_capture")
         async with _computer_lease("computer_capture", operation_id, session_id) as busy:
             if busy == "live":
@@ -471,8 +461,12 @@ def _make_computer_cancel(deps):
                 "note": "That is not a task id — pass the `task` value a "
                 "queued reply or the computer block gives.",
             }
+        work = await deps.computer_ctx._open_work()
+        if work is None:
+            return dict(_COMPUTER_WHO_IS_HERE)
+
         row = await computer_admission.get(task_uuid)
-        if row is None and browser_manager is not None:
+        if row is None and browser_manager is not None and await owns_tabs(deps, work, task_uuid):
             closed = await browser_manager.close_task(
                 bound_computer_scope, task_uuid, reason="the task was closed"
             )
@@ -488,7 +482,8 @@ def _make_computer_cancel(deps):
                     "task": str(task_uuid),
                     "note": "The browser task could not be confirmed closed; retry.",
                 }
-        if row is None or row.scope != bound_computer_scope:
+        if row is None or row.scope != bound_computer_scope or not work.permits(
+                task_rooms(row.origin), source="computer_tasks", record=row.id):
             return {
                 "status": "nothing_found",
                 "reason": "no computer task by that id on your computer",
@@ -506,25 +501,7 @@ def _make_computer_cancel(deps):
             computer_context_invalidate(bound_computer_scope)
         tabs_note = ""
         if row.status != "running" and row.kind == "browse" and browser_manager is not None:
-            owner = (row.payload.get("args") or {}).get("task") or row.result.get("task")
-            try:
-                owners = (
-                    {owner}
-                    if owner
-                    else await browser_manager.tasks_for_segment(bound_computer_scope, row.id)
-                )
-                closed = 0
-                for browser_task in owners:
-                    count = await browser_manager.close_task(
-                        bound_computer_scope, browser_task, reason="the task was cancelled"
-                    )
-                    if count < 0:
-                        closed = -1
-                        break
-                    closed += count
-            except Exception:
-                log.exception("browser cancellation could not confirm owned targets")
-                closed = -1
+            closed, left = await close_owned_tabs(deps, work, row)
             if closed < 0:
                 return {
                     "status": "unavailable",
@@ -532,11 +509,7 @@ def _make_computer_cancel(deps):
                     "note": "Execution stopped, but its browser tabs could not be "
                     "confirmed closed. Retry closing this task.",
                 }
-            tabs_note = (
-                " Its browser tabs are closed."
-                if closed >= 0
-                else " Its browser tabs could not be confirmed closed; the sweep retires them."
-            )
+            tabs_note = "" if left else " Its browser tabs are closed."
         if row.status in ("cancelled", "interrupted"):
             return {"status": "ok", "task": str(row.id), "note": "The task is stopped." + tabs_note}
         if row.status in ("done", "failed", "unavailable"):
@@ -586,6 +559,9 @@ async def _web_browse__prepare(c):
             c.tool_name, c.operation_id, started=c.started, request=c.request
         )
         return (True, None, dict(_COMPUTER_OFF))
+    if c.task_uuid is not None and (
+            refusal := await tab_refusal(c.deps, c.task_uuid)) is not None:
+        return (True, None, refusal)
     c.session_id = await c._computer_session(c.tool_name)
     c.runner = c.browser
     async with c._computer_lease(c.tool_name, c.operation_id, c.session_id) as c.busy:

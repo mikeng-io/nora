@@ -39,6 +39,26 @@ _COMPUTER_BUSY_BACKGROUND: Mapping[str, object] = MappingProxyType(
     }
 )
 
+#: Nobody could tell who is here, so nothing can be said of what the computer did.
+_COMPUTER_WHO_IS_HERE: Mapping[str, object] = MappingProxyType(
+    {
+        "status": "unavailable",
+        "reason": "it could not be read who is here",
+        "note": "I couldn't check just now what of my computer's work may be told here, and "
+        "nothing was done. Say so; don't guess.",
+    }
+)
+
+#: The same for a task nobody has as for one that is closed to whoever is here.
+_COMPUTER_NO_SUCH_TAB: Mapping[str, object] = MappingProxyType(
+    {
+        "status": "unavailable",
+        "reason": "expired",
+        "note": "No browser tab on your computer belongs to that task id. Pass one that a "
+        "web_browse reply or the computer block gives.",
+    }
+)
+
 _COMPUTER_OFF: Mapping[str, object] = MappingProxyType(
     {
         "status": "unavailable",

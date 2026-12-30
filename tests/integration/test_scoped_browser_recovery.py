@@ -30,6 +30,7 @@ from nora.testing import (
     FakeComputerTaskStore,
     FakeStreamRedis,
 )
+from tests.builders import only_room
 from tests.unit.test_computerd_processes import UID, _proc
 from tests.unit.test_scoped_computer import NOW, UNIT_SCOPE, _register, _wired, clock
 from tests.unit.test_web_browse_results import _browse
@@ -145,8 +146,10 @@ async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
     admission = ComputerAdmission(
         tasks=store, redis=redis, clock=clock(),
         reconcile=lambda scope: asyncio.sleep(0, "quiet"))
+    origin = {"platform": "signal", "conversation_id": "generated-room", "actor": "tag"}
+    here = only_room("generated-room", "unit-x")
     segment = await admission.submit(
-        scope=UNIT_SCOPE, kind="browse", payload={"tool": "web_browse", "args": {}}, origin={}
+        scope=UNIT_SCOPE, kind="browse", payload={"tool": "web_browse", "args": {}}, origin=origin
     )
 
     async def work():
@@ -193,10 +196,10 @@ async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
         clock=clock(),
         metrics=None,
         unit_for=lambda p, c: "unit-x",
-        tasks=store,
+        room_tasks=store, tasks=store,
         tabs=rig.tabs,
     )
-    view = await reader.read(platform="signal", conversation_id="generated-room")
+    view = await reader.read(**here)
     assert (
         view.tabs
         and view.tabs[0].last_op == "web_browse"
@@ -206,7 +209,7 @@ async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
     handle = __import__("uuid").UUID(reply["task"])
     for tool in ("web_browse", "computer_capture"):
         next_segment = await admission.submit(
-            scope=UNIT_SCOPE, kind="browse", payload={"tool": tool, "args": {}}, origin={}
+            scope=UNIT_SCOPE, kind="browse", payload={"tool": tool, "args": {}}, origin=origin
         )
 
         async def continued(tool=tool):
@@ -218,7 +221,7 @@ async def test_context_joins_browser_handle_to_execution_segment(monkeypatch):
 
         result = await admission.run_segment(next_segment.task, continued())
         assert result["status"] == "ok"
-        view = await reader.read(platform="signal", conversation_id="generated-room")
+        view = await reader.read(**here)
         assert view.tabs[0].task_id == str(handle)
         assert view.tabs[0].last_op == tool
         assert view.tabs[0].last_result == "done"

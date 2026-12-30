@@ -5,7 +5,7 @@ bookkeeping. Tool calls open or continue a session and the sweeper expires aband
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Literal, Protocol, runtime_checkable
@@ -223,8 +223,9 @@ class ComputerSessionStore(Protocol):
         self, *, platform: str, conversation_id: str, scope: str, objective: str,
         actor: str, tag_id: str, now: datetime, open_new: bool = True,
     ) -> tuple[ComputerSession, bool] | None:
-        """Open or continue atomically so concurrent callers share a session. With open_new
-        false, return None if none exists because background actors can only continue work.
+        """Open or continue the room's own session, atomically so concurrent callers share it.
+        With open_new false, return None if none exists because background actors can only
+        continue work.
         """
         ...
 
@@ -233,10 +234,15 @@ class ComputerSessionStore(Protocol):
         ...
 
     async def for_scope(
-        self, *, scope: str, limit: int,
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
     ) -> list[ComputerSession]:
-        """The unit workspace's sessions, including migrated room sessions,
-        open and expired, the most recently active first."""
+        """The sessions of `rooms` (`platform:conversation_id`) on the computers `scopes`,
+        migrated ones too, open and expired, the most recently active first."""
+        ...
+
+    async def used_beside(self, *, scope: str, rooms: Collection[str]) -> bool:
+        """Whether work outside `rooms` was ever done on the computer `scope`: a session, or a
+        queued task."""
         ...
 
     async def note_resources(

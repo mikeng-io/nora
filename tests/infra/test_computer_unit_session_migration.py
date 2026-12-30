@@ -99,25 +99,29 @@ async def test_multiple_open_legacy_sessions_keep_state_and_audit_then_reuse_one
             assert [{k: v for k, v in r.items() if k != "stopped_at_detail"} for r in after] == [
                 {k: v for k, v in r.items() if k != "stopped_at_detail"} for r in before
             ]
-        unit = await store.for_scope(scope=computer_unit_scope("team"), limit=10)
+        rooms = {"signal:s", "discord:d", "whatsapp:private"}
+        unit = await store.for_scope(
+            scopes=(computer_unit_scope("team"),), rooms=rooms, limit=10)
         assert {s.id for s in unit} == {s.id for s in originals[:2]}
         assert {s.status for s in unit} == {"open"}
         assert {s.resume_prefix for s in unit} == {f"rooms/{s.scope}/" for s in originals[:2]}
-        assert await events.for_session(session_id=originals[0].id, limit=10) == [event]
+        assert await events.for_session(
+            session_id=originals[0].id, rooms=rooms, limit=10) == [event]
         assert await events.for_scope(
-            scope=computer_unit_scope("team"), since=datetime(2020, 1, 1, tzinfo=UTC), limit=10
+            scopes=(computer_unit_scope("team"),), rooms=rooms,
+            since=datetime(2020, 1, 1, tzinfo=UTC), limit=10,
         ) == [event]
         assert (
             await events.for_scope(
-                scope=computer_unit_scope("private"),
+                scopes=(computer_unit_scope("private"),), rooms=rooms,
                 since=datetime(2020, 1, 1, tzinfo=UTC),
                 limit=10,
             )
             == []
         )
         continued, opened = await store.continue_or_open(
-            platform="whatsapp",
-            conversation_id="new-room",
+            platform="discord",
+            conversation_id="d",
             scope=computer_unit_scope("team"),
             objective="resume",
             actor="fire",
@@ -127,5 +131,9 @@ async def test_multiple_open_legacy_sessions_keep_state_and_audit_then_reuse_one
         assert not opened and continued.id == originals[1].id
         assert continued.conversation_id == "d" and continued.created_by_tag == "tag-1"
         assert len(await store.open_sessions(limit=10)) == 3
+        beside, opened = await store.continue_or_open(
+            platform="whatsapp", conversation_id="new-room", scope=computer_unit_scope("team"),
+            objective="new", actor="fire", tag_id="new", now=now + timedelta(hours=2))
+        assert opened and beside.id not in {s.id for s in originals}
     finally:
         await engine.dispose()
