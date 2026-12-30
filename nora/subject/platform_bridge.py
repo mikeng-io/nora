@@ -110,6 +110,8 @@ class StandInBridge:
     files: BridgeFiles | None = None
     health: tuple[HealthPart, ...] = field(default_factory=lambda: health_parts(session=None))
     actions: list[dict[str, Any]] = field(default_factory=list)
+    #: What people sent, by its key, where `files` is not given.
+    held: Mapping[str, bytes] = field(default_factory=dict)
     #: What it serves of another contract.
     beside: Beside | None = None
 
@@ -120,6 +122,9 @@ class StandInBridge:
             self.records = FileOperationRecords(
                 kept / "operations", source="stand-in", keep=timedelta(days=1))
         if self.files is None:
+            (kept / "files").mkdir()
+            for key, data in self.held.items():
+                (kept / "files" / key).write_bytes(data)
             self.files = Custody(kept / "files", source="stand-in").files()
 
     async def _act(self, action: Mapping[str, Any]) -> ActionReply:

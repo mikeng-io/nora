@@ -226,6 +226,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         row["replays"] = list(trial.replays)
     if trial.checkpoint is not None:
         row["checkpoint"] = dict(trial.checkpoint)
+    if trial.phases is not None:
+        row["seconds"] = dict(trial.phases)
     declared = (
         NOT_REPLAYED_KINDS
         if record.case is not None and any(s.window is not None for s in record.case.stimuli)

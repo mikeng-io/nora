@@ -375,7 +375,9 @@ class SqlRecordStore:
         owner_required: bool = False, stimulate: bool = True,
     ) -> int:
         registration = self._registration
-        if (is_nora and delivery_status == DeliveryStatus.PENDING and registration is not None
+        # A line of hers on its way now, or said in a portal room, where nothing is sent.
+        saying = is_nora and (delivery_status == DeliveryStatus.PENDING or owner_required)
+        if (saying and registration is not None
                 and (at := registration.semantic_now()) is not None):
             message = dataclasses.replace(message, timestamp=int(at.timestamp() * 1000))
         unit = registration.scope.message_unit(message) if registration is not None else None

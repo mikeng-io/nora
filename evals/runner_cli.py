@@ -57,6 +57,7 @@ from evals.receipt import ReceiptDirectory, RecordedTrial
 from evals.rubrics import REGISTRY, load_rubrics, rubric_for
 from evals.runner import Runner
 from evals.runner_sdk import trial_name
+from evals.story_stimulus import story_order, verify_stories
 from nora.domain.models import PersonRef
 from nora.domain.run_budget import RunBudget
 from nora.subject.case_identity import case_room_member
@@ -92,7 +93,7 @@ async def _unavailable_model(_request: web.Request) -> web.StreamResponse:
 
 
 async def _offline_reflection_stub(request: web.Request) -> web.StreamResponse:
-    """End each reflection wake cleanly with no model call; refuse other requests."""
+    """End each reflection and each turn of hers cleanly, silent; refuse other requests."""
     body = await request.json()
     tools = {tool["function"]["name"] for tool in body.get("tools", ())}
     user_text = "\n".join(
@@ -100,8 +101,9 @@ async def _offline_reflection_stub(request: web.Request) -> web.StreamResponse:
         else "".join(b.get("text", "") for b in (content or ()) if isinstance(b, dict))
         for m in body.get("messages", ()) if m.get("role") == "user"
     )
-    if "graph_commit" not in tools or "<changes" not in user_text:
-        raise web.HTTPServiceUnavailable(text="offline stub admits reflection wakes only")
+    reflects = "graph_commit" in tools and "<changes" in user_text
+    if not reflects and "message_send" not in tools:
+        raise web.HTTPServiceUnavailable(text="offline stub admits reflections and turns only")
     model = "offline-reflection-stub"
     base = {"id": "offline-stub", "object": "chat.completion.chunk", "created": 0, "model": model}
     chunks = (
@@ -203,6 +205,7 @@ class OfflineRun:
         subject = replace(subject, overrides={"llm.model": lock.subject_model})
         if (saved := getattr(args, "saved_database", None)) is not None:
             await verify_replay_sources(args.source_url, saved, (case for _, case, _ in trials))
+        verify_stories(case for _, case, _ in trials)
         rubrics = load_rubrics(self.rubrics)
         families = {gate for _, case, _ in trials for row in case.expect if row.judge is not None
                     for gate in rubric_for(rubrics, row.judge).gates}
@@ -213,7 +216,7 @@ class OfflineRun:
             required_families=tuple(sorted(families)))
         if calibrated != lock:
             raise LockError("judge lock changed during preflight")
-        trials.sort(key=lambda trial: "smoke" not in trial[1].tags)
+        trials.sort(key=lambda trial: ("smoke" not in trial[1].tags, story_order(trial[1])))
         return _Preflight(plan, lock, subject, trials, cfg.identity.backend, authority)
 
     def _load_trials(
@@ -333,6 +336,10 @@ class OfflineRun:
                 reuse_receipt["embedder_host"] = host
         receipt = directory.write(plan, records, restore_check=restore_status, stopped=stopped,
                                   template_reuse=reuse_receipt)
+        for row in records:
+            if row.result.phases is not None:
+                print(f"{row.id}: {row.result.verdict}; seconds "
+                      + ", ".join(f"{name} {s:.1f}" for name, s in row.result.phases.items()))
         print(f"receipt: {directory.path / 'receipt.json'}")
         return int(stopped is not None
                    or any(row.result.verdict == ERROR for row in records)
@@ -461,7 +468,7 @@ def run_main(argv: Sequence[str], *, offline: OfflineRun | None = None) -> int:
                         help="corpus directory (default: evals/corpora)")
     arm_options(parser)
     parser.add_argument("--offline-stub", action="store_true",
-                        help="answer reflection wakes with a local no-op stub (no model calls)")
+                        help="end reflections and turns with a local no-op stub (no model calls)")
     source_option(parser)
     config_option(parser)
     parser.add_argument("--identity", type=Path, default=Path("identity.toml"))

@@ -44,6 +44,7 @@ from nora.conversation.app.device_notices import DeviceSweep as DeviceSweep
 from nora.conversation.app.line_files import LineFileReads as LineFileReads
 from nora.conversation.app.notified_devices import DeviceNotifications as DeviceNotifications
 from nora.conversation.app.open_portals import LookedAt as LookedAt
+from nora.conversation.app.portal_message import PortalMessages as PortalMessages
 from nora.conversation.domain.direct_transcript import DirectAccess as DirectAccess
 from nora.conversation.domain.direct_transcript import OwedTurns as OwedTurns
 from nora.conversation.domain.direct_transcript import TranscriptRows as TranscriptRows
@@ -55,6 +56,7 @@ from nora.conversation.domain.drafts import StoredState as StoredState
 from nora.conversation.domain.line_files import is_line_file_key as is_line_file_key
 from nora.conversation.domain.picks import Picks as Picks
 from nora.conversation.domain.portal_message import ATTACHMENTS_MAX as ATTACHMENTS_MAX
+from nora.conversation.domain.portal_message import AttachedFile as AttachedFile
 from nora.conversation.domain.portal_message import PortalLines as PortalLines
 from nora.conversation.domain.portal_message import SentFiles as SentFiles
 from nora.domain.cards import card_words as card_words

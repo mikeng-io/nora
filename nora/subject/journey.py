@@ -242,9 +242,17 @@ class JourneyDriver:
         """Use the owning platform and account stream. Preserve declared actor, identity and sent,
         received and queued times through admission. Return explicit declines and raise on
         unexpected states."""
+        admitted, work = await self.settled_declared(await self.enqueue_declared(declared))
+        return declared, admitted, work
+
+    async def enqueue_declared(self, declared: Envelope) -> Any:
+        """Hand the input to its bridge's stream and return its event's id, without waiting."""
         reader = self._declared_reader(declared)
-        producer = StreamProducer(self.runtime.redis, reader.stream)
-        _, canonical = await producer.enqueue(declared)
+        _, canonical = await StreamProducer(self.runtime.redis, reader.stream).enqueue(declared)
+        return canonical
+
+    async def settled_declared(self, canonical: Any) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """The input's event and work once both have ended."""
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
         event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg)
@@ -253,7 +261,7 @@ class JourneyDriver:
             admitted["outcome"] = DECLINED_AT_ADMISSION
         elif event["state"] != "done":
             raise EvidenceError(f"bridge admission ended {event['state']!r}")
-        return declared, admitted, [dict(row) for row in work]
+        return admitted, [dict(row) for row in work]
 
     def message_envelope(
         self, sender: PersonRef, text: str, *, mention: bool, event_id: str, stamp: int,

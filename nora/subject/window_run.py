@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -318,12 +318,19 @@ def _step_candidates(
     return candidates
 
 
+def has_poller_tick(since: datetime, after: datetime, at: datetime, tick_seconds: float) -> bool:
+    """Whether the grid anchored at `since` has a tick in `(after, at]`."""
+    return _last_poller_tick(since, at, tick_seconds) > after
+
+
 async def _run_candidate(
     driver: JourneyDriver, poller: Any, clock: SemanticClock,
     advance: Callable[[datetime, str], None], at: datetime, rule: str,
-    *, poll_on_clock: bool,
+    *, poll_on_clock: bool, on_the_way: Callable[[datetime], Awaitable[None]] | None,
 ) -> bool:
     """Execute one scheduled step; return whether `poller.poll()` ran at `at`."""
+    if on_the_way is not None:
+        await on_the_way(at)
     if at > clock():
         advance(at, rule)
     await _tick_observe(driver, clock)
@@ -380,12 +387,11 @@ async def run_window(
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
     stop: Callable[[], bool] | None = None,
+    on_the_way: Callable[[datetime], Awaitable[None]] | None = None,
 ) -> WindowRun:
-    """Advance `(since, until]` admission-by-admission through the real wake poller.
-
-    `stop` is read after every drain: when it returns True the window raises
-    `WindowStopped` with no wake of its own in flight.
-    """
+    """Advance `(since, until]` admission-by-admission through the real wake poller. `stop` is read
+    after every drain and raises `WindowStopped` with no wake in flight. `on_the_way` brings in what
+    happens up to the instant the clock is about to jump to."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     clock.begin_window(until)
@@ -452,10 +458,13 @@ async def run_window(
                     if await _run_candidate(
                         driver, poller, clock, advance, at, rule,
                         poll_on_clock=_is_poller_tick(since, at, tick_seconds),
+                        on_the_way=on_the_way,
                     ):
                         last_polled_tick = at
                     continue
                 if clock() < until:
+                    if on_the_way is not None:
+                        await on_the_way(until)
                     advance(until, "window_end")
                     await _tick_observe(driver, clock)
                     if until == last_tick and last_polled_tick != until:

@@ -106,6 +106,16 @@ class Window:
 
 
 @dataclass(frozen=True, slots=True)
+class StoryPart:
+    """An invented story, played from where the trial's database stands until `until_ms`."""
+
+    directory: Path
+    #: Of every byte that is played, so that an approved plan plays this story and no other.
+    sha256: str
+    until_ms: int
+
+
+@dataclass(frozen=True, slots=True)
 class Stimulus:
     id: str
     message: Message | Replay | None = None
@@ -114,15 +124,27 @@ class Stimulus:
     window: Window | None = None
     #: The pass id of a past reflection, run again with its own triggers at its own start.
     reflection: str | None = None
+    story: StoryPart | None = None
     of: str | None = None
     capture: Mapping[str, str] = field(default_factory=dict)
-    #: The replay checkpoint this window saves when it settles.
+    #: The replay checkpoint this window or story saves when it settles.
     checkpoint: str | None = None
 
     @property
     def from_saved(self) -> bool:
         """It plays what a saved database holds, on a clock that only the harness moves."""
-        return self.window is not None or self.reflection is not None
+        return self.window is not None or self.reflection is not None or self.story is not None
+
+    @property
+    def spans(self) -> bool:
+        """It is a span of time, whose receipt says from when to when."""
+        return self.window is not None or self.story is not None
+
+    @property
+    def ends_ms(self) -> int | None:
+        if self.story is not None:
+            return self.story.until_ms
+        return self.window.until_ms if self.window is not None else None
 
 
 @dataclass(frozen=True, slots=True)
@@ -229,6 +251,12 @@ def _document_id(value: Any, label: str) -> UUID:
         return UUID(_name(value, label))
     except ValueError:
         raise ValueError(f"{label} must be a UUID") from None
+
+
+def _checkpoint_name(value: Any, label: str) -> str:
+    name = _name(value, label)
+    checkpoint_database(name)
+    return name
 
 
 def _seed(value: Any) -> Seed:
@@ -446,18 +474,28 @@ def _window(value: Any) -> Window:
                   recorded_deliveries=recorded, keep_delivery=keep)
 
 
+def _story(value: Any) -> StoryPart:
+    keys = {"directory", "sha256", "until_ms"}
+    row = _mapping(value, "story", required=keys, allowed=keys)
+    digest = _name(row["sha256"], "story.sha256")
+    if len(digest) != 64 or set(digest) - set("0123456789abcdef"):
+        raise ValueError("story.sha256 must be a lowercase sha256 hex digest")
+    return StoryPart(Path(_name(row["directory"], "story.directory")), digest,
+                     _positive_int(row["until_ms"], "story.until_ms"))
+
+
 def _stimulus(
     value: Any, anchor: Anchor, trigger: str, resolve: Callable[[str, str], PersonRef],
     default_member: Callable[[Anchor], PersonRef],
 ) -> Stimulus:
-    actions = {"message", "wait", "advance", "window", "reflection"}
+    actions = {"message", "wait", "advance", "window", "reflection", "story"}
     row = _mapping(value, "stimulus", required={"id"},
                    allowed=actions | {"id", "capture", "of", "checkpoint"})
     identifier = _name(row["id"], "stimulus.id")
     if len(actions & row.keys()) != 1:
-        raise ValueError("expected exactly one message, advance, wait, window or reflection")
-    if "checkpoint" in row and "window" not in row:
-        raise ValueError("only a window saves a checkpoint")
+        raise ValueError("expected exactly one message, advance, wait, window, reflection or story")
+    if "checkpoint" in row and not {"window", "story"} & row.keys():
+        raise ValueError("only a window or a story saves a checkpoint")
     capture = _string_map(row.get("capture", {}), "capture")
     if set(capture.values()) - CAPTURE_KINDS:
         raise ValueError("unknown capture kind")
@@ -469,6 +507,12 @@ def _stimulus(
         if capture:
             raise ValueError("a recorded reflection captures nothing")
         return Stimulus(identifier, reflection=_name(row["reflection"], "stimulus.reflection"))
+    if "story" in row:
+        if capture:
+            raise ValueError("a story captures nothing")
+        return Stimulus(identifier, story=_story(row["story"]),
+                        checkpoint=_checkpoint_name(row["checkpoint"], "stimulus.checkpoint")
+                        if "checkpoint" in row else None)
     if "window" in row:
         window = _window(row["window"])
         if capture and window.item is None:
@@ -477,8 +521,7 @@ def _stimulus(
             raise ValueError("window capture does not support act or witness")
         checkpoint = None
         if "checkpoint" in row:
-            checkpoint = _name(row["checkpoint"], "stimulus.checkpoint")
-            checkpoint_database(checkpoint)
+            checkpoint = _checkpoint_name(row["checkpoint"], "stimulus.checkpoint")
             if window.until_ms is None:
                 raise ValueError("a checkpoint window requires until_ms")
         return Stimulus(identifier, window=window, capture=capture, checkpoint=checkpoint)
@@ -543,18 +586,17 @@ def _case(
     ids = {item.id: index for index, item in enumerate(stimuli)}
     if len(ids) != len(stimuli):
         raise ValueError("duplicate stimulus id")
-    if len(stimuli) > 1 and any(item.reflection is not None for item in stimuli):
-        raise ValueError("a recorded reflection is its case's only stimulus")
+    if len(stimuli) > 1 and any(item.reflection or item.story for item in stimuli):
+        raise ValueError("a recorded reflection or a story is its case's only stimulus")
     # The copy is cut once the trial's subject stops, so only the last stimulus can save it.
     if any(item.checkpoint is not None for item in stimuli[:-1]):
         raise ValueError("only the last stimulus saves a checkpoint")
     from_checkpoint = None
     if "from_checkpoint" in row:
-        from_checkpoint = _name(row["from_checkpoint"], "case.from_checkpoint")
-        checkpoint_database(from_checkpoint)
-        # Its clone replays on from the checkpoint, so it opens with a window.
-        if not stimuli or stimuli[0].window is None:
-            raise ValueError("a checkpoint case starts with a window")
+        from_checkpoint = _checkpoint_name(row["from_checkpoint"], "case.from_checkpoint")
+        # Its clone goes on from the checkpoint, so it opens with a window or a story.
+        if not stimuli or not stimuli[0].spans:
+            raise ValueError("a checkpoint case starts with a window or a story")
     return Case(
         id=_name(row["id"], "case.id"),
         version=_positive_int(row["version"], "case.version"),
