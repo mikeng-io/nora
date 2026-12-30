@@ -174,7 +174,8 @@ open room is its asker's: each such limit stands in the page of the part it is a
 ## What it rests on
 
 - **Sources.** Clearance can only be as right as the sources a record carries. Whatever Nora records keeps them, by
-  the [principles](../principles.md#who-may-know-what). One without any is a fault and is shown to nobody.
+  the [principles](../principles.md#who-may-know-what). What she did in a room, and what happened to the room itself, is from
+  that room like what was said there. One without any is a fault and is shown to nobody.
 - **Who somebody is, and who is in a room**, is [access](../identity/access.md).
 - **What may cross to another place when somebody asks** is in the [boundaries](../cognition/boundaries.md#scope). It is
   cleared for the readers there like everything else that is sent.

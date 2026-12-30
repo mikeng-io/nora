@@ -2,11 +2,12 @@
 repeats keeps the limits of where it was read, cited or not. The examples are invented."""
 
 from dataclasses import replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.lineage import LineagePolicy
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, LiveRoom
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
@@ -21,13 +22,22 @@ from nora.infra.sql.schema import (
     PRESENCE_STAYS,
     ROLLUP_BUILD,
 )
-from nora.memory import ActAuthority, WakeClosed, act_pass, pass_shown
+from nora.memory import (
+    ActAuthority,
+    GraphReadBudget,
+    GraphReadTime,
+    WakeClosed,
+    act_pass,
+    pass_shown,
+)
 from nora.memory.app.admission import Stored
-from nora.memory.domain.member_scope import MemberScope, member_permits
 from nora.memory.domain.retrieval import ReadingRoom
+from nora.memory.wire import graph_query_engine
+from nora.people import ViewerScopes
 from nora.persons import Life360Membership, Persons
 from nora.policy import Policy
 from nora.testing.scripted_agent import ScriptedTurn
+from tests.infra.managed_member_access import managed_member_access
 from tests.infra.test_graph_propose import BASIS, WAKE, about, claim_payload, surface
 from tests.infra.test_pass_anchors import NOW, SCOPE
 from tests.infra.test_pass_leftovers import opening
@@ -167,13 +177,21 @@ async def test_a_note_keeps_the_limits_of_what_it_repeats_uncited(unit, case):
 
 async def on_carls_page(scenario, id_):
     """Whether Carl, who is in the wider group alone, may be shown an intention."""
-    key = f"signal:{ROOM}"
-    carl = MemberScope(unit=UNIT, viewer=CARL, viewer_ids=frozenset({CARL}), direct=False,
-                       rooms=frozenset({key}), known={key: key})
-    async with scenario.engine.connect() as conn:
-        [row] = (await conn.execute(sa.select(INTENTION).where(INTENTION.c.id == id_))).mappings()
-    return member_permits(carl, source="intention", image=dict(row), places={key: (key, None)},
-                          removed=False, social_blocked=False)
+    policy = replace(scenario.policy, _primary=UNIT)
+    _, access = managed_member_access(scenario.persons, policy=policy)
+
+    async def ask(_):
+        return ViewerScopes(units=frozenset({UNIT}), rooms=frozenset({("signal", ROOM)}))
+
+    engine = graph_query_engine(
+        scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
+        viewer_access=ask)
+    budget = GraphReadBudget(
+        anchors=5, candidates=5, revision_hops=1, edges=5, rows=5, seconds=10)
+    async with engine.open_member(UNIT, CARL, GraphReadTime(datetime.now(UTC)), budget) as read:
+        found = await read.open_rows((id_,))
+    assert found.status == "ok", found
+    return bool(found.values)
 
 
 @pytest.mark.parametrize("case", LEAKS)

@@ -283,7 +283,7 @@ class SkillAccount:
 
 
 class MemberGraphRead(Protocol):
-    """A member-authority read: rows are admitted one by one under the member rule, or absent."""
+    """A member-authority read: each row is one the viewer's clearance permits, or absent."""
 
     scope: MemberScope
     snapshot: Any
@@ -351,6 +351,8 @@ class MemberGraphRead(Protocol):
     ) -> GraphReadResult[tuple[str, str]]: ...
 
     async def learned_skills(self) -> GraphReadResult[SkillAccount]: ...
+
+    async def opted_out(self) -> frozenset[str]: ...
 
     def from_direct_room(self, row: GraphRow) -> bool: ...
 

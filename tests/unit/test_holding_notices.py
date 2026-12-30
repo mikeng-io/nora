@@ -1,6 +1,5 @@
-"""Who is told that something Nora holds changed: the member rule, given each changed row's own
-inputs as the trigger publishes them, under a scope minted by hand; and a hidden change leaves a
-stream's frames as they were.
+"""Who is told that something Nora holds changed: whoever may be shown it, given each changed row's
+own inputs as the trigger publishes them; and a hidden change leaves a stream's frames as they were.
 """
 
 from __future__ import annotations
@@ -14,6 +13,8 @@ import pytest
 from nora.domain.acquaintances import Before
 from nora.domain.api import ContractName
 from nora.domain.changes import Change, ChangeFeed, ChangeKind, decode_change
+from nora.domain.clearance import for_oneself
+from nora.domain.lineage import RenderRoom, RoomFacts
 from nora.memory.domain.holding_notices import HoldingsView, key_shown
 from nora.memory.domain.member_scope import MemberScope
 from nora.web.v1.changes import notice_frame
@@ -21,12 +22,28 @@ from tests.fakes import ManualClock
 from tests.unit.test_live_change_streams import ORDERS, VISIBLE, _open, _sequence, _world
 
 UNIT = "fixture-unit"
-GROUP, OTHER, MINE, THEIRS = ("signal:group", "signal:other", "signal:mine", "signal:theirs")
-SCOPE = MemberScope(
-    unit=UNIT, viewer="ada", viewer_ids=frozenset({"ada"}), rooms=frozenset({GROUP}),
-    direct=True, known={room: room for room in (GROUP, OTHER, MINE, THEIRS)},
-    direct_rooms=frozenset({MINE, THEIRS}), own_rooms=frozenset({MINE}),
-)
+GROUP, OTHER, MINE, THEIRS = ("signal:group", "signal:other", "portal:ada", "portal:ben")
+
+
+def _scope(
+    *mine: str, direct: bool = True, shares: tuple[str, ...] = (), location: bool = False,
+    before: Before | None = None,
+) -> MemberScope:
+    """Ada's, who is in `mine` of the unit's two groups with Ben; `shares` tell where they are."""
+    rooms = tuple(
+        RoomFacts("signal", frozenset({key.split(":")[1]}), UNIT,
+                  frozenset({"ben", *(("ada",) if key in mine else ())}),
+                  primary_id=key.split(":")[1], location=location) for key in (GROUP, OTHER))
+    clearance = for_oneself(RenderRoom(
+        RoomFacts("", frozenset(), UNIT, frozenset()), rooms=rooms, mode="on",
+        circles=(frozenset(shares),), links=()), "ada", frozenset({MINE} if direct else ()))
+    if before is not None:
+        clearance = replace(clearance, before=before)
+    return MemberScope(unit=UNIT, viewer_ids=frozenset({"ada"}), clearance=clearance,
+                       known={room: room for room in (GROUP, OTHER)}, viewed=frozenset(mine))
+
+
+SCOPE = _scope(GROUP)
 COLLECTIONS = ("holdings", "threads")
 
 
@@ -50,6 +67,11 @@ SHOWN = {
     "a fact about them": _key(_row(part="fact", identities=("ada",))),
     "an intention of a room they view": _key(_row(kind="intention", part=None)),
     "their own direct room's row": _key(_row(MINE)),
+    "their own chat and a room they view": _key(_row(MINE, lineage=[["message", None, GROUP]])),
+    "a post of the unit's": _key(_row(None, lineage=[["social", "ben", None]])),
+    "what somebody played": _key(_row(None, lineage=[["play", "ben", None]])),
+    "where they were themselves": _key(
+        _row(None, exposure="location", lineage=[["presence", "ada", None]])),
     "a line and the row it leaves": _key(_row(kind="edge", part=None), _row()),
 }
 HIDDEN = {
@@ -63,8 +85,9 @@ HIDDEN = {
     "a lesson": _key(_row(part="lesson")),
     "a sighting, never sent": _key(_row(part="sighting", identities=("ada",))),
     "a grade, never sent": _key(_row(part="grade", identities=("ada",))),
-    "location where location is off": _key(_row(exposure="location")),
-    "social evidence": _key(_row(lineage=[["social", "ben", None]])),
+    "where somebody was who does not tell": _key(
+        _row(exposure="location", lineage=[["presence", "ben", GROUP]])),
+    "what names no source": _key(_row(None)),
     "a room nobody listed": _key(_row("signal:unlisted")),
     "a line from a fact about somebody else": _key(
         _row(kind="edge", part=None), _row(part="fact", identities=("ben",))),
@@ -83,13 +106,13 @@ HIDDEN = {
 
 
 @pytest.mark.parametrize("name", list(SHOWN))
-def test_the_member_rule_shows_its_own_rows(name: str) -> None:
+def test_whoever_may_be_shown_a_row_is_told_of_it(name: str) -> None:
     assert key_shown(SCOPE, SHOWN[name])
     assert HoldingsView({UNIT: SCOPE}).sees(_change(SHOWN[name]))
 
 
 @pytest.mark.parametrize("name", list(HIDDEN))
-def test_the_member_rule_hides_what_it_hides(name: str) -> None:
+def test_whoever_may_not_be_shown_a_row_is_told_nothing(name: str) -> None:
     assert not key_shown(SCOPE, HIDDEN[name])
     view = HoldingsView({UNIT: SCOPE})
     assert not view.sees(_change(HIDDEN[name]))
@@ -98,7 +121,7 @@ def test_the_member_rule_hides_what_it_hides(name: str) -> None:
 
 def test_their_direct_room_shows_only_while_they_hold_direct_and_another_unit_nothing() -> None:
     mine = _change(SHOWN["their own direct room's row"])
-    assert not HoldingsView({UNIT: replace(SCOPE, direct=False)}).sees(mine)
+    assert not HoldingsView({UNIT: _scope(GROUP, direct=False)}).sees(mine)
     other_unit = Change(ContractName.GRAPH, COLLECTIONS, ("another-unit", SHOWN[
         "a situation of a room they view"]))
     assert not HoldingsView({UNIT: SCOPE}).sees(other_unit)
@@ -108,12 +131,14 @@ def test_their_direct_room_shows_only_while_they_hold_direct_and_another_unit_no
 
 @pytest.mark.parametrize(("now", "lost", "gained"), [
     ({UNIT: SCOPE}, False, False),
-    ({UNIT: replace(SCOPE, rooms=frozenset())}, True, False),
+    ({UNIT: _scope()}, True, False),
     ({}, True, False),
-    ({UNIT: replace(SCOPE, direct=False)}, True, False),
-    ({UNIT: replace(SCOPE, own_rooms=frozenset())}, True, False),
+    ({UNIT: _scope(GROUP, direct=False)}, True, False),
+    ({UNIT: replace(SCOPE, viewed=frozenset())}, True, False),
+    ({UNIT: replace(SCOPE, clearance=_scope(OTHER).clearance)}, True, True),
     ({UNIT: replace(SCOPE, viewer_ids=frozenset())}, True, False),
-    ({UNIT: replace(SCOPE, rooms=frozenset({GROUP, OTHER}))}, False, True),
+    ({UNIT: _scope(GROUP, OTHER)}, False, True),
+    ({UNIT: _scope(OTHER)}, True, True),
     ({UNIT: SCOPE, "another-unit": SCOPE}, False, True),
 ])
 def test_less_reach_is_a_loss_and_more_is_a_gain(
@@ -208,15 +233,35 @@ async def test_a_hidden_holdings_change_never_moves_a_visible_one(order: str, hi
 
 def test_a_change_that_tells_of_the_viewer_before_they_joined_is_told_to_nobody_it_is_closed_to():
     told = _key(_row(lineage=[["message", None, GROUP], ["acquaintance", "entity:ada", None]]))
-    joined = replace(SCOPE, before=Before(frozenset({"entity:ada"}), frozenset({"claim:note"})))
+    joined = _scope(
+        GROUP, before=Before(frozenset({"entity:ada"}), frozenset({"claim:note"})))
     assert key_shown(SCOPE, told) and not key_shown(joined, told)
-    assert not key_shown(replace(SCOPE, before=Before(unread=True)), told)
+    assert not key_shown(_scope(GROUP, before=Before(unread=True)), told)
     was, now = HoldingsView({UNIT: SCOPE}), HoldingsView({UNIT: joined})
     assert now.lost_since(was) and not was.lost_since(now), "their pages let go of it"
     assert was.gained_since(now), "and have it again when the link is taken back"
     for before in (Before(unread=True), Before(unread=True, lines_unread=True),
                    Before(records=frozenset({"claim:note"}))):
-        less = HoldingsView({UNIT: replace(SCOPE, before=before)})
+        less = HoldingsView({UNIT: _scope(GROUP, before=before)})
         assert less.lost_since(was) and not was.lost_since(less)
-    failed = HoldingsView({UNIT: replace(SCOPE, before=Before(unread=True, lines_unread=True))})
-    assert failed.lost_since(HoldingsView({UNIT: replace(SCOPE, before=Before(unread=True))}))
+    failed = HoldingsView({UNIT: _scope(GROUP, before=Before(unread=True, lines_unread=True))})
+    assert failed.lost_since(HoldingsView({UNIT: _scope(GROUP, before=Before(unread=True))}))
+
+
+def test_who_tells_where_they_are_decides_who_hears_that_it_changed():
+    ben_was = _change(_key(_row(None, exposure="location", lineage=[["presence", "ben", None]])))
+    shared = HoldingsView({UNIT: _scope(GROUP, location=True, shares=("ben",))})
+    kept = HoldingsView({UNIT: _scope(GROUP, location=True)})
+    off = HoldingsView({UNIT: _scope(GROUP, shares=("ben",))})
+    assert shared.sees(ben_was) and not kept.sees(ben_was) and not off.sees(ben_was)
+    for less in (kept, off):
+        assert less.lost_since(shared) and shared.gained_since(less)
+        assert not shared.lost_since(less)
+
+
+def test_a_change_of_a_post_whose_poster_lets_none_be_read_is_told_to_nobody():
+    post = _change(SHOWN["a post of the unit's"])
+    was, now = HoldingsView({UNIT: SCOPE}), HoldingsView({UNIT: SCOPE}, frozenset({"ben"}))
+    assert was.sees(post) and not now.sees(post)
+    assert now.sees(_change(SHOWN["a situation of a room they view"]))
+    assert now.lost_since(was) and was.gained_since(now) and not was.lost_since(now)

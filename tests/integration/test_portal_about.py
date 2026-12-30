@@ -516,8 +516,8 @@ async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about):
 
 
 async def test_an_earlier_line_still_says_what_it_was_about(about):
-    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing the room
-    may not show keeps its name out of the prompt, though its reader sees it on the page."""
+    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing that may
+    not be shown keeps its name out of the prompt."""
     shared = await about.document(f"Shared {SAID}", platform="signal", room=GROUP)
     await about.send({"kind": "row", "id": await _belief(about)})
     await about.send({"kind": "document", "id": shared}, text="Fixture and this?")
@@ -531,7 +531,7 @@ async def test_an_earlier_line_still_says_what_it_was_about(about):
     assert [(row.body, row.about) for row in ctx.transcript] == [
         ("Fixture why?", f"row: {SAID}"), ("Fixture and this?", "document"),
         ("Fixture and that?", "row"),        ("Fixture move it", None)]
-    assert names == [None, "Open words", f"Shared {SAID}", SAID] and ctx.asked_about is None
+    assert names == [None, None, f"Shared {SAID}", SAID] and ctx.asked_about is None
 
 
 @pytest.mark.parametrize(("title", "shown"), [
@@ -685,14 +685,15 @@ async def test_a_group_rooms_document_is_named_to_its_reader_and_does_not_cross_
     assert _head(prompt).startswith(UNAVAILABLE.format("document")) and SAID not in prompt
 
 
-async def test_what_the_person_may_see_and_the_room_may_not_show_is_named_and_unavailable(about):
-    """A room open to anybody has no list of who was party to it, so nothing of it crosses."""
+async def test_what_was_said_in_a_room_open_to_anybody_is_neither_named_nor_told(about):
+    """Such a room has no list of who was party to it, so nothing of it crosses, to a page or to
+    a turn."""
     key = await about.said("message:about", SAID, room=OPEN)
 
     await about.send({"kind": "row", "id": key})
     name, prompt = await about.name(), await about.prompt()
 
-    assert name == SAID
+    assert name is None
     assert _head(prompt).startswith(UNAVAILABLE.format("row")) and SAID not in prompt
 
 

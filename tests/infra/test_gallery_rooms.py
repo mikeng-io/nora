@@ -208,8 +208,8 @@ async def test_somebody_who_views_no_group_room_sees_none_of_its_pictures(
     await world.send(by="cy", room=DIRECT["cy"], ago=2)
     world.scopes["cy"] = replace(
         scopes(), units=frozenset({FRIENDS}), direct_units=frozenset({FRIENDS}))
-    assert [i["source"]["kind"] for i in await world.items()] == [
-        "post", "direct"]
+    # A post is told to those of the unit's rooms, and is no secret from anybody in one.
+    assert [i["source"]["kind"] for i in await world.items()] == ["direct"]
 
 
 async def test_who_may_not_view_the_room_gets_what_was_never_sent(world: RoomsWorld) -> None:

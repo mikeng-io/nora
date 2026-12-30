@@ -46,12 +46,15 @@ class HoldingChangeAudience:
             if isinstance(access, CheckResult):
                 return None
             scopes: dict[str, MemberScope] = {}
+            opted_out: frozenset[str] | None = None
             for unit in sorted(access.units):
                 time = GraphReadTime(self._clock())
                 async with self._minting, self._graph.open_member(
                         unit, person_id, time, _SCOPE_BUDGET) as read:
                     scopes[unit] = read.scope
-            return HoldingsView(scopes)
+                    if opted_out is None:
+                        opted_out = await read.opted_out()
+            return HoldingsView(scopes, opted_out or frozenset())
         except Exception as exc:  # noqa: BLE001 — no answer is no reach; names no person
             log.info("holdings audience unanswered: %s", type(exc).__name__)
             return None

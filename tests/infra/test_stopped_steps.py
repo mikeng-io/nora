@@ -23,7 +23,7 @@ from nora.memory import PassScope, ReadingRoom, WakeInput
 from nora.memory.adapters.delivery_arbitration import SqlDeliveryHistory
 from nora.memory.adapters.verify import SqlIntentionVerification
 from nora.memory.adapters.watch_results import SqlWatchResults
-from tests.infra.test_graph_threads import DM_A, A, B, scenario, world  # noqa: F401
+from tests.infra.test_graph_threads import DM_A, A, B, said_in, scenario, world  # noqa: F401
 from tests.infra.test_pass_assembly import _assembler
 from tests.infra.test_proactive_claims import DUE, publish_due
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT
@@ -40,7 +40,7 @@ async def _in_room(world: Any, key: str, room: str) -> None:
     """Say `key` in another room: its row only, since admission keeps a matter in one."""
     async with world.scenario.engine.begin() as conn:
         await conn.execute(sa.update(INTENTION).where(INTENTION.c.id == key).values(
-            origin_room=f"signal:{room}"))
+            origin_room=said_in(room)))
 
 
 async def _tree(world: Any) -> tuple[str, str, str]:

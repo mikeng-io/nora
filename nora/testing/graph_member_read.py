@@ -1,8 +1,7 @@
-"""In-memory peer of the member-authority read: the member rule over fake graph rows."""
+"""In-memory peer of the member-authority read: the same clearance over fake rows."""
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import replace
 from datetime import datetime
 from typing import Any
@@ -15,17 +14,15 @@ from nora.memory import (
     GraphRow,
     GraphStop,
     MemberScope,
-    Place,
     ReadProjection,
-    deed_account_permits,
-    evidence_rooms,
-    member_permits,
-    place_room,
+    on_a_page,
+    room_refs,
+    told_as_account,
 )
 
 
 class FakeMemberRead:
-    """One viewer's member read over a fixed set of rows, judged by the shared member rule."""
+    """One viewer's member read over a fixed set of rows, judged by their clearance."""
 
     def __init__(
         self, scope: MemberScope, snapshot: Any, rows: tuple[GraphRow, ...],
@@ -38,27 +35,15 @@ class FakeMemberRead:
         self._budget = budget
         self.closed = False
 
-    def _places(self, image: Mapping[str, Any]) -> dict[str, Place]:
-        refs = evidence_rooms(image.get("origin_room"), image.get("lineage")) or ()
-        return {ref: placed for ref in refs if (placed := place_room(self.scope, ref)) is not None}
-
     def _admitted(self, key: str, *, account: bool = False) -> GraphRow | None:
         row = self._rows.get(key)
-        if row is None:
+        if row is None or row.state == "hidden" or key in self._revoked:
             return None
-        image = _image(row)
-        removed = row.state == "hidden" or key in self._revoked
-        if account and row.source == "graph_deed":
-            allowed = deed_account_permits(
-                self.scope, image=image, places=self._places(image), removed=removed,
-                social_blocked=False,
-            )
-        else:
-            allowed = member_permits(
-                self.scope, source=row.source, image=image, places=self._places(image),
-                removed=removed, social_blocked=False,
-            )
-        return row if allowed else None
+        image, clearance = _image(row), self.scope.clearance
+        held = told_as_account(row.source, image) if account and row.source == "graph_deed" else (
+            on_a_page(row.source, image, viewer_ids=self.scope.viewer_ids, private=clearance.here))
+        return row if held and clearance.permits(
+            image.get("lineage"), origin=row.origin_room, source=row.source, record=key) else None
 
     def _result(self, values: tuple[Any, ...], asked: int) -> GraphReadResult[Any]:
         if self.closed:
@@ -173,23 +158,21 @@ class FakeMemberRead:
     async def items_since(
         self, room: str, since: tuple[datetime, ...],
     ) -> GraphReadResult[int | None]:
-        placed = place_room(self.scope, room)
         if self.closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
-        shared = placed is not None and placed[1] is None and placed[0] in self.scope.rooms
-        if not shared or not since:
+        refs = self.scope.clearance.rooms.intersection(
+            room_refs(self.scope, self.scope.known.get(room, "")))
+        if not refs or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
         times = [
             row.event_time for key, row in self._rows.items()
-            if row.kind == "item" and row.origin_room is not None
-            and place_room(self.scope, row.origin_room) == placed and row.event_time is not None
+            if row.kind == "item" and row.origin_room in refs and row.event_time is not None
             and self._admitted(key) is not None
         ]
         return GraphReadResult("ok", tuple(sum(at > start for at in times) for start in since))
 
     def from_direct_room(self, row: GraphRow) -> bool:
-        placed = place_room(self.scope, row.origin_room or "")
-        return placed is not None and placed[1] is not None
+        return row.origin_room in self.scope.clearance.here
 
 
 def _structure(row: GraphRow) -> GraphRow:
