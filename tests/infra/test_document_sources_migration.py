@@ -1,4 +1,4 @@
-"""0245_document_sources on a database that already holds documents."""
+"""0246_document_sources on a database that already holds documents."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from sqlalchemy.engine import make_url
 
 from nora.infra.sql.migrations_runner import alembic_config
 
-_BEFORE, _REVISION = "0244_graph_words", "0245_document_sources"
+_BEFORE, _REVISION = "0245_computer_session_rooms", "0246_document_sources"
 _DOCUMENTS = 200
 
 
@@ -97,6 +97,9 @@ def test_it_gives_up_soon_while_a_document_is_being_written(empty_pg_url: str) -
         command.upgrade(alembic_config(empty_pg_url), _REVISION)
         with engine.connect() as conn:
             assert len(_held(conn)[1]) == 2
+        with engine.begin() as writing, pytest.raises(sa.exc.DBAPIError, match="lock timeout"):
+            _document(writing, 2)
+            command.downgrade(alembic_config(empty_pg_url), _BEFORE)
     finally:
         sa.event.remove(sa.Engine, "before_cursor_execute", heard)
         engine.dispose()

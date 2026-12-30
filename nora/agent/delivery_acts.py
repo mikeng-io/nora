@@ -29,10 +29,11 @@ def note_context(ctx: TagContext) -> None:
     """Note where the context a pass starts with is from, beside the talk of its own room."""
     note_sources(*(ctx.documents.sources if ctx.documents is not None else ()))
     told = ctx.subagents.lines if ctx.subagents is not None else ()
-    # What a job reported, what lies on the computer and what a message asks about keep no
+    # What a job says of its work, what lies on the computer and what a message asks about keep no
     # sources that are read here.
-    if (ctx.computer is not None or any(line.report or line.documents for line in told)
-            or (ctx.asked_about is not None and ctx.asked_about.text is not None)):
+    if (ctx.computer is not None
+            or any(line.report or line.documents or line.checkpoint for line in told)
+            or (ctx.asked_about is not None and ctx.asked_about.missing is None)):
         note_sources(None)
 
 

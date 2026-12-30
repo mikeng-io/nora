@@ -4,12 +4,15 @@ What was written before stays without: nothing can tell it now, and it stays wit
 room. No stored text or search row is changed.
 """
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql as pg
 
-revision = "0245_document_sources"
-down_revision = "0244_graph_words"
+revision = "0246_document_sources"
+down_revision = "0245_computer_session_rooms"
 branch_labels = None
 depends_on = None
 
@@ -51,18 +54,25 @@ _LINEAGE = """
             ) AS held(entry)),"""
 
 
-def upgrade() -> None:
-    # The running Nora writes this table: give up and be tried again rather than hold it up.
+@contextmanager
+def _giving_up_soon() -> Iterator[None]:
+    """The running Nora writes this table: be tried again rather than hold it up."""
     timeout = op.get_bind().exec_driver_sql("SHOW lock_timeout").scalar_one()
     op.execute("SET LOCAL lock_timeout = '750ms'")
+    yield
+    op.get_bind().exec_driver_sql("SELECT set_config('lock_timeout', %s, true)", (timeout,))
+
+
+@_giving_up_soon()
+def upgrade() -> None:
     op.add_column("document_revision", sa.Column("sources", pg.JSONB))
     op.create_check_constraint(
         "ck_document_revision_sources", "document_revision",
         "sources IS NULL OR jsonb_typeof(sources) = 'array'", postgresql_not_valid=True)
     op.get_bind().exec_driver_sql(_IMAGE.format(lineage=_LINEAGE))
-    op.get_bind().exec_driver_sql("SELECT set_config('lock_timeout', %s, true)", (timeout,))
 
 
+@_giving_up_soon()
 def downgrade() -> None:
     op.get_bind().exec_driver_sql(_IMAGE.format(lineage=""))
     op.drop_constraint("ck_document_revision_sources", "document_revision")

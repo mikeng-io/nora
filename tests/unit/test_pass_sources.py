@@ -12,6 +12,7 @@ import pytest
 from nora.agent.delivery_acts import note_context
 from nora.agent.ports import ToolSpec
 from nora.agent.turn_recording import in_room, record_requirement
+from nora.domain.asked_about import AskedAbout
 from nora.domain.documents_context import DocumentsView
 from nora.domain.lineage import (
     ACQUAINTANCE,
@@ -130,13 +131,18 @@ async def test_an_act_brings_in_nothing():
     assert await _answered("message_send") == {message(GAMES)}
 
 
-@pytest.mark.parametrize(("job", "known"), [(None, True), ("a report", False)])
-def test_the_context_a_turn_starts_with_is_part_of_it(job, known):
+@pytest.mark.parametrize(("job", "about", "known"), [
+    ({}, None, True), ({"report": "a report"}, None, False),
+    ({"checkpoint": "how far it is"}, None, False), ({}, AskedAbout(by="ana"), False),
+    ({}, AskedAbout(missing="not_shown"), True),
+])
+def test_the_context_a_turn_starts_with_is_part_of_it(job, about, known):
     documents = SimpleNamespace(spec=DocumentsView, sources=(FROM_FRIENDS,))
-    jobs = SimpleNamespace(lines=(SimpleNamespace(report=job, documents=()),))
+    jobs = SimpleNamespace(lines=(
+        SimpleNamespace(**{"report": None, "checkpoint": None, "documents": (), **job}),))
     with gathering(GAMES):
         note_context(SimpleNamespace(  # type: ignore[arg-type]
-            documents=documents, subagents=jobs, computer=None, asked_about=None))
+            documents=documents, subagents=jobs, computer=None, asked_about=about))
         assert _held() == {message(GAMES), message(FRIENDS)} | (
             set() if known else {unresolved(GAMES)})
 
