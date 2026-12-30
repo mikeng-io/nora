@@ -56,6 +56,7 @@ def clients(
             base_url=cfg.social.instagram.base_url,
             timeout_seconds=cfg.social.instagram.timeout_seconds,
             content_max_chars=cfg.social.content_max_chars,
+            **({"clock": clock} if clock is not None else {}),
         )
         social_subjects = (
             PersonsSubjectIndex(persons, allowlist)

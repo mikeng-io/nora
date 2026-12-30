@@ -168,6 +168,56 @@ async def test_instagram_shows_what_is_up_at_the_tests_own_time(world):
         assert "Second firing" in (await _instagram("post", code))["text"]
 
 
+def _kiln(at: datetime) -> str:
+    """An account whose one post is five hours old and its one story three, at `at`."""
+    post, story = (at - timedelta(hours=hours, minutes=30) for hours in (5, 3))
+    return f"""
+        - service: instagram
+          asks: {{account: quiet.kiln, number: "70010"}}
+          state: ok
+          answer:
+            posts: [{{code: KilnOne, posted_at: "{post.isoformat()}", caption: Fired}}]
+            stories: [{{posted_at: "{story.isoformat()}", caption: Hot}}]
+        """
+
+
+async def test_an_age_is_told_by_the_clock_given_and_by_the_real_one_without(world):
+    now = datetime.now(UTC)
+    said = []
+    for at, clock in ((now, {}), (NOON, {"clock": Clock()})):
+        client = InstagramSocialClient(base_url="http://instagram-bridge:18082", **clock)
+
+        async def read(what, target, client=client):
+            return await client.read(platform="instagram", what=what, target=target, limit=5)
+
+        async with _open(world(_kiln(at), Clock(at))):
+            said.append(((await read("posts", "70010"))["posts"][0]["text"],
+                         (await read("post", "KilnOne"))["text"],
+                         (await read("story", "70010"))["text"]))
+    real, moved = said
+    assert real == moved
+    assert ["5h ago" in moved[0], "5h ago" in moved[1], "3h ago" in moved[2]] == [True] * 3
+
+
+async def test_a_trial_tells_the_age_of_a_post_at_its_own_time(
+    world, tmp_path, clean_pg_url, pg_template, monkeypatch,
+):
+    monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
+    monkeypatch.setenv("MEDIA_ENCRYPTION_KEY", base64.b64encode(bytes(range(32))).decode())
+    world(_kiln(datetime.fromtimestamp(CUT_MS / 1000, UTC)))
+    built = replace(WORLD, outside=outside_world(tmp_path).outside)
+    model = GeneratedModel(first_tool=("social_fetch", {
+        "platform": "instagram", "what": "posts", "handle": "quiet.kiln"}))
+    with evidence_run(tmp_path):
+        await runner(clean_pg_url, pg_template, model, tmp_path, overrides={
+            "social.enabled": True, "social.instagram.enabled": True,
+        }).run(case((say("ask", text="what did quiet.kiln post on instagram?"),),
+                    (check("ask", "outcome", **{"is": "delivered"}),), world=built))
+    told = str([message for request in model.requests for message in request["messages"]
+                if message["role"] == "tool"])
+    assert "5h ago" in told
+
+
 async def test_a_long_post_list_continues_at_the_cursor(world):
     posts = "\n".join(f'- {{code: Pot{n:02}, posted_at: "2030-03-01T{n:02}:00:00+08:00"}}'
                       for n in range(14))

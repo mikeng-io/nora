@@ -10,12 +10,15 @@ import json
 import logging
 import re
 import urllib.parse
+from collections.abc import Callable
+from datetime import datetime
 from typing import Any, TypeGuard
 
 import aiohttp
 
 from ...domain.instagram_links import SHORTCODE_RE, is_handle
 from ...domain.ports import SocialProvider, UsernameLookup
+from ...domain.values import now_utc
 from ..trace_propagation import propagation_headers
 from .readings import TurnLook, read_view
 from .render import render
@@ -115,10 +118,12 @@ class InstagramSocialClient(SocialProvider):
         base_url: str,
         timeout_seconds: float = 30.0,
         content_max_chars: int = 4000,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._timeout_seconds = timeout_seconds
         self._content_max_chars = content_max_chars
+        self._clock = clock
 
     async def read(
         self, *, platform: str, what: str, target: str, limit: int,
@@ -253,7 +258,8 @@ class InstagramSocialClient(SocialProvider):
             ))
         if not posts and after is None:
             return {"status": "nothing_found", "note": "The account's post list ended."}
-        out = render(Result("ok", view=PostsView(tuple(posts))), max_chars=self._content_max_chars)
+        out = render(Result("ok", view=PostsView(tuple(posts))), max_chars=self._content_max_chars,
+                     now=int(self._clock().timestamp()))
         out["next_cursor"] = after
         return out
 
@@ -350,6 +356,7 @@ class InstagramSocialClient(SocialProvider):
         return render(
             Result("ok", view=view), max_chars=self._content_max_chars,
             frame_code=look.frame_code if look is not None else None,
+            now=int(self._clock().timestamp()),
         )
 
     async def _get(self, path: str) -> tuple[int, Any]:
