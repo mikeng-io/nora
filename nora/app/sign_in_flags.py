@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 
 
 def add_address_flags(

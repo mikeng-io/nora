@@ -165,7 +165,13 @@ async def test_lineage_folds_retired_subject_without_rewriting_provenance(
 
 
 async def test_tool_lineage_target_reads_current_selected_members(case, location, boundary):
-    deps = replace(location.deps, lineage=boundary)
+    deps = replace(
+        location.deps,
+        collaborators=replace(
+            location.deps.collaborators,
+            memory=replace(location.deps.collaborators.memory, lineage=boundary),
+        ),
+    )
     result = await deps._lineage_target("generated-read")
     assert result is not None
     target, _, view = result

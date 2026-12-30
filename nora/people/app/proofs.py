@@ -8,7 +8,7 @@ import logging
 import uuid
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID
 
@@ -31,6 +31,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.authentication import account_of_session, active_canonical_person
 from nora.people.app.fresh_proof import FreshProof, FreshProofUnavailableError
 from nora.people.app.host_proofs import use_host_code, waiting_code
@@ -59,16 +60,11 @@ log = logging.getLogger("nora.people.proofs")
 
 ADD_PROOF = "add_proof"
 REMOVE_PROOF = "remove_proof"
-PROOF_KINDS = frozenset({ADD_PROOF, REMOVE_PROOF})
 
 #: A code is six digits, so guessing has to end: this many tries in each stretch of time.
 _TRIES, _STRETCH_SECONDS = 5, 900
 #: Longer than Kratos takes one code for, so a code seen over a shoulder is spent already.
 _CODE_SECONDS = 120
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 @dataclass(frozen=True)
@@ -106,7 +102,7 @@ class OwnProofs:
         sessions: SessionAuthority, fresh_proof: FreshProof, portal_origin: str,
         providers: tuple[str, ...] = (),
         tell: Callable[[Change], Awaitable[None]] | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bindings = bindings
         self._proofs = proofs

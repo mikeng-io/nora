@@ -31,7 +31,7 @@ from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
 )
-from nora.testing.fakes import FakeMediaInterpreter
+from nora.testing.media import FakeMediaInterpreter
 
 HK = ZoneInfo("Asia/Hong_Kong")
 ADA = "10000001"

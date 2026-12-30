@@ -10,7 +10,7 @@ import secrets
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from types import MappingProxyType
 
 from nora.domain.authentication import HeldProof
@@ -24,6 +24,7 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.values import now_utc
 from nora.people.app.managed_ops import end_every_sign_in
 from nora.people.app.proof_records import held_by, holds_management
 from nora.people.domain.proofs import ProofAuthority
@@ -34,10 +35,6 @@ LASTS = timedelta(minutes=10)
 #: Read out over a phone: no letter that sounds or looks like a digit.
 _LETTERS, _LENGTH = "ABCDEFGHJKMNPQRSTUVWXYZ23456789", 10
 _KIND, _USED = "host-code", "used"
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def _record_id(person_id: str) -> str:
@@ -93,7 +90,7 @@ class HostProofs:
 
     def __init__(
         self, *, bindings: BindingStore, statements: StatementRecord, proofs: ProofAuthority,
-        registry: IdentityRegistry, clock: Callable[[], datetime] = _now_utc,
+        registry: IdentityRegistry, clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bindings, self._statements = bindings, statements
         self._proofs, self._registry = proofs, registry

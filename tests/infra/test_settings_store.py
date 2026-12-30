@@ -25,7 +25,7 @@ from nora.app.settings import (
 )
 from nora.app.settings_cli import DIFFERENT
 from nora.config import load
-from nora.config_settings import SETTINGS
+from nora.config.settings import SETTINGS
 from nora.domain.managed import OperationConflictError
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.settings import lock_settings, put_setting, read_settings

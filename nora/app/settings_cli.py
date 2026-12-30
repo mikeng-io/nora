@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.app.cli import CliError
 from nora.app.settings import SettingRefusedError, compare_settings, import_settings
 from nora.config import ConfigError
-from nora.config_settings import SETTINGS, database_url, read_file
+from nora.config.settings import SETTINGS, database_url, read_file
 from nora.infra.sql.engine import create_sql_engine
 
 #: What `compare` ends with when it found a difference; 1 says that it could not compare.

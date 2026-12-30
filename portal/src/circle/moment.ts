@@ -1,7 +1,7 @@
 // The one time the whole map shows (docs/design/web/map.md): now, a minute of a past day, or a
 // day ahead; and who or which place is looked at. Every part of the page reads it from here.
 import { useEffect, useState } from "react";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { nowMs } from "../now";
 import { store } from "../shell/store";
 import { zone } from "../zone";

@@ -38,6 +38,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.graph_stimuli import WakeKind
+from nora.domain.values import now_utc
 from nora.infra.sql.one_pass import Deed, ToolError, ToolUse, Verdict
 from nora.infra.sql.prices import plain
 from nora.infra.sql.usage import (
@@ -335,10 +336,6 @@ class PassCountsQuery(BaseModel):
     days: _Days = 14
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class UsageReads:
     """The record and what it takes to tell of it. Days and months are of `timezone`."""
@@ -348,7 +345,7 @@ class UsageReads:
     unit_name: Callable[[str], str]
     #: One that is off is not told of by itself; what it used stays in every sum. None: all are on.
     units_on: Callable[[], Collection[str] | None] = lambda: None
-    clock: Callable[[], datetime] = _now_utc
+    clock: Callable[[], datetime] = now_utc
 
     def _shown(self, unit: str) -> bool:
         on = self.units_on()

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Mapping
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import sqlalchemy as sa
@@ -41,13 +42,16 @@ _UNIT = sa.bindparam("told_unit", type_=sa.Text)
 _ASKED = sa.any_(sa.bindparam("told_ids", type_=pg.ARRAY(sa.Text)))
 
 
-def _stands(message_id: sa.ColumnElement[Any]) -> sa.ColumnElement[bool]:
-    """Whether the message was not taken back."""
+def _stands(
+    message_id: sa.ColumnElement[Any], until: datetime | None = None,
+) -> sa.ColumnElement[bool]:
+    """Whether the message was not taken back, by `until` for a pass of an earlier moment."""
     # Its own removals are found first, and only of them is it asked whether they stand: Postgres
     # takes that question for cheap, and would put it of every removal there is for each message.
     # It is told by the table's name, which a removal is revoked under.
     d = MESSAGE_DELETE.c
-    own = sa.select(d.id, d.unit, d.graph_id).where(d.message_id == message_id).offset(
+    by = () if until is None else (d.ts <= int(until.timestamp() * 1000),)
+    own = sa.select(d.id, d.unit, d.graph_id).where(d.message_id == message_id, *by).offset(
         0).correlate_except(MESSAGE_DELETE).subquery(MESSAGE_DELETE.name)
     return ~sa.exists(sa.select(own.c.id).where(graph_visible(own)))
 

@@ -39,7 +39,7 @@ export function tiesOf(k: Knot) {
 
 /** The same in words, without what is not there. */
 export function useTies(k: Knot, came: number): string[] {
-  const { said, notes, matters } = useMemo(() => tiesOf(k), [k, came, k.before.length, k.after.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { said, notes, matters } = useMemo(() => tiesOf(k), [k, came, k.before.length, k.after.length]);
   return [
     said > 0 && k.row.form !== "exchange" ? tn("graph.restsOn", said) : null,
     matters.length ? t("graph.partOf", { what: wordsOf(matters[0]!) }) : notes > 0 ? tn("graph.ledTo", notes) : null,

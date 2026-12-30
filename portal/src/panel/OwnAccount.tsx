@@ -16,6 +16,7 @@ import { session } from "../shell/session";
 import { hourMinute } from "../time";
 import { settle } from "../you/keyboard";
 import { useChange, type Refused } from "./change";
+import { PanelLink, panelLink } from "./link";
 import { asks, brought, endOf, keepWait, lasting, lastsOf, useWait, type Lasts } from "./waits";
 import { en, p, type Word } from "./words";
 
@@ -202,7 +203,7 @@ export function OwnAccount({ may }: { may: boolean }) {
           <p>{p("own.how")}</p>
           {doubt}
           {over && <p className="note" role="status">{p("own.over")}</p>}
-          {nowhere && <p className="note" role="status"><span>{p("own.nowhere")}{may && <> <Link to={"/panel/connections" as never} className="cp-go">{p("page.connections")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</span></p>}
+          {nowhere && <p className="note" role="status"><span>{p("own.nowhere")}{may && <> <PanelLink to={panelLink("connections")} className="cp-go">{p("page.connections")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></>}</span></p>}
           {says}
           {asking}
           <div className="cp-begins"><Button disabled={busy} onClick={() => void begin()}>{turns}{p("own.begin")}</Button><Button variant="ghost" disabled={busy} onClick={() => { setOver(false); setNowhere(false); setHas(true); forget(); }}>{p("own.have")}</Button></div>

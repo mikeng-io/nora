@@ -61,7 +61,7 @@ from nora.memory.app.act_scope import pass_shown
 from nora.obs.metrics import Metrics
 from nora.policy import Conversation, Policy
 from nora.testing import FakeMediaObjectStore
-from nora.testing.fakes import FakeRosterSource
+from nora.testing.records import FakeRosterSource
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import dreamer_runtime_for
 from tests.fixtures.dreamer_calls import _ScriptedModel

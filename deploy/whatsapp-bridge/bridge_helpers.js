@@ -862,15 +862,16 @@ export function mimeForFilename(filename) {
 /**
  * Build a Baileys sendMessage payload for /send-media. Kind comes from the
  * explicit media_type field; mimetype from the filename extension when the
- * caller did not pass one.
+ * caller did not pass one. WhatsApp plays an `animated` video by itself, over and over, as a GIF.
  */
-export function buildMediaPayload({ mediaType, buffer, filename, caption, mimetype }) {
+export function buildMediaPayload({ mediaType, buffer, filename, caption, mimetype, animated = false }) {
   const mime = mimetype || mimeForFilename(filename);
   switch (mediaType) {
     case 'image':
       return { image: buffer, ...(caption ? { caption } : {}), ...(mime ? { mimetype: mime } : {}) };
     case 'video':
-      return { video: buffer, ...(caption ? { caption } : {}), ...(mime ? { mimetype: mime } : {}) };
+      return { video: buffer, ...(animated ? { gifPlayback: true } : {}),
+        ...(caption ? { caption } : {}), ...(mime ? { mimetype: mime } : {}) };
     case 'audio':
       return { audio: buffer, mimetype: mime || 'audio/ogg; codecs=opus' };
     case 'sticker':

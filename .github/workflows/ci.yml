@@ -4,6 +4,8 @@ on:
   pull_request:
   push:
     branches: [master]
+  schedule:
+    - cron: '0 21 * * *'
   workflow_dispatch:
     inputs:
       level:
@@ -373,7 +375,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-python']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 30 || 10 }}
     permissions:
       contents: read
       security-events: write
@@ -398,7 +400,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-javascript']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 30 || 10 }}
     permissions:
       contents: read
       security-events: write
@@ -423,7 +425,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-go']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 30 || 10 }}
     permissions:
       contents: read
       security-events: write
@@ -457,7 +459,7 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['codeql-actions']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ github.event_name == 'workflow_dispatch' && 30 || 10 }}
+    timeout-minutes: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && 30 || 10 }}
     permissions:
       contents: read
       security-events: write

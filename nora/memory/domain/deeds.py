@@ -442,6 +442,8 @@ def _render_deed_text(
     end_label = "cut off" if outcome == "cut_off" else outcome
     if end_reason and end_reason in _KNOWN_END_REASONS and outcome in ("failed", "cut_off"):
         ending = f"ended {end_label} ({end_reason})"
+    elif outcome == "answered" and occasion == "proactive":
+        ending = "something was sent"  # Nobody had asked, and no pass knows who answers it.
     else:
         ending = f"ended {end_label}"
 

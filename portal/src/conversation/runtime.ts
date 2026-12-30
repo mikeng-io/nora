@@ -8,7 +8,7 @@ import { SignedOut } from "../api/client";
 import { sampled } from "../api/demo";
 import { LONGEST, pickedAgain, send, type Answering, type PortalLine, type Sent } from "../api/messages";
 import { readNewest } from "../api/newest";
-import type { AskedAbout } from "../api/proposed";
+import type { AskedAbout } from "../api/types";
 import { q } from "../api/queries";
 import { t, type MessageKey } from "../i18n";
 import { askAgain } from "../shell/session";
@@ -82,7 +82,7 @@ export function useConversation(waits: boolean) {
     const first = recorded[0] && room.data!.pages.length > 1 ? Date.parse(recorded[0].at) : null;
     if (first !== null && first > reached.current && room.hasNextPage) void readOn();
     reached.current = first === null ? Infinity : Math.min(first, reached.current);
-  }, [recorded]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [recorded]);
 
   // Her rosette answers with her: a line that arrives while the page is open, not those it opened with nor what was heard in a call.
   const newest = recorded.findLast((l) => l.from === "nora" && !l.spoken), hers = newest?.id;
@@ -194,5 +194,5 @@ function useSending(waits: boolean) {
       goOn();
     }).catch(() => {});
     return () => { left.abort(); clearTimeout(again); };
-  }, [waits, who, next, attempt]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [waits, who, next, attempt]);
 }

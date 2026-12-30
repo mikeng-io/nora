@@ -21,7 +21,7 @@ _DIRECT_COLLAPSERS = {"one_line", "_one_line"}
 #:
 #: A name in this set that no longer exists does not fail anything; it quietly
 #: whitelists the NEXT function anybody gives that name.
-_COLLAPSERS = _DIRECT_COLLAPSERS | {"render_rows"}
+_COLLAPSERS = _DIRECT_COLLAPSERS
 
 #: `render_rows` is in that set because it IS the collapse: it applies
 #: `one_line` to every row unconditionally and there is no `RowStyle` that turns

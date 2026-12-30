@@ -7,22 +7,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Literal
 
-#: A capped read is partial. A failed or unwired read is unavailable because neither establishes
-#: absence.
-SourceStatus = Literal["ok", "nothing_found", "partial", "unavailable"]
-
 #: The view's whole-read verdict. `unavailable` wins over `partial`, `partial`
 #: over `ok`: a consumer holding `ok` may conclude a negative («nothing is
 #: pending»), and only `ok` proves it.
 ViewStatus = Literal["ok", "nothing_found", "partial", "unavailable"]
-
-#: What one entry can be. `act` is a reminder row (proactive or human-asked),
-#: `wake` a self-wake, `send` a delivered own message; the rest are open
-#: Notebook/ledger kinds.
-ENTRY_KINDS: tuple[str, ...] = (
-    "decision", "commitment", "thread", "standing", "finding",
-    "act", "wake", "send",
-)
 
 
 @dataclass(frozen=True, slots=True)

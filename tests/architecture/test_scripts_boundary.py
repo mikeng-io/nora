@@ -30,7 +30,6 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
         "migrate_media_to_rustfs.py",
         "pytest_cost.py",
         "rebuild_room_rosters.py",
-        "replay_presence_corpus.py",
         "snapshot_block_equivalence.py",
     }
 )
@@ -52,6 +51,7 @@ _NORA_MAIN_MODULES: frozenset[str] = frozenset(
         "app/public_door_process.py",
         "app/telegram_receiver.py",
         "infra/external_files/parse.py",
+        "infra/gif_process.py",  # Decoding, in a child that can be killed.
         "infra/social/__main__.py",
         "infra/social/session_probe/__main__.py",
         "infra/social/write_bridge_server.py",

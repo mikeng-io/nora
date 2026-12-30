@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.obs.metrics import Metrics
 from nora.policy import PolicyError
 

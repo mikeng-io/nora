@@ -10,15 +10,21 @@ from nora.agent.toolkit.files import (
 )
 from nora.agent.toolkit.results import _record
 from nora.domain.media import HANDLE_CHARS
-from nora.domain.video import VideoReference, VideoRequest
+from nora.domain.video import ReferenceKind, VideoReference, VideoRequest
 from nora.media.adapters.tools.create import (
     _make__held_media,
     _UnreadableReferenceError,
 )
-from nora.media.adapters.tools.shared import _VIDEO_REF_KINDS, _VIDEO_REF_WORDS
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
+
+_VIDEO_REF_KINDS: dict[str, ReferenceKind] = {"image": "image", "video": "video", "audio": "audio"}
+_VIDEO_REF_WORDS: dict[str, str] = {
+    "image": "photos",
+    "video": "clips",
+    "audio": "voice notes or other sound",
+}
 
 
 def _make_video_create(deps):

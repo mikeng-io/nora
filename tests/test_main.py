@@ -199,7 +199,7 @@ async def test_disabled_embedding_reports_the_same_partial_read_in_a_pass_and_to
         query = "Quasars"
         data = CalledInput(AnchorItem(None, query))
         context = await assembler.assemble("called", data, (), SCOPE, NOW)
-        tool = engagement._tool_registry._engagement_graph_retrieval
+        tool = engagement._tool_registry._deps.memory.engagement_graph_retrieval
         room = Room(platform="signal", conversation_id=ROOM, roster_source=None,
                     access=app.deps.access)
         result = await tool.read(room, ROOM, SCOPE, NOW, anchors=RetrievalAnchors(query=query),
@@ -503,7 +503,7 @@ async def test_build_app_builds_the_search_backend_the_config_names(
 
     app = await build_app(env)
     try:
-        client = app.deps.engagement._tool_registry._search
+        client = app.deps.engagement._tool_registry._deps.social_web.search_source
         assert type(client).__name__ == expected_class
         assert client._api_key == expected_key
     finally:
@@ -526,7 +526,7 @@ async def test_build_app_leaves_search_unwired_when_the_selected_backend_is_keyl
 
     app = await build_app(env)
     try:
-        assert app.deps.engagement._tool_registry._search is None
+        assert app.deps.engagement._tool_registry._deps.social_web.search_source is None
     finally:
         await app.shutdown()
 

@@ -13,6 +13,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 
+from nora.agent.tool_deps import LocationDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.infra.routes import RouteClient
 from nora.infra.routes.places import Place, PlaceResolver
 
@@ -416,14 +417,11 @@ def _tool_wiring(route_source):
     )
     persons = Persons(by_person={"p_tyler": tyler}, index={})
     metrics = Metrics()
-    tools = build_tools(
-        store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=None, metrics=metrics,
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
-                  persons=persons),
-        route_source=route_source,
-        question="點去 Yoho", context_window=40,
-    )
+    room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
+    turn = TurnDeps(store=None, conversation_id="g1", conversation_type="group", persons=persons,
+                    deliverer=None, metrics=metrics, room=room, question="點去 Yoho")
+    collabs = ToolCollaborators(location=LocationDeps(route_source=route_source))
+    tools = build_tools(deps=ToolDeps(turn=turn, collaborators=collabs))
     by_name = {t.tool_name: t for t in tools}
     return {"route_search": by_name["route_search"], "place_read": by_name["place_read"],
             "metrics": metrics}

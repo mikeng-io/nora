@@ -54,7 +54,8 @@ routed to the public summons occasion, with no room.
 ## Outbound effects and receipts
 
 Outbound text and each attachment are separate messages: this transport has no
-caption. The transport carries no polls, so creating or voting in one is
+caption. An [animation](README.md#outbound) goes out as the GIF it is; a video
+marked as one is unsupported. The transport carries no polls, so creating or voting in one is
 unsupported. Sending, reacting and showing that she types are operations, each done at most
 once; one begun and not finished is uncertain and is never repeated; delivery times and identifiers stay in the delivery record, not in
 model-facing text.

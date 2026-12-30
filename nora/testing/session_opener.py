@@ -4,15 +4,12 @@ from __future__ import annotations
 
 import uuid
 from collections.abc import Callable
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 
 from nora.domain.authentication import OpenedSession, PersonSession
 from nora.domain.managed import Outcome, complete, denied, unavailable
+from nora.domain.values import now_utc
 from nora.testing.session_authority import FakeSessionAuthority
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class FakeSessionOpener:
@@ -22,7 +19,7 @@ class FakeSessionOpener:
         self,
         authority: FakeSessionAuthority | None = None,
         *,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
         lifespan: timedelta = timedelta(hours=720),
     ) -> None:
         self.authority = authority if authority is not None else FakeSessionAuthority()

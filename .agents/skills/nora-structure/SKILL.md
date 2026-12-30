@@ -22,7 +22,7 @@ area and stays in its package.
 Place each piece by [the layer rules](../../../nora/AGENTS.md): `domain/`,
 `app/`, `adapters/` (a renderer is an adapter too) or `wire.py`.
 
-Check: `grep -rn "<the idea>" nora/<area>` finds no existing helper doing it.
+Check: `grep -rn "<the idea>" nora/domain nora/<area>` finds no existing helper doing it.
 
 ## 3. Moving an area (one integrated change)
 
@@ -31,12 +31,14 @@ Check: `grep -rn "<the idea>" nora/<area>` finds no existing helper doing it.
 2. Move whole files with `git mv`; split mixed files by layer. Update every
    import; leave no re-export at the old path.
 3. Point the composition root at `nora.<area>.wire` and delete what it replaces.
-4. Add the area to `pyproject.toml`:
+4. Add the area to `pyproject.toml` and `Makefile`:
    - its name to `containers` in the `every area depends inward` layers
      contract (`layers = ["wire", "adapters", "app", "domain"]`);
    - a `protected` contract: `protected_modules` the area's three layers and
      `wire`, `allowed_importers = ["nora.<area>"]`;
-   - `nora.<area>.domain` to the source modules of `domain is framework-free`.
+   - `nora.<area>.domain` to the source modules of `domain is framework-free`;
+   - `"nora.<area>", "nora.<area>.*"` to the strict `mypy` override in
+     `pyproject.toml` and `nora/<area>` to `typecheck` in `Makefile`.
 5. Check, reading the size comparison BEFORE rewriting the baseline:
    ```bash
    uv run lint-imports > "$LOG/imports.log" 2>&1; echo "RC=$?"
@@ -55,8 +57,10 @@ Check: `grep -rn "<the idea>" nora/<area>` finds no existing helper doing it.
 
 Split by area, then by layer, then by step, never by line count. A function
 over 120 lines becomes named steps in the same layer; a builder of many things
-becomes one builder per area. Check: `code_size --write` drops the entry and
-nothing new or larger appears in the baseline diff (step 3.5).
+becomes one builder per area. Preserve load-bearing `# why` comments beside the
+logic they explain when decomposing ([comment standard](../../../docs/engineering/comments.md)).
+Check: `code_size --write` drops the entry and nothing new or larger appears in
+the baseline diff (step 3.5).
 
 ## 5. Finish
 

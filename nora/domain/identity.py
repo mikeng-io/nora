@@ -10,7 +10,7 @@ from enum import Enum
 from types import MappingProxyType
 from typing import Protocol
 
-from nora.domain.observations import object_handle
+from nora.domain.observation_render import object_handle
 
 # Never match display names because senders control them.
 DISPLAY_NAME_KIND = "display_name"

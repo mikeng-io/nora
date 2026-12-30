@@ -20,7 +20,7 @@ import tomli_w
 
 from nora.__main__ import build_app
 from nora.app.settings import Change, change_settings
-from nora.config_settings import SETTINGS
+from nora.config.settings import SETTINGS
 from nora.infra.credentials import make_master_key
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import DEPLOY_REVISION

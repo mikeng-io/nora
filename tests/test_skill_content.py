@@ -7,6 +7,13 @@ from pathlib import Path
 
 import pytest
 
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MediaDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.skills.loader import SkillStore
 
 SKILLS_DIR = Path(__file__).resolve().parents[1] / "nora" / "skills"
@@ -397,13 +404,24 @@ def _live_inputs() -> tuple[tuple[str, str], ...]:
     tools = {
         s.name: s
         for s in build_tool_specs(
-            store=None, conversation_id="g1", conversation_type="group",
-            persons=persons, deliverer=None, metrics=Metrics(),
-            room=room,
-            route_source=None,
-            question="點去", context_window=40,
-            image_generator=_ImageGenerator(),
-        )
+                    deps=ToolDeps(
+                        turn=TurnDeps(
+                            store=None,
+                            conversation_id="g1",
+                            conversation_type="group",
+                            persons=persons,
+                            deliverer=None,
+                            metrics=Metrics(),
+                            room=room,
+                            question="點去",
+                            context_window=40,
+                        ),
+                        collaborators=ToolCollaborators(
+                            media=MediaDeps(image_generator=_ImageGenerator()),
+                            location=LocationDeps(route_source=None),
+                        ),
+                    ),
+                )
     }
     image = asyncio.run(tools["image_create"].call(prompt="a cat"))
 

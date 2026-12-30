@@ -603,6 +603,7 @@ def _line(
             mark_pass_do_not_share()
             if isinstance(note.get("text"), str):
                 remember_internal(mask_coordinates(note["text"]), row.graph_id)
+    parts.extend(said for _, said in row.came_of)
     return _masked(f"{handle} {_sentences(parts)}", handles)
 
 

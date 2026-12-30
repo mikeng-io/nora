@@ -132,6 +132,10 @@ The stories behind the rules are in
 | A runtime import is a declared runtime dependency. | It is in `pyproject.toml`'s runtime dependencies, added with `uv add`. | `test_runtime_imports_are_runtime_dependencies` |
 | Types are clean where the gate says. | `mypy` covers the packages named in the `typecheck` target; a package's own errors are measured by scoping the override, not command-line flags. | `make gate` |
 | A store method has a production caller. | No method exists only for a test. | `test_store_methods_have_production_callers` |
+| Reuse shared domain primitives (`nora/domain/values.py`, `nora/domain/api.py`). | No area re-defines local UTC-clock or UUID-parsing helpers (use `now_utc`, `ensure_utc`, `parse_uuid`) or envelope mappers already owned by `nora/domain/`. | review |
+| Prefer static imports over `importlib.import_module`. | Dynamic imports appear only in package `__getattr__` lazy exports, area/plugin registries, or documented cycle/type boundaries. | review |
+| New packages and areas start under strict `mypy`. | The package is added to `[[tool.mypy.overrides]]` in `pyproject.toml` and `typecheck` in `Makefile`. | `make typecheck` |
+| Best-effort exception catches log the exception class, never silent `pass`. | Handlers log `type(exc).__name__` without private identifiers or values. | review |
 
 ### Servers of Nora's API
 
@@ -189,7 +193,10 @@ The stories behind the rules are in
 | How she looks follows `docs/design/appearance/README.md`. | The change is checked against its section before it is built. | review |
 | A control or a common pattern of the web app comes from the official shadcn/ui set on Base UI ([ADR 0051](../adr/0051-the-web-apps-controls-come-from-the-official-shadcn-set-on-base-ui.md)). | Nothing is designed that the set has. Its source in `portal/src/ui` is as fetched (`npx shadcn@<version> add <name>`), and Nora's look is given in `portal/src/ui/ui.css` alone. Only the map, the graph, the weave and Nora herself are made here. | review |
 | A change under `portal/` runs its own checks and build. | `npm run check` and `npm run build` in `portal/`. | CI `portal-static` job |
-| The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `make api-contract`; only routes still in review are typed by hand, in `portal/src/api/proposed.ts`, and leave it when they merge. | `test_portal_contract_copy_matches_the_public_door` |
+| The portal's types come from the public door's contract document. | `portal/contract/v1.json` is rewritten by `make api-contract`; shared contract-anchored types live in `portal/src/api/types.ts` and unserved control-panel routes stay in `portal/src/api/panel.ts` until merged. | `test_portal_contract_copy_matches_the_public_door` |
+| Every untrusted or API-supplied external URL passes through `secure()` before rendering or opening. | `portal/src/shell/secure.ts` gates untrusted and API-supplied external URLs and redirects. | review |
+| Cache `Intl` formatters via `inLanguage()`. | Formatters are constructed once per locale through `portal/src/i18n/index.ts`, not per render. | review |
+| Avoid `as never` router/API casts and inert `eslint-disable` comments. | No new `as never` router/API casts or `eslint-disable` directives (ESLint is not configured). | review |
 
 ### Deploy, config and secrets
 

@@ -10,7 +10,7 @@ import sqlalchemy as sa
 
 from nora.access import SocialPreferenceUnavailableError
 from nora.analytics.composition import build_rollup
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.managed import OutcomeStatus
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import NEVER

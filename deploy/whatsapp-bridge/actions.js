@@ -97,12 +97,16 @@ export const executors = {
       if (!bytes) throw new ActionRejected('attachment', 'custody key absent');
       const top = String(a.media_type || '').split(';', 1)[0].split('/', 1)[0].toLowerCase();
       const mediaType = { image: 'image', video: 'video', audio: 'audio' }[top] || 'document';
+      const animated = a.animated === true;
+      if (animated && mediaType !== 'video') {
+        throw new ActionRejected('bad_request', 'only a video is marked as an animation');
+      }
       // The caption goes on the FIRST payload that can carry it — one copy
       // of the text, never repeated across every attachment stanza.
       const caption = !captionUsed && mediaType !== 'audio' && text ? text : undefined;
       if (caption) captionUsed = true;
       const payload = buildMediaPayload({
-        mediaType, buffer: bytes,
+        mediaType, buffer: bytes, animated,
         filename: typeof a.file_name === 'string' ? a.file_name : undefined,
         caption, mimetype: typeof a.media_type === 'string' ? a.media_type : undefined,
       });

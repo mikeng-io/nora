@@ -60,7 +60,7 @@ beforeEach(() => {
   });
   recognition = { state: "unanswered", since: null }; sent = []; refuses = fails = unread = false; inView = true; seenWatch = []; observed = [];
   signedOut(); askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   // All but the person themselves and their answers comes from the sample.
   const get = api.GET.bind(api) as (...a: unknown[]) => Promise<never>, post = api.POST.bind(api) as (...a: unknown[]) => Promise<never>;
   vi.spyOn(api, "GET").mockImplementation((async (path: string, ...rest: unknown[]) => path !== "/v1/management/identities" ? get(path, ...rest) : unread ? { error: { outcome: "unavailable", when: "2026-12-01T00:00:00Z" }, response: new Response(null, { status: 503 }) } : ({ data: { outcome: "ok", when: "2026-12-01T00:00:00Z", payload: { items: [{ id: people.you.id, name: "Ines", self: true, recognition }] } }, response: new Response() })) as never);
@@ -100,7 +100,7 @@ test("closing it is no answer: nothing is sent, and a page loaded anew does not 
   expect(card()).toBeNull();
   await leave();
   signedOut();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   await open();
   expect(card()).not.toBeNull();
 });
@@ -291,7 +291,7 @@ test.each([["faces.understood"], ["faces.done"]] as const)("closed by %s it is t
   await leave();
   signedOut();
   localStorage.clear(); // Another device knows nothing of this one.
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   await open();
   expect([card(), sent]).toEqual([null, ["acknowledge_recognition"]]);
 });
@@ -306,7 +306,7 @@ test("where Nora could not note that they were told, they are told again when th
   expect(card()).toBeNull();
   await leave();
   signedOut();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   await open();
   expect(card()).not.toBeNull();
 });
@@ -316,7 +316,7 @@ test("on a first day, when every page is still empty, they are told all the same
   expect(card()).toBeNull();
   await leave();
   signedOut();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   recognition = { state: "included", since: null, told: false };
   await open("/first");
   expect(card()!.textContent).toContain(t("faces.included"));
@@ -336,7 +336,7 @@ test("where she names people in group chats too, the question and the notice say
   expect(card()!.textContent).toContain(t("faces.chats"));
   await leave();
   signedOut();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   recognition = { state: "included", since: null, told: false, group_pictures: true };
   await open();
   expect(card()!.textContent).toContain(t("faces.chats"));

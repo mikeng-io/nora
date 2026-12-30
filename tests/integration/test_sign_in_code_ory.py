@@ -48,7 +48,8 @@ from nora.people import (
 )
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.persons import load_persons
-from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.fakes import FakeAdapter
+from nora.testing.records import FakeRecordStore
 from nora.testing.sign_in_codes import CODE_PLATFORMS, every_platform_well
 from tests.integration.managed_ory import _docker, kratos_service
 from tests.test_doctrine_loader import write

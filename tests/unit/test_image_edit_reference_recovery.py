@@ -6,6 +6,7 @@ import re
 from datetime import UTC, datetime
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import MediaDeps, RuntimeDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.agent.tools import build_tool_specs
 from nora.domain.media import ROOM_MEDIA_ROWS, MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
@@ -39,35 +40,35 @@ async def test_image_edit_reference_recovery(tmp_path):
     identity.write_text('[persons.p]\nname = "P"\n[[persons.p.signal]]\nphone = "+10000000001"\n')
     persons = load_persons(identity)
     store, blobs, media, provider = (
-        FakeRecordStore(), FakeBlobStore(), FakeMediaObjectStore(), _Provider(),
-    )
+        FakeRecordStore(), FakeBlobStore(), FakeMediaObjectStore(), _Provider())
     sha = await blobs.put(data=ORIGINAL)
     code = sha[:6]
     media.objs[sha] = MediaObject(
-        sha256=sha, media_type="image/jpeg", size=len(ORIGINAL),
-        source="inbound", description=READING, describe_model="fixture",
+        sha256=sha, media_type="image/jpeg", size=len(ORIGINAL), source="inbound",
+        description=READING, describe_model="fixture",
     )
 
     async def append(body, age, *, room="g", digest=None):
         held = ((MediaBlob(sha256=digest, media_type="image/jpeg", size=len(ORIGINAL)),)
                 if digest else ())
         return await store.append(message=NormalizedMessage(
-            "signal", room, "group", "+10000000001", "P", NOW_MS - age,
-            body, {}, media_blobs=held,
+            "signal", room, "group", "+10000000001", "P", NOW_MS - age, body, {},
+            media_blobs=held,
         ))
 
     original = await append(f"Use this original [image {code}]", 300, digest=sha)
     for age in range(1, 102):
         await append("newer chat", age)
     await append("another room", 10, room="other", digest=sha)
-    tools = {spec.name: spec.call for spec in build_tool_specs(
-        store=store, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=SinkSender(), metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="g",
-                  roster_source=FakeRosterSource(groups={}), persons=persons),
-        clock=lambda: NOW, image_generator=provider, image_refs_allowed=True,
-        blob_store=blobs, media_store=media, vision_source=object(),
-    )}
+    room = Room(platform="signal", conversation_id="g", roster_source=FakeRosterSource(groups={}),
+                persons=persons)
+    turn = TurnDeps(store=store, conversation_id="g", conversation_type="group", persons=persons,
+                    deliverer=SinkSender(), metrics=Metrics(), room=room)
+    media_deps = MediaDeps(image_generator=provider, image_refs_allowed=True, blob_store=blobs,
+                           media_store=media, vision_source=object())
+    collabs = ToolCollaborators(media=media_deps, runtime=RuntimeDeps(clock=lambda: NOW))
+    deps = ToolDeps(turn=turn, collaborators=collabs)
+    tools = {s.name: s.call for s in build_tool_specs(deps=deps)}
 
     visual = await tools["media_search"](scope="room", query="red paper")
     assert [picture["handle"] for picture in visual["results"]] == [code]

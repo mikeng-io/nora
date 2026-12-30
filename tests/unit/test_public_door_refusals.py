@@ -13,7 +13,7 @@ import pytest
 from pydantic import ValidationError
 
 from nora.__main__ import main
-from nora.config_api import PublicDoorConfig
+from nora.config.api import PublicDoorConfig
 
 MANAGED = """
 [identity]

@@ -1,7 +1,7 @@
 // What the person has written and Nora has not recorded yet. It is kept on the device under who
 // wrote it, each message under a key of its own, so two open pages never write over each other.
 import type { Answering, Carried } from "../api/messages";
-import type { AskedAbout } from "../api/proposed";
+import type { AskedAbout } from "../api/types";
 import { onlyHere } from "../shell/onlyHere";
 import { attempt, store } from "../shell/store";
 

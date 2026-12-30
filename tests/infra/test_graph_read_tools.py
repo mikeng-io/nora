@@ -16,6 +16,7 @@ from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import MemoryDeps, RuntimeDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.agent.tools import build_tool_specs
 from nora.doctrine.loader import Doctrine
 from nora.domain.lineage import RoomFacts
@@ -49,8 +50,10 @@ from tests.infra.test_retrieval_scope import (
 from tests.test_room_tools import MILES
 
 
-def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=None,
-          graph=True, content_checks=True, embedder=None, model=None):
+def specs(
+    scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=None,
+    graph=True, content_checks=True, embedder=None, model=None,
+):
     member_account = "fixture-reader-account"
     people = replace(scenario.persons, index={
         **scenario.persons.index, ("signal", member_account): PERSON,
@@ -60,20 +63,20 @@ def specs(scenario, *, clock=lambda: NOW, room_id=ROOM, scope=SCOPE, metrics=Non
     roster = (*((frozenset({member_account}),) if room_id != DM else ()), frozenset({DM}))
     room = Room(
         platform="signal", conversation_id=room_id, access=access, persons=people,
-        roster_source=FakeRosterSource(groups={room_id: roster}),
-        tagger=None, self_ids=frozenset(),
+        roster_source=FakeRosterSource(groups={room_id: roster}), tagger=None, self_ids=frozenset(),
     )
     graph_retrieval = wire.graph_read_tools(
         scenario.engine, access, lineage, embedder or FakeQueryEmbedder(), model,
     ) if graph else None
-    built = build_tool_specs(
-        store=None, conversation_id=room_id, conversation_type="group", room=room,
-        persons=people, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), clock=clock,
-        display_name="Nora", graph_retrieval=graph_retrieval, pass_scope=scope,
-        content_checks=content_checks,
+    turn = TurnDeps(store=None, conversation_id=room_id, conversation_type="group", room=room,
+                    persons=people, deliverer=SinkSender(), metrics=metrics or Metrics(),
+                    pass_scope=scope)
+    collabs = ToolCollaborators(
+        memory=MemoryDeps(graph_retrieval=graph_retrieval),
+        runtime=RuntimeDeps(clock=clock, display_name="Nora", content_checks=content_checks),
     )
-    return {spec.name: spec.call for spec in built}
+    built = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=collabs))
+    return {s.name: s.call for s in built}
 
 
 async def test_search_reads_claim_text_and_never_returns_another_units_row(scenario):
@@ -473,14 +476,12 @@ def _managed_tools(scenario, access, roster):
         platform="signal", conversation_id=ROOM, access=access, persons=access.persons_view(),
         roster_source=FakeRosterSource(groups={ROOM: roster}), tagger=None, self_ids=frozenset(),
     )
-    return {
-        spec.name: spec.call for spec in build_tool_specs(
-            store=None, conversation_id=ROOM, conversation_type="group", room=room,
-            persons=access.persons_view(), deliverer=SinkSender(),
-            metrics=Metrics(), clock=lambda: NOW,
-            graph_retrieval=reader,
-        )
-    }
+    turn = TurnDeps(store=None, conversation_id=ROOM, conversation_type="group", room=room,
+                    persons=access.persons_view(), deliverer=SinkSender(), metrics=Metrics())
+    collabs = ToolCollaborators(memory=MemoryDeps(graph_retrieval=reader),
+                                runtime=RuntimeDeps(clock=lambda: NOW))
+    built = build_tool_specs(deps=ToolDeps(turn=turn, collaborators=collabs))
+    return {s.name: s.call for s in built}
 
 
 async def test_graph_search_admits_a_managed_member_the_stale_roster_omits(scenario):

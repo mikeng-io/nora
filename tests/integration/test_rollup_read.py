@@ -13,6 +13,14 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
 from nora.domain.lineage import LiveRoom
@@ -120,17 +128,34 @@ def _tool(engine, tmp_path, *, room_id="group-1", platform="signal", roster=_BOT
     room = Room(platform=platform, conversation_id=room_id, roster_source=roster,
                 persons=persons, access=access)
     tools = build_tools(
-        store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room,
-        clock=lambda: now,
-        mobility=SqlMobilityStore(engine) if name == "location_query" else None,
-        supplied_unit="friends" if name == "location_query" else None,
-        presence_circles=(circle,) if name == "location_query" else (),
-        location_trusted=True,
-        graph_retrieval=wire.graph_read_tools(engine, access, chosen_lineage, None, None)
-        if rollup and lineage else None,
-        lineage=chosen_lineage if lineage else None,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=FakeRecordStore(),
+                conversation_id=room_id,
+                conversation_type="group",
+                persons=persons,
+                deliverer=SinkSender(),
+                metrics=metrics or Metrics(),
+                room=room,
+                supplied_unit="friends" if name == "location_query" else None,
+                location_trusted=True,
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    mobility=SqlMobilityStore(engine) if name == "location_query" else None,
+                    presence_circles=(circle,) if name == "location_query" else (),
+                ),
+                memory=MemoryDeps(
+                    graph_retrieval=wire.graph_read_tools(
+                        engine, access, chosen_lineage, None, None
+                    )
+                    if rollup and lineage
+                    else None,
+                    lineage=chosen_lineage if lineage else None,
+                ),
+                runtime=RuntimeDeps(clock=lambda: now),
+            ),
+        ),
     )
     return {t.tool_name: t for t in tools}[name]
 

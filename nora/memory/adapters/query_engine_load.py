@@ -2,8 +2,9 @@
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Iterable, Mapping
-from itertools import batched, chain
+from collections.abc import Iterable, Iterator, Mapping
+from datetime import datetime
+from itertools import batched, chain, groupby
 from time import monotonic
 from typing import Any, cast
 from uuid import UUID
@@ -12,8 +13,9 @@ import sqlalchemy as sa
 
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column
-from nora.domain.identity import sender_handle
+from nora.domain.identity import room_handle, sender_handle
 from nora.domain.lineage import Lineage
+from nora.domain.prompt import clip, evidence_time
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.schema import MESSAGES
@@ -21,9 +23,12 @@ from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import read_edges
 from nora.memory.adapters.query_engine_places import PlaceMark, place_marks
 from nora.memory.adapters.query_engine_ranges import (
+    PAUSE,
     delivery_keys,
     enrichment_keys,
+    next_in_talk,
     occurrence_counts,
+    own_words,
 )
 from nora.memory.adapters.query_engine_rows import _as_of, handoff_note_revoked
 from nora.memory.adapters.query_engine_search import document_scope
@@ -43,6 +48,7 @@ from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.events import PartOfDay, places_from_json
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.matters import stored_day
+from nora.memory.domain.presentations import SETTLED_LIMIT
 from nora.memory.domain.query_engine import ROW_UNAVAILABLE, GraphEdge, GraphRow
 from nora.memory.domain.registration import ITEM_SOURCES
 from nora.memory.domain.retrieval import (
@@ -137,7 +143,7 @@ async def _load_rows(
     documents = await _document_entries(read, base)
     speakers = await _speakers(read, base)
     added = {**await _deed_details(read, base), **await sighted_people(read, base)}
-    rows = []
+    rows, came_of = [], await _came_of(read, base)
     withheld = clock_projection() if read._time.event_ceiling is not None else None
     for row in base.values():
         graph_id, image = row.graph_id, row.image or {}
@@ -217,10 +223,94 @@ async def _load_rows(
                 references=refs,
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
-                source_rooms=_source_rooms(image),
+                source_rooms=_source_rooms(image), came_of=came_of.get(graph_id, ()),
             )
         )
     return tuple(rows)
+
+
+#: How much is told of one line.
+_LINE_CHARS = 160
+
+
+async def _came_of(
+    read: SqlGraphRead, base: Mapping[str, GraphRow],
+) -> dict[str, tuple[tuple[str | None, str], ...]]:
+    """For a reflection alone: what each settled plan it is shown sent, and what followed."""
+    from nora.infra.sql.record_store import reaction_states
+
+    audience, time = read._audience, read._time
+    if audience is None or not (read.context and audience.scope.whole_unit):
+        return {}
+    ended = sorted((row.ended_at, key) for key, row in base.items() if (
+        row.kind == "intention" and row.state == "ended" and row.ended_at))[-SETTLED_LIMIT:]
+    if not ended:
+        return {}
+    # A plan may have ended as a new version of the one that was carried out.
+    plans = {id_: key for _, key in ended for id_ in (base[key].replaces, key) if id_}
+    until = min(time.clock, time.event_ceiling or time.system_at or time.clock)
+    try:
+        async with read._conn.begin_nested():
+            found = await own_words(read._conn, read.unit, tuple(plans), tuple(sorted(
+                audience.scope.search_rooms or ())), until)
+            emoji = await reaction_states(read._conn, sorted({row.id for row in found}),
+                                          before_ms=int(until.timestamp() * 1000))
+        opened = await _linked_rows(read, tuple(dict.fromkeys(
+            key for row in found for key in (row.word, None if row.gone else row.line)
+            if key)), references=True)
+        rows = {row.graph_id: row for row in opened if row.state == "live" and row.image
+                and row.exposure == "external" and not row.image.get("edit_withheld")}
+    except (sa.exc.SQLAlchemyError, RetrievalUnavailableError):
+        return {key: ((None, "What came of it could not be read"),) for _, key in ended}
+    told: dict[str, tuple[tuple[str | None, str], ...]] = defaultdict(tuple)
+    keys = audience.scope.room_keys
+    for native, same in groupby(found, key=lambda row: row.id):
+        lines = tuple(same)
+        plan, room = plans[lines[0].plan], keys.get(lines[0].origin_room, "")
+        sent = "Sent" if room == keys.get(base[plan].origin_room or "") else (
+            f"Sent in {room_handle(room)}")
+        put = emoji[native].bounded_label(_LINE_CHARS) if native in emoji else None
+        told[plan] += tuple(_followed(
+            sent, lines, rows, put, until.astimezone(time.clock.tzinfo)))
+    return told
+
+
+def _followed(
+    sent: str, lines: tuple[Any, ...], rows: Mapping[str, GraphRow], emoji: str | None,
+    until: datetime,
+) -> Iterator[tuple[str | None, str]]:
+    """One word of Nora's and what followed, each as what it is, or that it could not be read."""
+    def said(label: str, key: str, at: datetime | None) -> tuple[str | None, str]:
+        label += f" at {evidence_time(at, until)}" if at else ""
+        if key not in rows:
+            return None, f"{label}: could not be read"
+        image = cast(Mapping[str, Any], rows[key].image)
+        who = "" if image["is_nora"] else (
+            f", {image['person_id'] or sender_handle(image['sender_id'])}")
+        # No message can end its own quotation and go on as somebody else.
+        words = str(image.get("current_body", image["body"]) or "").replace("“", '"')
+        words = clip(words.replace("”", '"'), _LINE_CHARS)
+        return key, f"{label}{who} {key} {f'“{words}”' if words else 'without words'}"
+
+    end, talk = lines[0].at, {line.line for line in next_in_talk(lines)}
+    nobody = not emoji and not any(line.quotes for line in lines)
+    silence = None, "Nobody quoted it, put an emoji on it or went on in that talk"
+    yield said(sent, lines[0].word, end)
+    if emoji:
+        yield None, f"Emoji on it {emoji}"
+    for line in lines:
+        near = line.line in talk
+        # What is said later in the room is told only where the talk itself ended with the word.
+        if line.line is None or not (line.quotes or near or nobody):
+            continue
+        if nobody and not near:
+            yield silence
+        nobody = False
+        yield said("Quoting it" if line.quotes else "Then you said" if line.is_nora
+                   else "Next in that talk" if near else "Next in that room",
+                   line.line, None if near else line.line_at)
+    if nobody and until - end > PAUSE:
+        yield silence
 
 
 async def _occurrence_deliveries(

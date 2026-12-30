@@ -40,6 +40,8 @@ from nora.domain.management import ScopeKind as AccessScopeKind
 from nora.domain.media import MediaBlob, MediaRef, SentFile, label_for, render_placeholder
 from nora.domain.models import NormalizedMessage, Quote
 from nora.domain.prompt import contains_source_span
+from nora.domain.values import now_utc
+from nora.domain.values import parse_uuid as _parse_uuid
 
 log = logging.getLogger("nora.conversation.portal_message")
 
@@ -47,10 +49,6 @@ _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 _SOURCE = "intake.messages"
 
 Answer = OperationAnswer[PortalMessageRecord]
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class _NotHers(Exception):  # noqa: N818 — becomes the one `rejected` answer
@@ -91,13 +89,6 @@ def _with_files(
                    media=tuple(refs), media_blobs=tuple(reads))
 
 
-def _parse_uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
-
-
 class PortalMessages:
     """Record a person's message once per operation id, with the turn it is owed, and read it
     back. Nora stamps the room, the sender and the time; the request says only the text."""
@@ -109,7 +100,7 @@ class PortalMessages:
         access: DirectAccess,
         primary_unit: Callable[[], str | None],
         answered: bool,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
         transcript: TranscriptRows | None = None,
         screen: TextScreen | None = None,
         files: SentFiles | None = None,

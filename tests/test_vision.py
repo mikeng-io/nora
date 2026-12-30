@@ -712,7 +712,7 @@ async def test_the_client_built_by_composition_sends_the_session_header(mimo, mo
     every request, and static `headers` must ride alongside it."""
     from nora.app.composition_media import _direct_describer_clients
     from nora.config import Config, MediaConfig
-    from nora.config_models import ProviderConfig
+    from nora.config.models import ProviderConfig
 
     monkeypatch.setenv("MEDIA_EP_KEY", "ep-key")
     cfg = Config.model_construct(
@@ -827,7 +827,7 @@ async def test_a_direct_lane_with_no_key_sends_nothing_anywhere(mimo, monkeypatc
     through that provider — `unavailable`, and ZERO requests reach the default client."""
     from nora.app.composition_media import _direct_describer_clients
     from nora.config import Config, MediaConfig
-    from nora.config_models import ProviderConfig
+    from nora.config.models import ProviderConfig
 
     monkeypatch.delenv("MEDIA_EP_KEY", raising=False)
     cfg = Config.model_construct(

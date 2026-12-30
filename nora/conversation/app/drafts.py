@@ -36,6 +36,8 @@ from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict, room_scope_id
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
+from nora.domain.values import now_utc
+from nora.domain.values import parse_uuid as _uuid
 
 log = logging.getLogger("nora.conversation.drafts")
 
@@ -63,10 +65,6 @@ class ViewerRooms(Protocol):
 ViewerAccess = Callable[[str], Awaitable[ViewerRooms | CheckResult]]
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class ShownDraft:
     """A draft as its asker sees it: the room by id and name only while they may view it, and no
@@ -90,13 +88,6 @@ class Approval:
     reason: ApprovalRejection | None
     state: DraftState | None
     recorded_at: datetime
-
-
-def _uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
 
 
 def encode_draft_cursor(draft: Draft) -> str:
@@ -136,7 +127,7 @@ class DraftReads:
         self, *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess,
         screen: TextScreen, room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._drafts = drafts
         self._access = access
@@ -212,7 +203,7 @@ class Approvals:
 
     def __init__(
         self, *, drafts: Drafts, access: DirectAccess, screen: TextScreen, sent: bool,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._drafts = drafts
         self._access = access

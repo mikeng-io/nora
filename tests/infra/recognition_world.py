@@ -47,8 +47,9 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeBlobStore
 from nora.testing.faces import FakeFaceFinder
-from nora.testing.fakes import FakeMediaInterpreter, FakeRosterSource
+from nora.testing.media import FakeMediaInterpreter
 from nora.testing.query_embedder import FakeQueryEmbedder
+from nora.testing.records import FakeRosterSource
 from nora.testing.room_slots import FakeRoomSlots
 from tests.unit.face_fixtures import Album
 

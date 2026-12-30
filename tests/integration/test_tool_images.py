@@ -1,3 +1,9 @@
+from nora.agent.tool_deps import (
+    MediaDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
@@ -48,15 +54,33 @@ class _ImageGenerator:
         return self.result
 
 
-def _with_image_tools(wiring, *, generator=None, refs_allowed=False,
-                      media_store=None, blob_store=None):
-    return {tool.tool_name: tool for tool in build_tools(
-        store=wiring["store"], conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"],
-        image_generator=generator, image_refs_allowed=refs_allowed,
-        media_store=media_store, blob_store=blob_store,
-    )}
+def _with_image_tools(
+    wiring, *, generator=None, refs_allowed=False, media_store=None, blob_store=None
+):
+    return {
+        tool.tool_name: tool
+        for tool in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=wiring["store"],
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=wiring["persons"],
+                    deliverer=wiring["deliverer"],
+                    metrics=wiring["metrics"],
+                    room=wiring["room"],
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        image_generator=generator,
+                        image_refs_allowed=refs_allowed,
+                        media_store=media_store,
+                        blob_store=blob_store,
+                    ),
+                ),
+            ),
+        )
+    }
 
 
 async def test_image_create_wiring_gap_is_unavailable(wiring):
@@ -352,9 +376,23 @@ async def test_every_non_ok_image_create_status_carries_a_note(wiring):
         "unavailable/unhosted": (_with_image_tools(wiring, generator=_ImageGenerator(
             result=ImageResult(status="ok", artifact="data:image/png;base64,AA==",
                                provider="xai"))), {}),
-        "held_for_review": (_tools_over(wiring, held, image_generator=_ImageGenerator()), {}),
+        "held_for_review": (
+            _tools_over(
+                wiring, held,
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(image_generator=_ImageGenerator()),
+                ),
+            ),
+            {},
+        ),
         "unavailable/not_sent": (
-            _tools_over(wiring, refusing, image_generator=_ImageGenerator()), {},
+            _tools_over(
+                wiring, refusing,
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(image_generator=_ImageGenerator()),
+                ),
+            ),
+            {},
         ),
     }
     for reason in ("quota", "auth", "rate_limited", "down", "other"):
@@ -429,9 +467,23 @@ async def test_every_non_ok_media_library_status_carries_a_note(wiring):
         "unavailable/no_bytes": (
             _with_image_tools(wiring, media_store=one, blob_store=FakeBlobStore()), "aabbcc"),
         "held_for_review": (
-            _tools_over(wiring, held, media_store=one, blob_store=full), "aabbcc"),
+            _tools_over(
+                wiring, held,
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(media_store=one, blob_store=full),
+                ),
+            ),
+            "aabbcc",
+        ),
         "unavailable/not_sent": (
-            _tools_over(wiring, refusing, media_store=one, blob_store=full), "aabbcc"),
+            _tools_over(
+                wiring, refusing,
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(media_store=one, blob_store=full),
+                ),
+            ),
+            "aabbcc",
+        ),
     }
     for case, (tools, handle) in send_cases.items():
         _assert_noted(case, await _call(tools["message_send"], media=handle), case.split("/")[0])

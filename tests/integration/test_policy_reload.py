@@ -8,7 +8,7 @@ import pytest
 
 from nora.analytics.composition import build_rollup
 from nora.app.composition import build_dependencies
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
 from nora.obs.metrics import Metrics
@@ -27,7 +27,7 @@ def room(room_id, label):
 
 @pytest.fixture
 async def running(cfg, monkeypatch):
-    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.POLL_SECONDS", 0.01)
     deps = await build_dependencies(cfg)
     try:
         yield deps
@@ -104,7 +104,7 @@ async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
     from nora.app.audience import audience_at
     from nora.infra.sql import create_sql_engine
 
-    monkeypatch.setattr("nora.config_reload.BOOT_RETRY_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.BOOT_RETRY_SECONDS", 0.01)
     boot = tmp_path / "config.toml"
     boot.write_text("# booted\n")
     booted_config, booted_policy = boot.read_bytes(), cfg.policy_file.read_text()
@@ -117,7 +117,7 @@ async def test_the_agent_serves_nothing_until_its_boot_revisions_are_recorded(
         async with engine.begin() as conn:
             await conn.execute(sa.text(
                 "ALTER TABLE config_revision RENAME TO config_revision_away"))
-        caplog.set_level(logging.ERROR, logger="nora.config_reload")
+        caplog.set_level(logging.ERROR, logger="nora.config.reload")
         starting = asyncio.ensure_future(build_dependencies(
             cfg, boot_config=(boot, booted_config)))
         async with asyncio.timeout(10):
@@ -275,7 +275,7 @@ async def test_a_reload_carrying_an_unknown_identity_table_is_refused_without_ch
 
 
 async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(cfg, monkeypatch):
-    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.POLL_SECONDS", 0.01)
     monkeypatch.setenv("LIFE360_AUTH_TOKEN", "synthetic-token")
     identity = (
         '[persons.miles]\nname = "Miles"\n'
@@ -317,7 +317,7 @@ async def test_presence_and_analytics_recompute_their_identity_and_room_scopes(c
 
 
 async def test_removing_the_last_room_keeps_its_declared_unit(cfg, monkeypatch):
-    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.POLL_SECONDS", 0.01)
     declarations = (
         'default = "deny"\n[units.nora]\n'
         '[units.work]\n'
@@ -350,7 +350,7 @@ primary = false
 
 @pytest.mark.parametrize("change", ["marked unit", "first private listing"])
 async def test_a_change_in_effective_primary_refuses_the_whole_policy(cfg, monkeypatch, change):
-    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.POLL_SECONDS", 0.01)
     original = room("g1", "First")
     if change == "marked unit":
         original += _PRIMARY_UNITS
@@ -377,7 +377,7 @@ async def test_a_change_in_effective_primary_refuses_the_whole_policy(cfg, monke
 
 
 async def test_direct_tools_and_listings_reload_without_moving_primary(cfg, monkeypatch):
-    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.POLL_SECONDS", 0.01)
     original = room("g1", "First") + _PRIMARY_UNITS
     cfg.policy_file.write_text(original)
     deps = await build_dependencies(cfg)
@@ -401,7 +401,7 @@ async def test_direct_tools_and_listings_reload_without_moving_primary(cfg, monk
 
 
 async def test_a_second_room_unit_reloads_without_a_primary(cfg, monkeypatch):
-    monkeypatch.setattr("nora.config_reload.POLL_SECONDS", 0.01)
+    monkeypatch.setattr("nora.config.reload.POLL_SECONDS", 0.01)
     deps = await build_dependencies(cfg)
     try:
         assert deps.config_reload.policy.registry.primary_unit() is None

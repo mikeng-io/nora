@@ -3,7 +3,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { api, read } from "../api/client";
 import { sampled } from "../api/demo";
-import type { Act } from "../api/proposed";
+import type { Act } from "../api/types";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { talk } from "../conversation/state";

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { LngLat, Person } from "../api/proposed";
+import type { LngLat, Person } from "../api/types";
 import { cameraFor, lngLat, merc } from "../map/frame";
 import { nowMs } from "../now";
 import { onPaper, useDark } from "../shell/dark";
@@ -36,7 +36,7 @@ const quarterHour = (ms: number) => Math.round(ms / 900_000) * 900_000;
 
 /** A still of the city with people or a pin on it. Tilted, it looks across one place. `foot` is kept clear for words. */
 export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = false, margin = 26, foot = margin, still = false, children, way, none }: Props) {
-  const held = useSteady(now);
+  const held = useHeldPoints(now);
   const points = still ? held : now;
   const box = useRef<HTMLSpanElement>(null);
   const [size, setSize] = useState<[number, number] | null>(null);
@@ -63,7 +63,7 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
     const c = cameraFor(points, size[0], size[1], room, closest, tilt ? 52 : 0, tilt ? -18 : 0);
     const zoom = Math.floor(c.zoom * 20) / 20;
     return { ...c, zoom, y: c.y + (foot - margin) / 2 / (512 * 2 ** zoom) };
-  }, [key, size, closest, tilt, margin, foot]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, size, closest, tilt, margin, foot]);
   // Looking across several places, only the map can say where each one came to lie.
   const leaning = tilt && points.length > 1;
   const asked = leaning ? JSON.stringify([...marks.map((m) => m.at), ...(way?.through ?? [])]) : "[]";
@@ -106,7 +106,7 @@ export function CityPicture({ points: now, marks = [], closest = 15.4, tilt = fa
 }
 
 /** Points that move, kept until one leaves the picture, so it is not taken again at every step. */
-function useSteady(points: LngLat[]): LngLat[] {
+function useHeldPoints(points: LngLat[]): LngLat[] {
   const [held, setHeld] = useState(points);
   const inside = (p: LngLat) => [0, 1].every((i) => {
     const line = held.map((h) => h[i]!);

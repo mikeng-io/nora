@@ -11,6 +11,8 @@ from collections.abc import Callable
 from functools import cache, cached_property
 from typing import NamedTuple
 
+import sqlalchemy as sa
+
 from nora.infra.sql import cognitive_graph_schema, schema
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES
 from tests.architecture.graph_schema_access import require_static_schema_access
@@ -84,7 +86,7 @@ _SQL_TABLE_NAMES = {
     key: value.name
     for module in (schema, cognitive_graph_schema)
     for key, value in vars(module).items()
-    if isinstance(value, schema.sa.Table)
+    if isinstance(value, sa.Table)
 }
 _SQL_REVOCATION = re.compile(r"\bNOT\s+(?:public\.)?nora_graph_revoked\s*\(", re.I)
 _GRAPH_SELECT = {"select", "exists"}

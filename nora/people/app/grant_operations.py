@@ -10,7 +10,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 from uuid import UUID, uuid4
 
@@ -57,6 +57,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.values import now_utc
 from nora.people.app.authentication import list_own_sessions
 from nora.people.app.managed import ManagedServices
 from nora.people.app.managed_ops import _scope_from, end_every_sign_in
@@ -242,16 +243,12 @@ def _refusal_of(outcome: Outcome) -> _Refused:
     return _denied("not_allowed")
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class GrantOperations:
     """Writes and takes back statements for the caller, and reads their record of it back."""
 
     def __init__(
         self, *, services: ManagedServices, sessions: SessionAuthority,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bindings = services.bindings
         self._statements = services.statements

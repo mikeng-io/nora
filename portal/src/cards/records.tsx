@@ -2,7 +2,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, type LinkProps } from "@tanstack/react-router";
 import { ArrowRight, Check, FileText } from "lucide-react";
 import type { ReactNode } from "react";
-import type { MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/types";
 import { q } from "../api/queries";
 import type { CardProps, Props } from "../blocks/blocks";
 import { Options } from "../blocks/Compare";

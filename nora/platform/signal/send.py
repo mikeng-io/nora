@@ -23,6 +23,7 @@ from ...domain.ports import (
 )
 from ...domain.utf16 import utf16_len
 from ..refusal import refused
+from .rpc import SignalRpcClient
 
 log = logging.getLogger("nora.signal.send")
 
@@ -136,18 +137,14 @@ class SignalSender:
         self._attachment_timeout = aiohttp.ClientTimeout(
             total=max(timeout, ATTACHMENT_TIMEOUT_SECONDS),
         )
+        self._rpc_client = SignalRpcClient(base_url, timeout=timeout)
 
     async def _rpc(
         self, payload: Mapping[str, object], client_timeout: aiohttp.ClientTimeout | None,
     ) -> tuple[int, str | None, object]:
         """Return status and retry information, reading the body only on HTTP success."""
-        async with (
-            aiohttp.ClientSession(timeout=client_timeout) as session,
-            session.post(f"{self._base_url}/api/v1/rpc", json=payload) as resp,
-        ):
-            if resp.status != 200:
-                return resp.status, resp.headers.get("Retry-After"), None
-            return resp.status, None, await resp.json()
+        resp = await self._rpc_client.post_raw(payload, client_timeout=client_timeout)
+        return resp.status, resp.retry_after, resp.payload
 
     async def _dm_refusal(self, address: str) -> str | None:
         """The refusal log line for a denied DM, `None` when admitted."""

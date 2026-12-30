@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { ArrowRight, ChevronRight, Hourglass, Plus, SlidersHorizontal, Unplug } from "lucide-react";
 import { useState } from "react";
@@ -12,6 +11,7 @@ import { platformName } from "../shell/people";
 import { onPhone } from "../shell/phone";
 import { DataTable, type Column } from "./DataTable";
 import { Line, Lines } from "./Line";
+import { PanelLink, panelLink } from "./link";
 import { Choice, Is } from "./parts";
 import { addressOfPlace, changes, whyNot } from "./registry";
 import { MANY, named } from "./sort";
@@ -22,7 +22,7 @@ import { p, pn, type Word } from "./words";
 export function StandsThere({ place }: { place: Place }) {
   return place.waiting ? <Is mood="soft" mark={Hourglass}>{p("rooms.is.waiting")}</Is> : place.removed ? <Is mood="soft" mark={Unplug}>{p("rooms.is.removed")}</Is> : place.retired ? <Is mood="soft" mark={Unplug}>{p("rooms.is.gone")}</Is> : <Is mood="ok">{p("rooms.is.here")}</Is>;
 }
-const AddTo = ({ to, name, plain = false }: { to: "new" | "new-group"; name: Word; plain?: boolean }) => <Link to={`/panel/rooms/${to}` as never} {...useOnward()} data-slot="button" className={cn(buttonVariants({ variant: plain ? "ghost" : "outline" }))}><Plus aria-hidden="true" />{p(name)}</Link>;
+const AddTo = ({ to, name, plain = false }: { to: "new" | "new-group"; name: Word; plain?: boolean }) => <PanelLink to={panelLink("rooms", to)} {...useOnward()} data-slot="button" className={cn(buttonVariants({ variant: plain ? "ghost" : "outline" }))}><Plus aria-hidden="true" />{p(name)}</PanelLink>;
 
 /** Whether what she does there holds: not in one that waits for a sign or is no longer there. */
 const does = ({ waiting, retired, settings }: Place) => (!waiting && !retired ? settings : null);
@@ -80,7 +80,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
     <>
       <div className="cp-lead">
         <h2>{p("rooms.all")}</h2>
-        {(can || changes(top)) && <div>{can && unit.kind === "unit" && <Link to={addressOfPlace(unit.id) as never} {...onward} data-slot="button" className={cn(buttonVariants({ variant: "ghost" }))}>{p("rooms.group")}</Link>}{changes(top) && <AddTo to="new-group" name="rooms.addGroup" plain />}{can && here.length > 0 && <AddTo to="new" name="rooms.add" />}</div>}
+        {(can || changes(top)) && <div>{can && unit.kind === "unit" && <PanelLink to={addressOfPlace(unit.id)} {...onward} data-slot="button" className={cn(buttonVariants({ variant: "ghost" }))}>{p("rooms.group")}</PanelLink>}{changes(top) && <AddTo to="new-group" name="rooms.addGroup" plain />}{can && here.length > 0 && <AddTo to="new" name="rooms.add" />}</div>}
       </div>
       {table}
       {whose}
@@ -91,7 +91,7 @@ export function Rooms({ unit, places, every }: { unit: Place; places: Place[]; e
           <ul className="cp-rest">{gone.map((x) => (
             <li key={x.id}>
               <span className="tile"><Brand of={x.platform ?? ""} /></span>
-              <span><Link to={addressOfPlace(x.id) as never} {...onward} className="cp-over">{nameOf(x)}</Link><span className="small soft">{x.kind === "unit" ? p("rooms.kind.unit") : platformName(x.platform ?? "")}</span></span>
+              <span><PanelLink to={addressOfPlace(x.id)} {...onward} className="cp-over">{nameOf(x)}</PanelLink><span className="small soft">{x.kind === "unit" ? p("rooms.kind.unit") : platformName(x.platform ?? "")}</span></span>
               <ArrowRight className="i soft" aria-hidden="true" />
             </li>
           ))}</ul>
@@ -122,7 +122,7 @@ function HowItStands({ place }: { place: Place }) {
 function ServerHead({ server, phone }: { server: Place; phone: boolean }) {
   return (
     <span className="cp-server-head">
-      <Brand of={server.platform ?? ""} /><Link to={addressOfPlace(server.id) as never} {...useOnward()}>{nameOf(server)}{phone && <ChevronRight className="i soft" aria-hidden="true" />}</Link>
+      <Brand of={server.platform ?? ""} /><PanelLink to={addressOfPlace(server.id)} {...useOnward()}>{nameOf(server)}{phone && <ChevronRight className="i soft" aria-hidden="true" />}</PanelLink>
       {isHere(server) && !server.retired ? server.server?.takes_new_channels && <span className="small soft">{p("rooms.set.takes")}</span> : <StandsThere place={server} />}
       {server.listing === "unavailable" && <span className="small danger">{t("manage.notListed")}</span>}
       {server.waiting && <span className="small cp-waits">{p("rooms.waitsShort")}</span>}

@@ -9,7 +9,7 @@ from types import SimpleNamespace
 
 from aiohttp import web
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import Action, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (

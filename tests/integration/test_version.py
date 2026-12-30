@@ -23,6 +23,10 @@ from __future__ import annotations
 import json
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.domain.models import DeliveryStatus
 from nora.infra.version import VersionManifest
 from nora.testing import ScriptedTurn, group_event
@@ -45,7 +49,9 @@ def _registry(tmp_path, payload=None) -> ToolRegistry:
     path = tmp_path / "version.json"
     path.write_text(json.dumps(payload if payload is not None else STAMP),
                     encoding="utf-8")
-    return ToolRegistry(versions=VersionManifest(path))
+    return ToolRegistry(
+            collaborators=ToolCollaborators(runtime=RuntimeDeps(versions=VersionManifest(path))),
+        )
 
 
 def _asks_and_answers(*, which: str | None = None, reply: str) -> list[ScriptedTurn]:
@@ -95,24 +101,27 @@ async def test_asked_what_was_in_an_earlier_version_she_reads_that_one(
 
 
 async def test_an_unstamped_build_reaches_her_as_unavailable_not_as_nothing(
-    harness_factory, tmp_path,
+    harness_factory,
+    tmp_path,
 ):
     """The R-27 half, end to end. The registry is the one the offline pipeline
     builds by default — no stamp anywhere — and what must arrive at the model is
     «I can't check», never «there are no versions»."""
     h = await harness_factory(
         script=_asks_and_answers(reply="唔肯定自己而家咩version"),
-        tool_registry=ToolRegistry(versions=VersionManifest(tmp_path / "none.json")),
+        tool_registry=ToolRegistry(
+            collaborators=ToolCollaborators(
+                runtime=RuntimeDeps(versions=VersionManifest(tmp_path / "none.json"))
+            ),
+        ),
     )
 
     await h.handler.on_event(group_event(body="nora.000 你而家咩version"))
     await h.drain()
 
     assert h.sink.texts == ["唔肯定自己而家咩version"]
-    assert h.metrics.get(
-        "nora_tool_calls_total", tool="version_list", status="unavailable") == 1
-    assert h.metrics.get(
-        "nora_tool_calls_total", tool="version_list", status="nothing_found") == 0
+    assert h.metrics.get("nora_tool_calls_total", tool="version_list", status="unavailable") == 1
+    assert h.metrics.get("nora_tool_calls_total", tool="version_list", status="nothing_found") == 0
 
 
 async def test_an_unrecorded_version_is_nothing_found_end_to_end(

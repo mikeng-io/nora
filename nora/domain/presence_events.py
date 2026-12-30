@@ -8,13 +8,13 @@ episode emits nothing new.
 
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal, get_args
+from typing import Literal
 
 from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS, Stay, Trip
-from nora.domain.rollup import HealthRow, polls_healthy
+from nora.domain.rollup import HealthRow
+from nora.domain.rollup_response import polls_healthy
 
 PresenceEventKind = Literal["stay_began", "stay_ended", "trip_began", "trip_ended"]
-PRESENCE_EVENT_KINDS: tuple[str, ...] = get_args(PresenceEventKind)
 #: The fixes the fold admits, and so the only fixes that can open or close an episode.
 ADMITTED_FIX_ACCURACY_M = 100.0
 ADMITTED_FIX_WIRE_STATE = "live"

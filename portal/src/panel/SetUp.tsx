@@ -15,6 +15,7 @@ import { useChange } from "./change";
 import { Connect } from "./Connection";
 import { useConnections, type Asking as Told } from "./connected";
 import { nameOfWay, whereKeys } from "./Connections";
+import { PanelLink, panelLink } from "./link";
 import type { PageName } from "./names";
 import { NoneYet } from "./FirstAccount";
 import { Brought, OwnAccount } from "./OwnAccount";
@@ -61,10 +62,10 @@ export function SetUp({ steps: all, item: named, told, pages, places }: { steps:
             <li key={id} data-state={state} data-open={on || undefined} aria-current={on ? "step" : undefined}>
               <div className="cp-step">
                 <span>
-                  {state === "done" ? <b>{p(`step.${id}`)}</b> : <Link ref={on ? head : undefined} to={addressOfStep(id) as never} replace={on} onClick={() => setOver(null)} className="cp-over">{p(`step.${id}`)}</Link>}
+                  {state === "done" ? <b>{p(`step.${id}`)}</b> : <PanelLink ref={on ? head : undefined} to={addressOfStep(id)} replace={on} onClick={() => setOver(null)} className="cp-over">{p(`step.${id}`)}</PanelLink>}
                   {state !== "done" && <span className="small soft">{aboutStep(one)}</span>}
                 </span>
-                {state === "done" && page && pages.includes(page[0].slice("/panel/".length) as PageName) && <Link to={page[0] as never} className="cp-go">{page[1]()}<ArrowRight className="i" aria-hidden="true" /></Link>}
+                {state === "done" && page && pages.includes(page[0].slice("/panel/".length) as PageName) && <PanelLink to={page[0]} className="cp-go">{page[1]()}<ArrowRight className="i" aria-hidden="true" /></PanelLink>}
                 {state === "done" ? <Is mood="ok">{p("step.done")}</Is> : state === "open" ? <Is mood="soft" mark={CircleDashed}>{p("step.open")}</Is> : <Is mood="soft" mark={CirclePause}>{p("step.aside")}</Is>}
               </div>
               {on && <Doing key={state} step={open} heard={{ when: read?.when, at, away }} told={told} places={places} account={all.find((s) => s.id === "account")?.state === "done"} />}
@@ -72,7 +73,7 @@ export function SetUp({ steps: all, item: named, told, pages, places }: { steps:
           );
         })}
       </ol>
-      {!left && <p className="cp-onward"><Link to={"/panel" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{p("page.overview")}<ArrowRight className="i" aria-hidden="true" /></Link></p>}
+      {!left && <p className="cp-onward"><PanelLink to={panelLink("overview")} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{p("page.overview")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></p>}
     </>
   );
 }
@@ -91,7 +92,7 @@ function Doing({ step: { id, state, at_host: atHost }, heard, told, places, acco
     group: () => (changes(top) ? <AddGroup first={!units.length} onMade={() => {}} /> : top ? <p className="soft">{whyNot(top)}</p> : null),
     account: () => (keys ? <Account told={told} /> : null),
     own_account: () => (account ? <OwnAccount may={keys} /> : <NoneYet may={keys} />),
-    room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <Link className="cp-go" to={addressOfStep("group") as never}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></Link></span></p>),
+    room: () => (rooms[0] ? <Inside unit={rooms.find((u) => u.primary) ?? rooms[0]} /> : units[0] ? <p className="soft">{whyNot(units[0])}</p> : <p className="note"><span>{p("step.room.noGroup")} <PanelLink className="cp-go" to={addressOfStep("group")}>{p("step.room.toGroup")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></span></p>),
     answer: () => <Answer told={told} may={onIt(places, "manage_settings")} />,
   };
   const work = atHost ? <p className="soft">{p("step.atHost")}</p> : does[id]();
@@ -158,7 +159,7 @@ const Inside = ({ unit }: { unit: Place }) => (
       <li>{p("step.room.1")}</li>
       {unit.words_inside && <li>{p("step.room.2")}<InRoom unit={unit} /></li>}
     </ol>
-    <p className="small soft">{p(unit.words_inside ? "step.room.3" : "step.room.next")} <Link className="cp-go" to={"/panel/rooms/new" as never}>{p("step.room.byId")}<ArrowRight className="i" aria-hidden="true" /></Link></p>
+    <p className="small soft">{p(unit.words_inside ? "step.room.3" : "step.room.next")} <PanelLink className="cp-go" to={panelLink("rooms", "new")}>{p("step.room.byId")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></p>
   </>
 );
 

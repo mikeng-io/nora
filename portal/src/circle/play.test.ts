@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { metres, SILENCE, type Fix } from "./movement";
 import { amid, BEND, MOST, playing, ROUND, start, step, take, usually, type Play } from "./play";
 

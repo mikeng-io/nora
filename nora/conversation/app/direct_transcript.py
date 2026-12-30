@@ -62,6 +62,7 @@ from nora.domain.models import DeliveryStatus
 from nora.domain.prompt import contains_source_span
 from nora.domain.spoken import SpokenState, spoken_state
 from nora.domain.transcript_history import RecordHit
+from nora.domain.values import now_utc
 
 log = logging.getLogger("nora.conversation.direct_transcript")
 
@@ -252,10 +253,6 @@ def decode_message_cursor(token: str) -> _Place:
     return place
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class DirectTranscriptReads:
     """Page one of a person's two direct rooms, newest first: their portal room, or every account
     of theirs as one transcript.
@@ -270,7 +267,7 @@ class DirectTranscriptReads:
         screen: TextScreen,
         turns: OwedTurns | None = None,
         about_names: AboutNames | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
         read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
     ) -> None:
         if read_timeout <= 0:

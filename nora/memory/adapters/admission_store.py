@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import UTC, datetime
 
 import sqlalchemy as sa
@@ -20,6 +20,7 @@ from nora.memory.adapters.condition_sources import ConditionSources
 from nora.memory.adapters.first_hand import repeated
 from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.offer_holder import waits_on_offer
+from nora.memory.adapters.query_engine_ranges import said_next
 from nora.memory.adapters.review_grades import check_grade
 from nora.memory.adapters.skill_reads import skill_deeds, skill_inventory
 from nora.memory.adapters.write_engine import SqlGraphWriteEngine, _lesson_inventory, _serialize
@@ -56,6 +57,13 @@ class SqlAdmissionStore:
 
     async def read(self, unit: str, ids: frozenset[str]) -> Mapping[str, RowFacts]:
         return await self._rows.read(unit, ids)
+
+    async def said_next(self, unit: str, ids: Collection[str]) -> frozenset[str]:
+        try:
+            async with self._engine.connect() as conn:
+                return await said_next(conn, unit, ids)
+        except sa.exc.SQLAlchemyError as exc:
+            raise AdmissionUnavailableError(commit_uncertain=False) from exc
 
     async def repeated(self, context: PassContext, shown: set[str], row: Admitted,
                        rooms: set[str]) -> list[RowFacts]:

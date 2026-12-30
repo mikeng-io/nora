@@ -65,7 +65,8 @@ def _request(op: Any) -> dict[str, Any]:
             "styles": [{"start": s.start, "length": s.length, "style": s.style.upper()}
                        for s in op.styles],
             "preview": None if op.preview is None else op.preview.model_dump(),
-            "attachments": [{"key": a.key, "file_name": a.name, "media_type": a.media_type}
+            "attachments": [{"key": a.key, "file_name": a.name, "media_type": a.media_type,
+                             **({"animated": True} if a.animated else {})}
                             for a in op.attachments],
             "quote": None if quote is None else {
                 "ts": milliseconds(quote.sent_at), "author_id": quote.account,

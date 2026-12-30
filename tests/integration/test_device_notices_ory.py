@@ -15,7 +15,7 @@ import sqlalchemy as sa
 import tomli_w
 
 from nora.__main__ import build_app
-from nora.config_api import NotificationsConfig
+from nora.config.api import NotificationsConfig
 from nora.conversation import SqlNotifiedDevices, WebPush
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.lineage import PORTAL

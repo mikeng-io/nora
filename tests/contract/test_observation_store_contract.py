@@ -20,6 +20,7 @@ import sqlalchemy as sa
 
 from nora.agent.toolkit.observations_as_of import ObservationsAsOf
 from nora.domain.models import EditTarget, NormalizedMessage
+from nora.domain.observation_render import object_handle
 from nora.domain.observations import (
     Coverage,
     MembershipEntry,
@@ -28,7 +29,6 @@ from nora.domain.observations import (
     PollPayload,
     ReactionPayload,
     SourceScope,
-    object_handle,
 )
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.observations import SqlObservationStore
@@ -285,7 +285,7 @@ async def test_a_multi_post_native_id_resolves_through_its_alias(store):
     `find_edited`'s documented alias match."""
     from nora.domain.ports import DeliveryStatus
     from nora.infra.sql.observations import resolve_target_message_id
-    from nora.testing.fakes import FakeRecordStore
+    from nora.testing.records import FakeRecordStore
 
     engine = getattr(store, "_engine", None)
     records = FakeRecordStore() if engine is None else SqlRecordStore(engine)
@@ -491,7 +491,7 @@ async def test_member_standing_states_retain_and_project_currently(store):
     """Member, requested and left rows are ALL retained in the fold; the
     model-facing detail counts only the native active state as current
     members — pending and departed report under their own labels."""
-    from nora.domain.observations import head_detail
+    from nora.domain.observation_detail import head_detail
     await _append(store, _obs(
         kind="membership", object_ref="channel:c1", operation="add",
         subject_ref="u0", payload=MembershipPayload(state="member")), "u1")

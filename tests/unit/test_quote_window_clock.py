@@ -9,7 +9,7 @@ from nora.domain.quote_window import QuoteWindow
 from nora.engagement.context import TranscriptInjection
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 
 # The called turn's instant; the replayed trigger is stamped at it.
 _T = 1_790_000_000_000

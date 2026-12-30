@@ -1,10 +1,8 @@
 """`ChannelDirectory` contract — every implementation answers the same
-three facts about the same guild shape:
+two facts about the same guild shape:
 
 - `guild_channels` names the ROOM channels only (text, announcement,
   forum/media): never a voice/stage channel, never a thread.
-- `parent_channel` names the channel a thread belongs to, `None` for an
-  ordinary channel or an id the directory does not know.
 - `None` means «could not look», never «looked, empty».
 """
 
@@ -156,17 +154,6 @@ class TestGuildCategories:
         assert directory.guild_categories(guild_id="999999999999999999") is None
 
 
-class TestParentChannel:
-    def test_a_thread_names_its_parent_channel(self, directory):
-        assert directory.parent_channel(channel_id=THREAD) == FORUM
-
-    def test_an_ordinary_channel_has_no_parent(self, directory):
-        assert directory.parent_channel(channel_id=TEXT) is None
-
-    def test_an_unknown_id_has_no_parent(self, directory):
-        assert directory.parent_channel(channel_id="999999999999999999") is None
-
-
 def test_a_server_discord_has_not_sent_yet_is_unavailable_not_empty():
     """Between a restarted client's ready and the server's arrival, its cache holds the server
     without channels."""
@@ -184,4 +171,3 @@ def test_a_disconnected_client_answers_unavailable_everywhere():
     directory = ClientChannelDirectory(lambda: None)
 
     assert directory.guild_channels(guild_id=GUILD) is None
-    assert directory.parent_channel(channel_id=TEXT) is None

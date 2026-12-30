@@ -8,7 +8,7 @@ import pytest
 from pydantic import ValidationError
 
 from nora.config import ConfigError, load
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 
 REGION = "ap-southeast-1"
 GATEWAY = f"https://a1b2c3.execute-api.{REGION}.amazonaws.com"

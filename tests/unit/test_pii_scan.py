@@ -545,8 +545,8 @@ def test_the_whole_message_file_is_scanned_comments_and_scissors_included(tmp_pa
     for body in (f"feat: x\n\n# {NAME}\n", f"feat: x\n\n{scissors}\n{NAME}\n"):
         msg = tmp_path / "MSG"
         msg.write_text(body)
-        monkeypatch.setattr(P, "rev_exists", lambda _r: None)
-        monkeypatch.setattr(P, "git", lambda *a, **k: b"")
+        monkeypatch.setattr(P._git_ops, "rev_exists", lambda _r: None)
+        monkeypatch.setattr(P._git_ops, "git", lambda *a, **k: b"")
         rep = P.mode_message(_deny(), str(msg))
         assert "denylist:text" in [f.rule for f in rep.findings], body
 
@@ -758,7 +758,7 @@ def test_compressed_text_chunks_and_archives_are_opened():
 def test_a_decompression_bomb_is_an_error(monkeypatch):
     import gzip
 
-    monkeypatch.setattr(P, "DECODE_MAX", 1000)
+    monkeypatch.setattr(P._normalise, "DECODE_MAX", 1000)
     allow = P.parse_allowlist("binary media/art/* -- test\n")
     fs = _judge(_job(gzip.compress(b"a" * 5000), path="media/art/a.gz"), allow)
     assert [(f.status, f.rule) for f in fs] == [("ERROR", "undecodable-container")]
@@ -929,7 +929,7 @@ def test_a_zip_with_too_many_members_is_an_error(monkeypatch):
     import io
     import zipfile
 
-    monkeypatch.setattr(P, "MAX_MEMBERS", 10)
+    monkeypatch.setattr(P._shapes, "MAX_MEMBERS", 10)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for i in range(20):
@@ -945,7 +945,7 @@ def test_the_expansion_budget_is_shared_across_members(monkeypatch):
     import io
     import zipfile
 
-    monkeypatch.setattr(P, "DECODE_MAX", 50_000)
+    monkeypatch.setattr(P._normalise, "DECODE_MAX", 50_000)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         for i in range(4):
@@ -958,7 +958,7 @@ def test_the_expansion_budget_is_shared_across_members(monkeypatch):
 def test_expansion_is_time_boxed(monkeypatch):
     import gzip
 
-    monkeypatch.setattr(P, "DECODE_SECONDS", -1.0)
+    monkeypatch.setattr(P._shapes, "DECODE_SECONDS", -1.0)
     allow = P.parse_allowlist("binary media/art/* -- test\n")
     fs = _judge(_job(gzip.compress(b"x" * 100), path="media/art/a.gz"), allow)
     assert [(f.status, f.rule) for f in fs] == [("ERROR", "undecodable-container")]
@@ -1052,7 +1052,7 @@ def test_a_cutover_baseline_must_be_a_bound_manifest(monkeypatch, tmp_path):
             P.baseline(P.Report(), url)
     f.write_text(good)
     monkeypatch.setenv("NORA_PII_PUSH_BASELINE_SHA256", hashlib.sha256(good.encode()).hexdigest())
-    monkeypatch.setattr(P, "git", lambda *a, **k: b"")
+    monkeypatch.setattr(P._git_ops, "git", lambda *a, **k: b"")
     assert P.baseline(P.Report(), url) == set()
     for pin in ("", "0" * 64, hashlib.sha256(b"other").hexdigest()[:16]):
         monkeypatch.setenv("NORA_PII_PUSH_BASELINE_SHA256", pin)
@@ -1331,7 +1331,7 @@ def test_an_over_budget_container_is_still_read_for_the_denylist(monkeypatch):
     import io
     import zipfile
 
-    monkeypatch.setattr(P, "DECODE_MAX", 16)
+    monkeypatch.setattr(P._normalise, "DECODE_MAX", 16)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_STORED) as zf:
         zf.writestr("notes.txt", f"owner {NAME}\n" * 4)

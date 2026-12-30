@@ -10,10 +10,10 @@ from typing import get_args
 import pytest
 import tomlkit
 
-from nora import config_settings
 from nora.config import ConfigError, load
-from nora.config_settings import SETTINGS, Setting, build, in_two_places, read_file
-from nora.config_settings_words import RULES, WORDS, Language
+from nora.config import settings as config_settings
+from nora.config.settings import SETTINGS, Setting, build, in_two_places, read_file
+from nora.config.settings_words import RULES, WORDS, Language
 
 
 def _held_in_database(path: Path, *taken_out: str) -> None:
@@ -249,9 +249,11 @@ def test_a_key_at_its_default_in_the_file_is_no_second_place(example_config_path
 
 def test_each_rule_told_in_our_words_is_one_that_the_code_still_has():
     """By the words the rule itself uses: one that was reworded would be told to nobody."""
-    root = Path(config_settings.__file__).parent
+    root = Path(config_settings.__file__).parents[1]
     source = "".join(path.read_text("utf-8") for path in (
-        root / "config.py", root / "config_models.py", root / "agent/bedrock_models.py"))
+        *(p for p in sorted((root / "config").glob("*.py")) if p.name != "settings_words.py"),
+        root / "agent/bedrock_models.py",
+    ))
     for _, told in RULES:
         assert set(told) == set(get_args(Language)) and all(told.values())
         assert len(set(told.values())) == len(told)  # each in its own language
@@ -267,7 +269,7 @@ def test_every_number_has_a_most_that_a_person_could_mean():
 def test_each_setting_names_the_other_processes_whose_work_goes_by_it():
     """By where the collectors' own code reads one. What the public door serves by one is named by
     hand: it reads most of them only to show what she has."""
-    root = Path(config_settings.__file__).parent
+    root = Path(config_settings.__file__).parents[1]
     for area, reader in (("presence", "position_collector"), ("analytics", None)):
         code = "".join(path.read_text("utf-8") for path in (root / area).glob("*.py"))
         found = {name for name in SETTINGS

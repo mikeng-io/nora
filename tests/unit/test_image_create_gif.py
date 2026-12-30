@@ -10,6 +10,12 @@ from __future__ import annotations
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.ports import ImageResult
 from nora.obs.metrics import Metrics
@@ -54,12 +60,30 @@ def persons(tmp_path):
 
 def _tool(persons, generator, deliverer):
     specs = build_tool_specs(
-        store=FakeRecordStore(), conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=deliverer, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="g",
-                  roster_source=FakeRosterSource(groups={}), persons=persons),
-        image_generator=generator, image_refs_allowed=False,
-        media_store=FakeMediaObjectStore([]), blob_store=FakeBlobStore(),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=FakeRecordStore(),
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=deliverer,
+                metrics=Metrics(),
+                room=Room(
+                    platform="signal",
+                    conversation_id="g",
+                    roster_source=FakeRosterSource(groups={}),
+                    persons=persons,
+                ),
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(
+                    image_generator=generator,
+                    image_refs_allowed=False,
+                    media_store=FakeMediaObjectStore([]),
+                    blob_store=FakeBlobStore(),
+                ),
+            ),
+        ),
     )
     return next(s for s in specs if s.name == "image_create").call
 

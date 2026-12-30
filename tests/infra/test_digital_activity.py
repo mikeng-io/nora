@@ -12,6 +12,14 @@ from nora import memory
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.app.activity import DigitalActivity
 from nora.app.wake_floor import WakeRoomFloor
@@ -120,18 +128,24 @@ class World:
             ),
         )
         specs = build_tool_specs(
-            store=None,
-            conversation_id=key,
-            supplied_unit=unit,
-            conversation_type="dm" if key == DIRECT else "group",
-            persons=self.persons,
-            metrics=Metrics(),
-            room=room,
-            rooms=SimpleNamespace(activity=self.service),
-            graph_retrieval=self.graph_tools,
-            deliverer=None,
-            clock=lambda: self.now,
-        )
+                    deps=ToolDeps(
+                        turn=TurnDeps(
+                            store=None,
+                            conversation_id=key,
+                            supplied_unit=unit,
+                            conversation_type="dm" if key == DIRECT else "group",
+                            persons=self.persons,
+                            metrics=Metrics(),
+                            room=room,
+                            deliverer=None,
+                        ),
+                        collaborators=ToolCollaborators(
+                            memory=MemoryDeps(graph_retrieval=self.graph_tools),
+                            conversation=ConversationDeps(rooms=SimpleNamespace(activity=self.service)),
+                            runtime=RuntimeDeps(clock=lambda: self.now),
+                        ),
+                    ),
+                )
         return {s.name: s.call for s in specs}, room
 
     async def rows(self, table, *where):

@@ -37,7 +37,7 @@ export function Passage({ graph, scene, onScene }: { graph: Graph; scene: () => 
       word.current.textContent = label(day);
     });
     return () => onScene(null);
-  }, [graph, onScene]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [graph, onScene]);
 
   // How much was said and done from day to day, as a line one can see the busy times by, and the months under it.
   const line = useMemo(() => {

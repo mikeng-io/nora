@@ -4,13 +4,13 @@ only a document of the portal room itself, since no other room's crosses into it
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable, Iterable, Mapping
-from uuid import UUID
 
 from nora.agent.egress import released
 from nora.domain.asked_about import AboutReference, AskedAbout, short_name
 from nora.domain.documents import DocumentStore, DocumentSummary, RoomKey, may_read
 from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult
+from nora.domain.values import parse_uuid as _uuid
 
 #: The rooms that name a person; a `CheckResult` when that could not be asked.
 NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
@@ -70,10 +70,3 @@ class AskedAboutDocuments:
 
 def _belongs(summary: DocumentSummary, viewer: str, room: str) -> bool:
     return summary.platform == PORTAL and summary.conversation_id in (room, viewer)
-
-
-def _uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None

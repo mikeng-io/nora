@@ -12,7 +12,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 from typing import Literal, get_args
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -35,6 +35,7 @@ from nora.domain.managed import (
     OutcomeStatus,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.authentication import list_own_sessions, live_client_sign_ins
 from nora.people.app.registry_stage import Effects
 from nora.people.domain.first_account import ClaimedFrom
@@ -111,10 +112,6 @@ class ManagementOperation:
     effects: Effects | None = None
     #: None where nothing was recorded for this request.
     recorded_at: datetime | None = None
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def journal_id(actor: str, operation_id: UUID) -> str:
@@ -197,7 +194,7 @@ class SessionOperations:
         bindings: BindingStore,
         sessions: SessionAuthority,
         issuer: Issuer | None = None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._bindings = bindings
         self._sessions = sessions

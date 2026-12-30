@@ -18,7 +18,7 @@ import { Proofs } from "./Proofs";
 import { References } from "./References";
 import { Rings, RingsUnread } from "./Rings";
 import { Button } from "@portal/ui/button";
-import { Switch } from "@portal/ui/switch";
+import { Switch } from "../shell/Switch";
 
 /** What is yours to control: where Nora knows you, how you get in, and what she may do. What has no route yet is drawn from the sample alone. */
 export function Control() {
@@ -151,7 +151,7 @@ function SocialReading() {
       {({ state }) => (
         <>
           <Row mark={<Globe className="i" aria-hidden="true" />} id="c-social" name={t("you.social")} line={t(state ? "you.socialNote" : "you.socialUnknown")}>
-            {state ? <Switch nativeButton render={<button type="button" />} aria-labelledby="c-social" checked={state === "on"} disabled={busy} onCheckedChange={(to) => void turn(to ? "on" : "off")} />
+            {state ? <Switch aria-labelledby="c-social" checked={state === "on"} disabled={busy} onCheckedChange={(to) => void turn(to ? "on" : "off")} />
               : <Button variant="outline" size="sm" aria-describedby="c-social" disabled={busy} onClick={() => void turn("off")}>{t("you.recognition.offConfirm")}</Button>}
           </Row>
           {failure}
@@ -191,7 +191,7 @@ function Recognition() {
           <Row mark={<ScanFace className="i" aria-hidden="true" />} id="c-recognition" name={t("you.recognition")}
             line={<>{t(`you.recognition.${state}`)}{named(state) && chats && <> {t("faces.chats")}</>}{everywhere === false && <> {t("faces.partly")}</>}{state === "on" && since && Date.now() - Date.parse(since) < DAY && <> {t("faces.afterYes")}</>}</>}
           >
-            {(named(state) || state === "off") && <Switch nativeButton render={<button type="button" />} ref={lever} aria-labelledby="c-recognition" checked={named(state)} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
+            {(named(state) || state === "off") && <Switch ref={lever} aria-labelledby="c-recognition" checked={named(state)} disabled={busy || asked} onCheckedChange={(to) => (to ? void turn("on") : setAsked(true))} />}
           </Row>
           {state === "unanswered" && <div className="faceq"><h3 id="faces-q">{t("faces.title")}</h3><FaceAnswers by="faces-q" busy={busy} chats={chats} Answer={Choice} onAnswer={(to) => void turn(to).then(() => requestAnimationFrame(() => settle(lever.current)))} /></div>}
           {everywhere === false && <Button variant="outline" size="sm" aria-describedby="c-recognition" disabled={busy} onClick={() => void turn("on")}>{t("faces.yesThere")}</Button>}

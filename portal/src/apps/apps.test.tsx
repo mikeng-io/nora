@@ -68,3 +68,8 @@ test.each([["names none", []], ["cannot be asked", null]])("where the installati
   await sees(() => expect(menu()).toContain("Music"));
   expect(box.querySelectorAll(".rail a[target]")).toHaveLength(0);
 });
+
+test("apps with non-HTTPS or script URLs are withheld from the menu", async () => {
+  await open([GAME, { name: "Unsafe", url: "javascript:alert(1)" }, { name: "Plain", url: "http://plain.example/" }]);
+  await sees(() => expect([...box.querySelectorAll<HTMLAnchorElement>(".rail a.nav[target]")].map((a) => a.href)).toEqual([GAME.url]));
+});

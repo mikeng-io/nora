@@ -7,6 +7,7 @@ import { isHere, readable, type Place } from "../api/managed";
 import { q } from "../api/queries";
 import { listed, t, tn } from "../i18n";
 import { Head } from "../panel/parts";
+import { PanelLink, panelLink } from "../panel/link";
 import { Person, Persons } from "../panel/Persons";
 import { p as say } from "../panel/words";
 import { useNames } from "../shell/people";
@@ -69,7 +70,7 @@ export function ManagePage({ view, group, onGroup, ...opened }: { view: "people"
         {tops.length > 1 && <Tops tops={tops} value={top!.id} onChoose={(id) => { kept.set(tops.find((u) => u.id === id)!); onGroup?.(id); }} />}
       </div>}
       {lost && <p className="note" role="status">{t("manage.lost", { place: nameOf(lost) })}</p>}
-      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? (whole ? <div className="cp-empty"><p>{say(view === "rooms" ? "rooms.noGroup" : "people.noGroup")}</p>{changes(whole) && <Link to={"/panel/rooms/new-group" as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{say("rooms.addGroup")}</Link>}</div> : <Nothing>{t("manage.nothing")}</Nothing>) : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
+      <Held read={managed} what={t("read.managed")} many={5} none={t("manage.nothing")}>{() => (!top ? (whole ? <div className="cp-empty"><p>{say(view === "rooms" ? "rooms.noGroup" : "people.noGroup")}</p>{changes(whole) && <PanelLink to={panelLink("rooms", "new-group")} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{say("rooms.addGroup")}</PanelLink>}</div> : <Nothing>{t("manage.nothing")}</Nothing>) : view === "rooms" ? <Rooms key={top.id} unit={top} places={mine} every={places} /> : <People key={top.id} unit={top} places={here} {...opened} />)}</Held>
       {!top && !whole && managed.isSuccess && <p><Link to="/you" data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}>{t("manage.toYou")}</Link></p>}
     </>
   );

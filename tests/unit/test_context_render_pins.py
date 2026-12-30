@@ -5,7 +5,7 @@ from datetime import UTC, datetime
 
 from nora.domain.context_data import TranscriptLine
 from nora.language.context_render import render_clock, transcript_rows
-from nora.testing.fakes import transcript_rows as seed_rows
+from nora.testing.records import transcript_rows as seed_rows
 
 NOW = datetime(2026, 9, 29, 4, 0, tzinfo=UTC)
 

@@ -14,7 +14,7 @@ from aiohttp import ClientSession, TraceConfig, web
 from aiohttp.test_utils import TestServer
 
 from nora.agent.room import Room
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
 from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
@@ -139,24 +139,24 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
             room = Room(platform="signal", conversation_id="generated-location-room",
                 access=services.access, roster_source=FakeRosterSource(groups={
                     "generated-location-room": (frozenset({"+85290000140"}),)}))
-            deps = replace(location.deps, room=room, persons=services.access.persons_view(),
-                presence_source=SelectedPresenceStore(case.engine, access=services.access))
-            tools = {tool.name: tool.call for tool in build(deps)}
+            def _loc(base, source, **turn_kw):
+                loc = replace(base.collaborators.location, presence_source=source)
+                c = replace(base.collaborators, location=loc)
+                return replace(base, turn=replace(base.turn, **turn_kw), collaborators=c)
 
+            deps = _loc(location.deps, SelectedPresenceStore(case.engine, access=services.access),
+                        room=room, persons=services.access.persons_view())
+            tools = {tool.name: tool.call for tool in build(deps)}
             async def location_read():
                 return await tools["location_read"]("Generated Global Presence")
-
             assert (await measure("where-is-tool", location_read))["status"] == "ok"
             if population == 128:
                 # Provisional regression budget measured at cbc71af — upper bound, not a target.
                 for label, key, bound in (
                         ("first-scoped-read", "SELECT", 2433),
-                        ("first-scoped-read", "kratos:GET", 128),
-                        ("lineage", "SELECT", 2051),
-                        ("lineage", "kratos:GET", 128),
-                        ("lineage", "keto:POST", 128),
-                        ("where-is-tool", "SELECT", 6678),
-                        ("where-is-tool", "kratos:GET", 512)):
+                        ("first-scoped-read", "kratos:GET", 128), ("lineage", "SELECT", 2051),
+                        ("lineage", "kratos:GET", 128), ("lineage", "keto:POST", 128),
+                        ("where-is-tool", "SELECT", 6678), ("where-is-tool", "kratos:GET", 512)):
                     bucket = "sql" if key == "SELECT" else "ory_http"
                     actual = measurements[label][bucket].get(key, 0)
                     assert actual <= bound, (label, key, actual, bound)
@@ -169,8 +169,8 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                     await release.wait()
                     return row
 
-            parked = {tool.name: tool.call for tool in build(replace(deps,
-                presence_source=ParkedFix(case.engine, access=services.access)))}
+            parked = {t.name: t.call for t in build(
+                _loc(deps, ParkedFix(case.engine, access=services.access)))}
 
             async def interrupted():
                 read = asyncio.create_task(parked["location_read"]("Generated Global Presence"))

@@ -2,7 +2,7 @@
 import { nowMs } from "../../now";
 import type { Schemas } from "../client";
 import type { AwaitAccount, CameFrom, ClaimAccount, OfFirst, PutAside, Step } from "../panel";
-import type { Whole } from "../proposed";
+import type { Whole } from "../types";
 import { connections, forgetConnections } from "./connections";
 import { standing } from "./manage";
 import { forgetChanges, record } from "./record";

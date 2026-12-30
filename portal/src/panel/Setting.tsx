@@ -1,4 +1,3 @@
-import { Link } from "@tanstack/react-router";
 import { ArrowRight, Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
@@ -7,11 +6,11 @@ import { Input } from "@portal/ui/input";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "@portal/ui/input-group";
 import { RadioGroup, RadioGroupItem } from "@portal/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
-import { Switch } from "@portal/ui/switch";
 import type { Declared, Setting, Value } from "../api/panel";
-import { language, listed } from "../i18n";
+import { inLanguage, language, listed } from "../i18n";
 import { useOnlyHere } from "../shell/onlyHere";
 import { nameOf } from "../shell/people";
+import { Switch } from "../shell/Switch";
 import { clock } from "../time";
 import { settle } from "../you/keyboard";
 import { Below } from "./Below";
@@ -19,6 +18,7 @@ import type { KeyOf } from "./Behaviour";
 import { useChange } from "./change";
 import type { KeyAt } from "./Connections";
 import { Line } from "./Line";
+import { PanelLink } from "./link";
 import { useOver } from "./over";
 import { counted } from "./parts";
 import { p } from "./words";
@@ -28,10 +28,11 @@ type Words = Declared & { seconds?: boolean };
 /** A setting whose release has no words in this language is called by its own name. */
 export const declared = ({ id, words }: Setting): Words => ({ ...(words[language.get()] ?? { name: id, about: "", choices: {}, unit: null }), seconds: words.en?.unit === "seconds" });
 const SPANS = [["day", 86_400], ["hour", 3_600], ["minute", 60], ["second", 1]] as const;
+const spanFormat = inLanguage((l) => Object.fromEntries(SPANS.map(([unit]) => [unit, new Intl.NumberFormat(l, { style: "unit", unit, unitDisplay: "long" })])) as Record<(typeof SPANS)[number][0], Intl.NumberFormat>);
 /** A length of time that is counted in seconds, in the largest unit that says all of it: 1200 is "20 minutes" and 90 "90 seconds". */
 export function spanned(seconds: number): string {
   const [unit, size] = SPANS.find(([, size]) => seconds >= size && seconds % size === 0) ?? SPANS[3];
-  return new Intl.NumberFormat(language.get(), { style: "unit", unit, unitDisplay: "long" }).format(seconds / size);
+  return spanFormat()[unit].format(seconds / size);
 }
 /** A value as its declaration calls it. */
 export function valued(value: Value, { choices, unit, seconds }: Words): string {
@@ -83,7 +84,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ph
       // Of a provider it is known whose key that is, for its name is what was chosen.
       const of = id.endsWith(".provider") && meant && !meant.back ? String(meant.to) : null;
       const at = keyAt(of && id === "llm.provider" ? `models.${of}` : of);
-      return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} {at === "host" ? p("set.keyAtHost") : at === "others" ? p("set.keyByOthers") : at && <Link className="cp-go" to={at.to as never}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></Link>}</>;
+      return <>{of ? p("set.noKey", { name: valued(of, words) }) : p("set.noKeys")} {at === "host" ? p("set.keyAtHost") : at === "others" ? p("set.keyByOthers") : at && <PanelLink className="cp-go" to={at.to}>{p(of ? "set.toKey" : "set.toKeys")}<ArrowRight className="i" aria-hidden="true" /></PanelLink>}</>;
     }
     return undefined;
   }, true);
@@ -126,7 +127,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ph
           {!drops && <> <span className="soft">{p(readers.length ? "set.everyStart" : applies === "at_once" ? (OF_MODEL.includes(id) ? "set.first" : "set.now") : "set.later")}</span></>}
         </p>
       )}
-      {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at === "host" ? ` ${p("set.keyAtHost")}` : key.at && key.at !== "others" && <> <Link className="cp-go" to={key.at.to as never}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</p>}
+      {key && !says && meant && <p className={key.how === "untold" ? "small soft" : "small danger"}>{p(key.how === "none" ? "set.hasNoKey" : key.how === "paused" ? "set.keyPaused" : "set.keyUntold", { name: valued(meant.to, words) })}{key.at === "host" ? ` ${p("set.keyAtHost")}` : key.at && key.at !== "others" && <> <PanelLink className="cp-go" to={key.at.to}>{p(key.how === "none" ? "set.toKey" : "set.toPaused")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></>}</p>}
       {says}
       {/* What is on its way can't be taken back here. */}
       {!noted && <div>
@@ -139,7 +140,7 @@ export function SettingRow({ setting, all, out = false, sought, keyAt, keyOf, ph
     <li ref={row} hidden={out} data-setting={id}>
       <Line name={words.name} value={(atHost || setting.kind !== "flag") && holds} onOpen={() => sheet.to(id)} says={<><span role="status">{isSaved}</span>{!isSaved && (untaken || (waits && p("set.runsNow", { now: valued(runs!, words) })))}</>}>
         {/* What was chosen here is asked about where it can be read, and counts no sooner. The row says what holds, never what is meant. */}
-        {!atHost && setting.kind === "flag" && <Switch nativeButton render={<button type="button" />} aria-label={words.name} readOnly={busy} checked={value === true} onCheckedChange={(to) => { means(to); sheet.to(id); }} />}
+        {!atHost && setting.kind === "flag" && <Switch aria-label={words.name} readOnly={busy} checked={value === true} onCheckedChange={(to) => { means(to); sheet.to(id); }} />}
       </Line>
       <Below id={id} title={<span id={uid}>{words.name}</span>} sheet={sheet}>
         <form className="cp-change-it" {...form}>
@@ -178,8 +179,8 @@ type Drawn = { setting: Setting; words: Declared; value: Value | null; typed: st
 /** What a value is chosen or typed with, by nothing but the declaration. */
 function Control({ setting: { kind, choices, whole, most }, words, value, typed, labelled, described, invalid, held, keyOf, listed: all = false, onMean }: Drawn): ReactNode {
   const says = { "aria-labelledby": labelled, "aria-describedby": described, "aria-invalid": invalid || undefined };
-  if (kind === "flag" && all) return <label className="cp-way-of cp-turn"><span>{p(value === true ? "set.on" : "set.off")}</span><Switch nativeButton render={<button type="button" />} {...says} readOnly={held} checked={value === true} onCheckedChange={(on) => onMean(on)} /></label>;
-  if (kind === "flag") return <Switch nativeButton render={<button type="button" />} {...says} readOnly={held} checked={value === true} onCheckedChange={(on) => onMean(on)} />;
+  if (kind === "flag" && all) return <label className="cp-way-of cp-turn"><span>{p(value === true ? "set.on" : "set.off")}</span><Switch {...says} readOnly={held} checked={value === true} onCheckedChange={(on) => onMean(on)} /></label>;
+  if (kind === "flag") return <Switch {...says} readOnly={held} checked={value === true} onCheckedChange={(on) => onMean(on)} />;
   if (kind === "number") {
     const field = { ...says, readOnly: held, inputMode: whole ? "numeric" as const : "decimal" as const, autoComplete: "off", value: typed, size: Math.max(2, typed.length, String(most ?? "").length) + 1, onChange: (e: { target: { value: string } }) => onMean(e.target.value.trim() ? Number(e.target.value.replace(",", ".")) : NaN, e.target.value) };
     return <InputGroup className="cp-count"><InputGroupInput {...field} />{words.unit && <InputGroupAddon align="inline-end">{words.unit}</InputGroupAddon>}</InputGroup>;

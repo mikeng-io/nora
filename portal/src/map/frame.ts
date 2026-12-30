@@ -1,4 +1,4 @@
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 
 export const merc = ([lng, lat]: LngLat) => ({ x: (lng + 180) / 360, y: (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2 });
 export const lngLat = (x: number, y: number): LngLat => [x * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI];

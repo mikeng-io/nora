@@ -9,7 +9,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass, replace
 from typing import Any, Literal
 
-from nora.domain.rollup import HealthRow, adapter_up, polls_healthy
+from nora.domain.rollup import HealthRow
+from nora.domain.rollup_response import adapter_up, polls_healthy
 
 CoverageState = Literal["covered", "outage", "unknown"]
 #: `presence_event`: the circle polled around a boundary. `silence`: every source over a

@@ -133,7 +133,8 @@ ENGINE_SQL_OWNERS = (
         for name in ("_presence", "_social", "_watch", "item_keys")
     }
     | {("nora.memory.adapters.query_engine_edges", name)
-       for name in ("adjacent_ids", "adjacent_structure", "read_edges", "successor_keys")}
+       for name in ("_newest_links", "adjacent_ids", "adjacent_structure", "read_edges",
+                    "successor_keys")}
     | {
         ("nora.memory.adapters.query_engine_search", name)
         for name in (
@@ -190,6 +191,9 @@ ENGINE_SQL_OWNERS = (
             "preceding_gathering_ids",
             # Whether a chat that may change hands holds a private word: yes or no alone.
             "private_line_said",
+            # What was sent for a settled plan and what followed: ids, times and rooms alone.
+            "own_words",
+            "said_next",
         )
     }
     | {

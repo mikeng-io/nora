@@ -1,8 +1,8 @@
 import { Check } from "lucide-react";
 import type { ReactNode } from "react";
 import { RadioGroup, RadioGroupItem } from "@portal/ui/radio-group";
-import { Switch } from "@portal/ui/switch";
 import { t } from "../i18n";
+import { Switch } from "../shell/Switch";
 import { Below } from "./Below";
 import { Line } from "./Line";
 import type { Sheet } from "./over";
@@ -17,7 +17,7 @@ export function Placed<T extends string>({ id, name, holds, says, about, sheet, 
   choices?: Means<T>[] | undefined; value?: T | null; onChoose?: (to: T) => void; /** Of what is given or not and nothing between, whether it is, and whether it is meant to be. */ turn?: { is: boolean; meant: boolean } | undefined; onTurn?: (to: boolean) => void; off?: boolean;
   /** What follows from what was chosen, with the way to save it. */ asks: ReactNode;
 }) {
-  const label = `at-${id}`, open = sheet.open === id, flag = (on: boolean, more: object) => <Switch nativeButton render={<button type="button" />} {...more} readOnly={sheet.held} disabled={off} checked={on} onCheckedChange={(to) => { onTurn!(to); if (!open) sheet.to(id); }} />;
+  const label = `at-${id}`, open = sheet.open === id, flag = (on: boolean, more: object) => <Switch {...more} readOnly={sheet.held} disabled={off} checked={on} onCheckedChange={(to) => { onTurn!(to); if (!open) sheet.to(id); }} />;
   return (
     <li data-at={id} style={deep ? { paddingLeft: deep * 16 } : undefined}>
       <Line name={name} onOpen={() => sheet.to(id)} says={<><span role="status" className="cp-said">{saved && <span className="st sent"><Check aria-hidden="true" />{p("do.saved")}</span>}</span>{saved && saved !== true ? saved : says}</>} value={!turn && holds}>{turn && flag(turn.is, { "aria-label": name })}</Line>

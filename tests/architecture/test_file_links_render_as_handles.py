@@ -27,11 +27,8 @@ from pathlib import Path
 import pytest
 
 from nora.domain.blocks import (
-    RowStyle,
     render_elements,
     render_messages,
-    render_row_window,
-    render_rows,
 )
 from nora.domain.models import DeliveryStatus, RowEdit, TranscriptRow
 from tests.architecture.test_media_join_reaches_every_transcript import (
@@ -69,19 +66,6 @@ def _render_messages() -> str:
     )
 
 
-def _render_row_window() -> str:
-    return render_row_window(
-        [_row()], row_id=lambda r: r.id, attrs=lambda r: (("was", r.edit.was),),
-        body=lambda r: r.body,
-    )
-
-
-def _render_rows() -> str:
-    return render_rows(
-        [_row()], style=RowStyle(), speaker=lambda r: "A", body=lambda r: r.body,
-    )
-
-
 def _reaction() -> str:
     from nora.agent.reaction import render_recent
 
@@ -103,7 +87,7 @@ def _bullets() -> str:
 
 
 def _affected_target() -> str:
-    from nora.domain.observations import target_context
+    from nora.domain.observation_render import target_context
 
     return repr(target_context(_row(), deleted=False, author="A"))
 
@@ -138,8 +122,6 @@ def _judge_lifecycle() -> str:
 RENDERERS = {
     "blocks.render_elements": _render_elements,
     "blocks.render_messages": _render_messages,
-    "blocks.render_row_window": _render_row_window,
-    "blocks.render_rows": _render_rows,
     "blocks.render_bullets": _bullets,
     "reaction.render_recent": _reaction,
     "tools._transcript_messages": _tool_result,
@@ -163,7 +145,7 @@ def _leaks(out: str) -> bool:
 def test_affected_target_renders_links_before_its_text_cap():
     from dataclasses import replace
 
-    from nora.domain.observations import target_context
+    from nora.domain.observation_render import target_context
 
     row = replace(_row(), body="x" * 220 + " " + URL,
                   edit=RowEdit(ts=2_000, was="y" * 220 + " " + WAS_URL))
@@ -187,7 +169,6 @@ HAND_BUILT = {
     ("nora/agent/toolkit/transcript.py", "_transcript_messages"):
         "transcript_read / record_query results",
     ("nora/conversation/adapters/tools/record.py", "transcript_search"): "transcript_search hits",
-    ("nora/domain/blocks.py", "render_rows"): "every line renderer",
     ("nora/domain/blocks.py", "render_elements"): "every element renderer",
     ("nora/domain/blocks.py", "render_bullets"): "every Honcho conclusion and card",
     ("evals/rebuilt/grading.py", "bind_evidence"):

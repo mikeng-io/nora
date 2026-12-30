@@ -15,7 +15,7 @@ import time
 from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from aiohttp import web
 
@@ -72,10 +72,8 @@ ReadingState = Literal[
     "starting", "standby", "reading", "called", "unreachable", "token_refused",
     "conflict", "journal_broken", "admission_unavailable",
 ]
-READING_STATES: frozenset[str] = frozenset(get_args(ReadingState))
 
 UpdateOutcome = Literal["captured", "denied", "refused", "uncaptured"]
-UPDATE_OUTCOMES: frozenset[str] = frozenset(get_args(UpdateOutcome))
 
 
 @dataclass(frozen=True)

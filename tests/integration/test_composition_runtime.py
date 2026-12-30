@@ -4,6 +4,7 @@
 
 import base64
 import os
+from dataclasses import replace
 from datetime import UTC, datetime
 from types import SimpleNamespace
 
@@ -237,7 +238,7 @@ async def test_the_instagram_backend_is_composed_with_the_person_index(cfg):
 
     deps = await build_dependencies(override_config(cfg, {"social.instagram.enabled": True}))
     try:
-        router = deps.engagement._tool_registry._social
+        router = deps.engagement._tool_registry._deps.social_web.social_source
         assert isinstance(router, SocialRouter)
         assert isinstance(router._subjects, PersonsSubjectIndex)
         assert set(router._exceptions) == EXCEPTION_ROUTES
@@ -263,10 +264,11 @@ async def test_the_linkedin_tools_get_the_router_only_when_switched_on(cfg, link
     }))
     try:
         registry = deps.engagement._tool_registry
-        assert isinstance(registry._social, SocialRouter)
-        x = registry._social._provider_for(("x", "search"))
+        social = registry._deps.social_web.social_source
+        assert isinstance(social, SocialRouter)
+        x = social._provider_for(("x", "search"))
         assert x is not None
-        assert registry._social._provider_for(("linkedin", "search")) is (
+        assert social._provider_for(("linkedin", "search")) is (
             x if linkedin_on else None
         )
     finally:
@@ -390,9 +392,9 @@ async def test_the_document_tools_reach_the_registry_only_while_documents_are_on
     service, so no turn is offered `document_publish` or `document_read`. A published
     document with nowhere to open it is worse than no tool."""
     off = await build_dependencies(cfg)
-    assert off.engagement._tool_registry._documents is None
+    assert off.engagement._tool_registry._deps.conversation.documents is None
     on = await build_dependencies(override_config(cfg, {"documents.enabled": True}))
-    assert on.engagement._tool_registry._documents is on.document_service
+    assert on.engagement._tool_registry._deps.conversation.documents is on.document_service
 
 
 async def test_the_documents_block_reaches_the_assembler_only_while_documents_are_on(cfg):
@@ -500,7 +502,10 @@ async def test_markdown_identity_reaches_the_live_tools(cfg, tmp_path):
     (tmp_path / "policy.toml").write_text(_HOME_POLICY)
     deps = await build_dependencies(override_config(cfg, {"doctrine.dir": directory}))
     registry = deps.engagement._tool_registry
-    registry._graph_retrieval = StaticTranscriptGraph()
+    registry._deps = replace(
+        registry._deps,
+        memory=replace(registry._deps.memory, graph_retrieval=StaticTranscriptGraph()),
+    )
     own = TranscriptRow(1, "self", "PreviousLabel", 1, "I checked the venue", True,
                         DeliveryStatus.SENT, None)
     tools = {t.name: t.call for t in registry.specs(
@@ -555,7 +560,7 @@ async def test_the_reader_that_marks_arrivals_is_the_one_that_reads_what_is_owed
 @pytest.mark.parametrize("served", [True, False])
 async def test_a_groups_music_is_asked_for_in_a_chat_only_where_its_list_is_served(cfg, served):
     deps = await build_dependencies(override_config(cfg, {"api.public.enabled": served}))
-    assert (deps.engagement._tool_registry._music.group is not None) is served
+    assert (deps.engagement._tool_registry._deps.conversation.music.group is not None) is served
 
 
 @pytest.mark.parametrize("enabled", [False, True])

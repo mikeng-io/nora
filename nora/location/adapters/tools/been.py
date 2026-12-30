@@ -10,10 +10,8 @@ from zoneinfo import ZoneInfo
 from nora.agent.whereis import (
     STALE_AFTER_MS,
 )
-from nora.domain.mobility_forecast import (
-    detect_stay_anomalies,
-    trip_patterns,
-)
+from nora.domain.mobility_habits import trip_patterns
+from nora.domain.mobility_place_forecast import detect_stay_anomalies
 from nora.location.adapters.tools.presence import (
     _make__been_clock,
     _make__been_iso,

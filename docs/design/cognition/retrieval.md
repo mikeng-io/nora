@@ -195,6 +195,9 @@ the read partial.
   order, no weight and nothing of what is found. Where nobody said anything yet, all words weigh alike.
 - **Words and meaning find different things, and both are always asked.** What prefetch starts from
   is joined by rank, so neither takes every place; a search names what meaning alone found as near.
+- **In an answer what is found leaves places for what links lead to**, and each step of a walk leaves some for the next; what
+  one does not use the others get. Each row gives its newest link before any gives its second, whatever their kind, and a message
+  comes as its talk. Every other read takes the nearest first.
 - A search score is not the probability that something is true, and never
   outranks a row's current revision.
 - A claim is returned with the newest items about its subject recorded after

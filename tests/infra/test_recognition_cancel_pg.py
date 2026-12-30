@@ -10,6 +10,12 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.models import PersonRef
 from nora.infra.sql.engine import create_sql_engine
@@ -52,9 +58,21 @@ def _tool(
         platform="signal", conversation_id="room", roster_source=None,
         tagger=PersonRef(sender, name) if sender else None)
     built = build_tools(
-        store=_NullStore(), conversation_id="room", conversation_type="group", persons=None,
-        deliverer=SinkSender(), metrics=metrics or Metrics(), room=room, question="",
-        context_window=40, recognition_off=off)
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=_NullStore(),
+                        conversation_id="room",
+                        conversation_type="group",
+                        persons=None,
+                        deliverer=SinkSender(),
+                        metrics=metrics or Metrics(),
+                        room=room,
+                        question="",
+                        context_window=40,
+                    ),
+                    collaborators=ToolCollaborators(memory=MemoryDeps(recognition_off=off)),
+                ),
+            )
     return {t.tool_name: t for t in built}["recognition_cancel"]
 
 

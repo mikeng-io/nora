@@ -12,6 +12,14 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.mobility import DerivedPlace, Stay
 from nora.obs.metrics import Metrics
@@ -99,15 +107,31 @@ class _FakeMobility:
 def _tool(persons, mobility, *, members=(MILES, GRANT), fail=False, tagger=None,
           metrics=None, with_pat=False, location=True):
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
-        room=_room(persons, members=members, fail=fail, tagger=tagger),
-        presence_circles=(_circle(persons, with_pat=with_pat),),
-        lineage=room_lineage(persons, "g", circles=(_circle(persons, with_pat=with_pat),),
-                             location=location),
-        mobility=mobility,
-        clock=lambda: NOW.astimezone(UTC),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=metrics if metrics is not None else Metrics(),
+                room=_room(persons, members=members, fail=fail, tagger=tagger),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=(_circle(persons, with_pat=with_pat),), mobility=mobility
+                ),
+                memory=MemoryDeps(
+                    lineage=room_lineage(
+                        persons,
+                        "g",
+                        circles=(_circle(persons, with_pat=with_pat),),
+                        location=location,
+                    )
+                ),
+                runtime=RuntimeDeps(clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     return next(s for s in specs if s.name == "routine_read").call
 
@@ -239,22 +263,42 @@ async def test_a_person_known_only_to_a_later_circle_is_still_answered(persons):
     from nora.agent.whereis import Circle
 
     def circle(cid, ids):
-        return Circle(circle_id=cid, person_ids=frozenset(ids),
-                      people=tuple(persons.by_person[i] for i in ids))
+        return Circle(
+            circle_id=cid,
+            person_ids=frozenset(ids),
+            people=tuple(persons.by_person[i] for i in ids),
+        )
 
     circles = (
         circle("A", ("grant_carver", "miles_novak")),
         circle("B", ("grant_carver", "miles_novak", "pat_ho")),
     )
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=circles,
-        lineage=room_lineage(persons, "g", circles=circles,
-                             elsewhere=("grant_carver", "miles_novak", "pat_ho")),
-        mobility=_FakeMobility(stays=_history(6)),
-        clock=lambda: NOW.astimezone(UTC),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=_room(persons, members=(MILES, GRANT)),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=circles, mobility=_FakeMobility(stays=_history(6))
+                ),
+                memory=MemoryDeps(
+                    lineage=room_lineage(
+                        persons,
+                        "g",
+                        circles=circles,
+                        elsewhere=("grant_carver", "miles_novak", "pat_ho"),
+                    )
+                ),
+                runtime=RuntimeDeps(clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     tool = next(s for s in specs if s.name == "routine_read").call
     out = await tool(WEDNESDAY, 22, 6, name="Pat")
@@ -369,12 +413,24 @@ class _FakeFixes:
 
 def _tool_live(persons, mobility, fixes):
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),),
-        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
-        mobility=mobility, clock=lambda: NOW.astimezone(UTC), presence_source=fixes,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=_room(persons, members=(MILES, GRANT)),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=(_circle(persons),), mobility=mobility, presence_source=fixes
+                ),
+                memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(_circle(persons),))),
+                runtime=RuntimeDeps(clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     return next(s for s in specs if s.name == "routine_read").call
 
@@ -694,13 +750,25 @@ async def test_every_answer_calls_an_unsaved_place_by_the_same_words(persons):
                   _stay(first + timedelta(weeks=w), 18.75, 31, HOME))
     ]
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=_room(persons, members=(MILES, GRANT)),
-        presence_circles=(_circle(persons),),
-        lineage=room_lineage(persons, "g", circles=(_circle(persons),)),
-        mobility=_FakeMobility(stays=stays, places=places),
-        clock=lambda: NOW.astimezone(UTC),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id="g",
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=_room(persons, members=(MILES, GRANT)),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_circles=(_circle(persons),),
+                    mobility=_FakeMobility(stays=stays, places=places),
+                ),
+                memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(_circle(persons),))),
+                runtime=RuntimeDeps(clock=lambda: NOW.astimezone(UTC)),
+            ),
+        ),
     )
     tool = next(s for s in specs if s.name == "routine_read").call
     where = await tool(WEDNESDAY, 10, 20, name="Chi")

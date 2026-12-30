@@ -24,7 +24,8 @@ from nora.infra.sql.record_store import SqlRecordStore
 from nora.infra.sql.schema import MESSAGES
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.fakes import FakeAdapter
+from nora.testing.records import FakeRecordStore
 from tests.fakes import RequestThenSend
 from tests.test_doctrine_loader import write
 

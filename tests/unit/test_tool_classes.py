@@ -21,6 +21,14 @@ from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import MUSIC_TOOLS, PASS_CLASSES, ToolScope
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    MediaDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.app.composition_readers import scope_home_rooms
 from nora.app.documents_service import DocumentService, rooms_named
 from nora.app.wake_floor import WakeRoomFloor
@@ -107,13 +115,27 @@ def _surface_names(
     ).admitted
 
 
-def _wired_registry(**extra: Any) -> ToolRegistry:
+def _wired_registry(
+    *, documents: Any = None, unit_for: Any = None, computer_scope_for: Any = None,
+) -> ToolRegistry:
     return ToolRegistry(
-        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
-        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings(),
-        computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
-        computer_exports=FakeComputerExportStore(), computer_admission=object(),
-        browser_manager=object(), blobs=FakeBlobStore(), **extra,
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=FakeSandboxRuntime(),
+                browser=FakeBrowserRunner(),
+                computer_events=FakeComputerEventStore(),
+                computer_settings=ComputerToolSettings(),
+                computer_sessions=FakeComputerSessionStore(),
+                computer_leases=ComputerLeases(),
+                computer_exports=FakeComputerExportStore(),
+                computer_admission=object(),
+                browser_manager=object(),
+                computer_scope_for=computer_scope_for,
+            ),
+            conversation=ConversationDeps(documents=documents),
+            runtime=RuntimeDeps(unit_for=unit_for),
+        ),
     )
 
 
@@ -173,7 +195,9 @@ def test_offered_tool_names_before_and_after_per_pass_kind() -> None:
     assert not proactive.admits("computer_cancel")
 
     # Document writes stay off proactive passes even when documents are wired.
-    with_docs = ToolRegistry(documents=object())
+    with_docs = ToolRegistry(
+                    collaborators=ToolCollaborators(conversation=ConversationDeps(documents=object())),
+                )
     pro_docs = _surface_names(with_docs, platform="signal", fire_turn=True)
     assert not (pro_docs & tools_in_classes("shared_work"))
     assert "document_read" in pro_docs and "document_list" in pro_docs
@@ -505,9 +529,13 @@ async def test_wake_proactive_summary_drops_unpermitted_and_spent_tools() -> Non
         permitted_callers=frozenset({ALICE}), clock=lambda: NOW,
     )
     registry = ToolRegistry(
-        social_actions=executor, documents=object(), image_generator=object(),
-        computer=FakeSandboxRuntime(),
-    )
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(image_generator=object()),
+                    computer=ComputerDeps(computer=FakeSandboxRuntime()),
+                    social_web=SocialWebDeps(social_actions=executor),
+                    conversation=ConversationDeps(documents=object()),
+                ),
+            )
     source = RegistryToolSource(
         registry=registry, store=None, persons=None, metrics=Metrics(),
     )

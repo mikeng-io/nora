@@ -30,6 +30,10 @@ from nora.agent.surface import (
     ToolShelf,
     load_onto,
 )
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
@@ -378,7 +382,9 @@ def test_social_read_is_withheld_until_its_reader_is_wired():
     from nora.agent.registry import ToolRegistry
 
     assert "social_read" in ToolRegistry()._withheld
-    assert "social_read" not in ToolRegistry(social_items=object())._withheld
+    assert "social_read" not in ToolRegistry(
+                                    collaborators=ToolCollaborators(social_web=SocialWebDeps(social_items=object())),
+                                )._withheld
 
 
 # ---- 4. tools resident on one occasion (DEC-256) ---------------------------

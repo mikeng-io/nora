@@ -1,8 +1,6 @@
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
 import { useDeferredValue, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
-import { Switch } from "@portal/ui/switch";
 import { Unserved, type Schemas } from "../api/client";
 import { panel, type DoctrineLayer, type Setting } from "../api/panel";
 import { q } from "../api/queries";
@@ -10,6 +8,7 @@ import { submit } from "../api/submit";
 import { parts, t } from "../i18n";
 import { onPhone } from "../shell/phone";
 import { withProof } from "../shell/proof";
+import { Switch } from "../shell/Switch";
 import { Held, ReadNotice } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { useActHere } from "../you/keyboard";
@@ -17,6 +16,7 @@ import { Below } from "./Below";
 import { useConnections, type Asking } from "./connected";
 import { addressOfWay, whereKeys, type KeyAt } from "./Connections";
 import { Line } from "./Line";
+import { PanelNavigate } from "./link";
 import { useOver } from "./over";
 import { Facts, Head } from "./parts";
 import { addressOfSetting, declared, SettingRow } from "./Setting";
@@ -71,7 +71,7 @@ export function Behaviour({ told, item, may, accounts }: { told: Asking; item?: 
   return (
     <>
       {/* The address of a setting named it by its whole name before. */}
-      {opened?.slug && opened.id === item && <Navigate to={addressOfSetting(opened) as never} search={((was: object) => was) as never} replace viewTransition={false} />}
+      {opened?.slug && opened.id === item && <PanelNavigate to={addressOfSetting(opened)} search={(was) => was} replace viewTransition={false} />}
       <Head title={p("page.behaviour")} lede={p("lede.behaviour")} />
       {all.length > 0 && (
         <Finds label={p("find.setting")} value={find} onFind={(to) => show({ find: to || undefined })} says={sought && pn("find.found", found.length)} />
@@ -108,7 +108,7 @@ function Feature({ feature: { id, on, changed_by: by, changed_at: at }, phone }:
     await Promise.all([q.setup, q.installation].map(({ queryKey }) => client.invalidateQueries({ queryKey })));
   };
   const called = t(`manage.nora.feature.${id}`), note = t(`manage.nora.feature.${id}.note`), since = at && parts([t(on ? "manage.nora.feature.on" : "manage.nora.feature.off", { when: clock(at) }), by?.name && t("manage.change.by", { name: by.name })]);
-  const control = (named: string) => <Switch nativeButton render={<button type="button" />} aria-labelledby={named} checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />;
+  const control = (named: string) => <Switch aria-labelledby={named} checked={on} disabled={busy} onCheckedChange={(to) => void turn(to)} />;
   if (phone) return (
     <>
       <div className="cp-sets"><Line id={name} name={called} onOpen={() => sheet.to(id)}>{control(name)}</Line></div>

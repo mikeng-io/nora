@@ -19,6 +19,7 @@ from nora.domain.ports import ImageGenerator, ImageReference
 from nora.infra.image_gen import build_image_generator
 from nora.infra.image_gen.openai_api_adapter import OpenAIImageGenerator
 from nora.obs.metrics import Metrics
+from tests.builders import gif_bytes, gif_that_stands_still
 
 PNG = b"\x89PNG\r\n\x1a\n" + b"\x00" * 32
 
@@ -88,7 +89,7 @@ async def test_references_use_the_edits_endpoint(api_server):
     ]
 
 
-GIF = b"GIF89a" + b"\x00" * 32
+GIF = gif_bytes("red", "blue", "green")
 
 
 @pytest.mark.parametrize(("asked", "sent"), [(6, 6), (40, 16), (1, 2)])
@@ -113,8 +114,17 @@ async def test_a_stills_only_lane_makes_no_gif_call(api_server, cap):
     assert api["requests"] == []
 
 
-async def test_a_png_where_a_gif_was_asked_is_not_ok(api_server):
-    base, _ = api_server
+@pytest.mark.parametrize("answer", [
+    PNG,
+    b"GIF89a" + b"\x00" * 32,  # the magic alone
+    GIF[:-20],
+    gif_bytes("red"),
+    gif_that_stands_still(),
+], ids=["png", "magic", "cut_short", "one_frame", "equal_frames"])
+async def test_an_answer_that_does_not_move_where_a_gif_was_asked_is_not_ok(api_server, answer):
+    base, api = api_server
+    api["reply"] = lambda req, b: web.json_response(
+        {"data": [{"b64_json": base64.b64encode(answer).decode()}]})
     result = await _gen(base, max_gif_frames=16).generate(prompt="a ball", gif_frames=6)
     assert (result.status, result.reason) == ("unavailable", "bad_response")
 

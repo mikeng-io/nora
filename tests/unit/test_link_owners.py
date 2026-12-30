@@ -25,6 +25,10 @@ from nora.agent.link_owners import (
 )
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    ToolCollaborators,
+)
 from nora.obs.metrics import Metrics
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
 from tests.fakes import SinkSender
@@ -46,13 +50,25 @@ def _built_specs(*, files_wired: bool = True):
     """Production's specs. `files_wired`: an external-files source is wired,
     so `file_fetch` claims shared file links (unwired, it claims none)."""
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=_NoPersons())
-    source = FakeExternalFilesSource(files={
-        "1SynthDocLink000000000000": FakeFile("Plan", parts=("Day one",)),
-    }) if files_wired else None
-    return ToolRegistry(external_files=source).specs(
-        store=_NoStore(), conversation_id="g1", conversation_type="group",
-        persons=_NoPersons(), deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
+    source = (
+        FakeExternalFilesSource(
+            files={
+                "1SynthDocLink000000000000": FakeFile("Plan", parts=("Day one",)),
+            }
+        )
+        if files_wired
+        else None
+    )
+    return ToolRegistry(
+        collaborators=ToolCollaborators(media=MediaDeps(external_files=source))
+    ).specs(
+        store=_NoStore(),
+        conversation_id="g1",
+        conversation_type="group",
+        persons=_NoPersons(),
+        deliverer=SinkSender(),
+        metrics=Metrics(),
+        room=room,
     )
 
 

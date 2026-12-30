@@ -647,17 +647,15 @@ def _tool_wiring(client: TransitClient) -> dict:
     from nora_hk.sources import HkSources
 
     from nora.agent.room import Room
+    from nora.agent.tool_deps import TurnDeps
     from nora.obs.metrics import Metrics
     from nora.persons import Persons
 
-    metrics = Metrics()
-    specs = hk_specs(
-        HkSources(transit=client), conversation_id="g1",
-        persons=Persons(by_person={}, index={}), metrics=metrics,
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
-                  persons=Persons(by_person={}, index={})),
-        question="K73 幾時到", context_window=40,
-    )
+    metrics, persons = Metrics(), Persons(by_person={}, index={})
+    room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons)
+    turn = TurnDeps(store=None, conversation_id="g1", conversation_type="group", persons=persons,
+                    deliverer=None, metrics=metrics, room=room, question="K73 幾時到")
+    specs = hk_specs(HkSources(transit=client), turn=turn)
     return {"transit_read": specs["transit_read"], "metrics": metrics}
 
 

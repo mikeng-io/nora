@@ -134,7 +134,7 @@ test("the row of Health has the mark of what is wrong", async () => {
 test("the other agents that run here stand last among the rows, each in a tab of its own, for whoever manages something of the whole of this one", async () => {
   const { resourceList } = await import("../api/sample/manage"), all = resourceList(), opens = vi.spyOn(window, "open").mockReturnValue(null), named = () => rows().map((r) => r.textContent).slice(-3);
   client.setQueryData(q.places.queryKey, all as never);
-  client.setQueryData(q.others.queryKey, ok((await import("../api/sample/panel")).instances()));
+  client.setQueryData(q.others.queryKey, ok(page((await import("../api/sample/panel")).instances().items, "id")));
   await show("/", true);
   await act(async () => button().click());
   expect(named()).toEqual(["Settings", "Fern opens in a new tab", "Nora"]);

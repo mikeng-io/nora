@@ -4,7 +4,7 @@ requests, each visible to the holders of its two accounts and to nobody else."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
@@ -19,6 +19,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.values import now_utc
 from nora.people.app.portal_links import PortalLinks
 from nora.people.domain.links import LinkRole, OwnLink, OwnLinkSide
 from nora.web.v1 import CollectionRoute
@@ -82,12 +83,8 @@ def _item(link: OwnLink) -> LinkItem:
         effect=LinkEffectItem(survivor=link.survivor), opened_at=link.opened_at, until=link.until)
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def links_route(
-    *, links: PortalLinks, clock: Callable[[], datetime] = _now_utc,
+    *, links: PortalLinks, clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[LinkItem]:
     """Declare the `management` `links` collection and one-item read route for a person."""
 

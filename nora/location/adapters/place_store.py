@@ -18,6 +18,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 from nora.domain.mobility import DerivedPlace
 from nora.domain.presence import WireState
 from nora.domain.rollup import NoRollupBuildError
+from nora.domain.values import ensure_utc as _utc
+from nora.domain.values import parse_uuid as _uuid
 from nora.infra.sql.changes import publish
 from nora.infra.sql.engine import reading
 from nora.infra.sql.mobility import SqlMobilityStore
@@ -48,17 +50,6 @@ class _RepeatedError(Exception):
     def __init__(self, earlier: PlaceRecord) -> None:
         super().__init__("repeated")
         self.earlier = earlier
-
-
-def _uuid(raw: str) -> UUID | None:
-    try:
-        return UUID(raw)
-    except ValueError:
-        return None
-
-
-def _utc(at: datetime) -> datetime:
-    return at if at.tzinfo is not None else at.replace(tzinfo=UTC)
 
 
 def _place(row: Any) -> UnitPlace:

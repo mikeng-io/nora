@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { bunchesAt } from "./bunch";
 import type { Day } from "./data";
 import type { Live } from "./movement";

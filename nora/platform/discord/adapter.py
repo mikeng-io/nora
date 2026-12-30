@@ -41,12 +41,14 @@ from .music_commands import register as register_music_commands
 from .music_commands import resume_persisted_sessions as resume_persisted_music_sessions
 from .music_manager import MusicPlayerManager
 from .music_notify import ResolveMusicChannel, no_music_channel
-from .parser import (
-    parse_discord_delete,
-    parse_discord_edit,
+from .observation_parser import (
     parse_discord_member_add,
     parse_discord_member_remove,
     parse_discord_member_update,
+)
+from .parser import (
+    parse_discord_delete,
+    parse_discord_edit,
     parse_discord_message,
     parse_discord_reaction,
 )

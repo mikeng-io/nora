@@ -11,6 +11,11 @@ from nora.agent.guards import Deliverer
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.security import screen_and_locate_place, screen_and_resolve_place
+from nora.agent.tool_deps import (
+    LocationDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.agent.whereis import Circle
 from nora.app.assembler import lineage_policy
 from nora.config import ContentChecksConfig
@@ -42,7 +47,9 @@ def test_schema_default_and_process_lineage_use_the_same_switch(example_config, 
     policy = Policy(conversations=())
     boundary = lineage_policy(cfg, policy=policy, persons=Persons(by_person={}, index={}))
     assert boundary.content_checks is enabled
-    assert ToolRegistry(content_checks=cfg.content_checks.enabled).content_checks is enabled
+    assert ToolRegistry(
+            collaborators=ToolCollaborators(runtime=RuntimeDeps(content_checks=cfg.content_checks.enabled)),
+        ).content_checks is enabled
 
 
 @pytest.mark.parametrize("enabled", [False, True])
@@ -100,7 +107,12 @@ async def test_registry_routes_known_names_and_coordinates_through_the_configure
     source = _RecordingClient()
     persons = Persons(by_person={"member": MEMBER}, index={})
     room = Room(platform="signal", conversation_id="room", roster_source=None, persons=persons)
-    registry = ToolRegistry(route=source, content_checks=enabled)
+    registry = ToolRegistry(
+                collaborators=ToolCollaborators(
+                    location=LocationDeps(route_source=source),
+                    runtime=RuntimeDeps(content_checks=enabled),
+                ),
+            )
     tools = {s.name: s.call for s in registry.specs(
         store=None, conversation_id="room", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=room,

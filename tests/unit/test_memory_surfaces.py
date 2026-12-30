@@ -16,6 +16,10 @@ from nora.agent.dreamer import (
 )
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    ToolCollaborators,
+)
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.testing import FakeRosterSource
@@ -69,8 +73,9 @@ def persons(tmp_path: Any) -> Any:
 def _registry(graph: bool) -> ToolRegistry:
     """The registry offers the Cognitive Graph reads when their service is wired."""
     return ToolRegistry(
-        graph_retrieval=object() if graph else None,
-        memory_intake=object(),
+        collaborators=ToolCollaborators(
+            memory=MemoryDeps(graph_retrieval=object() if graph else None, memory_intake=object()),
+        ),
     )
 
 

@@ -79,6 +79,9 @@ func (p *Part) send(ctx context.Context, room domain.ThreadFBID, op *operation) 
 	// Together they may be no larger than one, as at every bridge.
 	var together int64
 	for _, file := range op.Attachments {
+		if file.Animated { // Instagram plays a GIF, and has no word for a video that is one
+			return rejected(outcomeUnsupported, "instagram plays no video as an animation")
+		}
 		if kind, _, err := mime.ParseMediaType(file.MediaType); err != nil || !strings.Contains(kind, "/") {
 			return rejected("invalid", "a file has no media type")
 		}

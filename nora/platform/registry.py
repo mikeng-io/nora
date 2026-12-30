@@ -379,9 +379,6 @@ class AdapterRegistry:
     def live_platforms(self) -> frozenset[str]:
         return frozenset(p for p, s in self.states.items() if s == "live")
 
-    def degraded_platforms(self) -> tuple[str, ...]:
-        return tuple(p for p, s in self.states.items() if s == "degraded")
-
     async def wait_live(self, platform: str) -> None:
         """Return once `platform` is live — the gate every inbound path
         (supervised listen, stream reader) awaits before its first read.

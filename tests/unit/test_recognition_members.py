@@ -35,9 +35,9 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.people import AuthorityService
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
-from nora.testing.fakes import FakeRosterSource
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.records import FakeRosterSource
 from nora.testing.statement_record import FakeStatementRecord
 
 CLOSED, OPEN, ELSEWHERE = (room_scope_id("signal", f"room-{n}") for n in range(3))

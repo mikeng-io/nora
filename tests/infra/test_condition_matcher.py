@@ -10,13 +10,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.lineage import ROW, Lineage, LineageEntry
-from nora.domain.observations import (
-    Observation,
-    Operation,
-    PollPayload,
-    ReactionPayload,
-    SourceScope,
-)
+from nora.domain.observation_payload import Operation
+from nora.domain.observations import Observation, PollPayload, ReactionPayload, SourceScope
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
     ENTITY,

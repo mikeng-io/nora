@@ -1,11 +1,11 @@
 // What the control panel reads and asks for (docs/design/web/control-panel.md): what Nora serves, by her contract, and what no route serves yet. The latter is typed as its pages use it and
-// is, like ./proposed.ts, a proposal answered from the sample alone: with Nora herself asked, each says that no route serves it. When a route merges, its read or operation here takes the
+// is answered from the sample alone: with Nora herself asked, each says that no route serves it. When a route merges, its read or operation here takes the
 // generated types, and where they differ from this file they are right.
 import { infiniteQueryOptions, keepPreviousData, queryOptions } from "@tanstack/react-query";
 import { calendarDay, dateOfDay } from "../time";
 import { api, read, Unavailable, Unserved, type Schemas } from "./client";
 import { answered, demo } from "./demo";
-import type { Read, Whole } from "./proposed";
+import type { Read, Whole } from "./types";
 
 
 /* ───── settings, for manage settings ───── */
@@ -112,10 +112,10 @@ export const NOT_CHANGED = ["at_host", "not_allowed", "no_second_factor", "stale
 /** What comes back of each. `subject` is what was changed or made. */
 export type ResourceChanged = { outcome?: "denied"; reason?: (typeof NOT_CHANGED)[number] | "unconfirmed" | null; subject?: string; revision?: string | null; effects?: Effects | null };
 
-/* ───── what else runs where she does: *management* `instances`, of feat/second-instance at e632cb9ca8, for whoever manages anything of the whole of this one ───── */
+/* ───── what else runs where she does: *management* `instances`, for whoever manages anything of the whole of this one ───── */
 
 /** Another agent of this installation: what it is called at the host, what people call it, and where its own web app is. */
-export type Instance = { id: string; name: string; url: string };
+export type Instance = Schemas["InstanceItem"];
 
 /* ───── set-up, for whoever may do any of it ───── */
 
@@ -220,9 +220,6 @@ async function ask<T>(give: (sample: Sample) => T | null): Promise<Read<T>> {
   if (got.outcome === "unavailable") throw new Unavailable(got.when);
   return got;
 }
-
-/** What else runs here. The menu asks for it (./queries.ts), and loads this file for it alone where somebody may know. */
-export const others = () => ask((s) => s.instances());
 
 type Listed<T> = { payload: Page<T> | null };
 /** `what`: which list it is, and whose. While it is narrowed otherwise what it had is still shown, and never what another had. */

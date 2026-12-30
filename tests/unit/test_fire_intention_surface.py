@@ -8,6 +8,10 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    ToolCollaborators,
+)
 from nora.agent.toolkit.spec import _spec
 from nora.app.fire import lost_job_occasion, relay_occasion
 from nora.domain.events import Event
@@ -49,7 +53,9 @@ async def test_fire_grants_graph_commit_at_its_occasion(kind, doctrine_store):
         persons=Persons(by_person={MILES.person_id: MILES}, index={}),
         metrics=Metrics(),
         policy=Policy(conversations=(room,), _by_id={("signal", "conv-1"): room}),
-        registry=ToolRegistry(intention_admission=object()),
+        registry=ToolRegistry(
+                    collaborators=ToolCollaborators(memory=MemoryDeps(intention_admission=object())),
+                ),
         runner=FakeAgentRunner(_send_turns("I have the update."), on_call=calls.append),
     )
 
@@ -63,7 +69,9 @@ async def test_fire_grants_graph_commit_at_its_occasion(kind, doctrine_store):
 
 def test_fire_intention_opt_in_respects_the_grant_ceiling():
     persons = _FakePersons()
-    surface = ToolRegistry(intention_admission=object()).surface(
+    surface = ToolRegistry(
+                collaborators=ToolCollaborators(memory=MemoryDeps(intention_admission=object())),
+            ).surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=persons, deliverer=_deliverer(), metrics=Metrics(),
         room=Room(platform="signal", conversation_id="g1", roster_source=None, persons=persons),
@@ -89,7 +97,9 @@ class _RegistryWithPrebuiltIntention(ToolRegistry):
 )
 def test_fire_intention_opt_in_requires_admission(registry_type):
     persons = _FakePersons()
-    registry = registry_type(intention_admission=None)
+    registry = registry_type(
+        collaborators=ToolCollaborators(memory=MemoryDeps(intention_admission=None)),
+    )
     surface = registry.surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=persons, deliverer=_deliverer(), metrics=Metrics(),

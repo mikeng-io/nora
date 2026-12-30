@@ -30,7 +30,7 @@ registrations are persistent data and survive image replacement.
 A key that no code reads any more may stay in a `config.toml`. Nora starts, ignores
 it and each load writes one warning to stderr that names it, never its value. Delete it during ordinary
 configuration maintenance. The list is `REMOVED_KEYS` in
-[`nora/config.py`](../../nora/config.py). Any other unknown key is refused at start.
+[`nora/config/common.py`](../../nora/config/common.py). Any other unknown key is refused at start.
 
 ## Public agent identity
 
@@ -68,7 +68,7 @@ lock after backup and validation. Empty assignments remain overrides.
 ## Settings in the database
 
 `[settings] source` says where the declared settings are held: `file`, the default, or
-`database`. They are listed with their meaning in `nora/config_settings.py`: her main model and
+`database`. They are listed with their meaning in `nora/config/settings.py`: her main model and
 how much she thinks, the time zone, the quiet before she reflects, search, voice, pictures, and
 whether she reads social networks, follows positions or speaks up by herself. Every other key
 stays in `config.toml`, whatever `source` says. An installation on AWS stays on `file`: its work door

@@ -40,19 +40,14 @@ from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
     room_key,
 )
-from nora.domain.observations import (
-    UNSUPPORTED_KINDS,
-    SourceEvent,
-    SourceScope,
-    coverage_label,
-    handle_of,
-    head_detail,
-    parse_handle,
-)
+from nora.domain.observation_detail import head_detail
+from nora.domain.observation_render import SourceEvent, coverage_label, handle_of, parse_handle
+from nora.domain.observations import UNSUPPORTED_KINDS, SourceScope
 from nora.domain.prompt import stamp
 from nora.domain.self_presence import KnownRoom, UnitRooms, platform_name
 from nora.domain.turn_record import DisclosureRequirement
 from nora.memory import (
+    DO_NOT_SHARE,
     PointerKind,
     ReadingRoom,
     remember_internal,
@@ -528,12 +523,15 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
             if scan_identifiers(summary, content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "This room's profile could not be shown."}
             marker = read.origin_marker(row)
-            if marker or not may_disclose(row.exposure, location):
+            internal = bool(marker) or not may_disclose(row.exposure, location)
+            if internal:
                 remember_internal(summary, row.graph_id)
             elif (direct := read.from_direct_room(row)) or row.exposure != "external":
                 remember_kept_here(summary, location=not direct)
             remember_tool_words(summary)
-            summary = f"{summary} ({marker}. Do not share)" if marker else summary
+            if internal:
+                mark = f"{marker}. {DO_NOT_SHARE}" if marker else DO_NOT_SHARE
+                summary = f"{summary} ({mark})"
             return {**result, "part": part, "summary": summary}
     if profile.status == "ok":  # nothing cited is shown, so nothing is found
         return {"status": "nothing_found", "note": _PROFILE_NOTES["nothing_found"]}

@@ -63,13 +63,6 @@ func str(m map[string]any, key string) string {
 	return v
 }
 
-func strPtr(m map[string]any, key string) *string {
-	if v, ok := m[key].(string); ok {
-		return &v
-	}
-	return nil
-}
-
 func intMS(m map[string]any, key string) int64 {
 	switch v := m[key].(type) {
 	case float64:

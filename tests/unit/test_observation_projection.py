@@ -15,17 +15,15 @@ These are projection-level guards: they read the fields Standing,
 
 from __future__ import annotations
 
+from nora.domain.observation_detail import head_detail
+from nora.domain.observation_fold import StoredObservation, fold_observation
+from nora.domain.observation_render import head_summary, observation_summary
 from nora.domain.observations import (
     Coverage,
     MembershipPayload,
     Observation,
     PollPayload,
     SourceScope,
-    StoredObservation,
-    fold_observation,
-    head_detail,
-    head_summary,
-    observation_summary,
 )
 
 SCOPE = SourceScope(platform="signal", account_key="acct",

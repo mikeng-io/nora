@@ -17,7 +17,7 @@ from nora_hk.sources import HkSources
 from nora.agent.room import Room
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from tests.architecture.test_outside_reads_carry_no_private_identifier import (
     PERSON,
     PHONE,
@@ -81,14 +81,23 @@ def _world():
     )
     room = Room(platform="discord", conversation_id="guild/room", roster_source=None,
                 persons=persons, tagger=PERSON)
+    from nora.agent.tool_deps import LocationDeps, RuntimeDeps, ToolCollaborators, TurnDeps
+
     specs = hk_specs(
         HkSources(transit=SimpleNamespace(arrivals=calls["arrivals"]),
                   weather=SimpleNamespace(current=calls["weather"]),
                   parking=SimpleNamespace(vacancy=calls["vacancy"]),
                   nearby=SimpleNamespace()),
-        store=FakeRecordStore(), conversation_id="guild/room", persons=persons,
-        metrics=Metrics(), room=room, unit_for=lambda *_: "unit",
-        route_source=SimpleNamespace(_resolver=SimpleNamespace(resolve=calls["locate"])),
+        turn=TurnDeps(
+            store=FakeRecordStore(), conversation_id="guild/room", conversation_type="group",
+            persons=persons, deliverer=None, metrics=Metrics(), room=room,
+        ),
+        collaborators=ToolCollaborators(
+            location=LocationDeps(
+                route_source=SimpleNamespace(_resolver=SimpleNamespace(resolve=calls["locate"])),
+            ),
+            runtime=RuntimeDeps(unit_for=lambda *_: "unit"),
+        ),
     )
     return {name: spec.call for name, spec in specs.items()}, calls
 

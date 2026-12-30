@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Collection, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 from uuid import UUID
 
@@ -20,6 +20,7 @@ from nora.domain.managed import (
     OutcomeStatus,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.session_operations import (
     ManagementOperation,
     answer,
@@ -61,10 +62,6 @@ class OwnRecognition:
     told: bool = True
     everywhere: bool = True
     group_pictures: bool = False
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def _told(person_id: str, *, group_pictures: bool) -> OperationRecord:
@@ -130,7 +127,7 @@ class RecognitionOperations:
         included: Included | None = None,
         units_of: Callable[[str], Awaitable[Collection[str]]] | None = None,
         group_pictures: bool = False,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._group_pictures = group_pictures
         self._included = included

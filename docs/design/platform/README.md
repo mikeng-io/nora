@@ -157,6 +157,14 @@ lane cannot repeat an effect under a stale claim.
   uncertain delivery mints no handle and claims no count.
 - A decoration a platform cannot show degrades to plain text; unsupported media
   or a reaction a platform cannot carry fails visibly and never fakes success.
+- An **animation** is a GIF everywhere in Nora: what makes, finds and keeps one knows no
+  platform. The app's client of the bridges (`nora/platform/bridge/animation.py`) knows the form
+  each platform plays: Signal, Discord and Instagram the GIF as it is, WhatsApp only a silent
+  looping video, and Telegram's bridge none, as it takes no files. Where a video is needed the
+  client makes it from the GIF, which stays what is kept, and the contract marks it as an
+  animation, so no bridge guesses that from a type or a name. The app makes it because it has the
+  media tools and a bridge has none. An animation that cannot be made, or that a bridge cannot
+  show as one, refuses the whole send: a still picture would pass for it.
 - Changing a room or server itself is a [platform operation](administration.md).
 - A bridge can create a native poll and cast Nora's vote in one, where its
   platform allows. A poll is speech: its question and options pass the same

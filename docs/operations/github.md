@@ -61,10 +61,10 @@ baseline, Affected and Complete. Failure, cancellation or a missing result fails
 `checks`.
 
 CodeQL advanced setup runs JS/TS, Go and Actions analysis automatically for selected
-inputs. Python analysis is on demand through manual CI dispatch because its hosted
-run exceeded the automatic budget. All scans retain full-language analysis. Default-branch
-pushes refresh the selected language baselines; manual runs
-refresh all four. GitHub-owned
+inputs. Python analysis runs on manual CI dispatch and on the nightly CodeQL-only
+schedule (not on PRs or pushes, because its hosted run exceeds the automatic budget).
+All scans retain full-language analysis. Default-branch pushes refresh the selected
+language baselines; manual and scheduled runs refresh all four. GitHub-owned
 actions are SHA pinned and allowed by the existing GitHub-owned action policy;
 only scan jobs have security-events write permission. No PR administration token
 is passed to source-executing jobs.

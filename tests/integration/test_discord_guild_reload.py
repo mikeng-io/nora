@@ -13,7 +13,7 @@ from __future__ import annotations
 
 import pytest
 
-from nora.config_reload import ReloadFiles
+from nora.config.reload import ReloadFiles
 from nora.domain.models import NormalizedMessage
 from nora.ingest.stages import scope
 from nora.obs.metrics import Metrics

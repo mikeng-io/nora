@@ -12,6 +12,14 @@ import pytest
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
 from nora.domain.presence import SavedPlace
@@ -23,6 +31,7 @@ from tests.test_whereis import persons as persons
 from tests.unit.test_route_bound_place import _Routes
 
 UNIT, OTHER = "family", "work"
+_UNSET = object()
 NOW = datetime(2026, 12, 23, tzinfo=UTC)
 FIRST = Circle("c-1", frozenset({"miles_novak", "grant_carver"}))
 SECOND = Circle("c-2", frozenset({"miles_novak", "grant_carver"}))
@@ -49,11 +58,18 @@ class _Provider:
 
 
 def _tools(
-    persons: Any, own: tuple[UnitPlace, ...] | None = (), *,
-    provider: dict[str, tuple[str, ...]] | None = None, unread: bool = False,
-    members: tuple[Any, ...] = (MILES, GRANT, NORA), circles: tuple[Circle, ...] = (FIRST, SECOND),
-    unit: str | None = UNIT, wired: bool = True, location: bool = True, fail: bool = False,
-    **more: Any,
+    persons: Any,
+    own: tuple[UnitPlace, ...] | None = (),
+    *,
+    provider: dict[str, tuple[str, ...]] | None = None,
+    unread: bool = False,
+    members: tuple[Any, ...] = (MILES, GRANT, NORA),
+    circles: tuple[Circle, ...] = (FIRST, SECOND),
+    unit: str | None = UNIT,
+    wired: bool = True,
+    location: bool = True,
+    fail: bool = False,
+    lineage: Any = _UNSET,
 ) -> tuple[Callable[..., Any], Callable[..., Any], _Routes]:
     async def unit_places(asked: str) -> tuple[UnitPlace, ...]:
         if own is None:
@@ -61,14 +77,29 @@ def _tools(
         return tuple(place for place in own if place.unit == asked)
 
     routes = _Routes()
+    bound_lineage = (
+        room_lineage(persons, "g", circles=circles, location=location,
+                     people=("miles_novak", "grant_carver"))
+        if lineage is _UNSET else lineage
+    )
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=None, metrics=Metrics(), room=_room(persons, members=members, fail=fail),
-        presence_source=_Provider(None if unread else provider or {}), presence_circles=circles,
-        **{"lineage": room_lineage(persons, "g", circles=circles, location=location,
-                                   people=("miles_novak", "grant_carver")), **more},
-        unit_places=unit_places if wired else None, unit_for=lambda _p, _c: unit,
-        route_source=routes, clock=lambda: NOW)
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None, conversation_id="g", conversation_type="group", persons=persons,
+                deliverer=None, metrics=Metrics(), room=_room(persons, members=members, fail=fail),
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    presence_source=_Provider(None if unread else provider or {}),
+                    presence_circles=circles,
+                    unit_places=unit_places if wired else None,
+                    route_source=routes,
+                ),
+                memory=MemoryDeps(lineage=bound_lineage),
+                runtime=RuntimeDeps(unit_for=lambda _p, _c: unit, clock=lambda: NOW),
+            ),
+        ),
+    )
     by = {spec.name: spec.call for spec in specs}
     return by["route_search"], by["place_list"], routes
 
@@ -198,11 +229,23 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
 
     routes = _Public()
     specs = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)),
-        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
-        lineage=room_lineage(persons, "g", circles=(FIRST,)),
-        clock=lambda: NOW)
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=None,
+                        conversation_id="g",
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=None,
+                        metrics=Metrics(),
+                        room=_room(persons, members=(MILES, GRANT, NORA)),
+                    ),
+                    collaborators=ToolCollaborators(
+                        location=LocationDeps(unit_places=of_unit, route_source=routes),
+                        memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(FIRST,))),
+                        runtime=RuntimeDeps(unit_for=lambda _p, _c: UNIT, clock=lambda: NOW),
+                    ),
+                ),
+            )
     read = next(spec.call for spec in specs if spec.name == "place_read")
     told = await read(name="climbing HALL")
     assert (told["status"], told["name"], routes.calls) == ("ok", "Climbing hall", [])
@@ -210,10 +253,23 @@ async def test_place_read_finds_a_saved_name_itself_and_searches_for_any_other(
     await read(name=PUBLIC)
     assert len(routes.calls) == 1
     unread = build_tool_specs(
-        store=None, conversation_id="g", conversation_type="group", persons=persons,
-        deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES,), fail=True),
-        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, route_source=routes,
-        lineage=room_lineage(persons, "g", circles=(FIRST,)), clock=lambda: NOW)
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=None,
+                        conversation_id="g",
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=None,
+                        metrics=Metrics(),
+                        room=_room(persons, members=(MILES,), fail=True),
+                    ),
+                    collaborators=ToolCollaborators(
+                        location=LocationDeps(unit_places=of_unit, route_source=routes),
+                        memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(FIRST,))),
+                        runtime=RuntimeDeps(unit_for=lambda _p, _c: UNIT, clock=lambda: NOW),
+                    ),
+                ),
+            )
     read = next(spec.call for spec in unread if spec.name == "place_read")
     assert (await read(name="climbing HALL"))["status"] == "unavailable"
     assert len(routes.calls) == 1
@@ -232,8 +288,12 @@ async def test_the_registry_hands_the_units_places_to_the_tools(persons: Any) ->
         return (_own("Gym", unit),)
 
     registry = ToolRegistry(
-        unit_places=of_unit, unit_for=lambda _p, _c: UNIT, clock=lambda: NOW,
-        lineage=room_lineage(persons, "g", circles=(FIRST,)))
+                collaborators=ToolCollaborators(
+                    location=LocationDeps(unit_places=of_unit),
+                    memory=MemoryDeps(lineage=room_lineage(persons, "g", circles=(FIRST,))),
+                    runtime=RuntimeDeps(unit_for=lambda _p, _c: UNIT, clock=lambda: NOW),
+                ),
+            )
     specs = registry.specs(
         store=None, conversation_id="g", conversation_type="group", persons=persons,
         deliverer=None, metrics=Metrics(), room=_room(persons, members=(MILES, GRANT, NORA)))

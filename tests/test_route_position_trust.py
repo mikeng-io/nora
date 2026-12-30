@@ -6,6 +6,14 @@ place, so the ground truth is provenance: one turn-scoped set both tools share."
 from __future__ import annotations
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
 from nora.domain.models import PersonRef
@@ -55,7 +63,10 @@ class _RecordingClient:
                 "legs": [], "note": "ok"}
 
 
-def _tools(*, location_trusted: bool, address: str | None = "Tsuen Wan Road", **build):
+def _tools(
+    *, location_trusted: bool, address: str | None = "Tsuen Wan Road",
+    content_checks: bool | None = None,
+):
     fung = PersonRef(
         person_id="p_fung", name="Fung",
         first_name="Fung", aliases=("Fung",),
@@ -72,14 +83,26 @@ def _tools(*, location_trusted: bool, address: str | None = "Tsuen Wan Road", **
         circle_id=CIRCLE_ID, person_ids=frozenset({"p_fung"}), people=(fung,),
     )
     client = _RecordingClient()
+    rt_kwargs = {} if content_checks is None else {"content_checks": content_checks}
     tools = build_tools(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=room, route_source=client,
-        presence_source=_CannedPresence(), presence_circles=(circle,),
-        lineage=room_lineage(persons, GROUP, circles=(circle,)),
-        location_trusted=location_trusted, geocoder=FakeReverseGeocoder(address),
-        question="幾點翻到屋企", context_window=40, **build,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None, conversation_id=GROUP, conversation_type="group",
+                persons=persons, deliverer=None, metrics=Metrics(),
+                room=room, location_trusted=location_trusted,
+                question="幾點翻到屋企", context_window=40,
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    route_source=client,
+                    presence_source=_CannedPresence(),
+                    presence_circles=(circle,),
+                    geocoder=FakeReverseGeocoder(address),
+                ),
+                memory=MemoryDeps(lineage=room_lineage(persons, GROUP, circles=(circle,))),
+                runtime=RuntimeDeps(**rt_kwargs),
+            ),
+        ),
     )
     by_name = {t.tool_name: t for t in tools}
     return by_name["location_read"], by_name["place_read"], by_name["route_search"], client
@@ -163,16 +186,34 @@ async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_ref
     from nora.domain.mobility import DerivedPlace, Stay
 
     class _Mobility:
-        place = DerivedPlace(5, "p_fung", CIRCLE_ID, 22.3721, 114.1138, 100.0,
-                             "unlabeled", 0.0, "Tsuen Wan Road", None)
+        place = DerivedPlace(
+            5,
+            "p_fung",
+            CIRCLE_ID,
+            22.3721,
+            114.1138,
+            100.0,
+            "unlabeled",
+            0.0,
+            "Tsuen Wan Road",
+            None,
+        )
 
         async def stays_for_subject(self, *, subject_id):
             day = datetime(2026, 9, 2, tzinfo=UTC)
             return [
-                Stay("p_fung", "p_fung", CIRCLE_ID,
-                     int(day.timestamp() * 1000) + w * 604_800_000,
-                     int(day.timestamp() * 1000) + w * 604_800_000 + 86_400_000,
-                     22.3721, 114.1138, 30.0, 9, place_id=5)
+                Stay(
+                    "p_fung",
+                    "p_fung",
+                    CIRCLE_ID,
+                    int(day.timestamp() * 1000) + w * 604_800_000,
+                    int(day.timestamp() * 1000) + w * 604_800_000 + 86_400_000,
+                    22.3721,
+                    114.1138,
+                    30.0,
+                    9,
+                    place_id=5,
+                )
                 for w in range(6)
             ]
 
@@ -183,30 +224,49 @@ async def test_a_bound_place_label_that_is_a_disclosed_live_address_is_still_ref
             return self.place if place_id == 5 else None
 
     fung = PersonRef(
-        person_id="p_fung", name="Fung",
-        first_name="Fung", aliases=("Fung",),
+        person_id="p_fung",
+        name="Fung",
+        first_name="Fung",
+        aliases=("Fung",),
     )
     persons = Persons(by_person={"p_fung": fung}, index={("signal", FUNG_PHONE): "p_fung"})
     room = Room(
-        platform="signal", conversation_id=GROUP,
+        platform="signal",
+        conversation_id=GROUP,
         roster_source=FakeRosterSource(groups={GROUP: (frozenset({FUNG_PHONE}),)}),
         persons=persons,
     )
     circle = Circle(circle_id=CIRCLE_ID, person_ids=frozenset({"p_fung"}), people=(fung,))
     client = _RecordingClient()
     tools = build_tools(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=room, route_source=client,
-        presence_source=_CannedPresence(), presence_circles=(circle,),
-        lineage=room_lineage(persons, GROUP, circles=(circle,)),
-        location_trusted=False, geocoder=FakeReverseGeocoder("Tsuen Wan Road"),
-        question="幾點翻到屋企", context_window=40, mobility=_Mobility(),
-        clock=lambda: datetime(2026, 10, 14, 4, 0, tzinfo=UTC),
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id=GROUP,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=room,
+                location_trusted=False,
+                question="幾點翻到屋企",
+                context_window=40,
+            ),
+            collaborators=ToolCollaborators(
+                location=LocationDeps(
+                    route_source=client,
+                    presence_source=_CannedPresence(),
+                    presence_circles=(circle,),
+                    geocoder=FakeReverseGeocoder("Tsuen Wan Road"),
+                    mobility=_Mobility(),
+                ),
+                memory=MemoryDeps(lineage=room_lineage(persons, GROUP, circles=(circle,))),
+                runtime=RuntimeDeps(clock=lambda: datetime(2026, 10, 14, 4, 0, tzinfo=UTC)),
+            ),
+        ),
     )
     by = {t.tool_name: t for t in tools}
-    read = await _call(by["routine_read"], date="2026-10-14", from_hour=0, to_hour=23,
-                       name="Fung")
+    read = await _call(by["routine_read"], date="2026-10-14", from_hour=0, to_hour=23, name="Fung")
     # Unsaved (the common case), so its label is
     # the geocoded street and the bound words are «… near Tsuen Wan Road».
     words = "a place they go near Tsuen Wan Road"

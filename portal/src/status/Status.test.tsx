@@ -20,7 +20,7 @@ import { onceDone } from "../testWait";
 const past = vi.hoisted(() => ({ of: (_: string): unknown => null }));
 vi.mock("../api/sample/health", async (real) => { const its = await real<typeof import("../api/sample/health")>(); return { ...its, healthList: vi.fn(its.healthList), interruptionList: vi.fn((id: string) => past.of(id)) }; });
 vi.mock("../thread/Rosette", () => ({ Rosette: () => null }));
-vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<typeof import("@tanstack/react-router")>()), Link: ({ to, children, className }: { to: string; children: ReactNode; className?: string }) => <a href={to} className={className}>{children}</a> }));
+vi.mock("@tanstack/react-router", async (real) => ({ ...(await real<typeof import("@tanstack/react-router")>()), Link: ({ to, params, children, className }: { to: string; params?: Record<string, string>; children: ReactNode; className?: string }) => <a href={params ? to.replace(/\$(\w+)/g, (_, key: string) => encodeURIComponent(params[key] ?? "")) : to} className={className}>{children}</a> }));
 
 const ago = (minutes: number) => new Date(nowMs() - minutes * 60_000).toISOString();
 const part = (id: string, more: Partial<HealthPart> = {}): HealthPart => ({ id, state: "ok", reason: null, since: null, last_event_at: null, first_recorded_at: ago(60 * 24 * 30), ...more });
@@ -34,7 +34,7 @@ beforeEach(() => {
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
   past.of = () => read([]);
   // Nothing is read before somebody is known to be signed in.
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);
 });

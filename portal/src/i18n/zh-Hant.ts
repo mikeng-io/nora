@@ -1115,7 +1115,6 @@ export const hant: Catalogue = {
   "file.sentIn": "{when}由{name}在「{room}」傳送。",
   "file.sent": "{when}由{name}傳送。",
 
-  "you.title": "你",
   "you.lede": "Nora 對你的認識，以及由你控制的一切。只有你看得到這一頁。",
   "you.views": "這一頁顯示甚麼",
   "you.view.beliefs": "她對你的認識",

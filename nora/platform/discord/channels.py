@@ -181,19 +181,6 @@ class ClientChannelDirectory:
     def listing_age(self, *, guild_id: str) -> float:
         return 0.0
 
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        client = self._client_getter()
-        if client is None:
-            return None
-        try:
-            channel = client.get_channel(int(channel_id))
-        except (TypeError, ValueError):
-            return None
-        if channel is None:
-            return None
-        parent = getattr(channel, "parent_id", None)
-        return str(parent) if parent is not None else None
-
 
 class StaticChannelDirectory:
     """Represent fixed guild room-channel snapshots for callers without a live client. A guild it
@@ -217,6 +204,3 @@ class StaticChannelDirectory:
 
     def listing_age(self, *, guild_id: str) -> float:
         return 0.0
-
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        return self._threads.get(channel_id)

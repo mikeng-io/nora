@@ -9,7 +9,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from nora.config_reload import LivePolicy
+from nora.config.reload import LivePolicy
 from nora.infra.sql.cognitive_graph_schema import ENTITY, REGISTRY
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,

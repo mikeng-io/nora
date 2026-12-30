@@ -47,6 +47,7 @@ from nora.platform.bridge.serving import (
     NORA,
     Beside,
     end_serving,
+    require_account_key,
     serve_not_set_up,
     services_from_env,
 )
@@ -69,11 +70,11 @@ KEY_VERSION = int(os.environ.get("NORA_BRIDGE_CORRELATION_KEY_VERSION", "1"))
 # id: the stream leg must equal the app's [platforms.discord] account_key or
 # producer and reader silently name different streams.
 BOT_TOKEN = os.environ.get("DISCORD_BOT_TOKEN", "")  # none: it only waits, streaming nothing
-ACCOUNT_KEY = os.environ.get("NORA_BRIDGE_ACCOUNT_KEY", "")
-if BOT_TOKEN and (not ACCOUNT_KEY or ACCOUNT_KEY == "default" or not ACCOUNT_KEY.replace(
-        "-", "").replace("_", "").isalnum()):
-    raise SystemExit(
-        "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
+ACCOUNT_KEY = (
+    require_account_key(os.environ)
+    if BOT_TOKEN
+    else os.environ.get("NORA_BRIDGE_ACCOUNT_KEY", "")
+)
 STREAM = stream_name(PLATFORM, ACCOUNT_KEY)
 # Nora may ask for the player and for speech here too, and the audio controllers report to them.
 SERVICES = services_from_env(

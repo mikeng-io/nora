@@ -214,7 +214,7 @@ def test_the_matcher_sees_the_shared_fakes_it_points_at() -> None:
     «no inline stand-ins», not «the matcher went blind»."""
     ports = port_methods()
     seen = {(h.key.split("::")[1], h.port)
-            for path in (SHARED_FAKES, SHARED_FAKES.with_name("blobs.py"))
+            for path in SHARED_FAKES.parent.glob("*.py")
             for h in stand_ins(path, ports)}
     for fake, port in (
         ("FakeBlobStore", "BlobStore"),

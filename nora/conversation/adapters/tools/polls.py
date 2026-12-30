@@ -4,7 +4,8 @@ import logging
 
 from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED
 from nora.agent.toolkit.results import ACCESS_NOT_TOLD, NO_LONGER_ALLOWED, NOBODY_WAITS, _record
-from nora.domain.observations import SourceScope, parse_handle
+from nora.domain.observation_render import parse_handle
+from nora.domain.observations import SourceScope
 from nora.domain.polls import LIMITS, poll_problem, votes_supported
 from nora.domain.self_presence import platform_name
 from nora.memory import ACTED_INSTEAD, STOPPED

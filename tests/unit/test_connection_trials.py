@@ -20,9 +20,9 @@ from nora.app.known_services import known_services
 from nora.app.raw_clients import _StructuredCompletionClient
 from nora.app.startup import StartupError
 from nora.config import ConfigError, RouteConfig, load
-from nora.config_custody import CustodyConfig
-from nora.config_models import ModelRoute, ProviderConfig
-from nora.config_search import SearchConfig
+from nora.config.custody import CustodyConfig
+from nora.config.models import ModelRoute, ProviderConfig
+from nora.config.search import SearchConfig
 from nora.domain.connections import NoOutsideKeyError
 from nora.domain.credentials import SecretValue
 from nora.domain.usage import ModelCall, keep_usage

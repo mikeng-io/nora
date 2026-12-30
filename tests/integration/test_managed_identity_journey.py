@@ -19,7 +19,7 @@ import pytest
 import sqlalchemy as sa
 from aiohttp import web
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import (
     INSTANCE_ACTIONS,
     MANAGEMENT_ACTIONS,

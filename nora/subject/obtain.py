@@ -20,7 +20,7 @@ from pydantic import BaseModel, TypeAdapter
 from nora.app.composition import Dependencies, build_dependencies, wall_clock
 from nora.config import Config, ConfigError, MemoryIndexConfig
 from nora.config import load as _load_config
-from nora.config_custody import CustodyConfig
+from nora.config.custody import CustodyConfig
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.policy import Conversation, Policy
 

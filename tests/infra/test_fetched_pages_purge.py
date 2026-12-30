@@ -19,7 +19,7 @@ from nora.infra.sql.graph_revocations import (
     install_revocations_in,
 )
 from nora.infra.sql.schema import FETCHED_PAGES
-from nora.testing.fakes import FakeBlobStore
+from nora.testing.blobs import FakeBlobStore
 from tests.test_web_fetch_tool import _FakeSearchProvider, _tools
 
 NOW = datetime(2026, 11, 10, 12, 0, tzinfo=UTC)

@@ -17,6 +17,14 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    LocationDeps,
+    MediaDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.bridge_obligations import enqueue_portal_turn, turn_payload
 from nora.app.bridge_queue import WorkRunner
 from nora.app.portal_turns import PortalTurns
@@ -198,11 +206,32 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     sink = SinkSender()
     access = access or world.access()
     bridge = bridge or world.bridge
+    extra = dict(graph_tools or {})
+    known = {
+        "graph_retrieval", "engagement_graph_retrieval", "intention_admission",
+        "relay", "observations", "media_join", "map_reads",
+    }
+    if unknown := set(extra) - known:
+        raise TypeError(f"unsupported graph_tools keys: {sorted(unknown)}")
     registry = ToolRegistry(
-        display_name=world.cfg.doctrine.display_name, budget_overrides=world.cfg.llm.budgets,
-        cards=cards,
+        collaborators=ToolCollaborators(
+            media=MediaDeps(media_join=extra.get("media_join")),
+            location=LocationDeps(map_reads=extra.get("map_reads")),
+            memory=MemoryDeps(
+                graph_retrieval=extra.get("graph_retrieval"),
+                engagement_graph_retrieval=extra.get("engagement_graph_retrieval"),
+                intention_admission=extra.get("intention_admission"),
+            ),
+            conversation=ConversationDeps(
+                cards=cards,
+                relay=extra.get("relay"),
+                observations=extra.get("observations"),
+            ),
+            runtime=RuntimeDeps(display_name=world.cfg.doctrine.display_name),
+        ),
+        budget_overrides=world.cfg.llm.budgets,
         mcp_tools={DIRECT_TOOLS: McpToolGroup(budget=1, tools=(_McpTool(DIRECT_TOOL),))},
-        **(graph_tools or {}))
+    )
     media = SqlMediaObjectStore(world.engine) if custody else None
     _, engagement, background = build_offline_pipeline(
         world.cfg, adapter=platform or sink, record_store=store, access=access,

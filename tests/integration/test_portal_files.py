@@ -21,6 +21,14 @@ import sqlalchemy as sa
 from PIL import Image
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.blobs_api import public_blobs
@@ -255,14 +263,34 @@ async def _imported(door: Door, handle: str) -> tuple[list[bytes], dict[str, Any
     people, access = door.world.persons, door.world.access()
     records = PortalRoomRecords(
         door.world.record_store(), SqlTranscriptHistory(door.world.engine), access, PERSON)
-    tools = {t.name: t.call for t in build_tool_specs(
-        unit_for=lambda _platform, _room: UNIT, store=records, conversation_id=PERSON,
-        conversation_type="dm", persons=people, deliverer=None, metrics=Metrics(),
-        room=Room(platform=PORTAL, conversation_id=PERSON, roster_source=None, persons=people),
-        blob_store=door.blobs, computer=computer, computer_events=FakeComputerEventStore(),
-        # A portal room has no workspace of its own yet: one is given to it here.
-        computer_scope_for=lambda *_, **__: computer_dm_scope("fixture"),
-        computer_settings=ComputerToolSettings(import_max_bytes=LIMIT))}
+    tools = {
+        t.name: t.call
+        for t in build_tool_specs(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=records,
+                    conversation_id=PERSON,
+                    conversation_type="dm",
+                    persons=people,
+                    deliverer=None,
+                    metrics=Metrics(),
+                    room=Room(
+                        platform=PORTAL, conversation_id=PERSON, roster_source=None, persons=people
+                    ),
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(blob_store=door.blobs),
+                    computer=ComputerDeps(
+                        computer=computer,
+                        computer_events=FakeComputerEventStore(),
+                        computer_scope_for=lambda *_, **__: computer_dm_scope("fixture"),
+                        computer_settings=ComputerToolSettings(import_max_bytes=LIMIT),
+                    ),
+                    runtime=RuntimeDeps(unit_for=lambda _platform, _room: UNIT),
+                ),
+            ),
+        )
+    }
     answer = await tools["computer_import"](code=handle)
     return [data for held in computer.files_by_scope.values() for data in held.values()], answer
 

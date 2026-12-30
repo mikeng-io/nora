@@ -16,28 +16,32 @@ from nora.domain.graph_registration import identities_column
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.models import parse_mentions_json
 from nora.domain.rollup import (
+    Citation,
+    HealthRow,
+    Resolution,
+    resolve_by_overlap,
+    room_key,
+    stay_from_json,
+)
+from nora.domain.rollup_response import (
     FOLLOW_NAMES,
     FOLLOW_WINDOW_SECONDS,
-    Citation,
-    Colocation,
-    Daybook,
     Deviation,
     FollowCandidate,
-    HealthRow,
+    Response,
+    ResponseEvidence,
+    SendFact,
+    unquoted_follows,
+)
+from nora.domain.rollup_unit import (
+    Colocation,
+    Daybook,
     Home,
     MessageFact,
     Outing,
     ReactionFact,
-    Resolution,
-    Response,
-    ResponseEvidence,
-    SendFact,
     StaySpan,
     Tie,
-    resolve_by_overlap,
-    room_key,
-    stay_from_json,
-    unquoted_follows,
 )
 from nora.domain.source_coverage import CoverageReference
 from nora.infra.sql.aggregate_revocations import (

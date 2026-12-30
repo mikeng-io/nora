@@ -1,14 +1,27 @@
+"""Agent surface wiring steps: registry, MCP, backends."""
+
 from __future__ import annotations
 
-import importlib
 import logging
 from dataclasses import dataclass
 from typing import Any
 
+import nora.location as location_area
+import nora.memory as memory_area
 from nora.agent.dreamer import TOOL_RESULT_CAPS
 from nora.agent.mcp import McpMount, build_mcp_tools
 from nora.agent.registry import ToolRegistry
 from nora.agent.subagent_desk import SubagentDesk
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    LocationDeps,
+    MediaDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.app.composition_asked_about import map_reads
 from nora.app.composition_helpers import _note_unit_of, _reasoning_effort
 from nora.app.composition_media import _describe_max_bytes, _describe_models, _describe_providers
@@ -23,9 +36,6 @@ from nora.infra.sql.fetched_pages import SqlFetchedPageStore
 from nora.infra.sql.social_choice_store import social_store
 from nora.infra.sql.video_readings import SqlVideoReadingStore
 from nora.infra.version import VersionManifest
-
-"""Agent surface wiring steps: registry, MCP, backends."""
-
 
 log = logging.getLogger("nora.app.composition")
 
@@ -47,11 +57,8 @@ class McpWiring:
     version_manifest: Any
 
 
-def mcp(cfg: Any)-> McpWiring:
-
-    # `nora.agent` may not import `nora.config` (import-linter's "only app and
-    # __main__ read config") — this is the conversion point, the same shape
-    # `ReminderCaps(**cfg.reminders.model_dump())` already uses just below.
+def mcp(cfg: Any) -> McpWiring:
+    # `nora.agent` may not import `nora.config`, so convert config mounts to agent types here.
     mcp_mounts = {
         name: McpMount(
             name=name,
@@ -73,11 +80,8 @@ class DeskWiring:
     subagent_desk: Any
 
 
-def desk(cfg: Any, clock: Any, compute_jobs: Any, document_service: Any)-> DeskWiring:
-
-    # The sub-agent desk the four `subagent_*` tools call: built ONLY under
-    # `[subagent] enabled`, so off the registry withholds the tools. The worker is attached below,
-    # once built, because its closed tool list is built from this registry.
+def desk(cfg: Any, clock: Any, compute_jobs: Any, document_service: Any) -> DeskWiring:
+    # Built only under `[subagent] enabled`, so when off the registry withholds the four tools.
     subagent_desk = (
         SubagentDesk(
             jobs=compute_jobs,
@@ -93,6 +97,40 @@ def desk(cfg: Any, clock: Any, compute_jobs: Any, document_service: Any)-> DeskW
 @dataclass(frozen=True)
 class RegistryWiring:
     tool_registry: Any
+
+
+def _attach_digital_activity(
+    *, cfg: Any, engine: Any, lineage: Any, presence_reader: Any,
+    steam_client: Any, discord_presence: Any, voice_presence: Any,
+) -> None:
+    """Wire live digital-activity sources onto the shared presence reader."""
+    from nora.app.activity import DigitalActivity
+    from nora.domain.activity import COALESCE_GAP_SECONDS, MIN_DURATION_SECONDS
+    from nora.infra.sql.activity import SqlActivityStore
+    from nora.platform.discord.discord_presence import DiscordActivity
+
+    sources: list[Any] = []
+    if steam_client is not None:
+        sources.append(steam_client)
+    if discord_presence is not None or voice_presence is not None:
+        sources.append(DiscordActivity(discord_presence, voice_presence))
+    if not sources:
+        return
+    presence_reader.activity = DigitalActivity(
+        SqlActivityStore(
+            engine,
+            engine.get_execution_options()["item_registration"],
+            min_duration_seconds=int(
+                cfg.credentials.get("NORA_ACTIVITY_MIN_DURATION_SECONDS", MIN_DURATION_SECONDS)
+            ),
+            coalesce_gap_seconds=int(
+                cfg.credentials.get("NORA_ACTIVITY_COALESCE_GAP_SECONDS", COALESCE_GAP_SECONDS)
+            ),
+        ),
+        lineage._access,
+        memory_area.wire.graph_query_engine(engine, lineage._access, lineage),
+        tuple(sources),
+    )
 
 
 def build_registry(
@@ -116,205 +154,132 @@ def build_registry(
     video_desk: Any, vision_client: Any, voice_presence: Any,
     social_actions: Any = None, managed: Any = None,
 ) -> RegistryWiring:
-    return RegistryWiring(
-        tool_registry=_build_tool_registry(
-        room_management=room_management,
-        allowlist=allowlist, blobs=blobs, browser=browser, browser_manager=browser_manager,
-        cfg=cfg, clock=clock, computer=computer, computer_admission=computer_admission,
-        computer_context=computer_context, computer_scope_for=computer_scope_for,
-        computer_events=computer_events, computer_exports=computer_exports,
-        computer_leases=computer_leases, computer_sessions=computer_sessions,
-        computer_settings=computer_settings, content_checks=content_checks,
-        profile_reader=profile_reader, discord_presence=discord_presence,
-        document_service=document_service, engine=engine,
-        fetch_client=fetch_client, geocoder=geocoder, giphy_client=giphy_client,
-        image_generator=image_generator, image_refs_allowed=image_refs_allowed,
-        lineage=lineage, mcp_tool_groups=mcp_tool_groups,
-        media_descriptions=media_descriptions, media_join=media_join,
-        media_objects=media_objects,
-        graph_retrieval=graph_retrieval,
-        engagement_graph_retrieval=engagement_graph_retrieval,
-        intention_admission=intention_admission,
-        metrics=metrics, mobility=mobility, music_bridge=music_bridge,
-        observation_store=observation_store, persons=persons,
-        presence_circles=presence_circles, presence_reader=presence_reader,
-        presence_store=presence_store,
-        reaction_picker=reaction_picker,
-        refresher=refresher, relay=relay,
-        route_client=route_client, search_client=search_client,
-        social_client=social_client, social_actions=social_actions,
-        steam_client=steam_client, subagent_desk=subagent_desk,
-        version_manifest=version_manifest,
-        video_desk=video_desk, vision_client=vision_client, voice_presence=voice_presence,
-        managed=managed,
-        )
-    )
-
-
-def _build_tool_registry(
-    browser_manager: Any, music_bridge: Any, presence_circles: Any,
-    reaction_picker: Any, steam_client: Any, cfg: Any, route_client: Any,
-    computer_admission: Any, computer_sessions: Any, video_desk: Any, fetch_client: Any,
-    persons: Any, computer_leases: Any, media_descriptions: Any, media_join: Any,
-    geocoder: Any, metrics: Any, media_objects: Any,
-    computer_scope_for: Any, content_checks: Any, profile_reader: Any,
-    subagent_desk: Any, giphy_client: Any, discord_presence: Any, computer: Any,
-    presence_store: Any, mcp_tool_groups: Any, image_generator: Any,
-    observation_store: Any,
-    graph_retrieval: Any, engagement_graph_retrieval: Any, intention_admission: Any,
-    browser: Any, computer_context: Any, computer_settings: Any, presence_reader: Any,
-    search_client: Any, engine: Any, version_manifest: Any,
-    allowlist: Any, voice_presence: Any, relay: Any,
-    vision_client: Any, refresher: Any, image_refs_allowed: Any, clock: Any,
-    document_service: Any, lineage: Any, blobs: Any,
-    social_client: Any,
-    computer_exports: Any, mobility: Any, computer_events: Any, room_management: Any = None,
-    social_actions: Any = None, managed: Any = None,
-) -> Any:
-    """The native tool surface's collaborator registry."""
-    import nora.memory as memory_area
-    from nora.app.activity import DigitalActivity
-    from nora.domain.activity import COALESCE_GAP_SECONDS, MIN_DURATION_SECONDS
-    from nora.infra.sql.activity import SqlActivityStore
-    from nora.platform.discord.discord_presence import DiscordActivity
-
-    sources = []
-    if steam_client is not None:
-        sources.append(steam_client)
-    if discord_presence is not None or voice_presence is not None:
-        sources.append(DiscordActivity(discord_presence, voice_presence))
-    if sources:
-        presence_reader.activity = DigitalActivity(
-            SqlActivityStore(
-                engine, engine.get_execution_options()["item_registration"],
-                min_duration_seconds=int(cfg.credentials.get(
-                    "NORA_ACTIVITY_MIN_DURATION_SECONDS", MIN_DURATION_SECONDS)),
-                coalesce_gap_seconds=int(cfg.credentials.get(
-                    "NORA_ACTIVITY_COALESCE_GAP_SECONDS", COALESCE_GAP_SECONDS)),
-            ),
-            lineage._access, memory_area.wire.graph_query_engine(engine, lineage._access, lineage),
-            tuple(sources),
-        )
+    """Build the native tool surface's collaborator registry from per-area bundles."""
     from nora.app.plugins import plugin_tools
 
-    return ToolRegistry(
-        plugins=plugin_tools(cfg),
-        room_management=room_management,
-        engagement_graph_retrieval=engagement_graph_retrieval,
-        intention_admission=intention_admission,
-        display_name=cfg.doctrine.display_name,
-        # `[external_files]` (ships off): the source a shared file link is
-        # opened through; None answers the open `unavailable`.
-        external_files=external_files_source(
-            cfg, google=google_credentials(cfg, metrics=metrics)
-        ),
-        google_account=cfg.google.account,
-        subagent=subagent_desk,
-        ai_peer=cfg.agent.name,
-        mcp_tools=mcp_tool_groups,
-        mcp_act_envelope=memory_area.wire.act_envelope(engine) if mcp_tool_groups else None,
-        # The document tools: ships OFF, and off the
-        # registry withholds all three from every turn.
-        documents=document_service if cfg.documents.enabled else None,
-        cards=document_service if cfg.cards.enabled else None,
-        # Budget names are validated at configuration load.
-        budget_overrides=cfg.llm.budgets,
-        content_checks=content_checks,
-        recognition_off=recognition_off(cfg, engine, lineage._access),
-        **_memory_tool_args(
-            profile_reader=profile_reader,
-            engine=engine, lineage=lineage,
-            graph_retrieval=graph_retrieval,
-            timezone=cfg.cognition.timezone,
-        ),
-        **_record_tool_args(
-            cfg=cfg, engine=engine, observation_store=observation_store,
-            persons=persons, access=lineage._access,
-        ),
-        **_media_tool_args(
+    _attach_digital_activity(
+        cfg=cfg, engine=engine, lineage=lineage, presence_reader=presence_reader,
+        steam_client=steam_client, discord_presence=discord_presence,
+        voice_presence=voice_presence,
+    )
+    collaborators = ToolCollaborators(
+        media=_media_tool_deps(
             blobs=blobs, cfg=cfg, engine=engine, image_generator=image_generator,
-            image_refs_allowed=image_refs_allowed,
-            media_descriptions=media_descriptions, media_join=media_join,
-            media_objects=media_objects, video_desk=video_desk,
+            image_refs_allowed=image_refs_allowed, media_join=media_join,
+            media_objects=media_objects, metrics=metrics, video_desk=video_desk,
+            vision_client=vision_client,
         ),
-        **_computer_tool_args(
+        computer=_computer_tool_deps(
             browser=browser, browser_manager=browser_manager, cfg=cfg,
             computer=computer, computer_admission=computer_admission,
-            computer_context=computer_context,
-            computer_scope_for=computer_scope_for,
+            computer_context=computer_context, computer_scope_for=computer_scope_for,
             computer_events=computer_events, computer_exports=computer_exports,
             computer_leases=computer_leases, computer_sessions=computer_sessions,
             computer_settings=computer_settings,
         ),
-        **_room_tool_args(
-            engine=engine, geocoder=geocoder,
-            mobility=mobility, presence_circles=presence_circles,
-            presence_reader=presence_reader, presence_store=presence_store,
+        location=_location_tool_deps(
+            allowlist=allowlist, cfg=cfg, engine=engine, geocoder=geocoder,
+            lineage=lineage, managed=managed, metrics=metrics, mobility=mobility,
+            presence_circles=presence_circles, presence_store=presence_store,
+            refresher=refresher, route_client=route_client,
         ),
-        map_reads=map_reads(
-            cfg=cfg, metrics=metrics, engine=engine, access=lineage._access, managed=managed,
-            policy=allowlist),
-        clock=clock, unit_for=_note_unit_of(allowlist),
-        **_lookup_tool_args(
-            cfg=cfg, fetch_client=fetch_client, giphy_client=giphy_client,
-            music_bridge=music_bridge, reaction_picker=reaction_picker,
-            refresher=refresher, relay=relay, route_client=route_client,
-            search_client=search_client, social_client=social_client,
+        memory=_memory_tool_deps(
+            cfg=cfg, engine=engine, lineage=lineage, profile_reader=profile_reader,
+            graph_retrieval=graph_retrieval,
+            engagement_graph_retrieval=engagement_graph_retrieval,
+            intention_admission=intention_admission,
+        ),
+        social_web=_social_web_tool_deps(
+            access=lineage._access, cfg=cfg, engine=engine, fetch_client=fetch_client,
+            persons=persons, search_client=search_client, social_client=social_client,
             social_actions=social_actions,
-            version_manifest=version_manifest, vision_client=vision_client,
         ),
+        conversation=_conversation_tool_deps(
+            cfg=cfg, document_service=document_service, giphy_client=giphy_client,
+            music_bridge=music_bridge, observation_store=observation_store,
+            presence_reader=presence_reader, reaction_picker=reaction_picker,
+            relay=relay, room_management=room_management,
+        ),
+        runtime=_runtime_tool_deps(
+            allowlist=allowlist, cfg=cfg, clock=clock, content_checks=content_checks,
+            subagent_desk=subagent_desk, version_manifest=version_manifest,
+        ),
+    )
+    return RegistryWiring(
+        tool_registry=ToolRegistry(
+            collaborators=collaborators,
+            plugins=plugin_tools(cfg),
+            descriptions=media_descriptions,
+            mcp_tools=mcp_tool_groups,
+            mcp_act_envelope=memory_area.wire.act_envelope(engine) if mcp_tool_groups else None,
+            # Budget names are validated at configuration load.
+            budget_overrides=cfg.llm.budgets,
+        )
     )
 
 
-def _memory_tool_args(
-    profile_reader: Any, engine: Any,
-    lineage: Any,
-    graph_retrieval: Any, *, timezone: str,
-) -> Any:
-    """Scoped graph tools and profiles."""
-    import nora.memory as memory_area
-
-    return {
-        "graph_retrieval": graph_retrieval,
-        # `graph_dispute`'s writes: the graph's dispute and forget verbs. No flag:
-        # the engagement turn always reads the graph whose IDs the tool takes.
-        "memory_intake": memory_area.wire.memory_intake(engine, timezone=timezone),
-        "lineage": lineage,
+def _memory_tool_deps(
+    *, cfg: Any, engine: Any, lineage: Any, profile_reader: Any,
+    graph_retrieval: Any, engagement_graph_retrieval: Any, intention_admission: Any,
+) -> MemoryDeps:
+    """Scoped graph tools, profiles, dispute intake and face recognition cancel."""
+    return MemoryDeps(
+        graph_retrieval=graph_retrieval,
+        engagement_graph_retrieval=engagement_graph_retrieval,
+        intention_admission=intention_admission,
+        # `graph_dispute`'s writes: the engagement turn always reads the graph whose IDs it takes.
+        memory_intake=memory_area.wire.memory_intake(engine, timezone=cfg.cognition.timezone),
+        lineage=lineage,
         # Room profiles are read through the turn's graph scope.
-        "profile_reader": profile_reader,
-    }
+        profile_reader=profile_reader,
+        recognition_off=recognition_off(cfg, engine, lineage._access),
+    )
 
 
-def _record_tool_args(
-    cfg: Any, engine: Any, observation_store: Any, persons: Any, access: Any,
-) -> Any:
-
-    """The Record surface's tools: observations, social items and call log."""
-    return {
-        "observations": observation_store,
-        # `social_read`: the social stream's recorded items, a SELECT, so no flag (an empty
-        # Record answers `nothing_found`). Its store leaves out every item of a person who
-        # turned social reading off, asked as the poller's store asks it.
-        "social_items": social_store(
-            engine, persons, None if access is None else access.live_social_off),
-        # `web_fetch`'s own backend ([search] fetch_provider) and the page
-        # index its offset/about reads answer from; the store is unconditional
-        # like `tool_call_log_store` (one pool, one lifecycle).
-        "fetched_pages": SqlFetchedPageStore(
+def _social_web_tool_deps(
+    *, access: Any, cfg: Any, engine: Any, fetch_client: Any,
+    persons: Any, search_client: Any, social_client: Any, social_actions: Any = None,
+) -> SocialWebDeps:
+    """Web search/fetch, page index, social stream items and social actions."""
+    return SocialWebDeps(
+        search_source=search_client,
+        fetch_source=fetch_client,
+        # `web_fetch`'s page index for offset/about reads shares the main pool and lifecycle.
+        fetched_pages=SqlFetchedPageStore(
             engine, horizon_days=cfg.memory.retention.horizon_days.get("fetched_pages"),
         ),
-    }
+        social_source=social_client,
+        # `social_read` excludes opted-out people through the same filter the poller uses.
+        social_items=social_store(
+            engine, persons, None if access is None else access.live_social_off,
+        ),
+        social_actions=social_actions,
+    )
 
 
-def _media_tool_args(
-    blobs: Any, cfg: Any, engine: Any, image_generator: Any,
-    image_refs_allowed: Any, media_descriptions: Any, media_join: Any, media_objects: Any,
-    video_desk: Any,
-) -> Any:
-    """The media tier's tools: describe geometry, blobs, readings, generators."""
-    return {
-        "video": video_desk,
-        "video_ref_kinds": frozenset(
+def _media_tool_deps(
+    *, blobs: Any, cfg: Any, engine: Any, image_generator: Any,
+    image_refs_allowed: Any, media_join: Any, media_objects: Any,
+    metrics: Any, video_desk: Any, vision_client: Any,
+) -> MediaDeps:
+    """The media tier's tools: describe geometry, blobs, readings, generators and files."""
+    return MediaDeps(
+        vision_source=vision_client,
+        blob_store=blobs,
+        video_readings=SqlVideoReadingStore(engine),
+        describe_models=_describe_models(cfg),
+        describe_providers=_describe_providers(cfg),
+        describe_max_bytes=_describe_max_bytes(cfg),
+        # Match comprehension's chunk geometry so deliberate reads cover the same clip window.
+        video_chunk_seconds=cfg.media.describe.video.chunk_seconds,
+        video_max_chunks=cfg.media.describe.video.chunk_max,
+        media_join=media_join,
+        image_generator=image_generator,
+        image_refs_allowed=image_refs_allowed,
+        # The unified media index store shares the main engine and lifecycle.
+        media_store=media_objects,
+        video=video_desk,
+        video_ref_kinds=frozenset(
             kind
             for kind, allowed in (
                 ("image", cfg.video_gen.allow_reference_images),
@@ -323,99 +288,105 @@ def _media_tool_args(
             )
             if allowed
         ),
-        "describe_models": _describe_models(cfg),
-        "describe_providers": _describe_providers(cfg),
-        # `[media.describe.video]`'s chunk geometry: the SAME two numbers the comprehension pass
-        # is built with just above, so `media_fetch`'s deliberate look reads a clip exactly as
-        # far as the automatic read did.
-        "video_chunk_seconds": cfg.media.describe.video.chunk_seconds,
-        "video_max_chunks": cfg.media.describe.video.chunk_max,
-        "media_join": media_join,
-        "describe_max_bytes": _describe_max_bytes(cfg),
-        "blobs": blobs,
-        "descriptions": media_descriptions,
-        "video_readings": SqlVideoReadingStore(engine),
-        # The unified media index store — same engine, same lifecycle.
-        "media_store": media_objects,
-        "image_generator": image_generator,
-        "image_refs_allowed": image_refs_allowed,
-    }
+        # `[external_files]` ships off; None answers file opens `unavailable`.
+        external_files=external_files_source(
+            cfg, google=google_credentials(cfg, metrics=metrics),
+        ),
+        google_account=cfg.google.account,
+    )
 
 
-def _computer_tool_args(
-    browser: Any, browser_manager: Any, cfg: Any, computer: Any,
+def _computer_tool_deps(
+    *, browser: Any, browser_manager: Any, cfg: Any, computer: Any,
     computer_admission: Any, computer_context: Any, computer_scope_for: Any,
     computer_events: Any, computer_exports: Any, computer_leases: Any,
     computer_sessions: Any, computer_settings: Any,
-) -> Any:
+) -> ComputerDeps:
     """The computer tier's tools: runtime, queues, sessions, exports."""
-    return {
-        # Nora's computer: `computer` is `None` whenever `[computer] enabled`
-        # is false; the record store is always wired (see where it is built).
-        "computer": computer,
-        "computer_events": computer_events,
-        "computer_settings": computer_settings,
-        "computer_sessions": computer_sessions,
-        "computer_leases": computer_leases,
-        "computer_exports": computer_exports,
-        "artifact_link_base": cfg.documents.public_url,
-        "browser": browser,
-        # The scoped computer ([computer.scoped]): the per-scope FIFO the
-        # write-path tools queue through, and the task-owned tab manager
-        # `computer_capture` calls. Both `None` in the shared-VM shape.
-        "computer_admission": computer_admission,
-        "browser_manager": browser_manager,
-        # The canonical-DM resolver and the context cache's invalidation —
-        # the SAME scope resolution the queue and the context block use, so
-        # tools, block and worker jobs land on one VM.
-        "computer_scope_for": computer_scope_for,
-        "computer_context_invalidate": (
+    return ComputerDeps(
+        # `computer` is None while `[computer] enabled` is false; its audit store is always wired.
+        computer=computer,
+        computer_events=computer_events,
+        computer_settings=computer_settings,
+        computer_sessions=computer_sessions,
+        computer_leases=computer_leases,
+        computer_exports=computer_exports,
+        artifact_link_base=cfg.documents.public_url,
+        browser=browser,
+        # Per-scope FIFO and task-owned tab manager under `[computer.scoped]`; None in shared mode.
+        computer_admission=computer_admission,
+        browser_manager=browser_manager,
+        # Share scope resolution and context cache invalidation with the queue and context block.
+        computer_scope_for=computer_scope_for,
+        computer_context_invalidate=(
             computer_context.invalidate if computer_context is not None else None
         ),
-    }
+    )
 
 
-def _room_tool_args(
-    engine: Any, geocoder: Any, mobility: Any, presence_circles: Any,
-    presence_reader: Any, presence_store: Any,
-) -> Any:
-    """The room-aware tools: presence, where-been, online state."""
-    return {
-        "presence": presence_store,
-        "circles": presence_circles,
+def _location_tool_deps(
+    *, allowlist: Any, cfg: Any, engine: Any, geocoder: Any, lineage: Any,
+    managed: Any, metrics: Any, mobility: Any, presence_circles: Any,
+    presence_store: Any, refresher: Any, route_client: Any,
+) -> LocationDeps:
+    """The location tools: routes, presence, mobility, saved places, map reads and geocoder."""
+    return LocationDeps(
+        route_source=route_client,
+        presence_source=presence_store,
+        presence_circles=presence_circles,
         # Share derived location reads with the dashboard's mobility store.
-        "mobility": mobility,
-        "unit_places": importlib.import_module("nora.location").wire.unit_places(engine),
-        # `room_list`/`transcript_read` read through the
-        # SAME presence reader `<presence>` renders from: one model of which
-        # rooms exist, not a second one for the tools.
-        "rooms": presence_reader,
-        "geocoder": geocoder,
-    }
+        mobility=mobility,
+        unit_places=location_area.wire.unit_places(engine),
+        map_reads=map_reads(
+            cfg=cfg, metrics=metrics, engine=engine, access=lineage._access,
+            managed=managed, policy=allowlist,
+        ),
+        refresher=refresher,
+        geocoder=geocoder,
+    )
 
 
-def _lookup_tool_args(
-    cfg: Any, fetch_client: Any, giphy_client: Any, music_bridge: Any,
-    reaction_picker: Any, refresher: Any, relay: Any, route_client: Any,
-    search_client: Any, social_client: Any, version_manifest: Any, vision_client: Any,
-    social_actions: Any = None,
-) -> Any:
-    """The outbound-lookup tools: search, fetch, route, vision, social, media lookups."""
-    return {
-        "route": route_client,
-        "vision": vision_client,
-        "search": search_client,
-        "fetch": fetch_client,
-        "social": social_client,
-        "social_actions": social_actions,
-        "relay": relay,
-        "refresher": refresher,
-        "versions": version_manifest,
-        "releases": GithubReleases(base_url=cfg.tool_origins.releases_url),
-        "giphy": giphy_client,
-        "reaction": reaction_picker,
-        "music": music_bridge,
-    }
+def _conversation_tool_deps(
+    *, cfg: Any, document_service: Any, giphy_client: Any, music_bridge: Any,
+    observation_store: Any, presence_reader: Any, reaction_picker: Any,
+    relay: Any, room_management: Any,
+) -> ConversationDeps:
+    """Room directory, observations, relay, documents, cards, music, reactions and commands."""
+    return ConversationDeps(
+        relay=relay,
+        # `room_list` and `transcript_read` share the same presence reader as `<presence>`.
+        rooms=presence_reader,
+        observations=observation_store,
+        giphy_source=giphy_client,
+        reaction_picker=reaction_picker,
+        music=music_bridge,
+        # Document and card tools stay withheld whenever their feature flag is off.
+        documents=document_service if cfg.documents.enabled else None,
+        cards=document_service if cfg.cards.enabled else None,
+        room_management=room_management,
+    )
+
+
+def _releases_client(cfg: Any) -> GithubReleases:
+    """Build the GitHub releases reader pinned to the configured origin."""
+    return GithubReleases(base_url=cfg.tool_origins.releases_url)
+
+
+def _runtime_tool_deps(
+    *, allowlist: Any, cfg: Any, clock: Any, content_checks: Any,
+    subagent_desk: Any, version_manifest: Any,
+) -> RuntimeDeps:
+    """Deployment identity, clock, unit mapping, subagents, versions and safety flags."""
+    return RuntimeDeps(
+        display_name=cfg.doctrine.display_name,
+        ai_peer=cfg.agent.name,
+        unit_for=_note_unit_of(allowlist),
+        clock=clock,
+        subagent=subagent_desk,
+        versions=version_manifest,
+        releases=_releases_client(cfg),
+        content_checks=content_checks,
+    )
 
 
 @dataclass(frozen=True)
@@ -431,9 +402,7 @@ def backend(
     tier: Any, tool_registry: Any, access: Any = None,
     acts: Any = None, room_unit: Any = None, nudges: Any = None,
 ) -> SubagentBackendWiring:
-    # The sub-agent worker, registered under its kind for the poller below.
-    # OFF by default: nothing is built and `compute_backends` stays empty. It needs the tool
-    # registry (its closed tool list is built from it), which is why it sits here.
+    # Off by default: built after the tool registry because its closed tool list derives from it.
     subagent_backend: SubagentBackend | None = None
     if cfg.subagent.enabled:
         subagent_backend = build_subagent_backend(
@@ -456,9 +425,7 @@ def backend(
                 )
             ),
             jobs=compute_jobs,
-            # The scoped computer's FIFO: when it is wired AND the job's room resolves a scope, the
-            # job runs AS a `worker` segment — its own durable row the queue can grant, cancel and
-            # drain, never a computer caller outside the FIFO it calls into.
+            # When scoped computer FIFO is wired, the job runs as a `worker` segment on that queue.
             admission=computer_admission,
             scope_for=computer_scope_for,
             acts=acts, room_unit=room_unit, nudges=nudges,
@@ -476,8 +443,7 @@ class BackendsCheckWiring:
     pass
 
 
-def backends_check(cfg: Any, compute_backends: Any)-> BackendsCheckWiring:
-
+def backends_check(cfg: Any, compute_backends: Any) -> BackendsCheckWiring:
     if cfg.compute.enabled and not compute_backends:
         log.warning(
             "[compute] enabled = true but no ComputeBackend is registered (the "

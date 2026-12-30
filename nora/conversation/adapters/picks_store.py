@@ -14,12 +14,8 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.conversation.domain.picks import NewPick, PickRejection, RecordedPick
 from nora.domain.graph_stimuli import PICK_EVENT
-from nora.domain.observations import (
-    OBSERVATION_CONTRACT,
-    Observation,
-    SourceScope,
-    StoredObservation,
-)
+from nora.domain.observation_fold import StoredObservation
+from nora.domain.observations import OBSERVATION_CONTRACT, Observation, SourceScope
 from nora.domain.offers import OfferPayload
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, visible_to_reads
 from nora.infra.sql.graph_revocations import graph_visible

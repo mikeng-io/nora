@@ -11,7 +11,7 @@ import jwt
 import pytest
 from aiohttp import web
 
-from nora.app.composition_agent import _lookup_tool_args
+from nora.app.composition_agent import _releases_client
 from nora.app.composition_media import _image_gen_wiring
 from nora.app.composition_readers import external_files_source, google_credentials, reverse_geocoder
 from nora.conversation.wire import reactions
@@ -42,14 +42,6 @@ class Reply:
     status: int = 200
 
 
-def _lookup(cfg):
-    return _lookup_tool_args(cfg, **dict.fromkeys((
-        "fetch_client", "giphy_client", "music_bridge", "reaction_picker", "refresher",
-        "relay", "route_client", "search_client", "social_client", "version_manifest",
-        "vision_client",
-    )))
-
-
 def _model_apps(cfg):
     model = web.Application()
     return {"llm.base_url": model, **dict.fromkeys(
@@ -71,7 +63,7 @@ async def _steam(cfg, _tmp_path):
 
 
 async def _release(cfg, _tmp_path):
-    await _lookup(cfg)["releases"].list()
+    await _releases_client(cfg).list()
 
 
 async def _giphy(cfg, _tmp_path):

@@ -21,15 +21,17 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.run_budget_transport import _BoundedTransport
-from nora.app.composition_helpers import _note_unit_of
-from nora.app.computer_dispatch import ComputerToolDispatch
-from nora.app.computer_queue import (
-    ComputerAdmission,
-    ComputerQueueRunner,
-    SegmentRegistry,
-    current_segment,
-    deliver_computer_task,
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
 )
+from nora.app.composition_helpers import _note_unit_of
+from nora.app.computer_delivery import deliver_computer_task
+from nora.app.computer_dispatch import ComputerToolDispatch
+from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner, current_segment
+from nora.app.computer_registry import SegmentRegistry
 from nora.domain.browser_tasks import BrowserTab
 from nora.domain.computer import computer_unit_scope
 from nora.domain.computer_vms import ScopedEndpoint
@@ -208,26 +210,41 @@ def _authority_harness(tmp_path, *, requester: str):
     `requester`, and a dispatcher bound to the CURRENT policy and scope
     resolver — as composition wires it."""
     identity = tmp_path / f"identity-{requester}.toml"
-    identity.write_text('[persons.revoked]\nfirst_name = "Generated"\n'
-                        '[[persons.revoked.signal]]\nphone = "+85290000101"\n')
+    identity.write_text(
+        '[persons.revoked]\nfirst_name = "Generated"\n'
+        '[[persons.revoked.signal]]\nphone = "+85290000101"\n'
+    )
     persons = load_persons(identity)
     cid, unit = "generated-audit-room", "generated-unit"
-    convo = Conversation(platform="signal", ids=frozenset({cid}),
-                         persons=frozenset({"remaining-person"}),
-                         label="Generated", unit=unit)
+    convo = Conversation(
+        platform="signal",
+        ids=frozenset({cid}),
+        persons=frozenset({"remaining-person"}),
+        label="Generated",
+        unit=unit,
+    )
     policy = Policy(conversations=(convo,), _by_id={("signal", cid): convo})
     tasks, runtime = FakeComputerTaskStore(), FakeSandboxRuntime()
-    admission = ComputerAdmission(tasks=tasks, redis=FakeStreamRedis(),
-                                  clock=lambda: NOW)
-    registry = ToolRegistry(unit_for=_note_unit_of(policy),
-                            blobs=FakeBlobStore(),
-                            computer=runtime,
-                            computer_events=FakeComputerEventStore(),
-                            computer_admission=admission, clock=lambda: NOW)
+    admission = ComputerAdmission(tasks=tasks, redis=FakeStreamRedis(), clock=lambda: NOW)
+    registry = ToolRegistry(
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=runtime,
+                computer_events=FakeComputerEventStore(),
+                computer_admission=admission,
+            ),
+            runtime=RuntimeDeps(unit_for=_note_unit_of(policy), clock=lambda: NOW),
+        ),
+    )
     dispatch = ComputerToolDispatch(
-        registry=registry, store=None, persons=persons,
-        metrics=Metrics(), policy=policy,
-        scope_for=lambda p, c, t: computer_unit_scope(unit))
+        registry=registry,
+        store=None,
+        persons=persons,
+        metrics=Metrics(),
+        policy=policy,
+        scope_for=lambda p, c, t: computer_unit_scope(unit),
+    )
     return admission, dispatch, tasks, runtime, cid, unit
 
 
@@ -286,30 +303,57 @@ async def test_deferred_task_refused_when_scope_moved(tmp_path):
     stay admitted — ONLY the scope moved — so the refusal is the scope
     check's, not an earlier gate's."""
     admission, _dispatch, _tasks, runtime, cid, unit = _authority_harness(
-        tmp_path, requester="remaining-person")
-    row = (await admission.submit(
-        scope=computer_unit_scope(unit), kind="native",
-        payload={"tool": "computer_write",
-                 "args": {"path": "moved.txt", "content": "generated-bytes"}},
-        origin={"platform": "signal", "conversation_id": cid,
+        tmp_path, requester="remaining-person"
+    )
+    row = (
+        await admission.submit(
+            scope=computer_unit_scope(unit),
+            kind="native",
+            payload={
+                "tool": "computer_write",
+                "args": {"path": "moved.txt", "content": "generated-bytes"},
+            },
+            origin={
+                "platform": "signal",
+                "conversation_id": cid,
                 "conversation_type": "group",
                 "requester_person_id": "remaining-person",
-                "actor": "tag"})).task
+                "actor": "tag",
+            },
+        )
+    ).task
     # Same policy, same room — the ONLY thing that moved is the scope the
     # resolver now answers, so refusal can only come from the scope check.
-    convo = Conversation(platform="signal", ids=frozenset({cid}),
-                         persons=frozenset({"remaining-person"}),
-                         label="Generated", unit=unit)
+    convo = Conversation(
+        platform="signal",
+        ids=frozenset({cid}),
+        persons=frozenset({"remaining-person"}),
+        label="Generated",
+        unit=unit,
+    )
     moved = ComputerToolDispatch(
-        registry=ToolRegistry(unit_for=_note_unit_of(
-            Policy(conversations=(convo,), _by_id={("signal", cid): convo})),
-            blobs=FakeBlobStore(), computer=runtime,
-            computer_events=FakeComputerEventStore(),
-            computer_admission=admission, clock=lambda: NOW),
-        store=None, persons=_dispatch._persons,
+        registry=ToolRegistry(
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=FakeBlobStore()),
+                computer=ComputerDeps(
+                    computer=runtime,
+                    computer_events=FakeComputerEventStore(),
+                    computer_admission=admission,
+                ),
+                runtime=RuntimeDeps(
+                    unit_for=_note_unit_of(
+                        Policy(conversations=(convo,), _by_id={("signal", cid): convo})
+                    ),
+                    clock=lambda: NOW,
+                ),
+            ),
+        ),
+        store=None,
+        persons=_dispatch._persons,
         metrics=Metrics(),
         policy=Policy(conversations=(convo,), _by_id={("signal", cid): convo}),
-        scope_for=lambda p, c, t: "other-scope")
+        scope_for=lambda p, c, t: "other-scope",
+    )
     admission.executors.register(row.id, asyncio.current_task())
     token = current_segment.set(row.id)
     try:

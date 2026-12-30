@@ -112,6 +112,19 @@ def services_from_env(
     return services
 
 
+def require_account_key(env: Mapping[str, str]) -> str:
+    """Validate and return the opaque `NORA_BRIDGE_ACCOUNT_KEY` from the bridge environment."""
+    account_key = env.get("NORA_BRIDGE_ACCOUNT_KEY", "")
+    if (
+        not account_key
+        or account_key == "default"
+        or not account_key.replace("-", "").replace("_", "").isalnum()
+    ):
+        raise SystemExit(
+            "NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
+    return account_key
+
+
 def health_parts(
     *, session: str | None, sign_in: str | None = None, capture: str | None = None,
     hand_over: Mapping[str, Any] | None = None,

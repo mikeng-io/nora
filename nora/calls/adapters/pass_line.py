@@ -48,7 +48,7 @@ from nora.calls.app.pass_stream import (
     StopLine,
     Unseen,
 )
-from nora.config_live_call import CALL_HOST_LINE
+from nora.config.live_call import CALL_HOST_LINE
 from nora.domain.api import Caller, CallerKind
 from nora.domain.in_view import PersonInView, PictureLookedAt, WhoIsInView
 from nora.domain.room_hold import HoldLost

@@ -5,12 +5,13 @@ from __future__ import annotations
 import secrets
 import uuid
 from collections.abc import Callable, Mapping
-from datetime import UTC, datetime
+from datetime import datetime
 
 from nora.domain.authentication import SessionBinding
 from nora.domain.identity import Identifier
 from nora.domain.otp import OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode
+from nora.domain.values import now_utc
 
 #: For a door over the fake, whose platforms always work.
 CODE_PLATFORMS = ("signal", "whatsapp")
@@ -18,10 +19,6 @@ CODE_PLATFORMS = ("signal", "whatsapp")
 
 async def every_platform_well() -> tuple[str, ...]:
     return CODE_PLATFORMS
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class FakeSignInCodes:
@@ -33,7 +30,7 @@ class FakeSignInCodes:
         accounts: Mapping[tuple[str, str], tuple[Identifier, SessionBinding]] | None = None,
         *,
         managed: bool = True,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self.accounts = dict(accounts or {})
         self._managed = managed

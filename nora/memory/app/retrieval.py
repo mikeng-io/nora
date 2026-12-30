@@ -38,8 +38,18 @@ class _Walk:
     distances: dict[str, int] = field(default_factory=dict)
     limits: dict[RetrievalLimit, None] = field(default_factory=dict)
     cause: str | None = None
+    #: What is found shares its places with what links lead to.
+    shares: bool = False
+    waiting: list[tuple[Candidates, int]] = field(default_factory=list)
 
-    def collect(self, candidates: Candidates, distance: int) -> tuple[str, ...]:
+    def collect(
+        self, candidates: Candidates, distance: int, *, share: bool = False,
+    ) -> tuple[str, ...]:
+        """Give these the free places, or a `share`: half, and what is left when all had theirs."""
+        places = self.bounds.rows
+        if share := share and self.shares:
+            self.waiting.append((candidates, distance))
+            places = (places + len(self.distances) + 1) // 2
         if candidates.cause is not None:
             self.cause = candidates.cause
         if candidates.outside_window:
@@ -48,8 +58,9 @@ class _Walk:
         for graph_id in candidates.ids:
             if graph_id in self.distances:
                 continue
-            if len(self.distances) == self.bounds.rows:
-                self.limits["rows"] = None
+            if len(self.distances) == places:
+                if not share:
+                    self.limits["rows"] = None
                 break
             self.distances[graph_id] = distance
             added.append(graph_id)
@@ -59,6 +70,7 @@ class _Walk:
         frontier = seeds
         for depth in range(self.bounds.depth + 1):
             following: list[str] = []
+            links: list[Candidates] = []
             neighbours_by_anchor = await graph.walk_frontier(frontier, frozenset(self.distances))
             for graph_id in frontier:
                 neighbours = neighbours_by_anchor.get(graph_id, Candidates())
@@ -72,12 +84,17 @@ class _Walk:
                     continue
                 if len(neighbours.ids) > self.bounds.fan_out:
                     self.limits["fan_out"] = None
+                links.append(Candidates(neighbours.ids[:self.bounds.fan_out]))
+                if not self.shares:
+                    following.extend(self.collect(links[-1], depth + 1))
+            if self.shares:  # One row's many links come after the first of each other row.
                 following.extend(self.collect(
-                    Candidates(neighbours.ids[:self.bounds.fan_out]), depth + 1,
-                ))
+                    fused(*links), depth + 1, share=depth + 1 < self.bounds.depth))
             if not following:
                 break
             frontier = tuple(following)
+        for candidates, distance in reversed(self.waiting):
+            self.collect(candidates, distance)
 
 
 @dataclass(frozen=True, slots=True)
@@ -120,6 +137,7 @@ class RetrievalService:
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
         asked: AskedQuery | None = None,
         claim_subjects: tuple[str, ...] = (), held: ReaderAuthority | None = None,
+        follows_links: bool = False,
     ) -> RetrievalResult:
         """Return the bounded subgraph that the reading room may see. `asked` is the anchors'
         query, when the caller knew it before the anchors."""
@@ -128,7 +146,7 @@ class RetrievalService:
             result = await self._retrieve(
                 room, anchors, bounds, concerns=concerns, as_of=as_of,
                 already_shown=already_shown, now=now,
-                asked=asked, claim_subjects=claim_subjects, held=held,
+                asked=asked, claim_subjects=claim_subjects, held=held, follows_links=follows_links,
             )
             annotate(**{
                 "nora.outcome": result.status,
@@ -145,15 +163,18 @@ class RetrievalService:
         already_shown: frozenset[str] = frozenset(), now: datetime | None = None,
         asked: AskedQuery | None = None,
         claim_subjects: tuple[str, ...] = (), held: ReaderAuthority | None = None,
+        follows_links: bool = False,
     ) -> RetrievalResult:
-        walk = _Walk(bounds)
+        # Which talk a message was in is known as of today alone.
+        follows_links = follows_links and as_of is None
+        walk = _Walk(bounds, shares=follows_links)
         claims = None
         try:
             async with (
                 self.asking(anchors.query) if asked is None else nullcontext(asked) as query,
                 self._reader.open_retrieval(
                     room, concerns, as_of, bounds, now if now is not None else datetime.now(UTC),
-                    held=held,
+                    held=held, follows_links=follows_links,
                 ) as graph,
             ):
                 if claim_subjects:
@@ -296,11 +317,11 @@ class RetrievalService:
                 raise TimeoutError
             vector = await asked.vector
         except Exception as exc:
-            walk.collect(by_words, 0)
+            walk.collect(by_words, 0, share=True)
             if not walk.distances:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
             return "query_embedding_failed"
-        walk.collect(fused(by_words, await graph.vector(vector)), 0)
+        walk.collect(fused(by_words, await graph.vector(vector)), 0, share=True)
         return None
 
 

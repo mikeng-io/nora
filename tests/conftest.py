@@ -213,7 +213,7 @@ def local_eval_tracer_provider(monkeypatch, request):
     from opentelemetry.sdk.trace import TracerProvider
     from strands.telemetry import tracer
 
-    from evals import backbone
+    from evals import backbone_trace
 
     provider = TracerProvider()
     request.addfinalizer(provider.shutdown)
@@ -221,7 +221,7 @@ def local_eval_tracer_provider(monkeypatch, request):
     monkeypatch.setattr(trace, "set_tracer_provider",
                         lambda candidate: request.addfinalizer(candidate.shutdown))
     monkeypatch.setattr(tracer, "_tracer_instance", None)
-    monkeypatch.setattr(backbone, "_prefill_exporter", None)
+    monkeypatch.setattr(backbone_trace, "_prefill_exporter", None)
     return provider
 
 
@@ -584,6 +584,35 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
     left = getattr(socket.socket.connect, "_nora_eval_environment", None)
     if left is not None and left._released():
         left._unwind_guard()
+
+
+@pytest.fixture(autouse=True)
+def isolate_native_tool_catalogue() -> Iterator[None]:
+    """Tests that wire a plugin extend the process-global catalogue; restore it afterwards so
+    later tests in the same worker never see tools their registry did not load."""
+    import sys
+
+    entries = sys.modules.get("nora.agent.catalog.entries")
+    groups = sys.modules.get("nora.agent.catalog.groups")
+    saved_tools = dict(entries.NATIVE_TOOLS) if entries is not None else None
+    saved_budgets = dict(groups.NATIVE_TOOL_BUDGETS) if groups is not None else None
+    yield
+    entries = sys.modules.get("nora.agent.catalog.entries")
+    groups = sys.modules.get("nora.agent.catalog.groups")
+    if entries is not None:
+        if saved_tools is None:
+            saved_tools = {k: v for k, v in entries.NATIVE_TOOLS.items()
+                           if k in entries.CORE_TOOL_NAMES}
+        if saved_tools != entries.NATIVE_TOOLS:
+            entries.NATIVE_TOOLS.clear()
+            entries.NATIVE_TOOLS.update(saved_tools)
+    if groups is not None:
+        if saved_budgets is None:
+            saved_budgets = {k: v for k, v in groups.NATIVE_TOOL_BUDGETS.items()
+                             if entries is None or k in entries.CORE_TOOL_NAMES}
+        if saved_budgets != groups.NATIVE_TOOL_BUDGETS:
+            groups.NATIVE_TOOL_BUDGETS.clear()
+            groups.NATIVE_TOOL_BUDGETS.update(saved_budgets)
 
 
 @pytest.fixture(scope="session", autouse=True)

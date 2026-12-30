@@ -5,7 +5,7 @@ import { Button } from "@portal/ui/button";
 import { Checkbox } from "@portal/ui/checkbox";
 import { SignedOut, type Schemas } from "../api/client";
 import type { Action, Place } from "../api/managed";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { submit } from "../api/submit";
 import { listed, t, type MessageKey } from "../i18n";
 import { useAct } from "../shell/act";
@@ -49,7 +49,7 @@ export function useManage() {
     let end: End = null;
     setStill(null);
     setPartly(false);
-    const run = async (person: string): Promise<Done> => {
+    const run = async (person: string): Promise<Act> => {
       let left: Action[] = [], untold: Action[] = [], revision: string | null | undefined = plan.revision;
       for (const [i, { kind, subject, actions, place }] of ops.entries()) {
         // Without a name for what stands now the next step would be taken blindly.
@@ -57,7 +57,7 @@ export function useManage() {
         const asked = { effect: kind.endsWith("allow") ? "allow" as const : "deny" as const, subject, actions, resource: place, revision };
         let said: Schemas["ManagementOperationItem"] | undefined;
         const done = await withProof(async () => {
-          const answer = await submit("/v1/management/operations", person, kind.startsWith("retract") ? { kind: "retract", ...asked, confirmed: !!confirmed } : { kind: "grant", ...asked, their_proofs: theirs ?? null }).catch((e): Done & { payload?: undefined } => {
+          const answer = await submit("/v1/management/operations", person, kind.startsWith("retract") ? { kind: "retract", ...asked, confirmed: !!confirmed } : { kind: "grant", ...asked, their_proofs: theirs ?? null }).catch((e): Act & { payload?: undefined } => {
             // Lost on the way at a later step, it still has to be said that the steps before were done.
             if (e instanceof SignedOut) throw e;
             return { outcome: "unavailable" };

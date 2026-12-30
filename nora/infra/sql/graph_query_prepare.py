@@ -10,7 +10,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
-from nora.config_wake import WakeConfig
+from nora.config.wake import WakeConfig
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.infra.sql.migrations_runner import prepare_claim_revocations, prepare_graph_query_schema
 

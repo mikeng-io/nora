@@ -2,14 +2,6 @@
  "deploy/bridge-projection/entry.py": {
   "comment_blocks": 1
  },
- "deploy/computer/computerd.py": {
-  "comment_blocks": 14,
-  "file_lines": 1854,
-  "functions": {
-   "create_app": 240
-  },
-  "internal_docstrings": 20
- },
  "deploy/computer/lifecycle_controller.py": {
   "functions": {
    "Controller.dispatch": 128
@@ -52,14 +44,6 @@
   },
   "internal_docstrings": 2
  },
- "evals/backbone.py": {
-  "comment_blocks": 17,
-  "file_lines": 1441,
-  "functions": {
-   "_drive_draw": 292
-  },
-  "internal_docstrings": 13
- },
  "evals/pseudonyms.py": {
   "internal_docstrings": 2
  },
@@ -85,22 +69,6 @@
  "evals/subject_config.py": {
   "comment_blocks": 1
  },
- "nora/agent/guards.py": {
-  "functions": {
-   "Deliverer.deliver": 213
-  }
- },
- "nora/agent/registry.py": {
-  "functions": {
-   "ToolRegistry.__init__": 225
-  },
-  "internal_docstrings": 1
- },
- "nora/agent/tools.py": {
-  "functions": {
-   "build_tool_specs": 258
-  }
- },
  "nora/agent/whereis.py": {
   "functions": {
    "Whereis.locate": 132
@@ -117,60 +85,18 @@
    "add_subcommands": 158
   }
  },
- "nora/app/composition.py": {
-  "file_lines": 1006,
-  "functions": {
-   "_compose_dependencies": 711
-  }
- },
- "nora/app/computer_queue.py": {
-  "file_lines": 1175
- },
- "nora/app/documents_service.py": {
-  "functions": {
-   "DocumentService.publish": 134
-  }
- },
- "nora/app/fire.py": {
-  "file_lines": 912,
-  "functions": {
-   "FirePath._invoke": 141,
-   "FirePath._turn": 223
-  }
- },
  "nora/app/social_poller.py": {
   "file_lines": 969
- },
- "nora/config.py": {
-  "file_lines": 2107
- },
- "nora/domain/mobility_forecast.py": {
-  "file_lines": 908
  },
  "nora/domain/models.py": {
   "comment_blocks": 1
  },
- "nora/domain/observations.py": {
-  "file_lines": 2202,
-  "functions": {
-   "fold_target_reactions": 186,
-   "head_detail": 196
-  }
- },
  "nora/domain/ports.py": {
-  "file_lines": 1281
- },
- "nora/domain/rollup.py": {
-  "file_lines": 1034
+  "file_lines": 1274
  },
  "nora/engagement/computer_context.py": {
   "functions": {
    "ComputerContextReader._read": 158
-  }
- },
- "nora/engagement/pipeline.py": {
-  "functions": {
-   "EngagementPipeline._run_turn": 348
   }
  },
  "nora/infra/image_gen/xai_adapter.py": {
@@ -182,21 +108,9 @@
   "internal_docstrings": 1
  },
  "nora/infra/sql/record_store.py": {
-  "file_lines": 946,
+  "file_lines": 942,
   "functions": {
    "reaction_states": 154
-  }
- },
- "nora/infra/sql/schema.py": {
-  "file_lines": 1974
- },
- "nora/obs/metric_specs.py": {
-  "file_lines": 1450
- },
- "nora/platform/discord/bridge_app.py": {
-  "file_lines": 1377,
-  "functions": {
-   "DiscordBridge._observation_events": 200
   }
  },
  "nora/platform/discord/listener.py": {
@@ -204,20 +118,8 @@
    "DiscordListener.listen": 150
   }
  },
- "nora/platform/discord/parser.py": {
-  "file_lines": 954
- },
- "nora/platform/signal/parser.py": {
-  "functions": {
-   "parse_observations": 224
-  }
- },
- "nora/testing/fakes.py": {
-  "file_lines": 2128
- },
  "plugins/hk/tests/test_transit.py": {
-  "comment_blocks": 6,
-  "file_lines": 802
+  "comment_blocks": 6
  },
  "scripts/affected_tests.py": {
   "comment_blocks": 1,
@@ -246,15 +148,6 @@
  },
  "scripts/pii_denylist_build.py": {
   "comment_blocks": 2
- },
- "scripts/pii_scan.py": {
-  "comment_blocks": 9,
-  "file_lines": 3372,
-  "functions": {
-   "judge_blob": 164,
-   "mode_push": 130
-  },
-  "internal_docstrings": 20
  },
  "scripts/release_bundle.py": {
   "comment_blocks": 1,
@@ -392,7 +285,7 @@
   "internal_docstrings": 5
  },
  "tests/architecture/test_store_methods_have_production_callers.py": {
-  "comment_blocks": 4,
+  "comment_blocks": 3,
   "internal_docstrings": 3
  },
  "tests/architecture/test_tests_root_takes_no_new_files.py": {
@@ -413,9 +306,6 @@
  },
  "tests/architecture/test_the_summons_writes_in_one_place.py": {
   "internal_docstrings": 1
- },
- "tests/architecture/test_tool_builders_forward_everything.py": {
-  "comment_blocks": 1
  },
  "tests/architecture/test_tool_names.py": {
   "comment_blocks": 6
@@ -501,7 +391,7 @@
   "internal_docstrings": 2
  },
  "tests/infra/test_pii_hooks.py": {
-  "file_lines": 962
+  "file_lines": 959
  },
  "tests/infra/test_record_store.py": {
   "internal_docstrings": 1
@@ -659,7 +549,7 @@
   "internal_docstrings": 3
  },
  "tests/test_composition.py": {
-  "comment_blocks": 2,
+  "comment_blocks": 1,
   "internal_docstrings": 2
  },
  "tests/test_config.py": {
@@ -734,7 +624,7 @@
  },
  "tests/test_location_query.py": {
   "comment_blocks": 2,
-  "file_lines": 915,
+  "file_lines": 914,
   "internal_docstrings": 1
  },
  "tests/test_logging.py": {
@@ -778,7 +668,7 @@
  },
  "tests/test_routes.py": {
   "comment_blocks": 2,
-  "file_lines": 810,
+  "file_lines": 808,
   "internal_docstrings": 1
  },
  "tests/test_scripted_agent_fidelity.py": {
@@ -841,10 +731,10 @@
  },
  "tests/test_whereis.py": {
   "comment_blocks": 3,
-  "file_lines": 1041
+  "file_lines": 1037
  },
  "tests/tool_helpers.py": {
-  "comment_blocks": 3,
+  "comment_blocks": 2,
   "internal_docstrings": 1
  },
  "tests/unit/instagram_read_links_helpers.py": {
@@ -870,7 +760,7 @@
   "internal_docstrings": 3
  },
  "tests/unit/test_bridge_projection.py": {
-  "file_lines": 987,
+  "file_lines": 982,
   "internal_docstrings": 1
  },
  "tests/unit/test_cognition_agent_runner.py": {
@@ -899,7 +789,7 @@
  },
  "tests/unit/test_document_checker.py": {
   "comment_blocks": 4,
-  "file_lines": 970
+  "file_lines": 960
  },
  "tests/unit/test_documents_service.py": {
   "file_lines": 1021
@@ -1056,7 +946,7 @@
  },
  "tests/unit/test_platform_observation_fixtures.py": {
   "comment_blocks": 2,
-  "file_lines": 1116,
+  "file_lines": 1108,
   "internal_docstrings": 3
  },
  "tests/unit/test_platform_observation_journey.py": {
@@ -1064,7 +954,7 @@
  },
  "tests/unit/test_platform_observation_wired.py": {
   "comment_blocks": 1,
-  "file_lines": 1054
+  "file_lines": 1051
  },
  "tests/unit/test_pr584_astra_readiness.py": {
   "internal_docstrings": 1
@@ -1105,7 +995,7 @@
  },
  "tests/unit/test_scoped_computer.py": {
   "comment_blocks": 1,
-  "file_lines": 1686,
+  "file_lines": 1680,
   "internal_docstrings": 1
  },
  "tests/unit/test_shared_assembly_goldens.py": {

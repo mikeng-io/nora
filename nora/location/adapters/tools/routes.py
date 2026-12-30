@@ -13,13 +13,17 @@ from nora.agent.whereis import (
     resolvable_places,
 )
 from nora.domain.presence_circles import CircleUnavailableError
-from nora.location.adapters.tools.shared import _MAPS_TRAVELMODE, _PLACE_READ_UNAVAILABLE
 from nora.location.adapters.tools.unit_places import UnitPlaces, unit_places_here
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
 from nora.location.domain.saved_places import name_key
 
 log = logging.getLogger("nora.tools")
+
+_MAPS_TRAVELMODE = {"TRANSIT": "transit", "DRIVE": "driving", "WALK": "walking"}
+_PLACE_READ_UNAVAILABLE = (
+    "I can't look places up right now. Say you couldn't check, and don't guess a rating."
+)
 
 
 def _make__bind_place(deps):

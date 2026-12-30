@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Protocol
 
 from nora.agent.whereis import STALE_AFTER_MS
@@ -22,6 +22,7 @@ from nora.domain.managed_ports import BindingStore
 from nora.domain.management import Scope as ManagedScope
 from nora.domain.management import ScopeKind as ManagedScopeKind
 from nora.domain.presence import MemberPositionData, PositionTarget, PresencePositionsStore
+from nora.domain.values import now_utc
 from nora.location.domain.positions import (
     AdmittedPerson,
     NamedGround,
@@ -59,10 +60,6 @@ class Staying(Protocol):
         ...
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
     """Access could not be checked, or changed in a way that makes this read incomplete."""
 
@@ -78,7 +75,7 @@ class PositionReads:
         named_rooms: NamedRooms,
         current_circles: CurrentCircles,
         location_unit: LocationUnit,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
         staying: Staying | None = None,
         grounds: Grounds | None = None,
     ) -> None:

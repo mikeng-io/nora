@@ -130,7 +130,7 @@ function UnitThreads({ threads, who }: { threads: ReturnType<typeof useThreads>;
     const came = new Set(items.slice(before.current).map((th) => th.id));
     if ([document.body, asker.current].includes(document.activeElement as HTMLButtonElement)) [...list.current!.querySelectorAll<HTMLElement>(".row")].find((r) => came.has(r.dataset.id!))?.querySelector<HTMLElement>(".open")!.focus({ preventScroll: true });
     before.current = null;
-  }, [items.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [items.length]);
   const more = () => {
     if (threads.isFetchingNextPage) return;
     before.current = items.length;

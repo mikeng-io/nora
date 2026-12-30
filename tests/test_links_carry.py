@@ -7,6 +7,12 @@ ONE carrier."""
 import pytest
 
 from nora.agent.links import LinkCarry
+from nora.agent.tool_deps import (
+    LocationDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget
@@ -128,13 +134,22 @@ def _place_read_tool(links):
 
     persons = Persons(by_person={}, index={})
     tools = build_tools(
-        store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=None,
+                        conversation_id="g1",
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=None,
+                        metrics=Metrics(),
+                        room=Room(platform="signal", conversation_id="g1", roster_source=None,
                   persons=persons),
-        route_source=_Places(),
-        question="Soi.29 好唔好食", links=links,
-    )
+                        question="Soi.29 好唔好食",
+                        links=links,
+                    ),
+                    collaborators=ToolCollaborators(location=LocationDeps(route_source=_Places())),
+                ),
+            )
     return {t.tool_name: t for t in tools}["place_read"]
 
 
@@ -153,22 +168,37 @@ async def test_a_refused_or_unavailable_lookup_offers_nothing():
     three-state discipline R-27 puts on every other tool result."""
     links = LinkCarry()
     tool = _place_read_tool(links)
-    await tool._tool_func(name="+85298765432")            # refused, R-28
+    await tool._tool_func(name="+85298765432")  # refused, R-28
     assert links.offered == ()
 
     class _Down:
-        async def place_read(self, name): return {"status": "unavailable"}
+        async def place_read(self, name):
+            return {"status": "unavailable"}
 
     from nora.agent.room import Room
     from nora.persons import Persons
+
     persons = Persons(by_person={}, index={})
-    down = {t.tool_name: t for t in build_tools(
-        store=None, conversation_id="g1", conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id="g1", roster_source=None,
-                  persons=persons),
-        route_source=_Down(), links=links,
-    )}["place_read"]
+    down = {
+        t.tool_name: t
+        for t in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=None,
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=persons,
+                    deliverer=None,
+                    metrics=Metrics(),
+                    room=Room(
+                        platform="signal", conversation_id="g1", roster_source=None, persons=persons
+                    ),
+                    links=links,
+                ),
+                collaborators=ToolCollaborators(location=LocationDeps(route_source=_Down())),
+            ),
+        )
+    }["place_read"]
     await down._tool_func(name="Soi.29")
     assert links.offered == ()
 

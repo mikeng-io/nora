@@ -29,7 +29,7 @@ beforeEach(async () => {
   localStorage.clear();
   went.mockReset();
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
   await act(async () => { jump.set(true); (root = createRoot(box)).render(<QueryClientProvider client={newCache()}><Jump /></QueryClientProvider>); });
   await vi.waitFor(() => onceDone(() => expect(box.querySelector(".tacked")).toBeNull()));

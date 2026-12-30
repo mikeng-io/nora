@@ -228,6 +228,11 @@ class AttachedFile(_Sent):
     key: Id
     name: str
     media_type: str
+    animated: bool = Field(
+        default=False,
+        description="Whether this video is an animation: without sound, and to be played by "
+                    "itself, over and over. A platform that cannot show one so refuses the send. "
+                    "A GIF is an animation by its type and is not marked.")
 
 
 class QuotedMessage(_Sent):

@@ -51,7 +51,7 @@ async def lesson_check_drive(subject, case, *, now_ms):
     rows = await subject.deps.engagement._record_store.recent(
         conversation_id=conversation_id, limit=4)
     body = "\n".join(row.body for row in rows if row.body)
-    admission = subject.deps.engagement._tool_registry._intention_admission
+    admission = subject.deps.engagement._tool_registry._deps.memory.intention_admission
     verdict, _ = await admission._lesson_review._checker.judge(body)
     if verdict.outcome == "error":
         return Outcome(admitted=None, error="lesson check unavailable")

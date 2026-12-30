@@ -49,7 +49,7 @@ beforeEach(() => {
   vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:file");
   bytes(206);
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
@@ -86,7 +86,7 @@ test("one character is a search, and it is still there when a result was opened,
   await shows(() => expect(box.textContent).toBe("the document"));
   await go("/documents");
   await shows(() => expect([box.querySelector<HTMLInputElement>("#doc-search")!.value, titles().length]).toEqual(["K", 2]));
-  await act(async () => { askAgain(); present({ person: people.theo, operator: false }); });
+  await act(async () => { askAgain(); present({ person: people.theo }); });
   expect(box.querySelector<HTMLInputElement>("#doc-search")!.value).toBe("");
 });
 
@@ -230,7 +230,7 @@ test("the way back from a file keeps the list's order, page and room, also when 
   const router = createRouter({ routeTree: top.addChildren([list, file]), history: createMemoryHistory({ initialEntries: ["/documents?tab=files&room=room-hikers&sort=-size&page=2"] }) });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   await act(async () => (root = createRoot(box)).render(<QueryClientProvider client={client}><RouterProvider router={router as never} /></QueryClientProvider>));
-  await act(async () => { await router.navigate({ to: "/files/$id", params: { id: "abc123def456" }, state: { from: { path: "/documents", view: { tab: "files", room: "room-hikers", sort: "-size", page: 2 } } } as never }); });
+  await act(async () => { await router.navigate({ to: "/files/$id", params: { id: "abc123def456" }, state: { from: { path: "/documents", view: { tab: "files", room: "room-hikers", sort: "-size", page: 2 } } } }); });
   await shows(() => expect(box.querySelector("h1")?.textContent).toBe(t("file.notThere")));
   const goneBack = new URL(box.querySelector<HTMLAnchorElement>(".back")!.getAttribute("href")!, location.origin);
   expect([goneBack.pathname, goneBack.searchParams.get("tab"), goneBack.searchParams.get("room"), goneBack.searchParams.get("sort"), goneBack.searchParams.get("page")]).toEqual(["/documents", "files", "room-hikers", "-size", "2"]);

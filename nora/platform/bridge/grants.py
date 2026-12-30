@@ -8,7 +8,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any
 
-from nora.config_reload import POLL_SECONDS
+from nora.config.reload import POLL_SECONDS
 from nora.domain.admitted_senders import AdmittedSenders, SendersUnreadableError
 
 log = logging.getLogger("nora.bridge.projection")

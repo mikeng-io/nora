@@ -9,6 +9,14 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.rollup import FoldState
 from nora.infra.sql import mobility as mobility_sql
@@ -69,13 +77,29 @@ async def _tool_sees_place(store, people, registration, room_id, tool_name):
         roster_source=FakeRosterSource(groups={room_id: (MILES, GRANT, NORA)}),
         persons=people, self_ids=NORA,
     )
-    tools = {spec.name: spec for spec in build_tool_specs(
-        store=None, conversation_id=room_id, conversation_type="group",
-        persons=people, deliverer=None, metrics=Metrics(), room=room,
-        presence_source=store, presence_circles=(CIRCLE,),
-        route_source=route, unit_for=registration.scope.room_unit,
-        lineage=_lineage(people, registration, room_id),
-    )}
+    tools = {
+        spec.name: spec
+        for spec in build_tool_specs(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=None,
+                    conversation_id=room_id,
+                    conversation_type="group",
+                    persons=people,
+                    deliverer=None,
+                    metrics=Metrics(),
+                    room=room,
+                ),
+                collaborators=ToolCollaborators(
+                    location=LocationDeps(
+                        presence_source=store, presence_circles=(CIRCLE,), route_source=route
+                    ),
+                    memory=MemoryDeps(lineage=_lineage(people, registration, room_id)),
+                    runtime=RuntimeDeps(unit_for=registration.scope.room_unit),
+                ),
+            ),
+        )
+    }
     if tool_name == "location_read":
         result = await tools[tool_name].call("Miles")
         assert result["status"] == "ok"
@@ -184,13 +208,31 @@ def _mobility_tools(people, registration, store, room_id):
         roster_source=FakeRosterSource(groups={room_id: (MILES, GRANT, NORA)}),
         persons=people, self_ids=NORA,
     )
-    tools = {spec.name: spec.call for spec in build_tool_specs(
-        store=None, conversation_id=room_id, conversation_type="group",
-        persons=people, deliverer=None, metrics=Metrics(), room=room,
-        presence_circles=(CIRCLE,), mobility=store,
-        route_source=route, unit_for=registration.scope.room_unit, clock=lambda: ROUTINE_NOW,
-        lineage=_lineage(people, registration, room_id),
-    )}
+    tools = {
+        spec.name: spec.call
+        for spec in build_tool_specs(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=None,
+                    conversation_id=room_id,
+                    conversation_type="group",
+                    persons=people,
+                    deliverer=None,
+                    metrics=Metrics(),
+                    room=room,
+                ),
+                collaborators=ToolCollaborators(
+                    location=LocationDeps(
+                        presence_circles=(CIRCLE,), mobility=store, route_source=route
+                    ),
+                    memory=MemoryDeps(lineage=_lineage(people, registration, room_id)),
+                    runtime=RuntimeDeps(
+                        unit_for=registration.scope.room_unit, clock=lambda: ROUTINE_NOW
+                    ),
+                ),
+            ),
+        )
+    }
     return tools, route
 
 

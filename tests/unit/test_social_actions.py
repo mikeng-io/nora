@@ -13,7 +13,11 @@ from pydantic import ValidationError
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import ToolScope
-from nora.config_social_actions import SocialActionsConfig
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
+from nora.config.social import SocialActionsConfig
 from nora.domain.lineage import RoomFacts
 from nora.domain.models import (
     MENTION_PLACEHOLDER,
@@ -94,7 +98,9 @@ class _World:
             "metrics": self.metrics,
             **overrides,
         })
-        self.registry = ToolRegistry(social_actions=self.executor)
+        self.registry = ToolRegistry(
+                            collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=self.executor)),
+                        )
 
     def turn(self, text: str = "", **kwargs: Any) -> _Turn:
         self.passes += 1

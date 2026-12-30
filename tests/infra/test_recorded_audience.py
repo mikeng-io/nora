@@ -35,8 +35,8 @@ from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
-from nora.testing.fakes import FakeRosterSource
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.records import FakeRosterSource
 
 pytestmark = pytest.mark.asyncio
 

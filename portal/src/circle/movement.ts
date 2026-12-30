@@ -1,7 +1,7 @@
 // Where someone is at a moment, worked out from a day's stays and trips. Pure, so the rules
 // the map must keep (never past what was received, never where nobody saw them) are tested.
 import type { Schemas } from "../api/client";
-import type { LngLat, Person } from "../api/proposed";
+import type { LngLat, Person } from "../api/types";
 
 /** The longest quiet on the way that is usual, for somebody at rest is asked after no more often. Over a longer one nobody saw how they went. */
 export const SILENCE = 5 * 60_000;

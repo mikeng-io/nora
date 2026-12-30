@@ -1,10 +1,12 @@
+"""Ingest and engagement pipeline wiring steps."""
+
 from __future__ import annotations
 
-import importlib
 from collections.abc import Coroutine
 from dataclasses import dataclass
 from typing import Any
 
+import nora.location as location_area
 from nora.agent.egress import LeakGuard
 from nora.agent.shared_state import shared_reader
 from nora.app.assembler import build_assembler, lineage_policy
@@ -18,8 +20,6 @@ from nora.engagement.pipeline import EngagementPipeline
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.ingest.pipeline import IngestPipeline
 from nora.skills.catalogue import SkillCatalogueSource
-
-"""Ingest and engagement pipeline wiring steps."""
 
 
 @dataclass(frozen=True)
@@ -135,7 +135,7 @@ def build_graph_admission(
         ),
         skill_rules=learned_skill_rules(cfg, skills),
         metrics=metrics, consent=face_references(cfg, engine, access),
-        event_places=(importlib.import_module("nora.location").wire.saved_place_names(engine)
+        event_places=(location_area.wire.saved_place_names(engine)
                       if cfg.cognition.intention_events else None),
     )
 

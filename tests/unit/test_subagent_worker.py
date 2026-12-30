@@ -35,6 +35,13 @@ from nora.agent.subagent_tools import (
     SubagentToolSource,
     granted_names,
 )
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.documents_service import DocumentService
 from nora.app.subagent_backend import SubagentBackend
 from nora.app.subagent_runner import SubagentRunner, load_system_prompt
@@ -139,57 +146,86 @@ class _Rig:
         self.leases = leases or ComputerLeases(live_wait_seconds=0.05)
         self.documents_store = FakeDocumentStore()
         documents = DocumentService(
-            store=self.documents_store, records=_Rows(),
-            media=FakeMediaObjectStore((), fail=False), media_window=50,
+            store=self.documents_store,
+            records=_Rows(),
+            media=FakeMediaObjectStore((), fail=False),
+            media_window=50,
             room_ids=lambda platform, cid: frozenset({cid}),
-            is_person=answering(lambda person_id: person_id == "miles"), public_url="",
+            is_person=answering(lambda person_id: person_id == "miles"),
+            public_url="",
         )
         self.registry = ToolRegistry(
-        unit_for=lambda platform, cid: cid,
-            documents=documents, computer=self.sandbox, computer_events=self.events,
-            blobs=FakeBlobStore(), computer_leases=self.leases,
-            computer_exports=FakeComputerExportStore(),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=FakeBlobStore()),
+                computer=ComputerDeps(
+                    computer=self.sandbox,
+                    computer_events=self.events,
+                    computer_leases=self.leases,
+                    computer_exports=FakeComputerExportStore(),
+                ),
+                conversation=ConversationDeps(documents=documents),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+            ),
         )
         self.source = SubagentToolSource(
-            registry=self.registry, store=_Rows(), persons=_Persons(),
-            metrics=self.metrics, rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
+            registry=self.registry,
+            store=_Rows(),
+            persons=_Persons(),
+            metrics=self.metrics,
+            rosters={PLATFORM: FakeRosterSource(groups={ROOM: ()})},
         )
         self.tmp = tmp_path
 
     def runner(self, model: Any, *, turns: int = 30, timeout: float = 20.0) -> SubagentRunner:
         return SubagentRunner(
-            models=_Models(model), metrics=self.metrics, tools=self.source,
+            models=_Models(model),
+            metrics=self.metrics,
+            tools=self.source,
             retry=factory.RetryPolicy(max_attempts=1, initial_delay=0, max_delay=0),
             system_prompt="You are a worker.",
             skills=SkillCatalogueSource(
-                authored=SkillStore(ROOT / "nora" / "skills"), learned=NullLearnedSkills(),
+                authored=SkillStore(ROOT / "nora" / "skills"),
+                learned=NullLearnedSkills(),
                 learned_cap=0,
             ),
             budget=AdaptorBudget(
-                turns=turns, total_tokens=10_000_000, output_tokens=1_000_000,
+                turns=turns,
+                total_tokens=10_000_000,
+                output_tokens=1_000_000,
                 timeout_seconds=timeout,
             ),
-            clock=lambda: datetime(2026, 10, 4, 14, 0, tzinfo=UTC), tz="Asia/Hong_Kong",
+            clock=lambda: datetime(2026, 10, 4, 14, 0, tzinfo=UTC),
+            tz="Asia/Hong_Kong",
         )
 
     def backend(self, model: Any, **kw: Any) -> SubagentBackend:
         return SubagentBackend(
-            runner=self.runner(model, **kw), metrics=self.metrics,
+            runner=self.runner(model, **kw),
+            metrics=self.metrics,
             clock=lambda: datetime(2026, 10, 4, 14, 0, tzinfo=UTC),
             requester_name=lambda pid: "Miles",
         )
 
     def room(self) -> Room:
         return Room(
-            platform=PLATFORM, conversation_id=ROOM,
-            roster_source=FakeRosterSource(groups={ROOM: ()}), persons=_Persons(), tagger=MILES,
+            platform=PLATFORM,
+            conversation_id=ROOM,
+            roster_source=FakeRosterSource(groups={ROOM: ()}),
+            persons=_Persons(),
+            tagger=MILES,
         )
 
     def specs(self, *, job: str = "", **kw: Any) -> dict[str, Any]:
         found = self.registry.specs(
-            store=_Rows(), conversation_id=ROOM, conversation_type="group",
-            persons=_Persons(), deliverer=None,
-            metrics=self.metrics, room=self.room(), subagent_job=job, **kw,
+            store=_Rows(),
+            conversation_id=ROOM,
+            conversation_type="group",
+            persons=_Persons(),
+            deliverer=None,
+            metrics=self.metrics,
+            room=self.room(),
+            subagent_job=job,
+            **kw,
         )
         return {s.name: s.call for s in found}
 
@@ -256,7 +292,16 @@ async def test_worker_transcript_cannot_read_an_explicit_room(tmp_path, monkeypa
     async def fail_if_called(**kwargs):
         pytest.fail("Worker transcript reached the room directory")
 
-    monkeypatch.setattr(rig.registry, "_rooms", SimpleNamespace(rooms=fail_if_called))
+    from dataclasses import replace
+
+    patched = replace(
+        rig.registry._deps,
+        conversation=replace(
+            rig.registry._deps.conversation,
+            rooms=SimpleNamespace(rooms=fail_if_called),
+        ),
+    )
+    monkeypatch.setattr(rig.registry, "_deps", patched)
     tools = await rig.source.build(
         job_id="j1", platform=PLATFORM, conversation_id=ROOM, conversation_type="group",
         requester_person_id="miles",

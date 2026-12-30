@@ -24,6 +24,7 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import BindingStore, LinkRequestStore
 from nora.domain.management import LinkSide
+from nora.domain.values import now_utc
 from nora.people.app.first_account import FirstAccounts
 from nora.people.domain.first_account import CLAIMED_TEXT, plain_name, told_managers_text
 from nora.people.domain.links import ShownAccount, shown_account
@@ -55,10 +56,6 @@ class LinkNoticeDelivery(Protocol):
     async def told_in(self, account: ManagedAccount, conversation_id: str, text: str) -> bool:
         """The same in the private chat a claimed account wrote from, whatever it may do."""
         ...
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 def _named(account: ShownAccount) -> str:
@@ -94,7 +91,7 @@ class LinkNotices:
 
     def __init__(
         self, bindings: BindingStore, links: LinkRequestStore, delivery: LinkNoticeDelivery,
-        *, clock: Callable[[], datetime] = _now_utc, first: FirstAccounts | None = None,
+        *, clock: Callable[[], datetime] = now_utc, first: FirstAccounts | None = None,
         managers: Callable[[], Awaitable[frozenset[str]]] | None = None,
     ) -> None:
         """`first` and `managers`: the claims of first accounts, and who else is told of one."""

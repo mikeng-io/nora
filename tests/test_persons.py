@@ -731,7 +731,7 @@ def test_the_direct_addresses_are_every_account_in_the_file_and_nothing_else(dir
 
 
 def test_suspended_loads_and_reloads(tmp_path):
-    from nora.config_reload import ReloadFiles
+    from nora.config.reload import ReloadFiles
     from nora.obs.metrics import Metrics
 
     identity = tmp_path / "identity.toml"

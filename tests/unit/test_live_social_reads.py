@@ -8,6 +8,10 @@ import pytest
 
 from nora.agent.guards import ToolCallLog
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.infra.social import SocialRouter
 from nora.obs.metrics import Metrics
 from nora.testing import FakeSocialProvider, FakeToolCallLogStore
@@ -129,26 +133,40 @@ def test_wired_social_descriptions_name_only_connected_networks_within_ceilings(
 
     from nora.agent.registry import _opening
     from nora.infra.social.router import EXCEPTION_ROUTES, SocialRouter
-    from nora.testing.fakes import FakeSocialProvider
+    from nora.testing.social import FakeSocialProvider
 
     enc = tiktoken.get_encoding("cl100k_base")
     fake = FakeSocialProvider()
     subjects = SimpleNamespace(
-        igids_for=lambda **_: (), is_tier_zero=lambda **_: False, person_for_igid=lambda **_: None,
+        igids_for=lambda **_: (),
+        is_tier_zero=lambda **_: False,
+        person_for_igid=lambda **_: None,
     )
-    x_only = ToolRegistry(social=SocialRouter(default=fake, linkedin_enabled=False))._descriptions()
+    x_only = ToolRegistry(
+        collaborators=ToolCollaborators(
+            social_web=SocialWebDeps(
+                social_source=SocialRouter(default=fake, linkedin_enabled=False)
+            ),
+        ),
+    )._descriptions()
     for name in ("social_fetch", "social_search"):
         opening = _opening(x_only[name])
         assert "X" in opening
         assert "LinkedIn" not in opening and "Instagram" not in opening
     assert "X posts" in _opening(x_only["social_search"])
 
-    all_three = ToolRegistry(social=SocialRouter(
-        default=fake,
-        exceptions=dict.fromkeys(EXCEPTION_ROUTES, fake),
-        subjects=subjects,
-        linkedin_enabled=True,
-    ))._descriptions()
+    all_three = ToolRegistry(
+        collaborators=ToolCollaborators(
+            social_web=SocialWebDeps(
+                social_source=SocialRouter(
+                    default=fake,
+                    exceptions=dict.fromkeys(EXCEPTION_ROUTES, fake),
+                    subjects=subjects,
+                    linkedin_enabled=True,
+                )
+            ),
+        ),
+    )._descriptions()
     for name in ("social_fetch", "social_search"):
         opening = _opening(all_three[name])
         for label in ("X", "LinkedIn", "Instagram"):
@@ -177,7 +195,8 @@ async def test_unit_wake_routes_social_fetch_by_room_with_shared_budget(tmp_path
     from nora.obs.metrics import Metrics
     from nora.persons import load_persons
     from nora.policy import Conversation, Policy
-    from nora.testing.fakes import FakeRecordStore, FakeRosterSource, FakeSocialProvider
+    from nora.testing.records import FakeRecordStore, FakeRosterSource
+    from nora.testing.social import FakeSocialProvider
 
     assert "social_fetch" not in same_from_any_room()
     assert "social_search" in same_from_any_room()
@@ -225,7 +244,9 @@ igid = "9000002"
         subjects=PersonsSubjectIndex(persons, policy),
         accounts=provider,
     )
-    registry = ToolRegistry(social=router)
+    registry = ToolRegistry(
+                collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=router)),
+            )
 
     source = RegistryToolSource(
         registry=registry, store=FakeRecordStore(), persons=persons, metrics=Metrics(),

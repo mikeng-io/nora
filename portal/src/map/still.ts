@@ -1,6 +1,6 @@
 // Pictures of the city for small places: one hidden map takes them in turn, and each is kept,
 // so a list with six small maps still runs only one.
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { hex } from "./gl";
 import { extent, Map as LibreMap } from "./library";
 import { cityStyle, paperOf } from "./paper";

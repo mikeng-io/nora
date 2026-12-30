@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.app.api import build_public_door, public_operations, public_routes
-from nora.config_reload import LivePolicy
+from nora.config.reload import LivePolicy
 from nora.domain.access_contract import (
     Action,
     Effect,

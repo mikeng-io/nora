@@ -14,8 +14,7 @@
   --on-copper: light-dark(#FFFCFA, #140C09);
   --petal: light-dark(#BB6954, #EDA28D); --petal-w: light-dark(#FEEDE6, #2A1916);
   --ok: light-dark(#216D4B, #7DDBAE); --bad: light-dark(#AB2D47, #FFAAAA); --bad-w: light-dark(#FEECEB, #331217);
-  --sea: light-dark(#E6E2D8, #11131B); --land: light-dark(#FAF9F4, #1A1E29);
-  --road: light-dark(#DED9CD, #2D344B); --park: light-dark(#EEF0E4, #1B2629);
+  --sea: light-dark(#E6E2D8, #11131B);
   --mark: light-dark(#7a3a1d, #BBC4D8);
   /* What alone tells where a field is, or a switch that is off, for weak eyes too. --p6 to --p8 are for lines that carry nothing. */
   --p9: light-dark(#908572, #6A758A);
@@ -29,7 +28,7 @@
   --p7: light-dark(#D3CCBE, #414B68);
 }
 :root {
-  --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12;
+  --hue-bg: .89 .055; --hue-face: .77 .115; --hue-dot: .56 .12;
   --shadow: 0 8px 24px rgb(26 33 52 / .08);
   --display: "Bricolage Grotesque Variable", "Noto Sans HK Variable", "PingFang HK", sans-serif;
   --body: "Inter Variable", "Noto Sans HK Variable", "PingFang HK", sans-serif;
@@ -48,9 +47,9 @@
 [data-theme=light] { color-scheme: light; }
 [data-theme=dark] { color-scheme: dark; }
 /* Two values that are not colours cannot use light-dark(), so they follow the scheme here. */
-:root[data-theme=dark] { --hue-bg: .33 .05; --hue-face: .74 .11; --hue-fg: .88 .06; --hue-dot: .72 .11; --shadow: none; }
+:root[data-theme=dark] { --hue-bg: .33 .05; --hue-face: .74 .11; --hue-dot: .72 .11; --shadow: none; }
 @media (prefers-color-scheme: dark) {
-  :root:not([data-theme=light]) { --hue-bg: .33 .05; --hue-face: .74 .11; --hue-fg: .88 .06; --hue-dot: .72 .11; --shadow: none; }
+  :root:not([data-theme=light]) { --hue-bg: .33 .05; --hue-face: .74 .11; --hue-dot: .72 .11; --shadow: none; }
 }
 
 *, ::before, ::after { box-sizing: border-box; }
@@ -1499,7 +1498,7 @@ li:not(:last-child) > .bk-knot::after { content: ""; position: absolute; left: 5
 /* On paper: the sheet alone, light, everything open and nothing cut off. */
 @media print {
   @page { margin: 14mm; }
-  :root:root:root { color-scheme: light; --shadow: none; --hue-bg: .89 .055; --hue-face: .77 .115; --hue-fg: .36 .085; --hue-dot: .56 .12; }
+  :root:root:root { color-scheme: light; --shadow: none; --hue-bg: .89 .055; --hue-face: .77 .115; --hue-dot: .56 .12; }
   html, body { background: none; }
   :is(.rail, .faceask, .convo, .scrim, .weave, .talk, .off, .jump, .skip) { display: none !important; }
   body:has(.docsheet) :is(.clocks, .back, .meta, .contents, .reading .side, .note.old [data-slot=button], .renewed, .slides) { display: none !important; }
@@ -2460,9 +2459,6 @@ button.glane:hover, .glane[aria-pressed=true] { color: var(--ink); background: v
 @keyframes spun { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
 
 /* looking after a unit: everyone against every room, one line of thread for each */
-.manage-page .tabs { margin-bottom: 28px; overflow-x: auto; scrollbar-width: none; }
-.manage-page .tabs a { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
-.manage-page .tabs a:hover { color: var(--ink); }
 .nav > .lamp { margin-left: auto; } .lg-menu-item .lamp { display: inline-block; margin-left: 10px; vertical-align: 1px; }
 .fuller { max-width: 62ch; margin-top: 32px; }
 .weft > header .note { margin: 6px 0 0; }
@@ -2601,8 +2597,7 @@ table.reach { width: 100%; min-width: calc(176px + var(--n) * var(--cell, 84px))
 /* Who is in a room, and how this Nora is set up. */
 .there { display: grid; gap: 16px; } .there [data-slot=button] { justify-self: start; }
 .names { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 8px; } .names li { display: inline-flex; align-items: center; gap: 8px; min-width: 0; overflow-wrap: anywhere; }
-.wayin { display: flex; align-items: center; gap: 14px; min-height: 68px; padding: 8px 0; } .wayin > span:nth-child(2) { flex: 1; min-width: 0; display: grid; line-height: 1.4; } .wayin b { font-weight: 550; }
-.wayin:has(.again) { flex-wrap: wrap; } .again { flex: 0 0 100%; display: grid; gap: 12px; justify-items: start; padding: 0 0 8px 54px; } .again .adding { width: 100%; margin: 0; } .again .qr { width: min(100%, 264px); height: auto; padding: 0; } .wayin[data-state=off] { color: var(--soft); }
+.again { flex: 0 0 100%; display: grid; gap: 12px; justify-items: start; padding: 0 0 8px 54px; } .again .adding { width: 100%; margin: 0; } .again .qr { width: min(100%, 264px); height: auto; padding: 0; }
 @media (max-width: 720px) { .again { padding-left: 0; } }
 .told { display: grid; gap: 12px; margin-top: 12px; } .told > div { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 4px 24px; } .told dt { color: var(--soft); } .told dd { margin: 0; overflow-wrap: anywhere; } .blk + .infile { margin-top: 28px; }
 .another { margin-top: 40px; }

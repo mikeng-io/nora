@@ -15,7 +15,8 @@ import pytest
 from openai import AsyncOpenAI
 
 from nora.agent.web_browse import BrowseSettings, WebBrowseRunner
-from nora.app import computer_queue as queue_module
+from nora.app import computer_registry as registry_module
+from nora.app.computer_delivery import ComputerTaskBackend, deliver_computer_task
 from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner
 from nora.domain.computer import BrowseOutcome, SandboxStatus, StateResult, anything_running
 from nora.domain.computer_context import ComputerContextCaps
@@ -92,7 +93,7 @@ async def test_managed_browser_tree_does_not_hide_native_work(tmp_path, monkeypa
         )
         return "busy" if anything_running(state) else "quiet"
 
-    monkeypatch.setattr(queue_module, "DRAIN_SECONDS", 0.001)
+    monkeypatch.setattr(registry_module, "DRAIN_SECONDS", 0.001)
     store = FakeComputerTaskStore()
     redis = FakeStreamRedis()
     admission = ComputerAdmission(tasks=store, redis=redis, clock=clock(), reconcile=reconcile)
@@ -381,7 +382,6 @@ async def test_retry_retains_consumed_marker_until_delivery_stamp_persists(fail_
     pending = admission.executors.pending_result(got.task.id)
     assert pending is not None and not pending.consumed
     store.finish = finish
-    from nora.app.computer_queue import deliver_computer_task
 
     async def deliver(row):
         await deliver_computer_task(row, jobs=jobs, tasks=store, clock=clock())
@@ -411,7 +411,7 @@ async def test_retry_retains_consumed_marker_until_delivery_stamp_persists(fail_
     assert pending_jobs[0].backend_job_id == str(got.task.id)
     await runner.tick()
     assert len(await jobs.pending(limit=10)) == 1
-    polled = await queue_module.ComputerTaskBackend(tasks=store).poll(job_id=str(got.task.id))
+    polled = await ComputerTaskBackend(tasks=store).poll(job_id=str(got.task.id))
     assert "already-consumed-generated-answer" in polled.report
     assert admission.executors.pending_result(got.task.id) is None
 
@@ -430,7 +430,7 @@ async def test_retry_retains_consumed_marker_until_delivery_stamp_persists(fail_
     pending_jobs = await jobs.pending(limit=10)
     assert {j.backend_job_id for j in pending_jobs} == {
         str(got.task.id), str(other.task.id)}
-    polled = await queue_module.ComputerTaskBackend(tasks=store).poll(job_id=str(other.task.id))
+    polled = await ComputerTaskBackend(tasks=store).poll(job_id=str(other.task.id))
     assert "generated-output" in polled.report
 
     # `_settle` converges an UNCONSUMED retained entry on a terminal row

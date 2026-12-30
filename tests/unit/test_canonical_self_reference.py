@@ -14,6 +14,12 @@ from pathlib import Path
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
@@ -88,13 +94,30 @@ def persons(tmp_path):
 
 def _tool(persons, *, store, media_store, blob_store, generator, refs_allowed=True):
     specs = build_tool_specs(
-        store=store, conversation_id=HERE, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=Room(platform="signal", conversation_id=HERE,
-                  roster_source=FakeRosterSource(groups={}), persons=persons),
-        image_generator=generator,
-        image_refs_allowed=refs_allowed, media_store=media_store,
-        blob_store=blob_store,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=store,
+                conversation_id=HERE,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=Room(
+                    platform="signal",
+                    conversation_id=HERE,
+                    roster_source=FakeRosterSource(groups={}),
+                    persons=persons,
+                ),
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(
+                    image_generator=generator,
+                    image_refs_allowed=refs_allowed,
+                    media_store=media_store,
+                    blob_store=blob_store,
+                ),
+            ),
+        ),
     )
     return next(s for s in specs if s.name == "image_create").call
 

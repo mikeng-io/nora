@@ -19,7 +19,7 @@ test("what is called just as it was typed comes first, then what begins so, then
 
 test("everybody Nora names is found though nothing else does, and a list without a route is not said to be unread", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   const places: (typeof routes)[number] = ["GET", /\/presence\/places$/, () => new Response(JSON.stringify({ error: "not_found" }), { status: 404 })];
   routes.unshift(places);
   let named!: ReturnType<typeof useNamed>;

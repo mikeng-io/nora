@@ -9,6 +9,13 @@ from nora.agent.catalog.groups import (
 from nora.agent.guards import Deliverer
 from nora.agent.markdown import render_markdown
 from nora.agent.outbound import OutboundComposer
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.models import PersonRef
 from nora.domain.utf16 import utf16_len
@@ -411,17 +418,33 @@ def _held_tools(wiring):
     """The same tool set, over a Deliverer that holds every send."""
     store, doctrine = wiring["store"], wiring["doctrine"]
     held = Deliverer(
-        store=store, adapter=SinkSender(), target=TARGET, doctrine=doctrine,
-        canary="C", tag_id="t-held", nora_sender_id="nora",
-        message_cap=NATIVE_TOOL_BUDGETS["message_send"], audience="summons",
-        metrics=Metrics(), send_permitted=False,
+        store=store,
+        adapter=SinkSender(),
+        target=TARGET,
+        doctrine=doctrine,
+        canary="C",
+        tag_id="t-held",
+        nora_sender_id="nora",
+        message_cap=NATIVE_TOOL_BUDGETS["message_send"],
+        audience="summons",
+        metrics=Metrics(),
+        send_permitted=False,
     )
     tools = build_tools(
-        store=store, conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=held,
-        metrics=Metrics(), room=wiring["room"],
-        question="who is here",
-        context_window=40, unit_for=lambda *_a: "ws-main",
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=store,
+                conversation_id="g1",
+                conversation_type="group",
+                persons=wiring["persons"],
+                deliverer=held,
+                metrics=Metrics(),
+                room=wiring["room"],
+                question="who is here",
+                context_window=40,
+            ),
+            collaborators=ToolCollaborators(runtime=RuntimeDeps(unit_for=lambda *_a: "ws-main")),
+        ),
     )
     return {t.tool_name: t for t in tools}, held
 
@@ -443,18 +466,38 @@ async def test_reply_send_still_says_refused_when_a_guard_stops_it(wiring):
     a hold, or the model would stop retrying things it should retry."""
     sink = SinkSender()
     capped = Deliverer(
-        store=wiring["store"], adapter=sink, target=TARGET,
+        store=wiring["store"],
+        adapter=sink,
+        target=TARGET,
         doctrine=wiring["doctrine"],
-        canary="C", tag_id="t-capped", nora_sender_id="nora",
-        message_cap=1, audience="tag", metrics=Metrics(),
+        canary="C",
+        tag_id="t-capped",
+        nora_sender_id="nora",
+        message_cap=1,
+        audience="tag",
+        metrics=Metrics(),
     )
-    tools = {t.tool_name: t for t in build_tools(
-        store=wiring["store"], conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=capped,
-        metrics=Metrics(), room=wiring["room"],
-        question="who is here",
-        context_window=40, unit_for=lambda *_a: "ws-main",
-    )}
+    tools = {
+        t.tool_name: t
+        for t in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=wiring["store"],
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=wiring["persons"],
+                    deliverer=capped,
+                    metrics=Metrics(),
+                    room=wiring["room"],
+                    question="who is here",
+                    context_window=40,
+                ),
+                collaborators=ToolCollaborators(
+                    runtime=RuntimeDeps(unit_for=lambda *_a: "ws-main")
+                ),
+            ),
+        )
+    }
 
     assert await _call(tools["message_send"], text="first") == {"status": "ok"}
     assert (await _call(tools["message_send"], text="second"))["status"] == "refused"
@@ -526,7 +569,11 @@ class _RecordingRelay:
 async def test_room_send_on_a_relayed_turn_is_refused_and_relays_nothing(wiring):
     """A relayed turn refuses a second destination before contacting the relay."""
     relay = _RecordingRelay()
-    tools = _tools_over(wiring, wiring["deliverer"], relay=relay, relay_turn=True)
+    tools = _tools_over(
+        wiring, wiring["deliverer"],
+        collaborators=ToolCollaborators(conversation=ConversationDeps(relay=relay)),
+        relay_turn=True,
+    )
     out = await _call(tools["message_send"], room="signal", text="pass this on")
     assert out["status"] == "refused"
     assert relay.calls == []
@@ -535,7 +582,11 @@ async def test_room_send_on_a_relayed_turn_is_refused_and_relays_nothing(wiring)
 async def test_room_send_on_an_ordinary_turn_still_reaches_the_relay(wiring):
     """The positive control: the same call off a relayed turn is handed to the relay."""
     relay = _RecordingRelay()
-    tools = _tools_over(wiring, wiring["deliverer"], relay=relay, relay_turn=False)
+    tools = _tools_over(
+        wiring, wiring["deliverer"],
+        collaborators=ToolCollaborators(conversation=ConversationDeps(relay=relay)),
+        relay_turn=False,
+    )
     out = await _call(tools["message_send"], room="signal", text="pass this on")
     assert out["status"] == "ok"
     assert len(relay.calls) == 1
@@ -554,8 +605,13 @@ async def test_the_reaction_picker_reads_the_canonical_public_name(wiring, wirin
                         body="I checked it", is_nora=True,
                         delivery_status=DeliveryStatus.SENT, raw_json=None)
     picker = _Picker(None)
-    tools = wiring_with(display_name="AgentAlpha", transcript=(own,),
-                        giphy_source=_GifSource(), reaction_picker=picker)
+    tools = wiring_with(
+        collaborators=ToolCollaborators(
+            conversation=ConversationDeps(giphy_source=_GifSource(), reaction_picker=picker),
+            runtime=RuntimeDeps(display_name="AgentAlpha"),
+        ),
+        transcript=(own,),
+    )
     assert await _call(tools["message_send"], text="係囉") == {"status": "ok"}
     assert picker.asked == ["係囉"]
     assert picker.recent == ["AgentAlpha: I checked it"]

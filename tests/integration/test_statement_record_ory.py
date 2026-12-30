@@ -13,7 +13,7 @@ from uuid import uuid4
 
 import aiohttp
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import Action, Effect, Identity, Question
 from nora.domain.identity import Identifier
 from nora.domain.managed import (

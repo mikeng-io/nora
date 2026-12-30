@@ -2,7 +2,7 @@
 import { now, nowMs } from "../../now";
 import { befalls } from "../demo";
 import type { Declared, DoctrineLayer, Setting, SettingChanged, SetSetting, UnsetSetting, Value } from "../panel";
-import type { Whole } from "../proposed";
+import type { Whole } from "../types";
 import { ago, people } from "./common";
 import { record } from "./record";
 import { announce, sampleState } from "./state";

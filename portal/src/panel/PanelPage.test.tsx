@@ -246,8 +246,26 @@ test("the name at the top leads to the other agents that run here, each at its o
 
 const plain = () => [box.querySelector(".cp-mark b")!.textContent, box.querySelectorAll(".others").length];
 test("where Nora has no route for what else runs here her name is a name", async () => {
-  await open("overview", { real: () => null });
+  await open("overview", { real: (url) => (url.pathname === "/v1/management/instances" ? new Response(JSON.stringify({ error: "not_found" }), { status: 404, headers: { "Content-Type": "application/json" } }) : null) });
   expect(plain()).toEqual(["Nora", 0]);
+});
+
+test("against a real Nora the name at the top reads the other agents from /v1/management/instances", async () => {
+  const asked: string[] = [];
+  await open("overview", {
+    real: (url) => {
+      asked.push(url.pathname);
+      if (url.pathname !== "/v1/management/instances") return null;
+      return new Response(JSON.stringify({
+        outcome: "ok", when: "2026-12-28T08:00:00Z", from: { source: "management.instances", complete: true },
+        payload: { items: [{ id: "moss", name: "Moss", url: "https://moss.example/" }], order: "id", complete: true, next_cursor: null },
+      }), { headers: { "Content-Type": "application/json" } });
+    },
+  });
+  expect(asked).toContain("/v1/management/instances");
+  const top = box.querySelector(".cp-mark")!;
+  await press(top.querySelector("[data-slot=collapsible-trigger]")!);
+  expect([...top.querySelectorAll("li a")].map((a) => [a.textContent, a.getAttribute("href"), a.getAttribute("rel")])).toEqual([["Moss opens in a new tabmoss.example", "https://moss.example/", "noopener noreferrer"]]);
 });
 
 test("what else runs here is asked for only by whoever manages something of the whole of her, and is gone with that", async () => {

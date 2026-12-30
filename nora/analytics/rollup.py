@@ -29,7 +29,7 @@ from nora.domain.mobility import (
     mode_address,
     plan_places,
 )
-from nora.domain.mobility_forecast import detect_stay_anomalies
+from nora.domain.mobility_place_forecast import detect_stay_anomalies
 from nora.domain.nights import without_left_homes
 from nora.domain.ports import GeocodeCacheStore
 from nora.domain.rollup import (

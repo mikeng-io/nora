@@ -45,7 +45,7 @@ async function open(looks?: () => Promise<Answer>, reply: () => Promise<"complet
     if (outcome === "complete") stored = look;
     return say({ outcome });
   });
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   client = newCache();
   client.setDefaultOptions({ queries: { retry: false } });
   function Frame() {

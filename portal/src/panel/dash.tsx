@@ -1,5 +1,4 @@
 // What the cards of the panel are made of: the frame of one, the figure, the chart with its table, and the shares of a whole.
-import { Link } from "@tanstack/react-router";
 import { ArrowDown, ArrowRight, ArrowUp, ChevronDown, CircleQuestionMark } from "lucide-react";
 import { createContext, lazy, Suspense, useContext, useId, type ComponentProps, type CSSProperties, type ReactNode } from "react";
 import { Badge } from "@portal/ui/badge";
@@ -10,14 +9,14 @@ import { t } from "../i18n";
 import { onPhone } from "../shell/phone";
 import { store } from "../shell/store";
 import { Held } from "../threads/ReadNotice";
-import { writtenDay } from "../time";
+import { clock, writtenDay } from "../time";
 import { Below } from "./Below";
 import type { Bars as DrawnBars, Row, Series } from "./charts";
+import { PanelLink, panelLink } from "./link";
 import type { PageName } from "./names";
-import { addressOf } from "./pages";
 import { useOver } from "./over";
 import { counted, Is, part } from "./parts";
-import { useSteady } from "./steady";
+import { useSteadyRead } from "./steady";
 import { p } from "./words";
 
 const charts = () => import("./charts");
@@ -37,14 +36,14 @@ export function Box({ title, page, note, size, beside, lately, brief, children }
       <h2><CollapsibleTrigger><span id={id}>{title}</span>{brief && <span className="small">{brief}</span>}<ChevronDown className="i turn" aria-hidden="true" /></CollapsibleTrigger></h2>
       <CollapsibleContent>
         {note && <p className="small soft">{note}</p>}{beside}{children}
-        {page && <Link to={addressOf(page) as never} className="cp-go">{p("bar.open", { page: p(`page.${page}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}
+        {page && <PanelLink to={panelLink(page)} className="cp-go">{p("bar.open", { page: p(`page.${page}`) })}<ArrowRight className="i" aria-hidden="true" /></PanelLink>}
       </CollapsibleContent>
     </Collapsible>
   );
   return (
     <Card role="region" aria-labelledby={id} data-size-of={size} data-lately={lately || undefined}>
       <CardHeader>
-        <CardTitle><h2 id={id}>{page ? <Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link> : title}</h2></CardTitle>
+        <CardTitle><h2 id={id}>{page ? <PanelLink to={panelLink(page)} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></PanelLink> : title}</h2></CardTitle>
         {note && <CardDescription>{note}</CardDescription>}
         {beside && <CardAction>{beside}</CardAction>}
       </CardHeader>
@@ -55,9 +54,14 @@ export function Box({ title, page, note, size, beside, lately, brief, children }
 
 /** That something can't be read, where why is said elsewhere. */
 export const Missing = () => <Is mood="soft" mark={CircleQuestionMark}>{p("bar.unread")}</Is>;
+/** What a folded card says of what was read. That it can't be read is said there too, or from when it is what is said, for nobody would unfold it to find that out. */
+export const briefly = (read: { data?: unknown; error: unknown; dataUpdatedAt: number }, of: () => ReactNode = () => null): ReactNode => {
+  if (!read.data) return read.error ? <Missing /> : null;
+  return read.error ? <>{of()}<span className="cp-from">{p("bar.from", { time: clock(new Date(read.dataUpdatedAt).toISOString()) })}</span></> : of();
+};
 /** What a read holds, or for this part alone why it can't be shown, and until then its shape. `high`: about how high it will be, in px. `told`: that why stands above already, once for all that is made of the same read. */
 export function Shown<T>({ high, told = false, read: made, ...rest }: { high: number; told?: boolean; read: ComponentProps<typeof Held<T>>["read"] & { isFetched?: boolean } } & Omit<ComponentProps<typeof Held<T>>, "read">) {
-  const { what } = rest, read = { ...made, error: useSteady({ ...made, isFetched: made.isFetched ?? true }).error };
+  const { what } = rest, read = { ...made, error: useSteadyRead({ ...made, isFetched: made.isFetched ?? true }).error };
   if (told && read.error) return read.data ? <Held read={{ ...read, error: null }} {...rest} /> : <p className="cp-missing"><Missing /></p>;
   return !read.data && !read.error ? <><span className="sr">{t("read.coming", { what })}</span><Skeleton aria-hidden="true" style={{ height: high }} /></> : <Held read={read} {...rest} />;
 }
@@ -79,7 +83,7 @@ export function Tile({ name, title, of, to, wrong, children }: { /** What it is 
     <section aria-labelledby={id} className="cp-tile">
       <h3 id={id}><button type="button" className="cp-over" aria-haspopup="dialog" onClick={() => sheet.to(name)}>{title}</button></h3>
       {children}{wrong && <p className="cp-wrong small">{wrong}</p>}
-      <Below id={name} title={title} sheet={sheet}>{of}<p className="small soft">{p("dash.outside")}</p>{to && <Link to={addressOf(to) as never} className="cp-go">{p("bar.open", { page: p(`page.${to}`) })}<ArrowRight className="i" aria-hidden="true" /></Link>}</Below>
+      <Below id={name} title={title} sheet={sheet}>{of}<p className="small soft">{p("dash.outside")}</p>{to && <PanelLink to={panelLink(to)} className="cp-go">{p("bar.open", { page: p(`page.${to}`) })}<ArrowRight className="i" aria-hidden="true" /></PanelLink>}</Below>
     </section>
   );
 }
@@ -87,7 +91,7 @@ export function Tile({ name, title, of, to, wrong, children }: { /** What it is 
 export function Figure({ name, title, page, children }: { name: string; title: string; page: PageName; children: ReactNode }) {
   const id = useId();
   if (useContext(InShort)) return <Tile name={name} title={title} of={<InShort value={false}>{children}</InShort>} to={page}>{children}</Tile>;
-  return <section aria-labelledby={id}><h3 id={id}><Link to={addressOf(page) as never} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></Link></h3>{children}</section>;
+  return <section aria-labelledby={id}><h3 id={id}><PanelLink to={panelLink(page)} className="cp-to">{title}<ArrowRight className="i" aria-hidden="true" /></PanelLink></h3>{children}</section>;
 }
 type Line = { label: string; /** Each day that is over, with its number. */ days: [day: string, value: number | null][]; say: (n: number) => string };
 /** The figure itself: what days it is of and what it was before, in words, and how much that is more or less. `lacks`: whether some of it is missing, which `more` says why. `line`: how it went, where no chart shows that. */

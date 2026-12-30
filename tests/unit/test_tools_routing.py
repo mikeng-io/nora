@@ -8,6 +8,12 @@ from nora.agent.catalog.groups import (
 )
 from nora.agent.markdown import render_markdown
 from nora.agent.outbound import OutboundComposer
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.models import NormalizedMessage, PersonRef, Quote
 from nora.domain.utf16 import utf16_len
@@ -611,11 +617,19 @@ async def test_a_math_run_ok_note_appears_only_with_a_split(wiring):
 async def test_gif_tools_bind_turn_candidate_and_audit_a_gif_only_reply(wiring):
     source = _GifSource()
     tools = {tool.tool_name: tool for tool in build_tools(
-        store=wiring["store"], conversation_id="g1", conversation_type="group",
-        persons=wiring["persons"], deliverer=wiring["deliverer"],
-        metrics=wiring["metrics"], room=wiring["room"],
-        giphy_source=source,
-    )}
+                                                deps=ToolDeps(
+                                                    turn=TurnDeps(
+                                                        store=wiring["store"],
+                                                        conversation_id="g1",
+                                                        conversation_type="group",
+                                                        persons=wiring["persons"],
+                                                        deliverer=wiring["deliverer"],
+                                                        metrics=wiring["metrics"],
+                                                        room=wiring["room"],
+                                                    ),
+                                                    collaborators=ToolCollaborators(conversation=ConversationDeps(giphy_source=source)),
+                                                ),
+                                            )}
 
     found = await _call(tools["gif_search"], query="happy dance")
     assert found["metadata_source"] == "untrusted_provider"

@@ -13,7 +13,7 @@ from pydantic import ValidationError
 from nora.app.api import build_private_door
 from nora.app.call_host_process import CallHostProcess, CallHostStartupError, serve_host
 from nora.calls import wire
-from nora.config_live_call import LiveCallConfig, check_live_call
+from nora.config.live_call import LiveCallConfig, check_live_call
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.obs.metrics import Metrics
 from nora.web.v1.services import Services, issue_service_credential

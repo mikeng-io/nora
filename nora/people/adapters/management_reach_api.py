@@ -12,7 +12,7 @@ import json
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import (
@@ -42,6 +42,7 @@ from nora.domain.api import (
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.resource_registry import readable_key
+from nora.domain.values import now_utc
 from nora.people.adapters.registry_api import (
     ServerSettingsItem,
     ToolServerItem,
@@ -226,10 +227,6 @@ class SubjectsSearch(SubjectsQuery):
     words: Annotated[str, Field(min_length=1, max_length=64), AfterValidator(_storable)]
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def _unavailable(source: str, observed_at: datetime) -> Read[T]:
     return Read(
         outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at, source=source,
@@ -378,7 +375,7 @@ def resources_route(
     *, topology: TopologySource, authority: AuthorityService,
     room_label: RoomLabel | None = None, server_label: RoomLabel | None = None,
     unit_label: UnitLabel = readable_key, registry: RegistryReads | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[ResourceItem]:
     """Declare the `management` `resources` collection and its one-item read. `registry` tells
     whoever may manage rooms how each is set, what waits and what was taken away."""
@@ -437,7 +434,7 @@ def statements_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     record: StatementRecord, bindings: BindingStore,
     services: Mapping[str, frozenset[str]] | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[StatementItem]:
     """Declare the `management` `statements` collection, read one resource at a time.
     `services` gives each sync service's platforms; without one a member list is not named."""
@@ -475,7 +472,7 @@ def subjects_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     record: StatementRecord, bindings: BindingStore,
     services: Mapping[str, frozenset[str]] | None = None,
-    clock: Callable[[], datetime] = _now_utc, bound: int = STATEMENT_BOUND,
+    clock: Callable[[], datetime] = now_utc, bound: int = STATEMENT_BOUND,
 ) -> CollectionRoute[HoldingsItem]:
     """Declare the `management` `subjects` collection; its paging counts subjects, and a page
     ends early before `bound` statements unless its one subject holds more. A cursor is

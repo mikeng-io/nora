@@ -7,11 +7,14 @@ others. Nothing outside this module may construct or copy a config object.
 
 from __future__ import annotations
 
+import io
 import re
 import shutil
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
+
+from PIL import Image
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
@@ -108,6 +111,21 @@ def load_example_config(tmp_path: Path) -> Config:
     (the integration harness, a module-level driver); a test function takes
     the `example_config` fixture instead."""
     return _load_config(copy_example_config(tmp_path))
+
+
+def gif_bytes(*colours: str, size: tuple[int, int] = (24, 16), ms: int = 200) -> bytes:
+    """A GIF of one frame for each colour, each shown for `ms`, that starts again at its end."""
+    frames = [Image.new("RGB", size, colour) for colour in colours]
+    out = io.BytesIO()
+    frames[0].save(out, "GIF", save_all=True, append_images=frames[1:], duration=ms, loop=0)
+    return out.getvalue()
+
+
+def gif_that_stands_still() -> bytes:
+    """Two frames of one picture. An encoder joins such frames, so the one is written twice."""
+    one = gif_bytes("red")
+    frame = one[one.index(b"\x21\xf9\x04"):-1]
+    return one[:-1] + frame + one[-1:]
 
 
 def without_range(answer: object) -> str:

@@ -48,7 +48,7 @@ beforeEach(() => {
   localStorage.clear();
   // Nothing is read or kept until it is sure who is here.
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {
