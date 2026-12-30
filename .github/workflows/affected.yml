@@ -68,9 +68,10 @@ jobs:
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
+      # The whole history: each try has longer than one of the tip.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
-        timeout-minutes: 1
+        timeout-minutes: 3
         continue-on-error: true
         with: &lean
           fetch-depth: 0
@@ -80,7 +81,7 @@ jobs:
       - *end_stopped
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome != 'success'
-        timeout-minutes: 2
+        timeout-minutes: 5
         with: *lean
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env

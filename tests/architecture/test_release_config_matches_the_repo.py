@@ -138,10 +138,17 @@ def test_both_image_channels_share_pinned_tooling_source_and_publication_lane():
     assert mirror['uses'] == './.github/actions/setup-ci-images'
     assert steps.index(mirror) < steps.index(policy) < steps.index(builder)
     assert 'EXPERIMENTAL_BUILDKIT_SOURCE_POLICY=' in policy['run']
+    retry = steps[steps.index(builder) + 1]
+    assert (retry['id'], retry['if']) == ('buildx-retry', "steps.buildx.outcome != 'success'")
+    assert (retry['uses'], retry['with']) == (builder['uses'], builder['with'])
+    assert builder['timeout-minutes'] == retry['timeout-minutes'] == '3'
+    assert builder['continue-on-error'] == 'true' and 'continue-on-error' not in retry
     publisher = next(step for step in jobs['build']['steps']
                      if step.get('name') == 'Publish exact selected image')
-    assert publisher['env']['BUILDX_BUILDER'] == '${{ steps.buildx.outputs.name }}'
-    assert steps.index(builder) < steps.index(publisher)
+    # The action sets `name` before it builds, so the failed first try has one too.
+    assert publisher['env']['BUILDX_BUILDER'] == (
+        '${{ steps.buildx-retry.outputs.name || steps.buildx.outputs.name }}')
+    assert steps.index(retry) < steps.index(publisher)
     login_steps = [step for step in steps if 'docker login' in step.get('run', '')]
     assert login_steps == [publisher]
     mirror_action = (ROOT / '.github/actions/setup-ci-images/action.yml').read_text()
@@ -168,19 +175,34 @@ def test_both_image_channels_share_pinned_tooling_source_and_publication_lane():
 
 def test_every_download_of_the_image_build_that_hangs_is_stopped_and_tried_once_more():
     source = (ROOT / '.github/workflows/release-images.yml').read_text()
-    for name, count in (('prepare', 1), ('build', 2), ('promote', 2)):
+    # Per checkout: the first try's limit, the second's, and the filter.
+    bounds = {'whole': (3, 5, 'blob:none'), 'publisher': (2, 3, None),
+              'source': (3, 5, 'blob:none')}
+    for name, count, limit in (('prepare', 1, 12), ('build', 2, 45), ('promote', 2, 15)):
         job = yaml.safe_load(source)['jobs'][name]
-        assert job['timeout-minutes'] <= 45, 'without a limit a hang goes on for hours'
+        assert job['timeout-minutes'] == limit, 'without a limit a hang goes on for hours'
         steps = job['steps']
         downloads = [i for i, step in enumerate(steps)
                      if step.get('uses', '').startswith('actions/checkout@')]
         assert len(downloads) == 2 * count, name
         for at in downloads[::2]:
             first, end, second = steps[at:at + 3]
-            # A healthy download of the source takes up to 65 s.
-            limit = 2 if first['id'] == 'source' else 1
-            assert (first['timeout-minutes'], first['continue-on-error']) == (limit, True)
+            once, again, blobs = bounds[first['id']]
+            assert first['with'].get('filter') == blobs
+            assert (first['timeout-minutes'], first['continue-on-error']) == (once, True)
             assert end['run'] == "pkill -9 '^git' || true"
             assert end['if'] == second['if'] == f"steps.{first['id']}.outcome != 'success'"
             assert (first['uses'], first['with']) == (second['uses'], second['with'])
-            assert second['timeout-minutes'] == limit + 1 and 'continue-on-error' not in second
+            assert second['timeout-minutes'] == again and 'continue-on-error' not in second
+
+
+def test_a_failed_download_of_the_image_receipts_is_tried_once_more():
+    workflow = yaml.safe_load((ROOT / '.github/workflows/release-images.yml').read_text())
+    steps = workflow['jobs']['promote']['steps']
+    first, second = (step for step in steps
+                     if step.get('uses', '').startswith('actions/download-artifact@'))
+    assert steps.index(second) == steps.index(first) + 1
+    assert (first['id'], first['continue-on-error']) == ('download', True)
+    assert second['if'] == "steps.download.outcome != 'success'"
+    assert (first['uses'], first['with']) == (second['uses'], second['with'])
+    assert 'continue-on-error' not in second, 'without every receipt nothing is published'

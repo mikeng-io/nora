@@ -319,15 +319,43 @@ def test_complete_workflow_triggers_permissions_and_bound():
     assert upload["name"] == "${{ steps.merge.outputs.fixtures }}"
     assert upload["include-hidden-files"] is True
     assert upload["if-no-files-found"] == "error"
-    assert jobs["complete-record"]["timeout-minutes"] == 4
+    assert jobs["complete-record"]["timeout-minutes"] == 6
     verdict = jobs["complete-verdict"]
     assert verdict["if"] == "${{ always() }}"
     # Beside the record: the run, whose end a release waits for, is red when either is.
     assert set(verdict["needs"]) == {"classify", "complete-plan", "complete-shard"}
     assert not any("complete-record" in str(step) for step in verdict["steps"])
     assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
-    assert verdict["timeout-minutes"] == 5
+    assert verdict["timeout-minutes"] == 10
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
+
+
+@pytest.mark.parametrize(("name", "when"), [
+    ("complete-record", ""),
+    ("complete-verdict", "needs.complete-shard.result == 'success'"),
+])
+def test_a_failed_download_of_the_shard_reports_is_tried_once_more(name, when):
+    steps = _workflow_jobs("complete.yml")[name]["steps"]
+    first, second = (step for step in steps
+                     if step.get("uses", "").startswith("actions/download-artifact@"))
+    assert steps.index(second) == steps.index(first) + 1
+    assert (first["id"], first["continue-on-error"]) == ("download", True)
+    assert first.get("if", "") == when
+    failed = "steps.download.outcome != 'success'"
+    assert second["if"] == " && ".join(filter(None, (when, failed)))
+    assert (first["uses"], first["with"]) == (second["uses"], second["with"])
+    assert "continue-on-error" not in second, "without every report nothing may pass"
+
+
+@pytest.mark.parametrize(("name", "whole"), [
+    ("classify", True), ("complete-plan", False), ("complete-shard", True),
+    ("complete-record", False), ("complete-verdict", True),
+])
+def test_the_complete_jobs_that_take_the_whole_history_leave_old_file_texts_out(name, whole):
+    checkout = next(step for step in _workflow_jobs("complete.yml")[name]["steps"]
+                    if step.get("uses", "").startswith("actions/checkout@"))
+    history = {"fetch-depth": 0, "filter": "blob:none"} if whole else {}
+    assert checkout["with"] == history | {"persist-credentials": False}
 
 
 def test_complete_durations_are_kept_and_reported_by_the_record():
