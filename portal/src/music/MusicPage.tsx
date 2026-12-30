@@ -2,7 +2,7 @@ import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
 import { ArrowUpToLine, Pause, Play, Plus, SkipForward, Volume2, X } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { live } from "../api/changes";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { t } from "../i18n";
 import { useNames } from "../shell/people";
 import { useMe } from "../shell/session";
@@ -51,7 +51,7 @@ function Group({ unit }: { unit: string }) {
   // What a press has done, for whoever does not see the page change. Counted, so that the same words are said again.
   const [[said, times], setSaid] = useState<[string, number]>(["", 0]);
   const say = (words: string) => setSaid(([, n]) => [words, n + 1]);
-  const addSong = async (song: string, first?: boolean): Promise<Done> => {
+  const addSong = async (song: string, first?: boolean): Promise<Act> => {
     const done = await tell(unit, { kind: "add", subject: song });
     if (done.outcome !== "complete") return done;
     const entry = [done.list?.now?.song, ...(done.list?.next ?? [])].findLast((e) => e?.song === song);

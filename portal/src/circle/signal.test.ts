@@ -1,7 +1,7 @@
 import { onlineManager, QueryClient, QueryObserver } from "@tanstack/react-query";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Schemas, ThreadItem } from "../api/client";
-import type { LngLat, MapPlace, Person } from "../api/proposed";
+import type { LngLat, MapPlace, Person } from "../api/types";
 import { known, knownTogether, weekOf, type Part } from "./data";
 import { placeAt, type Heard, type Staying, type Track } from "./movement";
 import { DAYS } from "../api/queries";

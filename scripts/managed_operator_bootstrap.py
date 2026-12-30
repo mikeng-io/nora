@@ -17,7 +17,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
 from nora.app.sign_in_flags import add_address_flags, add_region_flag, sign_in_settings
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.access_contract import (
     INSTANCE_ACTIONS,
     MANAGEMENT_ACTIONS,

@@ -27,6 +27,7 @@ from nora.domain.api import (
 )
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import StatementReads, TopologySource
+from nora.domain.values import now_utc
 from nora.people.adapters.management_reach_api import (
     _DISCOVERY_SOURCE,
     _SELF_SCOPE,
@@ -35,7 +36,6 @@ from nora.people.adapters.management_reach_api import (
     _EffectName,
     _Id,
     _nothing_found,
-    _now_utc,
     _ok,
     _storable,
     _subject,
@@ -202,7 +202,7 @@ def people_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     sessions: SessionAuthority, services: Mapping[str, frozenset[str]] | None = None,
     member_lists: MemberListReads | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[PersonItem]:
     """Declare the `management` `people` collection. `services` gives each sync service's
     platforms. A cursor is refused (400) once the question no longer finds its last person."""
@@ -261,7 +261,7 @@ def people_route(
 def access_changes_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
     services: Mapping[str, frozenset[str]] | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[ChangeItem]:
     """Declare the `management` `changes` collection, read on one resource or within it."""
 

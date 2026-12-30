@@ -5,9 +5,7 @@ from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
 
-from nora.domain.mobility_forecast import (
-    forecast_hour,
-)
+from nora.domain.mobility_place_forecast import forecast_hour
 
 log = logging.getLogger("nora.tools")
 

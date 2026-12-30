@@ -1139,7 +1139,6 @@ export const en = {
   "file.sentIn": "Sent by {name} in {room}, {when}.",
   "file.sent": "Sent by {name}, {when}.",
 
-  "you.title": "You",
   "you.lede": "What Nora believes about you, and what is yours to control. Only you see this page.",
   "you.views": "What this page shows",
   "you.view.beliefs": "What she believes",

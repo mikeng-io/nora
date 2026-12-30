@@ -51,7 +51,7 @@ def reactions(cfg, content_checks, doctrine_store, metrics) -> ReactionsWiring:
     reaction_picker = None
     if cfg.reaction.enabled and giphy_client is not None:
         from nora.agent.reaction import ReactionPicker
-        from nora.config_models import provider_for
+        from nora.config.models import provider_for
 
         provider = provider_for(cfg, "reaction")
         reaction_picker = ReactionPicker(

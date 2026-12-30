@@ -1,6 +1,6 @@
 """Selected identity families and canonical transcript views; Record rows stay original."""
 
-from collections.abc import Awaitable, Callable, Collection, Sequence
+from collections.abc import Collection, Sequence
 from typing import Any
 
 import sqlalchemy as sa
@@ -26,8 +26,6 @@ from nora.infra.sql.schema_managed import (
     MANAGED_OPERATION,
     MANAGED_PERSON,
 )
-
-IdentityLookup = Callable[[str], Awaitable[Sequence[str] | None]]
 
 
 async def stored_identity_family(engine: AsyncEngine, person: str) -> tuple[str, ...] | None:

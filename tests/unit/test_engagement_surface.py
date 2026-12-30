@@ -9,6 +9,12 @@ from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import load_onto
+from nora.agent.tool_deps import (
+    MediaDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.obs.metrics import Metrics
 from tests.unit.test_tool_registry import _deliverer, _FakePersons, _FakeStore
 
@@ -54,8 +60,11 @@ CALLED = FIRE | {
 
 def _registry():
     return ToolRegistry(
-        engagement_graph_retrieval=object(), intention_admission=object(),
-        subagent=object(), video=object(),
+        collaborators=ToolCollaborators(
+            media=MediaDeps(video=object()),
+            memory=MemoryDeps(engagement_graph_retrieval=object(), intention_admission=object()),
+            runtime=RuntimeDeps(subagent=object()),
+        ),
     )
 
 
@@ -83,15 +92,30 @@ def test_the_graph_surface_has_the_pinned_tools(fire, expected, defer):
 def test_the_graph_dispute_verb_is_offered_on_a_called_pass_with_its_intake(fire):
     assert "graph_dispute" not in _surface(fire_turn=fire).admitted
     wired = ToolRegistry(
-        engagement_graph_retrieval=object(), intention_admission=object(), memory_intake=object(),
+        collaborators=ToolCollaborators(
+            memory=MemoryDeps(
+                engagement_graph_retrieval=object(),
+                intention_admission=object(),
+                memory_intake=object(),
+            ),
+        ),
     )
-    assert ("graph_dispute" in wired.surface(
-        store=_FakeStore(), conversation_id="g1", conversation_type="group",
-        persons=_FakePersons(), deliverer=_deliverer(),
-        metrics=Metrics(), room=Room(platform="signal", conversation_id="g1",
-                                     roster_source=None, persons=_FakePersons()),
-        engagement=True, fire_turn=fire,
-    ).admitted) is not fire
+    assert (
+        "graph_dispute"
+        in wired.surface(
+            store=_FakeStore(),
+            conversation_id="g1",
+            conversation_type="group",
+            persons=_FakePersons(),
+            deliverer=_deliverer(),
+            metrics=Metrics(),
+            room=Room(
+                platform="signal", conversation_id="g1", roster_source=None, persons=_FakePersons()
+            ),
+            engagement=True,
+            fire_turn=fire,
+        ).admitted
+    ) is not fire
 
 
 @pytest.mark.parametrize("fire", [False, True])

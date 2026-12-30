@@ -8,7 +8,8 @@ from dataclasses import dataclass
 from functools import partial
 from typing import Any
 
-from nora.domain.observations import ObservationHead, SourceScope, StoredObservation
+from nora.domain.observation_fold import ObservationHead, StoredObservation
+from nora.domain.observations import SourceScope
 
 #: Reads the store bounds itself when given `before_ms`; called through to the store.
 _BOUNDED = frozenset({"heads", "head_for_handle", "history", "as_of", "by_ids"})

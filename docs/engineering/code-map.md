@@ -36,7 +36,6 @@ another only through its root. New code goes to its area.
 | `social/` | web search and fetch, the social networks |
 | `computer/` | the computer unit, its sessions, the browser, artifacts |
 | `documents/` | structured documents the portal renders |
-| `agenda/` | empty: reminders, triggers and watches are in `memory/`, and `app/` fires them |
 | `voice/` | voice channels, speech, music |
 | `calls/` | live calls: the public door's part, the call host and the line to the live pass |
 | `subagents/` | delegated agent work |
@@ -44,13 +43,10 @@ another only through its root. New code goes to its area.
 ## Shared runtime
 
 `platform/`, `ingest/`, `engagement/`, `agent/` (Strands, tool registry, context assembly),
-`app/` (dispatch, lifecycle, composition root), `language/`, `doctrine/`, `instructions/`,
+`app/` (dispatch, lifecycle, composition root), `config/` (frozen config tree, settings and hot reload), `language/`, `doctrine/`, `instructions/`,
 `skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
-are `config.py`, `config_api.py`, `config_custody.py`, `config_google_cloud.py`, `config_identity.py`, `config_live_call.py`, `config_models.py`, `config_wake.py`,
-`config_reload.py`, `config_plugins.py`, `config_recognition.py`, `config_search.py`, `config_settings.py`, `config_settings_words.py`, `config_skills.py`, `config_social_actions.py`, `config_cards.py`,
-`config_telegram.py`, `config_tracing.py`, `config_work_queue.py`,
-`secret.py`,
+are `secret.py`,
 `access.py` (the identity and access facade), `tag.py`, `persons.py`, `persons_file.py`
 and `policy.py`. `persons.py`, `persons_file.py` and `policy.py` (`people`) are area code still
 to move.

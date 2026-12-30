@@ -1,5 +1,4 @@
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { Unserved } from "../api/client";
@@ -12,7 +11,8 @@ import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, dateOfDay, dayHeading, hourMinute, onDay, writtenDay } from "../time";
 import { DataTable, PAGE, usePage, type Column } from "./DataTable";
-import { NotYet } from "./NotYet";
+import { PanelLink } from "./link";
+import { EmptyUntilSetUp } from "./EmptyUntilSetUp";
 import { whoseChanges } from "./pages";
 import { Choice, counted, Head, took } from "./parts";
 import { ChangeLine, cutOff, Ended, headOf, MarkOf, moreOf, Result, useFromTo, wayOut, wentWell, whoOf, whyOf } from "./told";
@@ -64,7 +64,7 @@ export function AuditLog({ places }: { places: Place[] }) {
     { id: "when", name: p("did.when"), cell: (row) => <time dateTime={row.at}>{hourMinute(Date.parse(row.at))}</time> },
     { id: "what", name: p("did.what"), names: true, cell: (row) => <What row={row} /> },
     { id: "result", name: p("did.outcome"), cell: (row) => <Result row={row} /> },
-    { id: "you", name: p("log.you"), rare: true, cell: (row) => { const way = wayOut(row, whose !== "settings"); return way && <Link to={way.to as never} className="cp-go">{way.says}<ArrowRight className="i" aria-hidden="true" /></Link>; } },
+    { id: "you", name: p("log.you"), rare: true, cell: (row) => { const way = wayOut(row, whose !== "settings"); return way && <PanelLink to={way.to} className="cp-go">{way.says}<ArrowRight className="i" aria-hidden="true" /></PanelLink>; } },
     ...(hers ? [{ id: "where", name: p("log.where"), wide: true, cell: (row: Row) => row.group && (row.group.name ?? t("room.unnamed")) }] : []),
     { id: "who", name: p("log.who"), wide: hers, cell: (row) => whoOf(row) },
     ...(hers ? [{ id: "took", name: p("did.took"), number: true, wide: true, cell: (row: Row) => row.what === "pass" && row.outcome !== "running" && took(row.of.seconds) }] : []),
@@ -81,7 +81,7 @@ export function AuditLog({ places }: { places: Place[] }) {
         short={(row) => ({ says: <Short row={row} />, value: !wentWell(row) && <Ended row={row} /> })}
         group={(row) => { const day = calendarDay(Date.parse(row.at)); return { id: day, name: dayHeading(onDay(day)) }; }}
         filters={{ controls, chosen, onClear: () => show({ kind: undefined, group: undefined, outcome: undefined, day: undefined, by: undefined }) }} count={count || undefined}
-        busy={reads.some(({ read }) => read.isPlaceholderData) || (waits && inSight.length > 0)} empty={waits ? <Waiting what={p(hers ? "read.deeds" : "read.changed")} many={6} /> : answered && <NotYet>{p(hers ? "did.nothing" : "did.noChange")}</NotYet>} />
+        busy={reads.some(({ read }) => read.isPlaceholderData) || (waits && inSight.length > 0)} empty={waits ? <Waiting what={p(hers ? "read.deeds" : "read.changed")} many={6} /> : answered && <EmptyUntilSetUp>{p(hers ? "did.nothing" : "did.noChange")}</EmptyUntilSetUp>} />
     </>
   );
 }

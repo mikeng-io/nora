@@ -43,7 +43,7 @@ async function opened(width: number, person = "a") {
   const resize = windowOf(width);
   const { talk } = await import("./state");
   const { present } = await import("../shell/session");
-  present({ person: { id: person, name: "" }, operator: false });
+  present({ person: { id: person, name: "" } });
   return { talk, resize };
 }
 

@@ -13,7 +13,7 @@ from zoneinfo import ZoneInfo
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS
-from nora.domain.observations import object_handle
+from nora.domain.observation_render import object_handle
 from nora.domain.past_days import (
     AudienceSpan,
     EpisodeRow,

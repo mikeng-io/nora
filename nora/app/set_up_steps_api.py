@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from nora.app.connections_api import Connections
 from nora.app.setup_api import as_started
 from nora.app.status_api import ByManagement, RecordedHealth, refused_to_manage
-from nora.config_models import BEDROCK
+from nora.config.models import BEDROCK
 from nora.domain.access_contract import Action, ResourceKind
 from nora.domain.api import (
     Caller,

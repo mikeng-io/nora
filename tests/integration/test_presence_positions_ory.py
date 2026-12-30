@@ -23,7 +23,7 @@ from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanE
 
 from nora.agent.whereis import STALE_AFTER_MS
 from nora.app.api import build_public_door, public_routes
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import (
     ANYONE,
     Action,

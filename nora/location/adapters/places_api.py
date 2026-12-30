@@ -4,16 +4,14 @@ the `intake` operations by which a person saves, renames and removes one."""
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Any, Literal, TypeVar, cast
+from typing import Annotated, Any, Literal, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
-    Caller,
     CallerKind,
     ContractName,
     NamedRoom,
@@ -173,17 +171,6 @@ def _operation_item(record: PlaceRecord) -> PlaceOperationItem:
         subject=record.subject, revision=record.revision, recorded_at=record.recorded_at)
 
 
-def _map(answer: Read[T], project: Callable[[T], U]) -> Read[U]:
-    payload = project(answer.payload) if answer.payload is not None else None
-    return cast("Read[U]", replace(cast("Any", answer), payload=payload))
-
-
-def _person_id(caller: Caller) -> str:
-    if caller.person_id is None:
-        raise ValueError("saved places require a person caller")
-    return caller.person_id
-
-
 def _ask(body: Any) -> PlaceAsk:
     if isinstance(body, SavePlaceOperation):
         return PlaceAsk(id=str(body.id), kind=body.kind, unit=body.unit, name=body.name,
@@ -208,15 +195,17 @@ def places_route(
         return _item(place, room_label, primary_room, primary_unit and primary_unit())
 
     async def _list(request: ReadRequest) -> Read[Page[PlaceItem]]:
-        read = await reads.list(_person_id(request.caller), cursor=request.cursor,
-                                limit=request.limit or DEFAULT_PAGE_LIMIT)
-        return _map(read, lambda page: cast(
-            "Page[PlaceItem]", replace(cast("Any", page), items=tuple(map(_shown, page.items)))))
+        read = await reads.list(
+            request.caller.require_person_id("saved places"), cursor=request.cursor,
+            limit=request.limit or DEFAULT_PAGE_LIMIT,
+        )
+        return read.map(lambda page: page.map(_shown))
 
     async def _get(request: ReadRequest) -> Read[PlaceItem]:
         if request.item_id is None:
             raise ValueError("a place read requires its id")
-        return _map(await reads.item(_person_id(request.caller), request.item_id), _shown)
+        read = await reads.item(request.caller.require_person_id("saved places"), request.item_id)
+        return read.map(_shown)
 
     return CollectionRoute(
         contract=ContractName.PRESENCE, collection="places", stable_name="places",
@@ -234,16 +223,18 @@ def place_operations_route(operations: PlaceOperations) -> OperationRoute:
     """Declare location's kinds on `POST /v1/intake/operations`, and their records."""
 
     async def _submit(request: OperationRequest) -> OperationAnswer[PlaceOperationItem]:
-        answer = await operations.apply(_person_id(request.caller), _ask(request.payload))
-        payload = None if answer.payload is None else _operation_item(answer.payload)
-        return cast("OperationAnswer[PlaceOperationItem]",
-                    replace(cast("Any", answer), payload=payload))
+        answer = await operations.apply(
+            request.caller.require_person_id("saved places"), _ask(request.payload),
+        )
+        return answer.map(_operation_item)
 
     async def _get(request: ReadRequest) -> Read[PlaceOperationItem]:
         if request.item_id is None:
             raise ValueError("an operation read requires its id")
-        return _map(await operations.get_operation(_person_id(request.caller), request.item_id),
-                    _operation_item)
+        read = await operations.get_operation(
+            request.caller.require_person_id("saved places"), request.item_id,
+        )
+        return read.map(_operation_item)
 
     return OperationRoute(
         contract=ContractName.INTAKE, stable_name="place_operations",

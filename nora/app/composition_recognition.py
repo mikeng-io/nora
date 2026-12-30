@@ -20,11 +20,13 @@ log = logging.getLogger("nora.app.composition")
 
 
 def recognition_erasers() -> tuple[Any, ...]:
-    """Everything learned of a person that an off or a leave erases with it. The areas are
-    reached by name: media's root imports this module's importers."""
+    """Everything learned of a person that an off or a leave erases with it. `nora.media` is
+    reached by name so media's adapters do not transitively import `nora.media.wire`."""
+    import nora.memory as memory_area
+
     return (
         importlib.import_module("nora.media").FaceReferenceErasure(),
-        importlib.import_module("nora.memory").wire.SightingErasure(),
+        memory_area.wire.SightingErasure(),
     )
 
 
@@ -55,11 +57,13 @@ def face_references(cfg: Any, engine: Any, access: Any) -> Any:
     """The one store of references, which also says who a sighting may name. None while off."""
     if not cfg.media.recognition.enabled:
         return None
-    people = importlib.import_module("nora.people")
+    import nora.memory as memory_area
+    import nora.people as people_area
+
     return importlib.import_module("nora.media").SqlFaceReferences(
-        engine, choices=people.SqlRecognitionChoice(engine),
+        engine, choices=people_area.SqlRecognitionChoice(engine),
         identity_ids=access.identity_ids, member_units=access.member_units,
-        sightings=importlib.import_module("nora.memory").wire.SightingErasure(),
+        sightings=memory_area.wire.SightingErasure(),
         included=included_members(cfg, access), rooms=access.rooms_naming,
     )
 
@@ -104,7 +108,9 @@ def room_picture_names(cfg: Any, engine: Any, access: Any) -> Any:
         person = await access.person(ids[0]) if ids else None
         return person.display_name if person else None
 
-    return importlib.import_module("nora.memory").wire.SqlRoomPictureNames(
+    import nora.memory as memory_area
+
+    return memory_area.wire.SqlRoomPictureNames(
         engine, name_of, rooms=access.rooms_naming, social_off=access.social_off_ids,
         tells=lambda platform, chat: access.tells_faces(platform, chat))
 
@@ -113,9 +119,10 @@ def recognition_off(cfg: Any, engine: Any, access: Any) -> Any:
     """Turn one person's recognition off from chat. None while nobody is recognised."""
     if not cfg.media.recognition.enabled:
         return None
-    people = importlib.import_module("nora.people")
-    return people.RecognitionOff(
-        choices=people.SqlRecognitionChoice(engine), erasers=recognition_erasers(),
+    import nora.people as people_area
+
+    return people_area.RecognitionOff(
+        choices=people_area.SqlRecognitionChoice(engine), erasers=recognition_erasers(),
         identity_ids=access.identity_ids)
 
 
@@ -140,10 +147,11 @@ def recognition(
             'sign_in_providers. Nobody could turn it off yet, so everybody is asked')
     if blobs is None:
         return RecognitionWiring()
-    media = importlib.import_module("nora.media.wire")
-    memory = importlib.import_module("nora.memory")
+    import nora.memory as memory_area
+
+    media = importlib.import_module("nora.media").wire
     return RecognitionWiring(*media.recognition(
         cfg.media.recognition, engine, references=references, blobs=blobs, metrics=metrics,
         opted_out=LiveSet(persons.social_off_ids), social_off=access.live_social_off,
-        sightings=memory.wire.sightings(engine, admission), rooms=access.rooms_naming,
+        sightings=memory_area.wire.sightings(engine, admission), rooms=access.rooms_naming,
     ))

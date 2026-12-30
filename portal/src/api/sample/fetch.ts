@@ -1,4 +1,4 @@
-// Answers the client's requests from the sample, as the door would, for routes that exist. What no route serves yet is answered in ./proposed.ts instead.
+// Answers the client's requests from the sample, as the door would, for routes that exist.
 import type { Schemas } from "../client";
 import type { Changed, Split } from "../panel";
 import { answered, demo } from "../demo";
@@ -173,6 +173,7 @@ export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/settings$/, () => hers(async () => (await import("./panel")).settings(), "declared")],
   ["GET", /^\/v1\/management\/connections$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).connections(), "declared", "manage_credentials"))],
   ["GET", /^\/v1\/management\/set-up-steps$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).steps(), "set-up", "any"))],
+  ["GET", /^\/v1\/management\/instances$/, () => (demo.first.get() ? unserved() : hers(async () => (await import("./panel")).instances(), "id", "any"))],
   ["GET", /^\/v1\/management\/doctrine-layers$/, () => hers(async () => (await import("./panel")).layers(), "authority")],
   ["GET", /^\/v1\/management\/configuration-changes$/, (_m, _r, url) => hers(async () => (await import("./panel")).changed(url.searchParams.get("cursor"), tells), "at desc", "changes")],
   ["GET", /^\/v1\/management\/configuration-changes\/([^/]+)$/, (m) => (demo.first.get() ? unserved() : one(async () => (await import("./panel")).change(decodeURIComponent(m[1]!), tells), "changes"))],

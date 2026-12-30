@@ -7,7 +7,7 @@ import asyncio
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from nora.conversation.app.direct_transcript import TextScreen, shown_card
 from nora.conversation.domain.direct_transcript import DirectAccess, TranscriptRows
@@ -19,6 +19,7 @@ from nora.domain.managed import Verdict
 from nora.domain.management import Scope as AccessScope
 from nora.domain.management import ScopeKind as AccessScopeKind
 from nora.domain.transcript_history import RecordHit
+from nora.domain.values import now_utc
 
 log = logging.getLogger("nora.conversation.card_pictures")
 
@@ -30,10 +31,6 @@ _SELF_SCOPE = Scope(kind=ScopeKind.SELF)
 class CardPicture:
     media_type: str
     blob: CheckedBlob
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class _NotVisible(Exception):  # noqa: N818 — becomes the `nothing_found` answer
@@ -50,7 +47,7 @@ class CardPictureReads:
     def __init__(
         self, *, access: DirectAccess, primary_unit: Callable[[], str | None],
         rows: TranscriptRows, screen: TextScreen, blobs: CheckedBlobs | None,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._access = access
         self._primary_unit = primary_unit

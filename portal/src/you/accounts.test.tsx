@@ -29,7 +29,7 @@ beforeEach(async () => {
   }) as never);
   const [{ Accounts }, { ProofAsked }, sessions] = await Promise.all([import("./Accounts"), import("../shell/proof"), import("../shell/session")]);
   session = sessions.session;
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   draw = async () => {
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     document.body.append((box = document.createElement("div")));

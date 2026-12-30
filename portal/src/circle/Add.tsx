@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { Input } from "@portal/ui/input";
-import type { MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/types";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { talk } from "../conversation/state";

@@ -196,7 +196,8 @@ class DocumentService:
         try:
             current = await self._store.get(document_id=document_id)
             named = await self._named(person_id)
-        except Exception:  # noqa: BLE001 - the write reports a store or authority that is down
+        except Exception as exc:  # noqa: BLE001 - the write reports a store or authority that is down
+            log.warning("document target preflight failed: %s", type(exc).__name__)
             return None
         here = self._room_ids(platform, conversation_id) | {conversation_id}
         if (
@@ -310,7 +311,8 @@ class DocumentService:
                 platform=platform, conversation_id=conversation_id,
                 document_id=document_id, handle=handle, person_id=person_id,
             )
-        except Exception:  # noqa: BLE001 - a store that is down is `unavailable`
+        except Exception as exc:  # noqa: BLE001 - a store that is down is `unavailable`
+            log.warning("document read failed: %s", type(exc).__name__)
             return ReadResult("unavailable", note="The document could not be read right now.")
         if current is None or current.summary.state == "deleted" or (
             isinstance(person_id, DocumentAuthority) and current.summary.state != "active"
@@ -390,7 +392,8 @@ class DocumentService:
                 )
                 if not written:
                     return StateResult("refused", findings=_no_such_document().findings)
-        except Exception:  # noqa: BLE001 - a store that is down is `unavailable`
+        except Exception as exc:  # noqa: BLE001 - a store that is down is `unavailable`
+            log.warning("document state update failed: %s", type(exc).__name__)
             return StateResult(
                 "unavailable", note="The document's state could not be changed right now."
             )
@@ -577,6 +580,62 @@ class DocumentService:
             )
         return current
 
+    async def _persist(
+        self,
+        *,
+        platform: str,
+        conversation_id: str,
+        person_id: str | DocumentAuthority,
+        document_id: UUID | None,
+        base_revision: int | None,
+        revision: RevisionIn,
+    ) -> PublishResult:
+        """Create or revise the document and map store failures to unavailable."""
+        try:
+            if document_id is None:
+                if not isinstance(person_id, str):
+                    return _no_such_document()
+                new_id = await self._fresh_id(platform, conversation_id, person_id)
+                made = await self._write(
+                    new_id, platform, conversation_id, person_id,
+                    lambda: self._store.create(
+                        document_id=new_id, platform=platform, conversation_id=conversation_id,
+                        created_by=person_id, revision=revision,
+                    ),
+                )
+                return self._ok(made.summary.id, made.summary.revision)
+            current = await self._revision_target(
+                platform, conversation_id, document_id, base_revision, person_id
+            )
+            if isinstance(current, PublishResult):
+                return current
+            stored = await self._write(
+                document_id, platform, conversation_id,
+                person_id if isinstance(person_id, str) else None,
+                lambda: self._store.add_revision(
+                    document_id=document_id, base_revision=current.summary.revision,
+                    revision=revision,
+                ),
+                succeeded=lambda result: result.status == "ok",
+            )
+        except Exception as exc:  # noqa: BLE001 - a store that is down is `unavailable`
+            log.warning("document save failed: %s", type(exc).__name__)
+            return PublishResult(
+                "unavailable", note="The document could not be saved; nothing was stored."
+            )
+        if stored.status == "conflict":
+            return PublishResult(
+                "conflict",
+                document_id=document_id,
+                note="Someone revised this document a moment ago. Read it again and publish again.",
+            )
+        if stored.status == "not_active":
+            # Archived or deleted between the read above and the write.
+            return _not_active("no longer active")
+        if stored.status == "not_found" or stored.document is None:
+            return _no_such_document()
+        return self._ok(document_id, stored.document.summary.revision)
+
     async def publish(
         self,
         *,
@@ -668,49 +727,14 @@ class DocumentService:
             media=media,
             written_by=written_by,
         )
-        try:
-            if document_id is None:
-                if not isinstance(person_id, str):
-                    return _no_such_document()
-                new_id = await self._fresh_id(platform, conversation_id, person_id)
-                made = await self._write(
-                    new_id, platform, conversation_id, person_id,
-                    lambda: self._store.create(
-                        document_id=new_id, platform=platform, conversation_id=conversation_id,
-                        created_by=person_id, revision=revision,
-                    ),
-                )
-                return self._ok(made.summary.id, made.summary.revision)
-            current = await self._revision_target(
-                platform, conversation_id, document_id, base_revision, person_id
-            )
-            if isinstance(current, PublishResult):
-                return current
-            stored = await self._write(
-                document_id, platform, conversation_id,
-                person_id if isinstance(person_id, str) else None,
-                lambda: self._store.add_revision(
-                    document_id=document_id, base_revision=current.summary.revision,
-                    revision=revision,
-                ),
-                succeeded=lambda result: result.status == "ok",
-            )
-        except Exception:  # noqa: BLE001 - a store that is down is `unavailable`
-            return PublishResult(
-                "unavailable", note="The document could not be saved; nothing was stored."
-            )
-        if stored.status == "conflict":
-            return PublishResult(
-                "conflict",
-                document_id=document_id,
-                note="Someone revised this document a moment ago. Read it again and publish again.",
-            )
-        if stored.status == "not_active":
-            # Archived or deleted between the read above and the write.
-            return _not_active("no longer active")
-        if stored.status == "not_found" or stored.document is None:
-            return _no_such_document()
-        return self._ok(document_id, stored.document.summary.revision)
+        return await self._persist(
+            platform=platform,
+            conversation_id=conversation_id,
+            person_id=person_id,
+            document_id=document_id,
+            base_revision=base_revision,
+            revision=revision,
+        )
 
 
 def _no_such_document() -> PublishResult:

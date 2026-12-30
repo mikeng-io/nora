@@ -7,7 +7,7 @@ Nora is addressed only through entities, whose offsets count UTF-16 code units."
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Literal, get_args
+from typing import Any, Literal
 
 from nora.domain.media import MediaRef, label_for, render_placeholder
 from nora.domain.models import NormalizedMessage, Quote
@@ -26,7 +26,6 @@ PassReason = Literal[
     "channel", "channel_direct_messages", "business", "guest",
     "ephemeral", "unsent", "no_content", "update_kind", "malformed",
 ]
-PASS_REASONS: frozenset[str] = frozenset(get_args(PassReason))
 _REFUSED: frozenset[str] = frozenset({"channel", "channel_direct_messages", "business", "guest"})
 
 

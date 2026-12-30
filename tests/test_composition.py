@@ -603,7 +603,10 @@ async def test_composition_wires_graph_and_observation_reads(cfg, no_build_stamp
     deps = await build_dependencies(cfg)
     try:
         registry = deps.engagement._tool_registry
-        assert registry._graph_retrieval is not None and registry._observations is not None
+        assert (
+            registry._deps.memory.graph_retrieval is not None
+            and registry._deps.conversation.observations is not None
+        )
         assert {"graph_search", "observation_query"}.isdisjoint(registry._withheld)
     finally:
         await deps.background.cancel_all()
@@ -643,7 +646,7 @@ async def test_subagent_on_registers_its_backend_under_its_kind_and_the_poller_r
 
         registry = deps.engagement._tool_registry
         assert registry._withheld.isdisjoint(SUBAGENT_TOOLS)
-        assert registry._subagent._worker is deps.subagent_backend
+        assert registry._deps.runtime.subagent._worker is deps.subagent_backend
         (poller,) = _spawned(deps, "ComputeJobPoller.run")
         assert dict(poller._backends) == {"subagent": deps.subagent_backend}
     finally:
@@ -656,7 +659,7 @@ async def test_video_off_builds_nothing_and_withholds_the_tool(cfg, no_build_sta
     deps = await build_dependencies(cfg)
     try:
         registry = deps.engagement._tool_registry
-        assert "video_create" in registry._withheld and registry._video is None
+        assert "video_create" in registry._withheld and registry._deps.media.video is None
     finally:
         await deps.background.cancel_all()
 
@@ -672,7 +675,7 @@ async def test_video_on_without_its_key_boots_and_withholds_the_tool(
     deps = await build_dependencies(on)
     try:
         registry = deps.engagement._tool_registry
-        assert "video_create" in registry._withheld and registry._video is None
+        assert "video_create" in registry._withheld and registry._deps.media.video is None
         assert _spawned(deps, "ComputeJobPoller.run") == []
     finally:
         await deps.background.cancel_all()
@@ -689,7 +692,7 @@ async def test_video_on_with_its_key_registers_its_backend_under_its_kind(
     deps = await build_dependencies(on)
     try:
         registry = deps.engagement._tool_registry
-        assert "video_create" not in registry._withheld and registry._video is not None
+        assert "video_create" not in registry._withheld and registry._deps.media.video is not None
         (poller,) = _spawned(deps, "ComputeJobPoller.run")
         assert isinstance(poller._backends["video"], MiniMaxVideoBackend)
     finally:
@@ -722,39 +725,49 @@ def _resolve_import_from(module_name: str, node: ast.ImportFrom) -> str:
     return ".".join(base_parts)
 
 
+def _is_config_module(name: str) -> bool:
+    return name == "nora.config" or name.startswith("nora.config.")
+
+
 def test_only_app_and_main_import_config():
     """Enforced properly by import-linter too (contract 3); asserted here as an
-    AST-level check so the rule also has a home in the suite, with no allowlist."""
+    AST-level check so the rule also has a home in the suite, with pinned
+    pre-existing submodule exceptions only."""
+    # Submodule imports that existed before `nora/config_*.py` moved under `nora/config/`.
+    allowed_submodule_imports = {
+        ("calls/adapters/pass_line.py", "nora.config.live_call"),
+        ("conversation/wire.py", "nora.config.models"),
+        ("infra/sql/graph_query_prepare.py", "nora.config.wake"),
+        ("people/adapters/admitted_senders.py", "nora.config.identity"),
+        ("people/wire.py", "nora.config.identity"),
+        ("platform/bridge/grants.py", "nora.config.reload"),
+        ("platform/bridge/projection.py", "nora.config.reload"),
+        ("voice/wire.py", "nora.config.models"),
+    }
     offenders = []
     for p in (ROOT / "nora").rglob("*.py"):
         rel = p.relative_to(ROOT / "nora")
-        # `app/`, `presence/` and `analytics/` are all composition roots — the
-        # three packages allowed to read Config (import-linter contract 3
-        # lists none as forbidden), same standing as `__main__.py`/`config.py`
-        # themselves.
-        #
-        # `subject/` is the FOURTH, and it needs an argument rather than a precedent. It
-        # is a composition root by the same definition: `obtain()` calls
-        # `build_dependencies(cfg)`, so it must build a `Config` to call it with.
-        # Composing the real graph means reading the real config, and a subject that read
-        # something else would not be Nora, which is the entire property it exists
-        # to hold.
-        #
-        # The exemption is narrow: it admits ONE caller of `build_dependencies`
-        # outside the application, and `tests/architecture/
-        # test_the_subject_is_obtained_not_assembled.py` holds that there is
-        # exactly one. Without that pin this line would be the door the eighth
-        # assembly walks through.
-        if rel.parts[0] in ("app", "presence", "analytics", "subject") or str(rel) in (
-            "__main__.py", "config.py", "config_settings.py",  # the loader's other half
+        # Composition roots (`app/`, `presence/`, `analytics/`, `subject/`) and
+        # `__main__.py`/`config/` may read config; `subject/` calls
+        # `build_dependencies(cfg)` once and is pinned to a single caller.
+        if rel.parts[0] in ("app", "presence", "analytics", "subject", "config") or (
+            str(rel) == "__main__.py"
         ):
             continue
         module_name = _resolved_module_name(rel)
+        rel_posix = rel.as_posix()
         tree = ast.parse(p.read_text())
         for n in ast.walk(tree):
-            if not isinstance(n, ast.ImportFrom):
-                continue
-            resolved = _resolve_import_from(module_name, n)
-            if resolved == "nora.config" or resolved.startswith("nora.config."):
-                offenders.append(str(rel))
+            if isinstance(n, ast.ImportFrom):
+                resolved = _resolve_import_from(module_name, n)
+                if _is_config_module(resolved) and (rel_posix, resolved) not in (
+                    allowed_submodule_imports
+                ):
+                    offenders.append(f"{rel_posix}: {resolved}")
+            elif isinstance(n, ast.Import):
+                for alias in n.names:
+                    if _is_config_module(alias.name) and (rel_posix, alias.name) not in (
+                        allowed_submodule_imports
+                    ):
+                        offenders.append(f"{rel_posix}: {alias.name}")
     assert not offenders, f"config imported outside app/ and __main__: {offenders}"

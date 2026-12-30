@@ -14,7 +14,7 @@ import { useWhereNow } from "../circle/words";
 import { RoomFiles } from "../documents/RoomFiles";
 import { t } from "../i18n";
 import { useNow } from "../now";
-import { noMap, NotYet } from "../people/parts";
+import { noMap, UnservedParts } from "../people/parts";
 import { Avatar, Avatars, platformName, useNames } from "../shell/people";
 import { roomNote } from "../shell/rooms";
 import { first, NotThere, Waiting } from "../shell/states";
@@ -117,7 +117,7 @@ export function RoomPage({ id }: { id: string }) {
             </div>
             <div className="side"><Where key={id} people={people} head={peopleHead} /></div>
           </div>
-          <NotYet parts={[[coming.error, "circle.coming"]]} />
+          <UnservedParts parts={[[coming.error, "circle.coming"]]} />
         </>
       )}
     </div>

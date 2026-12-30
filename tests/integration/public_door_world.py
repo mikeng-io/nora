@@ -17,8 +17,8 @@ import aiohttp
 import pytest
 
 from nora.app.public_door_process import PublicDoorProcess
-from nora.config_api import PublicDoorConfig
-from nora.config_identity import ManagedOryConfig
+from nora.config.api import PublicDoorConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import (
     Action,
     Effect,

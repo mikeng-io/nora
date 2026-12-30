@@ -14,7 +14,7 @@ from pathlib import Path
 import aiohttp
 import sqlalchemy as sa
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.managed import CheckResult, OutcomeStatus, Verdict
 from nora.infra.sql.engine import create_sql_engine
 from nora.people import AccountSessions, ViewerScopes, viewer_scopes, wire

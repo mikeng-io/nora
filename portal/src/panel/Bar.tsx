@@ -1,7 +1,7 @@
-import { Link } from "@tanstack/react-router";
 import { ChevronLeft, Search } from "lucide-react";
 import type { ReactNode } from "react";
 import { jump } from "../shell/Jump";
+import { PanelLink, panelLink } from "./link";
 import type { PageName } from "./names";
 import { addressOf } from "./pages";
 import { titled } from "./title";
@@ -16,10 +16,10 @@ export function Bar({ page, name, inside, children }: { page: PageName | undefin
     <div className="cp-bar">
       {page && (inside || who)
         // How a list was narrowed is still so when one comes back to it, and whose page was open is not.
-        ? <Link to={addressOf(page) as never} search={((was: object) => ({ ...was, ...list, who: undefined, over: undefined })) as never} className="cp-at">
+        ? <PanelLink to={panelLink(page)} search={(was) => ({ ...was, ...list, who: undefined, over: undefined })} className="cp-at">
             <span className="sr">{p("bar.back")}</span>
             <ChevronLeft className="i" aria-hidden="true" />{one ? says(one, p(`page.${page}`)) : says(p(`page.${page}`), name)}
-          </Link>
+          </PanelLink>
         : <p className="cp-at">{says(p(page ? `page.${page}` : "panel"), name)}</p>}
       <button type="button" className="ib" onClick={() => jump.set(true)} aria-label={p("reach.label")}><Search className="i" aria-hidden="true" /></button>
       {children}

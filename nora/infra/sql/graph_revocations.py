@@ -423,14 +423,6 @@ def _media_revoked(unit: Any, digest: Any) -> sa.ColumnElement[bool]:
     return sa.func.nora_media_revoked(unit, digest)
 
 
-def revoked_media_in(source: sa.FromClause, unit: str) -> sa.ColumnElement[Any]:
-    """Project revoked digests in the caller's transcript statement."""
-    digests = sa.func.nora_attachment_digests(source.c.media_json).column_valued("digest")
-    return sa.select(sa.func.array_agg(digests)).where(
-        _media_revoked(unit, digests),
-    ).correlate(source).scalar_subquery()
-
-
 async def revoked_media_digests(
     conn: AsyncConnection, *, unit: str, digests: tuple[str, ...],
 ) -> frozenset[str]:

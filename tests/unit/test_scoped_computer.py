@@ -27,15 +27,9 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from nora.app.computer_queue import (
-    GROUP,
-    ORPHAN_AFTER,
-    ComputerAdmission,
-    ComputerQueueRunner,
-    ComputerTaskBackend,
-    _stream,
-    current_segment,
-)
+from nora.app.computer_delivery import ComputerTaskBackend
+from nora.app.computer_queue import ComputerAdmission, ComputerQueueRunner, current_segment
+from nora.app.computer_registry import GROUP, ORPHAN_AFTER, _stream
 from nora.domain.computer import (
     OpResult,
     SandboxStatus,
@@ -1634,7 +1628,7 @@ async def test_pending_results_survive_a_restart(tmp_path) -> None:
     "next process") sees both the original result and its `consumed` flag —
     so `_persist_pending` writes the row terminal AND marks it delivered
     instead of losing the result or re-delivering it."""
-    from nora.app.computer_queue import SegmentRegistry
+    from nora.app.computer_registry import SegmentRegistry
     path = tmp_path / "pending"
     first = SegmentRegistry(pending_dir=path)
     tid = uuid.uuid4()
@@ -1661,7 +1655,7 @@ async def test_a_retained_pending_is_persisted_terminal_and_delivered(tmp_path) 
     the caller saw the reply (`consumed`), the process died — a new
     registry's `_persist_pending` lands the ORIGINAL result terminal and
     stamps `delivered_at`, so deferred delivery never hands it out twice."""
-    from nora.app.computer_queue import SegmentRegistry, _persist_pending
+    from nora.app.computer_registry import SegmentRegistry, _persist_pending
     path = tmp_path / "pending"
     first = SegmentRegistry(pending_dir=path)
     store = FakeComputerTaskStore()

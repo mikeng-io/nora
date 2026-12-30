@@ -42,7 +42,16 @@ from nora.location.domain.saved_places import UnitPlace
 def tool_specs(deps):
     if isinstance(deps.mobility, SqlMobilityStore):
         unit = deps._unit()
-        deps = replace(deps, mobility=deps.mobility.for_audience(unit) if unit else None)
+        deps = replace(
+            deps,
+            collaborators=replace(
+                deps.collaborators,
+                location=replace(
+                    deps.collaborators.location,
+                    mobility=deps.mobility.for_audience(unit) if unit else None,
+                ),
+            ),
+        )
     return _build(deps)
 
 

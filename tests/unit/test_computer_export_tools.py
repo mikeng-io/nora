@@ -31,6 +31,14 @@ import pytest
 
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.computer import (
@@ -96,24 +104,49 @@ class _World:
         return [e for e in self.exports.exports if e.destination == "link"]
 
 
-def _tools(world: _World, persons, *, conversation_id: str = GROUP, fire_turn: bool = False,
-           settings: ComputerToolSettings | None = None, deliverer=None, portal=PORTAL):
+def _tools(
+    world: _World,
+    persons,
+    *,
+    conversation_id: str = GROUP,
+    fire_turn: bool = False,
+    settings: ComputerToolSettings | None = None,
+    deliverer=None,
+    portal=PORTAL,
+):
     room = Room(
-        platform="signal", conversation_id=conversation_id,
+        platform="signal",
+        conversation_id=conversation_id,
         roster_source=FakeRosterSource(groups={conversation_id: ()}),
-        persons=persons, self_ids=frozenset({"+85290000100"}),
+        persons=persons,
+        self_ids=frozenset({"+85290000100"}),
     )
     specs = build_tool_specs(
-        unit_for=lambda platform, cid: cid,
-        store=world.records, conversation_id=conversation_id, conversation_type="group",
-        persons=persons, deliverer=deliverer, metrics=world.metrics,
-        room=room, blob_store=world.blobs, fire_turn=fire_turn,
-        computer=world.runtime, computer_events=world.events, computer_settings=settings,
-        computer_exports=world.exports,
-        artifact_link_base=portal, media_store=world.media,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=world.records,
+                conversation_id=conversation_id,
+                conversation_type="group",
+                persons=persons,
+                deliverer=deliverer,
+                metrics=world.metrics,
+                room=room,
+                fire_turn=fire_turn,
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=world.blobs, media_store=world.media),
+                computer=ComputerDeps(
+                    computer=world.runtime,
+                    computer_events=world.events,
+                    computer_settings=settings,
+                    computer_exports=world.exports,
+                    artifact_link_base=portal,
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+            ),
+        ),
     )
-    return {s.name: s.call for s in specs
-            if s.name in ("computer_export", "computer_import")}
+    return {s.name: s.call for s in specs if s.name in ("computer_export", "computer_import")}
 
 
 def _deliverer(tmp_path, records, *, conversation_id: str = GROUP):
@@ -483,13 +516,30 @@ async def test_every_export_writes_two_rows_whatever_happens(persons, case, stat
 
 async def test_an_export_with_the_computer_off_is_still_two_rows(persons):
     world = _World()
-    room = Room(platform="signal", conversation_id=GROUP,
-                roster_source=FakeRosterSource(groups={GROUP: ()}), persons=persons)
+    room = Room(
+        platform="signal",
+        conversation_id=GROUP,
+        roster_source=FakeRosterSource(groups={GROUP: ()}),
+        persons=persons,
+    )
     specs = build_tool_specs(
-        unit_for=lambda platform, cid: cid,
-        store=None, conversation_id=GROUP, conversation_type="group", persons=persons,
-        deliverer=None, metrics=Metrics(), room=room,
-        computer=None, computer_events=world.events, computer_exports=world.exports,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id=GROUP,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=room,
+            ),
+            collaborators=ToolCollaborators(
+                computer=ComputerDeps(
+                    computer=None, computer_events=world.events, computer_exports=world.exports
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+            ),
+        ),
     )
     call = next(s.call for s in specs if s.name == "computer_export")
     out = await call(path="out/chart.png", to="link")

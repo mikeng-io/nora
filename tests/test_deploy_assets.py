@@ -122,7 +122,7 @@ def test_compose_passes_every_search_backend_key_into_the_container():
     """
     compose = (ROOT / "docker-compose.yml").read_text()
     nora_service = compose[compose.index("\n  nora:"):]
-    from nora.config_search import ExaBackendConfig, TavilyBackendConfig
+    from nora.config.search import ExaBackendConfig, TavilyBackendConfig
 
     for backend in (TavilyBackendConfig(), ExaBackendConfig()):
         var = backend.api_key_env

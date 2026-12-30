@@ -14,6 +14,14 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.toolkit.rooms import ROOM_ACTIVITY_WINDOW_HOURS
 from nora.agent.tools import build_tools
 from nora.domain.blocks import ContextBlock
@@ -306,19 +314,17 @@ def _room_list(scenario: Scenario, *, assembler: PassAssembler | None = None, st
     rooms = {(room.platform, key): room if ROOM in room.ids or DM in room.ids
              else replace(room, persons=frozenset({PERSON, OTHER}))
              for room in lineage.rooms for key in room.ids}
-    directory = PresenceReader(
-        policy=policy, adapters={"signal": FakeAdapter(account="fixture")}, rosters={},
-    )
-    tools = build_tools(
-        store=store if store is not None else FakeRecordStore(), persons=persons,
-        conversation_id=ROOM,
-        conversation_type="group", deliverer=SinkSender(), metrics=Metrics(),
-        room=_KnownRoom(
-            platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
-        rooms=directory, lineage=replace(lineage, rooms=tuple(rooms.values()), _by_id=rooms),
-        profile_reader=assembler if assembler is not None else _assembler(scenario),
-        clock=lambda: NOW,
-    )
+    directory = PresenceReader(policy=policy, adapters={"signal": FakeAdapter(account="fixture")},
+                               rosters={})
+    room = _KnownRoom(platform="signal", conversation_id=ROOM, roster_source=None, persons=persons)
+    turn = TurnDeps(store=store if store is not None else FakeRecordStore(), persons=persons,
+                    conversation_id=ROOM, conversation_type="group", deliverer=SinkSender(),
+                    metrics=Metrics(), room=room)
+    mem = MemoryDeps(lineage=replace(lineage, rooms=tuple(rooms.values()), _by_id=rooms),
+                     profile_reader=assembler if assembler is not None else _assembler(scenario))
+    collabs = ToolCollaborators(memory=mem, conversation=ConversationDeps(rooms=directory),
+                                runtime=RuntimeDeps(clock=lambda: NOW))
+    tools = build_tools(deps=ToolDeps(turn=turn, collaborators=collabs))
     return next(t._tool_func for t in tools if t.tool_name == "room_list")
 
 

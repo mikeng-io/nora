@@ -61,7 +61,7 @@ beforeEach(() => {
   Object.assign(HTMLElement.prototype, { scrollTo: () => {}, scrollIntoView: () => {} });
   Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close() {} });
   askAgain();
-  present({ person: people.you, operator: true });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 /** What a test put before the sample's own answers, taken away after it. */
@@ -231,7 +231,7 @@ test.each(PAGES)("$page: what is still to come, what is nothing and what cannot 
 });
 
 test("where the rooms themselves are not read yet, what hangs on them is still to come", async () => {
-  const asked = () => present({ person: people.you, operator: true });
+  const asked = () => present({ person: people.you });
   // Nothing is read while it is in doubt who is here. Set on TanStack itself, it would be undone by the next page that opens.
   const reads = async (draw: () => ReactNode, shapes: string[]) => {
     doubt();

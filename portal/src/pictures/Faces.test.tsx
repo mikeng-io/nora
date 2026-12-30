@@ -53,7 +53,7 @@ beforeEach(() => {
   Object.assign(HTMLDialogElement.prototype, { showModal(this: HTMLElement) { this.setAttribute("open", ""); }, close() {} });
   sampleState.recognition = { state: "on", since: null };
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {

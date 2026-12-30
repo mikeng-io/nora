@@ -12,7 +12,7 @@ from pydantic import ValidationError
 
 from nora.app.composition_stores import managed_identity
 from nora.app.startup import StartupError
-from nora.config_api import ApiConfig
+from nora.config.api import ApiConfig
 from nora.people import wire
 
 PUBLIC = {"portal_origin": "https://nora.example", "url": "https://nora.example"}

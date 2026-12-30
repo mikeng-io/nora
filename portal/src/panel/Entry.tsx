@@ -1,5 +1,4 @@
 import { useQuery, useQueryClient, type InfiniteData } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { ArrowRight, AudioLines, BrainCircuit, ChevronDown, CircleQuestionMark, FileText, Monitor, Music, Plug, Send, Share2, Users, Vote, Wrench, type LucideIcon } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@portal/ui/collapsible";
@@ -12,6 +11,7 @@ import { Waiting } from "../shell/states";
 import { ReadNotice } from "../threads/ReadNotice";
 import { calendarDay, clock, dayHeading, hourMinute, onDay } from "../time";
 import { addressOfEntry } from "./AuditLog";
+import { PanelLink } from "./link";
 import type { PageName } from "./names";
 import { onIt, whoseChanges } from "./pages";
 import { Cost, counted, Facts, few, Head, jobName, took } from "./parts";
@@ -43,7 +43,7 @@ const Lacks = ({ read, what }: { read: Alone; what: string }) => (
 );
 
 /** What somebody can do about it, where that is known. */
-const Way = ({ to }: { to: ReturnType<typeof wayOut> }) => to && <p><Link to={to.to as never} className="cp-go">{to.says}<ArrowRight className="i" aria-hidden="true" /></Link></p>;
+const Way = ({ to }: { to: ReturnType<typeof wayOut> }) => to && <p><PanelLink to={to.to} className="cp-go">{to.says}<ArrowRight className="i" aria-hidden="true" /></PanelLink></p>;
 const orNothing = (n: number) => (n ? counted(n) : p("log.nothing"));
 const Unknown = () => <span className="soft">{p("log.notKnown")}</span>;
 
@@ -67,7 +67,7 @@ function OnePass({ id, keys }: { id: string; keys: boolean }) {
           [p("log.took.intentions"), orNothing(of.kept.intentions)],
           ...(whole ? [[p("log.sentTo"), whole.sendings.length ? whole.sendings.map((s, i) => <span className="cp-model" key={i}>{s.platform ? p("deed.wroteOn", { platform: platformName(s.platform) }) : p("deed.wroteElsewhere")} <Shown as={known(SENT, s.verdict)} /></span>) : p("log.nothing")] as [string, ReactNode]] : []),
           [p("log.didIt"), whole && whole.acts.length > 0 && whole.acts.map((a, i) => { const Mark = known(DID_BY, a.act); return <span className="cp-model" key={i}>{Mark ? <Mark className="i" aria-hidden="true" /> : <CircleQuestionMark className="i" aria-hidden="true" />} {p(Mark ? `deed.act.${a.act}` : "log.newer.part")} <Shown as={known(STATES, a.state)} /></span>; })],
-          [p("log.after"), of.outcome === "failed" && (of.taken_up_again ? <Link to={addressOfEntry({ what: "pass", id: of.taken_up_again.id }) as never} className="cp-go">{parts(when(of.taken_up_again.began_at))}<ArrowRight className="i" aria-hidden="true" /></Link> : p("log.after.none"))],
+          [p("log.after"), of.outcome === "failed" && (of.taken_up_again ? <PanelLink to={addressOfEntry({ what: "pass", id: of.taken_up_again.id })} className="cp-go">{parts(when(of.taken_up_again.began_at))}<ArrowRight className="i" aria-hidden="true" /></PanelLink> : p("log.after.none"))],
         ]} /></section>
       </div>
       {whole ? <><Fold title={p("log.steps")} says={stepsIn(whole)}><Steps of={whole} /></Fold><Fold title={p("log.itTook")} says={took(whole.seconds)}><Took of={whole} /></Fold></> : read.isPending ? <Waiting what={p("read.order")} many={2} /> : <ReadNotice error={read.error} what={p("read.order")} />}
@@ -161,7 +161,7 @@ function OfChange({ of, places, pages, fault }: { of: Changed; places: Place[]; 
         [p("deed.counts"), of.change === "price" && isRates(of.after) && (of.after.since ? p("price.since", { when: clock(of.after.since) }) : p("price.always"))],
         [p("deed.field"), of.field && p(known(FIELD, of.field) ?? "log.newer.part")],
       ]} />
-      {to && !way && <p><Link to={to as never} className="cp-go">{p("deed.now")}<ArrowRight className="i" aria-hidden="true" /></Link></p>}
+      {to && !way && <p><PanelLink to={to} className="cp-go">{p("deed.now")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></p>}
     </>
   );
 }

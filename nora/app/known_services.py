@@ -6,7 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from nora.agent import no_model
-from nora.config_models import BEDROCK, ModelRoute
+from nora.config.models import BEDROCK, ModelRoute
 from nora.domain.connections import KnownService, Way, model_service
 
 if TYPE_CHECKING:

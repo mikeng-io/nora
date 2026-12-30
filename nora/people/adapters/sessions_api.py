@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel
@@ -22,6 +22,7 @@ from nora.domain.api import (
 from nora.domain.authentication import PersonSession
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.account_session import opened_at_telegram
 from nora.people.app.authentication import list_own_sessions
 from nora.people.domain.sessions import Issuer, SessionAuthority
@@ -77,16 +78,12 @@ async def _project_sessions(
     return tuple(items)
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def sessions_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
     issuer: Issuer | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[SessionItem]:
     """Declare the `management` `sessions` collection and one-item read route for a person;
     `issuer` lets a client sign-in ask too."""

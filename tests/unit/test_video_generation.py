@@ -24,6 +24,7 @@ import pytest
 from nora.agent.guards import ReplyGuard
 from nora.agent.links import LinkCarry
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import MediaDeps, ToolCollaborators
 from nora.agent.video_desk import VideoDesk
 from nora.app.compute_poller import ComputeJobPoller, recover
 from nora.app.fire import SENT, compute_occasion
@@ -1007,19 +1008,18 @@ async def _tool_rig(
     store = FakeComputeJobStore()
     starter = _Starter()
     allowed = kinds if kinds is not None else (frozenset({"image"}) if refs else frozenset())
-    registry = ToolRegistry(video=_desk(store, starter, cap=cap), video_ref_kinds=allowed,
-                            blobs=blobs)
-    specs = registry.specs(
+    m = MediaDeps(video=_desk(store, starter, cap=cap), video_ref_kinds=allowed, blob_store=blobs)
+    specs = ToolRegistry(collaborators=ToolCollaborators(media=m)).specs(
         store=_Media(*held), conversation_id=ROOM, conversation_type="group",
-        persons=_Persons(), deliverer=None, metrics=Metrics(), room=_room(),
-    )
+        persons=_Persons(), deliverer=None, metrics=Metrics(), room=_room())
     tools = {s.name: s.call for s in specs}
     return (tools["video_create"], sha), starter, store
 
 
 async def test_the_tool_is_withheld_unless_video_is_wired():
     assert "video_create" in ToolRegistry()._withheld
-    wired = ToolRegistry(video=_desk(FakeComputeJobStore(), _Starter()))
+    wired = ToolRegistry(collaborators=ToolCollaborators(
+        media=MediaDeps(video=_desk(FakeComputeJobStore(), _Starter()))))
     assert "video_create" not in wired._withheld
 
 
@@ -1247,8 +1247,8 @@ async def test_a_refusal_that_says_why_reaches_her_note():
             return VideoStart("refused", reason="a clip is shorter than 2 seconds")
 
     store = FakeComputeJobStore()
-    registry = ToolRegistry(video=_desk(store, _Refusing()), video_ref_kinds=frozenset())
-    specs = registry.specs(
+    media = MediaDeps(video=_desk(store, _Refusing()), video_ref_kinds=frozenset())
+    specs = ToolRegistry(collaborators=ToolCollaborators(media=media)).specs(
         store=_Media(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
         deliverer=None, metrics=Metrics(), room=_room(),
     )

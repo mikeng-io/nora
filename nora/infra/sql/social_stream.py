@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.changes import media_lost
 from nora.domain.live import LiveSet
-from nora.domain.rollup import SocialFact, SocialInput
+from nora.domain.rollup_unit import SocialFact, SocialInput
 from nora.domain.social_stream import (
     HIDING_STATES,
     BackfillEnd,

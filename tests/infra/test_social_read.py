@@ -14,6 +14,14 @@ import sqlalchemy as sa
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.social_read import SOCIAL_ITEM_CHARS, SOCIAL_READ_MAX
+from nora.agent.tool_deps import (
+    MemoryDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.agent.whereis import Circle
 from nora.domain.social_stream import MediaItem, SocialItem
@@ -161,13 +169,23 @@ def _tool(engine, tmp_path, *, room_id="ROOM-A", wired=True, metrics=None,
     room = Room(platform="signal", conversation_id=room_id, roster_source=_ROSTER,
                 persons=persons)
     tools = build_tools(
-        store=FakeRecordStore(), conversation_id=room_id, conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=metrics or Metrics(), room=room,
-        clock=lambda: NOW,
-        social_items=_store(engine, persons) if wired else None,
-        lineage=LineagePolicy.from_policy(policy, circles=(circle,)),
-        dream_adaptor=adaptor,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=FakeRecordStore(),
+                conversation_id=room_id,
+                conversation_type="group",
+                persons=persons,
+                deliverer=SinkSender(),
+                metrics=metrics or Metrics(),
+                room=room,
+                dream_adaptor=adaptor,
+            ),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(lineage=LineagePolicy.from_policy(policy, circles=(circle,))),
+                social_web=SocialWebDeps(social_items=_store(engine, persons) if wired else None),
+                runtime=RuntimeDeps(clock=lambda: NOW),
+            ),
+        ),
     )
     return {t.tool_name: t for t in tools}["social_read"]
 

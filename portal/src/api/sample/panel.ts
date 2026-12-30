@@ -2,7 +2,7 @@
 import { nowMs } from "../../now";
 import { calendarDay, dateOfDay, dayOfDate, onDay } from "../../time";
 import { DID, toPass, type Act, type Changed, type Counts, type Instance, type Length, type Narrowed, type PassCounts, type PassItem, type PassWhole, type Use, type Span, type Split, type UsageItem } from "../panel";
-import type { Whole } from "../proposed";
+import type { Whole } from "../types";
 import { prices as allPrices, rateOn } from "./prices";
 import { changesMade, GROUPS } from "./record";
 import { sampleState } from "./state";

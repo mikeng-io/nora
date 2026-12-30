@@ -21,6 +21,10 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import HOT_TOOLS
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.infra.social.instagram_client import SEARCH_MAX_ACCOUNTS, InstagramSocialClient
 from nora.infra.social.router import SocialRouter
 from nora.obs.metrics import Metrics
@@ -93,7 +97,9 @@ class _NoPersons:
 
 def _specs(social, *, metrics=None, fire_turn=False, dream_adaptor=""):
     room = Room(platform="signal", conversation_id="g1", roster_source=None, persons=_NoPersons())
-    return ToolRegistry(social=social).specs(
+    return ToolRegistry(
+            collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=social)),
+        ).specs(
         store=_NoStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), deliverer=SinkSender(),
         metrics=metrics or Metrics(), room=room,

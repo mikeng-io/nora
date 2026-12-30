@@ -46,7 +46,7 @@ from nora.domain.managed_ports import (
     TopologySource,
 )
 from nora.domain.management import OperationError, Scope, ScopeKind
-from nora.domain.observations import object_handle
+from nora.domain.observation_render import object_handle
 from nora.domain.resource_registry import (
     INSTANCE,
     INSTANCE_SCOPE,

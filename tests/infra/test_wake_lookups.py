@@ -12,8 +12,17 @@ from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.groups import tools_in_classes
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    MediaDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.app.composition_readers import scope_home_rooms
-from nora.app.computer_queue import ComputerAdmission, deliver_computer_task
+from nora.app.computer_delivery import deliver_computer_task
+from nora.app.computer_queue import ComputerAdmission
 from nora.app.computer_task_acts import ComputerTaskActs
 from nora.app.plugins import canned_plugin_tools
 from nora.app.wake_lookups import WakeLookups
@@ -82,32 +91,59 @@ class Rig:
         )
         self.source = RegistryToolSource(
             registry=ToolRegistry(
-                unit_for=lambda platform, cid: UNIT, blobs=FakeBlobStore(),
-                computer=self.runtime, computer_events=FakeComputerEventStore(),
-                computer_settings=ComputerToolSettings(),
-                computer_sessions=FakeComputerSessionStore(), computer_leases=ComputerLeases(),
-                computer_exports=FakeComputerExportStore(), browser=FakeBrowserRunner(),
-                computer_admission=self.admission, browser_manager=object(),
-                computer_scope_for=lambda *args, **kwargs: computer_unit_scope(UNIT),
-                artifact_link_base="https://portal.test/",
-                plugins=canned_plugin_tools(None), observations=object(), social_items=object(),
-                image_generator=SimpleNamespace(max_reference_images=0),
-                social_actions=SocialActionExecutor(
-                    adapters={"instagram": FakeSocialActionAdapter(
-                        write_caps=frozenset({WriteCap.LIKE}))},
-                    subjects=None, accounts=None,
-                    envelope=wire.act_envelope(scenario.engine, registration),
-                    signing_secret=b"generated-secret",
-                    enabled_tiers={"instagram": frozenset({1})}, proactive_like_enabled=True,
-                    permitted_rooms=frozenset({ROOM, OTHER_ROOM}), clock=lambda: NOW,
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        blob_store=FakeBlobStore(),
+                        image_generator=SimpleNamespace(max_reference_images=0),
+                    ),
+                    computer=ComputerDeps(
+                        computer=self.runtime,
+                        computer_events=FakeComputerEventStore(),
+                        computer_settings=ComputerToolSettings(),
+                        computer_sessions=FakeComputerSessionStore(),
+                        computer_leases=ComputerLeases(),
+                        computer_exports=FakeComputerExportStore(),
+                        browser=FakeBrowserRunner(),
+                        computer_admission=self.admission,
+                        browser_manager=object(),
+                        computer_scope_for=lambda *args, **kwargs: computer_unit_scope(UNIT),
+                        artifact_link_base="https://portal.test/",
+                    ),
+                    social_web=SocialWebDeps(
+                        social_items=object(),
+                        social_actions=SocialActionExecutor(
+                            adapters={
+                                "instagram": FakeSocialActionAdapter(
+                                    write_caps=frozenset({WriteCap.LIKE})
+                                )
+                            },
+                            subjects=None,
+                            accounts=None,
+                            envelope=wire.act_envelope(scenario.engine, registration),
+                            signing_secret=b"generated-secret",
+                            enabled_tiers={"instagram": frozenset({1})},
+                            proactive_like_enabled=True,
+                            permitted_rooms=frozenset({ROOM, OTHER_ROOM}),
+                            clock=lambda: NOW,
+                        ),
+                    ),
+                    conversation=ConversationDeps(observations=object()),
+                    runtime=RuntimeDeps(unit_for=lambda platform, cid: UNIT),
                 ),
+                plugins=canned_plugin_tools(None),
             ),
-            store=None, persons=scenario.persons, metrics=Metrics(),
+            store=None,
+            persons=scenario.persons,
+            metrics=Metrics(),
             scope_rooms=scope_home_rooms(scenario.policy),
-            rosters={"signal": FakeRosterSource(groups={
-                ROOM: (frozenset({PERSON}),),
-                OTHER_ROOM: (frozenset({OTHER}), frozenset({"generated-guest"})),
-            })},
+            rosters={
+                "signal": FakeRosterSource(
+                    groups={
+                        ROOM: (frozenset({PERSON}),),
+                        OTHER_ROOM: (frozenset({OTHER}), frozenset({"generated-guest"})),
+                    }
+                )
+            },
         )
 
 

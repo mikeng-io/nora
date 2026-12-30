@@ -15,7 +15,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 #: The listings' own readers: the loaders, the file backend and the one place that asks either.
 OWNERS = (
-    "nora/_policy_listings.py", "nora/_file_access.py", "nora/policy.py", "nora/config_reload.py",
+    "nora/_policy_listings.py", "nora/_file_access.py", "nora/policy.py", "nora/config/reload.py",
     "nora/domain/resource_registry.py", "nora/access.py", "nora/people/adapters/",
 )
 

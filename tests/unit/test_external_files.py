@@ -20,7 +20,7 @@ from nora.domain.external_files import (
 )
 from nora.domain.media import handle_hex
 from nora.domain.models import NormalizedMessage
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 
 ID = "1AbCdEfGhIjKlMnOpQrStUvWxYz012345"
 OTHER = "1ZyXwVuTsRqPoNmLkJiHgFeDcBa98765"

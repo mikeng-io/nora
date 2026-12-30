@@ -1,7 +1,6 @@
 import { Ban, Eye, MessageCircle, Minus, type LucideIcon } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Switch } from "@portal/ui/switch";
 import { ToggleGroup, ToggleGroupItem } from "@portal/ui/toggle-group";
 import { Button } from "@portal/ui/button";
 import { readable, type Action, type Place, type Somebody, type Statement } from "../api/managed";
@@ -13,6 +12,7 @@ import { p as say, type Word } from "../panel/words";
 import { hue, nameOf as personOf, platformName } from "../shell/people";
 import { onPhone } from "../shell/phone";
 import { useMe } from "../shell/session";
+import { Switch } from "../shell/Switch";
 import { clock } from "../time";
 import { above, ALLOWS, allows, effective, given, inTree, keepsOn, knowsRooms, looksAfter, pending, seen, states, toChoose, toMake, type Choice, type Stands, type Who } from "./access";
 import { around, called, GIVEN, keptBy, nameOf, notYet, partly, told } from "./Board";
@@ -144,7 +144,7 @@ export function Opened({ who, member, unit, places, stands, able }: { who: Who; 
             <Since own={own} places={places} />
             {wider}
           </div>
-          {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch nativeButton render={<button type="button" />} aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
+          {fixed ? <span className="st">{t(on ? "manage.yes" : "manage.no")}</span> : <Switch aria-labelledby={`k-${at}`} checked={on} aria-busy={busy} disabled={!!keeps && !on && member?.ready === false} onCheckedChange={turn} />}
         </div>
         {sure(at)}
       </div>

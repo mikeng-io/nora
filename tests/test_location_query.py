@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
+from nora.agent import tool_deps as td
 from nora.agent.room import Room
 from nora.agent.security import (
     looks_like_coordinate as _looks_like_coordinate,
@@ -212,19 +213,17 @@ def _location_query(
     circle = _circle(persons, with_pat=with_pat)
     if sharing is not None:
         circle = replace(circle, person_ids=frozenset(sharing))
-    specs = build_tool_specs(
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None,
-        metrics=metrics if metrics is not None else Metrics(),
-        room=_room(persons, members=members, fail=fail, tagger=tagger),
-        supplied_unit=supplied_unit,
-        presence_circles=(circle,),
-        lineage=room_lineage(persons, GROUP, circles=(circle,),
-                             location=location, people=people, elsewhere=elsewhere),
-        mobility=mobility, clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
-        presence_source=fixes, content_checks=content_checks,
-    )
-    return next(s for s in specs if s.name == "location_query").call
+    turn = td.TurnDeps(store=None, conversation_id=GROUP, conversation_type="group",
+        persons=persons, deliverer=None, metrics=metrics if metrics is not None else Metrics(),
+        room=_room(persons, members=members, fail=fail, tagger=tagger), supplied_unit=supplied_unit)
+    loc = td.LocationDeps(presence_circles=(circle,), mobility=mobility, presence_source=fixes)
+    mem = td.MemoryDeps(lineage=room_lineage(persons, GROUP, circles=(circle,), location=location,
+                                             people=people, elsewhere=elsewhere))
+    rt = td.RuntimeDeps(clock=lambda: datetime.fromtimestamp(now_ms / 1000, tz=UTC),
+                        content_checks=content_checks)
+    deps = td.ToolDeps(turn=turn, collaborators=td.ToolCollaborators(
+        location=loc, memory=mem, runtime=rt))
+    return next(s for s in build_tool_specs(deps=deps) if s.name == "location_query").call
 
 
 def _labelled(metrics, name, label_key, label_value):

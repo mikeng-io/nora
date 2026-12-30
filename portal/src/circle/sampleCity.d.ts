@@ -1,4 +1,4 @@
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import type { people, rooms } from "../api/sample/common";
 
 type Somebody = keyof typeof people;

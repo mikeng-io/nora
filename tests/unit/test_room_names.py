@@ -12,7 +12,7 @@ from nora.domain.ports import Roster
 from nora.obs.tracing import poll_span
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Policy, PolicyError, load_policy
-from nora.testing.fakes import FakeRosterSource
+from nora.testing.records import FakeRosterSource
 
 GUILD = "900000000000000001"
 POLICY = f"""

@@ -19,7 +19,7 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.admitted_senders import AdmittedSenders, SendersUnreadableError
 from nora.domain.identity import Identifier

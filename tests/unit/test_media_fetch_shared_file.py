@@ -25,6 +25,14 @@ import typing
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.external_files import file_refs_in
 from nora.domain.media import MediaBlob
@@ -41,8 +49,8 @@ from nora.testing import (
     FakeVideoReadingStore,
 )
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, DriveFile, FakeDriveServer
+from nora.testing.records import FakeRecordStore
 
 GROUP = "g1"
 PHOTO = "1SynthPhotoLink00000000000"
@@ -150,18 +158,28 @@ class _World:
         if video:
             models["video"] = "test/video-model"
         specs = build_tool_specs(
-            unit_for=lambda platform, cid: cid,
-            store=store or FakeRecordStore(), conversation_id=GROUP,
-            conversation_type="group", persons=_NoPersons(), deliverer=None,
-            metrics=Metrics(),
-            room=Room(platform="signal", conversation_id=GROUP, roster_source=None,
-                      persons=_NoPersons()),
-            vision_source=self.vision, blob_store=self.blobs,
-            vision_cache=self.cache, video_readings=self.readings,
-            describe_models=models, media_store=self.index, external_files=source,
-            google_account="nora@example.org",
-            **({"computer": FakeSandboxRuntime(), "computer_events": FakeComputerEventStore()}
-               if computer else {}),
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=store or FakeRecordStore(), conversation_id=GROUP,
+                    conversation_type="group", persons=_NoPersons(), deliverer=None,
+                    metrics=Metrics(),
+                    room=Room(platform="signal", conversation_id=GROUP, roster_source=None,
+                              persons=_NoPersons()),
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        vision_source=self.vision, blob_store=self.blobs,
+                        vision_cache=self.cache, video_readings=self.readings,
+                        describe_models=models, media_store=self.index,
+                        external_files=source, google_account="nora@example.org",
+                    ),
+                    computer=ComputerDeps(
+                        computer=FakeSandboxRuntime(),
+                        computer_events=FakeComputerEventStore(),
+                    ) if computer else ComputerDeps(),
+                    runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+                ),
+            ),
         )
         self.tools = {s.name: s.call for s in specs}
 

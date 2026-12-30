@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -22,6 +22,7 @@ from nora.domain.api import (
 from nora.domain.authentication import ClientSignIn
 from nora.domain.managed import OutcomeStatus
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.client_sign_in import list_own_client_sign_ins
 from nora.people.domain.sessions import Issuer, SessionAuthority
 from nora.web.v1 import CollectionRoute, OperationKindName
@@ -55,16 +56,12 @@ def _item(found: ClientSignIn, caller: Caller) -> ClientSignInItem:
     )
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def client_sign_ins_route(
     *,
     bindings: BindingStore,
     sessions: SessionAuthority,
     issuer: Issuer | None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[ClientSignInItem]:
     """Declare the `management` `client-sign-ins` collection and one-item read for a person.
     Without an `issuer` it is unavailable."""

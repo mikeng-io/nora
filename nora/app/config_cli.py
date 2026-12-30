@@ -14,7 +14,7 @@ import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
 from nora.config import Config, ConfigError, DreamerConfig, load
-from nora.config_settings import SETTINGS, held_in_database
+from nora.config.settings import SETTINGS, held_in_database
 
 #: The tree the running service resolves its config file's relative folders in.
 _INSTALLED = Path(__file__).resolve().parents[2]

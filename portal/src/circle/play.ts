@@ -1,6 +1,6 @@
 // How somebody on the move is drawn: a little behind, so that the next position is there before they come to the
 // last. They go from one received position to the next and never past the newest. Pure, as movement.ts is.
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { metres, onWay, runAt, SILENCE, type Fix, type Live, type Way } from "./movement";
 
 /** Nobody is drawn further behind than this, so a wait that was longer is played in this time. */

@@ -8,7 +8,7 @@ import { q } from "../api/queries";
 import { holdsEverything } from "../manage/access";
 import { Reaching } from "../shell/icons";
 import { PAGES, type PageName } from "./names";
-import { useSteady } from "./steady";
+import { useSteadyRead } from "./steady";
 
 const icon = (I: LucideIcon) => <I className="i" aria-hidden="true" />;
 export const ICONS: Record<PageName, ReactNode> = {
@@ -41,7 +41,7 @@ const OF_SETTINGS = Object.keys(panel).filter((what) => !["connections", "steps"
 export function usePages() {
   const managed = useQuery(q.places), places = managed.data?.payload?.items ?? NONE, told = useSetup(places), { setup, asks } = told;
   // Her set-up is told to whoever manages anything of the whole of her.
-  const holds = onIt(places), stepping = useSteady(useQuery({ ...panel.steps, enabled: holds }));
+  const holds = onIt(places), stepping = useSteadyRead(useQuery({ ...panel.steps, enabled: holds }));
   const steps = { data: holds ? stepping.data : undefined, error: holds ? stepping.error : null, isFetched: !holds || stepping.isFetched, dataUpdatedAt: stepping.dataUpdatedAt };
   // A fault is no word of hers that it is not theirs. The page then says what cannot be read.
   const fails = asks && told.isFetched && !told.data && !(told.error instanceof Unserved), settings = onIt(places, "manage_settings"), keys = onIt(places, "manage_credentials");

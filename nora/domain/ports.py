@@ -45,10 +45,10 @@ from nora.domain.models import (
     TranscriptRow,
     UnattributedRow,
 )
+from nora.domain.observation_fold import ObservationHead as ObservationHead
+from nora.domain.observation_fold import StoredObservation as StoredObservation
 from nora.domain.observations import Observation as Observation
-from nora.domain.observations import ObservationHead as ObservationHead
 from nora.domain.observations import SourceScope as SourceScope
-from nora.domain.observations import StoredObservation as StoredObservation
 from nora.domain.rollup import HealthRow as HealthRow
 from nora.domain.social_stream import Account as Account
 from nora.domain.social_stream import Cap as Cap
@@ -257,10 +257,6 @@ class ChannelDirectory(Protocol):
         """At least how many seconds ago the listing `guild_channels` gives now was read from
         its source, counted from before that read; asked only when it gives one."""
 
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        """The channel `channel_id` is a thread OF, or `None` when it is not a thread (or is
-        unknown). A forum post is a thread by this contract: its parent is the forum channel."""
-
 
 @runtime_checkable
 class RosterSource(Protocol):
@@ -440,9 +436,6 @@ class RecordStore(Protocol):
     async def stats(self) -> dict[str, Any]: ...  # Physical counts and schema revision.
 
     async def aclose(self) -> None: ...
-
-
-@runtime_checkable
 
 
 @runtime_checkable

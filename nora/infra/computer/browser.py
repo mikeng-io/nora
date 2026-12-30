@@ -621,32 +621,6 @@ def _cut(text: str) -> str:
 
 
 @contextlib.asynccontextmanager
-async def open_browser(*, base_url: str, token: str, scope: str,
-                       timeout_seconds: float = CALL_SECONDS) -> AsyncIterator[BrowserPage]:
-    """Attach through computerd and read upgrade refusals directly because a second GET would
-    rerun browser startup.
-    """
-    ws_url = base_url.rstrip("/").replace("http://", "ws://", 1).replace(
-        "https://", "wss://", 1) + f"/v1/browser?scope={scope}"
-    headers = {"Authorization": f"Bearer {token}"}
-    timeout = aiohttp.ClientTimeout(total=None, sock_connect=timeout_seconds)
-    async with aiohttp.ClientSession(timeout=timeout) as session:
-        try:
-            ws = await session.ws_connect(ws_url, headers=headers, max_msg_size=64 * 1024 * 1024,
-                                          heartbeat=30)
-        except aiohttp.WSServerHandshakeError as exc:
-            raise BrowserError(_handshake_refusal(exc)) from None
-        except (aiohttp.ClientError, OSError, TimeoutError) as exc:
-            raise BrowserError(f"the computer could not be reached: {type(exc).__name__}") from None
-        cdp = CdpConnection(ws)
-        try:
-            page = await _attach(cdp)
-            yield page
-        finally:
-            await cdp.close()
-
-
-@contextlib.asynccontextmanager
 async def connect_browser_cdp(*, base_url: str, token: str, scope: str,
                               timeout_seconds: float = CALL_SECONDS,
                               instance: str | None = None,
@@ -728,30 +702,5 @@ async def _attach_owned(cdp: CdpConnection, target_id: str | None) -> BrowserPag
         session_id = str(attached["sessionId"])
     except (KeyError, TypeError) as exc:
         raise BrowserError(f"the tab could not be attached: {type(exc).__name__}") from None
-    await _prepare_page(cdp, session_id)
-    return BrowserPage(cdp=cdp, session_id=session_id, target_id=target_id)
-
-
-async def _attach(cdp: CdpConnection) -> BrowserPage:
-    """Close leftover popups before attaching so the room task stays on one page."""
-    try:
-        targets = [t for t in (await cdp.call("Target.getTargets")).get("targetInfos", [])
-                   if t.get("type") == "page"]
-        if targets:
-            target_id = str(targets[0]["targetId"])
-            for extra in targets[1:]:
-                with contextlib.suppress(BrowserError):
-                    await cdp.call("Target.closeTarget", {"targetId": extra["targetId"]})
-        else:
-            target_id = str((await cdp.call("Target.createTarget",
-                                            {"url": "about:blank"}))["targetId"])
-        attached = await cdp.call("Target.attachToTarget",
-                                  {"targetId": target_id, "flatten": True})
-        session_id = str(attached["sessionId"])
-    except (KeyError, TypeError) as exc:
-        raise BrowserError(f"the page could not be attached: {type(exc).__name__}") from None
-    # Never `Runtime.enable`: pages can detect it, and it is the best-known CDP
-    # automation tell; evaluation runs in an isolated world
-    # (`BrowserPage._context`), which needs only `Page`.
     await _prepare_page(cdp, session_id)
     return BrowserPage(cdp=cdp, session_id=session_id, target_id=target_id)

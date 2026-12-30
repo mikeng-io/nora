@@ -75,7 +75,7 @@ export default function DocumentPage({ id, version, slide }: { id: string } & Re
     if (!whole || whole === id) return;
     client.setQueryData(q.document(whole).queryKey, doc.data);
     void navigate({ to: "/documents/$id", params: { id: whole }, search: (now) => now, replace: true, viewTransition: false });
-  }, [whole]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [whole]);
 
   const since = old && past.data?.payload ? t("document.old", { version: version, time: clock(past.data.payload.recorded_at) }) : undefined;
   return (

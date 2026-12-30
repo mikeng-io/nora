@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { cn } from "cn";
 import { Check, Plus, UsersRound } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode, type RefObject } from "react";
@@ -8,7 +7,6 @@ import { Checkbox } from "@portal/ui/checkbox";
 import { Input } from "@portal/ui/input";
 import { RadioGroup, RadioGroupItem } from "@portal/ui/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@portal/ui/select";
-import { Switch } from "@portal/ui/switch";
 import { isHere, managesRooms, readable, type Place } from "../api/managed";
 import type { ResourceSettings } from "../api/panel";
 import { q } from "../api/queries";
@@ -21,11 +19,13 @@ import { RoomPeople } from "../manage/RoomPeople";
 import { useOnlyHere } from "../shell/onlyHere";
 import { nameOf as nameOfPerson, platformName } from "../shell/people";
 import { onPhone } from "../shell/phone";
+import { Switch } from "../shell/Switch";
 import { Held } from "../threads/ReadNotice";
 import { clock } from "../time";
 import { settle } from "../you/keyboard";
 import { Below } from "./Below";
 import { Line, Lines } from "./Line";
+import { PanelLink, panelLink } from "./link";
 import { useOver } from "./over";
 import { Facts, Head } from "./parts";
 import { addressOfPlace, Besides, changes, useRegistry, whyNot } from "./registry";
@@ -57,7 +57,7 @@ function One({ place, places }: { place: Place; places: Place[] }) {
   const phone = onPhone.use(), main = useRef<HTMLDivElement>(null), did = useRef(false), stands = `${!!waiting} ${!!removed} ${place.parent}`;
   useEffect(() => { if (did.current) settle(main.current); did.current = false; }, [stands]);
   const facts: [string, ReactNode][] = [
-    [p("rooms.in"), kind !== "unit" && <Link to={addressOfPlace(unit.id) as never}>{nameOf(unit)}</Link>], [p("rooms.server"), server && <Link to={addressOfPlace(server.id) as never}>{nameOf(server)}</Link>],
+    [p("rooms.in"), kind !== "unit" && <PanelLink to={addressOfPlace(unit.id)}>{nameOf(unit)}</PanelLink>], [p("rooms.server"), server && <PanelLink to={addressOfPlace(server.id)}>{nameOf(server)}</PanelLink>],
     // Who added one and on which day is not told of one that she already takes part in, so of that nothing is said.
     [p("rooms.came"), kind !== "unit" && (origin === "discovered" ? p("rooms.came.discovered") : !can && p("rooms.came.file"))],
   ];
@@ -74,8 +74,8 @@ function One({ place, places }: { place: Place; places: Place[] }) {
           {!waiting && !retired && (can ? <SetHow key={place.id} place={place} places={places} unit={unit} server={server} /> : settings && <section className="blk"><h2>{p("rooms.how.title")}</h2><Told place={place} places={places} /></section>)}
           {!can && <p className="small soft">{whyNot(place)}</p>}
           {kind !== "room" && isHere(place) && <section className="blk">
-            <div className="cp-lead"><h2>{p("rooms.all")}</h2>{kind === "unit" && can && <Link to={"/panel/rooms/new" as never} search={{ group: place.id } as never} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{p("rooms.add")}</Link>}</div>
-            {inside.length && phone ? <Lines>{inside.map((x) => <li key={x.id}><Line to={addressOfPlace(x.id)} media={<Brand of={x.platform ?? ""} />} name={nameOf(x)} says={kindOf(x)} value={(x.retired || x.waiting) && <StandsThere place={x} />} /></li>)}</Lines> : inside.length ? <ul className="cp-rest">{inside.map((x) => <li key={x.id}><span className="tile"><Brand of={x.platform ?? ""} /></span><span><Link to={addressOfPlace(x.id) as never} className="cp-over">{nameOf(x)}</Link><span className="small soft">{kindOf(x)}</span></span>{(x.retired || x.waiting) && <StandsThere place={x} />}</li>)}</ul> : <p className="soft">{p("rooms.none")}</p>}
+            <div className="cp-lead"><h2>{p("rooms.all")}</h2>{kind === "unit" && can && <PanelLink to={panelLink("rooms", "new")} search={{ group: place.id }} data-slot="button" className={cn(buttonVariants({ variant: "outline" }))}><Plus aria-hidden="true" />{p("rooms.add")}</PanelLink>}</div>
+            {inside.length && phone ? <Lines>{inside.map((x) => <li key={x.id}><Line to={addressOfPlace(x.id)} media={<Brand of={x.platform ?? ""} />} name={nameOf(x)} says={kindOf(x)} value={(x.retired || x.waiting) && <StandsThere place={x} />} /></li>)}</Lines> : inside.length ? <ul className="cp-rest">{inside.map((x) => <li key={x.id}><span className="tile"><Brand of={x.platform ?? ""} /></span><span><PanelLink to={addressOfPlace(x.id)} className="cp-over">{nameOf(x)}</PanelLink><span className="small soft">{kindOf(x)}</span></span>{(x.retired || x.waiting) && <StandsThere place={x} />}</li>)}</ul> : <p className="soft">{p("rooms.none")}</p>}
           </section>}
           {kind === "room" && isHere(place) && !retired && mine.some(readable) && <div className="blk"><RoomPeople room={place} unit={unit} places={mine} /></div>}
           {can && <Does place={place} places={places} unit={unit} inServer={!!server} onDo={() => { did.current = true; }} main={main} />}
@@ -175,8 +175,8 @@ function SetHow({ place, places, unit, server }: Of & { server: Place | undefine
     return <Select items={items} readOnly={busy} value={value === null ? "server" : value ? "yes" : "no"} onValueChange={(to) => put(key, to === "server" ? null : to === "yes")}><SelectTrigger {...s}><SelectValue /></SelectTrigger><SelectContent>{items.map((i) => <SelectItem key={i.value} value={i.value}>{i.label}</SelectItem>)}</SelectContent></Select>;
   };
   /** The switch in a row says what holds, never what is meant. */
-  const turned = (key: "proactive" | "voice" | "takes_new_channels", may: boolean, row: string) => phone && may ? (s: object) => <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!holds[key]} onCheckedChange={(on) => { put(key, on); sheet.to(row); }} /> : undefined;
-  const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may && phone ? <label className="cp-way-of cp-turn"><span>{t(now[key] ? "manage.yes" : "manage.no")}</span><Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /></label> : may ? <Switch nativeButton render={<button type="button" />} {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
+  const turned = (key: "proactive" | "voice" | "takes_new_channels", may: boolean, row: string) => phone && may ? (s: object) => <Switch {...s} readOnly={busy} checked={!!holds[key]} onCheckedChange={(on) => { put(key, on); sheet.to(row); }} /> : undefined;
+  const turns = (key: "proactive" | "voice" | "takes_new_channels", may: boolean) => (s: object) => (may && phone ? <label className="cp-way-of cp-turn"><span>{t(now[key] ? "manage.yes" : "manage.no")}</span><Switch {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /></label> : may ? <Switch {...s} readOnly={busy} checked={!!now[key]} onCheckedChange={(on) => put(key, on)} /> : <><strong>{t(now[key] ? "manage.yes" : "manage.no")}</strong><span className="small soft">{p("rooms.set.outside", { place: above ? nameOf(above) : nameOf(unit) })}</span></>);
   const writes = (key: "name" | "purpose", max: number, hint?: string) => (s: object) => <Input className="cp-text" {...s} readOnly={busy} autoComplete="off" maxLength={max} placeholder={hint} value={now[key] ?? ""} onChange={(e) => put(key, e.target.value === "" ? null : e.target.value)} />;
   const tells = (key: keyof ResourceSettings, is: ResourceSettings) => {
     const as = (word: (of: NonNullable<Place["server"]> | ResourceSettings) => string) => (is[key] === null ? p("rooms.set.server", { value: word(serverHas(server)!) }) : word(is));

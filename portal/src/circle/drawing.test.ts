@@ -1,6 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import type { Schemas } from "../api/client";
-import type { MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/types";
 import type { City } from "../map/city";
 import type { Route } from "../map/routes";
 import { weekOf } from "./data";

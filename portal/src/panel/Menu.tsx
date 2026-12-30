@@ -11,6 +11,7 @@ import { agentIcon, AppName, openApp, PhoneMenu } from "../shell/Places";
 import { ThemeSwitch } from "../shell/Schemes";
 import { Lamp } from "../status/Lamp";
 import { Bar } from "./Bar";
+import { PanelLink, panelLink } from "./link";
 import { PAGES, type PageName } from "./names";
 import { addressOf, calledOf, ICONS, usePages } from "./pages";
 import { p } from "./words";
@@ -45,7 +46,7 @@ export default function PanelMenu({ path, phone }: { path: string; phone: boolea
       <nav className="cp-menu" aria-label={p("menu")}>
         {GROUPS.map((group) => group.filter((page) => pages?.includes(page))).filter((group) => group.length).map((group) => (
           <div key={group[0]}>
-            {group.map((page) => <Link key={page} to={addressOf(page) as never} className="nav" activeOptions={{ exact: true }} aria-current={here(page) ? "page" : undefined} viewTransition>{ICONS[page]}<span className="l">{p(`page.${page}`)}</span>{mark(page)}</Link>)}
+            {group.map((page) => <PanelLink key={page} to={panelLink(page)} className="nav" activeOptions={{ exact: true }} aria-current={here(page) ? "page" : undefined} viewTransition>{ICONS[page]}<span className="l">{p(`page.${page}`)}</span>{mark(page)}</PanelLink>)}
           </div>
         ))}
       </nav>

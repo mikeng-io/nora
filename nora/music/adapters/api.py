@@ -284,21 +284,6 @@ def _song_detail(view: SongView) -> MusicSongDetail:
     return MusicSongDetail(**_song_fields(view), loudness=loudness or None)
 
 
-def _map(read: Read[T], project: Any) -> Read[U]:
-    payload = project(read.payload) if read.payload is not None else None
-    return cast("Read[U]", replace(cast("Any", read), payload=payload))
-
-
-def _map_page(read: Read[Page[T]], project: Any) -> Read[Page[U]]:
-    return _map(read, lambda page: replace(page, items=tuple(map(project, page.items))))
-
-
-def _person_id(caller: Caller) -> str:
-    if caller.person_id is None:
-        raise ValueError("the music contract requires a person caller")
-    return caller.person_id
-
-
 def _params(request: ReadRequest) -> MusicUnitParams:
     if not isinstance(request.params, MusicUnitParams):
         raise TypeError("a music read requires its unit")
@@ -309,26 +294,34 @@ def music_routes(reads: MusicReads) -> tuple[CollectionRoute[Any], CollectionRou
     """Declare `GET /v1/music/lists`, `GET /v1/music/songs`, its one song and its query."""
 
     async def _lists(request: ReadRequest) -> Read[Page[MusicListItem]]:
-        read = await reads.list(_person_id(request.caller), _params(request).unit)
-        return _map_page(read, to_list_item)
+        read = await reads.list(
+            request.caller.require_person_id("the music contract"), _params(request).unit,
+        )
+        return read.map(lambda page: page.map(to_list_item))
 
     async def _history(request: ReadRequest) -> Read[Page[MusicSongItem]]:
-        read = await reads.history(_person_id(request.caller), _params(request).unit,
-                                   cursor=request.cursor,
-                                   limit=request.limit or DEFAULT_PAGE_LIMIT)
-        return _map_page(read, lambda v: MusicSongItem(**_song_fields(v)))
+        read = await reads.history(
+            request.caller.require_person_id("the music contract"), _params(request).unit,
+            cursor=request.cursor, limit=request.limit or DEFAULT_PAGE_LIMIT,
+        )
+        return read.map(lambda page: page.map(lambda v: MusicSongItem(**_song_fields(v))))
 
     async def _song(request: ReadRequest) -> Read[MusicSongDetail]:
         if request.item_id is None:
             raise ValueError("a song read requires its id")
-        return _map(await reads.song(_person_id(request.caller), request.item_id), _song_detail)
+        read = await reads.song(
+            request.caller.require_person_id("the music contract"), request.item_id,
+        )
+        return read.map(_song_detail)
 
     async def _find(request: ReadRequest) -> Read[Page[MusicSongItem]]:
         if not isinstance(request.params, MusicSongQuery):
             raise TypeError("a song query requires MusicSongQuery")
         q = request.params
-        read = await reads.find(_person_id(request.caller), q.unit, q.words)
-        return _map_page(read, lambda v: MusicSongItem(**_song_fields(v)))
+        read = await reads.find(
+            request.caller.require_person_id("the music contract"), q.unit, q.words,
+        )
+        return read.map(lambda page: page.map(lambda v: MusicSongItem(**_song_fields(v))))
 
     lists = CollectionRoute(
         contract=ContractName.MUSIC, collection="lists", stable_name="music_lists",
@@ -389,7 +382,9 @@ def music_operations_route(operations: MusicOperations, names: PersonNames) -> O
     async def _submit(request: OperationRequest) -> OperationAnswer[MusicOperationItem]:
         if not isinstance(request.payload, _Op):
             raise TypeError("unexpected music operation payload")
-        answer = await operations.apply(_person_id(request.caller), _ask(request.payload))
+        answer = await operations.apply(
+            request.caller.require_person_id("the music contract"), _ask(request.payload),
+        )
         done = answer.payload
         payload = None
         if done is not None:
@@ -401,8 +396,10 @@ def music_operations_route(operations: MusicOperations, names: PersonNames) -> O
     async def _get(request: ReadRequest) -> Read[MusicOperationItem]:
         if request.item_id is None:
             raise ValueError("an operation read requires its id")
-        read = await operations.get_operation(_person_id(request.caller), request.item_id)
-        return _map(read, lambda done: _operation_item(done, read.observed_at, {}))
+        read = await operations.get_operation(
+            request.caller.require_person_id("the music contract"), request.item_id,
+        )
+        return read.map(lambda done: _operation_item(done, read.observed_at, {}))
 
     return OperationRoute(
         contract=ContractName.MUSIC, stable_name="music_operations",
@@ -417,14 +414,14 @@ def music_blob_route(reads: MusicReads) -> BlobRoute:
     picture of a song found for their unit."""
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
-        person = _person_id(caller)
+        person = caller.require_person_id("the music contract")
         if key.startswith(_PICTURE_KEY):
             media_type = _PICTURE_TYPE
             read = await reads.picture(person, key.removeprefix(_PICTURE_KEY))
         else:
             media_type = _SOUND_TYPE
             read = await reads.sound(person, key)
-        return _map(read, lambda blob: BlobPayload(media_type=media_type, content=blob))
+        return read.map(lambda blob: BlobPayload(media_type=media_type, content=blob))
 
     return BlobRoute(contract=ContractName.MUSIC, stable_name="music_sounds",
                      callers=frozenset({CallerKind.PERSON}),

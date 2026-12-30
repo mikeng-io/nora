@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import replace
-from datetime import UTC, datetime
-from typing import Annotated, Any, Literal, TypeVar, cast
+from datetime import datetime
+from typing import Annotated, Any, Literal, TypeVar
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -48,6 +47,7 @@ from nora.domain.documents import (
     normalize_query,
 )
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.web.v1 import (
     BlobPayload,
     BlobRoute,
@@ -68,10 +68,6 @@ _MAX_REVISION = 2**31 - 1
 
 _RoomId = Annotated[str, Field(min_length=1, max_length=128, description=(
     "Only this room's, by its id as `GET /v1/management/rooms` gives it."))]
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
 
 
 class DocumentListParams(BaseModel):
@@ -208,28 +204,6 @@ def _to_revision_detail(view: RevisionView) -> DocumentRevisionDetail:
     )
 
 
-def _map_item_read(read: Read[T], project: Callable[[T], ItemT]) -> Read[ItemT]:
-    payload = project(read.payload) if read.payload is not None else None
-    mapped: Read[ItemT] = replace(cast("Any", read), payload=payload)
-    return mapped
-
-
-def _map_page_read(read: Read[Page[T]], project: Callable[[T], ItemT]) -> Read[Page[ItemT]]:
-    def _page(page: Page[T]) -> Page[ItemT]:
-        items = tuple(project(entry) for entry in page.items)
-        mapped: Page[ItemT] = replace(cast("Any", page), items=items)
-        return mapped
-
-    return _map_item_read(read, _page)
-
-
-def _viewer_id(request: ReadRequest) -> str:
-    person_id = request.caller.person_id
-    if person_id is None:
-        raise ValueError("documents route requires a person caller")
-    return person_id
-
-
 def documents_route(
     *,
     store: DocumentStore,
@@ -237,7 +211,7 @@ def documents_route(
     named_rooms: NamedRooms,
     room_label: RoomLabel | None = None,
     primary_room: PrimaryRoom | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[DocumentItem]:
     """Declare the `files` contract's `documents` collection, its query endpoint and `revisions`."""
     reads = DocumentReads(
@@ -254,51 +228,54 @@ def documents_route(
             else DocumentListParams()
         )
         result = await reads.list_documents(
-            _viewer_id(request),
+            request.caller.require_person_id("documents route"),
             state=params.state,
             room=params.room,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
-        return _map_page_read(result, _to_item)
+        return result.map(lambda page: page.map(_to_item))
 
     async def _query_documents(request: ReadRequest) -> Read[Page[DocumentItem]]:
         if not isinstance(request.params, DocumentQueryParams):
             raise TypeError("query_documents requires DocumentQueryParams")
         result = await reads.list_documents(
-            _viewer_id(request),
+            request.caller.require_person_id("documents route"),
             state=request.params.state,
             query=request.params.words,
             room=request.params.room,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
-        return _map_page_read(result, _to_item)
+        return result.map(lambda page: page.map(_to_item))
 
     async def _get_document(request: ReadRequest) -> Read[DocumentDetail]:
         if request.item_id is None:
             raise ValueError("get_document requires item_id")
-        result = await reads.get_document(_viewer_id(request), ref=request.item_id)
-        return _map_item_read(result, _to_detail)
+        result = await reads.get_document(
+            request.caller.require_person_id("documents route"), ref=request.item_id,
+        )
+        return result.map(_to_detail)
 
     async def _list_revisions(request: ReadRequest) -> Read[Page[DocumentRevisionItem]]:
         if request.item_id is None:
             raise ValueError("list_revisions requires item_id")
         result = await reads.list_revisions(
-            _viewer_id(request), ref=request.item_id, cursor=request.cursor,
+            request.caller.require_person_id("documents route"), ref=request.item_id,
+            cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
         )
-        return _map_page_read(result, _to_revision_item)
+        return result.map(lambda page: page.map(_to_revision_item))
 
     async def _get_revision(request: ReadRequest) -> Read[DocumentRevisionDetail]:
         if request.item_id is None or request.sub_item_id is None:
             raise ValueError("get_revision requires item_id and sub_item_id")
         result = await reads.get_revision(
-            _viewer_id(request),
+            request.caller.require_person_id("documents route"),
             ref=request.item_id,
             revision_ref=request.sub_item_id,
         )
-        return _map_item_read(result, _to_revision_detail)
+        return result.map(_to_revision_detail)
 
     revisions = SubCollectionRoute(
         name="revisions",
@@ -412,26 +389,11 @@ def _to_operation_item(record: DocumentOperationRecord) -> DocumentOperationItem
     )
 
 
-def _map_operation_answer(
-    answer: OperationAnswer[DocumentOperationRecord],
-) -> OperationAnswer[DocumentOperationItem]:
-    payload = _to_operation_item(answer.payload) if answer.payload is not None else None
-    mapped: OperationAnswer[DocumentOperationItem] = replace(cast("Any", answer), payload=payload)
-    return mapped
-
-
-def _actor_id(request: OperationRequest) -> str:
-    person_id = request.caller.person_id
-    if person_id is None:
-        raise ValueError("documents operation route requires a person caller")
-    return person_id
-
-
 def documents_operations_route(
     *,
     store: DocumentStore,
     named_rooms: NamedRooms,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/files/operations` and `GET /v1/files/operations/{id}`."""
     ops = DocumentOperations(store=store, named_rooms=named_rooms, clock=clock)
@@ -451,20 +413,22 @@ def documents_operations_route(
             raise TypeError("unexpected documents operation payload")
         target_rev = body.revision if isinstance(body, RestoreDocumentOperation) else None
         result = await ops.apply(
-            actor=_actor_id(request),
+            actor=request.caller.require_person_id("documents operation route"),
             operation_id=body.id,
             kind=body.kind,
             subject=body.subject,
             observed_revision=body.observed_revision,
             revision=target_rev,
         )
-        return _map_operation_answer(result)
+        return result.map(_to_operation_item)
 
     async def _get(request: ReadRequest) -> Read[DocumentOperationItem]:
         if request.item_id is None:
             raise ValueError("get_operation requires item_id")
-        result = await ops.get_operation(_viewer_id(request), operation_id=request.item_id)
-        return _map_item_read(result, _to_operation_item)
+        result = await ops.get_operation(
+            request.caller.require_person_id("documents route"), operation_id=request.item_id,
+        )
+        return result.map(_to_operation_item)
 
     return OperationRoute(
         contract=ContractName.FILES,
@@ -489,7 +453,7 @@ def documents_blob_route(
     bindings: BindingStore,
     named_rooms: NamedRooms,
     blobs: CheckedBlobs | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> BlobRoute:
     """Declare the `files` picture blob read route (`GET /v1/files/blobs/{key}`)."""
     reads = DocumentReads(
@@ -501,12 +465,8 @@ def documents_blob_route(
     )
 
     async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
-        person_id = caller.person_id
-        if person_id is None:
-            raise ValueError("documents blob route requires a person caller")
-        result = await reads.get_blob(person_id, key)
-        return _map_item_read(
-            result,
+        result = await reads.get_blob(caller.require_person_id("documents blob route"), key)
+        return result.map(
             lambda pic: BlobPayload(media_type=pic.media_type, content=pic.blob),
         )
 

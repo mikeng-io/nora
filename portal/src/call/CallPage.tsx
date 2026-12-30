@@ -171,7 +171,7 @@ function Notices({ now: { quiet, asked, me, who, micRefused, cameraRefused } }: 
 
 function Quiet({ until }: { until: number }) {
   const left = () => Math.max(0, Math.ceil((until - performance.now()) / 1_000)), [seconds, setSeconds] = useState(left);
-  useEffect(() => { setSeconds(left()); const each = setInterval(() => setSeconds(left()), 500); return () => clearInterval(each); }, [until]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setSeconds(left()); const each = setInterval(() => setSeconds(left()), 500); return () => clearInterval(each); }, [until]);
   return (
     <div className="callquiet">
       <span className="sr" role="alert">{t("call.quiet")}</span>

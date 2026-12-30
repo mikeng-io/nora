@@ -543,7 +543,8 @@ async def _download(
                         chunks.append(chunk)
                     return b"".join(chunks), content_type
             return b"", ""
-    except Exception:            # noqa: BLE001 — never raise from a download; any failure is `(b"", "")`
+    except Exception as exc:            # noqa: BLE001 — never raise from a download; any failure is `(b"", "")`
+        log.warning("media download failed: %s", type(exc).__name__)
         return b"", ""
 
 

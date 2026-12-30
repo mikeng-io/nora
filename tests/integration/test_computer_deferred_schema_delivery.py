@@ -17,6 +17,12 @@ from nora.agent.catalog.groups import COMPUTER_TOOLS, LOADER_TOOL
 from nora.agent.guards import ReplyGuard
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.computer_queue import ComputerAdmission
 from nora.domain.computer import ComputerToolSettings, computer_dm_scope, computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases
@@ -71,34 +77,51 @@ def persons(tmp_path):
 
 def _rig(persons):
     room = Room(
-        platform="signal", conversation_id="g-computer",
+        platform="signal",
+        conversation_id="g-computer",
         roster_source=FakeRosterSource(groups={"g-computer": ()}),
-        persons=persons, self_ids=frozenset({"+85290000100"}))
+        persons=persons,
+        self_ids=frozenset({"+85290000100"}),
+    )
     runtime = FakeSandboxRuntime()
     registry = ToolRegistry(
-        unit_for=lambda platform, cid: UNIT,
-        blobs=FakeBlobStore(),
-        computer=runtime,
-        computer_events=FakeComputerEventStore(),
-        computer_settings=ComputerToolSettings(),
-        computer_sessions=FakeComputerSessionStore(),
-        computer_leases=ComputerLeases(),
-        computer_exports=FakeComputerExportStore(),
-        browser=FakeBrowserRunner(),
-        computer_admission=ComputerAdmission(
-            tasks=FakeComputerTaskStore(), redis=FakeStreamRedis(),
-            clock=lambda: NOW,
-            reconcile=lambda scope: asyncio.sleep(0, "quiet")),
-        browser_manager=object(),
-        computer_scope_for=lambda platform, cid, kind, **kwargs: (
-            computer_unit_scope(UNIT) if kind == "group" else computer_dm_scope("dm-anchor-1")
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=runtime,
+                computer_events=FakeComputerEventStore(),
+                computer_settings=ComputerToolSettings(),
+                computer_sessions=FakeComputerSessionStore(),
+                computer_leases=ComputerLeases(),
+                computer_exports=FakeComputerExportStore(),
+                browser=FakeBrowserRunner(),
+                computer_admission=ComputerAdmission(
+                    tasks=FakeComputerTaskStore(),
+                    redis=FakeStreamRedis(),
+                    clock=lambda: NOW,
+                    reconcile=lambda scope: asyncio.sleep(0, "quiet"),
+                ),
+                browser_manager=object(),
+                computer_scope_for=lambda platform, cid, kind, **kwargs: (
+                    computer_unit_scope(UNIT)
+                    if kind == "group"
+                    else computer_dm_scope("dm-anchor-1")
+                ),
+                artifact_link_base="https://portal.test/",
+            ),
+            runtime=RuntimeDeps(unit_for=lambda platform, cid: UNIT),
         ),
-        artifact_link_base="https://portal.test/",
     )
     surface = registry.surface(
-        store=None, conversation_id="g-computer", conversation_type="group",
-        persons=persons, deliverer=None,
-        metrics=Metrics(), room=room, defer=True)
+        store=None,
+        conversation_id="g-computer",
+        conversation_type="group",
+        persons=persons,
+        deliverer=None,
+        metrics=Metrics(),
+        room=room,
+        defer=True,
+    )
     return room, registry, runtime, surface
 
 

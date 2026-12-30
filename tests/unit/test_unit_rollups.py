@@ -1,37 +1,36 @@
 """What each unit rollup says, on
 fixtures: co-location, outing (and its `unlabeled` home case), daybook, tie,
 response; the healthy-source proofs deviation rests on; silent
-daybook runs; citation by overlap. All pure: `nora.domain.rollup`."""
+daybook runs; citation by overlap. All pure: `nora.domain.rollup`, `rollup_unit`,
+`rollup_response`."""
 
 from __future__ import annotations
 
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
-from nora.domain.rollup import (
-    Citation,
+from nora.domain.rollup import Citation, HealthRow, iso_week, lineage_json, resolve_by_overlap
+from nora.domain.rollup_response import (
     FollowCandidate,
-    HealthRow,
+    ResponseEvidence,
+    SendFact,
+    adapter_up,
+    polls_healthy,
+    responses,
+    silent_runs,
+    unquoted_follows,
+)
+from nora.domain.rollup_unit import (
     Home,
     MessageFact,
     ReactionFact,
-    ResponseEvidence,
-    SendFact,
     SocialFact,
     SocialInput,
     StaySpan,
-    adapter_up,
     colocations,
     daybooks,
-    iso_week,
-    lineage_json,
     outings,
-    polls_healthy,
-    resolve_by_overlap,
-    responses,
-    silent_runs,
     ties,
-    unquoted_follows,
 )
 
 _HKT = ZoneInfo("Asia/Hong_Kong")

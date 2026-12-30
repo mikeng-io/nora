@@ -16,6 +16,13 @@ from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
 from nora.agent.lineage import LineagePolicy
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.agent.whereis import Circle
 from nora.app.graph_observe import graph_observe
 from nora.app.proactive_fire import FireAgent, FireRoom, ProactiveFire
@@ -97,11 +104,9 @@ class ScriptedRunner:
         )
 
 
-def setup(
-    scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None,
-    roster=None, circles=(), defer_tools=False, documents=None, index=None, fire_timeout=None,
-    social_actions=None,
-):
+def setup(scenario, runner, *, proactive=True, sender=None, now=NOW, room_slots=None, roster=None,
+          circles=(), defer_tools=False, documents=None, index=None, fire_timeout=None,
+          social_actions=None):
     def unbounded_timeout(_seconds: float):
         runner.fire_timeouts = getattr(runner, "fire_timeouts", 0) + 1
         return contextlib.nullcontext()
@@ -117,38 +122,33 @@ def setup(
     scenario = replace(scenario, policy=policy)
     services, act_store = wiring(scenario, clock=clock)
     acts = ActEnvelope(act_store)
-    scope = RegistrationScope(scenario.policy, scenario.persons)
-    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    record_store = SqlRecordStore(
-        scenario.engine, delivery_acts=DeliveryActs(acts, scope, services.revisions),
-        direct_owner=access.direct_owner,
-    )
-    claims = SqlProactiveClaims(scenario.engine)
-    sender = sender or SinkSender()
-    metrics = services.metrics
-    lineage = LineagePolicy.from_policy(scenario.policy, access=access, circles=circles)
-    graph = wire.graph_read_tools(scenario.engine, access, lineage, None, None)
-    registry = ToolRegistry(display_name="Nora", content_checks=False, unit_for=scope.room_unit,
-                            engagement_graph_retrieval=graph, documents=documents,
-                            intention_admission=services.admission,
-                            social_actions=social_actions)
-    room = FireRoom(
-        access, record_store, scenario.persons,
-        QuoteWindow(record_store=record_store, metrics=metrics), None, scenario.policy,
-        {sender.platform: sender}, {sender.platform: roster} if roster else {}, None, index,
-    )
-    agent = FireAgent(
-        runner, registry, DoctrineStore(Path("nora/doctrine"), metrics=metrics),
-        "fixture-canary", "Nora", 16, {}, defer_tools, 60, metrics, services.revisions, None, None,
-        timeout=fire_timeout or unbounded_timeout, wait_for=immediate_wait_for,
-    )
-    assembler = wire.pass_assembler(scenario.engine, access, lineage, FakeQueryEmbedder(), None)
-    turn = ProactiveFire(room, agent, assembler, claims, acts,
-                         wire.delivery_arbitration(scenario.engine, policy), clock)
-    landing = ProactiveLanding(scenario.policy, access, {sender.platform})
-    shared_slots = slots() if room_slots is None else room_slots
-    poller = ProactivePoller(claims, shared_slots, landing, turn, clock,
-                             tick_seconds=1, timeout_seconds=4)
+    scope, access = RegistrationScope(scenario.policy, scenario.persons), IdentityAccess(
+        file_persons=scenario.persons, file_policy=scenario.policy)
+    record_store = SqlRecordStore(scenario.engine, delivery_acts=DeliveryActs(
+        acts, scope, services.revisions), direct_owner=access.direct_owner)
+    claims, metrics = SqlProactiveClaims(scenario.engine), services.metrics
+    sender, lineage = sender or SinkSender(), LineagePolicy.from_policy(
+        scenario.policy, access=access, circles=circles)
+    collabs = ToolCollaborators(
+        memory=MemoryDeps(engagement_graph_retrieval=wire.graph_read_tools(
+            scenario.engine, access, lineage, None, None), intention_admission=services.admission),
+        social_web=SocialWebDeps(social_actions=social_actions),
+        conversation=ConversationDeps(documents=documents),
+        runtime=RuntimeDeps(display_name="Nora", content_checks=False, unit_for=scope.room_unit))
+    room = FireRoom(access, record_store, scenario.persons, QuoteWindow(
+        record_store=record_store, metrics=metrics), None, scenario.policy,
+        {sender.platform: sender}, {sender.platform: roster} if roster else {}, None, index)
+    agent = FireAgent(runner, ToolRegistry(collaborators=collabs), DoctrineStore(
+        Path("nora/doctrine"), metrics=metrics), "fixture-canary", "Nora", 16, {}, defer_tools, 60,
+        metrics, services.revisions, None, None, timeout=fire_timeout or unbounded_timeout,
+        wait_for=immediate_wait_for)
+    turn = ProactiveFire(room, agent, wire.pass_assembler(
+        scenario.engine, access, lineage, FakeQueryEmbedder(), None), claims, acts,
+        wire.delivery_arbitration(scenario.engine, policy), clock)
+    poller = ProactivePoller(
+        claims, slots() if room_slots is None else room_slots,
+        ProactiveLanding(scenario.policy, access, {sender.platform}), turn, clock,
+        tick_seconds=1, timeout_seconds=4)
     return poller, sender, services
 
 

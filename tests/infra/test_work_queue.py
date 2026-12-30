@@ -18,7 +18,7 @@ from botocore.stub import ANY, Stubber
 from pydantic import ValidationError
 
 from nora.app.loop_nudges import LoopNudges
-from nora.config_work_queue import WorkQueueConfig
+from nora.config.platforms import WorkQueueConfig
 from nora.domain.work_nudges import WorkKind
 from nora.infra import work_queue as work_queue_module
 from nora.infra.sql.engine import create_sql_engine

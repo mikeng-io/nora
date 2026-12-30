@@ -17,7 +17,7 @@ import sqlalchemy as sa
 from nora.app.api import build_public_door, public_routes
 from nora.app.set_up_steps_api import SetUpSteps, may_do, step_operations_route
 from nora.app.status_api import RecordedHealth, recorded_parts
-from nora.config_models import ProviderConfig
+from nora.config.models import ProviderConfig
 from nora.domain.access_contract import MANAGEMENT_ACTIONS, Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay
 from nora.domain.authentication import HeldProof, PersonSession

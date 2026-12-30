@@ -244,7 +244,7 @@ async def test_failed_or_expired_roster_does_not_authorize_a_provider_refresh(ca
 async def test_managed_factory_requires_explicit_selection_and_never_loads_identity_file(
     case, example_config, tmp_path,
 ):
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 
     cfg = example_config.model_copy(update={
         "presence": PresenceConfig(enabled=True, managed_circle_ids=(CIRCLE,)),
@@ -269,7 +269,7 @@ async def test_managed_factory_requires_explicit_selection_and_never_loads_ident
 
 
 async def test_file_collector_uses_only_its_file_mapping(case, example_config, tmp_path):
-    from nora.config_identity import IdentityBackendConfig
+    from nora.config.identity import IdentityBackendConfig
     from nora.presence.composition import open_collector
 
     path = tmp_path / "generated-file-identity.toml"
@@ -302,7 +302,7 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
 ):
     from aiohttp import ClientSession
 
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
     from nora.domain.managed import ManagedMembership, MembershipState, room_scope_id
     from nora.domain.management import Scope, ScopeKind
     from nora.domain.presence import WireState
@@ -432,9 +432,9 @@ async def _may_view(services, room, person):
 async def location(case):
     from aiohttp.test_utils import TestServer
 
+    from nora.agent import tool_deps as td
     from nora.agent.lineage import LineagePolicy
     from nora.agent.room import Room
-    from nora.agent.tool_deps import ToolDeps
     from nora.domain.managed import ManagedMembership, MembershipState
     from nora.domain.management import Scope, ScopeKind
     from nora.infra.presence_circles import HttpCircleObservations
@@ -485,14 +485,17 @@ async def location(case):
             RegistrationScope(policy, None, access=access), RuntimeRevisions({}, policy, None),
         )
         store = SelectedPresenceStore(case.engine, access=access, registration=registration)
-        deps = ToolDeps(store=None, conversation_id="generated-location-room",
-            conversation_type="group",
-            persons=access.persons_view(), deliverer=None, metrics=Metrics(),
-            room=room, supplied_unit=unit, presence_source=store,
-            presence_circles=(), content_checks=True, location_trusted=True,
-            lineage=LineagePolicy.from_policy(policy, access=access))
+        turn = td.TurnDeps(
+            store=None, conversation_id="generated-location-room", conversation_type="group",
+            persons=access.persons_view(), deliverer=None, metrics=Metrics(), room=room,
+            supplied_unit=unit, location_trusted=True)
+        loc = td.LocationDeps(presence_source=store, presence_circles=())
+        mem = td.MemoryDeps(lineage=LineagePolicy.from_policy(policy, access=access))
+        collabs = td.ToolCollaborators(location=loc, memory=mem,
+                                       runtime=td.RuntimeDeps(content_checks=True))
+        deps = td.ToolDeps(turn=turn, collaborators=collabs)
         yield SimpleNamespace(access=access, deps=deps, room=room, server=server,
-            tools={tool.name: tool.call for tool in build(deps)},
+            tools={t.name: t.call for t in build(deps)},
             store=store, room_scope=room_scope, services=services, observations=observations)
 
 
@@ -584,8 +587,9 @@ async def test_location_tool_rechecks_authority_after_the_sql_read(case, locatio
 
     caplog.set_level("INFO", logger="nora.tools")
     source = HoldAfterRead(case.engine, access=location.access)
-    tool = next(t.call for t in build(replace(location.deps, presence_source=source))
-                if t.name == "location_read")
+    loc = replace(location.deps.collaborators.location, presence_source=source)
+    deps = replace(location.deps, collaborators=replace(location.deps.collaborators, location=loc))
+    tool = next(t.call for t in build(deps) if t.name == "location_read")
     out = await tool("Generated Global Presence")
     assert out["status"] == "unavailable"
     assert "lat" not in out and "Generated Global Presence" not in str(out)
@@ -648,7 +652,8 @@ async def test_public_route_search_does_not_require_circle_availability(case, lo
 
     case.status = 503
     await case.collector.collect_once(case.circle, now_ms=int(time.time() * 1000))
-    deps = replace(location.deps, route_source=CannedRouteSource())
+    loc = replace(location.deps.collaborators.location, route_source=CannedRouteSource())
+    deps = replace(location.deps, collaborators=replace(location.deps.collaborators, location=loc))
     tools = {tool.name: tool.call for tool in build(deps)}
     route = await tools["route_search"]("Generated Public Station", "Generated Public Park")
     assert route["status"] == "ok", route
@@ -668,7 +673,9 @@ async def test_derived_place_route_rechecks_selected_current_identity(case, loca
     place_id = await mobility.save_place(subject_id=PERSON, circle_id=CIRCLE, place_id=None,
         lat=22.3, lng=114.1, radius_m=50, kind="home", confidence=0.9,
         label="Generated Private Home", saved_place_id=None, first_seen_ts=NOW, last_seen_ts=NOW)
-    deps = replace(location.deps, mobility=mobility, route_source=CannedRouteSource())
+    loc = replace(location.deps.collaborators.location, mobility=mobility,
+                  route_source=CannedRouteSource())
+    deps = replace(location.deps, collaborators=replace(location.deps.collaborators, location=loc))
     deps._bound_places["generated-bound-place"] = (place_id, "Generated Private Home")
     tool = next(t.call for t in build(deps) if t.name == "route_search")
     out = await tool("generated-bound-place", "Generated Public Park")
@@ -685,7 +692,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
 
     from nora.agent.room import Room
     from nora.app.composition_stores import managed_identity
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
     from nora.location.adapters.tools import build
     from nora.location.wire import presence
     from nora.obs.metrics import Metrics
@@ -718,9 +725,11 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         room = Room(platform="signal", conversation_id="generated-location-room", access=access,
             roster_source=FakeRosterSource(groups={"generated-location-room": (
                 frozenset({"+85290000140"}),)}))
-        deps = replace(location.deps, room=room, persons=access.persons_view(),
-                       presence_source=selected.presence_store,
-                       presence_circles=selected.presence_circles)
+        loc = replace(location.deps.collaborators.location, presence_source=selected.presence_store,
+                      presence_circles=selected.presence_circles)
+        deps = replace(location.deps,
+                       turn=replace(location.deps.turn, room=room, persons=access.persons_view()),
+                       collaborators=replace(location.deps.collaborators, location=loc))
         tool = next(t.call for t in build(deps) if t.name == "location_read")
         assert (await tool("Generated Global Presence"))["status"] == "ok"
         members = await access.life360_memberships()
@@ -736,7 +745,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
 async def test_managed_refresh_wiring_authenticates_before_a_provider_ping(
     case, location, example_config,
 ):
-    from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+    from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
     from nora.location.wire import refresh
 
     cfg = example_config.model_copy(update={

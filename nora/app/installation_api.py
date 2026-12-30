@@ -6,7 +6,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING
 
 from pydantic import BaseModel, Field
@@ -22,6 +22,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.values import now_utc
 from nora.infra.sql.features import FeatureName, SqlFeatures
 from nora.web.v1 import CollectionRoute
 
@@ -93,13 +94,9 @@ def installation_item(cfg: Config) -> InstallationItem:
         features=[])
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def installations_route(
     installation: InstallationItem, *, features: SqlFeatures | None = None,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[InstallationItem]:
     """Declare `system` `installations`: one item, read from the settings the door started with
     and, for what is switched under Manage, from the record at each call."""

@@ -1,6 +1,6 @@
 // Routes over the city: a line of steady width on screen, clear where it is in sight and faint where a building stands before it.
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as LibreMap } from "maplibre-gl";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { merc } from "./frame";
 import { instances, program, type Instances, type Rgb } from "./gl";
 

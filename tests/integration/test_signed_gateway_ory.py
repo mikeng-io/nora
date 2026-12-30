@@ -22,7 +22,7 @@ from nora.app.composition_notifications import device_loops
 from nora.app.composition_stores import managed_identity
 from nora.app.public_door_process import PublicDoorProcess, PublicDoorStartupError
 from nora.app.startup import StartupError
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.conversation import SqlNotifiedDevices
 from nora.domain.managed import OutcomeStatus
 from nora.infra.ory import KetoClient, KratosClient, KratosProviderClient, RelationTuple

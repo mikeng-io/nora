@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/types";
 import { weekOf } from "./data";
 
 const pier = { id: "place-pier", name: "The pier", at: [1, 2] } as MapPlace;

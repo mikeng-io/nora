@@ -19,7 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field, StringConstraints
 
 from nora.app.settings_api import SettingValue
 from nora.app.status_api import ByManagement, refused_to_manage
-from nora.config_settings import LONGEST_TEXT, same
+from nora.config.settings import LONGEST_TEXT, same
 from nora.domain.api import (
     CallerKind,
     ContractName,

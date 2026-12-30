@@ -13,6 +13,14 @@ import pytest
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room, RoomView
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
@@ -113,7 +121,12 @@ class _FixedProfileReader:
     ],
 )
 async def test_room_list_marks_every_undisclosed_culture_preview_claim(
-    tmp_path, exposure, origin_room, location_trusted, expected_summary, marked_internal,
+    tmp_path,
+    exposure,
+    origin_room,
+    location_trusted,
+    expected_summary,
+    marked_internal,
 ):
     policy_path = tmp_path / "policy.toml"
     policy_path.write_text(_POLICY)
@@ -147,19 +160,28 @@ async def test_room_list_marks_every_undisclosed_culture_preview_claim(
         _by_id={(f.platform, cid): f for f in lineage.rooms for cid in f.ids},
     )
     tools = build_tools(
-        store=FakeRecordStore(),
-        conversation_id=GROUP_ID,
-        conversation_type="group",
-        persons=persons,
-        deliverer=SinkSender(),
-        metrics=Metrics(),
-        room=_RoomOfAlice(platform="signal", conversation_id=GROUP_ID,
-                          roster_source=None, persons=persons),
-        rooms=reader,
-        lineage=lineage,
-        clock=lambda: NOW,
-        profile_reader=_FixedProfileReader(row, location=location_trusted),
-        location_trusted=location_trusted,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=FakeRecordStore(),
+                conversation_id=GROUP_ID,
+                conversation_type="group",
+                persons=persons,
+                deliverer=SinkSender(),
+                metrics=Metrics(),
+                room=_RoomOfAlice(
+                    platform="signal", conversation_id=GROUP_ID, roster_source=None, persons=persons
+                ),
+                location_trusted=location_trusted,
+            ),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(
+                    lineage=lineage,
+                    profile_reader=_FixedProfileReader(row, location=location_trusted),
+                ),
+                conversation=ConversationDeps(rooms=reader),
+                runtime=RuntimeDeps(clock=lambda: NOW),
+            ),
+        ),
     )
     room_list = next(t._tool_func for t in tools if t.tool_name == "room_list")
 

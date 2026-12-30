@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from nora.agent import factory, tool_choice
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import RuntimeDeps, ToolCollaborators
 from nora.app.agent_runner import LiveAgentRunner
 from nora.app.summons import SummonsOccasion
 from nora.domain.summons import SummonsContext
@@ -38,8 +39,12 @@ async def turn(subject: Subject, context: SummonsContext) -> tuple[tuple[str, ..
         client=None, ledger=InMemorySummonsLedger(), summoners=None,
         persons=subject.deps.persons, doctrine_store=subject.deps.doctrine_store,
         registry=ToolRegistry(
-            display_name=subject.cfg.doctrine.display_name,
-            content_checks=subject.cfg.content_checks.enabled,
+            collaborators=ToolCollaborators(
+                runtime=RuntimeDeps(
+                    display_name=subject.cfg.doctrine.display_name,
+                    content_checks=subject.cfg.content_checks.enabled,
+                ),
+            ),
         ),
         runner=runner, metrics=subject.deps.metrics, canary=subject.cfg.doctrine.canary,
         handle='noraexample', mode='dry_run', max_age=timedelta(hours=1),

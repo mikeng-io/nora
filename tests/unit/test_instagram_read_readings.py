@@ -22,6 +22,7 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import MediaDeps, SocialWebDeps, ToolCollaborators
 from nora.domain import turn_deadline as turn_clock
 from nora.domain.turn_deadline import turn_deadline
 from nora.infra.social import (
@@ -602,21 +603,21 @@ def world(bridge, tmp_path, monkeypatch):
     )
     blobs = FakeBlobStore()
 
-    def build_registry(**config) -> ToolRegistry:
-        return ToolRegistry(
-            **({
-                "social": router, "vision": vision, "blobs": blobs,
-                "video_readings": videos, "descriptions": descriptions,
-                "describe_models": {
-                    "image": "test/image-model", "video": "test/video-model"},
-            } | config)
-        )
+    def build_registry(*, media_overrides=None, desc=descriptions, social_source=router):
+        mf = {"vision_source": vision, "blob_store": blobs, "video_readings": videos,
+              "describe_models": {"image": "test/image-model", "video": "test/video-model"},
+              **(media_overrides or {})}
+        collabs = ToolCollaborators(media=MediaDeps(**mf),
+                                    social_web=SocialWebDeps(social_source=social_source))
+        return ToolRegistry(collaborators=collabs, descriptions=desc)
 
     registries = [build_registry()]
 
-    def reconfigure(**config) -> None:
-        """The same world with a different media configuration."""
-        registries.append(build_registry(**config))
+    def reconfigure(*, descriptions=descriptions, social_source=router, **kw) -> None:
+        aliases = {"vision": "vision_source", "blobs": "blob_store"}
+        mf = {aliases.get(k, k): v for k, v in kw.items()}
+        registries.append(build_registry(media_overrides=mf, desc=descriptions,
+                                         social_source=social_source))
 
     def tools(**turn) -> dict:
         registry = registries[-1]

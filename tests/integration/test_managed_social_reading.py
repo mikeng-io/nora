@@ -19,7 +19,7 @@ from aiohttp.test_utils import TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.composition import Dependencies, build_dependencies
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -93,7 +93,7 @@ class Managed:
     def stores(self) -> dict[str, Any]:
         assert self.deps.social_poller is not None
         return {"collector": self.deps.social_poller._store,
-                "social_read": self.deps.engagement._tool_registry._social_items}
+                "social_read": self.deps.engagement._tool_registry._deps.social_web.social_items}
 
     async def captions(self, store: Any, *people: str) -> set[str]:
         items = await store.items_of(

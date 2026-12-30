@@ -16,14 +16,18 @@ import pytest
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    ToolCollaborators,
+)
 from nora.domain.external_files import file_refs_in
 from nora.domain.models import NormalizedMessage
 from nora.infra.external_files.google_drive import GoogleDriveSource
 from nora.infra.google.auth import GoogleCredentials
 from nora.obs.metrics import Metrics
 from nora.testing.external_files import FakeExternalFilesSource, FakeFile
-from nora.testing.fakes import FakeRecordStore
 from nora.testing.google_drive import GDOC, GSHEET, DriveFile, FakeDriveServer
+from nora.testing.records import FakeRecordStore
 from tests.fakes import SinkSender
 
 ID = "1SynthDocLink000000000000"
@@ -79,7 +83,11 @@ async def _store(*posts: tuple[str, str]) -> FakeRecordStore:
 def _tool(source, store=None, metrics: Metrics | None = None):
     room = Room(platform="signal", conversation_id="g1", roster_source=None,
                 persons=_NoPersons())
-    specs = ToolRegistry(external_files=source, google_account="nora@example.org").specs(
+    specs = ToolRegistry(
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(external_files=source, google_account="nora@example.org"),
+                ),
+            ).specs(
         store=store or FakeRecordStore(), conversation_id="g1", conversation_type="group",
         persons=_NoPersons(), deliverer=SinkSender(),
         metrics=metrics or Metrics(), room=room,

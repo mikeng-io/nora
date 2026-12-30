@@ -3,10 +3,8 @@ this browser, renew its address and remove a device."""
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import replace
 from datetime import datetime
-from typing import Annotated, Any, Literal, cast
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import AfterValidator, BaseModel, ConfigDict, Field
@@ -123,10 +121,6 @@ def _operation_item(done: DeviceAnswer) -> NotifiedDeviceOperationItem:
     })
 
 
-def _mapped(answer: Any, shape: Callable[[Any], BaseModel]) -> Any:
-    return replace(answer, payload=None if answer.payload is None else shape(answer.payload))
-
-
 def notified_devices_route(
     notifications: DeviceNotifications,
 ) -> CollectionRoute[NotifiedDeviceItem]:
@@ -134,16 +128,13 @@ def notified_devices_route(
 
     async def _list_devices(request: ReadRequest) -> Read[Page[NotifiedDeviceItem]]:
         read = await notifications.list_devices(request.caller)
-        if read.payload is None:
-            return cast("Read[Page[NotifiedDeviceItem]]", read)
-        items = tuple(_device_item(d, request.caller.session_id) for d in read.payload.items)
-        page: Page[NotifiedDeviceItem] = replace(cast("Any", read.payload), items=items)
-        return replace(cast("Any", read), payload=page)
+        return read.map(
+            lambda page: page.map(lambda d: _device_item(d, request.caller.session_id)),
+        )
 
     async def _get_device(request: ReadRequest) -> Read[NotifiedDeviceItem]:
         read = await notifications.device(request.caller, request.item_id or "")
-        return cast("Read[NotifiedDeviceItem]", _mapped(
-            read, lambda device: _device_item(device, request.caller.session_id)))
+        return read.map(lambda device: _device_item(device, request.caller.session_id))
 
     return CollectionRoute(
         contract=ContractName.MANAGEMENT, collection="notified-devices",
@@ -171,13 +162,13 @@ def notified_device_operations_route(
                 request.caller, operation_id=body.id, device=body.subject)
         else:
             raise TypeError("unexpected notified device operation payload")
-        return cast("OperationAnswer[NotifiedDeviceOperationItem]", _mapped(done, _operation_item))
+        return done.map(_operation_item)
 
     async def _get(request: ReadRequest) -> Read[NotifiedDeviceOperationItem]:
         if request.item_id is None:
             raise ValueError("a notified device operation read needs its id")
         read = await notifications.operation(request.caller, request.item_id)
-        return cast("Read[NotifiedDeviceOperationItem]", _mapped(read, _operation_item))
+        return read.map(_operation_item)
 
     return OperationRoute(
         contract=ContractName.MANAGEMENT, stable_name="notified_device_operations",

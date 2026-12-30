@@ -9,9 +9,9 @@ import binascii
 import logging
 from typing import Any
 
-import aiohttp
-
 from nora.domain.media import MediaBytes, MediaRef
+
+from .rpc import SignalRpcClient
 
 log = logging.getLogger("nora.platform.signal.media")
 
@@ -51,8 +51,7 @@ class SignalMediaSource:
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         max_bytes: int = DEFAULT_MAX_BYTES,
     ) -> None:
-        self._base_url = base_url
-        self._timeout = timeout_seconds
+        self._rpc = SignalRpcClient(base_url, timeout=timeout_seconds)
         self._max_bytes = max_bytes
 
     async def fetch(self, *, ref: MediaRef) -> MediaBytes:
@@ -77,28 +76,16 @@ class SignalMediaSource:
             # wrong.
             return MediaBytes(available=False, reason="too_large")
 
-        url = f"{self._base_url.rstrip('/')}/api/v1/rpc"
-        payload = {
-            "jsonrpc": "2.0",
-            "method": method,
-            "params": params_out,
-            "id": f"nora-{method}",
-        }
         try:
-            async with (
-                aiohttp.ClientSession(
-                    timeout=aiohttp.ClientTimeout(total=self._timeout)
-                ) as session,
-                session.post(url, json=payload) as resp,
-            ):
-                if resp.status != 200:
-                    log.warning("%s: HTTP %s from %s", method, resp.status, url)
-                    return MediaBytes(available=False, reason="unreachable")
-                body = await resp.json()
+            resp = await self._rpc.call(method, params_out, request_id=f"nora-{method}")
+            if resp.status != 200:
+                log.warning("%s: HTTP %s from %s", method, resp.status, self._rpc.url)
+                return MediaBytes(available=False, reason="unreachable")
+            body = resp.payload
         except Exception as exc:                                   # noqa: BLE001
             # Blind, on purpose and narrowly scoped: every transport failure is
             # the same answer to this caller, and the port forbids raising.
-            log.warning("%s unreachable at %s: %s", method, url, type(exc).__name__)
+            log.warning("%s unreachable at %s: %s", method, self._rpc.url, type(exc).__name__)
             return MediaBytes(available=False, reason="unreachable")
 
         if not isinstance(body, dict):

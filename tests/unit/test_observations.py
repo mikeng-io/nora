@@ -7,6 +7,9 @@ from __future__ import annotations
 import pytest
 
 from nora.domain.models import EditTarget
+from nora.domain.observation_detail import head_detail
+from nora.domain.observation_fold import StoredObservation, fold_observation, rebuild_head
+from nora.domain.observation_render import coverage_label
 from nora.domain.observations import (
     ArtifactPayload,
     Coverage,
@@ -19,11 +22,6 @@ from nora.domain.observations import (
     ReactionPayload,
     RoomPayload,
     SourceScope,
-    StoredObservation,
-    coverage_label,
-    fold_observation,
-    head_detail,
-    rebuild_head,
     target_from_key,
     target_key,
 )

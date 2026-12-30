@@ -11,23 +11,23 @@ from dataclasses import dataclass, field
 
 from nora.access import IdentityAccess
 from nora.domain.ports import GeocodeCacheStore
-from nora.domain.rollup import (
+from nora.domain.rollup import NEVER, local_date, local_day_bounds
+from nora.domain.rollup_response import (
     FOLLOW_NAMES,
     FOLLOW_WINDOW_SECONDS,
-    NEVER,
-    Daybook,
     Deviation,
+    adapter_up,
+    responses,
+    silent_runs,
+)
+from nora.domain.rollup_unit import (
+    Daybook,
     Outing,
     SocialFact,
     SocialInput,
-    adapter_up,
     colocations,
     daybooks,
-    local_date,
-    local_day_bounds,
     outings,
-    responses,
-    silent_runs,
     ties,
 )
 from nora.domain.source_coverage import CoverageReference, judge

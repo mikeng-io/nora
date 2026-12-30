@@ -16,20 +16,19 @@ from nora.agent.toolkit.transcript import (
     _TARGET_MAX,
     _target_item,
 )
-from nora.domain.observations import (
-    UNSUPPORTED_KINDS,
+from nora.domain.observation_detail import head_detail
+from nora.domain.observation_render import (
     SourceEvent,
-    SourceScope,
     TargetContext,
     coverage_label,
     handle_of,
-    head_detail,
     head_summary,
     object_handle,
     observation_summary,
     revision_label,
     target_context,
 )
+from nora.domain.observations import UNSUPPORTED_KINDS, SourceScope
 
 log = logging.getLogger("nora.tools")
 

@@ -10,7 +10,7 @@ from typing import Any
 
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
-from nora.platform.discord.parser import parse_discord_poll_vote
+from nora.platform.discord.observation_parser import parse_discord_poll_vote
 from nora.platform.discord.poll_action import create_poll
 
 TARGET = ConversationTarget("discord", "900/100", "group", thread="555")

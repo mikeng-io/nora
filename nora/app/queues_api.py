@@ -5,7 +5,7 @@ One item per platform. A stream name carries the account, so it never leaves her
 from __future__ import annotations
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
 from pydantic import BaseModel
@@ -21,6 +21,7 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.values import now_utc
 from nora.platform.bridge.inspection import QueueInspection
 from nora.web.v1 import CollectionRoute
 
@@ -96,12 +97,8 @@ def _unmeasured(item: QueueItem) -> tuple[str, ...]:
     )
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def queues_route(
-    *, runtime: BridgeRuntime, clock: Callable[[], datetime] = _now_utc,
+    *, runtime: BridgeRuntime, clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[QueueItem]:
     """Declare the `system` `queues` collection and one-item read route. A runtime with no
     inspector is `unavailable`."""

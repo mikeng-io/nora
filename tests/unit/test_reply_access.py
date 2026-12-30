@@ -15,7 +15,7 @@ from nora.agent.lasting_calls import may_last
 from nora.agent.registry import ToolRegistry
 from nora.agent.reply_access import ASK_AGAIN_AFTER, ReplyAccess
 from nora.app.fire import FAILED_ERROR, SENT
-from nora.config_reload import LivePersons, LivePolicy
+from nora.config.reload import LivePersons, LivePolicy
 from nora.doctrine.loader import Doctrine
 from nora.domain.managed import (
     AUTHORITY_BLOCKED,

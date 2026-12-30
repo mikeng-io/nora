@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from nora.app.connections_api import manages_credentials
 from nora.app.known_services import known_services
 from nora.app.status_api import ByManagement, managed_read, read_of_held
-from nora.config_settings import SETTINGS, Reader, Setting, same
+from nora.config.settings import SETTINGS, Reader, Setting, same
 from nora.domain.access_contract import Action
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -33,6 +33,7 @@ from nora.domain.api import (
 )
 from nora.domain.connections import ConnectionRefusal
 from nora.domain.managed import Outcome
+from nora.domain.values import now_utc
 from nora.infra.sql.setting_reads import (
     CHANGES_OF_CONNECTIONS,
     CHANGES_OF_SETTINGS,
@@ -179,10 +180,6 @@ class ConfigurationChangeItem(BaseModel):
         description="Why it failed, as the operation itself tells it.")
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 @dataclass(frozen=True)
 class DoorSettings:
     """How she is set, from the record, or from the host's file as this process read it, and what
@@ -192,7 +189,7 @@ class DoorSettings:
     record: SqlSettingReads
     requests: SqlSettingRequests
     names: PersonNames
-    clock: Callable[[], datetime] = _now_utc
+    clock: Callable[[], datetime] = now_utc
 
     @property
     def at_host(self) -> bool:

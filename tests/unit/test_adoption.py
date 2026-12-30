@@ -18,7 +18,7 @@ from nora.app import adoption
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 
 MILES = PersonRef(person_id="miles", name="Miles")
 

@@ -550,22 +550,6 @@ class Reading:
     caveat: str = ""
 
 
-@dataclass(frozen=True)
-class PersonSocialItem:
-    """A recorded social item with its caption and media readings."""
-
-    network: str
-    item_id: str
-    kind: str
-    collab: bool
-    taken_at: datetime
-    origin: Origin
-    caption: str | None
-    readings: tuple[Reading, ...] = ()
-    #: When it was recorded, in microseconds since the epoch.
-    recorded_us: int = 0
-
-
 #: A list page's items, as the web client asks for them (the bridge's
 #: `timelinePageSize`).
 LIST_PAGE_ITEMS = 12

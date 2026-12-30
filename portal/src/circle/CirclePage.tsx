@@ -29,7 +29,7 @@ export function CirclePage({ search }: { search: CircleSearch }) {
     if (Number.isNaN(at)) change({ day: 0, live: true, playing: false });
     else seek(at);
     change({ who: search.who ?? null, place: search.place ?? null, event: search.event ?? null, adding: null, look: null });
-  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key]);
   // At midnight the moment looked at stays, and is a day further back. By the clock of another zone it may be on another day, too.
   const today = useToday(), there = zone.use();
   useEffect(() => { const { live, playing } = view.get(); if (!live) seek(instant(), playing); }, [today, there]);

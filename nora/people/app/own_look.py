@@ -8,12 +8,13 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import UTC, datetime
+from datetime import datetime
 from types import MappingProxyType
 from uuid import UUID
 
 from nora.domain.api import Caller, CallerKind, OperationAnswer, OperationOutcome
 from nora.domain.managed import OperationJournalState, OperationRecord
+from nora.domain.values import now_utc
 from nora.people.app.session_operations import (
     ManagementOperation,
     answer,
@@ -29,14 +30,10 @@ PROFILE = "profile"
 _STEP = "look"
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class LookOperations:
     """Set the caller's whole look, once for each operation id."""
 
-    def __init__(self, looks: LookWrites, *, clock: Callable[[], datetime] = _now_utc) -> None:
+    def __init__(self, looks: LookWrites, *, clock: Callable[[], datetime] = now_utc) -> None:
         self._looks = looks
         self._clock = clock
 

@@ -8,6 +8,13 @@ import json
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -103,28 +110,62 @@ async def test_her_poll_reads_back_with_a_members_vote_and_her_own(bridge_app): 
     ts = moment_ms(created["sent_at"])
     voted = _vote("v-read", owner, ["1"], poll=f"poll:{OWN}:{ts}")
     assert (await _act(client, voted))[0] == "complete"
-    member = parse_observations(_group_event(SENDER, ts + 10, {"pollVote": {
-        "authorNumber": OWN, "targetSentTimestamp": ts, "optionIndexes": [0]}}),
-        own_account=OWN, account_key=ACCT)
-    echo = parse_observations(_group_event(OWN, ts, {"pollCreate": {
-        "question": "Saturday hike?", "options": ["Sai Kung", "Lantau"]}}),
-        own_account=OWN, account_key=ACCT)
+    member = parse_observations(
+        _group_event(
+            SENDER,
+            ts + 10,
+            {"pollVote": {"authorNumber": OWN, "targetSentTimestamp": ts, "optionIndexes": [0]}},
+        ),
+        own_account=OWN,
+        account_key=ACCT,
+    )
+    echo = parse_observations(
+        _group_event(
+            OWN,
+            ts,
+            {"pollCreate": {"question": "Saturday hike?", "options": ["Sai Kung", "Lantau"]}},
+        ),
+        own_account=OWN,
+        account_key=ACCT,
+    )
     assert echo is None  # her own event from the platform never records a second poll
 
     store = FakeObservationStore()
-    for i, obs in enumerate([observation_from_dict(o) for o in _own_observations(bridge)]
-                            + list(member.observations)):
+    for i, obs in enumerate(
+        [observation_from_dict(o) for o in _own_observations(bridge)] + list(member.observations)
+    ):
         await store.append(observation=obs, event_id=f"e-{i}", source_digest=f"d-{i}")
     persons = Persons(by_person={}, index={})
-    tools = {t.tool_name: t for t in build_tools(
-        store=FakeRecordStore(), conversation_id=ROOM, conversation_type="group",
-        persons=persons, deliverer=SinkSender(), metrics=Metrics(),
-        room=Room(platform="signal", conversation_id=ROOM, roster_source=None, persons=persons),
-        lineage=LineagePolicy(rooms=(), mode="off"), observations=store)}
+    tools = {
+        t.tool_name: t
+        for t in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=FakeRecordStore(),
+                    conversation_id=ROOM,
+                    conversation_type="group",
+                    persons=persons,
+                    deliverer=SinkSender(),
+                    metrics=Metrics(),
+                    room=Room(
+                        platform="signal", conversation_id=ROOM, roster_source=None, persons=persons
+                    ),
+                ),
+                collaborators=ToolCollaborators(
+                    memory=MemoryDeps(lineage=LineagePolicy(rooms=(), mode="off")),
+                    conversation=ConversationDeps(observations=store),
+                ),
+            ),
+        )
+    }
 
     async def call(name: str, **args) -> dict:
-        events = [e async for e in tools[name].stream(
-            {"toolUseId": "t", "name": name, "input": args}, {"agent": None})]
+        events = [
+            e
+            async for e in tools[name].stream(
+                {"toolUseId": "t", "name": name, "input": args}, {"agent": None}
+            )
+        ]
         return json.loads(events[-1].tool_result["content"][0]["text"])
 
     [poll] = (await call("poll_list"))["polls"]
@@ -132,5 +173,7 @@ async def test_her_poll_reads_back_with_a_members_vote_and_her_own(bridge_app): 
     assert detail["question"] == "Saturday hike?"
     assert [o["label"] for o in detail["options"]] == ["Sai Kung", "Lantau"]
     assert {t["label"]: t["count"] for t in detail["recorded_tally"]} == {
-        "Sai Kung": 1, "Lantau": 1}
+        "Sai Kung": 1,
+        "Lantau": 1,
+    }
     assert detail["recorded_voters"] == 2

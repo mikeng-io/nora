@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
-import aiohttp
+from .rpc import SignalRpcClient
 
 # Reads only. `nora groups`/`nora persons pending` are read-only commands,
 # and this list is what makes that a property of the module rather than a
@@ -78,26 +78,17 @@ async def _rpc(
             f"{method!r} is not a read-only directory method; this module may "
             f"only call {sorted(_METHODS)}"
         )
-    url = f"{base_url.rstrip('/')}/api/v1/rpc"
-    payload = {
-        "jsonrpc": "2.0",
-        "method": method,
-        "params": {"account": account},
-        "id": f"nora-{method}",
-    }
+    client = SignalRpcClient(base_url, timeout=timeout)
     try:
-        async with (
-            aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=timeout)) as session,
-            session.post(url, json=payload) as resp,
-        ):
-            if resp.status != 200:
-                raise DirectoryError(f"{method} failed: HTTP {resp.status} from {url}")
-            body = await resp.json()
+        resp = await client.call(method, {"account": account}, request_id=f"nora-{method}")
+        if resp.status != 200:
+            raise DirectoryError(f"{method} failed: HTTP {resp.status} from {client.url}")
+        body = resp.payload
     except DirectoryError:
         raise
     except Exception as exc:  # every transport failure becomes one message
         raise DirectoryError(
-            f"could not reach the signal-cli daemon at {url}: "
+            f"could not reach the signal-cli daemon at {client.url}: "
             f"{type(exc).__name__}: {exc}"
         ) from exc
 

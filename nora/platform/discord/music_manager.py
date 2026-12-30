@@ -711,12 +711,6 @@ class MusicPlayerManager:
                 "could not announce music teardown for guild %s", guild_id, exc_info=True,
             )
 
-    async def _end_music(self, guild_id: str) -> None:
-        """Compose both stop phases only when the caller holds no guild lock."""
-        player = self._detach_for_end_music(guild_id)
-        if player is not None:
-            await player.stop()
-
     async def _leave(self, guild_id: str, *, announce: bool = False) -> None:
         """Leave outside the guild lock even if the controller already lost the connection."""
         player, notify = self._detach_for_leave(guild_id)

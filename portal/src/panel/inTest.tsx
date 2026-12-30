@@ -6,15 +6,20 @@ import { afterEach, beforeEach, expect, onTestFinished, vi } from "vitest";
 import type { Place } from "../api/managed";
 import type { PageName } from "./names";
 
-const held = vi.hoisted(() => { const heard = new Set<() => void>(); const all = { search: {} as Record<string, string | undefined>, went: [] as string[], heard, set(search: Record<string, string | undefined>) { all.search = search; heard.forEach((h) => h()); },
+const held = vi.hoisted(() => {
+  const heard = new Set<() => void>();
+  const resolve = (to: string, params?: Record<string, string>) => (params ? to.replace(/\$(\w+)/g, (_, key: string) => encodeURIComponent(params[key] ?? "")) : to);
+  const all = { search: {} as Record<string, string | undefined>, went: [] as string[], heard, resolve, set(search: Record<string, string | undefined>) { all.search = search; heard.forEach((h) => h()); },
   // The very same each time, as the router's own is: an effect that waits for it would run without end.
-  async go({ to, search }: { to: string; search?: (was: object) => Record<string, string | undefined> }) { if (to !== ".") all.went.push(to); all.set(typeof search === "function" ? Object.fromEntries(Object.entries(search(all.search)).filter(([, v]) => v !== undefined)) : (search ?? {})); } }; return all; });
+  async go({ to, params, search }: { to: string; params?: Record<string, string>; search?: (was: object) => Record<string, string | undefined> }) { const resolved = resolve(to, params); if (resolved !== ".") all.went.push(resolved); all.set(typeof search === "function" ? Object.fromEntries(Object.entries(search(all.search)).filter(([, v]) => v !== undefined)) : (search ?? {})); } }; return all;
+});
 /** The address, as far as the panel reads and writes it. */
 export const at = held;
 vi.mock("@tanstack/react-router", () => ({
-  Link: ({ children, to, search: _s, state: _st, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; search?: unknown; state?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={to} {...rest}>{children}</a>, Navigate: ({ to }: { to: string }) => <i data-sent={to} />,
+  Link: ({ children, to, params, search: _s, state: _st, hash: _h, activeOptions: _, viewTransition: __, ...rest }: { children: ReactNode; to: string; params?: Record<string, string>; search?: unknown; state?: unknown; hash?: string; activeOptions?: unknown; viewTransition?: unknown }) => <a href={held.resolve(to, params)} {...rest}>{children}</a>,
+  Navigate: ({ to, params }: { to: string; params?: Record<string, string> }) => <i data-sent={held.resolve(to, params)} />,
   useSearch: () => useSyncExternalStore((h) => { held.heard.add(h); return () => void held.heard.delete(h); }, () => held.search),
-  CatchBoundary: ({ children }: { children: ReactNode }) => children, useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
+  CatchBoundary: ({ children }: { children: ReactNode }) => children, useBlocker: () => {}, useNavigate: () => held.go, useLocation: ({ select }: { select: (at: object) => unknown }) => select({ pathname: location.pathname, state: {} }), useRouter: () => ({ preloadRoute: async () => {}, history: { location: { state: {} } } }),
 }));
 vi.mock("@portal/ui/dialog", () => import("../shell/inPlace"));
 
@@ -36,7 +41,7 @@ export async function open(page: PageName, { item, search = {}, until = "h1, [da
   demo.oneGroup.set(oneGroup);
   onPhone.set(phone);
   if (places) { const all = standing.places; vi.spyOn(standing, "places").mockImplementation(() => places(all())); }
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   const client = read ?? newCache();
   // A page left up goes on asking, also when the test is over and its window is gone.
   if (root) await gone();

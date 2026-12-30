@@ -122,11 +122,9 @@ async def test_channel_directory_snapshot_and_staleness(control, bridge_state):
     assert directory.guild_channels(guild_id=GUILD) is None
     await directory.refresh()
     assert directory.guild_channels(guild_id=GUILD) == {CHANNEL: "general"}
-    assert directory.parent_channel(channel_id="999") == CHANNEL
     # A stale snapshot is unavailable, not silently old.
     clock.advance(120)
     assert directory.guild_channels(guild_id=GUILD) is None
-    assert directory.parent_channel(channel_id="999") is None
 
 
 async def test_every_server_is_asked_for_and_one_unread_is_never_empty(control, bridge_state):

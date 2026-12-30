@@ -20,7 +20,7 @@ from nora.app import cli, telegram_receiver
 from nora.app.call_host_process import CallHostStartupError
 from nora.app.public_door_process import PublicDoorStartupError
 from nora.config import Config, ConfigError, load
-from nora.config_settings import SETTINGS, UNREAD, build, read_file
+from nora.config.settings import SETTINGS, UNREAD, build, read_file
 from nora.web.v1.services import issue_service_credential
 from scripts import komodo_deploy
 

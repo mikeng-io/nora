@@ -19,6 +19,10 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.infra.social import (
     EXCEPTION_ROUTES,
     InstagramSocialClient,
@@ -248,7 +252,9 @@ def world(bridge, persons):
             roster_source=FakeRosterSource(groups=roster or _ROSTER),
             persons=persons, tagger=persons.by_person[tagger],
         )
-        specs = ToolRegistry(social=router).specs(
+        specs = ToolRegistry(
+                    collaborators=ToolCollaborators(social_web=SocialWebDeps(social_source=router)),
+                ).specs(
             store=_NoStore(), conversation_id=room_id, conversation_type="group",
             persons=persons, deliverer=SinkSender(),
             metrics=Metrics(), room=room, **turn,

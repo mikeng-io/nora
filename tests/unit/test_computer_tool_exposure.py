@@ -17,6 +17,12 @@ from nora.agent.catalog.groups import COMPUTER_TOOLS, LOADER_TOOL
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.surface import load_onto
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.computer_queue import ComputerAdmission
 from nora.domain.computer import (
     ComputerToolSettings,
@@ -67,33 +73,45 @@ class _Rig:
         self.exports = FakeComputerExportStore()
         self.tasks = FakeComputerTaskStore()
         self.admission = ComputerAdmission(
-            tasks=self.tasks, redis=FakeStreamRedis(), clock=lambda: NOW,
-            reconcile=lambda scope: asyncio.sleep(0, "quiet"))
+            tasks=self.tasks,
+            redis=FakeStreamRedis(),
+            clock=lambda: NOW,
+            reconcile=lambda scope: asyncio.sleep(0, "quiet"),
+        )
         self.registry = ToolRegistry(
-            unit_for=lambda platform, cid: UNIT,
-            blobs=FakeBlobStore(),
-            computer=self.runtime,
-            computer_events=self.events,
-            computer_settings=ComputerToolSettings(),
-            computer_sessions=FakeComputerSessionStore(),
-            computer_leases=ComputerLeases(),
-            computer_exports=self.exports,
-            browser=FakeBrowserRunner(),
-            computer_admission=self.admission,
-            browser_manager=object(),
-            computer_scope_for=lambda platform, cid, kind, **kwargs: (
-                computer_unit_scope(UNIT) if kind == "group" else computer_dm_scope("dm-anchor-1")
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=FakeBlobStore()),
+                computer=ComputerDeps(
+                    computer=self.runtime,
+                    computer_events=self.events,
+                    computer_settings=ComputerToolSettings(),
+                    computer_sessions=FakeComputerSessionStore(),
+                    computer_leases=ComputerLeases(),
+                    computer_exports=self.exports,
+                    browser=FakeBrowserRunner(),
+                    computer_admission=self.admission,
+                    browser_manager=object(),
+                    computer_scope_for=lambda platform, cid, kind, **kwargs: (
+                        computer_unit_scope(UNIT)
+                        if kind == "group"
+                        else computer_dm_scope("dm-anchor-1")
+                    ),
+                    artifact_link_base="https://portal.test/",
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: UNIT),
             ),
-            artifact_link_base="https://portal.test/",
         )
 
-    def surface_kwargs(self, persons, room, *, conversation_id=CID,
-                       conversation_type="group"):
+    def surface_kwargs(self, persons, room, *, conversation_id=CID, conversation_type="group"):
         return {
-            "store": None, "conversation_id": conversation_id,
-            "conversation_type": conversation_type, "persons": persons,
-            "deliverer": None, "metrics": Metrics(),
-            "room": room}
+            "store": None,
+            "conversation_id": conversation_id,
+            "conversation_type": conversation_type,
+            "persons": persons,
+            "deliverer": None,
+            "metrics": Metrics(),
+            "room": room,
+        }
 
 
 class _AgentRegistry:
@@ -114,11 +132,24 @@ class _Agent:
 
 def test_a_computer_that_keeps_nothing_offers_no_list_of_old_tasks_and_no_browser(persons):
     registry = ToolRegistry(
-        unit_for=lambda platform, cid: UNIT, blobs=FakeBlobStore(), computer=FakeSandboxRuntime(),
-        computer_events=FakeComputerEventStore(), computer_settings=ComputerToolSettings())
+        collaborators=ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            computer=ComputerDeps(
+                computer=FakeSandboxRuntime(),
+                computer_events=FakeComputerEventStore(),
+                computer_settings=ComputerToolSettings(),
+            ),
+            runtime=RuntimeDeps(unit_for=lambda platform, cid: UNIT),
+        ),
+    )
     assert COMPUTER_TOOLS - registry.withheld_tools() == {
-        "computer_run", "computer_read", "computer_write", "computer_edit", "computer_export",
-        "computer_import"}
+        "computer_run",
+        "computer_read",
+        "computer_write",
+        "computer_edit",
+        "computer_export",
+        "computer_import",
+    }
 
 
 def test_scoped_surface_defers_and_loads_the_computer_verbs(persons):

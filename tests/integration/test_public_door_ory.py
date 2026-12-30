@@ -18,7 +18,7 @@ from aiohttp import web
 
 from nora.app.public_door import SharedParts, open_door_parts, public_door
 from nora.app.service_credentials import service_directory
-from nora.config_api import ServiceConfig
+from nora.config.api import ServiceConfig
 from nora.documents.app.media import encode_blob_key
 from nora.domain.access_contract import Action
 from nora.infra.sql.engine import create_sql_engine

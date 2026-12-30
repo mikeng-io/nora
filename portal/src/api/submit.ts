@@ -1,7 +1,7 @@
 // Sends what somebody does to Nora, so that a second try after a lost answer does not do it twice.
 import { acted, api, known } from "./client";
 import type { paths } from "./contract.gen";
-import type { Act } from "./proposed";
+import type { Act } from "./types";
 import { onlyHere } from "../shell/onlyHere";
 
 type Door = "/v1/files/operations" | "/v1/intake/operations" | "/v1/management/operations" | "/v1/music/operations";

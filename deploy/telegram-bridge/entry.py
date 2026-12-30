@@ -29,7 +29,12 @@ from nora.platform.bridge.own_credential import (
     say_at_host,
     serve_with_own,
 )
-from nora.platform.bridge.serving import end_serving, serve_not_set_up, services_from_env
+from nora.platform.bridge.serving import (
+    end_serving,
+    require_account_key,
+    serve_not_set_up,
+    services_from_env,
+)
 from nora.platform.telegram.bot_api import DEFAULT_BASE_URL, BotApi
 from nora.platform.telegram.bridge import TelegramBridge, TelegramBridgeConfig
 
@@ -37,10 +42,7 @@ log = logging.getLogger("telegram-bridge")
 
 
 def config_from_env(env: dict[str, str]) -> TelegramBridgeConfig:
-    account_key = env.get("NORA_BRIDGE_ACCOUNT_KEY", "")
-    if (not account_key or account_key == "default"
-            or not account_key.replace("-", "").replace("_", "").isalnum()):
-        raise SystemExit("NORA_BRIDGE_ACCOUNT_KEY must be a set, opaque [a-z0-9_-] value")
+    account_key = require_account_key(env)
     bot_token = env.get("TELEGRAM_BOT_TOKEN", "")
     if not bot_token:
         raise SystemExit("TELEGRAM_BOT_TOKEN is required")

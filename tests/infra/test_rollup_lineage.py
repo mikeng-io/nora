@@ -10,7 +10,7 @@ import pytest
 
 from nora.agent.lineage import section_permits
 from nora.domain.lineage import ROW, Lineage, LiveRoom, RenderRoom, RoomFacts, message
-from nora.domain.rollup import Tie
+from nora.domain.rollup_unit import Tie
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.rollups import SqlRollupStore
 from nora.infra.sql.schema import ROLLUP_TIE

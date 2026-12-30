@@ -6,7 +6,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from typing import Any, TypeVar
 
 from nora.domain.api import Page, Read, ReadOutcome, Scope, ScopeKind
@@ -25,6 +25,7 @@ from nora.domain.presence import (
     PresencePositionsStore,
     WireState,
 )
+from nora.domain.values import now_utc
 from nora.location.app.positions import LocationUnit, PositionReads
 from nora.location.domain.days import (
     MARGIN_MS,
@@ -83,10 +84,6 @@ class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
     """What the read needs could not be told, or changed while it ran."""
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def _ms(at: datetime) -> int:
     return int(at.timestamp() * 1000)
 
@@ -117,7 +114,7 @@ class PastDayReads:
     def __init__(
         self, *, sources: DaySources, positions: PositionReads, store: PresencePositionsStore,
         bindings: BindingStore, location_unit: LocationUnit,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._sources = sources
         self._positions = positions

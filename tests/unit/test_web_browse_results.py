@@ -16,6 +16,14 @@ import inspect
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.computer import BrowseOutcome, ComputerToolSettings, computer_unit_scope
 from nora.obs.metrics import Metrics
@@ -42,19 +50,34 @@ def persons(tmp_path):
 
 def _browse(persons, *, browser, computer=True, events=None, settings=None):
     room = Room(
-        platform="signal", conversation_id=GROUP,
+        platform="signal",
+        conversation_id=GROUP,
         roster_source=FakeRosterSource(groups={GROUP: ()}),
-        persons=persons, self_ids=frozenset({"+85290000100"}),
+        persons=persons,
+        self_ids=frozenset({"+85290000100"}),
     )
     specs = build_tool_specs(
-        unit_for=lambda platform, cid: cid,
-        store=None, conversation_id=GROUP, conversation_type="group",
-        persons=persons, deliverer=None, metrics=Metrics(),
-        room=room,
-        blob_store=FakeBlobStore() if computer else None,
-        computer=FakeSandboxRuntime() if computer else None,
-        computer_events=events if events is not None else FakeComputerEventStore(),
-        computer_settings=settings, browser=browser,
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=None,
+                conversation_id=GROUP,
+                conversation_type="group",
+                persons=persons,
+                deliverer=None,
+                metrics=Metrics(),
+                room=room,
+            ),
+            collaborators=ToolCollaborators(
+                media=MediaDeps(blob_store=FakeBlobStore() if computer else None),
+                computer=ComputerDeps(
+                    computer=FakeSandboxRuntime() if computer else None,
+                    computer_events=events if events is not None else FakeComputerEventStore(),
+                    computer_settings=settings,
+                    browser=browser,
+                ),
+                runtime=RuntimeDeps(unit_for=lambda platform, cid: cid),
+            ),
+        ),
     )
     return {s.name: s.call for s in specs}["web_browse"]
 

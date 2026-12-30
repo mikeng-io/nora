@@ -14,7 +14,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ProgrammingError
 
 from nora.__main__ import build_parser
-from nora.config_custody import CustodyConfig
+from nora.config.custody import CustodyConfig
 from nora.infra.credentials import FileMasterKey
 from nora.infra.sql.engine import listen_dsn
 from nora.infra.sql.process_logins import PROCESSES, make_process_logins

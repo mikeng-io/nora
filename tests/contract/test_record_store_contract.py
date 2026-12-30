@@ -15,7 +15,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.record_store import SqlRecordStore, reaction_states
 from nora.infra.sql.schema import MESSAGE_REACTION
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from tests.fixtures.receipt import received_when_sent
 
 

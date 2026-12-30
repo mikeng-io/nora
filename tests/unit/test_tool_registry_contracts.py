@@ -16,6 +16,13 @@ from nora.agent.guards import ReplyGuard
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry, aggregate_budgeted_tools
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    MemoryDeps,
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.domain.ports import MusicBridges
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBrowserRunner, FakeComputerSessionStore, FakeSandboxRuntime
@@ -38,19 +45,30 @@ from tests.unit.test_tool_registry import (
 
 
 def test_the_registry_exposes_every_declared_tool():
-    tools = _built_tools(ToolRegistry(
-        profile_reader=_GRAPH_PROFILES,
-        social_items=_SOCIAL_ITEMS,
-        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
-        computer_admission=object(), browser_manager=object(),
-        computer_sessions=FakeComputerSessionStore(),
-    ), dream_adaptor="")
+    tools = _built_tools(
+        ToolRegistry(
+            collaborators=ToolCollaborators(
+                computer=ComputerDeps(
+                    computer=FakeSandboxRuntime(),
+                    browser=FakeBrowserRunner(),
+                    computer_admission=object(),
+                    browser_manager=object(),
+                    computer_sessions=FakeComputerSessionStore(),
+                ),
+                memory=MemoryDeps(profile_reader=_GRAPH_PROFILES),
+                social_web=SocialWebDeps(social_items=_SOCIAL_ITEMS),
+                conversation=ConversationDeps(documents=_DOCUMENTS),
+            ),
+        ),
+        dream_adaptor="",
+    )
     assert {t.tool_name for t in tools} == {
         # Verbatim attribution over recorded history.
         "transcript_search",
         "clock_read",
         "transcript_read",
-        "message_send", "poll_create",
+        "message_send",
+        "poll_create",
         "gif_search",
         # which rooms this group has, and what is
         # said in one of them.
@@ -137,7 +155,9 @@ def test_non_discord_catalog_omits_music_tools():
     )
     assert music <= {t.tool_name for t in discord.tools}
     assert music <= discord.admitted
-    served = ToolRegistry(music=MusicBridges(group=object())).surface(
+    served = ToolRegistry(
+                collaborators=ToolCollaborators(conversation=ConversationDeps(music=MusicBridges(group=object()))),
+            ).surface(
         store=_FakeStore(), conversation_id="g1", conversation_type="group",
         persons=_FakePersons(), deliverer=_deliverer(),
         metrics=Metrics(), room=signal_room,
@@ -234,19 +254,39 @@ def test_specs_carry_the_same_budgets_as_budgets():
 def test_adapting_produces_objects_the_agent_factory_accepts():
     client = factory.create_client(base_url="http://localhost:20128/v1", api_key="test-key")
     model = factory.create_model_provider(
-        model="deepseek-v4-flash", max_tokens=400, temperature=0.7, client=client,
+        model="deepseek-v4-flash",
+        max_tokens=400,
+        temperature=0.7,
+        client=client,
     )
-    tools = _built_tools(ToolRegistry(
-        profile_reader=_GRAPH_PROFILES,
-        social_items=_SOCIAL_ITEMS,
-        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(), documents=_DOCUMENTS,
-        computer_admission=object(), browser_manager=object(),
-        computer_sessions=FakeComputerSessionStore(),
-    ), dream_adaptor="")
+    tools = _built_tools(
+        ToolRegistry(
+            collaborators=ToolCollaborators(
+                computer=ComputerDeps(
+                    computer=FakeSandboxRuntime(),
+                    browser=FakeBrowserRunner(),
+                    computer_admission=object(),
+                    browser_manager=object(),
+                    computer_sessions=FakeComputerSessionStore(),
+                ),
+                memory=MemoryDeps(profile_reader=_GRAPH_PROFILES),
+                social_web=SocialWebDeps(social_items=_SOCIAL_ITEMS),
+                conversation=ConversationDeps(documents=_DOCUMENTS),
+            ),
+        ),
+        dream_adaptor="",
+    )
     agent = factory.create_agent(
-        model=model, system_prompt="p", tools=tools, pre_fill=[],
-        guard=ReplyGuard(conversation_id="g1", budgets=ToolRegistry().budgets(),
-                        terminal=ToolRegistry().terminal_tools(), metrics=Metrics()),
+        model=model,
+        system_prompt="p",
+        tools=tools,
+        pre_fill=[],
+        guard=ReplyGuard(
+            conversation_id="g1",
+            budgets=ToolRegistry().budgets(),
+            terminal=ToolRegistry().terminal_tools(),
+            metrics=Metrics(),
+        ),
         trace_attributes={},
         retry=factory.build_retry_policy(timeout_seconds=30.0),
     )
@@ -255,16 +295,43 @@ def test_adapting_produces_objects_the_agent_factory_accepts():
     # Called turns exclude dreamer-only and worker-only tools, plus unwired optional subsystems.
     assert set(agent.tool_names) == (
         set(ToolRegistry().tool_names())
-        - {LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-           "checkpoint_update", *CARD_TOOLS, *GRAPH_TOOLS, "graph_commit",
-           "poll_list", "poll_read", "poll_vote", "observation_query",
-           "document_list", "document_revise", "social_read", "recognition_cancel"}
+        - {
+            LOADER_TOOL,
+            *SOCIAL_ACTION_TOOLS,
+            *SUBAGENT_TOOLS,
+            *VIDEO_TOOLS,
+            "checkpoint_update",
+            *CARD_TOOLS,
+            *GRAPH_TOOLS,
+            "graph_commit",
+            "poll_list",
+            "poll_read",
+            "poll_vote",
+            "observation_query",
+            "document_list",
+            "document_revise",
+            "social_read",
+            "recognition_cancel",
+        }
     )
     assert set(agent.tool_names) == set(NATIVE_TOOL_BUDGETS) - {
-        "skills", LOADER_TOOL, *SOCIAL_ACTION_TOOLS, *SUBAGENT_TOOLS, *VIDEO_TOOLS,
-        "checkpoint_update", *CARD_TOOLS, *GRAPH_TOOLS, "graph_commit",
-        "poll_list", "poll_read", "poll_vote", "observation_query",
-        "document_list", "document_revise", "social_read", "recognition_cancel",
+        "skills",
+        LOADER_TOOL,
+        *SOCIAL_ACTION_TOOLS,
+        *SUBAGENT_TOOLS,
+        *VIDEO_TOOLS,
+        "checkpoint_update",
+        *CARD_TOOLS,
+        *GRAPH_TOOLS,
+        "graph_commit",
+        "poll_list",
+        "poll_read",
+        "poll_vote",
+        "observation_query",
+        "document_list",
+        "document_revise",
+        "social_read",
+        "recognition_cancel",
     }
     assert "skills" in NATIVE_TOOL_BUDGETS
 

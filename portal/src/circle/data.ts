@@ -3,7 +3,7 @@
 import { useQueries, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { Unserved, type Schemas, type ThreadItem } from "../api/client";
-import type { MapPlace, Person, Read, Whole } from "../api/proposed";
+import type { MapPlace, Person, Read, Whole } from "../api/types";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useLater } from "../shell/calm";
@@ -160,7 +160,7 @@ export function useWeek(shown: readonly number[] = [], visited: readonly number[
       ...days.map((d) => ({ what: d.part === "unread" ? "day" as const : "dayPart" as const, day: dayOfDate(d.date), error: d.error })),
     ].filter(({ error }) => error && !(error instanceof Unserved));
     return weekOf({ places: items(places), events: items(events), days }, people?.filter((p) => p.sharing === "sharing") ?? null, { places: partOf(places), coming: partOf(events), failed });
-  }, [read, key, shownKey, people, places.data, places.error, events.data, events.error]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [read, key, shownKey, people, places.data, places.error, events.data, events.error]);
 }
 
 /**

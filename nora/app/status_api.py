@@ -40,6 +40,7 @@ from nora.domain.source_health import (
     PartState,
     RecordedPart,
 )
+from nora.domain.values import now_utc
 from nora.platform.bridged import bridge_platforms
 from nora.web.v1 import CollectionRoute, SubCollectionRoute
 
@@ -152,7 +153,7 @@ class RecordedHealth:
         cannot be read."""
         parts = tuple(part for part in self.parts if part.id.startswith(_PLATFORM))
         found = await self.history.present(
-            parts, now_ms=_ms(_now_utc()), state_only=[part.id for part in parts])
+            parts, now_ms=_ms(now_utc()), state_only=[part.id for part in parts])
         return frozenset(
             part.id.removeprefix(_PLATFORM) for part in parts if found[part.id].state == "ok")
 
@@ -279,13 +280,9 @@ def _item(part: RecordedPart, now: PartNow, *, manages: bool) -> RecordedHealthP
     )
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def recorded_health_route(
     *, health: RecordedHealth, by_management: ByManagement,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[RecordedHealthPart]:
     """Declare `system` `health` for people, with each part's `interruptions`. Every caller who
     holds a management action anywhere gets the same answer, and everyone else the same lesser one

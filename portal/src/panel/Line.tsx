@@ -1,8 +1,8 @@
-import { Link } from "@tanstack/react-router";
 import { ChevronRight } from "lucide-react";
 import type { ReactNode } from "react";
 import { Item, ItemActions, ItemContent, ItemDescription, ItemMedia, ItemTitle } from "@portal/ui/item";
 import { has } from "./basics";
+import { PanelLink } from "./link";
 import { useOnward } from "./view";
 
 type Leads = { /** Where it leads. */ to: string; hash?: string; /** Whether that page is of what is chosen on this one, such as the group. */ within?: boolean } | { /** Opens what it is of, from below. */ onOpen: () => void } | { /** Of what there is no more to tell. */ to?: undefined; onOpen?: undefined };
@@ -13,7 +13,7 @@ export function Line({ name, id, mark, media, says, value, children, ...leads }:
     <Item className="cp-entry">
       {media && <ItemMedia>{media}</ItemMedia>}
       <ItemContent>
-        <ItemTitle>{at ? <Link to={at as never} {...onward} {...("within" in leads && leads.within && { search: true as never })} {...("hash" in leads && { hash: leads.hash })} className="cp-over" id={id}>{name}</Link> : opens ? <button type="button" className="cp-over" id={id} aria-haspopup="dialog" onClick={opens}>{name}</button> : <span id={id}>{name}</span>}{mark}</ItemTitle>
+        <ItemTitle>{at ? <PanelLink to={at} {...onward} {...("within" in leads && leads.within && { search: true })} {...("hash" in leads && { hash: leads.hash })} className="cp-over" id={id}>{name}</PanelLink> : opens ? <button type="button" className="cp-over" id={id} aria-haspopup="dialog" onClick={opens}>{name}</button> : <span id={id}>{name}</span>}{mark}</ItemTitle>
         {has(says) && <ItemDescription>{says}</ItemDescription>}
       </ItemContent>
       {(has(value) || children || at || opens) && <ItemActions>{has(value) && <span className="cp-worth">{value}</span>}{children}{(at || opens) && <ChevronRight className="i" aria-hidden="true" />}</ItemActions>}

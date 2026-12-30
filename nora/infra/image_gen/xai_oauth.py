@@ -23,10 +23,6 @@ XAI_OAUTH_ISSUER = "https://auth.x.ai"
 # Hermes' device-flow client (hermes_cli/auth.py) — verified live.
 XAI_OAUTH_CLIENT_ID = "b1a00492-073a-47ea-816f-4c329264a828"
 XAI_OAUTH_SCOPE = "openid profile email offline_access grok-cli:access api:access"
-XAI_OAUTH_DEVICE_CODE_URL = f"{XAI_OAUTH_ISSUER}/oauth2/device/code"
-# Discover the token endpoint because device polling uses the issuer's token URL and has no
-# fixed device-specific path.
-XAI_OAUTH_DISCOVERY_URL = f"{XAI_OAUTH_ISSUER}/.well-known/openid-configuration"
 XAI_OAUTH_TOKEN_URL = f"{XAI_OAUTH_ISSUER}/oauth2/token"
 # xAI access tokens are short-lived (~6h); refresh up to an hour early so an
 # idle gateway (30 min between calls) never hits an expired token (Hermes'

@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { RotateCcw } from "lucide-react";
 import { useState, type CSSProperties } from "react";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { t } from "../i18n";
@@ -39,7 +39,7 @@ export function Portrait() {
     // A read that is going on would put the old one back over the choice.
     await client.cancelQueries({ queryKey: q.people.queryKey });
     show(next);
-    let done: Done | undefined;
+    let done: Act | undefined;
     try {
       return (done = await submit("/v1/management/operations", who, { kind: "profile", look: next }));
     } finally {

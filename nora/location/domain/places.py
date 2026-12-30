@@ -1,6 +1,6 @@
 """The id a saved place has outside its provider."""
 
-from nora.domain.observations import object_handle
+from nora.domain.observation_render import object_handle
 
 
 def place_handle(circle_id: str, place_id: str) -> str:

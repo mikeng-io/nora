@@ -17,7 +17,7 @@ from nora.analytics.rollup import RollupConfig
 from nora.analytics.runner import RollupRunner, Subject
 from nora.analytics.units import PersonScope, UnitConfig, UnitRollups
 from nora.config import Config
-from nora.config_reload import FileReload, LivePolicy, ReloadFiles, RestartRequiredError
+from nora.config.reload import FileReload, LivePolicy, ReloadFiles, RestartRequiredError
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveMapping, LiveSequence
 from nora.domain.managed import Verdict

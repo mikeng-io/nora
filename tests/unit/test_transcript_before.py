@@ -14,6 +14,12 @@ from datetime import datetime, timedelta, timezone
 import pytest
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.toolkit.transcript import _before_bound
 from nora.agent.tools import build_tools
 from nora.domain.models import NormalizedMessage
@@ -54,12 +60,21 @@ async def _store(*stamped: tuple[int, str]) -> FakeRecordStore:
 def _transcript_read(persons, store):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
-        store=store, conversation_id=CONV, conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
-        question="what did we say yesterday", context_window=40,
-        clock=lambda: NOW,
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=store,
+                        conversation_id=CONV,
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=SinkSender(),
+                        metrics=Metrics(),
+                        room=room,
+                        question="what did we say yesterday",
+                        context_window=40,
+                    ),
+                    collaborators=ToolCollaborators(runtime=RuntimeDeps(clock=lambda: NOW)),
+                ),
+            )
     return {t.tool_name: t for t in tools}["transcript_read"]
 
 
@@ -237,11 +252,22 @@ async def test_leaving_before_out_reads_the_newest_rows_as_it_always_did(persons
 def _loader_with_rows(persons, store, on_rows):
     room = Room(platform="signal", conversation_id=CONV, roster_source=None, persons=persons)
     tools = build_tools(
-        store=store, conversation_id=CONV, conversation_type="group",
-        persons=persons, deliverer=SinkSender(),
-        metrics=Metrics(), room=room,
-        question="", context_window=40, clock=lambda: NOW, on_rows=on_rows,
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=store,
+                        conversation_id=CONV,
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=SinkSender(),
+                        metrics=Metrics(),
+                        room=room,
+                        question="",
+                        context_window=40,
+                        on_rows=on_rows,
+                    ),
+                    collaborators=ToolCollaborators(runtime=RuntimeDeps(clock=lambda: NOW)),
+                ),
+            )
     return {t.tool_name: t for t in tools}["transcript_read"]
 
 

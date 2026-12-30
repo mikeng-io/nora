@@ -59,7 +59,6 @@
 .cp-shares li > :first-child { overflow-wrap: anywhere; }
 .cp-shares[data-long] li { grid-template-columns: minmax(0, 1fr) 44px 60px; } .cp-shares[data-long] li > :first-child { grid-column: 1 / -1; } .cp-shares[data-long] b { grid-column: 2; text-align: right; } .cp-shares[data-long] i { grid-column: 1; grid-row: 2; align-self: center; }
 .cp-shares i { grid-column: 1 / -1; height: 6px; border-radius: 99px; background: linear-gradient(to right, var(--indigo) var(--of), var(--p6) 0); }
-.cp-is { display: flex; }
 .cp-do .cp-go { margin-left: 6px; font-size: inherit; }
 .cp-who { display: flex; align-items: center; gap: 12px; } .cp-who b { font-weight: 550; } .cp-who > span:last-child { display: grid; line-height: 1.35; }
 /* The name leads on, and so does the whole of its row. */

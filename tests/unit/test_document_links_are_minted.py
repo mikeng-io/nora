@@ -12,6 +12,10 @@ from __future__ import annotations
 from typing import Any
 
 from nora.agent.links import UNSAVED_DOCUMENT_NOTE, LinkCarry, own_document_link_pattern
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.engagement.stages import deliver
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
@@ -204,13 +208,24 @@ async def _tools_with(carrier: LinkCarry, service: Any = None) -> dict[str, Any]
     from tests.unit.test_document_tools import MILES, ROOM, _Persons, _Rows
 
     room = Room(
-        platform="signal", conversation_id=ROOM,
+        platform="signal",
+        conversation_id=ROOM,
         roster_source=FakeRosterSource(groups={ROOM: (frozenset({"miles"}),)}),
-        persons=_Persons(), tagger=MILES,
+        persons=_Persons(),
+        tagger=MILES,
     )
-    specs = ToolRegistry(documents=service or _service()).specs(
-        store=_Rows(), conversation_id=ROOM, conversation_type="group", persons=_Persons(),
-        deliverer=SinkSender(), metrics=Metrics(), room=room,
+    specs = ToolRegistry(
+        collaborators=ToolCollaborators(
+            conversation=ConversationDeps(documents=service or _service())
+        ),
+    ).specs(
+        store=_Rows(),
+        conversation_id=ROOM,
+        conversation_type="group",
+        persons=_Persons(),
+        deliverer=SinkSender(),
+        metrics=Metrics(),
+        room=room,
         links=carrier,
     )
     return {s.name: s.call for s in specs}

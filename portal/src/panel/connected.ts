@@ -6,7 +6,7 @@ import { q } from "../api/queries";
 import { useNow } from "../now";
 import { atPresent, type HealthPart, type Stand } from "../status/vitals";
 import type { useSetup } from "./pages";
-import { useSteady } from "./steady";
+import { useSteadyRead } from "./steady";
 import type { Word } from "./words";
 
 /** What each state of a connection comes to in the words of all pages, and what more there is to say of it where nothing beside it does. */
@@ -59,7 +59,7 @@ export const besideWays = (parts: HealthPart[], ways: Connection[]): HealthPart[
 export type Asking = Pick<ReturnType<typeof useSetup>, "setup" | "error" | "keys" | "everything">;
 /** Every connection by its own read. Where that is not theirs (`others`), or this Nora has none yet (`unserved`), it is those that how she is set up names, with neither accounts nor keys (`short`). `may`: whether they are theirs to see at all. */
 export function useConnections({ setup, error: fault, keys }: Asking, may = true) {
-  const asks = may && keys, { data, error, isFetched, dataUpdatedAt } = useSteady(useQuery({ ...panel.connections, enabled: asks })), without = asks && error instanceof Unserved;
+  const asks = may && keys, { data, error, isFetched, dataUpdatedAt } = useSteadyRead(useQuery({ ...panel.connections, enabled: asks })), without = asks && error instanceof Unserved;
   const others = may && !keys, unserved = without && !!setup, short = !!setup && (others || without);
   const health = useQuery({ ...q.health, enabled: may }).data, now = useNow(), parts = health ? atPresent(health, now) : [];
   const items = (!may ? [] : short ? setup.connections.map((c) => fromSetup(c, without)) : asks ? (data?.payload?.items.map((c) => ({ ...c, state: standing(c) })) ?? []) : []).map((c) => asHealth(c, parts));

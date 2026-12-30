@@ -16,7 +16,7 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from nora.config_api import AppConfig
+from nora.config.api import AppConfig
 from nora.domain.authentication import DiscordApplication
 from nora.domain.identity import Identifier
 from nora.domain.managed import (

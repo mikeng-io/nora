@@ -19,6 +19,7 @@ from nora.domain.authentication import (
 )
 from nora.domain.managed import Outcome, OutcomeStatus, Verdict, complete, denied, unavailable
 from nora.domain.managed_ports import BindingStore
+from nora.domain.values import now_utc
 from nora.people.app.account_session import open_for_account
 from nora.people.app.authentication import AccountSessions
 from nora.people.app.proof_records import claim_first, claim_id
@@ -31,10 +32,6 @@ log = logging.getLogger("nora.people.account_sign_in")
 _AWAY = timedelta(minutes=10)
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 class AccountSignIn:
     """Begin and finish a sign-in at one platform. Nothing is kept in between: `key` makes the
     state, the nonce and the proof key from the ceremony that only the asking tab holds, so any
@@ -43,7 +40,7 @@ class AccountSignIn:
     def __init__(
         self, *, provider: AccountProvider, method: AuthenticationMethod, key: bytes,
         bindings: BindingStore, opener: SessionOpener, account_sessions: AccountSessions,
-        clock: Callable[[], datetime] = _now_utc,
+        clock: Callable[[], datetime] = now_utc,
     ) -> None:
         if not key:
             raise ValueError("a ceremony needs a key")

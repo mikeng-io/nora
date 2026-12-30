@@ -20,7 +20,16 @@ from tests.integration.test_managed_presence import location as location
 
 def _tools(deps, route, *, nearby=None):
     sources = HkSources(nearby=nearby if nearby is not None else CannedNearbyParking())
-    specs = PLUGIN.tool_specs(replace(deps, route_source=route), sources)
+    specs = PLUGIN.tool_specs(
+        replace(
+            deps,
+            collaborators=replace(
+                deps.collaborators,
+                location=replace(deps.collaborators.location, route_source=route),
+            ),
+        ),
+        sources,
+    )
     return {spec.name: spec.call for spec in specs}
 
 
@@ -69,6 +78,16 @@ async def test_implicit_parking_uses_a_position_only_where_it_may_be_told(case, 
         (here, off, "unavailable", "can't use anyone's position"),
         (unread, lineage, "unavailable", "can't confirm who's here"),
     ):
-        tools = _tools(replace(location.deps, room=room, lineage=asked), CannedRouteSource())
+        tools = _tools(
+            replace(
+                location.deps,
+                turn=replace(location.deps.turn, room=room),
+                collaborators=replace(
+                    location.deps.collaborators,
+                    memory=replace(location.deps.collaborators.memory, lineage=asked),
+                ),
+            ),
+            CannedRouteSource(),
+        )
         told = await tools["parking_search"]()
         assert told["status"] == status and words in told["note"], told

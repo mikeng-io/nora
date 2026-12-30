@@ -15,10 +15,18 @@ from nora.agent.lineage import LineagePolicy
 from nora.agent.links import LinkCarry
 from nora.agent.room import Room as AgentRoom
 from nora.agent.surface import ToolScope
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    MemoryDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget, DeliveryStatus, PersonRef
-from nora.domain.observations import Observation, PollPayload, SourceScope, object_handle
+from nora.domain.observation_render import object_handle
+from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.ports import SendResult
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -68,12 +76,28 @@ def _deliverer(doctrine, bridge, *, platform="signal", store=None, permitted=Tru
 
 def _tools(deliverer, *, platform="signal", observations=None, kind="group") -> dict[str, Any]:
     tools = build_tools(
-        store=FakeRecordStore(), conversation_id="room-a", conversation_type=kind,
-        persons=PERSONS, deliverer=deliverer, metrics=Metrics(),
-        room=AgentRoom(platform=platform, conversation_id="room-a", roster_source=None,
-                       persons=PERSONS),
-        lineage=LineagePolicy(rooms=(), mode="off"),
-        observations=observations if observations is not None else FakeObservationStore())
+        deps=ToolDeps(
+            turn=TurnDeps(
+                store=FakeRecordStore(),
+                conversation_id="room-a",
+                conversation_type=kind,
+                persons=PERSONS,
+                deliverer=deliverer,
+                metrics=Metrics(),
+                room=AgentRoom(
+                    platform=platform, conversation_id="room-a", roster_source=None, persons=PERSONS
+                ),
+            ),
+            collaborators=ToolCollaborators(
+                memory=MemoryDeps(lineage=LineagePolicy(rooms=(), mode="off")),
+                conversation=ConversationDeps(
+                    observations=observations
+                    if observations is not None
+                    else FakeObservationStore()
+                ),
+            ),
+        ),
+    )
     return {t.tool_name: t for t in tools}
 
 

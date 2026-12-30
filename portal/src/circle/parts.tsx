@@ -1,6 +1,6 @@
 import { Bookmark, CalendarDays, ChevronLeft, House } from "lucide-react";
 import type { ReactNode } from "react";
-import type { MapPlace } from "../api/proposed";
+import type { MapPlace } from "../api/types";
 import { t, type MessageKey } from "../i18n";
 import { Waiting } from "../shell/states";
 import { useUnits, type Unit } from "../threads/data";

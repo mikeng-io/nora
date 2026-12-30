@@ -51,7 +51,7 @@ async function open(first: Recognition, replies: Reply[] = [], beliefs?: Schemas
     const { status, body } = replies.shift()!, response = new Response(null, { status });
     return Promise.resolve(status < 400 ? { data: body, response } : { error: body, response });
   }) as never);
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   document.body.append((box = document.createElement("div")));
   root = createRoot(box);

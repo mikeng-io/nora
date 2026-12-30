@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "@tanstack/react-router";
 import { ArrowRight, TriangleAlert } from "lucide-react";
 import { lazy } from "react";
 import type { Schemas } from "../api/client";
@@ -7,6 +6,7 @@ import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useNow } from "../now";
 import { Line, Lines, Wants } from "../panel/Line";
+import { PanelLink } from "../panel/link";
 import "../panel/lines.css";
 import { useOver } from "../panel/over";
 import { Late } from "../shell/Late";
@@ -41,7 +41,7 @@ function Parts({ read, barred }: { read: Schemas["health.list"]; barred: boolean
 /** One of them. For how long one was not well (`off`) is told by its days before, so of such a one they are read for its row already. `opens`: whether there is more to tell. `below`: whether how it is stands below its name. */
 function Part({ part, now, mend, opens, off = false, below }: { part: HealthPart; now: number; mend: Mend | null; opens: boolean; off?: boolean; below: boolean }) {
   const sheet = useOver({ only: part.id }), past = useQuery({ ...q.interruptions(part.id), enabled: opens && off }).data?.payload, means = meaning(part, !!mend), how = <As stand={standOf(part)}>{howLong(part, past, now)}</As>;
-  const again = mend && <Link to={mend.to as never} className="cp-go cp-mend">{mend.does}<ArrowRight className="i" aria-hidden="true" /></Link>;
+  const again = mend && <PanelLink to={mend.to} className="cp-go cp-mend">{mend.does}<ArrowRight className="i" aria-hidden="true" /></PanelLink>;
   return (
     <li data-part={part.id}>
       <Line {...(opens && { onOpen: () => sheet.to(part.id) })} media={<PartMark id={part.id} />} name={nameOf(part)} {...(below ? { says: <Wants is={how}>{means}</Wants> } : { says: means, value: how })} />

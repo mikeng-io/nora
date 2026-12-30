@@ -36,7 +36,7 @@ function useTicks(title: string | undefined, kept: Kept | undefined, groups: { t
   };
   const [ticked, setTicked] = useState(read);
   const turn = made.use();
-  useEffect(() => { if (key) setTicked(read()); }, [key, lines, turn]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (key) setTicked(read()); }, [key, lines, turn]);
   const lost = useRef(false);
   const flip = (i: number) => {
     const line = lines[i]!, on = !ticked.has(line);

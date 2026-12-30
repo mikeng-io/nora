@@ -3,17 +3,17 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, useLayoutEffect, useRef, useState } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { ProofAsked, withProof } from "./proof";
 
-let root: Root, box: HTMLElement, tries: number, end: Done | null, heard: string[];
+let root: Root, box: HTMLElement, tries: number, end: Act | null, heard: string[];
 /** A button that cannot be pressed again while its work goes on, and loses the keyboard by that as in a browser. */
 function Page() {
   const [busy, setBusy] = useState(false), it = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => { if (busy) it.current!.blur(); }, [busy]);
   const press = async () => {
     setBusy(true);
-    end = await withProof(async (): Promise<Done> => (tries++, { outcome: "denied", reason: "needs_proof", step: "second_factor", steps: ["passkey"] }));
+    end = await withProof(async (): Promise<Act> => (tries++, { outcome: "denied", reason: "needs_proof", step: "second_factor", steps: ["passkey"] }));
     setBusy(false);
   };
   return <div onKeyDown={(e) => void heard.push(e.key)}><button id="do" ref={it} disabled={busy} onClick={() => void press()}>Do it</button><ProofAsked /></div>;

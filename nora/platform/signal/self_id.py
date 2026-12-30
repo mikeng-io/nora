@@ -7,9 +7,8 @@ from __future__ import annotations
 import logging
 from typing import Any, Protocol
 
-import aiohttp
-
 from ...domain.identity import Identifier
+from .rpc import SignalRpcClient
 
 log = logging.getLogger("nora.signal.self_id")
 
@@ -38,29 +37,17 @@ class MetricsSink(Protocol):
 async def _rpc_batch(
     base_url: str,
     primary: str,
-    timeout: float,  # noqa: ASYNC109 -- caller budget; asyncio.timeout is Phase 6
+    timeout: float,  # noqa: ASYNC109 -- caller budget
 ) -> list[Any]:
     """Batch both identity sources into one request."""
-    payload = [
-        {
-            "jsonrpc": "2.0",
-            "id": _CONTACTS_ID,
-            "method": "listContacts",
-            "params": {"recipient": primary},
-        },
-        {
-            "jsonrpc": "2.0",
-            "id": _STATUS_ID,
-            "method": "getUserStatus",
-            "params": {"recipient": [primary]},
-        },
-    ]
-    url = f"{base_url.rstrip('/')}/api/v1/rpc"
-    async with aiohttp.ClientSession(
-        timeout=aiohttp.ClientTimeout(total=timeout)
-    ) as session, session.post(url, json=payload) as resp:
-        resp.raise_for_status()
-        body = await resp.json()
+    client = SignalRpcClient(base_url, timeout=timeout)
+    resp = await client.batch((
+        (_CONTACTS_ID, "listContacts", {"recipient": primary}),
+        (_STATUS_ID, "getUserStatus", {"recipient": [primary]}),
+    ))
+    if resp.status != 200:
+        raise RuntimeError(f"signal-cli RPC returned HTTP {resp.status}")
+    body = resp.payload
     # A daemon is free to answer a batch with a single object (e.g. one
     # top-level error); normalise so the caller has one shape to read.
     return body if isinstance(body, list) else [body]

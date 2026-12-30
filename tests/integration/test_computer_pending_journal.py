@@ -19,11 +19,8 @@ from pathlib import Path
 
 import pytest
 
-from nora.app.computer_queue import (
-    ComputerAdmission,
-    SegmentRegistry,
-    _persist_pending,
-)
+from nora.app.computer_queue import ComputerAdmission
+from nora.app.computer_registry import SegmentRegistry, _persist_pending
 from nora.domain.computer_tasks import ComputerTask
 from nora.testing import FakeComputerTaskStore, FakeStreamRedis
 

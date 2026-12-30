@@ -860,8 +860,7 @@ async def test_a_whole_server_that_was_never_read_is_unknown_not_empty(
 
 
 async def test_directory_threads_and_ttl_expiry():
-    """`parent_channel` answers thread→room from the same snapshot; a snapshot
-    past its TTL reads `None` — unavailable, never a stale half-answer."""
+    """A snapshot past its TTL reads `None` — unavailable, never a stale half-answer."""
     now = [1000.0]
     thread = "700000000000000201"
     said = SaidByPlatform(rooms_there=[PlatformRoomItem(
@@ -879,14 +878,10 @@ async def test_directory_threads_and_ttl_expiry():
     assert directory.guild_channels(guild_id=GUILD_ID) == {
         GUILD_CHAN_A: "general",
     }
-    assert directory.parent_channel(
-        channel_id="700000000000000201",
-    ) == GUILD_CHAN_A
     assert directory.stale is False
 
     now[0] += 31.0                       # past the TTL
     assert directory.guild_channels(guild_id=GUILD_ID) is None
-    assert directory.parent_channel(channel_id="700000000000000201") is None
     assert directory.stale is True
 
     now[0] += 1.0

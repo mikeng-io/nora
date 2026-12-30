@@ -16,6 +16,10 @@ two apart; the reason label can, and is asserted.
 # parameter is the standard idiom for sharing one; ruff reads the parameter as a
 # redefinition of the import. The alternative is duplicating `wiring`'s whole
 # Postgres/blob-store setup here, which would be a second thing to keep in step.
+from nora.agent.tool_deps import (
+    MediaDeps,
+    ToolCollaborators,
+)
 from nora.config import Config, MediaConfig
 from nora.infra.vision import DESCRIBE_PROMPTS, VisionResult
 from tests.media_fetch_helpers import (  # noqa: F401 — fixtures are used by name
@@ -202,7 +206,7 @@ def test_a_named_provider_whose_key_is_unset_is_not_built(monkeypatch):
     """Fail-closed at composition: a selected provider with no key is omitted so
     `VisionClient` answers unavailable instead of falling back to the default client."""
     from nora.app.composition_media import _direct_describer_clients
-    from nora.config_models import ProviderConfig
+    from nora.config.models import ProviderConfig
 
     providers = {
         "audio_ep": ProviderConfig(base_url="https://audio.invalid/v1", api_key_env="AUDIO_EP_KEY"),
@@ -232,8 +236,12 @@ def test_the_registry_hands_the_describers_to_the_tool():
     tool is three joints; this pins the one in the middle."""
     from nora.agent.registry import ToolRegistry
 
-    registry = ToolRegistry(describe_models={"image": "m/image", "audio": "m/audio"})
-    assert registry._describe_models == {"image": "m/image", "audio": "m/audio"}
+    registry = ToolRegistry(
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(describe_models={"image": "m/image", "audio": "m/audio"}),
+                ),
+            )
+    assert registry._deps.media.describe_models == {"image": "m/image", "audio": "m/audio"}
 
 
 def test_the_registry_hands_the_providers_to_the_tool():
@@ -242,10 +250,13 @@ def test_the_registry_hands_the_providers_to_the_tool():
     from nora.agent.registry import ToolRegistry
 
     registry = ToolRegistry(
-        describe_models={"video": "video-model"},
-        describe_providers={"video": "media_alt"},
+        collaborators=ToolCollaborators(
+            media=MediaDeps(
+                describe_models={"video": "video-model"}, describe_providers={"video": "media_alt"}
+            ),
+        ),
     )
-    assert registry._describe_providers == {"video": "media_alt"}
+    assert registry._deps.media.describe_providers == {"video": "media_alt"}
 
 
 def test_every_describable_modality_has_an_authored_prompt():

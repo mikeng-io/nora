@@ -1,5 +1,5 @@
 import { useEffect, type ComponentType } from "react";
-import type { Act, Done, ProofWay } from "../api/proposed";
+import type { Act, ProofWay } from "../api/types";
 import { undone } from "../gate/returned";
 import { store } from "./store";
 
@@ -37,7 +37,7 @@ const loaded = async () => {
 };
 
 /** Does what needs fresh proof. Where the last proof is missing or too old, the person is asked for it, and then it goes on by itself. */
-export async function withProof<D extends Done>(work: () => Promise<D>): Promise<D> {
+export async function withProof<D extends Act>(work: () => Promise<D>): Promise<D> {
   undone.set(false);
   // What was pressed cannot be pressed again while it is done, and loses the keyboard by that.
   const pressed = document.activeElement, whose = turn;

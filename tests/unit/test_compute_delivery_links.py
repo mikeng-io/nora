@@ -18,6 +18,10 @@ from pathlib import Path
 import pytest
 
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.app.compute_poller import ComputeJobPoller
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.models import PersonRef
@@ -68,7 +72,9 @@ async def _deliver(doctrine_store, persons, reply, document_ids, service):
     adapter = _FireAdapter()
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=Metrics(), adapter=adapter,
-        registry=ToolRegistry(documents=service),
+        registry=ToolRegistry(
+                    collaborators=ToolCollaborators(conversation=ConversationDeps(documents=service)),
+                ),
         runner=FakeAgentRunner([
             ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ]),

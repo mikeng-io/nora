@@ -10,7 +10,7 @@ from aiohttp import web
 
 from nora.app.cli import CliError
 from nora.app.set_up_cli import address, answers, print_link
-from nora.config_api import PublicDoorConfig
+from nora.config.api import PublicDoorConfig
 from tests.builders import override_config
 
 

@@ -18,7 +18,7 @@ set -euo pipefail
 TOPLEVEL="$(git rev-parse --show-toplevel)"
 CHECKER="$TOPLEVEL/scripts/check_commit_subject.py"
 SCANNER="$TOPLEVEL/scripts/pii_scan.py"
-for p in "$TOPLEVEL/scripts" "$SCANNER" "$TOPLEVEL/scripts/pii_cjk_fold.py" "$CHECKER"; do
+for p in "$TOPLEVEL/scripts" "$SCANNER" "$TOPLEVEL/scripts/pii" "$TOPLEVEL/scripts/pii"/* "$TOPLEVEL/scripts/pii_cjk_fold.py" "$CHECKER"; do
   if [ -L "$p" ]; then
     echo "pre-push: $p is a symlink - refusing to run a checker that may not be this repo's" >&2
     exit 1

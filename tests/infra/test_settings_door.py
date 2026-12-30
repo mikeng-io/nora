@@ -30,7 +30,7 @@ from nora.app.settings_api import (
 )
 from nora.app.settings_operations_api import setting_operations_route
 from nora.config import load
-from nora.config_settings import SETTINGS
+from nora.config.settings import SETTINGS
 from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay, decode_cursor
 from nora.domain.resource_registry import INSTANCE

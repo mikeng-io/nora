@@ -39,7 +39,7 @@ beforeEach(() => {
   vi.stubGlobal("IntersectionObserver", Watch);
   Object.assign(HTMLElement.prototype, { scrollTo: () => {}, scrollIntoView: () => {} });
   askAgain();
-  present({ person: people.you, operator: true });
+  present({ person: people.you });
   demo.answers.set("nothing");
   document.body.append((box = document.createElement("div")));
 });

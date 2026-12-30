@@ -132,20 +132,6 @@ async def person_caller(
         kinds=None if approval is None else approval.kinds)
 
 
-async def identify_person(
-    authorization: str | None,
-    *,
-    bindings: BindingStore,
-    sessions: SessionAuthority,
-) -> Caller | None:
-    """Identify an active canonical person from a bearer session credential."""
-    return await identify_person_token(
-        bearer_token(authorization),
-        bindings=bindings,
-        sessions=sessions,
-    )
-
-
 async def live_client_sign_ins(
     person_id: str, *, bindings: BindingStore, issuer: Issuer,
 ) -> tuple[Outcome, tuple[ClientSignIn, ...] | None]:

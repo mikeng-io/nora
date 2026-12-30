@@ -16,6 +16,10 @@ from strands.models.model import Model
 from nora.agent.dreamer import RegistryToolSource
 from nora.agent.factory import build_retry_policy
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
 from nora.app.agent_runner import LiveAgentRunner
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.social_actions import ActionFailureKind, ActionOutcome, WriteCap
@@ -175,7 +179,9 @@ class _World:
         self.now += timedelta(minutes=10)
         model = _Wake(decide)
         source = RegistryToolSource(
-            registry=ToolRegistry(social_actions=self.executor), store=None,
+            registry=ToolRegistry(
+                        collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=self.executor)),
+                    ), store=None,
             persons=self.scenario.persons, metrics=Metrics())
         waiting = tuple(s for s in await SqlGraphStimuli(self.scenario.engine).read(UNIT)
                         if s.kind != "intention_due" and s.graph_id not in self.reflected)

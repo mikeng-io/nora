@@ -11,7 +11,7 @@ from aiohttp.test_utils import TestServer
 from openai import AsyncOpenAI
 
 from nora.config import Config, ConfigError, load
-from nora.config_models import ProviderConfig, provider_for
+from nora.config.models import ProviderConfig, provider_for
 from nora.domain.media import MediaObject
 from nora.domain.owed_readings import OwedReading, Turn
 from nora.infra.vision import DESCRIBE_PROMPTS, MediaComprehender, VisionClient
@@ -20,7 +20,7 @@ from nora.infra.vision.preprocess import VideoCut, VideoWindow
 from nora.ingest.comprehension import FINAL_REASONS, MediaComprehension
 from nora.obs.metrics import Metrics
 from nora.testing.blobs import FakeBlobStore
-from nora.testing.fakes import FakeMediaObjectStore
+from nora.testing.media import FakeMediaObjectStore
 
 RED_PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="

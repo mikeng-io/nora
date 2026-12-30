@@ -12,10 +12,10 @@ from nora.platform.bridge.rehydrate import (
     observation_from_dict,
     observation_to_dict,
 )
+from nora.platform.discord.observation_parser import parse_discord_poll_definition
 from nora.platform.discord.parser import (
     parse_discord_edit,
     parse_discord_message,
-    parse_discord_poll_definition,
     parse_discord_reaction,
 )
 from nora.platform.telegram.parser import BotSelf, Captured, parse_update

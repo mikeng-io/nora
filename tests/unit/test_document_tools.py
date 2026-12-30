@@ -19,6 +19,10 @@ import pytest
 from nora.agent.egress import scan_identifiers, scan_reply
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.agent.toolkit.ports import DocumentPublisher
 from nora.app.documents_service import DocumentService
 from nora.domain.documents import handle_of
@@ -74,7 +78,9 @@ def _tools(
         persons=_Persons(),
         tagger=tagger,
     )
-    specs = ToolRegistry(documents=service).specs(
+    specs = ToolRegistry(
+                collaborators=ToolCollaborators(conversation=ConversationDeps(documents=service)),
+            ).specs(
         store=_Rows(),
         conversation_id=conversation_id,
         conversation_type="group",
@@ -520,7 +526,9 @@ def test_the_lifecycle_texts_never_route_a_remove_to_a_delete() -> None:
     import re
     from pathlib import Path
 
-    described = dict(ToolRegistry(documents=_service())._descriptions())["document_set_status"]
+    described = dict(ToolRegistry(
+                        collaborators=ToolCollaborators(conversation=ConversationDeps(documents=_service())),
+                    )._descriptions())["document_set_status"]
     skill = Path("nora/skills/document-creation/SKILL.md").read_text(encoding="utf-8")
     para = skill.split("## Archive, delete or restore with the tool", 1)[1].split("\n## ", 1)[0]
     for text in (described, para):

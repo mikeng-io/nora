@@ -166,9 +166,9 @@ warn_unused_ignores = true
 # imported module and inflate the count (see the issue).
 [[tool.mypy.overrides]]
 module = [
-    "nora.domain.*", "nora.config", "nora.config_cards", "nora.config_google_cloud", "nora.config_identity",
-    "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_settings", "nora.config_settings_words", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_custody", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+    "nora.domain.*", "nora.config", "nora.config.*",
+    "nora.clients", "nora.clients.*", "nora.calls", "nora.calls.*",
+    "nora.music", "nora.music.*",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
     "nora.skills.*", "nora.instructions.*", "nora.engagement.*", "nora.web.*",
@@ -231,7 +231,7 @@ name = "domain is framework-free"
 type = "forbidden"
 source_modules = [
     "nora.domain",
-    "nora.agenda.domain", "nora.calls.domain", "nora.computer.domain",
+    "nora.calls.domain", "nora.computer.domain",
     "nora.conversation.domain",
     "nora.documents.domain", "nora.location.domain", "nora.media.domain",
     "nora.memory.domain", "nora.music.domain", "nora.people.domain", "nora.social.domain",
@@ -263,23 +263,15 @@ allow_indirect_imports = "True"
 [[tool.importlinter.contracts]]
 name = "the analytics substrate serves no particular consumer"
 type = "forbidden"
-# DEC-115 / spec §1.1: the operator's constraint was that nora.analytics
-# serve neither the agent nor the app, but sit under both as a substrate.
-# A neutrality claim living only in a docstring is decoration — this is
-# what turns it into a build failure the first time it is violated.
-#
-# allow_indirect_imports = "True" is load-bearing for the same reason it is on
-# the evals contract below: nora.analytics.composition legitimately imports
-# nora.config (its own composition root reading its own config), and
-# nora.config in turn carries deliberate one-way, function-scoped validation
-# imports into nora.agent.tools and nora.engagement.context (see
-# nora/config.py's own comments on those imports — "safe from cycles" because
-# agent/engagement may never import config back). ForbiddenContract's default
-# walks the whole transitive chain, which would flag
-# `nora.analytics -> nora.config -> nora.agent.tools -> ... -> nora.doctrine.loader`
-# even though nora.analytics never writes that import itself. This contract is
-# only about nora.analytics's/nora.domain.mobility's own direct imports.
-source_modules = ["nora.analytics", "nora.domain.mobility", "nora.domain.mobility_forecast"]
+# nora.analytics serves neither agent nor app; keep it a substrate under both.
+# allow_indirect_imports checks only direct imports because nora.analytics.composition
+# imports nora.config, which holds one-way validation imports into nora.agent.
+source_modules = [
+    "nora.analytics",
+    "nora.domain.mobility",
+    "nora.domain.mobility_habits",
+    "nora.domain.mobility_place_forecast",
+]
 forbidden_modules = [
     "nora.agent", "nora.app", "nora.platform", "nora.tag",
     "nora.doctrine", "nora.ingest", "nora.engagement", "nora.skills",
@@ -330,14 +322,13 @@ type = "forbidden"
 source_modules = ["nora.documents.check"]
 forbidden_modules = [
     "nora.access", "nora.agent", "nora.analytics", "nora.app", "nora.clients",
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_settings", "nora.config_settings_words", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_custody", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+    "nora.config",
     "nora.doctrine", "nora.domain", "nora.prompts", "nora.engagement", "nora.infra",
     "nora.ingest", "nora.instructions", "nora.language", "nora.obs", "nora.persons",
     "nora.persons_file", "nora.platform",
     "nora.policy", "nora.presence", "nora.skills", "nora.subagent", "nora.subject", "nora.tag",
-    "nora.testing", "nora.web", "nora.config_reload", "nora.secret",
-    "nora.agenda", "nora.calls", "nora.computer", "nora.conversation", "nora.location",
+    "nora.testing", "nora.web", "nora.secret",
+    "nora.calls", "nora.computer", "nora.conversation", "nora.location",
     "nora.media", "nora.memory", "nora.music", "nora.people", "nora.social",
     "nora.subagents", "nora.voice",
 ]
@@ -358,12 +349,14 @@ source_modules = [
     "nora.infra", "nora.testing", "nora.ingest", "nora.engagement",
     "nora.skills", "nora.instructions", "nora.documents",
 ]
-forbidden_modules = [
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_settings", "nora.config_settings_words", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_custody", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
+forbidden_modules = ["nora.config"]
+# Pre-existing submodule imports kept explicit after moving nora/config_*.py into nora/config/.
+# graph_query_prepare is an operator command with its own `main` validating `[cognition.wake]`.
+ignore_imports = [
+    "nora.infra.sql.graph_query_prepare -> nora.config.wake",
+    "nora.platform.bridge.grants -> nora.config.reload",
+    "nora.platform.bridge.projection -> nora.config.reload",
 ]
-# An operator command with its own `main`: it validates the `[cognition.wake]` section it is given.
-ignore_imports = ["nora.infra.sql.graph_query_prepare -> nora.config_wake"]
 
 [[tool.importlinter.contracts]]
 name = "the nora package's own __init__ does not read config either"
@@ -376,10 +369,7 @@ type = "forbidden"
 # `as_packages = false` treats both sides as single literal modules instead of
 # packages, which sidesteps that overlap rule and actually checks nora/__init__.py.
 source_modules = ["nora"]
-forbidden_modules = [
-    "nora.config", "nora.config_google_cloud", "nora.config_identity", "nora.config_models", "nora.config_plugins", "nora.config_recognition", "nora.config_search", "nora.config_settings", "nora.config_settings_words", "nora.config_skills",
-    "nora.config_social_actions", "nora.config_wake", "nora.config_api", "nora.config_cards", "nora.config_custody", "nora.config_live_call", "nora.config_telegram", "nora.config_tracing", "nora.config_work_queue",
-]
+forbidden_modules = ["nora.config"]
 as_packages = false
 
 [[tool.importlinter.contracts]]
@@ -419,7 +409,6 @@ allow_indirect_imports = "True"
 name = "every area depends inward"
 type = "layers"
 containers = [
-    "nora.agenda",
     "nora.calls",
     "nora.computer",
     "nora.conversation",
@@ -434,14 +423,6 @@ containers = [
     "nora.voice",
 ]
 layers = ["wire", "adapters", "app", "domain"]
-
-[[tool.importlinter.contracts]]
-name = "nora.agenda is reachable only through its root"
-type = "protected"
-protected_modules = [
-    "nora.agenda.domain", "nora.agenda.app", "nora.agenda.adapters", "nora.agenda.wire",
-]
-allowed_importers = ["nora.agenda"]
 
 [[tool.importlinter.contracts]]
 name = "nora.calls is reachable only through its root"

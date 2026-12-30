@@ -1,5 +1,4 @@
 import { useQuery } from "@tanstack/react-query";
-import { Navigate } from "@tanstack/react-router";
 import { Check } from "lucide-react";
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "@portal/ui/button";
@@ -14,6 +13,7 @@ import { settle } from "../you/keyboard";
 import { useChange } from "./change";
 import { Box, Shown } from "./dash";
 import { DataTable, type Column } from "./DataTable";
+import { PanelNavigate } from "./link";
 import { priceName } from "./names";
 import { Head, Is, rate } from "./parts";
 import { WayBack } from "./WayBack";
@@ -55,7 +55,7 @@ export function PricePage({ model }: { model: string }) {
   const read = useQuery(panel.prices), items = read.data?.payload?.items ?? [], one = items.find((x) => priceName(x.id) === model);
   // The log knows a price by the name that it stands under, which may be no model of the list: that leads on to one that has it, and what is saved there goes to the name that is shown.
   const under = one ? undefined : items.find((x) => priceName(x.set_as) === model);
-  if (under) return <Navigate to={addressOfPrice(under.id) as never} replace />;
+  if (under) return <PanelNavigate to={addressOfPrice(under.id)} replace />;
   if (!one) return <><Back /><Head title={p("price.title")} /><Held read={read} what={p("read.prices")} many={3}>{() => <p className="soft">{p("price.unknown")}</p>}</Held></>;
   const { listed, price, own, set_as: as } = one, now = kindOf(one), asOf = Date.parse(read.data!.when);
   return (

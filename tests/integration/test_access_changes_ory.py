@@ -20,7 +20,7 @@ import aiohttp
 import pytest
 
 from nora.app.api import build_public_door, live_changes, public_routes
-from nora.config_identity import ManagedOryConfig
+from nora.config.identity import ManagedOryConfig
 from nora.domain.access_contract import (
     ANYONE,
     Action,

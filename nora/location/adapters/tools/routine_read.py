@@ -6,10 +6,8 @@ from types import SimpleNamespace
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from nora.domain.mobility_forecast import (
-    forecast_window,
-    time_forecast,
-)
+from nora.domain.mobility_habits import time_forecast
+from nora.domain.mobility_place_forecast import forecast_window
 from nora.location.adapters.tools.routine import (
     _make__routine_clock,
     _make__routine_live,

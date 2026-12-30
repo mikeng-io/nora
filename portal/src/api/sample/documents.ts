@@ -2,7 +2,7 @@
 // the stored form of today, as every document Nora has written is.
 import { WALK } from "../../circle/sampleCity";
 import type { Node, Root } from "../../blocks/blocks";
-import type { LngLat } from "../proposed";
+import type { LngLat } from "../types";
 import { at } from "./common";
 import { samplePlace } from "./days";
 import { mediaOf, type Picture } from "./pictures";

@@ -12,7 +12,7 @@ from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.app.wake_poller import wake_policy
 from nora.config import CognitionConfig
-from nora.config_wake import SourceWakeRuleConfig, WakeConfig
+from nora.config.wake import SourceWakeRuleConfig, WakeConfig
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
 from nora.memory.domain.wake import WakeClosed, WakeGroup

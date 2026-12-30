@@ -15,8 +15,9 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.otp import SqlOtpStore
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
-from nora.testing.fakes import FakeAdapter, FakeRecordStore
+from nora.testing.fakes import FakeAdapter
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.records import FakeRecordStore
 from tests.fakes import RequestThenSend
 from tests.test_doctrine_loader import write
 

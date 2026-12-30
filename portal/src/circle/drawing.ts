@@ -1,6 +1,6 @@
 // One frame of the page's moment on the map: the sun, the people, their routes, what is
 // planned, the places and the camera. It moves what React has drawn and draws no words itself.
-import type { LngLat, MapPlace } from "../api/proposed";
+import type { LngLat, MapPlace } from "../api/types";
 import type { City } from "../map/city";
 import { hex, personRgb } from "../map/gl";
 import type { Route } from "../map/routes";

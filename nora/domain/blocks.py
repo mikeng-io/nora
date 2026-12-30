@@ -7,7 +7,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, tzinfo
+from datetime import datetime
 from typing import Literal, Protocol, TypeVar, overload
 
 from nora.domain.block_types import BLOCK_TYPES
@@ -21,7 +21,7 @@ from nora.domain.blocks_declared import (
 )
 from nora.domain.composed import Composed, compose_body
 from nora.domain.external_files import render_file_links
-from nora.domain.prompt import age, escape, escape_attr, event_time, one_line
+from nora.domain.prompt import escape, escape_attr, event_time, one_line
 
 # Accessors let unrelated record types share rendering without requiring a common base.
 Row = TypeVar("Row")
@@ -29,30 +29,6 @@ Row = TypeVar("Row")
 # Scope describes what can change the bytes. Even a rarely edited room block would
 # fragment the shared prefix cache, so keep narrower scopes in the turn.
 BlockKey = Literal["global", "unit", "room", "person", "turn"]
-
-# Transcript indices limit replies to visible rows. Grounding uses persistent row IDs.
-# Bare IDs avoid adjacent bracketed fields.
-HandleStyle = Literal["none", "index", "row_id", "bare_id", "bullet"]
-
-# Use age for freshness and local clock or date for calendar comparisons.
-TimeStyle = Literal["none", "age", "clock", "datetime", "datetime_tz"]
-
-
-@dataclass(frozen=True)
-class RowStyle:
-    """Presentation options only. No style can bypass escaping or one-line
-    rendering."""
-
-    handle: HandleStyle = "none"
-    time: TimeStyle = "none"
-    #: `[Grant]` versus `Grant`. Brackets separate the name from a body that
-    #: begins with punctuation; the bare form reads better where a clock already
-    #: delimits the head of the line.
-    bracket_speaker: bool = False
-    #: What HER OWN rows are called. The tag prompt uses her display name so the
-    #: transcript and `message_to_consider sender=` agree; an own-sends block
-    #: uses "you" because the surrounding sentence is addressed to her.
-    self_name: str = ""
 
 
 # Drop empty blocks unless the prompt requires an explicit empty element, a
@@ -269,86 +245,6 @@ def plain_speaker_label(name: object) -> str:
     return one_line(name).translate({ord(c): None for c in _SPEAKER_DELIMITERS})
 
 
-def render_rows(
-    rows: Sequence[Row],
-    *,
-    style: RowStyle,
-    speaker: Callable[[Row], str],
-    body: Callable[[Row], str | None],
-    timestamp: Callable[[Row], int | None] = lambda _: None,
-    row_id: Callable[[Row], object] = lambda _: "",
-    is_self: Callable[[Row], bool] = lambda _: False,
-    reply_mark: Callable[[Row], str] = lambda _: "",
-    suffix: Callable[[Row], str] | None = None,
-    trailing: Callable[[Row], str] | None = None,
-    now: datetime | None = None,
-    tz: tzinfo | None = None,
-) -> str:
-    """Render one record per line. Collapse every accessor's output so no field can
-    introduce an apparent second record."""
-    out = []
-    for i, row in enumerate(rows, 1):
-        head = _handle(style.handle, index=i, row_id=row_id(row))
-        when = _when(style.time, timestamp(row), now=now, tz=tz)
-        who = style.self_name if (style.self_name and is_self(row)) else speaker(row)
-        # Collapse even pre-escaped reply markers. Escaping alone leaves line breaks
-        # intact.
-        who = speaker_label(who)
-        # The SEPARATOR is the renderer's, not the accessor's — `one_line`
-        # strips, so a caller carrying its own leading space would silently lose
-        # it. Same contract as `suffix` below, for the same reason.
-        mark = one_line(reply_mark(row))
-        if mark:
-            who += f" {mark}"
-        if suffix is not None:
-            # The suffix sits inside the speaker field. A colon in a room label could
-            # end it early.
-            tail = speaker_label(suffix(row))
-            if tail:
-                who += f" {tail}"
-        if style.bracket_speaker:
-            who = f"[{who}]"
-        # Render a shared file handle because the raw provider URL may contain a
-        # key-shaped ID.
-        text = render_file_links(body(row) or "")
-        # Collapse before escaping: a collapse after it can land inside an entity and emit `&am`.
-        line = f"{head}{when}{who}: {escape(one_line(text))}"
-        if trailing is not None:
-            # ESCAPED LIKE EVERY OTHER ACCESSOR: an accessor's output is
-            # caller-supplied text by contract, whatever today's caller hands it.
-            tail_text = escape(one_line(trailing(row)))
-            if tail_text:
-                line += f" {tail_text}"
-        out.append(line.lstrip() if not head else line)
-    return "\n".join(out)
-
-
-def _handle(style: HandleStyle, *, index: int, row_id: object) -> str:
-    if style == "index":
-        return f"#{index} "
-    if style == "row_id":
-        return f"[{row_id}] "
-    if style == "bare_id":
-        return f"{row_id} "
-    if style == "bullet":
-        return "- "
-    return ""
-
-
-def _when(style: TimeStyle, ts: int | None, *, now: datetime | None, tz: tzinfo | None) -> str:
-    """Omit missing time so no placeholder can be mistaken for evidence."""
-    if style == "none" or ts is None:
-        return ""
-    if style == "age":
-        return f"({age(ts, now or datetime.now().astimezone())}) "
-    moment = datetime.fromtimestamp(ts / 1000, tz=tz)
-    if style == "clock":
-        return f"[{moment:%H:%M}] "
-    if style == "datetime_tz":
-        return f"[{moment:%Y-%m-%d %a %H:%M %Z}] "
-    return f"[{moment:%Y-%m-%d %a %H:%M}] "
-
-
 def speaker_name(*candidates: object, unknown: str = "unknown") -> str:
     """Choose the first nonempty name after collapsing whitespace, falling back to
     unknown."""
@@ -508,20 +404,3 @@ def row_speaker(row: _Spoken) -> str:
     """Prefer the canonical name, then the profile name, then unknown. Never expose
     account IDs as speaker names."""
     return speaker_name(row.person_name, row.sender_name)
-
-
-def render_row_window(
-    rows: Sequence[Row],
-    *,
-    row_id: Callable[[Row], int],
-    attrs: Callable[[Row], Sequence[tuple[str, str | None]]],
-    body: Callable[[Row], str | None],
-    turn: Callable[[Row], str | None] = lambda _: None,
-) -> str:
-    """Render transcript windows with persistent row IDs so downstream citations
-    identify the recorded message."""
-    return render_elements(
-        rows, tag="m",
-        attrs=lambda row, _i: (("n", str(row_id(row))), *attrs(row), ("turn", turn(row))),
-        body=body,
-    )

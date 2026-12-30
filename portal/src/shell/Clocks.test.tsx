@@ -47,7 +47,7 @@ beforeEach(() => {
   localStorage.clear();
   setLanguage("en");
   askAgain();
-  present({ person: people.you, operator: true });
+  present({ person: people.you });
   document.body.append((box = document.createElement("div")));
 });
 afterEach(async () => {

@@ -1,7 +1,8 @@
+"""Platform and channel wiring steps for the composition root."""
+
 from __future__ import annotations
 
 import functools
-import importlib
 import logging
 from collections.abc import Callable, Mapping, Set
 from dataclasses import dataclass
@@ -9,6 +10,7 @@ from datetime import datetime
 from typing import Any
 
 import nora.memory as memory
+import nora.people as people_area
 from nora.agent.room import Room
 from nora.app.bridge_endpoints import bridge_endpoint, shared_by_bridges, unknown_to_bridges
 from nora.app.composition_helpers import _presence_reader
@@ -38,8 +40,6 @@ from nora.platform.registry import AdapterRegistry, AdapterRegistryError
 from nora.platform.signal.adapter import SignalAdapter
 from nora.platform.signal.roster import SignalRoster
 from nora.policy import Policy
-
-"""Platform and channel wiring steps for the composition root."""
 
 
 async def _presence_preflight(
@@ -158,7 +158,7 @@ def signal_link_consent(services: Any, delivery: Any) -> Any:
         return None
     from nora.platform.signal.consent import SignalLinkConsent
 
-    holder = importlib.import_module("nora.people").wire.holder_links(services)
+    holder = people_area.wire.holder_links(services)
 
     def build(account: str) -> Any:
         return SignalLinkConsent(

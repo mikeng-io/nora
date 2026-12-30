@@ -1,6 +1,6 @@
-import { Link } from "@tanstack/react-router";
 import { ArrowRight } from "lucide-react";
 import type { Step } from "../api/panel";
+import { PanelLink, panelLink } from "./link";
 import { Brought, OwnAccount } from "./OwnAccount";
 import { usePages } from "./pages";
 import { p } from "./words";
@@ -18,4 +18,4 @@ export default function FirstAccount({ none }: { none: boolean }) {
 }
 
 /** She has no account herself, so there is nobody to write to. */
-export const NoneYet = ({ may }: { may: boolean }) => <p className="note"><span>{p("own.noAccount")}{may && <> <Link className="cp-go" to={"/panel/set-up/account" as never}>{p("own.toAccount")}<ArrowRight className="i" aria-hidden="true" /></Link></>}</span></p>;
+export const NoneYet = ({ may }: { may: boolean }) => <p className="note"><span>{p("own.noAccount")}{may && <> <PanelLink className="cp-go" to={panelLink("set-up", "account")}>{p("own.toAccount")}<ArrowRight className="i" aria-hidden="true" /></PanelLink></>}</span></p>;

@@ -1,4 +1,4 @@
-"""Tier 4 forecasting and anomaly detection (`nora.domain.mobility_forecast`).
+"""Tier 4 forecasting and anomaly detection (`mobility_place_forecast`, `mobility_habits`).
 
 The operator's target question is time-anchored: «where will Grant be on
 Wednesday night?» — a frequency table over (hour-of-week, place), not a
@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 from nora.domain.mobility import Stay
-from nora.domain.mobility_forecast import (
+from nora.domain.mobility_place_forecast import (
     backtest_forecast,
     detect_stay_anomalies,
     forecast_window,
@@ -213,7 +213,7 @@ def test_not_at_home_at_the_hour_he_always_is_is_unusual():
 
 # ---- the movement model -------------------------------------
 
-from nora.domain.mobility_forecast import (  # noqa: E402
+from nora.domain.mobility_habits import (  # noqa: E402
     anchor_events,
     habits_of,
     time_forecast,
@@ -335,7 +335,7 @@ def test_a_repeated_trip_reports_what_it_actually_took():
 def test_the_arrival_backtest_beats_a_median_on_two_habits():
     """Two real habits (19:25 and ~23:45): a median band catches neither kind of
     night well; the habit windows catch both."""
-    from nora.domain.mobility_forecast import backtest_arrivals
+    from nora.domain.mobility_habits import backtest_arrivals
 
     stays = _wednesday_nights(10, late_weeks={1, 3, 5, 7, 9})
     result = backtest_arrivals(
@@ -521,7 +521,7 @@ def test_the_arrival_backtest_cannot_see_the_day_it_scores():
     """Early for four weeks, then late: the first late night must be a miss
     for both sides. Any leak of later weeks into the history turns it into a
     hit."""
-    from nora.domain.mobility_forecast import backtest_arrivals
+    from nora.domain.mobility_habits import backtest_arrivals
 
     stays = _wednesday_nights(8, late_weeks={4, 5, 6, 7})
     result = backtest_arrivals(

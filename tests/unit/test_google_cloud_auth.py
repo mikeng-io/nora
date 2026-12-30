@@ -175,7 +175,7 @@ def test_vertex_endpoint_url_rejects_malformed_location_project_or_model():
     regional = vertex_generate_content_url("example-proj", "us-central1", "gemini-3.8-flash-tts")
     assert regional.startswith("https://us-central1-aiplatform.googleapis.com/v1/projects/")
 
-    from nora.config_google_cloud import GoogleCloudConfig, VertexTtsConfig
+    from nora.config.google_cloud import GoogleCloudConfig, VertexTtsConfig
 
     assert GoogleCloudConfig(location="us").location == "us"
     assert VertexTtsConfig(location="eu").location == "eu"

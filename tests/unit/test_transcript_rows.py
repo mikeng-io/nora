@@ -1,22 +1,13 @@
-"""`nora.testing.fakes.transcript_rows` — the builder every corpus and harness
-seeds a window through.
+"""`nora.testing.records.transcript_rows` — the shared window builder.
 
-ONE property is pinned here: the builder can seed NORA'S OWN speech. A builder
-that hardcoded `is_nora` to `False` could not put her own earlier line in the
-window, and «have I already said this?» is a question a whole class of turns
-has to answer; a proactive duplicate is that question answered wrong, with her
-own raise sitting unattributed in the transcript.
-
-The flag and not a `sender_name` convention, because `nora.agent.prefill.
-_speaker` reads `is_nora` to attribute a row: a row that merely CARRIES the
-name "Nora" renders as an ordinary member who happens to be called that, which
-is a different input and the wrong one.
-"""
+Pins that the builder can seed Nora's own speech via `is_nora=True` (not merely
+a `sender_name`), because `nora.agent.prefill._speaker` attributes her lines on
+that flag."""
 
 from __future__ import annotations
 
 from nora.domain.models import DeliveryStatus
-from nora.testing.fakes import transcript_rows
+from nora.testing.records import transcript_rows
 
 
 def test_the_builder_can_seed_nora_s_own_speech() -> None:

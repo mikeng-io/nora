@@ -71,7 +71,13 @@ async def routing(case, location):
             routes_url=str(server.make_url("/routes")),
             resolver=PlaceResolver(api_key="generated-test-key",
                 search_url=str(server.make_url("/places")), timeout_seconds=60))
-        env.deps = replace(location.deps, route_source=source)
+        env.deps = replace(
+            location.deps,
+            collaborators=replace(
+                location.deps.collaborators,
+                location=replace(location.deps.collaborators.location, route_source=source),
+            ),
+        )
         env.tools = {tool.name: tool.call for tool in build(env.deps)}
         yield env
 
@@ -157,7 +163,14 @@ async def test_untrusted_room_with_outsider_never_receives_saved_coordinates(
     lineage = replace(lineage, rooms=rooms, _by_id={
         (facts.platform, facts.primary_id): facts for facts in rooms})
     tools = {tool.name: tool.call for tool in build(
-        replace(routing.deps, room=room, lineage=lineage, location_trusted=switched_on))}
+        replace(
+            routing.deps,
+            turn=replace(routing.deps.turn, room=room, location_trusted=switched_on),
+            collaborators=replace(
+                routing.deps.collaborators,
+                memory=replace(routing.deps.collaborators.memory, lineage=lineage),
+            ),
+        ))}
     result = await tools["route_search"](HOME, DEST)
     assert result["status"] == "ok", result
     assert _origin(routing) == _waypoint(step)

@@ -4,17 +4,16 @@ import { Braces, FastForward, Hourglass, Images, Languages, LogOut, Map as MapIc
 import { cn } from "cn";
 import { useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { ANSWERS, demo, NEXT, sampled } from "../api/demo";
-import { proposed } from "../api/proposed";
+import { answered, ANSWERS, demo, NEXT, sampled } from "../api/demo";
 import { LegalLinks } from "../gate/Legal";
 import { language, LANGUAGES, learn, setLanguage, t, type Language } from "../i18n";
 import { NightSwitch, ThemeSwitch } from "../shell/Schemes";
 import { Pane, Row } from "../shell/panes";
 import { Select } from "../shell/Select";
+import { Switch } from "../shell/Switch";
 import { moving, setMoving } from "../thread/pace";
 import { Notify } from "./Notify";
 import { Button, buttonVariants } from "@portal/ui/button";
-import { Switch } from "@portal/ui/switch";
 
 /** A link that looks like the set's button. By `cn`, or the border of every button, which is none, would win over this one's. */
 const LINK = cn(buttonVariants({ variant: "outline", size: "sm" }));
@@ -52,7 +51,7 @@ export function SettingsPage() {
           </Row>
           <Notify />
           <Row mark={<Wind className="i" aria-hidden="true" />} id="moving" name={t("settings.motion")} line={t("settings.motionNote")}>
-            <Switch nativeButton render={<button type="button" />} aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
+            <Switch aria-labelledby="moving" checked={drifts} onCheckedChange={setMoving} />
           </Row>
           <Row
             mark={<MapIcon className="i" aria-hidden="true" />} name={t("settings.map")}
@@ -95,13 +94,13 @@ function SampleControls() {
   const [theo, setTheo] = useState(false);
   const flip = (mark: ReactNode, name: string, line: string, on: boolean, turn: () => void, id: string) => (
     <Row mark={mark} id={id} name={name} line={line}>
-      <Switch nativeButton render={<button type="button" />} aria-labelledby={id} checked={on} onCheckedChange={turn} />
+      <Switch aria-labelledby={id} checked={on} onCheckedChange={turn} />
     </Row>
   );
   return (
     <Pane title={t("sample.title")} note={t("sample.lede")}>
       <Row mark={<Utensils className="i" aria-hidden="true" />} name={t("sample.theo")} line={t("sample.theoNote")}>
-        <Button variant="outline" size="sm" disabled={theo} onClick={() => (proposed.theoPicks(), setTheo(true))}>{theo ? t("sample.done") : t("sample.do")}</Button>
+        <Button variant="outline" size="sm" disabled={theo} onClick={() => { if (!demo.offline.get()) void import("../api/sample/proposed").then((m) => answered(() => m.sampleProposed.theoPicks())); setTheo(true); }}>{theo ? t("sample.done") : t("sample.do")}</Button>
       </Row>
       {flip(<RadioTower className="i" aria-hidden="true" />, t("sample.signal"), t("sample.signalNote"), lost, () => demo.signalLost.set(!lost), "s-sig")}
       {flip(<MapPinOff className="i" aria-hidden="true" />, t("sample.location"), t("sample.locationNote"), down, () => demo.locationDown.set(!down), "s-loc")}

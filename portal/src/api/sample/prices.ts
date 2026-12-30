@@ -2,7 +2,7 @@
 import { nowMs } from "../../now";
 import { calendarDay } from "../../time";
 import type { Price, Rates, SetPrice, SetRates, UnsetPrice } from "../panel";
-import type { Whole } from "../proposed";
+import type { Whole } from "../types";
 import { people } from "./common";
 import { record } from "./record";
 

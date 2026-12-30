@@ -9,7 +9,7 @@ from nora.agent import no_model
 from nora.app.given_keys import OutsideCustody
 from nora.app.known_services import answering_provider
 from nora.app.runtime import BackgroundTasks
-from nora.config_reload import POLL_SECONDS
+from nora.config.reload import POLL_SECONDS
 from nora.domain.connections import model_service
 from nora.domain.model_answers import ModelAnswers
 from nora.engagement.slots import ConversationSlots

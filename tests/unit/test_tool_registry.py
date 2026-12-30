@@ -17,6 +17,11 @@ from nora.agent.guards import Deliverer
 from nora.agent.mcp import McpToolGroup
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ComputerDeps,
+    ConversationDeps,
+    ToolCollaborators,
+)
 from nora.doctrine.loader import Doctrine
 from nora.domain.models import ConversationTarget
 from nora.obs.metrics import Metrics
@@ -76,7 +81,9 @@ def test_the_document_tools_are_offered_only_when_documents_are_wired():
     names = {"document_publish", "document_read", "document_set_status"}
     off = ToolRegistry()
     assert names.isdisjoint({t.tool_name for t in _built_tools(off, dream_adaptor="")})
-    on = ToolRegistry(documents=_DOCUMENTS)
+    on = ToolRegistry(
+            collaborators=ToolCollaborators(conversation=ConversationDeps(documents=_DOCUMENTS)),
+        )
     assert names <= {t.tool_name for t in _built_tools(on, dream_adaptor="")}
 
 
@@ -93,10 +100,14 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     """`[computer] enabled = false` (the shipped default) wires no runtime, so no turn carries a
     computer tool. Fully wired, `COMPUTER_TOOLS` are offered (deferred: shelf and catalogue);
     without a browser manager the browser verbs are withheld."""
+
     def catalogued(surface) -> set[str]:
         # `- name — ...` for a shelved tool, `* name — ...` for a resident one.
-        return {m.group(1) for line in surface.catalogue.splitlines()
-                if (m := re.match(r"[-*] (\w+) ", line))}
+        return {
+            m.group(1)
+            for line in surface.catalogue.splitlines()
+            if (m := re.match(r"[-*] (\w+) ", line))
+        }
 
     off = _surface(ToolRegistry(), defer=defer)
     assert COMPUTER_TOOLS.isdisjoint(off.admitted | catalogued(off))
@@ -104,19 +115,38 @@ def test_the_computer_tools_are_offered_only_when_a_computer_is_wired(defer):
     # A shared VM (`[computer]` on, `[computer.scoped]` off) has no queue and
     # no browser manager, so `web_browse`, `computer_capture` and
     # `computer_cancel` would only answer `unavailable` and stay withheld.
-    no_browser = _surface(ToolRegistry(
-        computer=FakeSandboxRuntime(), computer_sessions=FakeComputerSessionStore()), defer=defer)
+    no_browser = _surface(
+        ToolRegistry(
+            collaborators=ToolCollaborators(
+                computer=ComputerDeps(
+                    computer=FakeSandboxRuntime(), computer_sessions=FakeComputerSessionStore()
+                ),
+            ),
+        ),
+        defer=defer,
+    )
     assert no_browser.admitted >= COMPUTER_TOOLS - {
-        "web_browse", "computer_capture", "computer_cancel"}
+        "web_browse",
+        "computer_capture",
+        "computer_cancel",
+    }
     assert {"web_browse", "computer_capture", "computer_cancel"}.isdisjoint(
-        no_browser.admitted | catalogued(no_browser))
+        no_browser.admitted | catalogued(no_browser)
+    )
     # Scoped wiring (`[computer.scoped]`): the admission queue and the
     # browser manager are real, so capture and cancel are offered;
     # `web_browse` still waits on a BrowserRunner.
     scoped_registry = ToolRegistry(
-        computer=FakeSandboxRuntime(), browser=FakeBrowserRunner(),
-        computer_admission=object(), browser_manager=object(),
-        computer_sessions=FakeComputerSessionStore())
+        collaborators=ToolCollaborators(
+            computer=ComputerDeps(
+                computer=FakeSandboxRuntime(),
+                browser=FakeBrowserRunner(),
+                computer_admission=object(),
+                browser_manager=object(),
+                computer_sessions=FakeComputerSessionStore(),
+            ),
+        ),
+    )
     on = _surface(scoped_registry, defer=defer)
     assert on.admitted >= COMPUTER_TOOLS
     assert catalogued(on) >= COMPUTER_TOOLS

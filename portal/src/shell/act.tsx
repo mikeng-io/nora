@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { SignedOut } from "../api/client";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { t, type MessageKey } from "../i18n";
 import { askAgain, certain, session } from "./session";
 
@@ -8,15 +8,15 @@ const SAID = { denied: "act.refused", rejected: "act.refused", unavailable: "act
 
 /** Does what a person asked for, in their name, and says so when it was not done; one that got no answer may have been.
     `why` holds the page's own sentences, by the reason that Nora gives. */
-export function useAct(why: Partial<Record<string, MessageKey>> = {}): { act: (work: (person: string) => Promise<Done>) => Promise<boolean>; busy: boolean; failure: ReactNode; /** Lets go of what was said. */ forget: () => void } {
+export function useAct(why: Partial<Record<string, MessageKey>> = {}): { act: (work: (person: string) => Promise<Act>) => Promise<boolean>; busy: boolean; failure: ReactNode; /** Lets go of what was said. */ forget: () => void } {
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState<MessageKey | null>(null);
-  const act = async (work: (person: string) => Promise<Done>) => {
+  const act = async (work: (person: string) => Promise<Act>) => {
     setBusy(true);
     setFailed(null);
     const { person } = session.get();
     // Nothing is done in the name of somebody who may have left.
-    const { outcome, reason } = await certain().then((sure): Done | Promise<Done> => (sure && person ? work(person) : { outcome: "unavailable" })).catch((e): Done => {
+    const { outcome, reason } = await certain().then((sure): Act | Promise<Act> => (sure && person ? work(person) : { outcome: "unavailable" })).catch((e): Act => {
       if (e instanceof SignedOut) askAgain();
       return { outcome: "unavailable" };
     });

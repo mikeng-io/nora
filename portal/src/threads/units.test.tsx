@@ -51,7 +51,7 @@ beforeEach(() => {
   for (const seen of ["ResizeObserver", "IntersectionObserver"]) vi.stubGlobal(seen, class { observe() {} unobserve() {} disconnect() {} });
   vi.stubGlobal("EventSource", class { static CLOSED = 2; onmessage = (_: { data: string }) => {}; constructor() { stream = this; } close() {} });
   askAgain();
-  present({ person: people.you, operator: false });
+  present({ person: people.you });
   rooms = [HIKERS, FLAT];
   late = null;
   document.body.append((box = document.createElement("div")));
@@ -121,7 +121,7 @@ test("the group chosen on one page is the one every other shows for as long as t
   await sees(() => expect(chosen()).toBe("The flat"));
   const units = [{ id: "unit-sample", name: "" }, { id: "unit-flat", name: "" }];
   expect([pick(units, null, group.get())?.id, pick(units, "unit-sample", group.get())?.id, pick(units, "gone", "gone")?.id, pick([], null, null)]).toEqual(["unit-flat", "unit-sample", "unit-sample", undefined]);
-  await act(async () => present({ person: people.theo, operator: false }));
+  await act(async () => present({ person: people.theo }));
   expect(group.get()).toBeNull();
 });
 

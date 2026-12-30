@@ -19,7 +19,7 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from sqlalchemy import text
 
-from nora.app.computer_queue import SegmentRegistry
+from nora.app.computer_registry import SegmentRegistry
 from nora.app.startup import StartupError
 from nora.infra.blobs import RustfsBlobStore
 from nora.platform.bridge.contract import OwnAccountItem

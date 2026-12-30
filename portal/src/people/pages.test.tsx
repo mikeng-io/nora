@@ -33,7 +33,7 @@ async function open(page: "person" | "room", id: string, { real = false, waits =
   const m = await modules();
   if (real) vi.stubGlobal("fetch", (asked: Request) => m.sampleFetch(asked));
   before?.(m);
-  m.session.set({ ...m.session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  m.session.set({ ...m.session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   client = m.newCache();
   root = createRoot(box);
   /** The frame's read of where people are, without which nobody is anywhere. */
@@ -52,7 +52,6 @@ async function modules() {
     RoomPage: (await import("../rooms/RoomPage")).RoomPage,
     newCache: (await import("../api/cache")).newCache,
     session: (await import("../shell/session")).session,
-    proposed: (await import("../api/proposed")).proposed,
     demo: (await import("../api/demo")).demo,
     sampleFetch: (await import("../api/sample/fetch")).sampleFetch,
     useSignalRead: (await import("../circle/signal")).useSignalRead,

@@ -7,7 +7,7 @@ import pytest
 from nora.domain.identity import room_handle
 from nora.domain.lineage import UNRESOLVED
 from nora.memory import WakeClosed
-from nora.testing.fakes import FakeRosterSource
+from nora.testing.records import FakeRosterSource
 from tests.infra.test_retrieval_scope import AT, OTHER, OTHER_ROOM, PERSON, ROOM
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_wake_runner import (

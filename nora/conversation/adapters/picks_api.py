@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Annotated, Any, Literal, cast
 from uuid import UUID
 
@@ -21,12 +21,8 @@ from nora.domain.api import (
     Read,
     ReadRequest,
 )
+from nora.domain.values import now_utc
 from nora.web.v1 import OperationKindSpec, OperationRoute
-
-
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
 
 SUBJECT_MAX_LENGTH = 128
 
@@ -70,7 +66,7 @@ def _person(caller: Any) -> str:
 
 def pick_operations_route(
     *, picks: Picks, see: SeeOffer, access: DirectAccess, taken: bool,
-    clock: Callable[[], datetime] = _now_utc,
+    clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `pick` on `POST /v1/intake/operations` and its read-back. `see` answers whether
     the actor may see the offer's matter, `taken` whether a running Nora acts on picks."""

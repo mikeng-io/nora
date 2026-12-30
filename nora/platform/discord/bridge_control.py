@@ -343,10 +343,6 @@ class BridgeChannelDirectory:
     def listing_age(self, *, guild_id: str) -> float:
         return self._clock() - self._held[guild_id][0]
 
-    def parent_channel(self, *, channel_id: str) -> str | None:
-        return next((threads[channel_id] for guild_id, (_, _, threads, _) in self._held.items()
-                     if channel_id in threads and self._fresh(guild_id)), None)
-
 
 class BridgeDiscordAdapter(DegradeLatch):
     """Use shared bridge transport for text and add Discord-specific voice forwarding. Voice keeps

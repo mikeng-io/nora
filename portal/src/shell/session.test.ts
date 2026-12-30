@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from "vitest";
-import type { Me } from "../api/proposed";
+import type { Me } from "../api/types";
 
 const LAST = "nora/last";
 /** One open page: the same device, its own memory. */
@@ -11,7 +11,7 @@ async function page() {
   query.focusManager.subscribe(() => {});
   return { ...session, ...circle, now: session.session.get, writer: () => words.unsent.get().who, reads: () => query.onlineManager.isOnline() };
 }
-const me = (id: string): Me => ({ person: { id, name: id }, operator: false });
+const me = (id: string): Me => ({ person: { id, name: id } });
 /** Another page of the device says who is here, or that nobody is. */
 const elsewhere = (person: string | null, told = true) => {
   if (person === null) localStorage.removeItem(LAST);

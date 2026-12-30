@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@portal/ui/button";
 import { acted, api, read, SignedOut, type Schemas } from "../api/client";
 import { panel } from "../api/panel";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { q } from "../api/queries";
 import { t } from "../i18n";
 import { useOnlyHere } from "../shell/onlyHere";
@@ -20,7 +20,7 @@ type Seen = { state: State; rows?: string[]; away?: boolean };
 const LOOK_MS = 2_000, open = (state: State) => state === "asked" || state === "showing" || state === "joining";
 
 /** Asks for the code in this person's name. Nora answers that it waits, which is all that is wanted of her here. */
-async function ask(id: string, key: string, person: string): Promise<Done> {
+async function ask(id: string, key: string, person: string): Promise<Act> {
   const call = api.POST("/v1/management/operations", { params: { header: { "Nora-Person": person } }, body: { id, kind: "relink", subject: "whatsapp", key } });
   return (await call).data?.outcome === "pending" ? { outcome: "complete" } : acted(call as Parameters<typeof acted>[0]);
 }

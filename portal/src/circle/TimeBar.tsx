@@ -64,7 +64,7 @@ function Days({ week, reach, ahead }: { week: Week; reach: number | undefined; a
   const weekOf = (day: number) => Math.min(oldest, Math.max(0, Math.ceil((first - day) / WEEK)));
   const [back, setBack] = useState(() => weekOf(chosen));
   // A link may open a day long gone, and "now" is always in the first week.
-  useEffect(() => setBack(weekOf(chosen)), [chosen, first, oldest]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => setBack(weekOf(chosen)), [chosen, first, oldest]);
   const row = useRef<HTMLDivElement>(null), pressed = useRef(false);
   const turn = (by: number) => { pressed.current = true; setBack(back + by); };
   // An arrow goes with the last week it leads to, and the keyboard is handed to the other one.

@@ -17,6 +17,7 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.registry import ToolRegistry
+from nora.agent.tool_deps import MemoryDeps, ToolCollaborators
 from nora.app import fire as fire_module
 from nora.app.fire import FirePath, compute_occasion, proactive_occasion
 from nora.domain.compute import ComputeJob, ComputeJobState
@@ -39,7 +40,7 @@ from nora.testing import (
     InMemoryDecisionLogStore,
     ScriptedTurn,
 )
-from nora.testing.fakes import FakeRecordStore
+from nora.testing.records import FakeRecordStore
 from nora.testing.tag_traces import FakeTagTraceStore
 from tests.fakes import SkippedTime
 
@@ -1493,13 +1494,12 @@ async def test_proactive_event_offers_graph_reads_and_excludes_legacy_tools(
             destination=room, requester=MILES, text="dinner at 8", from_platform="discord",
         )
     calls: list[dict] = []
-    registry = ToolRegistry(
-        graph_retrieval=object(), engagement_graph_retrieval=object(), intention_admission=object(),
-    )
+    mem = MemoryDeps(graph_retrieval=object(), engagement_graph_retrieval=object(),
+                     intention_admission=object())
     path = _fire_path(
         doctrine_store=doctrine_store, persons=persons, metrics=metrics, policy=policy,
-        registry=registry, runner=FakeAgentRunner(_send_turns("Done."), on_call=calls.append),
-    )
+        registry=ToolRegistry(collaborators=ToolCollaborators(memory=mem)),
+        runner=FakeAgentRunner(_send_turns("Done."), on_call=calls.append))
 
     assert await path.speak(occasion) == "sent"
 

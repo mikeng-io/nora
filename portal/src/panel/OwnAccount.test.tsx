@@ -545,7 +545,7 @@ test("what is one person's is not told to the next, who may be here before the a
   await shown(CODE);
   const answers = held(), { session } = await import("../shell/session");
   await press(button("It's mine"));
-  await act(async () => session.set({ ...session.get(), person: "person-theo", me: { person: { id: "person-theo", name: "Theo" }, operator: false } }));
+  await act(async () => session.set({ ...session.get(), person: "person-theo", me: { person: { id: "person-theo", name: "Theo" } } }));
   await answers();
   expect([her.claimed?.platform, note().textContent]).toEqual(["signal", ""]);
 });
@@ -677,7 +677,7 @@ test("another open page goes on with it, and one of somebody else doesn't", asyn
   expect(localStorage.getItem(KEPT)).toBeNull();
   // Nor does this page know it any more, should the same person come back to it.
   const { session } = await import("../shell/session");
-  await act(async () => session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } }));
+  await act(async () => session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } }));
   expect([field(), button("I'm about to write to her")?.disabled]).toEqual([null, false]);
 });
 
@@ -707,7 +707,7 @@ async function you() {
   vi.stubEnv("VITE_NORA_DATA", "api");
   vi.stubGlobal("fetch", async (request: Request) => (await answer(new URL(request.url), request)) ?? (await import("../api/sample/fetch")).sampleFetch(request));
   const [{ Accounts }, { ProofAsked }, { session }] = await Promise.all([import("../you/Accounts"), import("../shell/proof"), import("../shell/session")]), client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), box = document.createElement("main");
-  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" }, operator: false } });
+  session.set({ ...session.get(), sure: true, person: "person-you", me: { person: { id: "person-you", name: "Ines" } } });
   document.body.append(box);
   root = createRoot(box);
   await act(async () => root!.render(<QueryClientProvider client={client}><Accounts /><ProofAsked /></QueryClientProvider>));

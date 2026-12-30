@@ -1,7 +1,7 @@
 import { act as settled } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test } from "vitest";
-import type { Done } from "../api/proposed";
+import type { Act } from "../api/types";
 import { useAct } from "./act";
 import { session } from "./session";
 
@@ -19,7 +19,7 @@ beforeEach(async () => {
 afterEach(() => settled(async () => root.unmount()));
 
 test("a refusal is said in the page's own sentence for its reason, and any other in the common one", async () => {
-  const said = async (done: Done) => { await settled(async () => void (await doing.act(async () => done))); return box.textContent; };
+  const said = async (done: Act) => { await settled(async () => void (await doing.act(async () => done))); return box.textContent; };
   expect(await said({ outcome: "rejected", reason: "list_full" })).toContain("The list is full");
   expect(await said({ outcome: "rejected", reason: "not_yours" })).toContain("That could not be done");
   expect(await said({ outcome: "incomplete" })).toContain("Only part of this was done");

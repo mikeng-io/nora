@@ -24,6 +24,11 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.subagent_desk import SubagentDesk
 from nora.agent.subagent_tools import NEVER, NOT_LOOKUPS, SubagentToolSource, granted_names
+from nora.agent.tool_deps import (
+    ConversationDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+)
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.documents_service import DocumentService
 from nora.domain.compute import ComputeJobState
@@ -121,7 +126,9 @@ class _Desk:
         self.desk = SubagentDesk(jobs=self.store, clock=lambda: self.now, documents=documents)
         if attach:
             self.desk.attach(self.worker)
-        self.registry = ToolRegistry(subagent=self.desk)
+        self.registry = ToolRegistry(
+            collaborators=ToolCollaborators(runtime=RuntimeDeps(subagent=self.desk))
+        )
 
     def tools(self, conversation_id: str = ROOM, **kw: Any) -> dict[str, Any]:
         return _specs(self.registry, conversation_id=conversation_id, **kw)
@@ -418,7 +425,12 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     ])
     backend = rig.backend(model)
     desk.attach(backend)
-    registry = ToolRegistry(subagent=desk, documents=service)
+    registry = ToolRegistry(
+                collaborators=ToolCollaborators(
+                    conversation=ConversationDeps(documents=service),
+                    runtime=RuntimeDeps(subagent=desk),
+                ),
+            )
 
     bind_tag_id("tag-e2e")
     started = await _specs(registry)["subagent_create"](**{**BRIEF, "inputs": []})
@@ -438,7 +450,9 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     reply = f"All done: {link}"
     path = _fire_path(
         doctrine_store=doctrine_store, persons=Persons(by_person={"miles": MILES}, index={}),
-        metrics=Metrics(), adapter=adapter, registry=ToolRegistry(documents=service),
+        metrics=Metrics(), adapter=adapter, registry=ToolRegistry(
+                                                        collaborators=ToolCollaborators(conversation=ConversationDeps(documents=service)),
+                                                    ),
         runner=FakeAgentRunner([
             ScriptedTurn(tool_calls=[("message_send", {"text": reply})], final_text=reply),
         ]),

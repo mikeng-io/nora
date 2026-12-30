@@ -1,6 +1,6 @@
 // What takes place, as a thread tells of it: when, where, who asked for it, and what those who were asked said.
 import type { Schemas, ThreadItem } from "../api/client";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { calendar } from "../time";
 import { called } from "./called";
 

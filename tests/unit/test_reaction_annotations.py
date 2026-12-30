@@ -11,6 +11,12 @@ from datetime import UTC, datetime
 from types import SimpleNamespace
 
 from nora.agent.prefill import render_transcript
+from nora.agent.tool_deps import (
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.toolkit.transcript import _transcript_messages
 from nora.domain.models import (
     REACTION_PAIRS_MAX,
@@ -378,29 +384,52 @@ async def test_the_tool_result_note_explains_the_counts_are_recorded_only(tmp_pa
     (tmp_path / "identity.toml").write_text("")
     persons = load_persons(tmp_path / "identity.toml")
     store = FakeRecordStore()
-    mid = await store.append(message=NormalizedMessage(
-        platform="signal", conversation_id="g1", conversation_type="group",
-        sender_id="+852111", sender_name="Miles", timestamp=1, body="hi", raw={},
-    ))
+    mid = await store.append(
+        message=NormalizedMessage(
+            platform="signal",
+            conversation_id="g1",
+            conversation_type="group",
+            sender_id="+852111",
+            sender_name="Miles",
+            timestamp=1,
+            body="hi",
+            raw={},
+        )
+    )
     await store.append_reaction(
-        message_id=mid, message=_touch(emoji="👍", ts=5), person_id="p2",
+        message_id=mid,
+        message=_touch(emoji="👍", ts=5),
+        person_id="p2",
     )
     tools = {
-        t.tool_name: t for t in build_tools(
-            store=store, conversation_id="g1", conversation_type="group",
-            persons=persons, deliverer=SinkSender(),
-            metrics=Metrics(),
-            room=AgentRoom(
-                platform="signal", conversation_id="g1",
-                roster_source=None, persons=persons,
+        t.tool_name: t
+        for t in build_tools(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=store,
+                    conversation_id="g1",
+                    conversation_type="group",
+                    persons=persons,
+                    deliverer=SinkSender(),
+                    metrics=Metrics(),
+                    room=AgentRoom(
+                        platform="signal",
+                        conversation_id="g1",
+                        roster_source=None,
+                        persons=persons,
+                    ),
+                ),
+                collaborators=ToolCollaborators(runtime=RuntimeDeps(clock=lambda: NOW)),
             ),
-            clock=lambda: NOW,
         )
     }
-    events = [e async for e in tools["transcript_read"].stream(
-        {"toolUseId": "t1", "name": "transcript_read", "input": {}},
-        {"agent": None},
-    )]
+    events = [
+        e
+        async for e in tools["transcript_read"].stream(
+            {"toolUseId": "t1", "name": "transcript_read", "input": {}},
+            {"agent": None},
+        )
+    ]
     answer = json.loads(events[-1].tool_result["content"][0]["text"])
     assert answer["messages"][0]["reactions"] == {"👍": 1}
     assert "recorded changes" in answer["note"]

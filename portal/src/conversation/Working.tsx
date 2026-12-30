@@ -24,7 +24,7 @@ function lie(step: Step, u: number, i: number, s: number): [number, number] {
 /** How long a step stands at the least, so that it can be read. */
 const LEAST = 700;
 /** Of the steps that come and go sooner, only the last is shown. A word is never held over to another message. */
-function useSteady({ step, of }: Doing): Step {
+function usePacedStep({ step, of }: Doing): Step {
   const now = () => ({ step, of, at: performance.now() });
   const [shown, show] = useState(now);
   if (shown.of !== of) show(now);
@@ -32,7 +32,7 @@ function useSteady({ step, of }: Doing): Step {
     if (step === shown.step) return;
     const timer = setTimeout(() => show(now), Math.max(0, shown.at + LEAST - performance.now()));
     return () => clearTimeout(timer);
-  }, [step, of, shown]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [step, of, shown]);
   return shown.step;
 }
 
@@ -44,7 +44,7 @@ function inWords(text: string): [word: string, from: number][] {
 
 /** What she is doing about what was said, before her words are there: her thread at work, and the step in words. */
 export function Working(told: Doing) {
-  const step = useSteady(told);
+  const step = usePacedStep(told);
   const canvas = useRef<HTMLCanvasElement>(null);
   const doing = useRef(step);
   const show = useRef(() => {});

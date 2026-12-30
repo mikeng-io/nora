@@ -12,7 +12,7 @@ import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.live import LiveSet
-from nora.domain.rollup import SocialInput
+from nora.domain.rollup_unit import SocialInput
 from nora.domain.social_consent import SocialOff, known_off, withheld
 from nora.domain.social_stream import RecordedItem, has_read
 from nora.infra.sql.item_registration import SqlItemRegistration

@@ -8,6 +8,13 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    MediaDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tool_specs
 from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.media_join import MediaJoin
@@ -72,12 +79,33 @@ def _tools(persons, record_store, index, blobs, vision, room_id):
     metrics = Metrics()
     join = MediaJoin(store=index, screen=lambda _: None, metrics=metrics)
     room = Room(platform="signal", conversation_id=room_id, roster_source=None, persons=persons)
-    return {spec.name: spec.call for spec in build_tool_specs(
-        store=record_store, conversation_id=room_id, conversation_type="group", persons=persons,
-        deliverer=SinkSender(), metrics=metrics, room=room,
-        media_join=join, media_store=index, blob_store=blobs, supplied_unit=_ROOMS[room_id],
-        clock=lambda: transcript.NOW, vision_source=vision, describe_models={"image": "test"},
-    )}
+    return {
+        spec.name: spec.call
+        for spec in build_tool_specs(
+            deps=ToolDeps(
+                turn=TurnDeps(
+                    store=record_store,
+                    conversation_id=room_id,
+                    conversation_type="group",
+                    persons=persons,
+                    deliverer=SinkSender(),
+                    metrics=metrics,
+                    room=room,
+                    supplied_unit=_ROOMS[room_id],
+                ),
+                collaborators=ToolCollaborators(
+                    media=MediaDeps(
+                        media_join=join,
+                        media_store=index,
+                        blob_store=blobs,
+                        vision_source=vision,
+                        describe_models={"image": "test"},
+                    ),
+                    runtime=RuntimeDeps(clock=lambda: transcript.NOW),
+                ),
+            ),
+        )
+    }
 
 
 @pytest.mark.parametrize("mode", ["live", "restored"])

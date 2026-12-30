@@ -3,7 +3,7 @@ import { KeyRound, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { flushSync } from "react-dom";
 import { api, needsProof, SignedOut, type Schemas } from "../api/client";
-import type { Act } from "../api/proposed";
+import type { Act } from "../api/types";
 import { q } from "../api/queries";
 import { submit } from "../api/submit";
 import { AppCode } from "../gate/AppCode";

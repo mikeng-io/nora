@@ -18,6 +18,10 @@ from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
 from nora.agent.egress import scan_identifiers
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    ToolDeps,
+    TurnDeps,
+)
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.models import ConversationTarget, DeliveryStatus, TranscriptRow
@@ -136,11 +140,20 @@ def wiring(tmp_path, restore_logging):
         persons=persons, self_ids=NORA,
     )
     tools = build_tools(
-        store=_Store(), conversation_id=GROUP, conversation_type="group",
-        persons=persons,
-        deliverer=deliverer, metrics=metrics, room=room, question="邊個係阿豹",
-        context_window=40,
-    )
+                deps=ToolDeps(
+                    turn=TurnDeps(
+                        store=_Store(),
+                        conversation_id=GROUP,
+                        conversation_type="group",
+                        persons=persons,
+                        deliverer=deliverer,
+                        metrics=metrics,
+                        room=room,
+                        question="邊個係阿豹",
+                        context_window=40,
+                    ),
+                ),
+            )
     return {"tools": {t.tool_name: t for t in tools}, "log": log, "metrics": metrics,
             "sink": sink}
 

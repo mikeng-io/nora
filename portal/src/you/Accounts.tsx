@@ -4,7 +4,7 @@ import { lazy, Suspense, useEffect, useId, useReducer, useRef, useState } from "
 import { flushSync } from "react-dom";
 import { Unserved, type Schemas } from "../api/client";
 import { q } from "../api/queries";
-import type { Act } from "../api/proposed";
+import type { Act } from "../api/types";
 import { submit } from "../api/submit";
 import { holdsText, unsent } from "../conversation/unsent";
 import { Brand } from "../gate/Brand";

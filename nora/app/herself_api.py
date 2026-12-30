@@ -11,7 +11,7 @@ import logging
 import unicodedata
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -40,6 +40,7 @@ from nora.domain.api import (
     ScopeKind,
 )
 from nora.domain.prompt import undash
+from nora.domain.values import now_utc
 from nora.skills.loader import Skill, SkillStore
 from nora.web.v1 import CollectionRoute
 
@@ -260,10 +261,6 @@ def _spoken(name: str) -> str:
     return name.replace("-", " ").replace("_", " ").capitalize()
 
 
-def _now_utc() -> datetime:
-    return datetime.now(UTC)
-
-
 def _unavailable(source: str, observed_at: datetime, exc: Exception) -> Read[Any]:
     log.error("%s unavailable: %s", source, type(exc).__name__)  # the text may quote a row
     return Read(outcome=ReadOutcome.UNAVAILABLE, payload=None, observed_at=observed_at,
@@ -271,7 +268,7 @@ def _unavailable(source: str, observed_at: datetime, exc: Exception) -> Read[Any
 
 
 def system_tools_route(
-    *, herself: Herself, clock: Callable[[], datetime] = _now_utc,
+    *, herself: Herself, clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[SystemTool]:
     """Declare `system` `tools`: the same answer for everyone signed in."""
 
@@ -297,7 +294,7 @@ def system_tools_route(
 
 
 def system_skills_route(
-    *, herself: Herself, learned: LearnedShown, clock: Callable[[], datetime] = _now_utc,
+    *, herself: Herself, learned: LearnedShown, clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[SystemSkill]:
     """Declare `system` `skills`: the authored ones for everyone signed in, and with a unit the
     ones learned there that this person may see. One needing a tool that is off is not listed, as

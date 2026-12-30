@@ -18,7 +18,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from nora.app.composition_stores import identity_backend
-from nora.config_identity import IdentityBackendConfig, ManagedOryConfig
+from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.obs.metrics import Metrics
 from nora.policy import load_policy
 from tests.builders import override_config

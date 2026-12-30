@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
-import type { LngLat } from "../api/proposed";
+import type { LngLat } from "../api/types";
 import { CityPicture, type Spot } from "../circle/CityPicture";
 import { t } from "../i18n";
 import { extent, type Extent } from "../map/extent";

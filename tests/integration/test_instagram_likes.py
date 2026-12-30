@@ -17,7 +17,11 @@ from aiohttp.test_utils import TestServer
 
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
-from nora.config_social_actions import SocialActionsConfig
+from nora.agent.tool_deps import (
+    SocialWebDeps,
+    ToolCollaborators,
+)
+from nora.config.social import SocialActionsConfig
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.social_actions import ResolvedSocialItem
 from nora.infra.social.write_backend import InstagramSessionWriteBackend
@@ -114,7 +118,9 @@ class _Nora:
         self.passes += 1
         proactive = said is None
         full = f"instagram:{_ROOM}"
-        surface = ToolRegistry(social_actions=self.wired).surface(
+        surface = ToolRegistry(
+                    collaborators=ToolCollaborators(social_web=SocialWebDeps(social_actions=self.wired)),
+                ).surface(
             store=None, conversation_id=_ROOM, conversation_type="group", persons=self.people,
             deliverer=None, metrics=Metrics(), fire_turn=proactive,
             room=Room(platform="instagram", conversation_id=_ROOM, roster_source=None,
