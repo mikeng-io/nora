@@ -267,7 +267,7 @@ async def test_a_page_says_that_a_list_was_not_read(fault, monkeypatch) -> None:
         return replace(await read(self, unit), **{fault: True})
 
     monkeypatch.setattr(LineagePolicy, "read_unit", failing)
-    assert (await Readers(asked.access, asked._lineage).clearance_of(ANNA, UNIT))[1].unread
+    assert (await Readers(asked.access, asked._lineage).clearance_of(ANNA, UNIT))[1].location_unread
 
 
 @pytest.mark.parametrize("source", ["claim", "edge", "presence_stays"])
@@ -353,7 +353,7 @@ async def test_a_room_open_to_anyone_is_told_by_its_switch() -> None:
 
 
 @pytest.mark.parametrize(("fault", "unread"), [
-    ({}, False), ({"unknown_members": True}, True), ({"circles_unread": True}, True),
+    ({}, False), ({"unknown_members": True}, True), ({"circles_unread": True}, False),
     ({"live": None}, True), ({"live": LiveRoom(frozenset({ANNA}), available=False)}, True),
     ({"live": LiveRoom(frozenset({ANNA}), degraded=True)}, True),
     ({"live": LiveRoom(frozenset())}, True), ({"live": LiveRoom(frozenset(), unnamed=2)}, False),
@@ -367,6 +367,23 @@ def test_a_clearance_says_that_a_list_it_rests_on_was_not_read(fault, unread) ->
     assert for_room(target).unread is unread
     assert for_oneself(target, ANNA, frozenset()).unread is (unread and "live" not in fault)
     assert target.with_live(target.live).circles_unread is target.circles_unread
+    for given in (for_room(target), for_oneself(target, ANNA, frozenset())):
+        assert (given.could_tell is not None) is target.circles_unread
+        assert given.location_unread is (given.unread or target.circles_unread)
+
+
+@pytest.mark.parametrize(("origin", "about", "unsure"), [
+    (None, (BEN,), True), (F, (BEN,), True), (G, (BEN,), False), (None, (DORA,), False),
+], ids=["of who is there", "told there", "told where Carl is not", "of who is not there"])
+def test_what_is_closed_whoever_shares_is_not_unsure(origin, about, unsure) -> None:
+    friends = RoomFacts("signal", frozenset({FRIENDS}), UNIT, frozenset({ANNA, BEN, CARL}),
+                        primary_id=FRIENDS, location=True)
+    target = RenderRoom(RoomFacts("", frozenset(), UNIT, frozenset()), rooms=(friends,), links=())
+    raw = _whereabouts(*about).to_json()
+    for unread in (True, False):
+        given = for_oneself(replace(target, circles_unread=unread), CARL, frozenset())
+        assert not given.permits(raw, origin=origin, source="claim")
+        assert given.unsure(raw, origin=origin, source="claim") is (unread and unsure)
 
 
 async def test_only_who_shares_it_and_is_there_is_located() -> None:
