@@ -403,6 +403,15 @@ def test_what_is_closed_whoever_shares_is_not_unsure(origin, about, unsure) -> N
         assert given.unsure(raw, origin=origin, source="claim") is (unread and unsure)
 
 
+@pytest.mark.parametrize("there", [{ANNA}, set()], ids=["somebody known", "strangers alone"])
+def test_a_saved_place_is_unsure_only_where_somebody_known_could_tell_where_they_are(there) -> None:
+    here = RoomFacts("signal", frozenset({FRIENDS}), UNIT, None, primary_id=FRIENDS, location=True,
+                     present=frozenset(there), unnamed=True)
+    given = for_room(RenderRoom(here, rooms=(here,), links=(), circles_unread=True,
+                                live=LiveRoom(frozenset(there), unnamed=1)))
+    assert given.unsure(None, origin=None, source="presence_places") is bool(there)
+
+
 async def test_only_who_shares_it_and_is_there_is_located() -> None:
     """Whom somebody shares with elsewhere says nothing of who may hear it here."""
     on = {"on": {FRIENDS}, "circles": SHARING}
