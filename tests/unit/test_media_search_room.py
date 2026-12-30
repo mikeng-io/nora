@@ -15,9 +15,11 @@ from datetime import UTC, datetime
 
 import pytest
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tool_deps import (
     MediaDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
     ToolDeps,
@@ -28,6 +30,7 @@ from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.models import NormalizedMessage
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from nora.policy import Conversation, Policy
 from nora.testing import FakeMediaObjectStore, FakeRecordStore, FakeRosterSource
 
 NOW = datetime(2026, 10, 1, 12, 0, tzinfo=UTC)
@@ -53,17 +56,27 @@ def world():
     return {"store": FakeRecordStore(), "media": FakeMediaObjectStore()}
 
 
+def _two_rooms() -> MemoryDeps:
+    """Both rooms are the same person's, so what was made in one may be shown in the other."""
+    rooms = tuple(Conversation("signal", frozenset({key}), frozenset({"p"}), primary_id=key,
+                               unit="unit") for key in (ROOM_A, ROOM_B))
+    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms}, _primary="unit")
+    return MemoryDeps(lineage=LineagePolicy.from_policy(policy))
+
+
 def _tool(persons, world, room_id: str = ROOM_B, platform: str = "signal"):
+    there = {room_id: (frozenset({"+10000000001"}),)}
     specs = build_tool_specs(
         deps=ToolDeps(
             turn=TurnDeps(
                 store=world["store"], conversation_id=room_id, conversation_type="group",
                 persons=persons, deliverer=None, metrics=Metrics(),
                 room=Room(platform=platform, conversation_id=room_id,
-                          roster_source=FakeRosterSource(groups={}), persons=persons),
+                          roster_source=FakeRosterSource(groups=there), persons=persons),
             ),
             collaborators=ToolCollaborators(
                 media=MediaDeps(media_store=world["media"]),
+                memory=_two_rooms(),
                 runtime=RuntimeDeps(clock=lambda: NOW),
             ),
         ),
@@ -177,7 +190,8 @@ async def test_the_library_scope_honours_days(persons, world):
     _read(world, OWN, title="old card", description="a card", source="generated")
     world["media"].objs[OWN] = MediaObject(
         sha256=OWN, media_type="image/png", size=4, source="generated",
-        description="a card", provenance={}, created_at_ms=NOW_MS - 10 * DAY)
+        description="a card", provenance={"platform": "signal", "conversation_id": ROOM_B},
+        created_at_ms=NOW_MS - 10 * DAY)
     out = await _tool(persons, world)(query="card", days=3)
     assert out["results"] == []
     out = await _tool(persons, world)(query="card", days=30)

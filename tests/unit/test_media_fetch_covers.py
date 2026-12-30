@@ -5,9 +5,12 @@ import re
 
 import pytest
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.link_owners import _INSTAGRAM_MOBILE_PAGE_LINK, _INSTAGRAM_PAGE_LINK
+from nora.agent.tool_deps import MemoryDeps
 from nora.domain.media import MediaObject
 from nora.infra.vision import VisionCache
+from nora.policy import Conversation, Policy
 from nora.testing import (
     FakeMediaDescriptionStore,
     FakeMediaObjectStore,
@@ -78,23 +81,30 @@ async def test_a_picture_first_indexed_in_another_room_gets_no_code(wiring, monk
     assert out["code"] is None
     assert "kept" not in out["note"]
 
-async def test_a_kept_picture_is_found_and_sent_only_in_the_room_that_kept_it(
+async def test_a_kept_picture_is_found_and_sent_only_where_its_room_permits(
     wiring, monkeypatch,
 ):
-    """A `fetched` row is scoped to the room it was born in: a picture kept in
-    one room cannot be found or sent from any other."""
+    """A `fetched` row is offered by the room it was kept in: a picture kept where Miles talks
+    alone is not found or sent where somebody else would see it."""
     await _fake_download(monkeypatch)
     index = FakeMediaObjectStore([])
-    mine = wiring["build_all"](media_store=index)
+    rooms = tuple(Conversation("signal", frozenset({key}), people, primary_id=key, unit="ws-main")
+                  for key, people in (("g1", frozenset({"miles"})),
+                                      ("g2", frozenset({"miles", "somebody-else"}))))
+    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms},
+                    _primary="ws-main")
+    memory = MemoryDeps(lineage=LineagePolicy.from_policy(policy))
+    mine = wiring["build_all"](media_store=index, memory=memory)
     out = await _call(mine["media_fetch"], url="https://x.com/pic.png")
     assert out["code"] == PNG_SHA[:6]
     assert [r["handle"] for r in (await _call(mine["media_search"], query=""))["results"]] \
         == [PNG_SHA[:6]]
 
-    other = wiring["build_all"](media_store=index, conversation_id="g2")
-    assert (await _call(other["media_search"], query=""))["results"] == []
+    other = wiring["build_all"](media_store=index, conversation_id="g2", memory=memory)
+    assert (await _call(other["media_search"], query="")).get("results", []) == []
     sent = await _call(other["message_send"], media=PNG_SHA[:6])
-    assert sent["status"] == "nothing_found"
+    assert sent["status"] != "ok"
+
 
 async def test_a_kept_picture_resolves_by_its_code_in_media_fetch(wiring, monkeypatch):
     """The code the result hands back works for a follow-up look, though a

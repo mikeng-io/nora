@@ -11,6 +11,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Literal
 
+from nora.domain.rollup import room_key
+
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
@@ -195,6 +197,14 @@ class MediaObject:
     def conversation_id(self) -> str:
         return str((self.provenance or {}).get("conversation_id", ""))
 
+    @property
+    def room(self) -> str | None:
+        """The room it was made or fetched in, as the source of a record is written; None where
+        its provenance names none."""
+        prov = self.provenance or {}
+        platform, conversation_id = prov.get("platform"), prov.get("conversation_id")
+        return room_key(platform, conversation_id) if platform and conversation_id else None
+
 
 @dataclass(frozen=True)
 class MediaBytes:
@@ -311,6 +321,10 @@ COMPUTER_MEDIA_SOURCE = "computer"
 SOCIAL_MEDIA_SOURCE = "social"
 
 
+#: `MediaObject.source` of what the library holds: what Nora made or fetched.
+LIBRARY_SOURCES = ("generated", "fetched")
+
+
 def born_in_room(obj: MediaObject, *, platform: str, conversation_id: str) -> bool:
     """Whether `obj` was born in this room, by its provenance's `platform` and
     `conversation_id`. A row that names no room is born in none."""
@@ -338,13 +352,8 @@ async def resolve_room_media(
     hex_code = handle_hex(code)
     if len(hex_code) < HANDLE_CHARS:
         return MediaLookup(available=True, objects={})
-    found = await store.lookup_prefix(handle=hex_code)
-    if not found.available:
-        return found
-    return MediaLookup(available=True, objects={
-        sha: o for sha, o in found.objects.items()
-        if born_in_room(o, platform=platform, conversation_id=conversation_id)
-    })
+    return await store.lookup_prefix(
+        handle=hex_code, rooms=(room_key(platform, conversation_id),))
 
 
 async def fetched_here(

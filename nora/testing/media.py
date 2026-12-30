@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import replace
 
 from nora.domain.media import (
@@ -192,25 +192,16 @@ class FakeMediaObjectStore:
         )
         return True
 
-    async def search(
-        self, *, query: str, limit: int = 20, sources: tuple[str, ...] = (),
-        since_ms: int = 0,
-    ) -> tuple[MediaObject, ...]:
-        found = await self.lookup_search(
-            query=query, limit=limit, sources=sources, since_ms=since_ms,
-        )
-        return tuple(found.objects.values())
-
     async def lookup_search(
-        self, *, query: str, limit: int = 20, sources: tuple[str, ...] = (),
-        since_ms: int = 0,
+        self, *, query: str, rooms: Collection[str], limit: int = 20,
+        sources: tuple[str, ...] = (), since_ms: int = 0,
     ) -> MediaLookup:
         """Mirrors `SqlMediaObjectStore.lookup_search`: `fail=True` is
         `available=False` with no objects, never an empty success."""
         if self.fail:
             return MediaLookup(available=False, reason="store")
         words = [w.casefold() for w in query.split() if w]
-        pool = self._newest_first(list(self.objs.values()))
+        pool = self._newest_first([o for o in self.objs.values() if o.room in rooms])
         if sources:
             pool = [o for o in pool if o.source in sources]
         if since_ms > 0:
@@ -247,22 +238,19 @@ class FakeMediaObjectStore:
             objects={s: self.objs[s] for s in sha256s if s in self.objs},
         )
 
-    async def by_prefix(self, *, handle: str, limit: int = 100) -> tuple[MediaObject, ...]:
-        if self.fail:
-            return ()
-        hits = [o for o in self.objs.values() if o.sha256.startswith(handle)]
-        return tuple(self._newest_first(hits)[:limit])
-
-    async def lookup_prefix(self, *, handle: str, limit: int = 100) -> MediaLookup:
+    async def lookup_prefix(
+        self, *, handle: str, rooms: Collection[str], sources: tuple[str, ...] = (),
+        limit: int = 100,
+    ) -> MediaLookup:
         """Mirrors `SqlMediaObjectStore.lookup_prefix`: `fail=True` is
         `available=False` with no objects, never an empty success."""
         if self.fail:
             return MediaLookup(available=False, reason="store")
-        hits = [o for o in self.objs.values() if o.sha256.startswith(handle)]
+        hits = [o for o in self.objs.values()
+                if o.sha256.startswith(handle) and o.room in rooms
+                and (not sources or o.source in sources)]
         return MediaLookup(available=True,
                            objects={o.sha256: o for o in self._newest_first(hits)[:limit]})
-
-
 
 
 class FakeMediaInterpreter:

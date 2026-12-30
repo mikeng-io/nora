@@ -92,9 +92,10 @@ async def test_edit_target_keeps_the_native_key_without_revoked_payload(engine):
     assert retained is not None and retained.body == "Retained source" and not retained.hidden
 
 
-@pytest.mark.parametrize("lookup", ["get", "lookup", "search", "by_prefix", "lookup_prefix"])
+@pytest.mark.parametrize("lookup", ["get", "lookup", "lookup_search", "lookup_prefix"])
 async def test_restored_media_reads_deny_a_revoked_attachment(engine, lookup):
-    row = ROWS["media_objects"](1)
+    row = {**ROWS["media_objects"](1),
+           "provenance": {"platform": "signal", "conversation_id": "g1"}}
     sha = row["sha256"]
     async with engine.begin() as conn:
         await _insert(conn, "media_objects", row)
@@ -103,9 +104,8 @@ async def test_restored_media_reads_deny_a_revoked_attachment(engine, lookup):
     args = {
         "get": {"sha256": sha},
         "lookup": {"sha256s": (sha,)},
-        "search": {"query": row["description"]},
-        "by_prefix": {"handle": sha[:24]},
-        "lookup_prefix": {"handle": sha[:24]},
+        "lookup_search": {"query": row["description"], "rooms": ("signal:g1",)},
+        "lookup_prefix": {"handle": sha[:24], "rooms": ("signal:g1",)},
     }[lookup]
     before = await method(**args)
     assert getattr(before, "objects", before)

@@ -316,13 +316,10 @@ class ToolDeps:
             view,
         )
 
-    def _in_library(self, obj: MediaObject) -> bool:
-        """Whether the library (`media_search`, `media_send`) may show this row."""
-        if obj.source == "generated":
-            return True
-        return obj.source == "fetched" and born_in_room(
-            obj, platform=self.turn.room.platform, conversation_id=self.bound_conversation_id
-        )
+    def _in_library(self, obj: MediaObject, clearance: Clearance) -> bool:
+        """The library's guard: Clearance, asked again of each row its store found."""
+        # The other rooms its making pass had read are this row's lineage, once that is recorded.
+        return clearance.permits(None, origin=obj.room, source="media_objects", record=obj.sha256)
 
     async def _keep_fetched_media(self, url: str, data: bytes, media_type: str) -> str | None:
         """Put a looked-at web medium into custody as a `fetched` row born in this room."""

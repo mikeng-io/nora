@@ -765,8 +765,7 @@ async def test_a_kept_non_image_gets_no_code(persons):
     world.put(GROUP, "data/prices.csv", b"city,price\nHK,10\n")
     out = await _tools(world, persons)["computer_export"](path="data/prices.csv", to="keep")
     assert out["status"] == "ok" and "code" not in out
-    assert await world.media.by_prefix(
-        handle=hashlib.sha256(b"city,price\nHK,10\n").hexdigest()[:6]) == ()
+    assert hashlib.sha256(b"city,price\nHK,10\n").hexdigest() not in world.media.objs
 
 
 async def test_an_image_first_indexed_in_another_room_gets_no_code_here(persons):
