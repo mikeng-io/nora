@@ -187,7 +187,8 @@ account. Agents sharing that account must leave approval to the operator.
 
    To compare instructions or models on real reflections, `python -m evals reflections
    choose` writes a private corpus from the saved database: three a day, by size and id
-   alone. Each arm is a plan and a run of that corpus with its own
+   alone. A trial takes its copy back to what was recorded just before the reflection's
+   start, then runs the reflection's own claim at that instant. Each arm is a plan and a run of that corpus with its own
    `--reflection-instruction FILE` and `--reflection-model NAME`; the run repeats the
    plan's. `python -m evals reflections count ARM=RUN_DIRECTORY ...` prints one row per
    reflection and arm. It judges nothing, so a trial's PASS says only that it ran.

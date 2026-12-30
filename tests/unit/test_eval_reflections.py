@@ -50,18 +50,19 @@ def test_three_of_each_day_are_chosen_by_size_and_id_alone():
     assert picked[0][2] not in [one for _, _, one in without] and len(without) == 4
 
 
-def test_a_chosen_reflection_becomes_a_window_that_ends_at_its_poll(tmp_path):
-    one = past(1, 2)
-    document = corpus([("2026-09-01", "small", one)], name="past", unit="generated",
-                      room=("signal", "room"), tick=timedelta(seconds=30), k=2)
+@pytest.mark.parametrize(("start", "before"), [
+    (DAY, DAY.replace(microsecond=123_000)),
+    (DAY.replace(microsecond=123_000), DAY.replace(microsecond=122_000)),
+], ids=["within a millisecond", "on a whole one"])
+def test_a_chosen_reflection_is_a_case_that_runs_it_again(tmp_path, start, before):
+    one = past(1, 2, start)
+    document = corpus([("2026-09-01", "small", one)], name="past", room=("signal", "room"), k=2)
     path = tmp_path / "past.yaml"
     path.write_text(yaml.safe_dump(document))
     (case,) = load_corpus(path, trigger="@nora", identity_path=ROOT / "identity.example.toml").cases
-    poll = datetime.fromtimestamp(case.stimuli[0].window.until_ms / 1000, UTC)
-    assert poll == DAY.replace(microsecond=123_000)
-    assert case.anchor.before_ms == case.stimuli[0].window.until_ms - 30_000
-    assert case.expect == ()
-    assert f"same={one.id_at('generated', poll)}" in case.tags
+    assert datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC) == before
+    assert [s.reflection for s in case.stimuli] == [one.pass_id]
+    assert case.expect == () and f"live={one.pass_id}" in case.tags
 
 
 def finished(tool, operations, *statuses):
@@ -76,7 +77,8 @@ def played(tmp_path):
         {"role": "system", "content": "s" * 7},
         {"role": "user", "content": [{"type": "text", "text": "u" * 90}]}]}
     events = [
-        {"kind": "window.wake", "pass_id": "wake:played", "item_count": 3, "state": "closed"},
+        {"kind": "reflection.played", "pass_id": "wake:live", "stimuli": 3, "state": "closed",
+         "unanswered": [{"trigger": "leftovers", "state": "released"}]},
         *({"kind": "event", "name": "nora.model.request", "attributes": {
             "nora.model.request.body": json.dumps(request)}} for _ in range(2)),
         finished("graph_propose", [{"op": "create_claim"}, {"op": "revise"}, {"op": "retire"},
@@ -101,13 +103,15 @@ def played(tmp_path):
 
 
 def test_a_run_is_counted_beside_what_the_live_reflection_was_given(played):
-    tags = {"2026-09-01_small": {"live": "wake:live", "same": "wake:played"}}
+    tags = {"2026-09-01_small": {"live": "wake:live"}}
     (row,) = compared({"live text": played}, tags, {"wake:live": {"chars": 100}})
     assert {key: row[key] for key in (
-        "same", "stimuli", "system_chars", "prompt_chars", "apart", "steps", "input_tokens",
+        "same", "stimuli", "unanswered", "system_chars", "prompt_chars", "apart", "steps",
+        "input_tokens",
         "asked", "taken", "refused", "notes_written", "notes_revised", "notes_retired",
         "plans_opened", "silent", "look_ups", "plans")} == {
-        "same": True, "stimuli": 3, "system_chars": 7, "prompt_chars": 90, "apart": "-10.0 %",
+        "same": True, "stimuli": 3, "unanswered": 1, "system_chars": 7,
+        "prompt_chars": 90, "apart": "-10.0 %",
         "steps": 2, "input_tokens": 50, "asked": 6, "taken": 4, "refused": 2,
         "notes_written": 1, "notes_revised": 1, "notes_retired": 1, "plans_opened": 1,
         "silent": False, "look_ups": {"web_search": 1}, "plans": ["2026-09-02 in room:1"]}

@@ -1,8 +1,8 @@
 """Choose past reflections by a rule, and count what each arm made of them.
 
-`choose` writes one private corpus: each chosen reflection is a case whose window ends at the
-poll that took it up. It expects nothing, so no judge reads it. `count` reads finished runs of
-such a corpus and prints one row per reflection and arm, in numbers only.
+`choose` writes one private corpus: each chosen reflection is a case that runs it again from just
+before its start. It expects nothing, so no judge reads it. `count` reads finished runs of such a
+corpus and prints one row per reflection and arm, in numbers only.
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import os
 import sys
 from collections import Counter
 from collections.abc import Collection, Iterable, Mapping, Sequence
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -58,30 +58,24 @@ def chosen(
 
 
 def corpus(
-    picked: Sequence[tuple[str, str, PastReflection]], *, name: str, unit: str,
-    room: tuple[str, str], tick: timedelta, k: int,
+    picked: Sequence[tuple[str, str, PastReflection]], *, name: str, room: tuple[str, str], k: int,
 ) -> dict[str, Any]:
-    cases = []
-    for day, part, one in picked:
-        # The clock of a window counts milliseconds, and its polls start one tick before.
-        poll = one.claimed.replace(microsecond=one.claimed.microsecond // 1000 * 1000)
-        cases.append({
-            "id": f"{day}_{part}", "version": 1,
-            "anchor": {"platform": room[0], "conversation_id": room[1],
-                       "before_ms": _ms(poll - tick)},
-            "requires": [],
-            "tags": [f"live={one.pass_id}", f"same={one.id_at(unit, poll)}",
-                     f"stimuli={len(one.keys)}"],
-            "stimuli": [{"id": "reflection",
-                         "window": {"until_ms": _ms(poll), "recorded_deliveries": []}}],
-            "expect": [],
-        })
+    cases = [{
+        "id": f"{day}_{part}", "version": 1,
+        "anchor": {"platform": room[0], "conversation_id": room[1],
+                   "before_ms": _last_ms_before(one.claimed)},
+        "requires": [],
+        "tags": [f"live={one.pass_id}", f"stimuli={len(one.keys)}"],
+        "stimuli": [{"id": "reflection", "reflection": one.pass_id}],
+        "expect": [],
+    } for day, part, one in picked]
     return {"schema_version": 1, "corpus": name, "defaults": {"k": k, "bind": "pass@k"},
             "cases": cases}
 
 
-def _ms(at: datetime) -> int:
-    return round(at.timestamp() * 1000)
+def _last_ms_before(at: datetime) -> int:
+    past = at - datetime(1970, 1, 1, tzinfo=UTC) - timedelta(microseconds=1)
+    return past // timedelta(milliseconds=1)
 
 
 def _write(path: Path, text: str) -> None:
@@ -113,7 +107,7 @@ def _operations(
     events: Iterable[Mapping[str, Any]],
 ) -> list[tuple[str, Mapping[str, Any], str]]:
     """Each operation asked for, with its tool and what came of it."""
-    found = []
+    found: list[tuple[str, Mapping[str, Any], str]] = []
     for event in events:
         tool = event.get("tool") or {}
         if event["kind"] != "tool_finished" or tool.get("name") not in _WRITES:
@@ -139,12 +133,13 @@ def counted(row: Mapping[str, Any], events: Sequence[Mapping[str, Any]]) -> dict
     taken = Counter((tool, raw.get("op")) for tool, raw, status in operations
                     if status == "admitted")
     first = requests[0]["messages"] if requests else []
-    wakes = [event for event in events if event["kind"] == "window.wake"]
+    played = [event for event in events if event["kind"] == "reflection.played"]
     usage = row.get("usage") or {}
     return {
         "case": row["id"], "error": row.get("error"),
-        "pass_ids": [wake["pass_id"] for wake in wakes],
-        "stimuli": sum(wake["item_count"] for wake in wakes),
+        "pass_ids": [one["pass_id"] for one in played],
+        "stimuli": sum(one["stimuli"] for one in played),
+        "unanswered": sum(len(one["unanswered"]) for one in played),
         "system_chars": sum(len(_text(m["content"])) for m in first if m["role"] == "system"),
         "prompt_chars": sum(len(_text(m["content"])) for m in first if m["role"] == "user"),
         "steps": len(requests),
@@ -165,8 +160,8 @@ def counted(row: Mapping[str, Any], events: Sequence[Mapping[str, Any]]) -> dict
     }
 
 
-_SHOWN = ("same", "stimuli", "system_chars", "prompt_chars", "live_chars", "apart", "steps",
-          "input_tokens", "output_tokens", "asked", "taken", "refused", "notes_written",
+_SHOWN = ("same", "stimuli", "unanswered", "system_chars", "prompt_chars", "live_chars", "apart",
+          "steps", "input_tokens", "output_tokens", "asked", "taken", "refused", "notes_written",
           "notes_revised", "notes_retired", "plans_opened", "silent", "error")
 
 
@@ -184,7 +179,7 @@ def compared(
             chars = live.get(named.get("live", ""), {}).get("chars")
             rows.append({
                 **result, "arm": arm, "live": named.get("live"),
-                "same": result["pass_ids"] == [named.get("same")], "live_chars": chars,
+                "same": result["pass_ids"] == [named.get("live")], "live_chars": chars,
                 "apart": (f"{100 * (result['prompt_chars'] - chars) / chars:+.1f} %"
                           if chars else None),
             })
@@ -228,8 +223,6 @@ def reflections_main(argv: Sequence[str]) -> int:
     choose.add_argument("--until", required=True, type=datetime.fromisoformat)
     choose.add_argument("--zone", default="Asia/Hong_Kong", type=ZoneInfo)
     choose.add_argument("--leave-out", action="append", default=[], metavar="PASS_ID")
-    choose.add_argument("--tick-seconds", type=float, default=30.0,
-                        help="the configured seconds between two polls")
     choose.add_argument("--k", type=int, default=1, help="how often each arm plays each one")
     choose.add_argument("--out", type=Path, required=True,
                         help="a new file; its name is the corpus's")
@@ -247,8 +240,7 @@ def reflections_main(argv: Sequence[str]) -> int:
             picked = chosen(past, args.zone, args.leave_out)
             platform, _, room = args.room.partition(":")
             _write(args.out, yaml.safe_dump(corpus(
-                picked, name=args.out.stem, unit=args.unit, room=(platform, room),
-                tick=timedelta(seconds=args.tick_seconds), k=args.k), sort_keys=False))
+                picked, name=args.out.stem, room=(platform, room), k=args.k), sort_keys=False))
             print(f"{len(picked)} of {len(past)} reflections; "
                   f"sha256 {hashlib.sha256(args.out.read_bytes()).hexdigest()}")
             for day, part, one in picked:

@@ -22,6 +22,9 @@ from nora.domain.media import without_media_markers
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
+from nora.subject.past_reflections import play_reflection, recorded_reflection
+from nora.subject.sandbox_trial import trim_trial
+from nora.subject.saved_state import drop_what_no_restore_holds, rewind_saved_state
 from nora.subject.window_hide import (
     NamedDeliveries,
     hide_clone_recorded_deliveries,
@@ -309,6 +312,38 @@ def _window_bounds(
     return since, until
 
 
+async def prepare_saved_state(
+    url: str, case: Case, cut: datetime, handles: dict[str, str],
+) -> None:
+    """Take a fresh copy back to the case's start."""
+    if case.stimuli[0].reflection is not None:
+        # Everything as it was recorded at the cut: no later part of the past is played here.
+        now = datetime.now(UTC)
+        await drop_what_no_restore_holds(url, case.anchor.before_ms)
+        await trim_trial(url, case.anchor.before_ms, now, registration_cut=now,
+                        mobility_from_history=True)
+        return
+    if case.from_checkpoint is None:
+        await rewind_saved_state(url, case.anchor.before_ms)
+    await prepare_called_replays(url, case, cut, handles)
+    await hide_window_deliveries(url, case, cut)
+
+
+async def run_recorded_reflection(
+    case: Case, driver: JourneyDriver, stimulus: Stimulus, clock: SemanticClock, saved_url: str,
+) -> Settled:
+    """Run a past reflection again with what it took up, at the instant it did."""
+    evidence = current()
+    assert evidence is not None and stimulus.reflection is not None
+    cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+    claim = await recorded_reflection(saved_url, stimulus.reflection, cut)
+    evidence.record("stimulus.started", stimulus_id=stimulus.id,
+                    input={"reflection": claim.pass_id}, at_ms=driver.semantic_now_ms())
+    unanswered = await play_reflection(driver, clock, claim)
+    return Settled("settled", {
+        "pass": claim.pass_id, "stimuli": len(claim.stimuli), "unanswered": unanswered})
+
+
 async def run_window_stimulus(
     case: Case, driver: JourneyDriver, stimulus: Stimulus, index: int,
     graph: JourneyGraph, clock: SemanticClock, *,
@@ -330,11 +365,8 @@ async def run_window_stimulus(
         "stimulus.started", stimulus_id=stimulus.id, input=declared,
         at_ms=driver.semantic_now_ms(),
     )
-    # What came before the cut stands in the saved state, with the triggers it raised at the time.
-    cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC) if index == 0 else since
     with clock.held():
-        marked = await mark_window(
-            driver.engine, driver.subject, since=max(since, cut), until=until)
+        marked = await mark_window(driver.engine, driver.subject, since=since, until=until)
     not_replayed = list(marked.not_replayed)
     evidence.record(
         "window.marked", stimulus_id=stimulus.id,
@@ -344,7 +376,7 @@ async def run_window_stimulus(
     cursor = evidence.cursor()
     run = await run_window(
         driver, clock, since=since, until=until, advance=advance,
-        timeout_seconds=timeout_seconds, keep_unanswered=True,
+        timeout_seconds=timeout_seconds,
     )
     closed_passes = tuple(wake.pass_id for wake in run.wakes if wake.state == "closed")
     receipt: dict[str, Any] = {
@@ -364,10 +396,6 @@ async def run_window_stimulus(
             for wake in run.wakes
         ],
         "unclaimed_context": run.unclaimed_context,
-        "given_back": [
-            {"pass_id": deed.pass_id, "trigger": deed.key[0], "state": deed.state}
-            for deed in run.given_back
-        ],
         "window_passes": list(closed_passes),
     }
     if window.item is not None:

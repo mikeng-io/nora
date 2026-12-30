@@ -85,7 +85,7 @@ from nora.subject.obtain import (
     surface_tool_names,
 )
 from nora.subject.run_budget_transport import bounded_http_client
-from nora.subject.sandbox import sandbox_database
+from nora.subject.sandbox import _sibling, sandbox_database
 from nora.subject.sandbox_index import IndexCache, index_sandbox
 from nora.subject.sandbox_registration import (
     RegisteredTemplates,
@@ -93,7 +93,6 @@ from nora.subject.sandbox_registration import (
     verify_saved_database_revision,
 )
 from nora.subject.sandbox_trial import verify_trial_cut
-from nora.subject.saved_state import rewind_saved_state
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
 from nora.subject.window_run import unit_room_scope
@@ -296,7 +295,7 @@ class Runner:
 
     async def prepare_moments(self, case: Case) -> None:
         """Prepare a plan's templates before opening any trial evidence."""
-        if self.saved_database is None and any(s.window is not None for s in case.stimuli):
+        if self.saved_database is None and any(s.from_saved for s in case.stimuli):
             self._preparation_error = EvidenceError("window stimuli require a saved database")
             return
         if self.saved_database is not None:
@@ -410,7 +409,7 @@ class Runner:
     async def setup(
         self, case: Case, stack: AsyncExitStack,
     ) -> tuple[SubjectSpec, BridgeStubs, dict[str, Rubric], datetime, dict[str, float]]:
-        if self.saved_database is None and any(s.window is not None for s in case.stimuli):
+        if self.saved_database is None and any(s.from_saved for s in case.stimuli):
             raise EvidenceError("window stimuli require a saved database")
         if "computer" in case.requires and not is_eval_computer_scope(self.computer_scope or ""):
             raise EvidenceError("case requires a reserved eval computer scope")
@@ -460,10 +459,7 @@ class Runner:
             if (evidence := current()) is not None:
                 evidence.record("trial.saved_database", database=source,
                                 revision=revision)
-            if case.from_checkpoint is None:
-                await rewind_saved_state(url, case.anchor.before_ms)
-            await windows.prepare_called_replays(url, case, cut, bridge.handles)
-            await windows.hide_window_deliveries(url, case, cut)
+            await windows.prepare_saved_state(url, case, cut, bridge.handles)
         else:
             moments = self._prepared_moments
             if moments is None:
@@ -548,7 +544,7 @@ class Runner:
         bridge.environment = environment
         async with aclosing(custody) if custody is not None else nullcontext(), environment:
             clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
-                                  stepped=bool(case.stimuli and case.stimuli[0].window))
+                                  stepped=bool(case.stimuli and case.stimuli[0].from_saved))
             subject = await obtain(replace(
                 spec, environment=environment, start=None, semantic_clock=clock))
             _require(case, subject)
@@ -572,8 +568,8 @@ class Runner:
             environment = bridge.environment
             assert environment is not None
             # A called follow-up uses the bridge: no scheduler may race the window for its room.
-            driven = any(s.window is not None for s in case.stimuli) and all(
-                s.window is not None or s.message is not None for s in case.stimuli)
+            driven = any(s.from_saved for s in case.stimuli) and all(
+                s.from_saved or s.message is not None for s in case.stimuli)
             driver = JourneyDriver(subject, driven=driven)
             bridge.wire_actions(driver.runtime, driver.semantic_now_ms, case.world.actions)
             facts = await _facts(case, subject, cut, policy)
@@ -597,7 +593,7 @@ class Runner:
             finally:
                 await judge.aclose()
         rows = list(measured.values())
-        window = any(row.is_window for row in rows)
+        window = any(s.from_saved for s in case.stimuli)
         verdict = roll_up(whole_trial(rows), checked, judged, window=window)
         failed = evidence is not None and model_error(evidence.since(cursor))
         if self.write_checkpoints:
@@ -716,6 +712,9 @@ class Runner:
             except (OverflowError, ValueError) as exc:
                 raise EvidenceError("invalid or backward semantic advance") from exc
             return None, Settled("settled", {"advanced_to": instant.isoformat()})
+        if stimulus.reflection is not None:
+            return None, await windows.run_recorded_reflection(
+                case, driver, stimulus, clock, _sibling(self.source_url, self.saved_database or ""))
         if stimulus.window is not None:
             if self.saved_database is None:
                 raise EvidenceError("window stimuli require a saved database")

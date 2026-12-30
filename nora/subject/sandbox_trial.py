@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Iterator
+from collections.abc import Collection, Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
@@ -60,7 +60,7 @@ _DELTA = sa.table("trial_delta", sa.column("table_name"), sa.column("row_key"), 
 
 async def _stage(
     conn: AsyncConnection, at: datetime, template_cut: datetime, *,
-    only: frozenset[str] | None = None,
+    only: frozenset[str] | None = None, unread: Collection[str] = DERIVED_MOBILITY,
 ) -> None:
     """Stage prior images and known births for keys written in the rewind interval."""
     await conn.execute(sa.text("""
@@ -87,7 +87,7 @@ async def _stage(
     for family in families:
         if only is not None and family not in only:
             continue
-        if family not in HISTORY_TABLES or family in DERIVED_MOBILITY:
+        if family not in HISTORY_TABLES or family in unread:
             continue
         prior = (
             _history_as_of(family, at)
@@ -111,11 +111,12 @@ async def _stage(
 async def _stage_clock_updates(
     conn: AsyncConnection, clocks: dict[tuple[str, str], ClockChecks],
     at: datetime, params: dict[str, object], *, indexed: bool,
+    unread: Collection[str] = DERIVED_MOBILITY,
 ) -> None:
     """Find earlier images for retained rows with future clocks outside the history interval."""
     history = ROW_HISTORY.c
     for family, keys in HISTORY_TABLES.items():
-        if family in DERIVED_MOBILITY:
+        if family in unread:
             continue
         checks = clocks.get(("public", family))
         if checks is None or not checks.updates:
@@ -462,8 +463,9 @@ async def _trim_history(
 async def _trim(
     conn: AsyncConnection, at: datetime, template_cut: datetime, before_ms: int,
     *, registration_cut: datetime, indexed: bool, steps: dict[str, float],
-    mobility_deleted: dict[str, int],
+    mobility_deleted: dict[str, int], mobility_from_history: bool,
 ) -> None:
+    unread = () if mobility_from_history else DERIVED_MOBILITY
     await conn.execute(sa.text(f"SET LOCAL {CAPTURE_SETTING} = 'off'"))
     through = template_cut if indexed and at < template_cut else None
     with _timed(steps, "stage"):
@@ -471,9 +473,9 @@ async def _trim(
         params = cut_parameters(at, before_ms, registration_cut)
         if through is not None:
             params.update(end_parameters(through))
-        await _stage(conn, at, template_cut)
+        await _stage(conn, at, template_cut, unread=unread)
         await conn.execute(sa.text("ANALYZE trial_delta"))
-        await _stage_clock_updates(conn, clocks, at, params, indexed=indexed)
+        await _stage_clock_updates(conn, clocks, at, params, indexed=indexed, unread=unread)
         await conn.execute(sa.text("ANALYZE trial_delta"))
         families: dict[str, bool] = dict((await conn.execute(sa.text(
             "SELECT table_name, bool_or(image IS NOT NULL) FROM trial_delta GROUP BY table_name"
@@ -496,8 +498,9 @@ async def _trim(
                 await _restore(conn, table)
                 await _reset_sequences(conn, table, preserve_position=True)
         await _prune_clock_rows(conn, clocks, params, indexed=indexed)
-    with _timed(steps, "mobility"):
-        mobility_deleted.update(await _prune_mobility(conn, clocks, params, indexed=indexed))
+    if not mobility_from_history:
+        with _timed(steps, "mobility"):
+            mobility_deleted.update(await _prune_mobility(conn, clocks, params, indexed=indexed))
     with _timed(steps, "dependencies"):
         exchange_store = SqlExchanges()
         await exchange_store.rebuild_exchanges(conn, historical=True)
@@ -611,9 +614,12 @@ async def trim_trial(
     url: str, before_ms: int, template_cut: datetime, *, registration_cut: datetime | None = None,
     indexed: bool = False, steps: dict[str, float] | None = None,
     mobility_deleted: dict[str, int] | None = None,
-    survey: list[MomentSurvey] | None = None,
+    survey: list[MomentSurvey] | None = None, mobility_from_history: bool = False,
 ) -> float:
-    """Commit a verified rewind of a disposable clone and return trim seconds."""
+    """Commit a verified rewind of a disposable clone and return trim seconds.
+
+    `mobility_from_history`: for a cut whose mobility outputs all have their history.
+    """
     name = make_url(url).database or ""
     if not is_disposable_clone(name):
         raise EvidenceError("trial cut trim requires a disposable eval clone")
@@ -633,7 +639,8 @@ async def trim_trial(
             await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
             phase = "trim"
             await _trim(conn, at, template_cut, before_ms, registration_cut=registration_cut,
-                        indexed=indexed, steps=steps, mobility_deleted=mobility_deleted)
+                        indexed=indexed, steps=steps, mobility_deleted=mobility_deleted,
+                        mobility_from_history=mobility_from_history)
             phase = "replication role"
             await conn.execute(sa.text("SET LOCAL session_replication_role = origin"))
             phase = "graph refresh"

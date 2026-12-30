@@ -22,6 +22,7 @@ from sqlalchemy.engine import make_url
 
 from nora.subject.circle import create_sql_engine
 from nora.subject.eval_evidence import EvidenceError, current
+from nora.subject.past_reflections import recorded_reflection
 from nora.subject.sandbox import sandbox_database
 from nora.subject.sandbox_registration import verify_saved_database_revision
 
@@ -56,6 +57,10 @@ async def verify_replay_sources(source_url: str, saved: str, cases: Iterable[Cas
     for case in cases:
         if case.from_checkpoint is not None:
             sources[checkpoint_database(case.from_checkpoint)] = None
+        for stimulus in case.stimuli:
+            if stimulus.reflection is not None:
+                cut = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
+                await recorded_reflection(_url(source_url, saved), stimulus.reflection, cut)
     for database in sources:
         try:
             await verify_saved_database_revision(source_url, database)

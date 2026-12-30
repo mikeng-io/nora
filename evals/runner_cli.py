@@ -280,7 +280,7 @@ class OfflineRun:
         if getattr(args, "offline_stub", False) and prepared.plan.model_gateway is not None:
             raise ValueError("--offline-stub cannot be combined with a --live plan")
         if saved_database is None and any(
-            s.window is not None for _, case, _ in prepared.trials for s in case.stimuli
+            s.from_saved for _, case, _ in prepared.trials for s in case.stimuli
         ):
             raise ValueError("window stimuli require --saved-database")
         # Concurrent runs share the source they read; replacing it waits for every reader.

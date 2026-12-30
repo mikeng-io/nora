@@ -1,4 +1,4 @@
-"""One real moment played to its end: every kind of trigger is there once, and all of it is told."""
+"""A past reflection run again: what stood at its start is there, and nothing of afterwards."""
 
 from __future__ import annotations
 
@@ -10,19 +10,26 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 
-from evals.case import Anchor, Stimulus, Window
+from evals.case import Anchor, Stimulus
 from evals.outcome import PASS
 from evals.runner import Runner
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.run_budget import RunBudget
 from nora.infra.sql import create_sql_engine
-from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_STIMULUS, PRESENCE_EVENT
+from nora.infra.sql.activity_schema import HEAD as ACTIVITY_HEAD
+from nora.infra.sql.cognitive_graph_schema import (
+    CLAIM,
+    EDGE,
+    ENTITY,
+    GRAPH_STIMULUS_CLAIM,
+    PRESENCE_EVENT,
+)
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence_events import raise_presence_stimulus
 from nora.infra.sql.record_store import SqlRecordStore
-from nora.infra.sql.schema import ROW_HISTORY
+from nora.infra.sql.schema import MESSAGES, METADATA
 from nora.memory import (
     ActAuthority,
     ActEnvelope,
@@ -33,10 +40,13 @@ from nora.memory import (
     settle_pass,
 )
 from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.adapters.wake_claims import _insert_claim
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import SubjectSpec, default_policy
+from nora.subject.past_reflections import play_reflection
 from nora.subject.sandbox import sandbox_database
+from nora.subject.trial_time_gate import _TEXT_CLOCKS
 from tests.infra.test_item_registration import (
     _AT,
     _AUTHOR,
@@ -55,8 +65,10 @@ from tests.integration.subject.eval_runner_support import (
     rubrics,
 )
 
-UNTIL = _AT + timedelta(hours=2)
-CUT = UNTIL - timedelta(milliseconds=1)
+#: A real start has microseconds; the cut is the last whole millisecond before it.
+START = _AT + timedelta(hours=2, microseconds=400)
+CUT = _AT + timedelta(hours=2)
+LATER = START + timedelta(minutes=5)
 #: What the real passes were woken by, and the ways a row comes to be written.
 SOURCES = ("message_edit", "message_reaction", "media_item", "platform_observation", "social_item",
            "fetched_pages", "presence_event", "activity_event")
@@ -67,12 +79,36 @@ _IDENTITY = (
 
 
 async def _dated(engine, at: datetime) -> None:
-    """What was written just now, as if it had been recorded at `at`."""
+    """What was written just now, as if it had been written at `at`: rows and their history."""
     now = datetime.now(UTC) - timedelta(days=1)
+    ms, now_ms = (int(moment.timestamp() * 1000) for moment in (at, now))
     async with engine.begin() as conn:
-        for column in (ROW_HISTORY.c.recorded_at, ROW_HISTORY.c.superseded_at,
-                       GRAPH_STIMULUS.c.recorded_at):
-            await conn.execute(sa.update(column.table).where(column > now).values({column: at}))
+        await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+        await conn.execute(sa.text("""
+            UPDATE row_history SET image = (
+                SELECT jsonb_object_agg(key, CASE
+                       WHEN jsonb_typeof(value) = 'number'
+                       THEN CASE WHEN CAST(value AS numeric) BETWEEN :now_ms AND 2 * :now_ms
+                                 THEN to_jsonb(CAST(:ms AS bigint)) ELSE value END
+                       WHEN value #>> '{}' ~ '^[0-9]{4}-[0-9-]{5}[T ]'
+                       THEN CASE WHEN CAST(value #>> '{}' AS timestamptz) > :now
+                                 THEN to_jsonb(CAST(:at AS timestamptz)) ELSE value END
+                       ELSE value END) FROM jsonb_each(image))
+             WHERE recorded_at > :now AND image IS NOT NULL
+        """).bindparams(sa.bindparam("now_ms", type_=sa.BigInteger)),
+            {"now": now, "at": at, "now_ms": now_ms, "ms": ms})
+        for column in (c for table in METADATA.sorted_tables for c in table.c
+                       if c.computed is None and not c.primary_key):
+            if isinstance(column.type, sa.DateTime):
+                await conn.execute(sa.update(column.table).where(column > now).values(
+                    {column: at}))
+            elif isinstance(column.type, sa.BigInteger):
+                await conn.execute(sa.update(column.table).where(
+                    column.between(now_ms, 2 * now_ms)).values({column: ms}))
+            elif (column.table.name, column.name) in _TEXT_CLOCKS:
+                await conn.execute(sa.update(column.table).where(
+                    sa.cast(column, sa.DateTime(timezone=True)) > now).values(
+                        {column: at.isoformat(" ")}))
 
 
 async def _message(engine, registration, name: str, at: datetime, recorded: datetime) -> str:
@@ -136,29 +172,90 @@ class _Reflection(GeneratedModel):
         return await self._text(request, body)
 
 
+async def _closed(engine, claim: WakeClaim) -> None:
+    """The real reflection's own record: taken up at its start, and all of it closed."""
+    async with engine.begin() as conn:
+        await _insert_claim(conn, claim)
+    await _dated(engine, START + timedelta(milliseconds=1))
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with engine.begin() as conn:
+        await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).where(c.pass_id == claim.pass_id)
+                           .values(state="closed", settled=LATER))
+    await _dated(engine, LATER)
+
+
+async def _entity_and_link(engine) -> None:
+    graph = SqlCognitiveGraph(engine)
+    for name in ("boat", "pier"):
+        await graph.create(ENTITY, {
+            "id": name, "unit": _UNIT, "kind": "entity", "name": f"Generated {name}",
+            "basis": "inferred", "reasoning": "deduced", "confidence": "high",
+            "state": "admitted", "writer": "generated", "exposure": "internal",
+            "asserted_at": _AT})
+    await graph.create(EDGE, {
+        "id": "boat-at-pier", "unit": _UNIT, "kind": "edge", "type": "about", "src_id": "boat",
+        "dst_id": "pier", "basis": "committed", "state": "live", "writer": "generated",
+        "exposure": "internal", "asserted_at": _AT})
+    await _dated(engine, _AT)
+
+
+async def _standing(engine) -> tuple[str, datetime, int]:
+    """What the entity is called, how the link is dated and how many messages there are."""
+    async with engine.connect() as conn:
+        return (await conn.scalar(sa.select(ENTITY.c.name).where(ENTITY.c.id == "boat")),
+                await conn.scalar(sa.select(EDGE.c.asserted_at).where(
+                    EDGE.c.id == "boat-at-pier")),
+                await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)))
+
+
 @pytest.mark.parametrize("looks", [False, True], ids=["silent", "looks something up"])
-async def test_a_real_moment_is_played_to_its_end(
+async def test_a_past_reflection_is_run_again_from_just_before_its_start(
     clean_pg_url, pg_template, tmp_path, monkeypatch, looks,
 ):
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     # A real prompt is near the limit of what a judge may read, and nobody judges here.
     monkeypatch.setattr("evals.projection.MAX_PROJECTION_BYTES", 1000)
+    stood, started = [], []
+
+    async def play(driver, clock, claim):
+        stood.append(await _standing(driver.engine))
+        left = await play_reflection(driver, clock, claim)
+        started.append(clock())
+        return left
+
+    monkeypatch.setattr("evals.window_stimulus.play_reflection", play)
     async with sandbox_database(clean_pg_url, template=pg_template) as saved:
         engine = create_sql_engine(saved)
         try:
             async with engine.begin() as conn:
                 await install_revocations_in(conn, await capture_restore_revocations(clean_pg_url))
             await _everything(engine)
+            await _entity_and_link(engine)
             registration = _registration(clock=lambda: _AT)
-            between = await _message(engine, registration, "message of the last minute",
-                                     UNTIL - timedelta(seconds=30), UNTIL - timedelta(seconds=29))
-            last = await _message(engine, registration, "message after the cut", UNTIL, UNTIL)
-            after = await _message(engine, registration, "message of afterwards",
-                                   UNTIL + timedelta(seconds=5), UNTIL + timedelta(seconds=5))
-            waiting = [s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.graph_id != after]
+            just_before = START - timedelta(milliseconds=1)
+            last = await _message(engine, registration, "message of just before",
+                                  just_before, just_before)
+            waiting = tuple(sorted(await SqlGraphStimuli(engine).read(_UNIT), key=lambda s: (
+                s.eligible_at, s.kind, s.graph_id, s.occurrence)))
+            real = WakeClaim(WakeGroup(_UNIT, None), waiting, START, "settled")
+            await _closed(engine, real)
+            await _message(engine, registration, "message that came late",
+                           _AT + timedelta(minutes=50), LATER)
+            async with engine.begin() as conn:
+                await conn.execute(sa.update(ENTITY).where(ENTITY.c.id == "boat").values(
+                    name="Generated ferry"))
+                await conn.execute(sa.update(EDGE).where(EDGE.c.id == "boat-at-pier").values(
+                    asserted_at=_AT + timedelta(minutes=10)))
+                await conn.execute(sa.insert(ACTIVITY_HEAD).values(
+                    person_id=_PERSON, source="generated", account_key="", units=[_UNIT],
+                    observed_at=LATER, visibility="unit", availability="online", activities=[],
+                    sessions=[]))
+            await _dated(engine, LATER)
+            assert await _standing(engine) == (
+                "Generated ferry", _AT + timedelta(minutes=10), 5)
         finally:
             await engine.dispose()
-        assert {s.graph_id for s in waiting} >= {between, last}
+        assert last in {s.graph_id for s in waiting}
         assert {(s.kind, s.source) for s in waiting} >= {
             ("new_item", "messages"), ("new_item", "message_edit"), ("new_item", "media_item"),
             ("new_item", "message_reaction"), ("new_item", "platform_observation"),
@@ -168,10 +265,8 @@ async def test_a_real_moment_is_played_to_its_end(
             ("failed_act", "nora_act_outcome"), ("leftovers", "engagement"),
         }
         model = _Reflection(looks)
-        ms = lambda at: int(at.timestamp() * 1000)  # noqa: E731
-        moment = replace(case((Stimulus(id="reflection", window=Window(
-            since_ms=ms(UNTIL) - 60_000, until_ms=ms(UNTIL), recorded_deliveries=())),), ()),
-            anchor=Anchor("signal", _ROOM, ms(CUT)))
+        moment = replace(case((Stimulus(id="reflection", reflection=real.pass_id),), ()),
+                         anchor=Anchor("signal", _ROOM, int(CUT.timestamp() * 1000)))
         runner = Runner(
             revocation_authority_url=clean_pg_url, source_url=clean_pg_url, template_cut=CUT,
             subject=SubjectSpec(
@@ -180,27 +275,22 @@ async def test_a_real_moment_is_played_to_its_end(
                     'persons = "*"', f'persons = ["{_PERSON}"]') + "home_room = true\n",
                 overrides={"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
                            "dreamer.enabled": True, "dreamer.reasoning_effort": "high",
-                           "memory.index.embed": False,
-                           "cognition.tick_seconds": 60}),
+                           "memory.index.embed": False}),
             model=model, judge_model=JUDGE, rubrics=rubrics(tmp_path), wait_seconds=30,
             budget=RunBudget(max_requests=6, max_output_tokens=400_000),
             saved_database=make_url(saved).database)
         with evidence_run(tmp_path) as evidence:
             trial = await runner.run(moment)
             events = read_events(evidence.path)
-    assert (trial.verdict, trial.error) == (PASS, None)
-    [wake] = [row for row in events if row["kind"] == "window.wake"]
-    expected = WakeClaim(WakeGroup(_UNIT, None), tuple(waiting), UNTIL, "settled")
-    assert (wake["state"], wake["item_count"]) == ("closed", len(waiting))
-    assert wake["pass_id"] == expected.pass_id
-    [back] = [row for row in events if row["kind"] == "window.given_back"]
-    assert (back["trigger"], back["state"], back["pass_id"]) == (
-        "leftovers", "released", wake["pass_id"])
-    [marked] = [row for row in events if row["kind"] == "window.marked"]
-    assert {k: n for k, n in marked["counts"].items() if n} == {"messages": 1}
+    assert trial.error is None, trial.error
+    assert trial.verdict == PASS
+    [played] = [row for row in events if row["kind"] == "reflection.played"]
+    assert (played["pass_id"], played["state"], played["stimuli"]) == (
+        real.pass_id, "closed", len(waiting))
+    assert played["unanswered"] == [{"trigger": "leftovers", "state": "released"}]
+    assert stood == [("Generated boat", _AT, 4)] and started == [START]
     prompt = json.dumps(model.requests[0]["messages"])
-    assert prompt.count("Generated message of the last minute.") == 1
-    assert prompt.count("Generated message after the cut.") == 1
-    assert "Generated message of afterwards." not in prompt
+    assert "Generated message of just before." in prompt
+    assert "Generated message that came late." not in prompt
     assert len(model.requests) == (2 if looks else 1)
     assert trial.usage["requests"] == len(model.requests)

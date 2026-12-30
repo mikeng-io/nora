@@ -414,7 +414,6 @@ WRITE_SQL_OWNERS = {
     # Window poller scheduling reads wake/proactive operational states; no model read.
     ("nora.memory.adapters.review_anchors", "SqlReviewTargets.upcoming_guesses"),
     ("nora.memory.adapters.wake_claims", "SqlWakeClaims.next_window_step"),
-    ("nora.subject.window_run", "_deeds_given_back"),
     ("nora.subject.window_run", "_opening_state"),
     ("nora.subject.window_run", "_proactive_state"),
     ("nora.subject.window_run", "_recorded_wakes"),

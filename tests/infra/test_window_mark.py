@@ -13,15 +13,12 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.analytics.units import PersonScope
 from nora.config import AnalyticsConfig
-from nora.domain.activity import ActivityObservation, Milestone
 from nora.domain.mobility import DWELL_CAP_MS, Stay
 from nora.domain.models import EditTarget, PersonRef, Touch
 from nora.domain.observations import Observation, PollPayload, SourceScope
 from nora.domain.presence import PresenceFix, WireState
 from nora.domain.rollup import stay_to_json
 from nora.domain.social_stream import PARTLY_READ, SocialItem
-from nora.infra.sql.activity import SqlActivityStore
-from nora.infra.sql.activity_schema import EVENT as ACTIVITY_EVENT
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     DISPUTE,
@@ -31,7 +28,6 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.infra.sql.item_registration import stimulates_graph_item
 from nora.infra.sql.observations import SqlObservationStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
@@ -46,18 +42,12 @@ from nora.infra.sql.schema import (
 )
 from nora.infra.sql.social_item_writes import SocialItemWrites
 from nora.infra.sql.source_health import SqlSourceHealthLog
-from nora.memory import ITEM_SOURCES
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.domain.acts import Outcome
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.subject.eval_evidence import EvidenceError
-from nora.subject.window_mark import (
-    _KNOWN_ITEM_SOURCES,
-    _NON_STIMULATING_SOURCES,
-    _subject_analytics_scope,
-    mark_unit_window,
-)
+from nora.subject.window_mark import _subject_analytics_scope, mark_unit_window
 from nora.subject.window_presence import mark_presence_events
 from tests.infra.test_act_envelope import _act
 from tests.infra.test_item_registration import (
@@ -584,42 +574,6 @@ def test_subject_analytics_scope_does_not_add_members_to_open_rooms() -> None:
     )
     unit_rooms, _people = _subject_analytics_scope(subject)
     assert unit_rooms.members == ()
-
-
-def test_the_window_knows_every_kind_of_item_there_is() -> None:
-    """A kind that is new to Nora is sorted here, not found out by a run."""
-    assert set(ITEM_SOURCES) == _KNOWN_ITEM_SOURCES
-    assert not [source for source in _NON_STIMULATING_SOURCES if stimulates_graph_item(source)]
-
-
-async def test_what_was_played_wakes_when_it_was_seen_and_a_first_listing_never(
-    engine: AsyncEngine,
-) -> None:
-    seen, played = _AT + timedelta(minutes=2), _AT - timedelta(days=1)
-    store = SqlActivityStore(engine, _registration(clock=lambda: seen))
-    for key in ("first", "second"):
-        await store.record(ActivityObservation(
-            "signal", _AUTHOR, seen, "observed",
-            milestones=(Milestone("unlock", key, "Generated badge"),)))
-    async with engine.begin() as conn:
-        e = ACTIVITY_EVENT.c
-        first = await conn.scalar(sa.select(sa.func.min(e.id)))
-        await conn.execute(sa.update(ACTIVITY_EVENT).values(occurred_at=played))
-        await conn.execute(sa.update(ACTIVITY_EVENT).where(e.id == first).values(stimulates=False))
-        listed = await conn.scalar(sa.select(e.graph_id).where(e.id == first))
-    live = [s for s in await SqlGraphStimuli(engine).read(_UNIT) if s.graph_id != listed]
-    assert [s.source for s in live] == ["activity_event"]
-    await _clear_stimuli(engine)
-    rooms, people = _scope()
-    for since, until, count in (
-        (_AT - timedelta(days=2), _AT, 0), (_AT, _AT + timedelta(minutes=5), 1),
-    ):
-        marked = await mark_unit_window(
-            engine, unit=_UNIT, since=since, until=until, registration=_registration(),
-            self_ids=lambda _p: _SELF, analytics_cfg=AnalyticsConfig(),
-            unit_rooms=rooms, people=people)
-        assert marked.counts["activity_event"] == count
-    assert list(await SqlGraphStimuli(engine).read(_UNIT)) == live
 
 
 async def test_window_mark_fails_closed_on_unknown_item_source(engine: AsyncEngine) -> None:

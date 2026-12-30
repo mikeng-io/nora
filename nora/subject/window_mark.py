@@ -19,7 +19,6 @@ from nora.domain.graph_stimuli import EmissionPolicy, GraphStimulus
 from nora.domain.lineage import room_key
 from nora.domain.models import NormalizedMessage, Quote, parse_mentions_json, parse_tags_everyone
 from nora.domain.social_stream import HIDING_STATES
-from nora.infra.sql.activity_schema import EVENT as ACTIVITY_EVENT
 from nora.infra.sql.cognitive_graph_schema import (
     DISPUTE,
     EDGE,
@@ -67,7 +66,7 @@ _HANDLED_ITEM_SOURCES = frozenset({
     "messages", "media_item", "message_edit", "message_reaction", "message_delete",
     "platform_observation", "social_item", "social_item_count", "social_item_state",
     "social_poll", "presence_event", "forget_request", "dispute", "fetched_pages",
-    "watch_result", "nora_act_outcome", "activity_event",
+    "watch_result", "nora_act_outcome",
 })
 _NON_STIMULATING_SOURCES = frozenset({
     "nora_act", "nora_pass_output", "computer_events", "tool_call_log", "intention_stop",
@@ -92,8 +91,6 @@ class MarkedWindow:
 
 
 def _event_time(table: sa.Table) -> Any:
-    if table is ACTIVITY_EVENT:  # Dated by what was played, raised when it was seen.
-        return table.c.asserted_at
     return sa.func.coalesce(table.c.occurred_at, table.c.asserted_at)
 
 
@@ -453,9 +450,6 @@ async def _mark_recorded(
             conn, table, with_room=False, current=_still_there(table, opted_out) if now else (),
             **plain,
         )
-    counts["activity_event"] = await _mark_plain_source(
-        conn, ACTIVITY_EVENT, with_room=False, current=(ACTIVITY_EVENT.c.stimulates,), **plain,
-    )
     counts["dispute"] = await _mark_disputes(conn, **marking)
     counts["fetched_pages"] = await _mark_plain_source(conn, FETCHED_PAGES, **plain)
     counts["watch_result"] = await _mark_watch_results(conn, **marking)

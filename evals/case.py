@@ -112,10 +112,17 @@ class Stimulus:
     wait: str | None = None
     advance: Advance | None = None
     window: Window | None = None
+    #: The pass id of a past reflection, run again with its own triggers at its own start.
+    reflection: str | None = None
     of: str | None = None
     capture: Mapping[str, str] = field(default_factory=dict)
     #: The replay checkpoint this window saves when it settles.
     checkpoint: str | None = None
+
+    @property
+    def from_saved(self) -> bool:
+        """It plays what a saved database holds, on a clock that only the harness moves."""
+        return self.window is not None or self.reflection is not None
 
 
 @dataclass(frozen=True, slots=True)
@@ -443,12 +450,12 @@ def _stimulus(
     value: Any, anchor: Anchor, trigger: str, resolve: Callable[[str, str], PersonRef],
     default_member: Callable[[Anchor], PersonRef],
 ) -> Stimulus:
-    actions = {"message", "wait", "advance", "window"}
+    actions = {"message", "wait", "advance", "window", "reflection"}
     row = _mapping(value, "stimulus", required={"id"},
                    allowed=actions | {"id", "capture", "of", "checkpoint"})
     identifier = _name(row["id"], "stimulus.id")
     if len(actions & row.keys()) != 1:
-        raise ValueError("expected exactly one message, advance, wait or window")
+        raise ValueError("expected exactly one message, advance, wait, window or reflection")
     if "checkpoint" in row and "window" not in row:
         raise ValueError("only a window saves a checkpoint")
     capture = _string_map(row.get("capture", {}), "capture")
@@ -458,6 +465,10 @@ def _stimulus(
         raise ValueError("only an owner wait requires of")
     if "advance" in row:
         return Stimulus(identifier, advance=_advance(row["advance"]), capture=capture)
+    if "reflection" in row:
+        if capture:
+            raise ValueError("a recorded reflection captures nothing")
+        return Stimulus(identifier, reflection=_name(row["reflection"], "stimulus.reflection"))
     if "window" in row:
         window = _window(row["window"])
         if capture and window.item is None:
@@ -532,6 +543,8 @@ def _case(
     ids = {item.id: index for index, item in enumerate(stimuli)}
     if len(ids) != len(stimuli):
         raise ValueError("duplicate stimulus id")
+    if len(stimuli) > 1 and any(item.reflection is not None for item in stimuli):
+        raise ValueError("a recorded reflection is its case's only stimulus")
     # The copy is cut once the trial's subject stops, so only the last stimulus can save it.
     if any(item.checkpoint is not None for item in stimuli[:-1]):
         raise ValueError("only the last stimulus saves a checkpoint")
