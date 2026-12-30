@@ -21,9 +21,10 @@ from nora.domain.media import MediaBlob, MediaObject
 from nora.domain.media_join import JoinPath, MediaJoin
 from nora.domain.models import DeliveryStatus, NormalizedMessage, TranscriptRow
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, MEDIA_ITEM
-from nora.infra.sql.engine import create_sql_engine
+from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
 from nora.infra.sql.item_retention import tombstone_items
 from nora.infra.sql.record_store import SqlRecordStore
+from nora.infra.sql.room_pictures import TOO_OLD
 from nora.infra.sql.schema import FACE_REFERENCE, FACE_WEIGHED, MESSAGES
 from nora.media.adapters.room_pictures import SqlRoomPictures
 from nora.media.app.face_look import IN_A_ROW
@@ -172,6 +173,29 @@ async def test_a_picture_sent_in_a_group_room_names_its_sure_members_beside_its_
     looks = len(world.finder.calls)
     await rooms.loop.tick()
     assert len(world.finder.calls) == looks, "each picture is looked at once"
+
+
+async def test_whether_a_picture_still_waits_is_asked_of_the_clock_of_the_read(
+    rooms: Rooms,
+) -> None:
+    waits, asked = "Nora has not looked for people she knows in it yet", []
+    message = await rooms.send(rooms.world.picture("bea"), ago=TOO_OLD + timedelta(minutes=1))
+    await rooms.readings(message)
+
+    async def read() -> tuple[bool, Any]:
+        opened = await rooms.opened(message) or {}
+        return waits in await rooms.said(message), opened.get("faces")
+
+    @sa.event.listens_for(rooms.world.engine.sync_engine, "before_cursor_execute")
+    def _sent(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        if "face_weighed" in statement:
+            asked.append("> now() - " in statement)
+
+    assert await read() == (False, None)
+    assert asked == [True, True], "a live read asks the database's own time"
+    bind_sql_clock(rooms.world.engine, lambda: rooms.world.now - timedelta(days=1))
+    assert await read() == (True, "waiting")
+    assert asked == [True, True, False, False]
 
 
 async def test_only_who_may_see_the_picture_is_told_who_is_in_it(rooms: Rooms) -> None:

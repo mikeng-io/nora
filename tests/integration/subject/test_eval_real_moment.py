@@ -14,7 +14,11 @@ from sqlalchemy.engine import make_url
 from evals.case import Anchor, Stimulus
 from evals.outcome import PASS
 from evals.runner import Runner
+from nora.domain.acquaintances import SAME_PERSON
 from nora.domain.graph_stimuli import GraphStimulus
+from nora.domain.identity import room_handle
+from nora.domain.lineage import ACQUAINTANCE, BODY, Lineage, LineageEntry
+from nora.domain.ports import Roster
 from nora.domain.run_budget import RunBudget
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.activity_schema import HEAD as ACTIVITY_HEAD
@@ -25,11 +29,12 @@ from nora.infra.sql.cognitive_graph_schema import (
     GRAPH_STIMULUS_CLAIM,
     PRESENCE_EVENT,
 )
-from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
+from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph, pointer_id
 from nora.infra.sql.graph_revocations import capture_restore_revocations, install_revocations_in
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence_events import raise_presence_stimulus
 from nora.infra.sql.record_store import SqlRecordStore
+from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.infra.sql.schema import (
     FACE_REFERENCE,
     FACE_WEIGHED,
@@ -49,8 +54,10 @@ from nora.memory import (
     settle_pass,
 )
 from nora.memory.adapters.act_store import SqlActStore
+from nora.memory.adapters.matters import matters_like
 from nora.memory.adapters.wake_claims import _insert_claim
 from nora.memory.domain.acts import Act, ActIdentity, Outcome
+from nora.memory.domain.admission_ports import NewMatter
 from nora.subject.eval_evidence import read_events
 from nora.subject.obtain import SubjectSpec, default_policy
 from nora.subject.past_reflections import play_reflection
@@ -166,6 +173,11 @@ async def _everything(engine) -> None:
     await _dated(engine, _AT + timedelta(hours=1))
 
 
+#: What a reflection that looks something up asks for, one after another.
+_LOOKS = (("graph_search", {"query": "plan"}),
+          ("transcript_read", {"room": room_handle(f"signal:{_ROOM}")}))
+
+
 class _Reflection(GeneratedModel):
     """Says nothing, as the stub does, or looks something up first."""
 
@@ -176,8 +188,9 @@ class _Reflection(GeneratedModel):
     async def __call__(self, request):
         body = await request.json()
         self.requests.append(body)
-        if self.looks and not any(m["role"] == "tool" for m in body["messages"]):
-            return await self._tool_call(request, body, "graph_search", {"query": "plan"})
+        done = sum(m["role"] == "tool" for m in body["messages"])
+        if self.looks and done < len(_LOOKS):
+            return await self._tool_call(request, body, *_LOOKS[done])
         return await self._text(request, body)
 
 
@@ -210,6 +223,45 @@ async def _entity_link_and_habit(engine) -> None:
         "dst_id": "pier", "basis": "committed", "state": "live", "writer": "generated",
         "exposure": "internal", "asserted_at": _AT})
     await _dated(engine, _AT)
+
+
+async def _over_since(engine) -> None:
+    """A plan and a link of two people that stood at the start, and that are over today."""
+    # Everybody in the room is registered, so it may be told who is in a picture.
+    await SqlRoomRosterStore(engine).record(
+        platform="signal", conversation_id=_ROOM, observed_at=_AT,
+        roster=Roster(True, (frozenset({_AUTHOR}),)))
+    graph, until = SqlCognitiveGraph(engine), START + timedelta(days=1)
+    claim = {"unit": _UNIT, "kind": "claim", "basis": "inferred", "reasoning": "deduced",
+             "confidence": "high", "state": "live", "writer": "generated",
+             "exposure": "internal", "asserted_at": _AT, "valid_to": until}
+    await graph.create(CLAIM, {
+        **claim, "id": "regatta", "part": "situation", "sort": "plan",
+        "title": "Generated regatta", "content": {"text": "Generated regatta."}})
+    who = Lineage.of({BODY: [LineageEntry(ACQUAINTANCE, "rower")]})
+    await graph.create(ENTITY, {
+        "id": "rower", "unit": _UNIT, "kind": "entity", "name": "Generated rower",
+        "basis": "inferred", "reasoning": "deduced", "confidence": "high", "state": "admitted",
+        "writer": "generated", "exposure": "internal", "asserted_at": _AT,
+        "lineage": who.to_json()})
+    await graph.create(CLAIM, {
+        **claim, "id": "rower-is-miles", "part": "fact", "attribute": SAME_PERSON, "value": "yes",
+        "content": {"text": "Generated link."}})
+    for end in ("rower", pointer_id(_UNIT, "identity", _PERSON)):
+        await graph.create(EDGE, {
+            "id": f"about-{end}", "unit": _UNIT, "kind": "edge", "type": "about",
+            "src_id": "rower-is-miles", "dst_id": end, "basis": "committed", "state": "live",
+            "writer": "generated", "exposure": "internal", "asserted_at": _AT})
+    await _dated(engine, _AT)
+
+
+async def _holds_then(driver) -> tuple[tuple[str, ...], list[str]]:
+    """The plans held like a new one, and whom the links are about, as the replay tells it."""
+    async with driver.engine.connect() as conn:
+        plans = await matters_like(conn, _UNIT, None, NewMatter(
+            "plan", "Generated regatta", "Generated regatta.", None))
+    links = await driver.subject.deps.access.acquaintance_links(_UNIT)
+    return plans, [link.acquaintance for link in links]
 
 
 async def _standing(engine) -> tuple[str, datetime, int, dict[str, int]]:
@@ -250,7 +302,7 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     # A real prompt is near the limit of what a judge may read, and nobody judges here.
     monkeypatch.setattr("evals.projection.MAX_PROJECTION_BYTES", 1000)
-    stood, started, ceilings = [], [], []
+    stood, started, ceilings, held = [], [], [], []
 
     def context(*args, ceiling, **given):
         ceilings.append(ceiling)
@@ -262,6 +314,7 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
         stood.append(await _standing(driver.engine))
         left = await play_reflection(driver, clock, claim)
         started.append(clock())
+        held.append(await _holds_then(driver))
         return left
 
     monkeypatch.setattr("evals.window_stimulus.play_reflection", play)
@@ -272,6 +325,7 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
                 await install_revocations_in(conn, await capture_restore_revocations(clean_pg_url))
             await _everything(engine)
             await _entity_link_and_habit(engine)
+            await _over_since(engine)
             await _not_restored(engine, _AT)
             registration = _registration(clock=lambda: _AT)
             just_before = START - timedelta(milliseconds=1)
@@ -317,6 +371,8 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
                 policy=default_policy(("signal", _ROOM), unit=_UNIT).replace(
                     'persons = "*"', f'persons = ["{_PERSON}"]') + "home_room = true\n",
                 overrides={"platforms.signal.mode": "bridge", "platforms.signal.enabled": True,
+                           "media.recognition.enabled": True,
+                           "media.recognition.group_pictures": True,
                            "dreamer.enabled": True, "dreamer.reasoning_effort": "high",
                            "memory.index.embed": False}),
             model=model, judge_model=JUDGE, rubrics=rubrics(tmp_path), wait_seconds=30,
@@ -338,5 +394,12 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
     prompt = json.dumps(model.requests[0]["messages"])
     assert "Generated message of just before." in prompt
     assert "Generated message that came late." not in prompt
-    assert len(model.requests) == (2 if looks else 1)
+    # Each asks what is so at the start, which is long ago: a picture was new, and nothing over.
+    assert datetime.now(UTC) - START > timedelta(weeks=3)
+    waits = "Nora has not looked for people she knows in it yet"
+    assert waits in prompt
+    assert held == [(("regatta",), ["rower"])]
+    assert len(model.requests) == (1 + len(_LOOKS) if looks else 1)
+    if looks:
+        assert waits in str(model.requests[-1]["messages"][-1]["content"])
     assert trial.usage["requests"] == len(model.requests)

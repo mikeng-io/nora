@@ -15,6 +15,7 @@ from nora.access import IdentityAccess
 from nora.domain.acquaintances import SAME_PERSON, AcquaintanceLink
 from nora.domain.lineage import ACQUAINTANCE, Lineage, split_room
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
+from nora.infra.sql.engine import sql_clock
 
 #: A link closes as soon as she thinks it likely; a mere possibility closes nothing.
 _LIKELY = ("medium", "high")
@@ -57,12 +58,13 @@ class SqlAcquaintanceLinks:
 
 async def _ends(conn: AsyncConnection, unit: str) -> Iterable[Any]:
     """Whom each link that she holds likely now is about."""
+    now = sql_clock(conn, None) or datetime.now(UTC)
     links = (
         sa.select(CLAIM.c.id, CLAIM.c.unit)
         .where(CLAIM.c.unit == unit, CLAIM.c.state == "live",
                CLAIM.c.part == "fact", CLAIM.c.attribute == SAME_PERSON,
                CLAIM.c.confidence.in_(_LIKELY),
-               sa.or_(CLAIM.c.valid_to.is_(None), CLAIM.c.valid_to > datetime.now(UTC)),
+               sa.or_(CLAIM.c.valid_to.is_(None), CLAIM.c.valid_to > now),
                ~sa.func.nora_graph_revoked(CLAIM.c.unit, CLAIM.c.id))
         # There are few or none, which the planner does not know: it would begin at every entity.
         .cte("links").prefix_with("MATERIALIZED", dialect="postgresql")

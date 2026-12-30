@@ -56,12 +56,12 @@ def named_in_rooms(*which: Any) -> sa.Select[Any]:
         sa.exists().where(r.unit == _I.unit, r.id == _I.graph_id, r.state == "live"), *which)
 
 
-def looked_at(shown: Any) -> tuple[sa.ColumnElement[bool], sa.ColumnElement[bool]]:
+def looked_at(shown: Any, now: Any) -> tuple[sa.ColumnElement[bool], sa.ColumnElement[bool]]:
     """Of `named_in_rooms` beside `FACE_WEIGHED`: whether it was not all checked, null before any
-    look, and whether a look is still to come: it is recent, and its unit knows somebody."""
+    look, and whether a look is still to come: recent at `now`, in a unit that knows somebody."""
     w = FACE_WEIGHED.c
     return (
         sa.case((w.graph_id.is_not(None), unseen(sa.func.coalesce(w.known, "nobody")))),
-        sa.and_(sa.func.to_timestamp(shown.ts / 1000.0) > sa.func.now() - TOO_OLD,
+        sa.and_(sa.func.to_timestamp(shown.ts / 1000.0) > now - TOO_OLD,
                 sa.exists().where(FACE_REFERENCE.c.unit == shown.unit)),
     )

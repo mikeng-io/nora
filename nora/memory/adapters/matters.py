@@ -16,6 +16,7 @@ from nora.domain.lineage import split_room
 from nora.domain.time_text import ZONE
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
+from nora.infra.sql.engine import sql_clock
 from nora.memory.adapters.query_engine_ranges import (
     listed,
     matter_at,
@@ -124,8 +125,9 @@ async def matters_like(
 ) -> tuple[str, ...]:
     """The open matters of a unit that may be the same as a new one: the plans that end on its
     day, and then those that sound like it where not both have an end. As of `at`, or of the
-    database's own now."""
-    at = at or cast("datetime", await conn.scalar(sa.select(sa.func.now())))
+    read's own now."""
+    at = at or sql_clock(conn, None) or cast(
+        "datetime", await conn.scalar(sa.select(sa.func.now())))
     day = last_day(matter.valid_to, ZoneInfo(ZONE)) if matter.valid_to else None
     held = (_C.unit == unit, _C.part == DATED_PART, _C.state == "live",
             _C.exposure != "operator", _C.asserted_at <= at, visible_to_reads(CLAIM))

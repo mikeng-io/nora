@@ -668,8 +668,8 @@ class Runner:
     async def _project(
         self, driver: JourneyDriver, cursor: tuple[int, int], root: Any, boundary: Any,
         scope: Any, facts: tuple[EvidenceItem, ...], bind: dict[str, str | tuple[str, ...]],
-        span_cursor: tuple[int, int] | None = None, *, seconds: float | None = None,
-        read_by_judge: bool = True,
+        span_cursor: tuple[int, int] | None = None, *, seconds: float | None,
+        read_by_judge: bool,
     ) -> TrialProjection:
         """Project a settled stimulus; work rows settle just before their own spans end."""
         evidence = current()
