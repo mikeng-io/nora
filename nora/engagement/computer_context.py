@@ -229,7 +229,8 @@ class ComputerContextReader:
                           for s in lapsed_rows[caps.max_lapsed_sessions:]))
         tasks: tuple[TaskLine, ...] | None = None
         tabs: tuple[TabLine, ...] | None = None
-        of = {room for row in (*rows, *open_rows, *lapsed_rows) for room in row_rooms(row)}
+        of = {room for event in rows for room in row_rooms(event)}
+        of |= {room for held in (*open_rows, *lapsed_rows) for room in row_rooms(held)}
         of |= {room for task in task_rows for room in task_rooms(task.origin)}
         tabs_unavailable = False
         if self._room_tasks is not None and not tasks_unavailable:
