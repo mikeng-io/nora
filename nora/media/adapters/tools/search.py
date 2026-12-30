@@ -117,9 +117,9 @@ def _make_media_search(deps):
             else "Nothing in the library matched. Say so, and never claim an "
             "image exists that the search did not return."
         )
-        if clearance.unread:
+        if clearance.unread or len(shown) < len(found.objects):
             note += (
-                " I could not check all of who is here, so there may be more than these. "
+                " I could not look at everything, so there may be more than these. "
                 "Do not say these are all."
             )
         return {"status": "ok", "results": results, "note": note}

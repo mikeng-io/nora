@@ -263,4 +263,5 @@ async def test_a_closed_row_the_index_returns_is_kept_back_and_reported(world, c
     assert "the guard kept back 1 rows" in caplog.text
     world.hold(FRIENDS, sha=OWN)
     assert await world.found(FRIENDS) == [OWN_CODE]
+    assert "there may be more" in (await world.search(FRIENDS))["note"]
     assert await world.sent(FRIENDS, OWN_CODE) == "ok"
