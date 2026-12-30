@@ -164,6 +164,11 @@ async def play_reflection(
     if poller is None:
         raise EvidenceError("recorded reflection: the subject has no wake poller")
     clock.advance(claim.claimed)
+    # The copy holds nothing of afterwards, so its reads take their live way: as of a clock an open
+    # episode, a picture's look and a count read otherwise, and slowly. Look-ups stay as of it.
+    if poller._runner._replaying is not True:
+        raise EvidenceError("recorded reflection: the pass is not on a replay clock")
+    poller._runner._replaying = False
     store = poller.wrap_store(lambda held: _OneClaim(held, driver.engine, claim))
     await poller.poll(claim.group.unit, reviews=False)
     await poller.drain()

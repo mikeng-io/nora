@@ -220,7 +220,7 @@ WAKE_SITES: dict[Site, tuple[str, str]] = {
         "Reads when the one named past pass was first recorded as taken up; a time only.",
     ),
     Site("nora.subject.past_reflections", "play_reflection", "a89ea014e34419393191"): (
-        "e3e6672fb302d0374da0",
+        "4211a27072cfcf8823ef",
         "Reads the kind and state of the claims that the replayed pass left open, on the "
         "disposable copy; no row's words.",
     ),

@@ -41,6 +41,7 @@ from nora.infra.sql.schema import (
 from nora.memory import (
     ActAuthority,
     ActEnvelope,
+    PassContext,
     WakeClaim,
     WakeGroup,
     act_pass,
@@ -249,7 +250,13 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
     monkeypatch.setenv("OMNIROUTE_API_KEY", "generated-token")
     # A real prompt is near the limit of what a judge may read, and nobody judges here.
     monkeypatch.setattr("evals.projection.MAX_PROJECTION_BYTES", 1000)
-    stood, started = [], []
+    stood, started, ceilings = [], [], []
+
+    def context(*args, ceiling, **given):
+        ceilings.append(ceiling)
+        return PassContext(*args, ceiling=ceiling, **given)
+
+    monkeypatch.setattr("nora.app.wake_pass.PassContext", context)
 
     async def play(driver, clock, claim):
         stood.append(await _standing(driver.engine))
@@ -327,6 +334,7 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
     assert stood == [("Generated boat", _AT, 1, {
         "messages": 4, "tag_trace": 1, "face_weighed": 1, "face_reference": 1,
         "activity_head": 0})] and started == [START]
+    assert ceilings == [None]  # Its reads take the way of a live one.
     prompt = json.dumps(model.requests[0]["messages"])
     assert "Generated message of just before." in prompt
     assert "Generated message that came late." not in prompt
