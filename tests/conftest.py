@@ -586,6 +586,35 @@ def no_eval_environment_outlives_its_test(monkeypatch: pytest.MonkeyPatch) -> It
         left._unwind_guard()
 
 
+@pytest.fixture(autouse=True)
+def isolate_native_tool_catalogue() -> Iterator[None]:
+    """Tests that wire a plugin extend the process-global catalogue; restore it afterwards so
+    later tests in the same worker never see tools their registry did not load."""
+    import sys
+
+    entries = sys.modules.get("nora.agent.catalog.entries")
+    groups = sys.modules.get("nora.agent.catalog.groups")
+    saved_tools = dict(entries.NATIVE_TOOLS) if entries is not None else None
+    saved_budgets = dict(groups.NATIVE_TOOL_BUDGETS) if groups is not None else None
+    yield
+    entries = sys.modules.get("nora.agent.catalog.entries")
+    groups = sys.modules.get("nora.agent.catalog.groups")
+    if entries is not None:
+        if saved_tools is None:
+            saved_tools = {k: v for k, v in entries.NATIVE_TOOLS.items()
+                           if k in entries.CORE_TOOL_NAMES}
+        if saved_tools != entries.NATIVE_TOOLS:
+            entries.NATIVE_TOOLS.clear()
+            entries.NATIVE_TOOLS.update(saved_tools)
+    if groups is not None:
+        if saved_budgets is None:
+            saved_budgets = {k: v for k, v in groups.NATIVE_TOOL_BUDGETS.items()
+                             if entries is None or k in entries.CORE_TOOL_NAMES}
+        if saved_budgets != groups.NATIVE_TOOL_BUDGETS:
+            groups.NATIVE_TOOL_BUDGETS.clear()
+            groups.NATIVE_TOOL_BUDGETS.update(saved_budgets)
+
+
 @pytest.fixture(scope="session", autouse=True)
 def no_forgotten_client_is_closed_in_another_test() -> Iterator[None]:
     """OpenAI's library closes a client nobody closed as soon as Python collects it, in whatever
