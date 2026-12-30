@@ -40,6 +40,7 @@ from tests.tool_helpers import (
     _RecordingRelay,
     _tools_over,
     _with_image_tools,
+    library_memory,
 )
 from tests.tool_helpers import (
     wiring as wiring,
@@ -282,7 +283,8 @@ async def test_media_send_resends_a_kept_clip_as_a_video_file(wiring):
     clip = MediaObject(
         sha256="aabbccddeeff00112233445566778899" * 2, media_type="video/mp4", size=12,
         source="generated", description="a mascot waves",
-        provenance={"prompt": "a mascot waves"}, created_at_ms=1_700_000_000_000,
+        provenance={"prompt": "a mascot waves", "platform": "signal", "conversation_id": "g1"},
+        created_at_ms=1_700_000_000_000,
     )
     blobs = FakeBlobStore()
     blobs.blobs[clip.sha256] = b"\x00\x00\x00\x18ftypisom"
@@ -523,14 +525,16 @@ async def test_every_non_ok_media_library_status_carries_a_note(wiring):
         "held_for_review": (
             _tools_over(
                 wiring, held,
-                collaborators=ToolCollaborators(media=MediaDeps(media_store=one, blob_store=full)),
+                collaborators=ToolCollaborators(
+                    memory=library_memory(), media=MediaDeps(media_store=one, blob_store=full)),
             ),
             "aabbcc",
         ),
         "unavailable/not_sent": (
             _tools_over(
                 wiring, refusing,
-                collaborators=ToolCollaborators(media=MediaDeps(media_store=one, blob_store=full)),
+                collaborators=ToolCollaborators(
+                    memory=library_memory(), media=MediaDeps(media_store=one, blob_store=full)),
             ),
             "aabbcc",
         ),

@@ -22,7 +22,7 @@ import pytest
 from nora.agent.catalog.groups import NATIVE_TOOL_BUDGETS
 from nora.agent.guards import Deliverer
 from nora.agent.room import Room
-from nora.agent.tool_deps import MediaDeps, ToolCollaborators, ToolDeps, TurnDeps
+from nora.agent.tool_deps import MediaDeps, MemoryDeps, ToolCollaborators, ToolDeps, TurnDeps
 from nora.agent.tools import build_tools
 from nora.doctrine.loader import DoctrineStore
 from nora.domain.media import MediaBlob, MediaObject
@@ -152,6 +152,7 @@ async def wiring(tmp_path, record_pg_url):
         """Every tool, not just `media_fetch`: `transcript_read` is the EIGHTH transcript
         builder, so its media join is reachable only through the full registry."""
         cid = kw.pop("conversation_id", "g1")
+        memory = kw.pop("memory", MemoryDeps())
         tools = build_tools(
             deps=ToolDeps(
                 turn=TurnDeps(
@@ -162,6 +163,7 @@ async def wiring(tmp_path, record_pg_url):
                     question="what is in the photo", context_window=40,
                 ),
                 collaborators=ToolCollaborators(
+                    memory=memory,
                     media=MediaDeps(
                         vision_source=vision, blob_store=blobs, vision_cache=cache,
                         describe_models={"image": "test/image-model"},

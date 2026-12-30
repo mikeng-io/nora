@@ -171,7 +171,7 @@ _AMBIGUOUS: frozenset[str] = frozenset(
         "finish",  # RawSpanRecorder and the store both declare this verb.
         "write",  # The audit log and the music queue both declare this verb.
         "prune_all",  # The retention sweep calls records and the draft sender by one protocol.
-        "recent", "recent_before", "record", "resolve", "save", "search",
+        "recent", "recent_before", "record", "resolve", "save",
         "begin", "make", "opens",  # The set-up link, its three steps and other areas' own.
         "apply",
         "release",  # compute job leases; `asyncio.Lock`-shaped holders share the verb.
