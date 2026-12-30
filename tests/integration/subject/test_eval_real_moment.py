@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -29,7 +30,14 @@ from nora.infra.sql.graph_revocations import capture_restore_revocations, instal
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
 from nora.infra.sql.presence_events import raise_presence_stimulus
 from nora.infra.sql.record_store import SqlRecordStore
-from nora.infra.sql.schema import MESSAGES, METADATA, PRESENCE_OCCUPANCY, TAG_TRACE
+from nora.infra.sql.schema import (
+    FACE_REFERENCE,
+    FACE_WEIGHED,
+    MESSAGES,
+    METADATA,
+    PRESENCE_OCCUPANCY,
+    TAG_TRACE,
+)
 from nora.memory import (
     ActAuthority,
     ActEnvelope,
@@ -203,23 +211,32 @@ async def _entity_link_and_habit(engine) -> None:
     await _dated(engine, _AT)
 
 
-async def _standing(engine) -> tuple[str, datetime, int, int, int, int]:
-    """Entity's name, link's date, time at a place; number of messages, traces and live heads."""
+async def _standing(engine) -> tuple[str, datetime, int, dict[str, int]]:
+    """Entity's name, link's date, time at a place, and how many rows some tables have."""
     async with engine.connect() as conn:
         return (await conn.scalar(sa.select(ENTITY.c.name).where(ENTITY.c.id == "boat")),
                 await conn.scalar(sa.select(EDGE.c.asserted_at).where(
                     EDGE.c.id == "boat-at-pier")),
                 await conn.scalar(sa.select(PRESENCE_OCCUPANCY.c.dwell_ms)),
-                *[await conn.scalar(sa.select(sa.func.count()).select_from(table))
-                  for table in (MESSAGES, TAG_TRACE, ACTIVITY_HEAD)])
+                {table.name: await conn.scalar(sa.select(sa.func.count()).select_from(table))
+                 for table in (MESSAGES, *_NOT_RESTORED)})
 
 
-async def _turn_and_head(engine, at: datetime) -> None:
-    """A turn's trace, which a learned skill may cite, and a live head, which no restore holds."""
+#: Three that a reflection reads, and one that it finds empty as every restore leaves it.
+_NOT_RESTORED = (TAG_TRACE, FACE_WEIGHED, FACE_REFERENCE, ACTIVITY_HEAD)
+
+
+async def _not_restored(engine, at: datetime) -> None:
     async with engine.begin() as conn:
         await conn.execute(sa.insert(TAG_TRACE).values(
             tag_id=f"turn-{at}", conversation_id=_ROOM, unit=_UNIT, messages=[], transcript=[],
             outcome="send_reply", created_at=int(at.timestamp() * 1000)))
+        await conn.execute(sa.insert(FACE_WEIGHED).values(
+            unit=_UNIT, graph_id=f"picture-{at}", known="nobody", weighed_at=at))
+        await conn.execute(sa.insert(FACE_REFERENCE).values(
+            id=uuid4(), unit=_UNIT, person_id=_PERSON, vector=[0.0] * 128, matcher="generated",
+            picture_sha256="0" * 64, source="generated", source_at=at, quality={},
+            confirmed=False, learned=False, created_at=at))
         await conn.execute(sa.insert(ACTIVITY_HEAD).values(
             person_id=_PERSON, source=f"generated-{at}", account_key="", units=[_UNIT],
             observed_at=at, visibility="unit", availability="online", activities=[], sessions=[]))
@@ -248,7 +265,7 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
                 await install_revocations_in(conn, await capture_restore_revocations(clean_pg_url))
             await _everything(engine)
             await _entity_link_and_habit(engine)
-            await _turn_and_head(engine, _AT)
+            await _not_restored(engine, _AT)
             registration = _registration(clock=lambda: _AT)
             just_before = START - timedelta(milliseconds=1)
             last = await _message(engine, registration, "message of just before",
@@ -266,10 +283,12 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
                     asserted_at=_AT + timedelta(minutes=10)))
                 await conn.execute(sa.update(PRESENCE_OCCUPANCY).values(
                     dwell_ms=2, updated_ts=int(LATER.timestamp() * 1000)))
-            await _turn_and_head(engine, LATER)
+            await _not_restored(engine, LATER)
             await _dated(engine, LATER)
             assert await _standing(engine) == (
-                "Generated ferry", _AT + timedelta(minutes=10), 2, 5, 2, 3)
+                "Generated ferry", _AT + timedelta(minutes=10), 2, {
+                    "messages": 5, "tag_trace": 2, "face_weighed": 2, "face_reference": 2,
+                    "activity_head": 3})
         finally:
             await engine.dispose()
         assert last in {s.graph_id for s in waiting}
@@ -305,7 +324,9 @@ async def test_a_past_reflection_is_run_again_from_just_before_its_start(
     assert (played["pass_id"], played["state"], played["stimuli"]) == (
         real.pass_id, "closed", len(waiting))
     assert played["unanswered"] == [{"trigger": "leftovers", "state": "released"}]
-    assert stood == [("Generated boat", _AT, 1, 4, 1, 0)] and started == [START]
+    assert stood == [("Generated boat", _AT, 1, {
+        "messages": 4, "tag_trace": 1, "face_weighed": 1, "face_reference": 1,
+        "activity_head": 0})] and started == [START]
     prompt = json.dumps(model.requests[0]["messages"])
     assert "Generated message of just before." in prompt
     assert "Generated message that came late." not in prompt

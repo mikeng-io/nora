@@ -41,9 +41,12 @@ _RESET_ON_CLONE = (
     "compute_job_lease", "computer_tasks", "room_hold", "work_hold",
 )
 
-# What a reflection reads of the tables that no restore holds: which pictures were looked at, whose
-# face was known, and the turns that a learned skill cites.
-_READ_AS_OF_THE_CUT = ("face_reference", "face_weighed", "tag_trace")
+# What a reflection reads of the tables that no restore holds. Each stays up to the cut.
+_READ_AS_OF_THE_CUT = (
+    "face_reference",  # A picture waits for a look only where somebody's face is known.
+    "face_weighed",  # A picture says whether it was looked at.
+    "tag_trace",  # A learned skill is admitted by what came of the turns it cites.
+)
 
 
 async def _head_keys(conn: AsyncConnection) -> set[tuple[str, str]]:
