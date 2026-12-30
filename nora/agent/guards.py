@@ -492,11 +492,8 @@ class Deliverer(PollActs):
             media_blobs = (*media_blobs, *carried_blobs)
         return text, record_text, attachments, media_blobs, carried_media
 
-    def _record_block(
-        self, reason: str, log_fmt: str, detail: str, counter: str, **labels: str,
-    ) -> None:
+    def _record_block(self, reason: str, log_fmt: str, detail: str) -> None:
         log.error(log_fmt, detail, self._tag_id)
-        self._metrics.inc(counter, **labels)
         self._metrics.inc("nora_silent_failures_total", reason=reason,
                           platform=self._target.platform, audience=self._audience)
         self._last_outcome = reason
@@ -605,8 +602,8 @@ class Deliverer(PollActs):
         # Check both forms: removing Markdown delimiters can reveal or obscure a doctrine match.
         reason = self._leak.check(styled.text) or self._leak.check(drafted)
         if reason:
-            self._record_block("doctrine_leak", "doctrine_leak_blocked: %s (tag=%s)",
-                               reason, "nora_leak_blocks_total")
+            self._metrics.inc("nora_leak_blocks_total")
+            self._record_block("doctrine_leak", "doctrine_leak_blocked: %s (tag=%s)", reason)
             return False
         # Markdown can uncover a span or destroy an identifier boundary.
         said = await self._said_here(styled.text, drafted)
@@ -617,8 +614,8 @@ class Deliverer(PollActs):
             or scan_reply(drafted, content_checks=self._content_checks)
         )
         if kind:
-            self._record_block("egress_block", "egress_blocked: %s (tag=%s)",
-                               kind, "nora_egress_blocks_total", kind=kind)
+            self._metrics.inc("nora_egress_blocks_total", kind=kind)
+            self._record_block("egress_block", "egress_blocked: %s (tag=%s)", kind)
             return False
         # The room's hold first: the decision after it may use up the one try a draft has.
         if not await self._hold_confirmed():

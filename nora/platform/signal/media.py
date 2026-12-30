@@ -81,7 +81,7 @@ class SignalMediaSource:
             if resp.status != 200:
                 log.warning("%s: HTTP %s from %s", method, resp.status, self._rpc.url)
                 return MediaBytes(available=False, reason="unreachable")
-            body = resp.body
+            body = resp.payload
         except Exception as exc:                                   # noqa: BLE001
             # Blind, on purpose and narrowly scoped: every transport failure is
             # the same answer to this caller, and the port forbids raising.

@@ -14,7 +14,7 @@ from urllib.parse import unquote_plus
 
 _SCRIPTS_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if _SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPTS_DIR)
+    sys.path.append(_SCRIPTS_DIR)
 
 PASS, FAIL, ERROR = 0, 1, 2
 
@@ -29,7 +29,7 @@ class ConfigError(Exception):
 
 
 def _env_int(name: str, default: int) -> int:
-    """A positive integer from the environment. A malformed value is a"""
+    """Return a positive integer from the environment, rejecting malformed values."""
     raw = os.environ.get(name, "").strip()
     if not raw:
         return default
@@ -129,7 +129,7 @@ def normalise_text(text: str) -> str:
 
 
 def _match_fold_table() -> dict[int, str]:
-    """One character to one character, so offsets survive: every dash-like"""
+    """Build a 1:1 character fold table preserving offsets across look-alikes and dashes."""
     t: dict[int, str] = {}
     for c in "\u2010\u2011\u2012\u2013\u2014\u2015\u2212\ufe58\ufe63\uff0d\u2043":
         t[ord(c)] = "-"
@@ -199,7 +199,7 @@ def _decode_work(meter, chars: int) -> None:
 
 
 def _b64_texts(s: str, meter=None) -> list[str]:
-    """Readable text inside base64 / base64url segments (a JWT's payload,"""
+    """Decode readable text inside base64 and base64url segments such as JWT payloads."""
     _decode_work(meter, len(s))
     out, tried = [], 0
     for m in _B64_TOKEN.finditer(s):

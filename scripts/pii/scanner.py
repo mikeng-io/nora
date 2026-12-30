@@ -82,7 +82,7 @@ _GAP = re.compile(r"[\s_\-.@/:#*'\"+,]*")
 
 
 def _match_tokens(t: str, toks: list, i: int, cand: tuple) -> int | None:
-    """End offset when `cand` starts at token i: consecutive tokens, short"""
+    """Return end offset when `cand` matches starting at token `i` across short gaps."""
     p = i
     for j in range(1, len(cand)):
         nxt = p + 1

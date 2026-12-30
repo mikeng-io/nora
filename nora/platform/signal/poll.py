@@ -92,7 +92,7 @@ class SignalPolls:
             resp = await self._rpc_client.call(method, params, request_id=action_id)
             if resp.status == 429:
                 return ActionReply("rejected", kind="rate_limited", message=method), None
-            body = resp.body if resp.status == 200 else None
+            body = resp.payload if resp.status == 200 else None
         except Exception as exc:  # noqa: BLE001 — the daemon may have sent before the answer broke
             log.error("%s failed: %s (id=%s)", method, type(exc).__name__, action_id)
             return ActionReply("uncertain", kind="transport", message=type(exc).__name__), None

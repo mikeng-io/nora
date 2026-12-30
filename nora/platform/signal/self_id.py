@@ -47,7 +47,7 @@ async def _rpc_batch(
     ))
     if resp.status != 200:
         raise RuntimeError(f"signal-cli RPC returned HTTP {resp.status}")
-    body = resp.body
+    body = resp.payload
     # A daemon is free to answer a batch with a single object (e.g. one
     # top-level error); normalise so the caller has one shape to read.
     return body if isinstance(body, list) else [body]

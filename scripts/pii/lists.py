@@ -174,7 +174,7 @@ def load_denylist() -> tuple[Denylist | None, Finding | None, str]:
 
 
 def _private_lines(env: str, default: str) -> tuple[list[str] | None, str]:
-    """(non-comment lines, path) of an optional private file; None when it"""
+    """Return (non-comment lines, path) for an optional private file, or None if absent."""
     path = os.path.expanduser(os.environ.get(env) or default)
     if not os.path.exists(path):
         return None, path
@@ -241,7 +241,7 @@ def load_private_lists(d: Denylist) -> Finding | None:
 
 
 def _load_denylist_file() -> tuple[Denylist | None, Finding | None, str]:
-    """Returns (denylist, error, notice). Missing or empty is an ERROR unless"""
+    """Return (denylist, error, notice); missing or empty is an ERROR unless waived."""
     path = os.path.expanduser(os.environ.get("NORA_PII_DENYLIST") or DEFAULT_DENYLIST)
     absent_reason = os.environ.get("NORA_PII_DENYLIST_ABSENT", "").strip()
     if not os.path.exists(path):

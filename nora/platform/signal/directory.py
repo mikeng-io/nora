@@ -83,7 +83,7 @@ async def _rpc(
         resp = await client.call(method, {"account": account}, request_id=f"nora-{method}")
         if resp.status != 200:
             raise DirectoryError(f"{method} failed: HTTP {resp.status} from {client.url}")
-        body = resp.body
+        body = resp.payload
     except DirectoryError:
         raise
     except Exception as exc:  # every transport failure becomes one message

@@ -68,7 +68,7 @@ def mode_staged(deny: Denylist) -> Report:
 
 
 def _current_branch() -> str:
-    """The branch being committed to: HEAD's, or -- HEAD detached during a"""
+    """Return the branch being committed to, handling detached HEAD states."""
     branch = _git_ops.git("rev-parse", "--abbrev-ref", "HEAD", check=False).decode().strip()
     if branch and branch != "HEAD":
         return branch
@@ -206,7 +206,7 @@ def _mode_message(deny: Denylist, msg_path: str, ctx: tuple) -> Report:
 
 
 def _batch_diffs(pairs: list[tuple[str, str]]) -> list[list[tuple]]:
-    """One `git diff-tree --stdin` for every (parent, commit) pair. Its input"""
+    """Run one batched `git diff-tree --stdin` across all (parent, commit) pairs."""
     out: list[list[tuple]] = []
     for parent, commit in pairs:
         if parent == EMPTY_TREE:
@@ -255,7 +255,7 @@ def _batch_diffs(pairs: list[tuple[str, str]]) -> list[list[tuple]]:
 
 
 def _changes_from(per_parent_entries: list[list[tuple]]) -> list[tuple[str, str, str, list]]:
-    """(dst, new_mode, new_sha, olds-per-parent) for every path a commit"""
+    """Return (dst, new_mode, new_sha, olds-per-parent) for every changed path."""
     per_parent = [{e[6]: e for e in entries} for entries in per_parent_entries]
     paths = set()
     for d in per_parent:
@@ -394,7 +394,7 @@ def ref_findings(sc: Scanner, ref: str) -> tuple[list[Finding], str]:
 
 
 def _tag_chain(sha: str) -> tuple[list[tuple[str, str, str]], str, str]:
-    """Peel an annotated tag: ([(tag sha, tagger, message)], target sha,"""
+    """Peel an annotated tag into (tag chain, target sha, target object type)."""
     tags = []
     typ = _git_ops.git("cat-file", "-t", sha).decode().strip()
     while typ == "tag":

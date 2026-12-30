@@ -256,7 +256,7 @@ def _plus_decode(code: str) -> tuple[float, float]:
 
 
 def _line_candidates(line: str, geo: bool, micro_csv: bool = False) -> list[tuple[int, str, float]]:
-    """Number-like FIELDS that could be one coordinate: decimals, integers"""
+    """Extract number-like fields on one line that could represent a coordinate."""
     out: list[tuple[int, str, float]] = []
     toks = list(_NUM_TOKEN.finditer(line))
     min_frac = 2 if geo else 3  # 3 decimals is ~110 m: still a building
@@ -308,7 +308,7 @@ def _in_lng(v: float) -> bool:
 
 
 def _pair(cands: list, allow_subdegree: bool = False) -> tuple[list, list]:
-    """Greedy (lat, lng) pairing inside one line, same encoding family, within"""
+    """Greedily pair (lat, lng) candidates on one line within the same encoding family."""
     points, used = [], set()
     for i, (_, fam, a) in enumerate(cands):
         if i in used:
@@ -461,7 +461,7 @@ _UTF8_RUN = re.compile(
 
 
 def _utf16_text(data: bytes) -> str:
-    """A UTF-16 blob decoded whole: by its BOM, else by where the NULs of"""
+    """Decode a UTF-16 blob using its BOM or inferred NUL-byte cadence."""
     if data[:2] in (b"\xff\xfe", b"\xfe\xff"):
         return data.decode("utf-16", "replace")
     head = data[:8192]
@@ -599,7 +599,7 @@ def expand_binary(data: bytes, depth: int = 0) -> tuple[list[str], bool]:
 
 
 def _expand(data: bytes, depth: int) -> tuple[list[str], bool]:
-    """(texts, gps) inside a binary: its printable strings; the text chunks of"""
+    """Extract (texts, gps) from a binary blob via printable strings and archive chunks."""
     texts = [extract_strings(data)]
     gps = media_has_gps(data)
     inner: list[bytes] = []

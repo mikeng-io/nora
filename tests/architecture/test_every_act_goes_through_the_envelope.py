@@ -294,7 +294,7 @@ KNOWN_CALLS = {
  'agent/mcp.py': {'stream_mounted envelope.stream': 1, 'stream_mounted tool.stream': 1},
  'agent/room_routing.py': {'CheckedTool.stream self._tool.stream': 1,
                            'RoomRoutedTool.stream target.stream': 1},
- 'agent/tool_deps.py': {'ToolDeps._keep_fetched_media self.blob_store.put': 1},
+ 'agent/tool_deps.py': {'ToolDeps._keep_fetched_media media.blob_store.put': 1},
  'agent/unsent.py': {'UnsentWords.send h.send': 1},
  'app/clean_notes_cli.py': {"apply notes.put one['kind']": 1},
  'app/compute_poller.py': {'ComputeJobPoller._keep self._blobs.put': 1},

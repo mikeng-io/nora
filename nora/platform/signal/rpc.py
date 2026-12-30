@@ -14,7 +14,7 @@ class SignalRpcResponse:
     """HTTP status, Retry-After header, and JSON body decoded only on HTTP 200."""
 
     status: int
-    body: Any = None
+    payload: Any = None
     retry_after: str | None = None
 
 
@@ -50,7 +50,7 @@ class SignalRpcClient:
                     status=resp.status,
                     retry_after=resp.headers.get("Retry-After"),
                 )
-            return SignalRpcResponse(status=resp.status, body=await resp.json())
+            return SignalRpcResponse(status=resp.status, payload=await resp.json())
 
     async def call(
         self,

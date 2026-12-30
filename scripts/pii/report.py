@@ -81,7 +81,7 @@ def _record_used_acks(rep: Report) -> None:
 
 
 def _write_ack_trailers(msg_path: str, rep: Report) -> None:
-    """Record every acknowledgement this commit used -- pre-commit's (from the"""
+    """Record every acknowledgement trailer used by this commit in the message file."""
     used = {f.fid for f in rep.findings if f.state == "ACKED"}
     side = os.path.join(_gitdir(), "nora-pii-acks")
     if os.path.exists(side):

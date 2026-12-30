@@ -58,7 +58,7 @@ class SignalReactor:
                 log.warning("reaction failed: HTTP %s (conversation=%s, id=%s)",
                             resp.status, conversation_id, request_id)
                 return ReactionResult(ok=False)
-            body = resp.body
+            body = resp.payload
         except Exception as exc:            # noqa: BLE001 — a reaction is decoration
             log.warning("reaction failed: %s (conversation=%s, id=%s)",
                         type(exc).__name__, conversation_id, request_id)

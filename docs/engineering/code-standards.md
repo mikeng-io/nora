@@ -132,7 +132,7 @@ The stories behind the rules are in
 | A runtime import is a declared runtime dependency. | It is in `pyproject.toml`'s runtime dependencies, added with `uv add`. | `test_runtime_imports_are_runtime_dependencies` |
 | Types are clean where the gate says. | `mypy` covers the packages named in the `typecheck` target; a package's own errors are measured by scoping the override, not command-line flags. | `make gate` |
 | A store method has a production caller. | No method exists only for a test. | `test_store_methods_have_production_callers` |
-| Reuse shared domain primitives (`nora/domain/values.py`, `nora/domain/api.py`). | No area re-defines `_now_utc`, `_parse_uuid` or envelope mappers already owned by `nora/domain/`. | review |
+| Reuse shared domain primitives (`nora/domain/values.py`, `nora/domain/api.py`). | No area re-defines local UTC-clock or UUID-parsing helpers (use `now_utc`, `ensure_utc`, `parse_uuid`) or envelope mappers already owned by `nora/domain/`. | review |
 | Prefer static imports over `importlib.import_module`. | Dynamic imports appear only in package `__getattr__` lazy exports, area/plugin registries, or documented cycle/type boundaries. | review |
 | New packages and areas start under strict `mypy`. | The package is added to `[[tool.mypy.overrides]]` in `pyproject.toml` and `typecheck` in `Makefile`. | `make typecheck` |
 | Best-effort exception catches log the exception class, never silent `pass`. | Handlers log `type(exc).__name__` without private identifiers or values. | review |

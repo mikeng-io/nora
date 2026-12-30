@@ -144,7 +144,7 @@ class SignalSender:
     ) -> tuple[int, str | None, object]:
         """Return status and retry information, reading the body only on HTTP success."""
         resp = await self._rpc_client.post_raw(payload, client_timeout=client_timeout)
-        return resp.status, resp.retry_after, resp.body
+        return resp.status, resp.retry_after, resp.payload
 
     async def _dm_refusal(self, address: str) -> str | None:
         """The refusal log line for a denied DM, `None` when admitted."""

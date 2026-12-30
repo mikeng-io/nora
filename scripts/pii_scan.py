@@ -16,7 +16,7 @@ sys.pycache_prefix = os.path.join(os.devnull, "nora-pii-no-pycache")
 
 _SCRIPTS_DIR = os.path.dirname(os.path.abspath(__file__))
 if _SCRIPTS_DIR not in sys.path:
-    sys.path.insert(0, _SCRIPTS_DIR)
+    sys.path.append(_SCRIPTS_DIR)
 
 from pii import git_ops as _git_ops  # noqa: E402
 from pii import lists as _lists  # noqa: E402

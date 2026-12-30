@@ -330,7 +330,7 @@ class ToolDeps:
         if media.blob_store is None or media.media_store is None:
             return None
         try:
-            key = await self.blob_store.put(data=data)  # type: ignore[attr-defined]
+            key = await media.blob_store.put(data=data)
             await media.media_store.save(
                 obj=MediaObject(
                     sha256=key,

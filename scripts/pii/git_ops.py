@@ -146,7 +146,7 @@ class Report:
 
 
 def _line_diff(new: list[str], old: list[str]) -> tuple[set[int], list[str]]:
-    """(numbers of the new lines that occur more often than in `old`, the old"""
+    """Return line numbers added relative to `old` and the full list of old lines."""
     c_old = Counter(old)
     seen: Counter = Counter()
     added = set()
@@ -173,7 +173,7 @@ def _coords_findings(
     allow: Allowlist,
     raw_path: str | None = None,
 ) -> list[Finding]:
-    """The whole file's location table, against every parent's: a finding"""
+    """Compare the file's location table against every parent to find new coordinates."""
     cres = scan_coords(normalise_text(text).split("\n"), geo=geo)
     if not cres.over:
         return []
@@ -210,7 +210,7 @@ def _coords_findings(
 def _denylist_in_unreadable(
     sc: Scanner, path: str, blob_id: str, spellings: str, olds: list
 ) -> list[Finding]:
-    """Denylist hits in what could be read of an undecodable blob that are"""
+    """Find denylist hits newly introduced in readable chunks of an undecodable blob."""
 
     def keys(t: str) -> Counter:
         return Counter((k, key) for _s, _e, k, key in sc.denylist_hits(normalise_text(t)))
@@ -507,7 +507,7 @@ def _context_from(
     extra_paths: list[str] | tuple = (),
     carried: list[str] | tuple = (),
 ) -> tuple[Allowlist, set[str], list[Finding]]:
-    """The declarations in force: `base`'s allowlist plus any `carried`"""
+    """Build the active declarations from `base`'s allowlist plus carried entries."""
     errs: list[Finding] = []
     allow = Allowlist()
     text = raw.decode("utf-8", "replace") if raw is not None else ""
