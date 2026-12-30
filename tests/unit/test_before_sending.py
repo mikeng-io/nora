@@ -6,6 +6,7 @@ from __future__ import annotations
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from typing import Any
+from uuid import UUID
 
 import pytest
 
@@ -20,7 +21,7 @@ from nora.agent.turn_recording import in_room
 from nora.app.compute_poller import ComputeJobPoller
 from nora.app.fire import FAILED_ERROR, SENT, WAITS
 from nora.domain.acquaintances import AcquaintanceLink
-from nora.domain.compute import ComputeJobState
+from nora.domain.compute import ComputeJobState, job_sources
 from nora.domain.lineage import (
     ACQUAINTANCE,
     PLAY,
@@ -58,11 +59,13 @@ from tests.unit.test_engagement_pipeline import _build_pipeline, _drain, _FakeAd
 from tests.unit.test_fire_path import _fire_path, _FireAdapter, _job_occasion
 from tests.unit.test_reaction_send import ROW as LINE
 from tests.unit.test_reply_access import DOCTRINE, _no_time, _Platform
+from tests.unit.test_video_generation import _desk, _make, _Starter
 
 ANNA, BEN, CARL, DORA, EMMA = "anna", "ben", "carl", "dora", "emma"
 FRIENDS, GAMES, FAMILY = "friends", "games", "family"
 PEOPLE = {FRIENDS: {ANNA, BEN, CARL}, GAMES: {ANNA, BEN}, FAMILY: {ANNA, EMMA}}
 F, G = f"signal:{FRIENDS}", f"signal:{GAMES}"
+DIRECT = "00000000-0000-4000-8000-00000000a22a"
 NOW = datetime(2026, 1, 1, tzinfo=UTC)
 PICTURE = OutboundAttachment(content=b"generated", media_type="image/png", filename="p.png")
 
@@ -99,7 +102,8 @@ class World:
                              _primary="unit", dm_persons=frozenset({ANNA}))
         everybody = (ANNA, BEN, CARL, DORA, EMMA)
         self.persons = Persons({who: PersonRef(who, who.title()) for who in everybody},
-                               {("signal", who): who for who in everybody})
+                               {**{("signal", who): who for who in everybody},
+                                ("signal", DIRECT): ANNA})
         access = IdentityAccess.for_files(self.persons, self.policy)
 
         async def read(_unit: str) -> Any:
@@ -369,6 +373,35 @@ async def test_a_job_is_told_only_where_everybody_may_know_what_it_was_made_from
         assert len(jobs.told) == (0 if joins else 1)
         assert await jobs.state(job) is (
             ComputeJobState.FAILED if joins else ComputeJobState.DONE)
+
+
+async def test_what_a_turn_brings_along_is_asked_about_though_nobody_came_or_went_since():
+    """Whoever joined before the turn began looks to it as if they had always been there."""
+    for joins, answer in ((False, "open"), (True, "closed")):
+        world = World()
+        if joins:
+            world.joins(DORA, GAMES)
+        with _pass():
+            room = await world.looked()
+            assert await world.sending.here(room) == "open"
+            assert await world.sending.here(room, _from(F)) == answer
+
+
+async def test_a_job_of_a_direct_chat_is_asked_about_by_its_holder_and_not_by_a_list():
+    world = World({**PEOPLE, DIRECT: {ANNA}})
+    del world.roster.groups[DIRECT]
+    for sources, answer in ((_from(F), "open"), (_from("signal:elsewhere"), "closed")):
+        assert await world.sending.there("signal", DIRECT, sources, direct=True) == answer
+    assert await world.sending.there("signal", DIRECT, _from(F)) == "unsure"
+
+
+async def test_a_clip_keeps_what_the_turn_that_asked_for_it_had_looked_into():
+    store = FakeComputeJobStore()
+    with _pass():
+        note_looked_up(_from(F))
+        made = await _make(_desk(store, _Starter()))
+    job = await store.get(UUID(made.id))
+    assert job is not None and job_sources(job) == (_from(F, G),)
 
 
 async def test_a_job_that_is_closed_takes_none_that_ended_with_it_along():
