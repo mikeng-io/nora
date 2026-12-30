@@ -6134,10 +6134,21 @@
   },
   {
     "module": "nora.subject.saved_state",
+    "symbol": "_keep_first_import",
+    "fingerprint": "d46cf23f0081a6391e1f",
+    "count": 1,
+    "owner": "c114d059a6c16c4edd85",
+    "guard": "excused",
+    "reachable_from": null,
+    "excuse": "trusted-trial-cut",
+    "proof": "Copies the first import's own rows of the room registry from history into the rewind's temporary table, on the disposable clone. No record leaves the transaction."
+  },
+  {
+    "module": "nora.subject.saved_state",
     "symbol": "rewind_saved_state",
     "fingerprint": "0d5dcbf128fe999f8c69",
     "count": 1,
-    "owner": "90bc34f6fea5de32e1f2",
+    "owner": "390bfa2dff78a325ae20",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

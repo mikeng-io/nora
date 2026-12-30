@@ -27,10 +27,13 @@ from nora.infra.sql.schema import (
     TAG_DEBOUNCE_STATE,
 )
 from nora.infra.sql.schema_documents import DOCUMENTS
+from nora.infra.sql.schema_managed import MANAGED_OPERATION
+from nora.infra.sql.schema_registry import PLATFORM_ADDRESS, RESOURCE, UNIT
+from nora.infra.sql.schema_registry import ROOM as ROOM_TABLE
 from nora.subject.eval_evidence import EvidenceError, read_events
 from nora.subject.obtain import SubjectSpec
 from nora.subject.sandbox import _maintenance, sandbox_database
-from nora.subject.saved_state import rewind_saved_state
+from nora.subject.saved_state import FROM_FILE, rewind_saved_state
 from tests.integration.subject.eval_runner_support import (
     CUT_MS,
     IDENTITY,
@@ -181,6 +184,59 @@ async def test_saved_state_restores_prior_head_and_removes_future_schedule(
                 ))).all() == [(prior, None)]
                 for key in (INTENTION.c.id, REGISTRY.c.id, GRAPH_SEARCH.c.graph_id):
                     assert await conn.scalar(sa.select(key).where(key == "future")) is None
+        finally:
+            await engine.dispose()
+
+
+async def test_a_rewind_keeps_the_rooms_of_the_first_import_and_no_later_one(
+    clean_pg_url, pg_template,
+):
+    """Rows of the first import are younger than the cut only by their history."""
+    first, later = (datetime.fromtimestamp(CUT_MS / 1000, UTC) + timedelta(hours=h)
+                    for h in (30, 31))
+    group, room, added = uuid4(), uuid4(), uuid4()
+    async with sandbox_database(clean_pg_url, template=pg_template) as clone:
+        engine = create_sql_engine(clone)
+        try:
+            async def write(label: str, at: datetime, units: tuple, rooms: tuple) -> None:
+                operation, h = uuid4(), ROW_HISTORY.c
+                async with engine.begin() as conn:
+                    await conn.execute(sa.insert(MANAGED_OPERATION).values(
+                        operation_id=str(operation), id=operation, kind="registry_file",
+                        state="complete",
+                        created_at=at, updated_at=at))
+                    for ids, place in ((units, "unit"), (rooms, "room")):
+                        for each in ids:
+                            await conn.execute(sa.insert(RESOURCE).values(
+                                id=each, kind=place, operation_id=operation,
+                                slug="friends" if place == "unit" else None))
+                    for each in units:
+                        await conn.execute(sa.insert(UNIT).values(id=each, name="Friends"))
+                    for each in rooms:
+                        await conn.execute(sa.insert(ROOM_TABLE).values(
+                            id=each, unit_id=group, platform="signal", label=label,
+                            location=False, ambient=False))
+                        await conn.execute(sa.insert(PLATFORM_ADDRESS).values(
+                            platform="signal", native_id=f"room-{each}", use="room", room_id=each))
+                    await conn.execute(sa.update(ROW_HISTORY).where(
+                        h.table_name.in_(FROM_FILE),
+                        h.recorded_at > first + timedelta(days=1),
+                    ).values(recorded_at=at + timedelta(milliseconds=50)))
+
+            await write("Kitchen", first, (group,), (room,))
+            await write("Garden", later, (), (added,))
+            async with engine.begin() as conn:
+                await conn.execute(sa.update(ROOM_TABLE).where(
+                    ROOM_TABLE.c.id == room).values(label="Renamed since"))
+            await rewind_saved_state(clone, CUT_MS)
+            async with engine.connect() as conn:
+                assert (await conn.execute(sa.select(
+                    ROOM_TABLE.c.id, ROOM_TABLE.c.label))).all() == [(room, "Kitchen")]
+                assert list(await conn.scalars(sa.select(UNIT.c.id))) == [group]
+                assert set(await conn.scalars(sa.select(RESOURCE.c.id))) == {group, room}
+                assert list(await conn.scalars(sa.select(PLATFORM_ADDRESS.c.room_id))) == [room]
+                assert await conn.scalar(sa.select(sa.func.count()).select_from(
+                    MANAGED_OPERATION)) == 1
         finally:
             await engine.dispose()
 

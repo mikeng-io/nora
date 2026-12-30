@@ -30,6 +30,7 @@ _COPY_HISTORY = f"{_COPY}._copy_history"
 _TRIM = "nora.subject.sandbox_trial.trim_trial"
 _SAVED = "nora.subject.saved_state.rewind_saved_state"
 _HEADS = "nora.subject.saved_state._head_keys"
+_KEPT = "nora.subject.saved_state._keep_first_import"
 _VERIFY = "nora.subject.sandbox_trial.verify_trial_cut"
 _GATE = "nora.subject.sandbox_trial._gate"
 _REGISTRATION = "nora.subject.sandbox_registration"
@@ -69,6 +70,7 @@ _REFERENCES = Counter({
     (_TRIM, _REWIND): 1,
     (_SAVED, "evals.runner.Runner.setup"): 1,
     (_HEADS, _SAVED): 2,
+    (_KEPT, _SAVED): 1,
     (_DELETE_ACTIONS, _SAVED): 1,
     (_FK_GATE, _SAVED): 1,
     (_INDEXES, _PREPARE): 1,
@@ -91,8 +93,9 @@ _TRUSTED_REFERENCES = {target for target, _ in _REFERENCES}
 # source read-only transaction, insert-only sink, and pre-exposure reacquisition.
 _COPY_BODIES = {
     _TRIM: "d8dcc8494e2c7de9208d",
-    _SAVED: "90bc34f6fea5de32e1f2",
+    _SAVED: "390bfa2dff78a325ae20",
     _HEADS: "c3e048f8a5a97f58c614",
+    _KEPT: "c114d059a6c16c4edd85",
     _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "2e40344388fb5a62934b",
@@ -214,7 +217,7 @@ def require_trusted_restore_copy_boundary() -> None:
 
 
 def require_trial_cut_proof(site: Site, entry: dict, load: Callable[[str], str | None]) -> None:
-    assert site == _MOMENT_SEAL or f"{site.module}.{site.symbol}" in {_SAVED, _HEADS} or (
+    assert site == _MOMENT_SEAL or f"{site.module}.{site.symbol}" in {_SAVED, _HEADS, _KEPT} or (
         site.module in {
             "nora.subject.sandbox_trial", "nora.subject.trial_time_gate",
             "nora.subject.trial_foreign_keys",

@@ -6,6 +6,7 @@ import sqlalchemy as sa
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.registry_rows import FOLLOWED
 from nora.infra.sql.history import CAPTURE_SETTING
 from nora.infra.sql.schema import METADATA, ROW_HISTORY
 from nora.infra.sql.snapshot_at import copied_tables
@@ -41,6 +42,27 @@ _RESET_ON_CLONE = (
     "compute_job_lease", "computer_tasks", "room_hold", "work_hold",
 )
 
+# The groups, servers and rooms stood in `policy.toml` before they had tables. The first start that
+# followed the file wrote them down in one transaction: they are older than their history says.
+FROM_FILE = ("managed_operation", "resource", "unit", "space", "room", "platform_address")
+
+
+async def _keep_first_import(conn: AsyncConnection, at: datetime) -> None:
+    """Give back what that first write made, as it wrote it. What came later stays a birth."""
+    # The operation is dated at the cut: a row with a later date is taken for one of the future.
+    await conn.execute(sa.text("""
+        UPDATE trial_delta d SET image = h.image || CASE d.table_name WHEN 'managed_operation'
+               THEN jsonb_build_object('created_at', CAST(:at AS timestamptz),
+                                       'updated_at', CAST(:at AS timestamptz))
+               ELSE '{}' END
+          FROM row_history h, (SELECT min(created_at) AS at FROM managed_operation
+                                WHERE kind = :followed) first
+         WHERE d.image IS NULL AND d.table_name = ANY(:tables)
+           AND h.table_name = d.table_name AND h.row_key = d.row_key AND h.op = 'insert'
+           AND h.recorded_at BETWEEN first.at AND first.at + interval '10 seconds'
+           AND (d.table_name <> 'managed_operation' OR h.image->>'kind' = :followed)
+    """), {"followed": FOLLOWED, "tables": list(FROM_FILE), "at": at})
+
 
 async def _head_keys(conn: AsyncConnection) -> set[tuple[str, str]]:
     """Registry keys owned by the mutable graph heads, independent of corpus size."""
@@ -69,6 +91,7 @@ async def rewind_saved_state(url: str, before_ms: int) -> None:
             params = cut_parameters(at, before_ms, at)
             await _stage(conn, at, datetime.max.replace(tzinfo=UTC), only=frozenset(tables))
             await _stage_clock_updates(conn, clocks, at, params, indexed=False)
+            await _keep_first_import(conn, at)
             changed = set(await conn.scalars(sa.select(_DELTA.c.table_name).distinct()))
             heads = await _head_keys(conn)
             for table in changed & _GRAPH_HEADS:
