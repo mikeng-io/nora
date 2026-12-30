@@ -168,8 +168,13 @@ class StoryPlayer:
             + [(at, 0, None) for at in self._looks.between(
                 self._looks.folds_ms, since_ms - 1, until_ms - 1)],
             key=lambda moment: moment[:2])
+        await self._analyze()
+        analyzed = 8
         try:
-            for at_ms, _, event in moments:
+            for number, (at_ms, _, event) in enumerate(moments):
+                if number == 2 * analyzed:
+                    analyzed = number
+                    await self._analyze()
                 await self._live_until(datetime.fromtimestamp(at_ms / 1000, UTC))
                 if event is None:
                     await self._fold()
@@ -177,6 +182,8 @@ class StoryPlayer:
                     await self._say(event)
             await self._settle(None)
             await self._live_until(until)
+            with self._tally.timed("search_index"):  # once, and not in every copy of this state
+                await self._index()
         finally:
             for task in self._answering:
                 task.cancel()
@@ -263,6 +270,12 @@ class StoryPlayer:
         with self._tally.timed("places"):
             await given(self._whereabouts).fold()
         self._tally.folds += 1
+
+    async def _analyze(self) -> None:
+        """Statistics for the planner, which a running Nora's database gathers by itself."""
+        with self._tally.timed("statistics"):
+            async with self._engine.begin() as conn:
+                await conn.execute(sa.text("ANALYZE"))
 
     async def _index(self) -> None:
         """Bring her search up to date, as the running loop has it within its minute."""
