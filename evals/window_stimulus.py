@@ -316,9 +316,9 @@ async def prepare_saved_state(
     url: str, case: Case, cut: datetime, handles: dict[str, str],
 ) -> None:
     """Take a fresh copy back to the case's start."""
-    if case.stimuli[0].reflection is not None:
+    if any(stimulus.reflection is not None for stimulus in case.stimuli):
         # Everything as it was recorded at the cut: no later part of the past is played here.
-        now = datetime.now(UTC)
+        now = datetime.now(UTC)  # What the rewind itself registers comes after it, and may.
         await drop_what_no_restore_holds(url, case.anchor.before_ms)
         await trim_trial(url, case.anchor.before_ms, now, registration_cut=now,
                         mobility_from_history=True)

@@ -6185,7 +6185,7 @@
     "symbol": "drop_what_no_restore_holds",
     "fingerprint": "8b40baaddde50bcd3fcd",
     "count": 1,
-    "owner": "c3122bf3914c8f65d83d",
+    "owner": "daf34fc023b4b183bc6a",
     "guard": "excused",
     "reachable_from": null,
     "excuse": "trusted-trial-cut",

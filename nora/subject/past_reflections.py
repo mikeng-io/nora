@@ -123,9 +123,6 @@ class _OneClaim:
         self._store, self._engine, self._claim = store, engine, claim
         self.outcome: WakeOutcome | None = None
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._store, name)
-
     async def recover(self, now: datetime, bound: timedelta, *_: Any) -> None:
         """Nothing is given back: what stood open at the cut stays as it was."""
 
