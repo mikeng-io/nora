@@ -46,6 +46,7 @@ from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
     FakeBlobStore,
+    FakeBrowserRunner,
     FakeComputerEventStore,
     FakeComputerSessionStore,
     FakeComputerTaskStore,
@@ -99,10 +100,11 @@ class HostOfTheVm:
         return {"status": "ok", "idle_eligible": True}
 
 
-class Browser:
+class Browser(FakeBrowserRunner):
     """A page opened and left open, as a browse task does it."""
 
     def __init__(self, manager: Any) -> None:
+        super().__init__()
         self.manager = manager
 
     async def browse(self, *, scope, objective, start_url=None, task_id=None, record=None):
