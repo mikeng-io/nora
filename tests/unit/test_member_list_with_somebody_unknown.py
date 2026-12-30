@@ -8,13 +8,11 @@ from collections import Counter
 from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
-from typing import NamedTuple
 
 import pytest
 
 from nora._member_lists import rooms_with_unnamed
 from nora.agent.lineage import LineagePolicy
-from nora.conversation.adapters.tools.rooms import _make__open_rooms
 from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.documents import DocumentAuthority
@@ -743,27 +741,6 @@ async def test_the_room_itself_can_still_be_read_and_searched(unknown):
     here = SimpleNamespace(platform="signal")
     assert [p.person_id for p in await search._named(anna, held, here, view, "friends")] == [anna]
     assert await search._named(carl, held, here, view, "friends") == ()
-
-
-class _KnownRoom(NamedTuple):
-    platform: str
-    conversation_id: str
-    here: bool
-
-
-async def test_other_rooms_are_listed_and_read_without_that_one(unknown):
-    live = LiveRoom(frozenset({await unknown.id("anna")}))
-
-    async def target(_tool, *, always):
-        found = await unknown.lineage.read_room(
-            platform="signal", conversation_id="games", live=live)
-        return found, found.room, SimpleNamespace(available=True, degraded=False)
-
-    rooms = [_KnownRoom(*FRIENDS, here=False), _KnownRoom(*GAMES, here=False)]
-    opened = await _make__open_rooms(SimpleNamespace(_lineage_target=target))(
-        "room_list", rooms)
-    assert opened is not None, "one room closed every other"
-    assert {room.conversation_id for room in opened} == {"games"}
 
 
 async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(unknown):

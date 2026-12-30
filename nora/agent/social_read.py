@@ -1,6 +1,7 @@
 """Omit absent social counts because missing evidence cannot establish zero. Count clipped carousel
 readings in more_seen so a bounded answer never implies full coverage. A location tag shows only
-where the room may place the person; an item whose text carries an identifier is withheld whole."""
+where whoever is here may be told where its author was; an item whose text carries an identifier is
+withheld whole."""
 
 from __future__ import annotations
 
@@ -9,8 +10,8 @@ from datetime import datetime
 from typing import Any
 
 from nora.agent.egress import scan_identifiers, scan_reply
-from nora.agent.lineage import entry_permits
-from nora.domain.lineage import PRESENCE, LineageEntry, RenderRoom
+from nora.domain.clearance import Clearance
+from nora.domain.lineage import PRESENCE, LineageEntry
 from nora.domain.memory_index import social_label
 from nora.domain.prompt import age, stamp
 from nora.domain.social_stream import Reading, RecordedCounts, RecordedItem
@@ -31,9 +32,13 @@ SOCIAL_ITEM_CHARS = SOCIAL_READ_CHARS // 2
 _FIELD_CHARS = 800
 
 
-def location_shown(person_id: str, target: RenderRoom) -> bool:
-    """Whether room B may place `person_id`: the `presence` predicate."""
-    return entry_permits(LineageEntry(PRESENCE, subject=person_id), target, origin=None)
+def location_shown(person_id: str, clearance: Clearance) -> bool | None:
+    """Whether whoever is here may be told where `person_id` was; None where nobody could look."""
+    if clearance.locates((person_id,)):
+        return True
+    told = [LineageEntry(PRESENCE, person_id).to_json()]
+    unread = clearance.unread or clearance.unsure(told, origin=None, source="social_item")
+    return None if unread else False
 
 
 def _ms(moment: datetime) -> int:
@@ -86,11 +91,12 @@ def _fit(readings: list[str], room: int) -> tuple[list[str], int]:
 
 
 def render_items(
-    items: Sequence[RecordedItem], *, by: str, place: bool, now: datetime,
+    items: Sequence[RecordedItem], *, by: str, place: bool | None, now: datetime,
     max_chars: int = SOCIAL_READ_CHARS,
     content_checks: bool = True,
 ) -> tuple[list[dict[str, Any]], int, int]:
-    """Return ordered readings with separate counts for identifier exclusions and size cuts."""
+    """Return ordered readings with separate counts for identifier exclusions and size cuts.
+    `place` is None where nobody could tell whether a location may be shown."""
     shown: list[dict[str, Any]] = []
     withheld = cut = 0
     spent = 0
@@ -105,9 +111,11 @@ def render_items(
             withheld += 1
             continue
         readings = [text for r in it.perception if (text := _reading_text(r, clip=True)).strip()]
-        location = (it.location or "").strip() if place else ""
+        location = (it.location or "").strip() if place is not False else ""
         if location and scan_reply(location, content_checks=content_checks) is not None:
             location = ""
+        elif location and place is None:
+            location = "could not check"
         counts = counts_line(it.counts, now)
         readings, more_seen = _fit(
             readings, SOCIAL_ITEM_CHARS - len(caption) - len(location) - len(counts),

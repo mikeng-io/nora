@@ -526,15 +526,14 @@ async def test_a_room_not_everybody_is_in_is_never_opened(policy, persons, store
 
     theirs, shared = (_by_room(result)[ref] for ref in ("room:266e75f4ff16", "room:6462de1aa8c1"))
     assert (theirs["network"], theirs["connection"]) == ("WhatsApp", "up")
-    assert {theirs[key] for key in (
-        "members", "messages_last_24h", "speakers_last_24h", "last_message",
-    )} == {"not shown here"}
+    assert not theirs.keys() & {
+        "members", "messages_last_24h", "speakers_last_24h", "last_message"}
     assert shared["messages_last_24h"] == 0
     assert "266e75f4ff16" not in result["note"]
 
     opened = await _call(tools["transcript_read"], room="Friends WA")
-    assert opened["status"] == "nothing_found" and "stays with its people" in opened["note"]
-    assert "dinner" not in json.dumps(opened)
+    assert opened["status"] == "nothing_found"
+    assert opened == await _call(tools["transcript_read"], room="No Such Room")
 
 
 async def test_who_is_in_the_rooms_is_read_always_and_unread_is_never_a_refusal(

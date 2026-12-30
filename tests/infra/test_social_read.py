@@ -1,7 +1,7 @@
 """`social_read` and `SqlSocialStreamStore.items_of`, against Postgres: one person's items in an
-interval, newest first, only in a room that lists its author. What was opted out, deleted or
-hidden is never read, the location is shown only where the room may place the author, and a cut
-answer says so."""
+interval, newest first, wherever everybody is known and in the unit it was given to. What was opted
+out, deleted or hidden is never read, the location is shown only where whoever is here may be told
+where the author was, and a cut answer says so."""
 
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ from nora.persons import load_persons
 from nora.policy import load_policy
 from nora.testing import FakeRecordStore, FakeRosterSource
 from tests.fakes import SinkSender
+from tests.infra.social_units import give_posts_to
 
 NOW = datetime(2026, 10, 7, 4, 0, tzinfo=UTC)
 INTERVAL = "2026-10-01/2026-10-07"
@@ -44,8 +45,7 @@ ADA, BEN, CY, DEE, EVE = (
     "+85200000001", "+85200000002", "+85200000003", "+85200000004", "+85200000005",
 )
 
-#: Each fixture room has its own unit to show that the read is scoped by
-#: who a room lists, never by its unit.
+#: Room B is of another unit, and so is the one with two people of one name.
 _POLICY = '''
 default = "deny"
 
@@ -54,7 +54,7 @@ platform = "signal"
 id = "ROOM-A"
 label = "Room A"
 persons = ["p1", "p2", "p3"]
-unit = "u1"
+unit = "club"
 location = true
 
 [[conversations]]
@@ -62,7 +62,7 @@ platform = "signal"
 id = "ROOM-B"
 label = "Room B"
 persons = ["p2"]
-unit = "u2"
+unit = "other"
 location = true
 
 [[conversations]]
@@ -70,14 +70,14 @@ platform = "signal"
 id = "ROOM-C"
 label = "Room C"
 persons = ["p1", "p2"]
-unit = "u3"
+unit = "club"
 
 [[conversations]]
 platform = "signal"
 id = "ROOM-D"
 label = "Room D"
 persons = ["p1", "p4"]
-unit = "u4"
+unit = "club"
 location = true
 
 [[conversations]]
@@ -85,14 +85,14 @@ platform = "signal"
 id = "ROOM-S"
 label = "Room Star"
 persons = "*"
-unit = "u5"
+unit = "club"
 
 [[conversations]]
 platform = "signal"
 id = "ROOM-N"
 label = "Room Namesakes"
 persons = ["p1", "p5"]
-unit = "u6"
+unit = "names"
 '''
 
 _IDENTITY = '''
@@ -132,7 +132,6 @@ _ROSTER = FakeRosterSource(groups={
     "ROOM-A": (frozenset({ADA}), frozenset({BEN}), frozenset({CY})),
     "ROOM-B": (frozenset({BEN}),),
     "ROOM-C": (frozenset({ADA}), frozenset({BEN})),
-    # Dee shares no location circle with Ada: the guard refuses this room.
     "ROOM-D": (frozenset({ADA}), frozenset({DEE})),
     "ROOM-S": (frozenset({ADA}),),
     "ROOM-N": (frozenset({ADA}), frozenset({EVE})),
@@ -205,7 +204,7 @@ async def _describe(engine, sha: str, title: str, description: str) -> None:
 async def _seed(
     engine, item_id: str, *, person="p1", kind="post", hours_ago: float = 3,
     caption: str | None = "a caption", location: str | None = "Harbour Pier",
-    media: str | None = None, collab: bool = False,
+    media: str | None = None, collab: bool = False, unit: str = "club",
 ) -> None:
     taken = NOW - timedelta(hours=hours_ago)
     await SqlSocialStreamStore(engine).insert_item(
@@ -218,6 +217,7 @@ async def _seed(
         ),
         person=person, origin="poll", seen_at=taken, media_ref=media, location=location,
     )
+    await give_posts_to(engine, unit)
 
 
 # ---- what an item says ---------------------------------------------------------------------------
@@ -251,6 +251,7 @@ async def test_social_read_withholds_revoked_media_and_place(engine, tmp_path):
     await _seed(engine, "control", hours_ago=3, location="Retained place", media=control_sha)
     store = SqlSocialStreamStore(engine)
     await store.record_place(network="instagram", item_id="affected", place="Withheld place")
+    await give_posts_to(engine, "club")
     tool = _tool(engine, tmp_path)
     before = await _call(tool)
     assert all(value in str(before) for value in ("Withheld picture", "Withheld place"))
@@ -291,22 +292,21 @@ async def test_social_read_withholds_revoked_count_observations(engine, tmp_path
     assert "731 likes" not in str(after) and "15 likes" in str(after)
 
 
-# ---- the scope: only rooms that list the author --------------------------------------------------
+# ---- the scope: the unit it was given to ---------------------------------------------------------
 
-async def test_a_room_that_does_not_list_the_author_reads_like_a_name_nobody_uses(
-    engine, tmp_path,
-):
-    await _seed(engine, "1")
-    listing = await _call(_tool(engine, tmp_path, room_id="ROOM-A"))
-    assert listing["status"] == "ok" and len(listing["items"]) == 1
-    not_listing = _tool(engine, tmp_path, room_id="ROOM-B")
-    got = await _call(not_listing)
-    assert got["status"] == "nothing_found"
-    assert got == await _call(not_listing, person="Nobody At All")
-    assert "caption" not in str(got)
+async def test_a_post_is_the_units_and_reads_elsewhere_like_a_name_nobody_uses(engine, tmp_path):
+    await _seed(engine, "1", person="p2", caption="given to the club")
+    for room in ("ROOM-A", "ROOM-C", "ROOM-D"):  # Ben is not in the last one.
+        got = await _call(_tool(engine, tmp_path, room_id=room), person="Ben")
+        assert [item["caption"] for item in got["items"]] == ["given to the club"]
+    # He is in the other unit too, which was given nothing. Ada is not.
+    other = _tool(engine, tmp_path, room_id="ROOM-B")
+    got = await _call(other, person="Ben")
+    assert got["status"] == "nothing_found" and "given to the club" not in str(got)
+    assert await _call(other, person="Ada") == await _call(other, person="Nobody At All")
 
 
-async def test_a_star_room_lists_nobody_so_reads_nobodys_items(engine, tmp_path):
+async def test_a_room_open_to_anyone_reads_nobodys_items(engine, tmp_path):
     await _seed(engine, "1")
     got = await _call(_tool(engine, tmp_path, room_id="ROOM-S"))
     assert got["status"] == "nothing_found"
@@ -343,11 +343,11 @@ async def test_only_the_interval_is_read(engine, tmp_path):
 # ---- the location gate ---------------------------------------------------------------------------
 
 @pytest.mark.parametrize(("room_id", "shown"), [
-    ("ROOM-A", True),      # the flag is on and everyone here shares Ada's circle
+    ("ROOM-A", True),      # the flag is on, and Ada shares where she is
     ("ROOM-C", False),     # the room's `location` flag is off
-    ("ROOM-D", False),     # flag on, but Dee shares no circle with Ada: the guard
+    ("ROOM-D", True),      # Dee shares nothing, and may be told what Ada does
 ])
-async def test_the_location_is_shown_only_where_the_room_may_place_the_author(
+async def test_the_location_is_shown_only_where_its_author_tells_where_they_are(
     engine, tmp_path, room_id, shown,
 ):
     await _seed(engine, "1", location="Harbour Pier")
@@ -453,6 +453,7 @@ async def test_a_changed_tag_shows_the_new_place_and_a_removed_one_shows_none(en
     store = SqlSocialStreamStore(engine)
     await store.record_place(network="instagram", item_id="1", place="Hill Garden")
     await store.record_place(network="instagram", item_id="2", place=None)
+    await give_posts_to(engine, "club")
     got = await _call(_tool(engine, tmp_path))
     # A `place` row hides nothing: both items are still read.
     moved, untagged = got["items"]

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
-from nora.agent.toolkit.rooms import _asked_about, _name_rows
+from nora.agent.toolkit.rooms import _asked_about, _name_rows, note_this_room
 from nora.agent.toolkit.transcript import (
     _BEFORE_UNREADABLE,
     _REACTIONS_NOTE,
@@ -27,7 +27,7 @@ from nora.domain.media import TranscriptKind
 from nora.domain.observation_render import SourceEvent
 from nora.domain.observations import SourceScope
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import note_sources, remember_tool_words
+from nora.memory import note_beside, note_sources, remember_tool_words
 from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.tools")
@@ -92,6 +92,10 @@ def _make_transcript_read(deps):
         """
         from nora.conversation.adapters.tools.query import _make__room_source_events
 
+        if room is None:
+            note_this_room(deps)
+        else:
+            note_beside()  # Until that room is opened, nothing is told of it.
         if thread is not None:
             _record(deps.metrics, "transcript_read", "unavailable")
             return {"status": "unavailable", "messages": [], "note": "Thread history was retired."}

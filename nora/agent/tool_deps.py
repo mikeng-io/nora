@@ -31,7 +31,7 @@ from nora.agent.toolkit.files import (
     _TEXT_KINDS,
     _file_note,
 )
-from nora.agent.toolkit.results import _record, _record_media
+from nora.agent.toolkit.results import _record_media
 from nora.agent.toolkit.rooms import _known_names
 from nora.domain.clearance import Clearance
 from nora.domain.computer_events import COGNITION_ADAPTOR, DREAMER_ACTOR_PREFIX
@@ -42,10 +42,10 @@ from nora.domain.external_files import (
     FileBytes,
     resolve_file_code,
 )
-from nora.domain.lineage import RenderRoom, RoomFacts
+from nora.domain.lineage import LineageEntry, RenderRoom
 from nora.domain.media import HANDLE_CHARS, GifCandidate, MediaObject, born_in_room
 from nora.domain.mobility_place_forecast import place_words
-from nora.domain.models import TranscriptRow
+from nora.domain.models import PersonRef, TranscriptRow
 from nora.infra.social.readings import READ_CONCURRENCY as _INSTAGRAM_READ_CONCURRENCY
 
 __all__ = [
@@ -62,6 +62,15 @@ __all__ = [
 ]
 
 log = logging.getLogger("nora.tools")
+
+
+@dataclass(frozen=True, slots=True)
+class WhoseIsOpen:
+    """The people of one unit, as they are named here, of whom whoever is here may be told."""
+
+    unit: str
+    people: tuple[PersonRef, ...]
+    clearance: Clearance
 
 
 @dataclass(frozen=True)
@@ -270,13 +279,43 @@ class ToolDeps:
 
     async def clearance(self) -> Clearance | None:
         """What whoever is here now may be shown, asked anew; None where nothing can tell it."""
+        found = await self._cleared()
+        return None if found is None else found[1]
+
+    async def _cleared(self) -> tuple[RenderRoom, Clearance] | None:
         lineage = self.collaborators.memory.lineage
         if lineage is None:
             return None
         live = (await self.turn.room.scope()).live()
-        _, cleared = await Readers(self._identities, lineage).clearance_for(
+        return await Readers(self._identities, lineage).clearance_for(
             self.turn.room.platform, self.bound_conversation_id, live)
-        return cleared
+
+    async def whose_is_open(self, kind: str) -> WhoseIsOpen | None:
+        """Whose own things of `kind`, their play or their posts, whoever is here may be told of;
+        None where nothing can tell it."""
+        found = await self._cleared()
+        if found is None:
+            return None
+        target, clearance = found
+        unit = target.room.unit if target.room is not None else ""
+        # Whom its rooms name, and never whoever an open room lets in.
+        known = {
+            target.canonical(person) for room in target.rooms if room.unit == unit
+            for person in (room.present if room.persons is None and room.unnamed
+                           else room.persons) or ()
+        }
+        open_ = {person for person in known if clearance.permits(
+            [LineageEntry(kind, person).to_json()], origin=None, source="")}
+        access = self._identities
+        if access is None:
+            people = tuple(ref for person, ref in self.turn.persons.by_person.items()
+                           if person in open_)
+        else:
+            scope = self.turn.room.room_scope
+            people = tuple([
+                await access.person_ref(ref.person_id, scope=scope) or ref
+                for ref in await access.person_refs() if ref.person_id in open_])
+        return WhoseIsOpen(unit, people, clearance)
 
     @property
     def _identities(self) -> Any:
@@ -292,29 +331,6 @@ class ToolDeps:
         # Without identities nobody is known here, so nobody can be linked to an acquaintance.
         cleared = None if self._identities is None else await self.clearance()
         return frozenset() if cleared is None else cleared.before.closed_lines()
-
-    async def _lineage_target(
-        self, tool: str, *, always: bool = False,
-    ) -> tuple[RenderRoom, RoomFacts, Any] | None:
-        """This room's `RenderRoom` with its live roster read and room facts."""
-        lineage_cfg = self.collaborators.memory.lineage
-        if lineage_cfg is None:
-            _record(self.turn.metrics, tool, "unavailable", reason="unwired")
-            return None
-        # `always`: the people of the rooms are read whatever `[lineage] mode` renders by.
-        lineage = replace(lineage_cfg, mode="on") if always else lineage_cfg
-        target = await lineage.read_room(
-            platform=self.turn.room.platform, conversation_id=self.bound_conversation_id
-        )
-        if target.room is None:
-            _record(self.turn.metrics, tool, "unavailable", reason="room")
-            return None
-        view = await self.turn.room.scope()
-        return (
-            target.with_live(view.live()),
-            target.room,
-            view,
-        )
 
     def _in_library(self, obj: MediaObject, clearance: Clearance) -> bool:
         """The library's guard: Clearance, asked again of each row its store found."""

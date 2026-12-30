@@ -8,7 +8,7 @@ TOOLS = {
         tool_class="look",
         for_people=ForPeople(
             "people", "Who is online",
-            "Sees who in the room is online, playing or in a voice channel now.",
+            "Sees who is online, playing or in a voice channel now.",
         ),
         time_shiftable=False,
         source_tier="confirmed",
@@ -25,7 +25,7 @@ TOOLS = {
         tool_class="look",
         for_people=ForPeople(
             "people", "What somebody played",
-            "Looks back at what somebody in the room played, and when.",
+            "Looks back at what somebody played, and when.",
         ),
         as_of=True,
         time_shiftable=True,

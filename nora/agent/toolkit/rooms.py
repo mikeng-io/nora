@@ -6,7 +6,7 @@ from typing import Any
 from nora.agent.room import Room, RoomView, _key, _names_of, tell_apart
 from nora.agent.security import scan_identifiers
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import room_key, split_room
+from nora.domain.lineage import ROW, Lineage, message, room_key, split_room
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import (
@@ -14,6 +14,7 @@ from nora.domain.models import (
     TranscriptRow,
 )
 from nora.domain.self_presence import KnownRoom, platform_name
+from nora.memory import note_sources
 
 ROOM_ACTIVITY_WINDOW_HOURS = 24
 
@@ -29,6 +30,13 @@ async def _name_rows(
     return await access.name_transcript(
         rows, platform=platform,
         scope=Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id)))
+
+
+def note_this_room(deps: Any) -> None:
+    """Note that an answer is from what this room itself holds: its people, its polls, its talk."""
+    note_sources(Lineage.of({
+        ROW: (message(room_key(deps.room.platform, deps.bound_conversation_id)),)}))
+
 
 _ROOM_CONNECTION: Mapping[str, str] = {
     "up": "up",
@@ -75,7 +83,7 @@ _SPEAKERS_KEY = f"speakers_last_{ROOM_ACTIVITY_WINDOW_HOURS}h"
 
 def _by_activity(entry: Mapping[str, object]) -> tuple[int, int]:
     """Sort key for `room_list`: most messages first, unchecked rooms last."""
-    count = entry[_ACTIVITY_KEY]
+    count = entry.get(_ACTIVITY_KEY)
     return (0, -count) if isinstance(count, int) else (1, 0)
 
 

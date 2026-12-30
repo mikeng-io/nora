@@ -17,6 +17,7 @@ from nora.domain.social_stream import ItemCounts, MediaItem, SocialItem
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import SOCIAL_ITEM_COUNT
 from nora.infra.sql.social_stream import SqlSocialStreamStore
+from tests.infra.social_units import give_posts_to
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
 NET = "instagram"
@@ -145,9 +146,10 @@ async def test_items_of_reads_the_latest_counts_of_readable_items_only(engine) -
     await write(plain, item("1", ItemCounts(5, 1)))
     await plain.record_state(network=NET, item_id="gone", state="gone")
     await plain.record_state(network=NET, item_id="hidden", state="hidden")
+    await give_posts_to(engine, "club")
     readable = SqlSocialStreamStore(engine, opted_out=frozenset({"cy", "cy_old"}))
 
-    window = {"start": T0, "end": T0 + timedelta(days=1), "limit": 10}
+    window = {"unit": "club", "start": T0, "end": T0 + timedelta(days=1), "limit": 10}
     got = {
         row.caption: row.counts
         for row in await readable.items_of(persons=["ada", "cy", "cy_old"], **window)
@@ -168,8 +170,10 @@ async def test_items_of_carries_each_items_latest_counts(engine) -> None:
         person="ada", origin="poll", seen_at=T0,
     )
     await write(store, item("1", ItemCounts(31, 4)))
+    await give_posts_to(engine, "club")
     got = await store.items_of(
-        persons=["ada"], start=T0 - timedelta(days=1), end=T0 + timedelta(days=1), limit=5,
+        unit="club", persons=["ada"], start=T0 - timedelta(days=1),
+        end=T0 + timedelta(days=1), limit=5,
     )
     first, never = got
     assert first.counts is not None and (first.counts.likes, first.counts.comments) == (31, 4)

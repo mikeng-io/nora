@@ -99,7 +99,7 @@ class World:
             "signal", frozenset({key}), frozenset(names), primary_id=key, unit="unit", label=key)
             for key, names in people.items())
         self.policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms},
-                             _primary="unit", dm_persons=frozenset({ANNA}))
+                             _primary="unit", dm_persons=frozenset({ANNA, CARL}))
         everybody = (ANNA, BEN, CARL, DORA, EMMA)
         self.persons = Persons({who: PersonRef(who, who.title()) for who in everybody},
                                {**{("signal", who): who for who in everybody},

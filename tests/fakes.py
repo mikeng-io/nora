@@ -20,6 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from nora.agent.before_sending import BeforeSending
 from nora.agent.room import Room
 from nora.app.otp import OtpService
+from nora.domain.clearance import Clearance, for_nobody
 from nora.domain.managed import (
     ManagedAccount,
     ManagedError,
@@ -699,6 +700,11 @@ class _AnybodyMayKnow:
 
 
 ANYBODY: Any = _AnybodyMayKnow()
+
+
+def opens(*rooms: str) -> Clearance:
+    """A clearance for whom these group rooms are open, and what is the unit's."""
+    return for_nobody(frozenset(rooms))
 
 
 def asks_clearance(at: Any, lineage: Any) -> BeforeSending:
