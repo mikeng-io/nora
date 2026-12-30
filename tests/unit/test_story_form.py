@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import io
 import json
+import tomllib
 from datetime import datetime
 from itertools import pairwise
 from pathlib import Path
@@ -19,7 +20,7 @@ from evals.story_stimulus import outside_bytes, outside_of, world_of
 from nora.domain.presence import WireState
 from nora.subject.story import StoryError, load_story
 from nora.subject.story_places import STILL_MS, Looks, Phones
-from nora.subject.story_unit import bridge_files, identity_toml
+from nora.subject.story_unit import bridge_files, identity_toml, policy_toml
 from tests.fixtures.story_pair import EVENTS, MARK, STORY, write_pair
 
 
@@ -205,3 +206,10 @@ def test_a_phone_tells_where_its_person_is_until_it_is_away(story):
     assert phones.member("kai", _ms("2026-11-20T15:30:00+08:00")).wire_state is WireState.NO_FIX
     looks = Looks.of(told).at_ms
     assert max(b - a for a, b in pairwise(looks)) <= STILL_MS
+
+
+def test_nora_may_speak_unasked_in_every_group_room_of_a_story(story):
+    rooms = tomllib.loads(policy_toml(story()))["conversations"]
+
+    assert rooms
+    assert all(room["proactive"] for room in rooms)
