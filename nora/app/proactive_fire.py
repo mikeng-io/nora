@@ -369,8 +369,7 @@ class ProactiveFire:
             platform=platform, conversation_id=room_id, access=room.access,
             roster_source=room.rosters.get(platform), tagger=None, self_ids=identity.aliases,
         )
-        direct = target.conversation_type == "dm"
-        live = await self._sending.who_is_there(destination_room, direct=direct)
+        live = await self._sending.who_is_there(destination_room)
         scope = PassScope(
             ReadingRoom(platform, room_id, live=live),
             claim.due.unit, nora_name=agent.display_name,
@@ -379,7 +378,7 @@ class ProactiveFire:
             raise RuntimeError("a due reply requires a durable act envelope")
         admission = _ReplyAdmission(
             self._recheck, self._acts, authority, target, self._clock, claim.due.occurrence,
-            partial(self._sending.here, destination_room, direct=direct),
+            partial(self._sending.here, destination_room),
         )
         return ctx, destination_room, scope, admission
 

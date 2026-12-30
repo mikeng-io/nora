@@ -14,7 +14,7 @@ from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.domain.clearance import Clearance
-from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, room_key, unresolved
+from nora.domain.lineage import ROW, Lineage, LiveRoom, room_key, unresolved
 from nora.memory import before_the_model
 
 log = logging.getLogger("nora.agent.before_sending")
@@ -35,7 +35,11 @@ RESTS_ON_NOTHING: dict[str, str] = {
     "nora.app.link_notices": "a sign-in message, a fixed text",
     "nora.engagement.stages.command": "what became of a command, told where it was given",
     "nora.engagement.stages.indicate": "a mark that she is at work",
-    "nora.app.summons": "a public answer, which is only held here and never sent",
+}
+#: Who writes for everybody and asks nothing here, each with what its words rest on.
+FOR_EVERYBODY: dict[str, str] = {
+    "nora.app.summons": "a public post, what stands under it and what she looks up in public; no "
+                        "room, no memory. Its answer is published later, as it was held here",
 }
 
 
@@ -45,55 +49,46 @@ class BeforeSending:
     def __init__(
         self, access: IdentityAccess, lineage: LineagePolicy, room_for: Callable[[str, str], Room],
     ) -> None:
-        self._access = access
         self._readers = Readers(access, lineage)
         self._room_for = room_for
 
-    async def here(
-        self, room: Room, *brought: Lineage, direct: bool = False,
-    ) -> Answer:
+    async def here(self, room: Room, *brought: Lineage) -> Answer:
         """What this pass says in its own `room`, which rests on all that it was shown. While the
         same accounts are there as when it looked, only what it `brought` along is asked about."""
-        private = direct and room.platform != PORTAL  # Its people are its holder, not a list.
-        now = room if private else await room.look_again()
-        if not private and room.accounts is not None:
+        now = await room.look_again()
+        if room.accounts is not None:
             if now.accounts is None:
                 return "unsure"  # Who was there may have changed, and nobody can say how.
             if now.accounts == room.accounts:
-                return await self._ask(brought, now, direct)
+                return await self._ask(brought, now)
         shown = before_the_model()
         if shown is None:
             its = unresolved(room_key(room.platform, room.conversation_id))
-            return await self._ask((*brought, Lineage.of({ROW: (its,)})), now, direct)
+            return await self._ask((*brought, Lineage.of({ROW: (its,)})), now)
         if shown.untold and room.accounts and now.accounts and now.accounts - room.accounts:
             # What does not say its sources was told to those who were there: it is not asked again.
             return "closed"
-        return await self._ask((*brought, *shown.records), now, direct)
+        return await self._ask((*brought, *shown.records), now)
 
-    async def there(
-        self, platform: str, conversation_id: str, *sources: Lineage, direct: bool = False,
-    ) -> Answer:
+    async def there(self, platform: str, conversation_id: str, *sources: Lineage) -> Answer:
         """What rests on `sources` and goes to a place that no pass has looked into."""
-        return await self._ask(sources, self._room_for(platform, conversation_id), direct)
+        return await self._ask(sources, self._room_for(platform, conversation_id))
 
-    async def who_is_there(self, room: Room, *, direct: bool) -> LiveRoom:
-        """Who is in `room` as it was read; in a direct chat, its holder."""
-        if not direct or room.platform == PORTAL:
-            view = await room.scope()
-            # A platform's empty member list is a failed read: somebody is there to deliver to.
-            return replace(view.live(), available=view.available and bool(view.people))
-        person = await self._access.direct_holder(room.platform, room.conversation_id)
-        if person is None:
-            return LiveRoom(frozenset(), available=False)
-        return LiveRoom(frozenset({person}))
+    async def who_is_there(self, room: Room) -> LiveRoom:
+        """Who is in `room` as it was read; somebody Nora does not know is there too."""
+        view = await room.scope()
+        # A platform's empty member list is a failed read: somebody is there to deliver to.
+        return replace(
+            view.live(), available=view.available and bool(view.people or view.unnamed))
 
-    async def _ask(self, sources: Iterable[Lineage], room: Room, direct: bool) -> Answer:
+    async def _ask(self, sources: Iterable[Lineage], room: Room) -> Answer:
         """Each is asked about alone, for each is a record of its own."""
+        # A private chat other than the web chat is no room of a unit: what has a source is closed.
         asked = [lineage for lineage in sources if any(lineage.entries())]
         if not asked:
             return "open"
         try:
-            live = await self.who_is_there(room, direct=direct)
+            live = await self.who_is_there(room)
             _, clearance = await self._readers.clearance_for(
                 room.platform, room.conversation_id, live)
         except Exception as error:  # noqa: BLE001 - a look that fails lets nothing out

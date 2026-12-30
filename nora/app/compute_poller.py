@@ -420,8 +420,7 @@ class ComputeJobPoller:
     async def _open_here(self, job: ComputeJob, result: JobResult) -> bool:
         """Whether everybody in the room may know it; if not it ends untold, or waits for a tick."""
         answer = await self._sending.there(
-            job.platform, job.conversation_id, *job_sources(job, result.sources),
-            direct=job.conversation_type == "dm")
+            job.platform, job.conversation_id, *job_sources(job, result.sources))
         if answer == "closed":
             log.warning("compute job %s not delivered: somebody there may not know it", job.id)
             await self._close(job, "not everybody in the room may know it")

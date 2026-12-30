@@ -248,18 +248,12 @@ async def test_a_proactive_reply_cannot_quote_its_internal_due_basis(scenario):
     assert [row.cues for row in await stimuli(scenario)] == [["unresolved"]]
 
 
-async def test_a_unit_scope_intention_lands_in_the_owed_to_persons_dm(scenario):
-    await seed_due(scenario, origin_room=None, owed_to=OTHER)
-    runner = ScriptedRunner(())
-    poller, _, _ = setup(scenario, runner)
-    await poller.poll()
-    [request] = runner.calls
-    assert request["ctx"].message.target().conversation_id == DM
-    assert request["ctx"].message.target().conversation_type == "dm"
-
-
-async def test_no_dm_records_authorized_unit_silence_without_a_model_call(scenario):
-    await seed_due(scenario, origin_room=None)
+@pytest.mark.parametrize("owed", [{}, {"owed_to": OTHER}], ids=["nobody", "a private chat"])
+async def test_no_dm_records_authorized_unit_silence_without_a_model_call(scenario, owed):
+    """The settings list no private chat as a room, so it is no place for what is owed either."""
+    scenario = replace(scenario, policy=Policy(tuple(
+        room for room in scenario.policy.rooms() if room.primary_id != DM)))
+    await seed_due(scenario, origin_room=None, **owed)
     runner = ScriptedRunner()
     poller, sender, _ = setup(scenario, runner)
     await poller.poll()

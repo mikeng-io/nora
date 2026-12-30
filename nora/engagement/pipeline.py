@@ -542,8 +542,7 @@ class EngagementPipeline:
                 ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
             ),
         )
-        again.permit.still_open = partial(
-            self._sending.here, room, direct=msg.conversation_type == "dm")
+        again.permit.still_open = partial(self._sending.here, room)
         registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
         surface = registry.surface(
             defer=self._defer_tools, occasion=occasion, grant=grant,
