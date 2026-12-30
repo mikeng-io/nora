@@ -42,6 +42,7 @@ from nora.people import AuthorityService, KetoGrantStore
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.integration.managed_ory import _docker, ory_stack
+from tests.web.document_readers import managed_readers
 
 pytestmark = pytest.mark.integration
 
@@ -264,16 +265,21 @@ async def test_documents_operations_lifecycle_revocation_and_keto_outage(
                 assert seed.status is OutcomeStatus.COMPLETE
                 assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
+                readers = managed_readers(
+                    (ROOM_A, ROOM_B), bindings=bindings, topology=topology,
+                    authority=authority, unit=UNIT.id)
                 door = build_public_door(
                     routes=public_routes(
                         bindings=bindings,
                         sessions=sessions,
                         documents=store,
+                        document_readers=readers,
                         topology=topology,
                         authority=authority,
                     ),
                     operations=public_operations(
                         documents=store,
+                        document_readers=readers,
                         topology=topology,
                         authority=authority,
                     ),

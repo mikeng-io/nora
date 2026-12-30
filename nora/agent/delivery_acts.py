@@ -20,8 +20,20 @@ from nora.memory import (
     PassContext,
     act_pass,
     declare_act,
+    note_sources,
 )
 from nora.obs.tracing import current_trace_id
+
+
+def note_context(ctx: TagContext) -> None:
+    """Note where the context a pass starts with is from, beside the talk of its own room."""
+    note_sources(*(ctx.documents.sources if ctx.documents is not None else ()))
+    told = ctx.subagents.lines if ctx.subagents is not None else ()
+    # What a job reported, what lies on the computer and what a message asks about keep no
+    # sources that are read here.
+    if (ctx.computer is not None or any(line.report or line.documents for line in told)
+            or (ctx.asked_about is not None and ctx.asked_about.text is not None)):
+        note_sources(None)
 
 
 class _TargetScope(Protocol):
@@ -74,6 +86,7 @@ class DeliveryActs:
             ),
             self._envelope,
         ) as active:
+            note_context(ctx)
             if occasion == "called":
                 active.woken_by = {"message": 1}
             yield

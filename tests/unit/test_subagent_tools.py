@@ -46,6 +46,7 @@ from nora.testing import (
     FakeRosterSource,
     ScriptedTurn,
 )
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import SkippedTime, answering
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_worker import (
@@ -169,7 +170,7 @@ async def test_create_writes_the_row_with_the_full_brief_and_the_turns_room_fact
         "deliverable": BRIEF["deliverable"],
         "decisions": [{"question": "keep the layout?", "answer": "rebuild it",
                        "by": "Miles Novak"}],
-        "inputs": ["inbox/sheets.zip"], "document_ids": [],
+        "inputs": ["inbox/sheets.zip"], "document_ids": [], "sources": None,
     }
     # and the worker was launched with the same typed brief and the same room
     (request,) = rig.worker.launched
@@ -414,6 +415,7 @@ async def test_create_runs_a_worker_and_the_poller_delivers_with_the_documents_l
     and the link the worker's document has survives R-100 into the sent text."""
     rig = _Rig(tmp_path)
     service = DocumentService(
+        readers=FakeDocumentReaders(),
         store=rig.documents_store, records=_Rows(), media=_media(), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
         is_person=answering(lambda person_id: person_id == "miles"), public_url=PUBLIC,

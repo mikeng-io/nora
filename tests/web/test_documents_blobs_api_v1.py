@@ -55,6 +55,7 @@ from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import BlobPayload, BlobRoute, build_door
+from tests.web.document_readers import managed_readers
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 EXPIRES = NOW + timedelta(hours=24)
@@ -188,12 +189,15 @@ async def _setup_world(
     )
     assert out.status is OutcomeStatus.COMPLETE
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+    readers = managed_readers(
+        (ROOM_A, ROOM_B), bindings=bindings, topology=topology, authority=authority, unit=UNIT.id)
     door_metrics = metrics if metrics is not None else Metrics()
     app = build_public_door(
         routes=public_routes(
             bindings=bindings,
             sessions=sessions,
             documents=store,
+            document_readers=readers,
             topology=topology,
             authority=authority,
             room_label=lambda p, c: labels.get((p, c), ""),
@@ -203,6 +207,7 @@ async def _setup_world(
         blobs=public_blobs(
             bindings=bindings,
             documents=store,
+            document_readers=readers,
             topology=topology,
             authority=authority,
             blobs=blobs,

@@ -14,6 +14,7 @@ from nora.domain.learned_skills import LearnedSkill, SkillScope
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_skills import any_live_skill, grounded_skills, live_skills
 from nora.memory.app.act_scope import graph_handles, seed_pass_shown
+from nora.memory.app.pass_sources import note_sources
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom
 
@@ -42,6 +43,7 @@ class SqlLearnedSkills:
             return None
         graph_id, skill = found[0]
         seed_pass_shown((graph_id,))
+        note_sources(None)  # Its sources were checked above, and are not read out with it.
         handle = graph_handles({graph_id}).get(graph_id, graph_id)
         return LearnedSkill(skill.name, skill.description, skill.instructions, skill.tools,
                             ref=handle)

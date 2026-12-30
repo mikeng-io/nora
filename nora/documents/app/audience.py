@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
-from nora.documents.app.reads import NamedRooms
+from collections.abc import Awaitable, Callable
+
 from nora.documents.domain.changes import NamedRoomsView
+from nora.domain.documents import RoomKey
+from nora.domain.managed import CheckResult
+
+#: The rooms that name a person; a `CheckResult` when that could not be asked.
+NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
 
 
 class DocumentChangeAudience:

@@ -64,6 +64,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import answering
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -146,6 +147,7 @@ class _Rig:
         self.leases = leases or ComputerLeases(live_wait_seconds=0.05)
         self.documents_store = FakeDocumentStore()
         documents = DocumentService(
+            readers=FakeDocumentReaders(),
             store=self.documents_store,
             records=_Rows(),
             media=FakeMediaObjectStore((), fail=False),

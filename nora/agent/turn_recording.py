@@ -11,8 +11,9 @@ from strands.hooks import AfterToolCallEvent, BeforeToolCallEvent, HookProvider,
 
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.ports import ToolSpec
-from nora.domain.lineage import message, room_key
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, message, room_key
 from nora.domain.turn_record import DisclosureRequirement
+from nora.memory import note_sources, one_read
 
 _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
     "turn_item_requirements", default=None,
@@ -26,7 +27,22 @@ def _room_disclosed(name: str) -> bool:
     return spec is not None and spec.room_disclosed
 
 
+def _brings_in(name: str) -> bool:
+    """Whether its answer can hold what the pass had not seen; an act answers with what was done."""
+    spec = NATIVE_TOOLS.get(name)
+    return spec is None or spec.looks_up or spec.tool_class == "workspace"
+
+
 def record_requirement(requirement: DisclosureRequirement) -> None:
+    """Record where an answer came from, for the turn's trace and for what the pass makes."""
+    _require(requirement)
+    entries = (*requirement.entries, *(
+        LineageEntry(PRESENCE, person, requirement.origin)
+        for person in requirement.location_subjects if requirement.location))
+    note_sources(Lineage.of({ROW: entries}) if requirement.resolved else None)
+
+
+def _require(requirement: DisclosureRequirement) -> None:
     current = _CURRENT.get()
     if current is not None:
         current.append(requirement)
@@ -62,12 +78,15 @@ def in_room(spec: ToolSpec, *, platform: str, conversation_id: str) -> ToolSpec:
         before = len(current) if current is not None else 0
         record_requirement(DisclosureRequirement(origin, (message(origin),)))
         try:
-            return await spec.call(*args, **kwargs)
+            with one_read() as told:
+                return await spec.call(*args, **kwargs)
         finally:
+            if not told.sources and not _room_disclosed(spec.name) and _brings_in(spec.name):
+                note_sources(None)
             local = _room_disclosed(spec.name)
             if spec.name == "message_send":
                 local = kwargs.get("room") is None and kwargs.get("reaction") is None
             if current is not None and len(current) == before + 1 and not local:
-                record_requirement(DisclosureRequirement(None, (), resolved=False))
+                _require(DisclosureRequirement(None, (), resolved=False))
 
     return replace(spec, call=call)

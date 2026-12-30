@@ -14,7 +14,6 @@ from nora.documents.app.changes import (
     change_document_state,
     restore_revision,
 )
-from nora.documents.app.reads import NamedRooms
 from nora.domain.api import (
     OperationAnswer,
     OperationOutcome,
@@ -31,6 +30,7 @@ from nora.domain.documents import (
     DocumentOperationIn,
     DocumentOperationKind,
     DocumentOperationRecord,
+    DocumentReaders,
     DocumentRejectionReason,
     DocumentStore,
 )
@@ -116,11 +116,11 @@ class DocumentOperations:
         self,
         *,
         store: DocumentStore,
-        named_rooms: NamedRooms,
+        readers: DocumentReaders,
         clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
-        self._named_rooms = named_rooms
+        self._readers = readers
         self._clock = clock
 
     def _failed(
@@ -225,7 +225,7 @@ class DocumentOperations:
         if kind == "restore" and revision is not None:
             return await restore_revision(
                 store=self._store,
-                named_rooms=self._named_rooms,
+                readers=self._readers,
                 person_id=actor,
                 document_id=subject,
                 revision=revision,
@@ -237,7 +237,7 @@ class DocumentOperations:
         )
         return await change_document_state(
             store=self._store,
-            named_rooms=self._named_rooms,
+            readers=self._readers,
             person_id=actor,
             document_id=subject,
             state=target_state,

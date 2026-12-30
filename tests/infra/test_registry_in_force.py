@@ -14,13 +14,15 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.relay import Cleared, Relay
 from nora.app.wake_floor import WakeRoomFloor
 from nora.config.identity import ManagedOryConfig
 from nora.config.reload import LivePolicy
-from nora.documents.wire import shared_document_room
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, ResourceKind
 from nora.domain.api import Caller, CallerKind
+from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import Identifier
 from nora.domain.identity_resolution import ResolutionStatus
 from nora.domain.lineage import room_key
@@ -474,17 +476,16 @@ async def _reflection(services: ManagedServices, held: LivePolicy) -> bool:
     return room_key(*HELP) in (await floor.room_keys("club"))[0]
 
 
-async def _shared_document(_: ManagedServices, held: LivePolicy) -> bool:
-    async def audiences(_: object) -> tuple[frozenset[str]]:
-        return (frozenset({"bo"}),)
-    shared = shared_document_room(allowlist=held, access=SimpleNamespace(
-        audiences=audiences, is_file_backend=False))
-    return await shared("club", *HELP)
+async def _document(services: ManagedServices, held: LivePolicy) -> bool:
+    readers = ClearedReaders(services.access, LineagePolicy.from_policy(
+        held, access=services.access), refresh=held.refresh)
+    alone = DocumentAuthority("club", frozenset({HELP}), 0, alone=True)
+    return HELP in (await readers.in_room(*HELP, alone)).asked
 
 
 @pytest.mark.parametrize("way", [
     _message, _her_words, _reminder, _relayed, _queued_task, _member_of_a_unit, _asking_service,
-    _reflection, _shared_document])
+    _reflection, _document])
 async def test_nobody_is_let_in_by_a_room_another_process_took_away(desk, way: Way):
     beside, held = _process(desk)
     await beside.bindings.set_membership(

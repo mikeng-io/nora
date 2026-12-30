@@ -1,5 +1,5 @@
-"""Apply room and requester access before limiting the list so only readable IDs can fill it.
-Include archived and deleted IDs for restoration. Open rooms expose only creator-owned documents.
+"""Ask who is in the room and who asks before limiting the list, so only readable IDs can fill it.
+Include archived and deleted IDs for restoration.
 Render no block without a requester; a slow or failed read returns an unavailable view, never a
 wrong ID."""
 
@@ -7,16 +7,24 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from datetime import UTC, datetime
 
-from nora.domain.documents import DocumentAuthority, DocumentStore, DocumentSummary, RoomKey
+from nora.domain.documents import (
+    DocumentAuthority,
+    DocumentReader,
+    DocumentReaders,
+    DocumentStore,
+    DocumentSummary,
+    joined_sources,
+)
 from nora.domain.documents_context import (
     DOCUMENTS_SHOWN,
     PUT_AWAY_SHOWN,
     DocumentLine,
     DocumentsView,
 )
+from nora.domain.lineage import Lineage
 from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.documents.context")
@@ -30,30 +38,21 @@ class DocumentsContextReader:
         room_ids: Callable[[str, str], frozenset[str]],
         clock: Callable[[], datetime],
         metrics: Metrics,
+        readers: DocumentReaders,
         shown: int = DOCUMENTS_SHOWN,
         put_away: int = PUT_AWAY_SHOWN,
         timeout: float = 1.0,
-        rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
-        shared_room: Callable[[str, str, str], Awaitable[bool]] | None = None,
         autonomous_screen: Callable[[str], str | None] | None = None,
     ) -> None:
         self._autonomous_screen = autonomous_screen
-        self._shared_room = shared_room
         self._store = store
         self._room_ids = room_ids
-        self._rooms_of = rooms_of
+        self._readers = readers
         self._clock = clock
         self._metrics = metrics
         self._shown = shown
         self._put_away = put_away
         self._timeout = timeout
-
-    async def _shared(self, authority: DocumentAuthority) -> frozenset[RoomKey]:
-        """The rooms of an autonomous session that its unit's own people share now."""
-        if self._shared_room is None:
-            return frozenset()
-        return frozenset([
-            (p, c) for p, c in authority.rooms if await self._shared_room(authority.unit, p, c)])
 
     async def read(
         self,
@@ -69,38 +68,30 @@ class DocumentsContextReader:
         if person_id is None:
             return None
         autonomous = isinstance(person_id, DocumentAuthority)
-        named: frozenset[RoomKey] = frozenset()
+        as_of_ms = person_id.as_of_ms if isinstance(person_id, DocumentAuthority) else None
         try:
-            if isinstance(person_id, DocumentAuthority):
-                named = await asyncio.wait_for(self._shared(person_id), timeout=self._timeout)
-                if (platform, conversation_id) not in named:
-                    return DocumentsView(
-                        lines=(), now=self._clock(), unavailable=True,
-                        room=f"{platform}:{conversation_id}",
-                    )
             ids = self._room_ids(platform, conversation_id) | {conversation_id}
 
             async def lists() -> tuple[tuple[DocumentSummary, ...], ...]:
-                # Naming the rooms is part of the read, so it shares the read's time limit.
-                rooms = named
-                if not isinstance(person_id, DocumentAuthority) and self._rooms_of is not None:
-                    rooms = await self._rooms_of(person_id)
-                # The store applies the visibility before each limit, so a limit counts only
-                # documents this person may read (Aikido, PR 203).
+                # Asking who is there is part of the read, so it shares the read's time limit.
+                reader: DocumentReader = await self._readers.in_room(
+                    platform, conversation_id, person_id)
+                if autonomous and (platform, conversation_id) not in reader.places:
+                    raise PermissionError("Shared document authority is unavailable")
+                # The store asks before each limit, so a limit counts only what is open here.
                 return await asyncio.gather(
                     self._store.list_room(
                         platform=platform,
                         conversation_ids=ids,
                         limit=self._shown + 1,
-                        person_id=person_id,
-                        rooms=rooms,
+                        reader=reader,
+                        as_of_ms=as_of_ms,
                     ),
                     self._store.list_room(
                         platform=platform,
                         conversation_ids=ids,
                         limit=0 if autonomous else self._put_away,
-                        person_id=person_id,
-                        rooms=rooms,
+                        reader=reader,
                         states=("archived", "deleted"),
                     ),
                 )
@@ -122,11 +113,13 @@ class DocumentsContextReader:
             lines=tuple(_line(d) for d in found[: self._shown]),
             not_listed=max(0, len(found) - self._shown),
             now=(
-                datetime.fromtimestamp(person_id.as_of_ms / 1000, UTC)
-                if isinstance(person_id, DocumentAuthority) and person_id.as_of_ms is not None
+                datetime.fromtimestamp(as_of_ms / 1000, UTC) if as_of_ms is not None
                 else self._clock()
             ),
             put_away=tuple(_line(d) for d in away),  # bounded by the read's own limit
+            sources=tuple(
+                Lineage.from_json(joined_sources((d.platform, d.conversation_id), *d.sources))
+                for d in (*found[: self._shown], *away)),
         )
 
 

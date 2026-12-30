@@ -44,6 +44,7 @@ from nora.memory.app.subject_claims import SubjectClaimReads
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, ViewerScopes, viewer_scopes
 from nora.testing import FakeDocumentStore
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -210,6 +211,7 @@ async def _setup_world(
         bindings=bindings,
         sessions=sessions,
         documents=FakeDocumentStore() if with_documents else None,
+        document_readers=FakeDocumentReaders() if with_documents else None,
         topology=topology,
         authority=authority,
         room_label=lambda p, c: labels.get((p, c), ""),

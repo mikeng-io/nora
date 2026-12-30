@@ -192,6 +192,7 @@ class DoorParts:
     #: Records a code's request and checks the code; None leaves both sign-in steps unavailable.
     sign_in: CodeSignIn | None
     documents: SqlDocumentStore
+    document_readers: Any
     exports: SqlComputerExportStore
     claims: Any
     memory_operations: Any
@@ -500,6 +501,8 @@ def _parts(
         shared=shared, policy=policy, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in, proofs=proofs, screen=screen,
         documents=SqlDocumentStore(engine), exports=SqlComputerExportStore(engine),
+        document_readers=wires["documents"].ClearedReaders(
+            access, lineage, refresh=policy.refresh),
         claims=memory.subject_claims(engine, access=access),
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
@@ -613,7 +616,7 @@ def public_door(parts: DoorParts) -> web.Application:
         may_speak=functools.partial(may_speak, access))
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
-        topology=topology, authority=authority,
+        document_readers=parts.document_readers, topology=topology, authority=authority,
         room_label=label, server_label=label.server, primary_room=own_room,
         unit_label=parts.policy.unit_name,
         presence=parts.presence,
@@ -634,7 +637,8 @@ def public_door(parts: DoorParts) -> web.Application:
         issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,
     )
     operations = public_operations(
-        documents=parts.documents, topology=topology, authority=authority,
+        documents=parts.documents, document_readers=parts.document_readers,
+        topology=topology, authority=authority,
         memory_operations=parts.memory_operations, claims=parts.claims,
         thread_stops=parts.thread_stops, thread_graph=parts.thread_graph,
         bindings=managed.bindings, sessions=parts.sessions, statements=managed.statements,
@@ -658,7 +662,8 @@ def public_door(parts: DoorParts) -> web.Application:
         settings=parts.settings, prices=parts.prices, connections=parts.connections,
         steps=parts.steps,
     )
-    blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
+    blobs = public_blobs(bindings=managed.bindings, documents=parts.documents,
+                         document_readers=parts.document_readers, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
                          music=parts.music, uploads=parts.uploads, gallery=gallery,
                          card_pictures=CardPictureReads(

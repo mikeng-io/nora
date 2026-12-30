@@ -12,6 +12,7 @@ from functools import partial
 from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
+from nora.agent.delivery_acts import note_context
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -480,6 +481,7 @@ class ProactiveFire:
         )
         with act_pass(authority, self._acts) as active:
             active.woken_by = {"due": 1}
+            note_context(ctx)
             try:
                 built = await self._build_turn_prompt(
                     claim=claim, ctx=ctx, doctrine=doctrine, adapter=adapter,

@@ -6,13 +6,16 @@ exactly like an unknown id, never a distinct "forbidden", so an id never confirm
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, get_args, runtime_checkable
 from uuid import UUID
 
 from nora.domain.api import ContractName
 from nora.domain.changes import Change
+from nora.domain.clearance import Clearance
+from nora.domain.lineage import PRESENCE, ROW, Lineage, room_key, unresolved
 
 #: A room as the policy keys it: `(platform, conversation_id)`.
 RoomKey = tuple[str, str]
@@ -95,8 +98,8 @@ def is_handle(text: str) -> bool:
 class DocumentAuthority:
     """An autonomous session's explicit agenda-room capability, never a person.
 
-    The service intersects rooms with current explicit audience policy on every
-    operation. Evidence is the actual rows handed to this session, keyed by id.
+    Who may know what of these rooms is asked of Clearance on every operation.
+    Evidence is the actual rows handed to this session, keyed by id.
     """
 
     unit: str
@@ -105,19 +108,102 @@ class DocumentAuthority:
     evidence: tuple[tuple[int, str, str, str], ...] = ()
     as_of_ms: int | None = None
     read_only: bool = False
+    #: Nora thinks and shows it to nobody: over the whole unit, or over the private `chat`.
+    #: Otherwise it is read for whoever is in the room.
+    alone: bool = False
+    chat: RoomKey | None = None
 
 
-def may_read(
-    summary: DocumentSummary, person_id: str | DocumentAuthority | None, named: frozenset[RoomKey]
-) -> bool:
-    """Creators retain access. Others require an explicit room listing because wildcard
-    membership names no individual.
-    """
-    if isinstance(person_id, DocumentAuthority):
-        return (summary.platform, summary.conversation_id) in named & person_id.rooms
-    if person_id is None:
+class DocumentsUnreadError(RuntimeError):
+    """What is closed might be open: a list of people it rests on could not be read."""
+
+
+@dataclass(frozen=True, slots=True)
+class DocumentReader:
+    """Who a document is read for, asked anew for each answer: the rooms whose documents are
+    theirs to read, each with what Clearance lets them know there."""
+
+    places: Mapping[RoomKey, Clearance] = field(default_factory=dict)
+    #: Those of `places` that name nobody: only what the reader asked for themself is theirs there.
+    kept: frozenset[RoomKey] = frozenset()
+    #: Every id of the one reader, for what they asked for.
+    makers: frozenset[str] = frozenset()
+    #: Every room it was asked of, readable or not.
+    asked: frozenset[RoomKey] = frozenset()
+    #: Whether the people of a room could not be read, so what is closed may be open.
+    unread: bool = False
+
+    @property
+    def rooms(self) -> frozenset[RoomKey]:
+        """The rooms that name the reader."""
+        return frozenset(self.places) - self.kept
+
+    def opens_no_more_than(self, earlier: DocumentReader) -> bool:
+        """Whether nothing was opened since `earlier`, so what that found is still all there is."""
+        return self.kept <= earlier.kept and all(
+            room in earlier.places and held.rooms <= earlier.places[room].rooms
+            for room, held in self.places.items())
+
+    def doubts(self, summary: DocumentSummary) -> bool:
+        """Whether a document that is closed might be open, had every list been read."""
+        room = (summary.platform, summary.conversation_id)
+        if room not in self.asked:
+            return False
+        held = self.places.get(room)
+        origin = room_key(*room)
+        return self.unread or (held is not None and held.unread and any(
+            entry.kind == PRESENCE for sources in summary.sources
+            for entry in Lineage.from_json(sources, origin=origin).entries()))
+
+    def permits(self, summary: DocumentSummary) -> bool:
+        """Whether every revision is open to the reader: one they may not read closes them all."""
+        room = (summary.platform, summary.conversation_id)
+        held = self.places.get(room)
+        if held is None or (room in self.kept and summary.created_by not in self.makers):
+            return False
+        origin = room_key(*room)
+        return all(held.permits(sources, origin=origin, source="document_revision")
+                   for sources in summary.sources)
+
+    def may_read(self, summary: DocumentSummary) -> bool:
+        """`permits`, raising where nobody could tell."""
+        if self.permits(summary):
+            return True
+        if self.doubts(summary):
+            raise DocumentsUnreadError
         return False
-    return summary.created_by == person_id or (summary.platform, summary.conversation_id) in named
+
+
+class DocumentReaders(Protocol):
+    """Every read of documents asks one of these first."""
+
+    async def oneself(self, person_id: str) -> DocumentReader:
+        """For one person on their own pages, over every unit."""
+        ...
+
+    async def in_room(
+        self, platform: str, conversation_id: str, asker: str | DocumentAuthority | None,
+    ) -> DocumentReader:
+        """For everybody in a room, where `asker` asks for it."""
+        ...
+
+    async def cleared(
+        self, platform: str, conversation_id: str, asker: str | DocumentAuthority,
+        summary: DocumentSummary | None, sources: Any,
+    ) -> bool:
+        """Whether everybody who may read a document of the room now, or a new one there, may know
+        `sources`. Raises `DocumentsUnreadError` when that cannot be told."""
+        ...
+
+
+def joined_sources(room: RoomKey, *parts: Any) -> list[Any]:
+    """The sources of a revision made from all of `parts`, each as a record stores its own. What
+    says nothing of where it is from stays in the room."""
+    origin = room_key(*room)
+    entries = [entry for part in parts for entry in (
+        [e for _, held in Lineage.from_json(part, origin=origin).sections for e in held]
+        or [unresolved(origin)])]
+    return [entry.to_json() for entry in Lineage.of({ROW: entries}).section(ROW)]
 
 
 class NaiveDocumentDatetimeError(ValueError):
@@ -150,6 +236,9 @@ class RevisionIn:
     sha256: str
     media: tuple[str, ...]
     written_by: str
+    #: What it was made from, as every record of Nora's stores it (`nora.domain.lineage`); None is
+    #: not known, which keeps it with the people of its room.
+    sources: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -168,6 +257,8 @@ class DocumentSummary:
     state: DocumentState = "active"
     #: Who wrote the LATEST state row ("" when there is none: the document was never put away).
     state_by: str = ""
+    #: The sources of every revision, oldest first.
+    sources: tuple[Any, ...] = (None,)
 
 
 @dataclass(frozen=True, slots=True)
@@ -209,6 +300,7 @@ class StoredRevision:
     media: tuple[str, ...]
     written_by: str
     recorded_at: datetime
+    sources: Any = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -279,12 +371,6 @@ class RevisionOutcome:
 
 
 @dataclass(frozen=True, slots=True)
-class VisiblePage:
-    items: tuple[DocumentSummary, ...]
-    total: int
-
-
-@dataclass(frozen=True, slots=True)
 class DocumentCursor:
     """One place in a walk of `(updated_at desc, id asc)` as the documents stood at `as_of`, the
     walk's start: a revision made since never moves a document within the walk."""
@@ -317,6 +403,9 @@ class RevisionSlice:
 
 @runtime_checkable
 class DocumentStore(Protocol):
+    """A read for a `DocumentReader` raises `DocumentsUnreadError` where nobody could tell whether
+    something is open to them."""
+
     async def create(
         self,
         *,
@@ -399,35 +488,19 @@ class DocumentStore(Protocol):
         revision. NO visibility check: the caller gates on `get_visible` first."""
         ...
 
-    async def list_visible(
-        self,
-        *,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
-        limit: int,
-        offset: int,
-        state: ListedState = "active",
-        query: str = "",
-    ) -> VisiblePage:
-        """List visible documents in the selected state by latest update. Search only this set
-        so a query cannot reveal hidden documents.
-        """
-        ...
-
     async def page_visible(
         self,
         *,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
         limit: int,
         after: DocumentCursor | None = None,
         state: ListedState = "active",
         query: str = "",
         within: frozenset[RoomKey] | None = None,
     ) -> VisibleSlice:
-        """Page visible documents by place in `(updated_at desc, id asc)` as they stood when the
-        walk began, without counting the total set; `next` continues the same walk. `within`
-        keeps those of some rooms, the person's own included."""
+        """Page the documents `reader` may read by place in `(updated_at desc, id asc)` as they
+        stood when the walk began, without counting the total set; `next` continues the same walk.
+        `within` keeps those of some rooms, the person's own included."""
         ...
 
     async def list_room(
@@ -436,26 +509,26 @@ class DocumentStore(Protocol):
         platform: str,
         conversation_ids: frozenset[str],
         limit: int,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
         states: tuple[DocumentState, ...] = ("active",),
+        as_of_ms: int | None = None,
     ) -> tuple[DocumentSummary, ...]:
         """Filter by room, state and reader before limiting because inaccessible recent rows can
-        crowd older visible documents out of the result.
+        crowd older visible documents out of the result. `as_of_ms` shows each as it then was.
         """
         ...
 
     async def get_visible(
-        self, *, document_id: UUID, person_id: str, rooms: frozenset[RoomKey]
+        self, *, document_id: UUID, reader: DocumentReader
     ) -> StoredDocument | None:
-        """The current document if `person_id` may read it and it is not deleted, else
+        """The current document if `reader` may read it and it is not deleted, else
         `None`. An archived document is returned: it still opens by its link."""
         ...
 
     async def visible_among(
-        self, *, document_ids: frozenset[UUID], person_id: str, rooms: frozenset[RoomKey],
+        self, *, document_ids: frozenset[UUID], reader: DocumentReader,
     ) -> tuple[DocumentSummary, ...]:
-        """Those of `document_ids` that `get_visible` would give `person_id`, in one read."""
+        """Those of `document_ids` that `get_visible` would give `reader`, in one read."""
         ...
 
     async def find_by_handle(self, *, handle: str, limit: int = 10) -> tuple[StoredDocument, ...]:
@@ -465,7 +538,7 @@ class DocumentStore(Protocol):
         ...
 
     async def get_visible_by_handle(
-        self, *, handle: str, person_id: str, rooms: frozenset[RoomKey]
+        self, *, handle: str, reader: DocumentReader
     ) -> StoredDocument | None:
         """Filter by visibility before matching so a prefix cannot expose private documents.
         Return None for invalid, missing and ambiguous handles alike.

@@ -15,8 +15,9 @@ import pytest
 from nora._member_lists import rooms_with_unnamed
 from nora.agent.lineage import LineagePolicy
 from nora.conversation.adapters.tools.rooms import _make__open_rooms
-from nora.documents.wire import shared_document_room
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
+from nora.domain.documents import DocumentAuthority
 from nora.domain.lineage import PORTAL, ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
 from nora.domain.managed import (
     AccountState,
@@ -675,7 +676,7 @@ async def test_a_read_asks_as_much_of_the_identity_store_for_thirty_rooms_as_for
     assert asked[0] == asked[1] and sum(asked[0].values()) <= 12, asked
 
 
-async def test_documents_of_the_room_are_found_nowhere(unknown):
+async def test_a_search_finds_no_document_of_the_room_and_who_is_known_there_reads_it(unknown):
     _, here, _ = await unknown.reader.authority(
         ReadingRoom(*FRIENDS, LiveRoom(frozenset({await unknown.id("anna")}))), frozenset(), None)
     _, unit, _ = await unknown.reader.authority(
@@ -683,13 +684,10 @@ async def test_documents_of_the_room_are_found_nowhere(unknown):
     assert here.document_rooms == frozenset()
     assert unit.document_rooms == {"signal:games"}
 
-    async def refresh():
-        return None
-
-    shared = shared_document_room(access=unknown.access, allowlist=SimpleNamespace(
-        refresh=refresh, conversation=lambda *_: SimpleNamespace(unit=UNIT.id)))
-    assert not await shared(UNIT.id, *FRIENDS)
-    assert await shared(UNIT.id, *GAMES)
+    readers = ClearedReaders(unknown.access, unknown.lineage)
+    alone = DocumentAuthority(UNIT.id, frozenset({FRIENDS, GAMES}), 0, alone=True)
+    assert {FRIENDS, GAMES} == (await readers.in_room(*GAMES, alone)).rooms
+    assert FRIENDS in (await readers.oneself(await unknown.id("anna"))).rooms
 
 
 async def _waits(world, reading, *, origin=None, entries=()) -> bool:

@@ -17,7 +17,7 @@ from nora.agent.ports import adapt
 from nora.agent.room_routing import CheckedTool, UnansweredTool, route_by_room
 from nora.agent.surface import PASS_CLASSES
 from nora.domain.computer_events import COGNITION_ADAPTOR
-from nora.domain.documents import DocumentAuthority
+from nora.domain.documents import DocumentAuthority, RoomKey
 from nora.domain.identity import room_handle
 from nora.domain.lineage import room_key
 from nora.infra.social.policy import LiveReadBudget
@@ -92,7 +92,7 @@ class WakeLookups:
                 *self._build(
                     room, names - same, now, allow_workspace=True, social_budget=social_budget,
                 ),
-                *self._document_read(room, now),
+                *self._document_read(room, now, None),
             ]
             for label, room in rooms.items()
         })]
@@ -120,7 +120,8 @@ class WakeLookups:
         return [
             *looks,
             *route_by_room({
-                label: checked(self._document_read(room, now), label)
+                label: checked(self._document_read(
+                    room, now, (dm_room.platform, dm_room.primary_id)), label)
                 for label, room in sorted(doc_rooms.items())
             }),
         ]
@@ -169,12 +170,15 @@ class WakeLookups:
             return tools
         return [tool if _answers_as_of(tool.tool_name) else UnansweredTool(tool) for tool in tools]
 
-    def _document_read(self, room: Conversation, now: datetime) -> list[Any]:
+    def _document_read(
+        self, room: Conversation, now: datetime, chat: RoomKey | None,
+    ) -> list[Any]:
+        """Its room's documents, for a reflection over the unit or over the private `chat`."""
         if self._documents is None:
             return []
         authority = DocumentAuthority(
             room.unit, frozenset((room.platform, id_) for id_ in room.ids), 0,
-            as_of_ms=int(now.timestamp() * 1000), read_only=True,
+            as_of_ms=int(now.timestamp() * 1000), read_only=True, alone=True, chat=chat,
         )
         return [adapt(document_area.wire.room_document_read(
             self._documents, authority, room.platform, room.primary_id,

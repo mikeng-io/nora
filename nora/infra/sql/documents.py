@@ -11,6 +11,7 @@ from typing import Any
 from uuid import UUID
 
 import sqlalchemy as sa
+from sqlalchemy.dialects.postgresql import JSONB, JSONPATH, aggregate_order_by
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.engine import Row
 from sqlalchemy.exc import IntegrityError
@@ -18,12 +19,12 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.documents import (
     WRITTEN_COLLECTIONS,
-    DocumentAuthority,
     DocumentCommitUncertainError,
     DocumentCursor,
     DocumentExistsError,
     DocumentOperationIn,
     DocumentOperationRecord,
+    DocumentReader,
     DocumentState,
     DocumentSummary,
     ListedState,
@@ -36,7 +37,6 @@ from nora.domain.documents import (
     StateChangeOutcome,
     StoredDocument,
     StoredRevision,
-    VisiblePage,
     VisibleSlice,
     document_change,
     ensure_utc_document,
@@ -54,7 +54,6 @@ from nora.infra.sql.schema import (
 
 _D = DOCUMENTS.c
 _MAX_LIMIT = 1_000
-_MAX_OFFSET = 2**31 - 1
 _O = DOCUMENT_OPERATION.c
 _R = DOCUMENT_REVISION.c
 _S = DOCUMENT_STATE.c
@@ -93,6 +92,20 @@ def _state() -> sa.ColumnElement[str]:
     return sa.func.coalesce(latest, sa.literal("active"))
 
 
+#: The room of each source of a revision, and of what that one reads, wherever it stands.
+_ORIGINS = 'strict $.** ? (@.type() == "array" && @[0].type() == "string")[2]'
+
+
+def _sources() -> sa.ColumnElement[Any]:
+    """The sources of all a document's revisions, oldest first."""
+    r = DOCUMENT_REVISION.alias("every_revision")
+    held = sa.func.coalesce(r.c.sources, sa.cast("null", JSONB))
+    return (
+        sa.select(sa.func.jsonb_agg(aggregate_order_by(held, r.c.revision)))
+        .where(r.c.document_id == _D.id).correlate(DOCUMENTS).scalar_subquery()
+    )
+
+
 def _summary(r: Row[*tuple[Any, ...]], created_at: Any) -> DocumentSummary:
     return DocumentSummary(
         id=r.id,
@@ -105,6 +118,7 @@ def _summary(r: Row[*tuple[Any, ...]], created_at: Any) -> DocumentSummary:
         updated_at=ensure_utc_document(r.recorded_at, field="updated_at"),
         state=r.state,
         state_by=r.state_by,
+        sources=tuple(r.every_sources),
     )
 
 
@@ -157,6 +171,7 @@ def _current() -> sa.Select[Any]:
         _R.recorded_at,
         _state().label("state"),
         _state_by().label("state_by"),
+        _sources().label("every_sources"),
     ).select_from(_current_join())
 
 
@@ -173,16 +188,46 @@ def _spaced(column: sa.ColumnElement[str]) -> sa.ColumnElement[str]:
     return sa.func.regexp_replace(column, r"\s+", " ", "g")
 
 
-def _visible(
-    person_id: str | DocumentAuthority, rooms: frozenset[RoomKey]
-) -> sa.ColumnElement[bool]:
-    if isinstance(person_id, DocumentAuthority):
-        allowed = rooms & person_id.rooms
-        return sa.tuple_(_D.platform, _D.conversation_id).in_(sorted(allowed))
-    mine = _D.created_by == person_id
-    if not rooms:
-        return mine
-    return sa.or_(mine, sa.tuple_(_D.platform, _D.conversation_id).in_(sorted(rooms)))
+def _visible(reader: DocumentReader) -> sa.ColumnElement[bool]:
+    """Where `reader` may find anything; each document found is asked about again."""
+    room = sa.tuple_(_D.platform, _D.conversation_id)
+    # Where a list was not read, all is looked at, so that what may be missing is known.
+    if reader.unread or any(held.unread for held in reader.places.values()):
+        return room.in_(sorted(reader.asked | reader.places.keys()))
+    alike: dict[tuple[frozenset[str], bool], list[RoomKey]] = {}
+    for key, held in reader.places.items():
+        alike.setdefault((held.rooms, key in reader.kept), []).append(key)
+    return sa.or_(sa.false(), *(
+        sa.and_(
+            room.in_(sorted(keys)), _made_within(rooms),
+            _D.created_by.in_(sorted(reader.makers)) if kept else sa.true())
+        for (rooms, kept), keys in alike.items()))
+
+
+def _made_within(rooms: frozenset[str]) -> sa.ColumnElement[bool]:
+    r = DOCUMENT_REVISION.alias("any_revision")
+    origins = sa.func.jsonb_path_query_array(
+        sa.func.coalesce(r.c.sources, sa.cast([], JSONB)), sa.cast(_ORIGINS, JSONPATH),
+        sa.cast({}, JSONB), sa.true(), type_=JSONB)
+    return ~sa.exists().where(
+        r.c.document_id == _D.id,
+        ~origins.contained_by(sa.cast([*sorted(rooms), None], JSONB)),
+    ).correlate(DOCUMENTS)
+
+
+async def _open_to(
+    conn: AsyncConnection, stmt: sa.Select[Any], reader: DocumentReader, limit: int,
+) -> list[Any]:
+    """The first `limit` rows open to `reader`: what is closed takes no place from what is open."""
+    found: list[Any] = []
+    if limit > 0:
+        async with conn.stream(stmt) as rows:
+            async for row in rows:
+                if reader.may_read(_summary(row, row.created_at)):
+                    found.append(row)
+                    if len(found) == limit:
+                        break
+    return found
 
 
 def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> dict[str, Any]:
@@ -195,6 +240,7 @@ def _revision_values(document_id: UUID, number: int, revision: RevisionIn) -> di
         "sha256": revision.sha256,
         "media": list(revision.media),
         "written_by": revision.written_by,
+        "sources": revision.sources,
     }
 
 
@@ -523,7 +569,7 @@ class SqlDocumentStore:
     async def revision(self, *, document_id: UUID, revision: int) -> StoredRevision | None:
         stmt = sa.select(
             _R.revision, _R.title, _R.spec, _R.text, _R.sha256, _R.media, _R.written_by,
-            _R.recorded_at,
+            _R.recorded_at, _R.sources,
         ).where(_R.document_id == document_id, _R.revision == revision)
         async with self._engine.connect() as conn:
             r = (await conn.execute(stmt)).first()
@@ -538,53 +584,13 @@ class SqlDocumentStore:
             media=tuple(r.media),
             written_by=r.written_by,
             recorded_at=ensure_utc_document(r.recorded_at, field="recorded_at"),
-        )
-
-    async def list_visible(
-        self,
-        *,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
-        limit: int,
-        offset: int,
-        state: ListedState = "active",
-        query: str = "",
-    ) -> VisiblePage:
-        # `deleted` is never a listing, whatever a caller passes.
-        listed = "archived" if state == "archived" else "active"
-        where = sa.and_(_visible(person_id, rooms), _state() == listed)
-        needle = normalize_query(query)
-        if needle:
-            where = sa.and_(where, _matches(needle))
-        # Bounded here as well as by the caller: an unbounded OFFSET is a DataError, and
-        # the fake answers an empty page, so the two stores must agree at the extremes.
-        limit = min(max(limit, 0), _MAX_LIMIT)
-        offset = min(max(offset, 0), _MAX_OFFSET)
-        # A search filters on the current revision's columns, so its count reads the same
-        # join the page does; an unfiltered list counts the identity rows alone.
-        count = sa.select(sa.func.count()).select_from(
-            _current_join() if needle else DOCUMENTS
-        ).where(where)
-        page = (
-            _current()
-            .where(where)
-            .order_by(_R.recorded_at.desc(), _D.id)
-            .limit(limit)
-            .offset(offset)
-        )
-        async with self._engine.connect() as conn:
-            total = (await conn.execute(count)).scalar_one()
-            rows = (await conn.execute(page)).all() if limit > 0 else []
-        return VisiblePage(
-            items=tuple(_summary(r, r.created_at) for r in rows),
-            total=int(total),
+            sources=r.sources,
         )
 
     async def page_visible(
         self,
         *,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
         limit: int,
         after: DocumentCursor | None = None,
         state: ListedState = "active",
@@ -592,7 +598,7 @@ class SqlDocumentStore:
         within: frozenset[RoomKey] | None = None,
     ) -> VisibleSlice:
         listed = "archived" if state == "archived" else "active"
-        where = sa.and_(_visible(person_id, rooms), _state() == listed)
+        where = sa.and_(_visible(reader), _state() == listed)
         if within is not None:
             where = sa.and_(
                 where, sa.tuple_(_D.platform, _D.conversation_id).in_(sorted(within)))
@@ -615,9 +621,9 @@ class SqlDocumentStore:
             stmt = (
                 sa.select(*_current().selected_columns, placed.c.at.label("placed_at"))
                 .select_from(_current_join().join(placed, placed.c.doc == _D.id))
-                .where(where).order_by(placed.c.at.desc(), _D.id).limit(limit + 1)
+                .where(where).order_by(placed.c.at.desc(), _D.id)
             )
-            rows = (await conn.execute(stmt)).all()
+            rows = await _open_to(conn, stmt, reader, limit + 1)
         last = rows[limit - 1] if len(rows) > limit and limit > 0 else None
         return VisibleSlice(
             items=tuple(_summary(r, r.created_at) for r in rows[:limit]),
@@ -632,21 +638,21 @@ class SqlDocumentStore:
         platform: str,
         conversation_ids: frozenset[str],
         limit: int,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
         states: tuple[DocumentState, ...] = ("active",),
+        as_of_ms: int | None = None,
     ) -> tuple[DocumentSummary, ...]:
         limit = min(max(limit, 0), _MAX_LIMIT)
         if limit == 0 or not conversation_ids:
             return ()
         ids = sorted(conversation_ids)
         # The visibility is part of the room filter, so the limit below counts only rows the
-        # asker may read (the same predicate `list_visible` applies).
+        # asker may read (the same predicate `page_visible` applies).
         in_room = sa.and_(
             _D.platform == platform,
             _D.conversation_id.in_(ids),
             _state().in_(states),
-            _visible(person_id, rooms),
+            _visible(reader),
         )
         # The top-revision subquery is restricted to THIS room's documents first, so a turn's
         # read does not aggregate every revision of every document.
@@ -656,14 +662,13 @@ class SqlDocumentStore:
             .group_by(_R.document_id)
             .subquery()
         )
-        if isinstance(person_id, DocumentAuthority) and person_id.as_of_ms is not None:
+        if as_of_ms is not None:
             # Filter before choosing each document's head and before the list limit.
             top = (
                 sa.select(_R.document_id, sa.func.max(_R.revision).label("top"))
                 .where(_R.document_id.in_(sa.select(_D.id).where(in_room)),
                        # The clock's whole millisecond: the stamp also has microseconds.
-                       _R.recorded_at < datetime.fromtimestamp(
-                           (person_id.as_of_ms + 1) / 1000, UTC))
+                       _R.recorded_at < datetime.fromtimestamp((as_of_ms + 1) / 1000, UTC))
                 .group_by(_R.document_id).subquery()
             )
         stmt = (
@@ -678,6 +683,7 @@ class SqlDocumentStore:
                 _R.recorded_at,
                 _state().label("state"),
                 _state_by().label("state_by"),
+                _sources().label("every_sources"),
             )
             .select_from(
                 DOCUMENTS.join(top, top.c.document_id == _D.id).join(
@@ -687,49 +693,47 @@ class SqlDocumentStore:
             )
             .where(in_room)
             .order_by(_R.recorded_at.desc(), _D.id)
-            .limit(limit)
         )
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+            rows = await _open_to(conn, stmt, reader, limit)
         return tuple(_summary(r, r.created_at) for r in rows)
 
     async def get_visible(
-        self, *, document_id: UUID, person_id: str, rooms: frozenset[RoomKey]
+        self, *, document_id: UUID, reader: DocumentReader
     ) -> StoredDocument | None:
         stmt = _current().where(
-            _D.id == document_id, _visible(person_id, rooms), _state() != "deleted"
+            _D.id == document_id, _visible(reader), _state() != "deleted"
         )
         async with self._engine.connect() as conn:
-            row = (await conn.execute(stmt)).first()
-        return None if row is None else _stored(row)
+            rows = await _open_to(conn, stmt, reader, 1)
+        return _stored(rows[0]) if rows else None
 
     async def visible_among(
-        self, *, document_ids: frozenset[UUID], person_id: str, rooms: frozenset[RoomKey],
+        self, *, document_ids: frozenset[UUID], reader: DocumentReader,
     ) -> tuple[DocumentSummary, ...]:
         stmt = _current().where(
-            _D.id.in_(document_ids), _visible(person_id, rooms), _state() != "deleted")
+            _D.id.in_(document_ids), _visible(reader), _state() != "deleted")
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+            rows = await _open_to(conn, stmt, reader, len(document_ids))
         return tuple(_summary(r, r.created_at) for r in rows)
 
     async def get_visible_by_handle(
-        self, *, handle: str, person_id: str, rooms: frozenset[RoomKey]
+        self, *, handle: str, reader: DocumentReader
     ) -> StoredDocument | None:
         if not is_handle(handle):  # nothing else ever reaches the query
             return None
         stmt = (
             _current()
             .where(
-                _visible(person_id, rooms),
+                _visible(reader),
                 _state() != "deleted",
                 sa.func.replace(sa.cast(_D.id, sa.Text), "-", "").startswith(
                     handle, autoescape=True
                 ),
             )
-            .limit(2)  # two is already "ambiguous"; never read more
         )
         async with self._engine.connect() as conn:
-            rows = (await conn.execute(stmt)).all()
+            rows = await _open_to(conn, stmt, reader, 2)  # two is already "ambiguous"
         return _stored(rows[0]) if len(rows) == 1 else None
 
     async def find_by_handle(self, *, handle: str, limit: int = 10) -> tuple[StoredDocument, ...]:
