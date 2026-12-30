@@ -191,19 +191,18 @@ class SqlComputeJobStore:
             await conn.execute(sa.delete(COMPUTE_JOB_LEASE).where(_LEASE.owner == self.lease.owner))
 
     async def room_jobs(
-        self, *, platform: str, conversation_id: str, kind: str, limit: int,
+        self, *, rooms: Collection[str], kind: str, limit: int, skip: int = 0,
     ) -> list[ComputeJob]:
         # ponytail: no (platform, conversation_id) index; the table holds a handful of rows a
         # day. Add one if `subagent_list` ever shows up in a slow-query read-back.
         stmt = (
             sa.select(COMPUTE_JOBS)
             .where(
-                COMPUTE_JOBS.c.platform == platform,
-                COMPUTE_JOBS.c.conversation_id == conversation_id,
+                (COMPUTE_JOBS.c.platform + ":" + COMPUTE_JOBS.c.conversation_id).in_(rooms),
                 COMPUTE_JOBS.c.kind == kind,
             )
             .order_by(COMPUTE_JOBS.c.created_at.desc(), COMPUTE_JOBS.c.id.desc())
-            .limit(limit)
+            .limit(limit).offset(skip)
         )
         async with self._engine.connect() as conn:
             rows = (await conn.execute(stmt)).all()

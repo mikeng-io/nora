@@ -29,13 +29,12 @@ from nora.obs.tracing import current_trace_id
 def note_context(ctx: TagContext) -> None:
     """Note where the context a pass starts with is from, beside the talk of its own room."""
     note_sources(*(ctx.documents.sources if ctx.documents is not None else ()))
-    told = ctx.subagents.lines if ctx.subagents is not None else ()
-    # What a job says of its work, what lies on the computer and what a message asks about keep no
-    # sources that are read here.
+    note_sources(*(source for line in (ctx.subagents.lines if ctx.subagents is not None else ())
+                   for source in line.sources))
+    # What lies on the computer and what a message asks about keep no sources that are read here.
     if ctx.computer is not None:
         note_rooms(ctx.computer.rooms)
-    if any(line.report or line.documents or line.checkpoint for line in told) or (
-            ctx.asked_about is not None and ctx.asked_about.missing is None):
+    if ctx.asked_about is not None and ctx.asked_about.missing is None:
         note_sources(None)
 
 

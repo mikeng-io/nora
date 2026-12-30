@@ -61,6 +61,8 @@ class SubagentStatus:
     checkpoint: Checkpoint | None = None
     document_ids: tuple[str, ...] = ()
     kept_files: tuple[str, ...] = ()
+    # What the worker had looked into when it last wrote of its work.
+    sources: Any = None
 
 
 class SubagentBackend:
@@ -316,7 +318,7 @@ class SubagentBackend:
             started_at=job.started_at, rounds=job.progress.rounds,
             last_tool=job.progress.last_tool, trace_id=job.progress.trace_id,
             checkpoint=job.progress.checkpoint, document_ids=job.progress.document_ids,
-            kept_files=job.progress.kept_files,
+            kept_files=job.progress.kept_files, sources=job.progress.sources,
         )
 
     async def shutdown(self) -> None:

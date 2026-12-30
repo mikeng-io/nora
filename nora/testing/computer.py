@@ -37,6 +37,7 @@ from nora.domain.computer_sessions import (
 from nora.domain.computer_tasks import TERMINAL, ComputerTask
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import normalize_query
+from nora.domain.lineage import room_key
 from nora.domain.ports import (
     JobResult,
     JobStatus,
@@ -125,14 +126,14 @@ class FakeComputeJobStore:
         self._held.clear()
 
     async def room_jobs(
-        self, *, platform: str, conversation_id: str, kind: str, limit: int,
+        self, *, rooms: Collection[str], kind: str, limit: int, skip: int = 0,
     ) -> list[ComputeJob]:
         rows = [
             j for j in self._jobs.values()
-            if (j.platform, j.conversation_id, j.kind) == (platform, conversation_id, kind)
+            if j.kind == kind and room_key(j.platform, j.conversation_id) in rooms
         ]
         rows.sort(key=lambda j: (j.created_at, str(j.id)), reverse=True)
-        return rows[:limit]
+        return rows[skip:skip + limit]
 
     async def kind_since(self, *, kind: str, since: Any) -> list[ComputeJob]:
         floor = ensure_utc_job(since, field="since")

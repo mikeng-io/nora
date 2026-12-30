@@ -40,7 +40,7 @@ from nora.language.checkpoint_render import render_checkpoint
 from nora.language.subagents_render import render_subagents
 from nora.policy import permissive_policy
 from nora.testing import FakeComputeJobStore
-from tests.fakes import ANYBODY
+from tests.fakes import ANYBODY, opens
 from tests.unit.test_subagent_tools import _Desk, _surface_names
 from tests.unit.test_subagent_worker import (
     PLATFORM,
@@ -336,7 +336,8 @@ async def _block_body(store, worker=None) -> str:
     )
     if worker is not None:
         reader.attach(worker)
-    view = await reader.read(platform=PLATFORM, conversation_id=ROOM, person_id="ken")
+    view = await reader.read(platform=PLATFORM, conversation_id=ROOM, person_id="ken",
+                             clearance=opens(f"{PLATFORM}:{ROOM}"))
     block = render_subagents(view)
     return "" if block is None else block.body.text
 

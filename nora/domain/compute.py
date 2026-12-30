@@ -11,6 +11,7 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
+from nora.domain.clearance import Clearance
 from nora.domain.lineage import ROW, Lineage, room_key, unresolved
 
 
@@ -81,11 +82,57 @@ class ComputeJob:
 
 def job_sources(job: ComputeJob, ended_with: Any = None) -> tuple[Lineage, ...]:
     """What a job's result was made from: what the pass that launched it had looked into, which its
-    payload keeps, and what its worker had. One that says neither stays in its room."""
+    payload keeps, and what its worker had, which stands with its checkpoint. One that says
+    neither, or keeps a report without the second, stays in its room."""
     room = room_key(job.platform, job.conversation_id)
+    worked_with = (job.checkpoint or {}).get("sources")
     kept = [Lineage.from_json(raw, origin=room)
-            for raw in (job.payload.get("sources"), ended_with) if raw is not None]
-    return tuple(kept) or (Lineage.of({ROW: (unresolved(room),)}),)
+            for raw in (job.payload.get("sources"), worked_with, ended_with) if raw is not None]
+    told = worked_with is not None or ended_with is not None
+    if not kept or (job.result_report and not told):
+        kept.append(Lineage.of({ROW: (unresolved(room),)}))
+    return tuple(kept)
+
+
+#: How many rows one look for jobs reads at a time.
+_JOBS_READ = 50
+
+
+def job_is_open(
+    job: ComputeJob, clearance: Clearance, ended_with: Any = None,
+) -> bool | None:
+    """Whether given readers may know of a job and what came of it; None where nobody can tell."""
+    about: dict[str, Any] = {
+        "origin": room_key(job.platform, job.conversation_id), "source": "compute_jobs"}
+    raws = [lineage.to_json() for lineage in job_sources(job, ended_with)]
+    closed = [raw for raw in raws if not clearance.permits(raw, **about)]
+    if not closed:
+        return True
+    unsure = clearance.unread or all(clearance.unsure(raw, **about) for raw in closed)
+    return None if unsure else False
+
+
+async def open_jobs(
+    jobs: ComputeJobStore, clearance: Clearance, *, rooms: Collection[str], kind: str, limit: int,
+) -> tuple[list[ComputeJob], bool]:
+    """The newest `limit` jobs of `rooms` that are open to given readers, newest first, and whether
+    nobody can tell if there are more. The store looks in those rooms alone, and as each job is
+    asked about by its sources, it goes on until enough of them are open."""
+    found: list[ComputeJob] = []
+    unsure, read = clearance.unread, 0
+    while len(found) < limit:
+        page = await jobs.room_jobs(rooms=rooms, kind=kind, limit=_JOBS_READ, skip=read)
+        for job in page:
+            if room_key(job.platform, job.conversation_id) not in rooms:
+                continue
+            verdict = job_is_open(job, clearance)
+            unsure = unsure or verdict is None
+            if verdict:
+                found.append(job)
+        read += len(page)
+        if len(page) < _JOBS_READ:
+            break
+    return found[:limit], unsure
 
 
 @dataclass(frozen=True, slots=True)
@@ -157,11 +204,10 @@ class ComputeJobStore(Protocol):
         ...
 
     async def room_jobs(
-        self, *, platform: str, conversation_id: str, kind: str, limit: int,
+        self, *, rooms: Collection[str], kind: str, limit: int, skip: int = 0,
     ) -> list[ComputeJob]:
-        """The newest `limit` rows of one `kind` launched in ONE room, newest first, any
-        state. The room is the whole filter: a caller never sees another room's row
-        (`subagent_list` and `subagent_read` are the readers)."""
+        """The newest `limit` rows of one `kind` launched in `rooms`, by their full references,
+        after the first `skip`, newest first, any state. `open_jobs` is its reader."""
         ...
 
     async def kind_since(self, *, kind: str, since: datetime) -> list[ComputeJob]:

@@ -20,6 +20,7 @@ from strands.hooks import (
 
 from nora.domain.checkpoint import Checkpoint, Outputs, row_payload
 from nora.language.checkpoint_render import render_checkpoint
+from nora.memory import looked_into
 
 log = logging.getLogger("nora.agent.subagent_progress")
 
@@ -73,7 +74,8 @@ class SubagentProgress(HookProvider):
         #: The job's Langfuse trace id, set by the runner inside its span; the backend returns it
         #: and the compute poller writes it to the row when it marks the job.
         self.trace_id: str | None = None
-        #: What the worker had looked into when it ended, set by the runner; None is not known.
+        #: What the worker has looked into: as it last wrote of its work, and once the runner has
+        #: set it, when it ended. None is not known.
         self.sources: Any = None
         self._document_ids: list[str] = []
 
@@ -93,8 +95,9 @@ class SubagentProgress(HookProvider):
         )
 
     def checkpoint_payload(self) -> dict[str, Any]:
-        """The row's `checkpoint` value: the worker's lists, and the kept files from code."""
-        return row_payload(self.checkpoint, self.kept_files)
+        """The row's `checkpoint` value: the worker's lists, and from code the kept files and
+        what all of it was made from."""
+        return row_payload(self.checkpoint, self.kept_files, self.sources)
 
     def stamp(self) -> datetime:
         """When the row's checkpoint was last written: the worker's own, else now."""
@@ -108,6 +111,8 @@ class SubagentProgress(HookProvider):
         await self._flush()
 
     async def _flush(self) -> None:
+        if (seen := looked_into()) is not None:
+            self.sources = seen.to_json()
         if self._persist is None:
             return
         try:

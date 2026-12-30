@@ -6,9 +6,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 
 from nora.domain.checkpoint import Checkpoint
+from nora.domain.lineage import Lineage
 
 #: A finished job is shown for this long after it finished. A running one has no window.
 FINISHED_WINDOW = timedelta(hours=24)
@@ -37,6 +38,10 @@ class RunStatus(Protocol):
 
     @property
     def last_tool(self) -> str | None: ...
+
+    #: What it had looked into when it last wrote of its work, as a record stores its sources.
+    @property
+    def sources(self) -> Any: ...
 
 
 class SubagentWorker(Protocol):
@@ -70,6 +75,8 @@ class SubagentLine:
     failure_reason: str | None = None
     #: True only when the row records that the result reached the room.
     delivered: bool = False
+    #: What all of this was made from.
+    sources: tuple[Lineage, ...] = ()
 
 
 @dataclass(frozen=True)
