@@ -63,10 +63,10 @@ def _without_rows(value: Any) -> Any:
     return [_without_rows(item) for item in value] if isinstance(value, list) else value
 
 
-def shown_tool_call(content: object) -> object:
-    """A kept call as a read shows it, at most as long as an exchange: what was used and how it
-    ended first, then the arguments and the answer, so a cut takes their end. An older record may
-    hold graph rows."""
+def shown_tool_call(content: object, limit: int) -> object:
+    """A kept call as a read shows it, in at most `limit` bytes: what was used and how it ended
+    first, then the arguments and the answer, so a cut takes their end. An older record may hold
+    graph rows."""
     if not isinstance(content, list) or not content or not isinstance(content[0], str):
         return content
     try:
@@ -74,8 +74,8 @@ def shown_tool_call(content: object) -> object:
     except ValueError:
         call = None
     if not isinstance(call, dict):
-        return [clip_exchange_text(content[0])]
+        return [clip_exchange_text(content[0], limit)]
     long = {key: call.pop(key) for key in ("arguments", "result") if key in call}
     if isinstance(long.get("result"), list):
         long["result"] = without_graph_rows(str(call.get("tool")), long["result"])
-    return [clip_exchange_text(json.dumps(call | long, ensure_ascii=False))]
+    return [clip_exchange_text(json.dumps(call | long, ensure_ascii=False), limit)]

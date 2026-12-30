@@ -15,8 +15,10 @@ from nora.language.context_render import render_graph_result
 from nora.memory.app.acts import ActEnvelope
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from tests.infra.test_graph_read_tools import specs
-from tests.infra.test_pass_leftovers import AUTHORITY, CONTEXT, tool_use, wiring
+from tests.infra.test_pass_leftovers import AUTHORITY, CONTEXT, send, tool_use, wiring
 from tests.infra.test_retrieval_scope import AT, ROOM, UNIT, scenario, write_edge  # noqa: F401
+from tests.infra.test_wake_claims import GROUP, POLICY, claim_store
+from tests.infra.test_wake_runner import WakeModel, runner
 
 PHRASE = "Generated telescope alignment"
 
@@ -99,3 +101,35 @@ async def test_a_large_call_kept_earlier_is_shown_short_with_how_it_ended(room, 
     assert len(line) < MAX_EXCHANGE_TEXT_BYTES + 500
     assert all(said in line for said in (f'"tool": "{tool}"', '"status": "partial"', "lens cover"))
     assert (PHRASE in line) is (tool == "web_search")
+
+
+async def test_a_fact_far_down_a_web_answer_reaches_reflection_and_lengthens_no_search(
+    scenario, room,
+):
+    ask, store = room
+    fact = "Entries close on the ninth."
+    await ActEnvelope(store).record_tool(
+        AUTHORITY, 0, tool_use("web_search", query="lens cover"), "ok",
+        {"content": [{"text": "Generated filler. " * 1000 + fact}]}, native=True)
+    await send(store)
+    await store.settle_pass(AUTHORITY)
+    claim = await claim_store(scenario).claim(GROUP, AT + timedelta(minutes=3), POLICY)
+    model = WakeModel([])
+    await runner(scenario, model).run(claim)
+    assert fact in model.prompt()
+    [line] = calls(await ask())
+    assert fact not in line
+    assert len(line) < MAX_EXCHANGE_TEXT_BYTES + 500
+
+
+@pytest.mark.parametrize(("chars", "cut"), [(1_200, False), (6_000, True)])
+async def test_a_search_outside_reflection_is_cut_only_past_the_safe_length(scenario, chars, cut):
+    for index in range(20):
+        await scenario.item(f"item-{index}", "observatory " + "x" * chars)
+    found = await specs(scenario)["graph_search"](exact_terms=["observatory"], kind="message")
+    assert len(json.dumps(found, ensure_ascii=False)) <= 64 * 1024
+    assert ("rows_omitted" in found) is cut
+    assert len(found["keys"]) + found.get("rows_omitted", 0) == 20
+    if cut:
+        assert found["status"] == "partial"
+        assert f"{found['rows_omitted']} rows left out to fit" in found["note"]

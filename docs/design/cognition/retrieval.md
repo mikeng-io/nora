@@ -81,7 +81,8 @@ A read searches what Nora can answer from, never the raw record row by row.
   vector of its own.
 - A tool call and its result are evidence too, never search rows: a read
   reaches them through the deed that folds them, or as later evidence about what
-  a claim is about. It shows how the call ended first, at a bounded length.
+  a claim is about. It shows how the call ended first, at a bounded
+  length: short in a search, longer where a reflection takes up what the pass did.
 - A text query and a picture land in one vector space, so "the noodles photo"
   can find an image nobody described.
 - An index entry belongs to one graph row and carries that row's scope. The

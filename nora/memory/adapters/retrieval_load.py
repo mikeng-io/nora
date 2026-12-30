@@ -39,7 +39,9 @@ def _instant(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value is not None else None
 
 
-def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -> object:
+def _content(
+    source: str, image: Mapping[str, Any], target: RenderRoom | None, call_bytes: int,
+) -> object:
     if source in ROLLUP_CONTENT_FIELDS:
         kind = _ROLLUP_KINDS.get(source, source.removeprefix("rollup_"))
         return {
@@ -87,7 +89,7 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
             "output_kind", "content", "silence_reason", "recheck_reason", "authority_intention",
         ) if image.get(key) is not None}
         if output.get("output_kind") == "tool_call":
-            output["content"] = shown_tool_call(output.get("content"))
+            output["content"] = shown_tool_call(output.get("content"), call_bytes)
         return output
     if source == "nora_act":
         return {key: image.get(key) for key in ("act_kind", "executor", "fulfils")}
