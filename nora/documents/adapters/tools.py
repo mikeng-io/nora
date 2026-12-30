@@ -13,6 +13,7 @@ from nora.agent.toolkit.spec import _spec
 from nora.documents.check import READ_CHARS, readable
 from nora.domain.documents import is_handle as _is_document_handle
 from nora.domain.identity import room_handle
+from nora.memory import note_beside, note_sources
 from nora.obs.logging import current_tag_id
 
 log = logging.getLogger("nora.tools")
@@ -158,6 +159,7 @@ def _make_document_read(deps):
             for_edit: Return editable JSON instead of text.
         """
         tool = "document_read"
+        note_beside()  # A document that is opened says its own.
         if documents is None:
             _record(metrics, tool, "unavailable", reason="not_wired")
             return {
@@ -586,6 +588,7 @@ def _make_session_document_list(reader, target, render):
         Returns status ok with the accessible index, nothing_found if empty, or
         unavailable when authority or the shared source cannot be checked.
         """
+        note_beside()  # What is listed says its own.
         grant, p, cid = target(agenda_room)
         if grant is None or reader is None:
             return {
@@ -598,6 +601,7 @@ def _make_session_document_list(reader, target, render):
                 "status": "unavailable",
                 "note": "The shared document index could not be checked.",
             }
+        note_sources(*view.sources)
         return {
             "status": "ok" if view.lines else "nothing_found",
             "index": (block.render() if (block := render(view)) is not None else ""),
@@ -615,6 +619,7 @@ def _make_session_document_read(service, target, read_revisions, document_id_of)
         without private metadata when absent, or unavailable when the source or
         authority cannot be checked.
         """
+        note_beside()  # A document that is opened says its own.
         grant, p, cid = target(agenda_room)
         if grant is None or service is None:
             return {"status": "unavailable", "note": "The shared document could not be checked."}

@@ -13,6 +13,7 @@ from nora.agent.toolkit.media import (
     _stored_reading,
 )
 from nora.agent.toolkit.results import HELD, NOBODY_WAITS, _send_status, unsent_note
+from nora.agent.toolkit.rooms import note_this_room
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.media import (
     HANDLE_CHARS,
@@ -28,7 +29,7 @@ from nora.domain.ports import (
     MediaObjectStore,
     OutboundAttachment,
 )
-from nora.memory import note_rooms, remember_tool_words
+from nora.memory import note_beside, note_rooms, remember_tool_words
 
 log = logging.getLogger("nora.tools")
 
@@ -61,6 +62,7 @@ def _make_media_search(deps):
             days: How far back to look, 1 to 90. Empty is no limit for `library`
                 and 90 for `room`.
         """
+        note_beside()  # Until something is found, it tells nothing of any.
         if media_store is None:
             return {
                 "status": "unavailable",
@@ -69,6 +71,7 @@ def _make_media_search(deps):
             }
         span = min(days, _MEDIA_SEARCH_MAX_DAYS) if days > 0 else 0
         if scope == "room":
+            note_this_room(deps)
             return await _media_search_room(
                 media_store,
                 query,

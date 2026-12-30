@@ -6,6 +6,7 @@ from nora.agent.link_owners import OWNER_LINK_INPUT, LinkClaim, owner_of, redire
 from nora.agent.toolkit.pages import _URL_AND_LINK_DIFFER
 from nora.agent.toolkit.results import _record
 from nora.infra.social.policy import LiveReadBudget, social_network
+from nora.memory import note_beside
 
 from .instagram import _make_instagram_fetch, _make_instagram_lookup
 from .networks import (
@@ -123,6 +124,7 @@ def _make_social_fetch(deps, budget: LiveReadBudget):
             limit: Maximum entries to return in a list, subject to network limits.
             cursor: Continuation for the same subject in this turn.
         """
+        note_beside()  # It looks outside; an Instagram read says more.
         selected = supplied_link(link, url)
         claimed = _link(selected, deps.unwired_owners)
         if selected and selected == url and link and link.strip() not in {"", selected.strip()}:
@@ -156,9 +158,7 @@ def _make_social_fetch(deps, budget: LiveReadBudget):
 
         if platform != "instagram" and platform not in readers:
             return _reject(
-                deps,
-                tool,
-                "I need a connected network or a supported social link.",
+                deps, tool, "I need a connected network or a supported social link.",
                 reason="network",
             )
         if deps.subagent_job or (deps.conversation_type == "public" and platform != "x"):
@@ -230,6 +230,7 @@ def _make_social_search(deps, budget: LiveReadBudget):
             query: Public search terms in plain words.
             limit: Maximum results requested, subject to network limits.
         """
+        note_beside()  # It looks outside.
         platform = social_network(platform)
         if platform != "instagram" and platform not in searchers:
             return _reject(deps, tool, "I can't search that network.", reason="network")

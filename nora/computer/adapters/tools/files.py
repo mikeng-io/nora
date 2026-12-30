@@ -13,6 +13,7 @@ from nora.agent.toolkit.files import (
     _file_note,
 )
 from nora.agent.toolkit.results import _record
+from nora.agent.toolkit.rooms import note_this_room
 from nora.domain.blocks import wrap_outside_text
 from nora.domain.external_files import (
     ExternalFile,
@@ -45,6 +46,7 @@ def _make_file_fetch(deps):
             link: A link to a shared file, as given.
             part: Which part of a long file to read, from 1.
         """
+        note_this_room(deps)  # A code is of this chat, and a link is opened for it.
         c = SimpleNamespace(
             code=code,
             link=link,

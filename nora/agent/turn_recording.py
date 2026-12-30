@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from contextvars import ContextVar
 from dataclasses import replace
 from functools import wraps
@@ -18,6 +19,33 @@ from nora.memory import note_looked_up, note_sources, one_read
 _CURRENT: ContextVar[list[DisclosureRequirement] | None] = ContextVar(
     "turn_item_requirements", default=None,
 )
+
+
+_COMPUTER = "What lies on the unit's computer keeps no sources, and neither does an answer that " \
+    "comes from its queue."
+_ELSEWHERE = "Its own part of Nora does not say them yet."
+#: The tools that bring something in and cannot always say where it is from, each with the reason.
+#: What they bring counts as not known. Every other tool that brings something in says its sources.
+NOT_KNOWN: Mapping[str, str] = {
+    "mcp": "A mounted tool is somebody else's, and says nothing of its sources.",
+    "computer_run": _COMPUTER,
+    "computer_read": _COMPUTER,
+    "computer_write": _COMPUTER,
+    "computer_edit": _COMPUTER,
+    "computer_import": _COMPUTER,
+    "computer_session_list": "A task on the computer keeps its rooms and no other sources.",
+    "computer_capture": "A browser tab keeps the rooms of its tasks and no other sources.",
+    "web_browse": "A browser tab keeps the rooms of its tasks and no other sources.",
+    "media_search": "A picture she made keeps its room, and not what its prompt was made from.",
+    "media_fetch": "The code of a story's frame does not say whose story it is.",
+    "social_fetch": "An Instagram handle or link does not say whether it is a member's, or who "
+                    "may see it.",
+    "location_read": _ELSEWHERE,
+    "location_query": _ELSEWHERE,
+    "place_list": _ELSEWHERE,
+    "routine_read": _ELSEWHERE,
+    "music_read": _ELSEWHERE,
+}
 
 
 # The room a tool ran in is its only disclosure boundary when its catalogue entry says so; any
