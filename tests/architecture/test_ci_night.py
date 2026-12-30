@@ -125,6 +125,13 @@ def test_the_processes_below_one_are_found_at_any_depth(monkeypatch):
     assert sorted(ci_night._below(2)) == ["3", "4"]
 
 
+def test_the_night_tells_of_itself_apart_from_the_releases():
+    night = (ROOT / ".github/workflows/night.yml").read_text()
+    assert "DISCORD_RELEASE_WEBHOOK" not in night
+    hook = yaml.safe_load(night)["jobs"]["report"]["steps"][-1]["env"]["WEBHOOK"]
+    assert "secrets.DISCORD_CI_HEALTH_WEBHOOK" in hook
+
+
 class _Ended:
     def __init__(self, returncode: int) -> None:
         self.returncode = returncode

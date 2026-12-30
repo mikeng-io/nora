@@ -136,7 +136,9 @@ Every releasable master push opens or renews the patch's PR at once, so that its
 while CI and Complete do. The PR says that it is early, its auto-merge is off, and nobody merges it
 by hand. The release verdict on the commit under it, once green, switches auto-merge on. When
 master moves, auto-merge goes off first and the PR is made again from the new commit. A red verdict
-leaves the PR open.
+leaves the PR open. When the CI or Complete run it judged ended red, `release-please` warns and ends
+green, for that run is reported by itself. A verdict that is no for another reason, or cannot be
+read, fails `release-please`.
 The verdict walks master's first parents back from the release source, past
 pushes where Complete intentionally skipped, to the newest push where it
 executed; there both that push's CI and Complete runs must have succeeded, with
@@ -229,8 +231,9 @@ to the full notes, `#` headings become bold because Discord renders no headings,
 Actions → release-notify → Run workflow.
 
 `.github/workflows/release-alert.yml` posts to the same channel when something keeps a release
-back: a red `CI` or `Complete` run on master, a failed `release-please` run, or a failed image
-build. The message names the version, the commit, the red tests or the failed jobs, and links the
+back: a red `CI` or `Complete` run of a master push, a failed `release-please` run, or a failed image
+build. A `CI` or `Complete` run started by hand or by schedule holds no release back and says
+nothing. The message names the version, the commit, the red tests or the failed jobs, and links the
 run; it carries no log text. A green run and one that was stopped say nothing, and a release step
 that only refused a red run leaves the message to that run. To report a past run again: Actions →
 release-alert → Run workflow, with the run's ID.

@@ -46,7 +46,7 @@ jobs:
       # All wait in line. By default a run that comes later cancels the owner's waiting one.
       queue: max
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 12
     permissions:
       contents: write
       pull-requests: write
@@ -67,24 +67,26 @@ jobs:
           echo '::error::Configure the release App before preparing or publishing. See docs/operations/github.md.'
           exit 1
       # It takes 20 seconds. One that hangs holds every later run in the line, so it gets
-      # a minute and one more try.
+      # three minutes and one more try.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
-        timeout-minutes: 1
+        timeout-minutes: 3
         continue-on-error: true
         with:
           ref: master
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: End the fetch that a stopped checkout leaves running
         if: steps.checkout.outcome != 'success'
         run: pkill -9 '^git' || true
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome != 'success'
-        timeout-minutes: 2
+        timeout-minutes: 5
         with:
           ref: master
           fetch-depth: 0
+          filter: blob:none
           persist-credentials: false
       - name: Create a repository-scoped release token
         id: app
@@ -175,6 +177,10 @@ jobs:
           verdict=0
           if [ "$EVENT" != workflow_dispatch ]; then
             GH_TOKEN="$ACTIONS_TOKEN" python3 -m scripts.ci_plan release-verdict "$source" || verdict=$?
+            if [ "$verdict" -eq 4 ]; then
+              echo "::warning::Release waits: CI or Complete failed on $source."
+              exit 0
+            fi
             # 3: its runs are not over, or a newer push has them. The PR opens, so its own checks
             # run meanwhile, and nothing merges it. The run that ends starts this again.
             [ "$verdict" -eq 0 ] || [ "$verdict" -eq 3 ] || exit "$verdict"

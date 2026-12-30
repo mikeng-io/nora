@@ -390,6 +390,11 @@ def _release_verdict(repo: Path, source: str) -> int:
     if verdict == "failure" and ci_turn.carried_by_a_newer_push(repo, source, complete):
         print(f"release verdict on {source}: a newer push carries the release")
         return ci_turn.LATER
+    if verdict == "failure" and any(
+        run.get("conclusion") in ("failure", "timed_out", "startup_failure")
+        for run in (automatic, complete)
+    ):
+        return ci_turn.BLOCKED
     return {"success": 0, "pending": ci_turn.LATER}.get(verdict, 1)
 
 

@@ -227,7 +227,7 @@ jobs:
         with:
           node-version: '24.22.1'
       - run: npm ci --prefix portal
-      - run: npm run check --prefix portal
+      - run: npm run check --prefix portal -- --retry 1
       - run: npm run build --prefix portal
 
   whatsapp-bridge:

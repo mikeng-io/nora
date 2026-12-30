@@ -20,6 +20,9 @@ _RECENT = timedelta(hours=1)
 #: `scripts.ci_plan release-verdict` answers this while the runs are not over, or were left to a
 #: newer push: the release is prepared when a later run ends.
 LATER = 3
+#: It answers this when the CI or Complete run it judged ended red. That run is told of by itself,
+#: so the release step ends green. Like every answer but the two above, it holds nothing.
+BLOCKED = 4
 # The release workflow writes it into a release PR it opens before that commit's runs are over.
 EARLY = ("Opened while CI and Complete were still running. "
          "Only the release workflow merges it, once both have passed.")

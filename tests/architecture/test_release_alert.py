@@ -138,6 +138,29 @@ def test_the_release_step_is_silent_only_when_it_refused_a_run_that_has_its_own_
     assert (embed is not None) is told
 
 
+@pytest.mark.parametrize("path", ci_ledger.WORKFLOWS)
+@pytest.mark.parametrize("event", ["workflow_dispatch", "schedule"])
+@pytest.mark.parametrize("conclusion", ["failure", "timed_out", "startup_failure", "cancelled"])
+def test_a_run_of_the_checks_that_no_push_started_says_nothing(path, event, conclusion):
+    reports = _Reports([_job("ory", conclusion)], note=OUT_OF_TIME)
+    reports.gh = lambda *_: pytest.fail("GitHub has nothing to be asked")
+    assert release_alert.alert(
+        ROOT, reports, _run(path, event=event, conclusion=conclusion)) is None
+
+
+@pytest.mark.parametrize("path", ci_ledger.WORKFLOWS)
+@pytest.mark.parametrize("conclusion", ["failure", "timed_out", "startup_failure"])
+def test_a_red_run_of_a_push_is_still_told(path, conclusion):
+    assert release_alert.alert(
+        ROOT, _Reports([_job("ory")], red=[]), _run(path, conclusion=conclusion)) is not None
+
+
+@pytest.mark.parametrize("path", [release_alert.RELEASE, release_alert.IMAGES])
+def test_a_release_step_started_by_hand_is_still_told(path):
+    assert release_alert.alert(
+        ROOT, _Reports([_job("promote")]), _run(path, event="workflow_dispatch")) is not None
+
+
 def test_no_other_run_is_silent_beside_a_red_one():
     reports = _Reports([_job("build", step=release_alert._VERDICT_STEP)],
                        beside={ci_ledger.CI_WORKFLOW: "failure"})

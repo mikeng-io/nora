@@ -703,6 +703,25 @@ def test_affected_shard_count_follows_the_recorded_share(files, selected, suite,
     assert ci_affected.shard_count(files, selected, suite) == count
 
 
+@pytest.mark.parametrize("workflow", ci_plan.ci_ledger.WORKFLOWS, ids=["ci", "complete"])
+@pytest.mark.parametrize(("conclusion", "code"), [
+    ("failure", ci_plan.ci_turn.BLOCKED), ("timed_out", ci_plan.ci_turn.BLOCKED),
+    ("startup_failure", ci_plan.ci_turn.BLOCKED), ("cancelled", 1), ("action_required", 1),
+])
+def test_only_a_run_that_ended_red_blocks_the_release_quietly(
+    tmp_path, monkeypatch, workflow, conclusion, code,
+):
+    done = {"id": 1, "status": "completed", "conclusion": "success"}
+    runs = {path: done | {"state": "executed", "shards_requested": True}
+            for path in ci_plan.ci_ledger.WORKFLOWS}
+    runs[workflow] |= {"conclusion": conclusion}
+    monkeypatch.setattr(ci_plan, "_git", lambda *_: "a" * 40)  # One commit, still master's tip.
+    monkeypatch.setattr(ci_plan, "_base_run", lambda *_: runs)
+    monkeypatch.setattr(ci_plan.ci_turn, "carried_by_a_newer_push", lambda *_: False)
+    assert ci_plan._release_verdict(tmp_path, "a" * 40) == code
+    assert not ci_plan.ci_turn.holds(lambda: code, ci_plan.ci_turn.EARLY)
+
+
 @pytest.mark.parametrize(("selection", "full"), [(SUITE[:3], "false"), ("ALL", "true")])
 def test_a_later_attempt_reuses_the_first_attempts_plan(tmp_path, monkeypatch, selection, full):
     from scripts import ci_affected
@@ -785,7 +804,11 @@ def test_release_verdict_follows_complete_push_evidence(
                           conclusion=outcome if status == "completed" else None)
         return json.dumps({"workflow_runs": [] if outcome == "missing" else [run]})
     monkeypatch.setattr(ci_plan.testmon_record, "_gh", gh)
-    assert ci_plan.main() == {"success": 0, "pending": ci_plan.ci_turn.LATER}.get(verdict, 1)
+    ended_red = ("docs-over-red", "first-parent", "tip-red")  # In the others no run ended red.
+    failed = ci_plan.ci_turn.BLOCKED if request.node.callspec.id in ended_red else 1
+    assert ci_plan.main() == {
+        "success": 0, "pending": ci_plan.ci_turn.LATER, "failure": failed, "unavailable": 1,
+    }[verdict]
     output = capsys.readouterr()
     if verdict == "unavailable":
         assert f"on {tip} unavailable: GitHub API denied access" in output.err

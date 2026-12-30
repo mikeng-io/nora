@@ -105,6 +105,8 @@ def _part(title: str, lines: list[str]) -> str:
 
 def alert(repo: Path, reports: ci_ledger.GitHubReports, run: dict) -> dict | None:
     """The message's embed, or None when there is nothing to say."""
+    if run["path"] in ci_ledger.WORKFLOWS and run.get("event") != "push":
+        return None  # Only a push's run of CI or Complete can hold a release back.
     failed = _failed_jobs(reports, run)
     if not _is_red(run, failed) or _repeats_a_red_run(reports, run, failed):
         return None

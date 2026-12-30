@@ -125,5 +125,5 @@ jobs:
             {"plan": {"result": "${{ needs.plan.result }}"},
             "backend": {"result": "${{ needs.backend.result }}"},
             "web": {"result": "${{ needs.web.result }}"}}
-          WEBHOOK: ${{ github.event_name == 'schedule' && secrets.DISCORD_RELEASE_WEBHOOK || '' }}
+          WEBHOOK: ${{ github.event_name == 'schedule' && secrets.DISCORD_CI_HEALTH_WEBHOOK || '' }}
         run: python3 -m scripts.ci_night report

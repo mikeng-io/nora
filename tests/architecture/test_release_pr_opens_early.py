@@ -24,7 +24,8 @@ from tests.architecture.release_repo import (  # noqa: F401 — fixtures are use
 
 def _look(path, **runs) -> dict:
     """One run of the release workflow while master's own runs stand as given."""
-    known = {k: v for k, v in json.loads(path.read_text()).items() if k not in ("red", "later")}
+    known = {k: v for k, v in json.loads(path.read_text()).items()
+             if k not in ("red", "later", "blocked")}
     path.write_text(json.dumps({**known, "pr_calls": [], **runs}))
     run("reset", "-q", "--hard")  # Each run has a machine of its own.
     result = run_plan_shell()
@@ -78,7 +79,9 @@ def test_a_first_refusal_does_not_leave_the_release_lying(repo, workflow_repo):
     assert state["queued"] == [{"head": _prepared(), "source": source}]
 
 
-@pytest.mark.parametrize("runs", [{"later": True}, {"red": True}], ids=["not over", "red"])
+@pytest.mark.parametrize(
+    "runs", [{"later": True}, {"red": True}, {"blocked": True}],
+    ids=["not over", "no verdict", "red run"])
 def test_master_moving_on_takes_back_the_merge_before_anything_else(repo, workflow_repo, runs):
     _push(repo, "nora/a.py")
     assert _look(workflow_repo)["auto"] == (old := _prepared())
@@ -86,7 +89,7 @@ def test_master_moving_on_takes_back_the_merge_before_anything_else(repo, workfl
     newer = _push(repo, "nora/b.py")
     state = _look(workflow_repo, **runs)
     assert "auto" not in state
-    if "red" in runs:
+    if "later" not in runs:
         assert state["pr_calls"] == ["list", "view", "disable"]
         assert _prepared() == old
         return
@@ -113,11 +116,13 @@ def test_an_owners_minor_or_major_stays_whatever_master_does(
         assert (state["pr_calls"], state["auto"], _prepared()) == (["list"], head, head)
 
 
-def test_a_red_full_run_leaves_it_open_and_unmerged(repo, workflow_repo):
+@pytest.mark.parametrize("runs", [{"red": True}, {"blocked": True}], ids=["no verdict", "red run"])
+def test_a_verdict_that_is_no_leaves_it_open_and_unmerged(repo, workflow_repo, runs):
+    """A red run ends the step green, as it has its own message. Any other no ends it red."""
     _push(repo, "nora/a.py")
     _look(workflow_repo, later=True)
     head = _prepared()
-    state = _look(workflow_repo, red=True)
+    state = _look(workflow_repo, **runs)
     assert state["number"] == 1
     assert "auto" not in state and "queued" not in state
     assert _prepared() == head
