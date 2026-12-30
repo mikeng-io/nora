@@ -198,11 +198,11 @@ async def message_media(
 
 async def newest_media(
     conn: AsyncConnection, unit: str, graph_ids: tuple[str, ...], each: int,
-    carries: Callable[[str, str | None, Any], bool],
+    rooms: tuple[str, ...], carries: Callable[[str, str | None, Any], bool],
 ) -> tuple[tuple[str, int, MessageMedia], ...]:
     """By each admitted row the newest pictures and films it is or came with, `each` at most, and
-    when each was sent; of a stretch of talk, those that a link `carries` to it. None is admitted
-    yet, and who may see one is not asked here."""
+    when each was sent; of a stretch of talk, those that a link from `rooms` `carries` to it.
+    None is admitted yet, and who may see one is not asked here."""
     m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
     media, sent = METADATA.tables["media_item"], m.id == p.message_id
     # Neither a sticker nor the cover of a link takes the place of a picture. Postgres takes "= 0"
@@ -221,7 +221,7 @@ async def newest_media(
         sa.select(e.src_id, p.graph_id, e.id).select_from(
             EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
             *here, e.unit == unit, e.type == "cites", e.state == "live",
-            e.src_id.in_(graph_ids)),
+            e.src_id.in_(graph_ids), sa.or_(e.origin_room.is_(None), e.origin_room.in_(rooms))),
     ).subquery("asked")
     place = sa.func.row_number().over(
         partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")

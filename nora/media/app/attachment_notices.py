@@ -1,5 +1,5 @@
-"""Who is told that the files people sent changed: whoever may view the group room, or the holder
-of a direct one."""
+"""Who is told that the files people sent changed: whoever may know what is said in the group room,
+or the holder of a direct one."""
 
 from __future__ import annotations
 
@@ -19,9 +19,6 @@ class UnitScope(Protocol):
     def viewer_ids(self) -> frozenset[str]: ...
 
     @property
-    def viewed(self) -> frozenset[str]: ...
-
-    @property
     def clearance(self) -> Clearance: ...
 
     @property
@@ -35,8 +32,8 @@ class UnitScopes(Protocol):
 
 @dataclass(frozen=True)
 class AttachmentsView:
-    """The rooms of each unit whose files one person may see: each address of a group room they
-    may view, and every id of theirs where they hold a direct one."""
+    """The rooms of each unit whose files one person may see: each address of a group room
+    whose words they may know, and every id of theirs where they hold a direct one."""
 
     rooms: frozenset[tuple[str, str]]
     direct: frozenset[tuple[str, str]]
@@ -59,6 +56,6 @@ def attachments_view(holdings: UnitScopes) -> AttachmentsView:
     """Whose files a person may see, from the scopes the holdings feed asked for."""
     return AttachmentsView(
         rooms=frozenset((unit, ref) for unit, scope in holdings.scopes.items()
-                        for ref, key in scope.known.items() if key in scope.viewed),
+                        for ref in scope.known if ref in scope.clearance.rooms),
         direct=frozenset((unit, person) for unit, scope in holdings.scopes.items()
                          if scope.clearance.here for person in scope.viewer_ids))

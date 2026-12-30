@@ -252,26 +252,46 @@ async def test_who_is_in_a_post_is_told_by_a_link_that_may_be_known(world) -> No
         assert (found.status, dict(found.values)) == ("ok", {"post": tuple(sorted(seen))}), who
 
 
+async def _pictured(world: World, key: str, said: str, talk: str, origin: str) -> None:
+    """A picture that came with the message `said`, which `talk` cites by a link from `origin`."""
+    async with world.scenario.engine.begin() as conn:
+        await conn.execute(sa.update(EDGE).where(
+            EDGE.c.src_id == talk, EDGE.c.dst_id == said).values(origin_room=origin))
+        await conn.execute(sa.insert(REGISTRY).values(
+            id=f"picture-{key}", unit=UNIT, kind="item", table_name="media_item"))
+        await conn.execute(sa.insert(MEDIA_ITEM).values(
+            graph_id=f"picture-{key}", unit=UNIT, kind="item", basis="observed", state="live",
+            writer="fixture", exposure="external", origin_room=F, identities=[ANNA],
+            occurred_at=AT, asserted_at=AT, sha256=f"{key:0<64}".replace("-", "0"),
+            media_type="image/png", message_id=sa.select(MESSAGES.c.id).where(
+                MESSAGES.c.graph_id == said).scalar_subquery()))
+
+
 async def test_a_conversation_has_no_picture_by_a_link_that_is_closed(world) -> None:
     for key, origin in (("talk-of-friends", F), ("talk-by-games", G)):
         said = await world.scenario.exchange(
             key, "look", room=FRIENDS, person=ANNA, exposure="external")
-        async with world.scenario.engine.begin() as conn:
-            await conn.execute(sa.update(EDGE).where(EDGE.c.src_id == key).values(
-                origin_room=origin))
-            await conn.execute(sa.insert(REGISTRY).values(
-                id=f"picture-{key}", unit=UNIT, kind="item", table_name="media_item"))
-            await conn.execute(sa.insert(MEDIA_ITEM).values(
-                graph_id=f"picture-{key}", unit=UNIT, kind="item", basis="observed", state="live",
-                writer="fixture", exposure="external", origin_room=F, identities=[ANNA],
-                occurred_at=AT, asserted_at=AT, sha256=f"{key:0<64}".replace("-", "0"),
-                media_type="image/png", message_id=sa.select(MESSAGES.c.id).where(
-                    MESSAGES.c.graph_id == said).scalar_subquery()))
+        await _pictured(world, key, said, key, origin)
     talks = ("talk-of-friends", "talk-by-games")
     for who, seen in ((ANNA, set(talks)), (CARL, {"talk-of-friends"})):
         async with _page(world, who) as read:
             found = await read.newest_media(talks, 3)
         assert (found.status, {asked for asked, _, _ in found.values}) == ("ok", seen), who
+
+
+async def test_a_picture_by_a_closed_link_takes_no_place_of_one_that_may_be_shown(world) -> None:
+    older = await world.scenario.exchange(
+        "talk", "look", room=FRIENDS, person=ANNA, exposure="external")
+    await _pictured(world, "older", older, "talk", F)
+    await world.scenario.item(
+        "newer", "and this", room=FRIENDS, person=ANNA, exposure="external",
+        at=AT + timedelta(minutes=5))
+    await write_edge(world.scenario, "talk", "newer", "cites", writer="SqlExchanges")
+    await _pictured(world, "newer", "newer", "talk", G)
+    for who, first in ((ANNA, "picture-newer"), (CARL, "picture-older")):
+        async with _page(world, who) as read:
+            found = await read.newest_media(("talk",), 1)
+        assert (found.status, [one.graph_id for _, _, one in found.values]) == ("ok", [first]), who
 
 
 async def test_hidden_rows_take_no_place_of_those_that_may_be_shown(world) -> None:

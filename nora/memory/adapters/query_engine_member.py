@@ -511,7 +511,8 @@ class _MemberSession(SqlGraphRead):
                 was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
                 await self._conn.execute(limit, {"to": str(max(1, int(left * 500)))})
                 found = await newest_media(
-                    self._conn, self._unit, graph_ids, each, partial(link_carries, self))
+                    self._conn, self._unit, graph_ids, each, self.searched(),
+                    partial(link_carries, self))
                 await self._conn.execute(limit, {"to": was})
         except RetrievalUnavailableError as exc:
             return GraphReadResult("unavailable", cause=str(exc))
