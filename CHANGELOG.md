@@ -1,5 +1,24 @@
 # Changelog
 
+## [8.0.97](https://github.com/mikeng-io/nora/compare/v8.0.96...v8.0.97) (2026-12-30)
+
+
+### Features
+
+* **evals:** play chosen past reflections per arm and count what came of them ([28c0b57](https://github.com/mikeng-io/nora/commit/28c0b57370a66d08c90697a50484e1352022afcd))
+* **evals:** run a past reflection again from its own claim ([4b09ea0](https://github.com/mikeng-io/nora/commit/4b09ea091a9de422a5e367a681c63f8a7b275cfe))
+
+
+### Bug Fixes
+
+* **evals:** a copy taken back holds what a restore holds, and what is read ([674b44c](https://github.com/mikeng-io/nora/commit/674b44c4ae4e9166d20548481aefeb1a2adb2d79))
+* **evals:** a copy taken back keeps no audit without its processes ([afb7569](https://github.com/mikeng-io/nora/commit/afb7569a38743bc3b1b80cc47e528000240337a3))
+* **evals:** a past reflection run again reads as a live one does ([cc0fd7b](https://github.com/mikeng-io/nora/commit/cc0fd7b522c21571127cbd9a8daa5c794e06eb90))
+* **evals:** a real moment is played to its end ([83834f1](https://github.com/mikeng-io/nora/commit/83834f12b7cf0a245560a8fa0c3f4eec64783a50))
+* **evals:** a removed link takes the links that hang on it ([9a487ec](https://github.com/mikeng-io/nora/commit/9a487eca14a3e6320ced6b8c076590815cf51a0b))
+* **evals:** a rewind keeps the rooms that are older than their tables ([87c5253](https://github.com/mikeng-io/nora/commit/87c52535462797f9a6c2d68ac88dd1e0e952e912))
+* **memory:** a past reflection asks its own clock, not today's ([6028209](https://github.com/mikeng-io/nora/commit/6028209f94d552aaa6bc04f7d20e6983a2b68ee1))
+
 ## [8.0.96](https://github.com/mikeng-io/nora/compare/v8.0.95...v8.0.96) (2026-12-30)
 
 
