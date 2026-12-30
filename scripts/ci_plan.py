@@ -609,6 +609,8 @@ def _verify_complete(
         attempts, entries, lambda node: _covered(selection()[0], node.split("::", 1)[0]),
     )
     lines = ci_ledger.verdict_lines(verdict)
+    if sharded and verdict.noise:
+        (repo / ci_ledger.NOISE_FILE).write_text(json.dumps({"noise": sorted(verdict.noise)}))
     if sharded and os.environ["GITHUB_EVENT_NAME"] == "push":
         lines.extend(_escape_report(attempts, selection))
     # A minute of reading older runs, which a release does not wait for.

@@ -21,6 +21,8 @@ from scripts import testmon_record
 LEDGER = "tests/known_red.toml"
 DAYS = 14
 BACKEND_REPORT = "backend-acceptance"
+NOISE_ARTIFACT = "backend-noise"
+NOISE_FILE = "backend-noise.json"
 CI_WORKFLOW = ".github/workflows/ci.yml"
 COMPLETE_WORKFLOW = ".github/workflows/complete.yml"
 WORKFLOWS = (CI_WORKFLOW, COMPLETE_WORKFLOW)
@@ -148,6 +150,7 @@ def check_ledger(
 class Results:
     passed: set[str] = field(default_factory=set)
     failed: dict[str, set[str | None]] = field(default_factory=dict)
+    in_shard_retry: bool = False
 
 
 def collected_node(case: ET.Element) -> str | None:
@@ -335,9 +338,24 @@ def _shard_snapshots(
     return snapshots
 
 
+def parse_noise(data: bytes) -> set[str]:
+    """Parse a `backend-noise.json` summary into validated pytest node IDs."""
+    raw = json.loads(data)
+    if not isinstance(raw, dict) or set(raw) != {"noise"} or not isinstance(raw["noise"], list):
+        raise ValueError("expected a backend-noise.json object with a noise list")
+    nodes = raw["noise"]
+    if not all(isinstance(node, str) and _node_ok(node) for node in nodes):
+        raise ValueError("backend-noise.json contains an invalid pytest node ID")
+    return set(nodes)
+
+
 def _after_retry(first: Results, retries: Iterable[Results]) -> Results:
     """Replace what each retry decided; a test it skipped keeps its failure."""
-    after = Results(set(first.passed), {node: set(found) for node, found in first.failed.items()})
+    after = Results(
+        set(first.passed),
+        {node: set(found) for node, found in first.failed.items()},
+        in_shard_retry=True,
+    )
     for retry in retries:
         for node in retry.passed:
             after.failed.pop(node, None)
@@ -369,9 +387,7 @@ def _sharded_attempts(
                 loaded[name] = _after_retry(report, [retry]), None
         total.passed.difference_update(total.failed)
         results.append(total)
-        # Before the last attempt, only a second failure is final: a shard with no retry
-        # still waits for the next attempt.
-        if retries and (snapshot is snapshots[-1] or any(retry.failed for retry in retries)):
+        if retries:
             results.append(_after_retry(total, retries))
     return results
 
@@ -425,14 +441,18 @@ def compare_attempts(
     verdict = Verdict()
     for index, report in enumerate(attempts):
         rerun = attempts[index + 1] if index + 1 < len(attempts) else Results()
+        passed = set(rerun.passed)
+        # An in-shard retry reruns only a subset on the same machine; a later attempt clears it.
+        if rerun.in_shard_retry and index + 2 < len(attempts):
+            passed.update(attempts[index + 2].passed)
         for node, signatures in report.failed.items():
             entry = entries.get(node)
-            if entry is None and node in rerun.passed:
+            if entry is None and node in passed:
                 verdict.noise.add(node)
             elif entry is None or not signatures <= entry.signatures:
                 verdict.red.add(node)
             elif entry.kind == "flaky" and reached(node):
-                if node in rerun.passed:
+                if node in passed:
                     verdict.noise.add(node)
                 else:
                     verdict.red.add(node)
@@ -668,20 +688,66 @@ class GitHubReports:
                         runs[run["id"]] = run
         return sorted(runs.values(), key=_run_order, reverse=True)
 
+    def _noise_artifacts(self) -> dict[int, dict]:
+        pages = self._api(f"actions/artifacts?name={NOISE_ARTIFACT}-1&per_page=100", paginate=True)
+        found: dict[int, dict] = {}
+        for page in pages:
+            for artifact in page["artifacts"]:
+                run_id = (artifact.get("workflow_run") or {}).get("id")
+                if not artifact["expired"] and isinstance(run_id, int):
+                    found.setdefault(run_id, artifact)
+        return found
+
+    def _noise_nodes(self, artifact: dict) -> set[str]:
+        artifact_id = artifact["id"]
+        if type(artifact_id) is not int or artifact_id < 1:
+            raise ValueError("invalid backend noise artifact ID")
+        data = self.gh(
+            self.repo, "api", f"repos/{self.name}/actions/artifacts/{artifact_id}/zip", binary=True,
+        )
+        with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+            return parse_noise(bundle.read(NOISE_FILE))
+
     def candidate_history(
         self, today: date, current: int, attempts: list[Results],
         entries: dict[str, Entry], ledger_at: Callable[[str], dict[str, Entry]],
     ) -> list[RunResult]:
         run = self._api(f"actions/runs/{current}")
         history = [summarize(_run_order(run)[0].date(), attempts, entries)]
+        noise_index: dict[int, dict] | None = None
+
+        def noise_for(run_id: int) -> dict | None:
+            nonlocal noise_index
+            if noise_index is None:
+                try:
+                    noise_index = self._noise_artifacts()
+                except EVIDENCE_ERRORS as exc:
+                    print(f"known-red noise index unavailable: {exc}")
+                    noise_index = {}
+            return noise_index.get(run_id)
 
         def collect(past_runs: Iterable[dict]) -> None:
             for past in past_runs:
-                if len(history) >= 3 and past["run_attempt"] <= 1:
-                    continue
                 if past["event"] == "push" and past["conclusion"] == "cancelled":
                     continue  # Stopped for a newer push. It says nothing of any test.
                 day = _run_order(past)[0].date()
+                if len(history) >= 3 and past["run_attempt"] <= 1:
+                    if past["path"] != COMPLETE_WORKFLOW:
+                        continue
+                    artifact = noise_for(past["id"])
+                    if artifact is None:
+                        continue
+                    try:
+                        if not self.complete_level(past):
+                            continue
+                        if (past["status"] != "completed"
+                                or past["conclusion"] not in ("success", "failure")):
+                            raise ValueError("complete run did not finish")
+                        history.append(RunResult(day, self._noise_nodes(artifact), set()))
+                    except EVIDENCE_ERRORS as exc:
+                        print(f"known-red history unavailable for run {past['id']}: {exc}")
+                        history.append(RunResult(day, set(), set()))
+                    continue
                 try:
                     if not self.complete_level(past):
                         continue

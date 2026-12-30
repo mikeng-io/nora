@@ -325,7 +325,16 @@ def test_complete_workflow_triggers_permissions_and_bound():
     # Beside the record: the run, whose end a release waits for, is red when either is.
     assert set(verdict["needs"]) == {"classify", "complete-plan", "complete-shard"}
     assert not any("complete-record" in str(step) for step in verdict["steps"])
-    assert verdict["steps"][-1]["run"] == "python3 -m scripts.ci_plan verify complete"
+    assert verdict["steps"][-2]["run"] == "python3 -m scripts.ci_plan verify complete"
+    noise_upload = verdict["steps"][-1]
+    assert noise_upload["uses"].startswith("actions/upload-artifact@")
+    assert noise_upload["if"] == "${{ !cancelled() && hashFiles('backend-noise.json') != '' }}"
+    assert noise_upload["with"] == {
+        "name": "backend-noise-${{ github.run_attempt }}",
+        "path": "backend-noise.json",
+        "retention-days": 30,
+        "if-no-files-found": "error",
+    }
     assert verdict["timeout-minutes"] == 10
     assert jobs["complete-shard"]["strategy"]["fail-fast"] is False
 
@@ -356,6 +365,15 @@ def test_the_complete_jobs_that_take_the_whole_history_leave_old_file_texts_out(
                     if step.get("uses", "").startswith("actions/checkout@"))
     history = {"fetch-depth": 0, "filter": "blob:none"} if whole else {}
     assert checkout["with"] == history | {"persist-credentials": False}
+
+
+def test_portal_static_retries_once_and_night_keeps_zero_retries():
+    portal_steps = _workflow_jobs("ci.yml")["portal-static"]["steps"]
+    portal_runs = [step.get("run", "") for step in portal_steps]
+    assert "npm run check --prefix portal -- --retry 1" in portal_runs
+    night_runs = [step.get("run", "") for step in _workflow_jobs("night.yml")["web"]["steps"]]
+    assert any("npm run check --prefix portal" in run for run in night_runs)
+    assert not any("--retry" in run for run in night_runs)
 
 
 def test_complete_durations_are_kept_and_reported_by_the_record():

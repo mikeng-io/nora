@@ -227,3 +227,11 @@ jobs:
           NEEDS: ${{ toJSON(needs) }}
           GH_TOKEN: ${{ needs.complete-shard.result == 'success' && github.token || '' }}
         run: python3 -m scripts.ci_plan verify complete
+      - name: Upload retry noise summary
+        if: ${{ !cancelled() && hashFiles('backend-noise.json') != '' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: backend-noise-${{ github.run_attempt }}
+          path: backend-noise.json
+          retention-days: 30
+          if-no-files-found: error

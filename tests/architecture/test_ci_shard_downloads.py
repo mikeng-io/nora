@@ -83,16 +83,20 @@ def test_a_failure_that_no_retry_passes_is_red(tmp_path, retry):
     assert (verdict.red, verdict.noise) == (({NODE}, {OTHER}) if retry else ({NODE, OTHER}, set()))
 
 
-@pytest.mark.parametrize(("retry", "again", "red"), [
-    ("passed", None, set()),  # the next attempt runs only the shard that had no retry
-    ("passed", "passed", set()),
-    ("failure", "passed", {NODE, OTHER}),  # failed twice in one attempt: no rerun clears it
+@pytest.mark.parametrize(("retry", "again", "again_retry", "red"), [
+    ("passed", None, None, set()),  # the next attempt runs only the shard that had no retry
+    ("passed", "passed", None, set()),
+    ("passed", "failure", "passed", set()),  # passes its retry in both attempts
+    ("failure", "passed", None, set()),  # a clean next attempt clears a failed retry
+    ("failure", "failure", "failure", {NODE}),  # failed across both attempts
 ])
-def test_a_later_attempt_starts_from_what_each_retry_decided(tmp_path, retry, again, red):
+def test_a_later_attempt_starts_from_what_each_retry_decided(
+    tmp_path, retry, again, again_retry, red,
+):
     _save(tmp_path, 0, 1, {NAME: "failure"}, {NAME: retry})
     _save(tmp_path, 1, 1, {NAME + "[other]": "failure"})
     if again:
-        _save(tmp_path, 0, 2, {NAME: again})
+        _save(tmp_path, 0, 2, {NAME: again}, {NAME: again_retry} if again_retry else None)
     _save(tmp_path, 1, 2, {NAME + "[other]": "passed"})
     assert _verdict(tmp_path, 2, 2).red == red
 
