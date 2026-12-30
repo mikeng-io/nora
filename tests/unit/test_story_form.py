@@ -11,13 +11,15 @@ from pathlib import Path
 
 import pytest
 import yaml
+from yarl import URL
 
+from evals.case import load_corpus
 from evals.stories import corpora
-from evals.story_stimulus import outside_bytes, outside_of
+from evals.story_stimulus import outside_bytes, outside_of, world_of
 from nora.domain.presence import WireState
 from nora.subject.story import StoryError, load_story
 from nora.subject.story_places import STILL_MS, Looks, Phones
-from nora.subject.story_unit import bridge_files
+from nora.subject.story_unit import bridge_files, identity_toml
 from tests.fixtures.story_pair import EVENTS, MARK, STORY, write_pair
 
 
@@ -96,6 +98,8 @@ def test_an_event_that_breaks_the_form_is_named_with_its_line(story, change, ref
      "must be starts < live_until < watch_until <= ends"),
     (lambda d: d["decisions"].update(rain=d["decisions"].pop("d1")),
      "decisions.rain: must be named d1, d2 and so on"),
+    (lambda d: d.update(ends="2999-11-20T20:00:00+08:00"),
+     "ends: is in the future; a story is over when it is played"),
     (lambda d: d.update(timezone="UTC"), "timezone: must be Asia/Hong_Kong"),
     (lambda d: d.update(case="x"), "has the unknown case"),
 ])
@@ -123,6 +127,40 @@ def test_a_story_is_played_from_the_bytes_that_were_read_once(story, tmp_path):
     (tmp_path / "pair" / "outside.yaml").write_text("[]")
     assert bridge_files(told)["m3"] == picture
     assert len(outside_of(told).entries) == 1
+
+
+def test_what_the_outside_shows_from_the_cut_on_opens_the_next_part(tmp_path):
+    """A wake at the very end of a part is not yet told what begins there: an entry, or a post."""
+    told, cut = write_pair(tmp_path / "pair"), "2026-11-20T11:50:00+08:00"
+    (told / "outside.yaml").write_text(f"""
+- service: web_page
+  asks: {{url: "https://sky.example/today"}}
+  state: ok
+  answer: {{title: Sky today, summary: Clear.}}
+  from: "{cut}"
+- service: instagram
+  asks: {{account: kai.kiln, number: "9000000001"}}
+  state: ok
+  answer: {{posts: [{{code: KilnOne, posted_at: "{cut}", caption: Fired}}]}}
+""")
+    made = load_story(told, outside=outside_bytes)
+    (tmp_path / "identity.toml").write_text(identity_toml(made))
+    parts = []
+    for name, corpus in corpora(made, build="a" * 40, k=1).items():
+        path = tmp_path / f"{name}.yaml"
+        path.write_text(yaml.safe_dump(corpus))
+        parts += load_corpus(path, trigger="nora", identity_path=tmp_path / "identity.toml").cases
+
+    def shown(case):
+        outside = world_of(case).outside.on(lambda: datetime.fromisoformat(cut))
+        page = outside.answer("GET", URL("https://sky.example/today"), b"")
+        posts = outside.answer(
+            "GET", URL("http://instagram-bridge:18082/accounts/9000000001/items"), b"")
+        return isinstance(page, tuple), "KilnOne" in str(posts)
+
+    lived, tried = parts
+    assert shown(lived) == (False, False)
+    assert shown(tried) == (True, True)
 
 
 def test_each_state_is_made_once_and_goes_on_from_the_one_before(story):

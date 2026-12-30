@@ -242,7 +242,19 @@ def _nobody_is_seen_once(monkeypatch):
 
 
 async def _folds_nothing(self):
-    return None
+    return await self._analytics.runner.projection_time()
+
+
+def _skips_the_last_fold(monkeypatch):
+    """Kai came to the pier at 11:25; the fold of ten minutes later never runs."""
+    real = story_play.StoryPlayer._fold
+    last = datetime.fromisoformat("2026-11-20T11:35:00+08:00").timestamp() * 1000
+
+    async def fold(self, *due):
+        if self._clock().timestamp() * 1000 < last:
+            await real(self, *due)
+
+    monkeypatch.setattr(story_play.StoryPlayer, "_fold", fold)
 
 
 async def _leaves_the_real_time(_url):
@@ -265,10 +277,12 @@ _PUT_BACK = "UPDATE graph_stimulus_claim SET state = '{}' WHERE claimant = 'wake
     (lambda m: m.setattr(PresenceStore, "record_fix", _loses), "positions on record are not"),
     (_nobody_is_seen_once, "positions on record are not"),
     (lambda m: m.setattr(Whereabouts, "fold", _folds_nothing), "were not folded"),
+    (_skips_the_last_fold, "were not folded"),
     (lambda m: m.setattr(runner_module, "prepare_story_database", _leaves_the_real_time),
      "of a time after the part's end"),
 ], ids=["other words", "more words", "another speaker", "voice not heard", "put back", "given up",
-        "never woke", "position lost", "nobody seen", "not folded", "real time"])
+        "never woke", "position lost", "nobody seen", "not folded", "last fold skipped",
+        "real time"])
 async def test_a_part_that_was_not_lived_whole_is_an_error_and_keeps_no_state(
     empty, clean_pg_url, tmp_path, example_config_path, monkeypatch, fault, why,
 ):

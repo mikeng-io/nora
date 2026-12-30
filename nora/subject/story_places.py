@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import math
 from bisect import bisect_right
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -19,7 +19,6 @@ from nora.infra.life360 import CircleRead, Member, PlacesRead, ReadStatus
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.presence_event_schema import PRESENCE_MEMBER_STATE
-from nora.infra.sql.projection_time import MAX_HOLD_MS
 from nora.infra.sql.schema_presence import PRESENCE_FIXES
 from nora.infra.sql.schema_rollup import ROLLUP_BUILD
 from nora.infra.sql.source_health import SqlSourceHealthLog
@@ -160,8 +159,9 @@ class Whereabouts:
         if read.status is not ReadStatus.OK:
             raise EvidenceError("story: the collector did not keep a position")
 
-    async def fold(self) -> None:
-        """One tick of the analytics process; a person it could not fold stops the story."""
+    async def fold(self) -> int:
+        """One tick of the analytics process, and the time it folded up to; a person it could not
+        fold stops the story."""
         runner = self._analytics.runner
         if runner is None or (through_ms := await runner.projection_time()) is None:
             raise EvidenceError("story: the analytics have nothing to fold")
@@ -169,10 +169,12 @@ class Whereabouts:
         report = await runner.run(build_id=build_id, through_ms=through_ms)
         if report.failed:
             raise EvidenceError("story: the analytics could not fold everybody")
+        return through_ms
 
-    async def require_kept(self, until_ms: int) -> None:
-        """Every position the phones told before then stands in the database, with who was
-        reachable and who was not, and the last fold that was due took them up."""
+    async def require_kept(self, since_ms: int, until_ms: int, folds: Mapping[int, int]) -> None:
+        """Every position the phones told before `until_ms` stands in the database, with who was
+        reachable and who was not. `folds`: by when it was due, how far each fold of the part got;
+        none is missing, and what is kept reaches as far as the last."""
         at_ms = self._looks.between(self._looks.at_ms, -1, until_ms - 1)
         told = [(member.life360_id, look, member) for look in at_ms
                 for member in self._phones.members(look)]
@@ -184,7 +186,7 @@ class Whereabouts:
             if last.get(phone) != member.wire_state.value:
                 last[phone] = member.wire_state.value
                 states.add((who[phone], look, last[phone]))
-        folds_ms = self._looks.between(self._looks.folds_ms, -1, until_ms - 1)
+        due = self._looks.between(self._looks.folds_ms, since_ms - 1, until_ms - 1)
         f, m, b = PRESENCE_FIXES.c, PRESENCE_MEMBER_STATE.c, ROLLUP_BUILD.c
         async with self._engine.connect() as conn:
             kept = {tuple(row) for row in await conn.execute(
@@ -194,6 +196,5 @@ class Whereabouts:
             folded = await conn.scalar(sa.select(b.through_ms).where(b.status == "current"))
         if kept != fixes or known != states:
             raise EvidenceError("story: the positions on record are not those the phones told")
-        # The analytics wait that long for a source that is behind the others, such as a quiet room.
-        if folds_ms and (folded is None or folded < folds_ms[-1] - MAX_HOLD_MS):
+        if tuple(folds) != tuple(due) or (due and (folded is None or folded < folds[due[-1]])):
             raise EvidenceError("story: the positions were not folded")

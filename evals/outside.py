@@ -10,7 +10,7 @@ import re
 import unicodedata
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass, field, replace
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -182,6 +182,8 @@ class Outside:
 
     entries: tuple[Entry, ...] = field(repr=False)
     clock: Callable[[], datetime] | None = None
+    #: Where the part that asks ends: what begins at that very time opens the next.
+    before: datetime | None = None
 
     def on(self, clock: Callable[[], datetime]) -> Outside:
         """The same entries on this clock, unless they already run on one."""
@@ -193,6 +195,8 @@ class Outside:
             return "outside.yaml has no clock"
         ask = answers.read_request(method, url, body)
         now = self.clock()
+        if self.before is not None:
+            now = min(now, self.before - timedelta(microseconds=1))
         find = getattr(self, f"_{ask.service}", self._by_words)
         found: tuple[Entry, dict[str, Any]] | None = find(ask, now)
         if found is None:

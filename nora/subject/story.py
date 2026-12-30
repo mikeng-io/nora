@@ -12,7 +12,7 @@ import json
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from functools import cached_property
 from pathlib import Path
 from typing import Any, Literal, TypeVar
@@ -448,6 +448,7 @@ def load_story(
     _need(row["timezone"] == ZONE, "timezone", f"must be {ZONE}")
     starts, ends = _instant(row["starts"], "starts"), _instant(row["ends"], "ends")
     _need(starts < ends, "ends", "must be after starts")
+    _need(ends <= datetime.now(UTC), "ends", "is in the future; a story is over when it is played")
     people = _people(row["people"])
     rooms = _rooms(row["rooms"], people)
     decisions = _decisions(row["decisions"], starts, ends)

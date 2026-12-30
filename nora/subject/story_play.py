@@ -154,6 +154,7 @@ class StoryPlayer:
             embed._units = lambda: (subject.unit,)
         self._answering: set[asyncio.Task[None]] = set()
         self._tally = _Tally()
+        self._folds: dict[int, int] = {}
 
     async def play(self, until: datetime) -> Lived:
         since = self._clock()
@@ -181,7 +182,7 @@ class StoryPlayer:
                     await self._analyze()
                 await self._live_until(datetime.fromtimestamp(at_ms / 1000, UTC))
                 if event is None:
-                    await self._fold()
+                    await self._fold(at_ms)
                 else:
                     await self._say(event)
             await self._settle(None)
@@ -207,7 +208,8 @@ class StoryPlayer:
         """By the database: all was played, all that was due is done, and nothing is later."""
         await require_as_played(self._engine, self._story, self._until_ms)
         if self._whereabouts is not None:
-            await self._whereabouts.require_kept(self._until_ms)
+            await self._whereabouts.require_kept(
+                self._ms(self._since), self._until_ms, self._folds)
         if undone := await left_undone(
                 self._driver, self._clock, since=self._origin, until=until):
             raise EvidenceError(f"story: she left undone: {', '.join(undone)}")
@@ -279,9 +281,9 @@ class StoryPlayer:
                 self._tally.looks += 1
         self._looked_ms = max(self._looked_ms, until_ms)
 
-    async def _fold(self) -> None:
+    async def _fold(self, at_ms: int) -> None:
         with self._tally.timed("places"):
-            await given(self._whereabouts).fold()
+            self._folds[at_ms] = await given(self._whereabouts).fold()
         self._tally.folds += 1
 
     async def _analyze(self) -> None:

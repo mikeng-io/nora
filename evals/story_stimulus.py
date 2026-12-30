@@ -58,14 +58,19 @@ def story_of(case: Case) -> Story | None:
     return None if part is None else _loaded(part.directory, part.sha256)
 
 
-def outside_of(story: Story) -> Outside | None:
-    return Outside(outside_entries(story.outside, _OUTSIDE)) if story.outside else None
+def outside_of(story: Story, before: datetime | None = None) -> Outside | None:
+    return (Outside(outside_entries(story.outside, _OUTSIDE), before=before)
+            if story.outside else None)
 
 
 def world_of(case: Case) -> World:
-    """The case's world; a story's own outside answers in it, on the clock of the trial."""
-    story = story_of(case)
-    return case.world if story is None else replace(case.world, outside=outside_of(story))
+    """The case's world; a story's own outside answers in it, on the clock of the trial and up to
+    the end of the part that is played."""
+    story, part = story_of(case), case.stimuli[0].story if case.stimuli else None
+    if story is None or part is None:
+        return case.world
+    until = datetime.fromtimestamp(part.until_ms / 1000, UTC)
+    return replace(case.world, outside=outside_of(story, until))
 
 
 def story_overrides(story: Story | None) -> dict[str, Any]:
