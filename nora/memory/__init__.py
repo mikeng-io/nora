@@ -95,13 +95,7 @@ from nora.memory.domain.intention_operations import (
     parse_intention_operation as parse_intention_operation,
 )
 from nora.memory.domain.member_scope import MemberScope as MemberScope
-from nora.memory.domain.member_scope import Place as Place
-from nora.memory.domain.member_scope import decide_rooms as decide_rooms
-from nora.memory.domain.member_scope import deed_account_permits as deed_account_permits
-from nora.memory.domain.member_scope import evidence_rooms as evidence_rooms
-from nora.memory.domain.member_scope import full_room_refs as full_room_refs
-from nora.memory.domain.member_scope import member_permits as member_permits
-from nora.memory.domain.member_scope import place_room as place_room
+from nora.memory.domain.member_scope import room_refs as room_refs
 from nora.memory.domain.operations import ClaimActing as ClaimActing
 from nora.memory.domain.operations import (
     MemoryCommitUncertainError as MemoryCommitUncertainError,
@@ -111,6 +105,8 @@ from nora.memory.domain.operations import MemoryOperationRecord as MemoryOperati
 from nora.memory.domain.operations import MemoryOperations as MemoryOperations
 from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.operations import ThreadStopping as ThreadStopping
+from nora.memory.domain.page_limits import on_a_page as on_a_page
+from nora.memory.domain.page_limits import told_as_account as told_as_account
 from nora.memory.domain.pass_declarations import PassName as PassName
 from nora.memory.domain.pass_inputs import (
     AnchorItem as AnchorItem,

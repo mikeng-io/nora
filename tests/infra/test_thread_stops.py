@@ -43,12 +43,14 @@ from tests.infra.test_graph_threads import (
     _Bindings,
     _Graph,
     _reads,
+    said_in,
     scenario,  # noqa: F401
     world,  # noqa: F401
 )
 from tests.infra.test_pass_leftovers import CONTEXT
 from tests.infra.test_proactive_claims import DUE, publish_due
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
+from tests.infra.test_situation_staleness import intention
 
 ONCE = {"kind": "time", "at": DUE.isoformat(), "zone": "UTC"}
 DAILY = {**ONCE, "recurrence": {"every": "daily", "count": 5}}
@@ -229,8 +231,11 @@ async def test_an_alert_about_a_person_is_theirs_to_stop_whoever_asked_for_it(wo
     alert = await world.intention(
         ROOM, content="Say when B leaves", owed_to=A, delivery="choose_moment", trigger=said)
     step = await _scheduled(world, content="Tell A the bus times", serves=[alert])
-    hidden = await world.intention(DM_A, content="Say when B leaves, to A alone", owed_to=A,
-                                   delivery="choose_moment", trigger=said)
+    # No later delivery is made into a private chat yet, so this one is written as it would be.
+    hidden = "alert-in-private"
+    await intention(world.scenario, hidden, exposure="external", origin_room=said_in(DM_A),
+                    content="Say when B leaves, to A alone", owed_to=A, identities=[A],
+                    delivery_mode="choose_moment", trigger=said)
     shown = {t.anchor: t.stoppable
              for t in (await _reads(stops.graph).list_threads(B, unit=UNIT)).payload.items}
     assert shown == {alert: True}
@@ -446,7 +451,7 @@ async def test_a_room_lists_its_own_threads_and_an_unseen_one_does_not_exist(wor
     await world.intention(DM_A, content="Said to Nora alone")
     reads = _reads(_Graph(scenario))
     group, hidden, direct = (
-        room_handle(f"signal:{room}") for room in (ROOM, OTHER_ROOM, DM_A))
+        room_handle(said_in(room)) for room in (ROOM, OTHER_ROOM, DM_A))
 
     async def texts(viewer: str, room: str) -> list[str | None] | None:
         page = await reads.list_threads(viewer, unit=UNIT, room=room)
@@ -470,7 +475,7 @@ async def test_a_direct_room_and_another_units_room_name_no_threads_even_when_gr
         **dict.fromkeys(granted, UNIT), ("signal", OTHER_ROOM): "another-unit"})
     for room in (DM_A, OTHER_ROOM):
         page = await _reads(graph).list_threads(
-            A, unit=UNIT, room=room_handle(f"signal:{room}"))
+            A, unit=UNIT, room=room_handle(said_in(room)))
         assert (page.outcome, page.payload) == (ReadOutcome.NOTHING_FOUND, None)
 
 

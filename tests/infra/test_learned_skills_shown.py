@@ -64,11 +64,14 @@ class _Told:
         self.scopes: dict[str, Any] = {
             PERSON: _scopes(ROOM, direct=True), OTHER: _scopes(OTHER_ROOM, direct=True)}
         self.calls, self.change_on = 0, 0
-        bindings, access = managed_member_access(scenario.persons)
+        policy = replace(scenario.policy, _primary=UNIT)
+        bindings, access = managed_member_access(scenario.persons, policy=policy)
+        self.views: Any = access._authority
+        self.access = access
         self.reads = LearnedSkillReads(
             graph=graph_query_engine(
                 scenario.engine, access,
-                LineagePolicy.from_policy(scenario.policy, access=access),
+                LineagePolicy.from_policy(policy, access=access),
                 viewer_access=self.ask),
             bindings=bindings, viewer_access=self.ask, screen=lambda text: None,
             clock=lambda: LATER)
@@ -105,6 +108,19 @@ async def _rooms_in_full(scenario) -> None:
                 origin_room=sa.literal("signal:") + table.c.origin_room))
 
 
+async def _in_private(scenario) -> None:
+    """What the shared fixtures said in OTHER's direct room was said in their chat with Nora."""
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.text("SET LOCAL session_replication_role = replica"))
+        for table in REGISTRY.metadata.sorted_tables:
+            if {"unit", "origin_room", "lineage"} <= set(table.c.keys()):
+                said = table.c.origin_room == f"signal:{DM}"
+                await conn.execute(sa.update(table).where(said).values(
+                    origin_room=f"portal:{OTHER}", lineage=sa.func.replace(
+                        table.c.lineage.cast(sa.Text), f"signal:{DM}", f"portal:{OTHER}",
+                    ).cast(table.c.lineage.type)))
+
+
 async def _learned(scenario, checker, citations, **changes) -> Any:
     await _rooms_in_full(scenario)
     outcome = await admit(service(scenario, checker), citations, **changes)
@@ -128,9 +144,10 @@ async def test_a_skill_from_a_direct_room_is_told_to_its_holder_alone(scenario, 
     await teaching(scenario, room=DM)
     deed = await achieved_deed(scenario, "dm", room=DM)
     await _learned(scenario, checker, (deed, "teaching"))
+    await _in_private(scenario)
     assert await told.names(OTHER) == ["rain-report"]
     assert await told.names(PERSON) == []
-    told.scopes[OTHER] = _scopes(OTHER_ROOM)
+    told.views.without_direct.add(OTHER)
     assert await told.names(OTHER) == []
 
 
@@ -155,9 +172,9 @@ async def test_a_unit_that_is_not_theirs_and_one_that_is_not_there_are_nothing_f
 
 
 async def _moved(scenario, unit: str) -> None:
-    """OTHER_ROOM and everything recorded so far belong to `unit`: the fixtures write one alone."""
-    rooms = tuple(replace(room, unit=unit) if room.primary_id == OTHER_ROOM else room
-                  for room in scenario.policy.rooms())
+    """OTHER_ROOM, where PERSON is now too, and what was recorded so far belong to `unit`."""
+    rooms = tuple(replace(room, unit=unit, persons=frozenset({PERSON, OTHER}))
+                  if room.primary_id == OTHER_ROOM else room for room in scenario.policy.rooms())
     scenario.policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
     async with scenario.engine.begin() as conn:
         # Keys between tables hold the unit too, so they are looked at again after the move.
@@ -230,6 +247,24 @@ async def test_an_intention_resting_on_it_counts_only_where_the_reader_may_look(
     assert (await told.read(PERSON)).payload.items[0].state == "new"
     await achieved_deed(scenario, "kept", room=ROOM, rest_on=skill.id)
     await _rooms_in_full(scenario)
+    assert (await told.read(PERSON)).payload.items[0].state == "holding"
+
+
+async def test_a_count_that_nobody_could_look_at_is_not_told_short(scenario, checker, told):
+    """A verdict tells of an acquaintance who may be the reader, and who that is cannot be read."""
+    skill = await _learned(scenario, checker, await three_deeds(scenario))
+    await achieved_deed(scenario, "kept", room=ROOM, rest_on=skill.id)
+    await _rooms_in_full(scenario)
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(INTENTION_VERDICT).where(
+            INTENTION_VERDICT.c.intention_id == "want:kept").values(lineage=[
+                ["message", None, f"signal:{ROOM}"], ["acquaintance", "entity:who", None]]))
+    assert (await told.read(PERSON)).outcome is ReadOutcome.UNAVAILABLE
+
+    async def nobody(_: str) -> tuple:
+        return ()
+
+    told.access.acquaintance_links = nobody
     assert (await told.read(PERSON)).payload.items[0].state == "holding"
 
 

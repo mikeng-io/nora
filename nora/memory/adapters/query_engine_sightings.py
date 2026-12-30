@@ -9,6 +9,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE
+from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.domain.query_engine import GraphRow
 from nora.memory.domain.retrieval import RetrievalUnavailableError
@@ -33,13 +34,16 @@ async def sighted_people(
         standing |= (c.state == "superseded") & sa.exists().where(
             later.unit == c.unit, later.replaces == c.id, later.asserted_at > ceiling)
     cited = defaultdict(list)
-    for claim, item in (await read._conn.execute(sa.select(c.id, e.dst_id).join_from(
+    for claim, item, *link in (await read._conn.execute(sa.select(
+        c.id, e.dst_id, e.id, e.origin_room, e.lineage,
+    ).join_from(
         CLAIM, EDGE, sa.and_(e.unit == c.unit, e.src_id == c.id, e.type == "cites"),
     ).where(
         c.unit == read.unit, c.part == SIGHTING_PART, e.dst_id.in_(items),
         *(() if past else (standing,)),
     ).order_by(c.id).limit(read._budget.candidates))).all():
-        cited[claim].append(item)
+        if link_carries(read, *link):
+            cited[claim].append(item)
     people: dict[str, set[str]] = defaultdict(set)
     opened = await read.open_rows(tuple(cited))
     if opened.status == "unavailable" and opened.cause != "tombstoned_since":

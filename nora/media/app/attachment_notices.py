@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from nora.domain.changes import Change, ChangeView
+from nora.domain.clearance import Clearance
 from nora.domain.lineage import room_key
 
 
@@ -18,10 +19,10 @@ class UnitScope(Protocol):
     def viewer_ids(self) -> frozenset[str]: ...
 
     @property
-    def rooms(self) -> frozenset[str]: ...
+    def viewed(self) -> frozenset[str]: ...
 
     @property
-    def direct(self) -> bool: ...
+    def clearance(self) -> Clearance: ...
 
     @property
     def known(self) -> Mapping[str, str]: ...
@@ -58,6 +59,6 @@ def attachments_view(holdings: UnitScopes) -> AttachmentsView:
     """Whose files a person may see, from the scopes the holdings feed asked for."""
     return AttachmentsView(
         rooms=frozenset((unit, ref) for unit, scope in holdings.scopes.items()
-                        for ref, key in scope.known.items() if key in scope.rooms),
+                        for ref, key in scope.known.items() if key in scope.viewed),
         direct=frozenset((unit, person) for unit, scope in holdings.scopes.items()
-                         if scope.direct for person in scope.viewer_ids))
+                         if scope.clearance.here for person in scope.viewer_ids))

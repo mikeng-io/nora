@@ -35,6 +35,7 @@ from tests.infra.test_graph_threads import (
     _Graph,
     _label,
     _screen,
+    said_in,
 )
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
@@ -54,7 +55,7 @@ async def claim(scenario: Any, key: str, *, room: str | None = ROOM, part: str =
         "id": key, "unit": UNIT, "kind": "claim", "basis": "inferred", "reasoning": "told",
         "confidence": "high", "part": part, "content": {"text": f"{SENTENCE}: {key}"},
         "state": state, "writer": "fixture", "exposure": "external",
-        "origin_room": f"signal:{room}" if room else None, "asserted_at": at or ago(hours=1),
+        "origin_room": said_in(room) if room else None, "asserted_at": at or ago(hours=1),
     }
     if part == "guess":
         row |= {"prediction": "it rains", "window_end": NOW + timedelta(days=1)}
@@ -68,7 +69,7 @@ async def intention(scenario: Any, key: str, *, room: str | None = ROOM, state: 
                     at: datetime | None = None, **fields: Any) -> str:
     row: dict[str, Any] = {
         "id": key, "unit": UNIT, "kind": "intention", "basis": "committed", "state": state,
-        "writer": "fixture", "exposure": "external", "origin_room": f"signal:{room}" if room
+        "writer": "fixture", "exposure": "external", "origin_room": said_in(room) if room
         else None, "asserted_at": at or ago(hours=1), "owner": "nora", "owed_to": A,
         "identities": [A], "form": "achieve", "content": f"{SENTENCE}: {key}",
         "done_when_form": "act_event", "done_when": {"act": "fixture"},

@@ -1,5 +1,5 @@
 """Claims, intentions and their lines, written by their real writers, reach an open stream through
-Postgres's own triggers as `graph` `holdings` and `threads` notices, for whoever the member rule
+Postgres's own triggers as `graph` `holdings` and `threads` notices, for whoever their clearance
 shows the row. The world is the threads world; a test that expects silence publishes a marker,
 reads up to it, then lets the stream's grid and a check run before it looks.
 """
@@ -194,24 +194,20 @@ async def test_what_the_member_rule_hides_sends_that_person_no_byte(live: Live) 
         "a fact about B": _claim("B likes tea", (group,), part="fact", identities=(B,)),
         "B's direct room": _claim("B's own plan", (ben_said,)),
         "a room only B views": _claim("The other room's plan", (other_said,)),
+        "both of them together": _claim("What B thinks of all of it", (group, ben_said)),
     }
     for name, proposal in hidden_from_ada.items():
-        room = {"B's direct room": DM_B, "a room only B views": OTHER_ROOM}.get(name, ROOM)
+        room = {"a fact about B": ROOM, "a room only B views": OTHER_ROOM}.get(name, DM_B)
         row = await live.told(ben, _admit(w, proposal, room, proposal.citations))
         assert ada.empty(), name
         assert not await _member_admits(live, A, row) and await _member_admits(live, B, row)
 
-    hidden_from_both = {
-        "mixed rooms": (_claim("Mixed", (group, ben_said)), ROOM),
-        "internal": (_claim("Internal", (group,), exposure="internal"), ROOM),
-    }
-    for name, (proposal, room) in hidden_from_both.items():
-        row = await _admit(w, proposal, room, proposal.citations)
-        published = await live.settle()
-        assert ada.empty() and ben.empty(), name
-        assert not await _member_admits(live, A, row) and not await _member_admits(live, B, row)
-        if name == "internal":
-            assert published == [], "a row no member is shown publishes nothing"
+    internal = _claim("Internal", (group,), exposure="internal")
+    row = await _admit(w, internal, ROOM, internal.citations)
+    published = await live.settle()
+    assert ada.empty() and ben.empty()
+    assert not await _member_admits(live, A, row) and not await _member_admits(live, B, row)
+    assert published == [], "a row no member is shown publishes nothing"
 
 
 async def test_a_change_names_ids_and_kinds_never_words(live: Live) -> None:

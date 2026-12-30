@@ -39,7 +39,7 @@ _SHAPE = ("person_id", "message_id", "reasoning", "confidence", "form", "trigger
 _OWN = frozenset({
     *_SHAPE, "occurred_at", "asserted_at", "valid_from", "valid_to", "ended_at", "replaces",
     "id", "sha256", "filename", "media_type", "src_id", "dst_id", "hidden_at",
-    "pointer_kind", "pointer_ref", "possible_successor",
+    "pointer_ref", "possible_successor",
 })
 
 

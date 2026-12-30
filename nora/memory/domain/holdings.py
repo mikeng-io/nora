@@ -46,9 +46,9 @@ AGGREGATE_FORMS = MappingProxyType({
     "graph_exchange": "exchange", "rollup_response": "count", "platform_object_state": "object",
 })
 FORMS = MappingProxyType({**ITEM_FORMS, **AGGREGATE_FORMS})
-_PLAY = "rests on play: the member rule never shows it"
-_PRESENCE = "rests on presence: the member rule never shows it"
-_INTERNAL = "internal: the member rule never shows it"
+_PLAY = "what was played has no form here; what is concluded from it has"
+_PRESENCE = "where somebody was is the map's to show; what is concluded from it is sent"
+_INTERNAL = "internal: no page holds it"
 #: Every other item source and aggregate family, and why it is never sent.
 NOT_SENT = MappingProxyType({
     "activity_event": _PLAY, "activity_session": _PLAY, "rollup_coplay": _PLAY,
