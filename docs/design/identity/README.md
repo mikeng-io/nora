@@ -24,7 +24,7 @@ is found.
 | **display name cache** | how bridges keep platform names current for people and rooms | [identity](identity.md#display-name-cache) |
 | **linking** | how two accounts become one identity, only by both holders | [linking](linking.md) |
 | **resources** | what access can be granted on: the instance, unit, space and room, in one registry | [resources](resources.md) |
-| **access** | one contract of who may do what on which resource, as statements a grant store evaluates | [access](access.md) |
+| **access** | one contract of who may do what on which resource, as statements one evaluator answers from | [access](access.md) |
 | **registration** | which people become identities by themselves, and when, on every platform | [registration](registration.md) |
 | **rooms** | the unit, room and conversation each message belongs to; how a room is addressed and listed | [rooms](rooms.md) |
 | **administration** | how an administrator changes any of this from a chat, and how a room joins | [administration](administration.md) |
@@ -50,8 +50,8 @@ another unit's understanding.
   identity.
 - **Ownership is proven, never inferred.** Matching names, a shared room or an
   operator's suggestion do not link accounts; only both holders do.
-- **One authoritative writer per fact.** Identities, bindings and grants each have
-  [one store](identity.md#where-each-fact-is-held); a store that cannot answer is
+- **One home for each fact.** Identities, bindings, statements and the registry are in Nora's database, and proofs and sessions
+  in the [sign-in service](identity.md#where-each-fact-is-held); a store that cannot answer is
   unavailable, never a permissive or stale fallback.
 - **Refused and unable-to-check are different answers**, and neither authorises.
 - **The actor comes from the authenticated invocation**, never from a model

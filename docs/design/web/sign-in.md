@@ -18,8 +18,8 @@ links:
 
 # Sign-in
 
-Ory Kratos, which already holds the [identity record](../identity/identity.md#where-each-fact-is-held),
-holds the credentials and the session too. The portal has no login of its own. Nora herself checks two proofs
+Ory Kratos holds a person's credentials and session, under the id of their
+[identity record](../identity/identity.md#where-each-fact-is-held), and no other fact about them. The portal has no login of its own. Nora herself checks two proofs
 of its visitors, a [sign-in code](#a-sign-in-code) and [Telegram's word](#telegram); Kratos still opens the session.
 Ory Hydra, the [issuer](../api/callers.md#client-sign-in), holds the client sign-ins and tells the
 [apps](../api/callers.md#apps) who somebody is. It asks Nora, who answers from the session.
@@ -232,7 +232,7 @@ have is refused by the page, before anything is sent. The device remembers the c
 
 ## The session
 
-- It is checked on every request, with the identity's state. Suspending someone,
+- It is checked on every request, and so is Nora's record of the identity. Suspending someone,
   or ending a session from You, takes effect on the next request.
 - **One browser holds one session.** Signing in ends the one it held until then, whoever that belonged to,
   and the device that was told of Nora's messages goes with it. Other browsers keep theirs. Where the old

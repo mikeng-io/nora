@@ -105,7 +105,7 @@ account. Its first is **claimed**, not linked, because there is no second holder
 - **Where a chat shows one of an account's two addresses**, a number or the platform's own id, and Nora knows an account
   there by the other kind alone, nobody can say whether they are the same. The claim is refused: one account is never two
   identities. They claim from a chat that shows both, which one on Instagram never does, or on another platform. Or the
-  operator at the host, who needs a source checkout for it, [names as administrator](access.md#two-records-one-meaning)
+  operator at the host, who needs a source checkout for it, [names as administrator](access.md#one-record-one-answer)
   the identity that has the account already.
 - It is recorded as the person's act. The other holders of a management action are told in private, on Signal,
   WhatsApp or Telegram, or where they claimed their own first account. Whoever has only Discord, Instagram or a
