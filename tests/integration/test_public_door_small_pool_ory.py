@@ -135,4 +135,5 @@ async def test_a_page_of_graph_reads_at_once_is_answered_whole_over_one_connecti
                 world.get(path, params=params, headers=world.headers) for path, params in asked))
 
     assert [(status, body["outcome"]) for status, body in answers] == [(200, "ok")] * len(asked)
-    assert [len(body["payload"]["items"]) for _, body in answers] == [1, 1, 0, 1] + [0] * 11
+    # The newest window holds the claim and the open plan of the room, which is also the one thread.
+    assert [len(body["payload"]["items"]) for _, body in answers] == [1, 1, 0, 2] + [0] * 11
