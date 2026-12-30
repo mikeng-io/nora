@@ -1,5 +1,14 @@
 # Changelog
 
+## [8.0.96](https://github.com/mikeng-io/nora/compare/v8.0.95...v8.0.96) (2026-12-30)
+
+
+### Bug Fixes
+
+* **portal:** wire instances route, replace router casts and decompose views ([22d982a](https://github.com/mikeng-io/nora/commit/22d982a6e9d1abce696ac780ed2815a9d04abdb5))
+* **review:** resolve Wave 2 review blockers and polish docs, hooks, and portal ([a5c5e0e](https://github.com/mikeng-io/nora/commit/a5c5e0e1f68330a9b7edc66f26603b4efb1d3d7c))
+* **review:** resolve final 3-subagent review blockers and polish pii/docs/agent ([82a5b76](https://github.com/mikeng-io/nora/commit/82a5b764aa1aa3570d39ea59233520471b05de17))
+
 ## [8.0.95](https://github.com/mikeng-io/nora/compare/v8.0.94...v8.0.95) (2026-12-29)
 
 
