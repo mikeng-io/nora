@@ -2926,7 +2926,7 @@ CREATE UNIQUE INDEX room_one_voice ON public.room USING btree (space_id) WHERE i
 CREATE UNIQUE INDEX unit_one_primary ON public.unit USING btree (is_primary) WHERE is_primary;
 CREATE UNIQUE INDEX uq_activity_event_graph ON public.activity_event USING btree (unit, graph_id);
 CREATE UNIQUE INDEX uq_activity_session_graph ON public.activity_session USING btree (unit, graph_id);
-CREATE UNIQUE INDEX uq_computer_sessions_open_scope ON public.computer_sessions USING btree (scope) WHERE (status = 'open'::text);
+CREATE UNIQUE INDEX uq_computer_sessions_open_room ON public.computer_sessions USING btree (scope, platform, conversation_id) WHERE (status = 'open'::text);
 CREATE UNIQUE INDEX uq_drafts_approval ON public.drafts USING btree (asker, approval_id) WHERE (approval_id IS NOT NULL);
 CREATE UNIQUE INDEX uq_drafts_waiting ON public.drafts USING btree (asker, platform, conversation_id) WHERE (state = 'waiting'::text);
 CREATE UNIQUE INDEX uq_graph_deed_pass_room ON public.graph_deed USING btree (unit, pass_id, room_key);
