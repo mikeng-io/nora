@@ -19,6 +19,7 @@ from nora.domain.api import ReadOutcome
 from nora.domain.documents import DocumentReader, RevisionIn, handle_of
 from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message, unresolved
 from nora.domain.models import PersonRef
+from nora.infra.sql.documents import SqlDocumentStore
 from nora.memory import gathering, note_sources
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
@@ -213,6 +214,8 @@ async def test_what_is_closed_takes_no_place_from_what_is_open(world: World) -> 
     opened = await world.made(_from(F), room=FRIENDS)
     for _ in range(3):
         await world.made(_from(F, G), room=FRIENDS)
+        # Of a room that is open to Carl, and yet not his to know: where somebody was.
+        await world.made([*_from(F), ["presence", DORA, F]], room=FRIENDS)
     reader = await world.readers.oneself(CARL)
     page = await world.store.page_visible(reader=reader, limit=1)
     assert [item.id for item in page.items] == [opened] and not page.has_more
@@ -231,6 +234,31 @@ async def test_who_asked_in_a_room_that_names_nobody_reads_it_while_they_may_use
     world.people[OPEN] = {ANNA}
     assert await world.read_by(key) == {ANNA}, "the room names somebody now, and not Carl"
     assert await world.in_room(key, CARL, OPEN) == "refused"
+
+
+async def test_nobody_reads_on_in_a_room_that_is_closed_to_everybody(world: World) -> None:
+    world.people[OPEN] = OPEN_TO_ALL
+    key = await world.made(_from(OPEN_ROOM), room=OPEN, by=CARL)
+    assert await world.read_by(key) == {CARL}
+    world.people[OPEN] = set()
+    assert await world.read_by(key) == set()
+    assert await world.in_room(key, CARL, OPEN) != "ok"
+
+
+async def test_the_database_looks_only_where_the_reader_may(
+    world: World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each document found is asked about again; here that is taken away."""
+    if not isinstance(world.store, SqlDocumentStore):
+        return  # The store in memory has no search to narrow.
+    opened = await world.made(_from(F), room=FRIENDS)
+    for revisions, room in (((_from(F, G),), FRIENDS), ((_from(F, G), _from(F)), FRIENDS),
+                            ((_from(G),), GAMES)):
+        await world.made(*revisions, room=room)
+    reader = await world.readers.oneself(CARL)
+    monkeypatch.setattr(DocumentReader, "permits", lambda *_: True)
+    page = await world.store.page_visible(reader=reader, limit=9)
+    assert [item.id for item in page.items] == [opened]
 
 
 async def test_nora_reads_a_document_in_its_room_only_where_everybody_there_may_know_it(

@@ -534,7 +534,16 @@ async def test_a_document_is_found_only_where_everything_it_was_made_from_is_kno
     from nora.memory import ActEnvelope, EffectRecorder, gathering, note_sources
     from tests.infra.test_graph_read_tools import specs
     from tests.infra.test_pass_leftovers import wiring
-    from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, ROOM, UNIT
+    from tests.infra.test_retrieval_scope import (
+        AT,
+        BOUNDS,
+        OTHER_ROOM,
+        PERSON,
+        READ,
+        ROOM,
+        UNIT,
+        references,
+    )
     from tests.unit.test_document_tools import _doc
 
     _, acts = wiring(scenario, clock=lambda: AT)
@@ -559,6 +568,15 @@ async def test_a_document_is_found_only_where_everything_it_was_made_from_is_kno
 
     assert "Skytrain" in (await search(exact_terms=["Skytrain"]))["rows"]
     assert (await search(exact_terms=["Harbour"]))["status"] == "nothing_found"
+    # Come upon by its record and not by its words, it is closed too.
+    async with scenario.engine.connect() as conn:
+        records = dict((await conn.execute(sa.select(
+            GRAPH_SEARCH.c.text, GRAPH_SEARCH.c.graph_id,
+        ).where(GRAPH_SEARCH.c.table_name == "nora_act_outcome"))).all())
+    assert len(records) == 2
+    found = await scenario.service().retrieve(READ, references(*records.values()), BOUNDS)
+    assert [row.graph_id for row in found.rows] == [
+        key for text, key in records.items() if "Skytrain" in text]
 
     # A revision made from more closes the whole document, the earlier text too.
     await publish("Skytrain timetable", OTHER_ROOM, document_id=own, base_revision=1)

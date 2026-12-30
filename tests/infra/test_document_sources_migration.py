@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import time
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -57,9 +56,7 @@ def test_documents_keep_their_text_and_say_nothing_of_where_they_are_from(
                 "SELECT pg_relation_filenode('document_revision')")).scalar_one()
         with engine.connect() as conn:
             before = _held(conn)
-        started = time.monotonic()
         command.upgrade(alembic_config(empty_pg_url), _REVISION)
-        took = time.monotonic() - started
         with engine.connect() as conn:
             assert _held(conn) == before
             assert len(before[1]) == 2 * _DOCUMENTS
@@ -69,7 +66,6 @@ def test_documents_keep_their_text_and_say_nothing_of_where_they_are_from(
             # The table was not written anew, so nobody waited for its size.
             assert conn.execute(sa.text(
                 "SELECT pg_relation_filenode('document_revision')")).scalar_one() == files
-        assert took < 10
         with (pytest.raises(sa.exc.IntegrityError, match="ck_document_revision_sources"),
               engine.begin() as conn):
             conn.execute(sa.text("UPDATE document_revision SET sources = '\"x\"'"))
@@ -80,18 +76,27 @@ def test_documents_keep_their_text_and_say_nothing_of_where_they_are_from(
         engine.dispose()
 
 
-def test_it_gives_up_at_once_while_a_document_is_being_written(empty_pg_url: str) -> None:
+def test_it_gives_up_soon_while_a_document_is_being_written(empty_pg_url: str) -> None:
     command.upgrade(alembic_config(empty_pg_url), _BEFORE)
     engine = _connect(empty_pg_url)
+    said: list[str] = []
+
+    def heard(_conn: Any, _cursor: Any, statement: str, *_: Any) -> None:
+        said.append(statement)
+
+    sa.event.listen(sa.Engine, "before_cursor_execute", heard)
     try:
         with engine.begin() as writing:
             _document(writing, 1)
-            started = time.monotonic()
             with pytest.raises(sa.exc.DBAPIError, match="lock timeout"):
                 command.upgrade(alembic_config(empty_pg_url), _REVISION)
-            assert time.monotonic() - started < 10
+        # The last word before it asked for the table was how short it waits.
+        asked = next(n for n, text in enumerate(said) if "ADD COLUMN sources" in text)
+        waits = [text for text in said[:asked] if text.startswith("SET LOCAL lock_timeout")]
+        assert waits[-1:] == ["SET LOCAL lock_timeout = '750ms'"]
         command.upgrade(alembic_config(empty_pg_url), _REVISION)
         with engine.connect() as conn:
             assert len(_held(conn)[1]) == 2
     finally:
+        sa.event.remove(sa.Engine, "before_cursor_execute", heard)
         engine.dispose()
