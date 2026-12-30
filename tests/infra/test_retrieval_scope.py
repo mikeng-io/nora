@@ -701,14 +701,19 @@ async def test_portal_guess_verdict_uses_only_a_visible_grade_for_the_same_subje
                          exposure="external", origin_room=origin)
     await scenario.claim("other-grade", part="grade", identities=[OTHER], grade="refuted",
                          exposure="external", origin_room=origin)
+    await scenario.claim("graded-elsewhere", part="guess", identities=[PERSON], exposure="external",
+                         prediction="Observed later", window_end=AT, origin_room=origin)
     await write_edge(scenario, "own-grade", "own-graded-guess", "grades")
     await write_edge(scenario, "other-grade", "other-graded-guess", "grades")
+    await write_edge(scenario, "own-grade", "graded-elsewhere", "grades",
+                     origin_room=f"signal:{OTHER_ROOM}")
 
     claims = await claims_page(scenario, UNIT).read(
         unit=UNIT, viewer=PERSON, viewer_rooms=frozenset({("signal", ROOM)}),
     )
     assert {claim["id"]: claim["grade"] for claim in claims} == {
         "own-graded-guess": "confirmed", "other-graded-guess": None, "own-grade": "confirmed",
+        "graded-elsewhere": None,
     }
 
 

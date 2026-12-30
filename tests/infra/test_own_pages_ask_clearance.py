@@ -229,6 +229,19 @@ async def test_unread_circles_close_only_what_tells_where_somebody_was(world) ->
         await world.page(CARL)
 
 
+async def test_what_is_closed_anyway_makes_no_page_unavailable(world) -> None:
+    """Nobody can look who an acquaintance is. That leaves open whether what was told of one in
+    Friends is his, and says nothing of what was told in Games, where he is not."""
+    told = CASES["told-of-him"][0]["lineage"]
+    world.access.acquaintance_links = None
+    await _keep(world, {"said-in-friends": CASES["said-in-friends"],
+                        "told-in-games": ({"origin_room": G, "lineage": told}, set())})
+    assert [claim["id"] for claim in await world.page(CARL)] == ["said-in-friends"]
+    await _keep(world, {"told-of-him": CASES["told-of-him"]})
+    with pytest.raises(RetrievalUnavailableError):
+        await world.page(CARL)
+
+
 async def test_a_page_needs_somebody_who_signed_in(world) -> None:
     files = IdentityAccess(
         file_persons=world.scenario.persons, file_policy=replace(world.scenario.policy))
