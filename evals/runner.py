@@ -55,8 +55,8 @@ from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
 from evals.story_stimulus import (
     run_story_stimulus,
-    story_credentials,
     story_files,
+    story_media,
     story_of,
     story_overrides,
     story_phases,
@@ -522,7 +522,7 @@ class Runner:
             media_custody_url=custody.url if custody is not None else None)
         playback.bind(environment)
         bridge.environment = environment
-        with story_credentials(story_of(case)):
+        with story_media(story_of(case), self._decoders):
             async with aclosing(custody) if custody is not None else nullcontext(), environment:
                 clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
                                       stepped=bool(case.stimuli and case.stimuli[0].from_saved))

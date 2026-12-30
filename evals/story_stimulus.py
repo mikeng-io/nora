@@ -7,7 +7,7 @@ import hashlib
 import json
 import os
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, replace
 from datetime import UTC, datetime
 from functools import lru_cache
@@ -19,6 +19,7 @@ from aiohttp import web
 from evals.case import Case, Stimulus, World
 from evals.frontdoor import Settled
 from evals.outside import Outside, read_outside
+from nora.subject.decoder_admission import PinnedDecoders, decoders_admitted
 from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.journey import JourneyDriver
 from nora.subject.obtain import SemanticClock
@@ -80,12 +81,16 @@ def story_overrides(story: Story | None) -> dict[str, Any]:
 
 
 @contextmanager
-def story_credentials(story: Story | None) -> Iterator[None]:
-    """The key a story's pictures are sealed with, in this process while its subject lives."""
+def story_media(story: Story | None, decoders: PinnedDecoders | None) -> Iterator[None]:
+    """What a story's pictures need in this process while its subject lives: the key they are
+    sealed with, and the decoder that readies a file for the model that reads it."""
     if story is not None:
         os.environ[MEDIA_KEY_ENV] = MEDIA_KEY
+    admitted = (decoders_admitted(decoders) if story is not None and decoders is not None
+                else nullcontext())
     try:
-        yield
+        with admitted:
+            yield
     finally:
         os.environ.pop(MEDIA_KEY_ENV, None)
 
