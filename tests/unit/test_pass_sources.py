@@ -142,18 +142,18 @@ async def test_an_act_brings_in_nothing():
 
 
 @pytest.mark.parametrize(("job", "about", "known"), [
-    ({}, None, True), ({"report": "a report"}, None, False),
-    ({"checkpoint": "how far it is"}, None, False), ({}, AskedAbout(by="ana"), False),
-    ({}, AskedAbout(missing="not_shown"), True),
+    ((), None, True), ((Lineage.of({"row": (message("signal:trip"),)}),), None, True),
+    ((None,), None, False), ((), AskedAbout(by="ana"), False),
+    ((), AskedAbout(missing="not_shown"), True),
 ])
 def test_the_context_a_turn_starts_with_is_part_of_it(job, about, known):
     documents = SimpleNamespace(spec=DocumentsView, sources=(FROM_FRIENDS,))
-    jobs = SimpleNamespace(lines=(
-        SimpleNamespace(**{"report": None, "checkpoint": None, "documents": (), **job}),))
+    jobs = SimpleNamespace(lines=(SimpleNamespace(sources=job),))
     with gathering(GAMES):
         note_context(SimpleNamespace(  # type: ignore[arg-type]
             documents=documents, subagents=jobs, computer=None, asked_about=about))
         assert _held() == {message(GAMES), message(FRIENDS)} | (
+            {entry for lineage in job if lineage for entry in lineage.entries()}) | (
             set() if known else {unresolved(GAMES)})
 
 
