@@ -222,7 +222,8 @@ def test_a_full_run_answers_for_the_pushes_without_one(master, monkeypatch, left
 
 @pytest.mark.parametrize(("push", "conclusion", "began", "code"), [
     (1, "cancelled", False, ci_turn.LATER), (3, "cancelled", False, 1),
-    (1, "cancelled", True, ci_turn.LATER), (3, "cancelled", True, 1), (1, "failure", True, 1),
+    (1, "cancelled", True, ci_turn.LATER), (3, "cancelled", True, 1),
+    (1, "failure", True, ci_turn.BLOCKED),
 ], ids=["left-to-a-newer", "newest", "stopped-for-a-newer", "newest-timed-out", "red"])
 def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left_or_stopped(
     master, monkeypatch, push, conclusion, began, code,
@@ -233,9 +234,10 @@ def test_a_release_waits_for_the_newer_push_only_when_its_run_was_left_or_stoppe
 
 
 @pytest.mark.parametrize(("newest", "before", "code"), [
-    (("completed", "success"), "cancelled", 0), (("completed", "failure"), "cancelled", 1),
+    (("completed", "success"), "cancelled", 0),
+    (("completed", "failure"), "cancelled", ci_turn.BLOCKED),
     (("queued", None), "cancelled", ci_turn.LATER), (None, "cancelled", 1),
-    (("completed", "success"), "failure", 1),
+    (("completed", "success"), "failure", ci_turn.BLOCKED),
 ], ids=["newest-passed", "newest-red", "newest-waits", "newest-missing", "earlier-red"])
 def test_the_newest_ci_run_answers_for_one_cancelled_before_it(
     master, monkeypatch, newest, before, code,

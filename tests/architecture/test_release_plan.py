@@ -426,7 +426,7 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
 
 
 @pytest.mark.parametrize(("workflow", "name", "limit"), [
-    ("release-please", "release-please", 10), ("ci", "classify", 4),
+    ("release-please", "release-please", 12), ("ci", "classify", 4),
     ("ci", "contracts", 5), ("ci", "graph-reader-pins", 5),
     ("ci", "checks", "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}"),
     ("affected", "affected-plan", 5), ("affected", "acceptance", 4),
@@ -442,7 +442,7 @@ def test_a_job_has_time_for_both_tries_of_its_checkout_and_its_work(workflow, na
 # Jobs that take the whole history, so each try of their checkout has longer.
 _LONG_CHECKOUTS = {
     "affected-affected-shard", "complete-classify", "complete-complete-shard",
-    "complete-complete-verdict",
+    "complete-complete-verdict", "release-please-release-please",
 }
 
 
@@ -491,7 +491,7 @@ def test_automatic_release_verdict_precedes_branch_creation_and_uses_the_job_tok
         < script.index(gate)
         < script.index("git switch -C")
     )
-    assert job["timeout-minutes"] == 10
+    assert job["timeout-minutes"] == 12
     assert job["permissions"]["actions"] == "read"
     assert prepare["env"]["ACTIONS_TOKEN"] == "${{ github.token }}"  # noqa: S105
     assert prepare["env"]["GH_TOKEN"] == "${{ steps.app.outputs.token }}"  # noqa: S105
