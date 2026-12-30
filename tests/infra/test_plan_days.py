@@ -8,15 +8,16 @@ from datetime import datetime, timedelta
 
 import sqlalchemy as sa
 
-from nora.access import IdentityAccess
 from nora.app import end_situations_cli
 from nora.app.date_plans_cli import apply
 from nora.domain.api import ReadOutcome
+from nora.domain.lineage import ROW, Lineage, message
 from nora.domain.prompt import HKT
 from nora.infra.sql.cognitive_graph_schema import CLAIM, INTENTION
 from nora.memory import wire
 from nora.memory.adapters.graph_clock import _unpublished_expiry
 from nora.memory.adapters.threads_api import _to_item
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_propose import about, claim_payload, propose, wake_scope
 from tests.infra.test_graph_threads import GROUP_KEY, ROOM, UNIT, A, B, _Graph, _reads
 from tests.infra.test_graph_threads import scenario as scenario
@@ -317,10 +318,11 @@ async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as
     world, scenario, clean_pg_url, tmp_path,
 ):
     told = NOW - timedelta(days=60)
+    said = Lineage.of({ROW: (message(GROUP_KEY),)}).to_json()
     question = await _plan(world, "claim:soup", "Which soup", sort="question", asserted_at=told,
-                           identities=[A])
+                           identities=[A], lineage=said)
     going = await _plan(world, "claim:move", "The move", sort="ongoing", asserted_at=told,
-                        identities=[A])
+                        identities=[A], lineage=said)
     plan = tmp_path / "ends.json"
     plan.write_text(json.dumps({"ends": [{"unit": UNIT, "id": key, "why": "its day has passed",
         "valid_to": (told + timedelta(days=1)).isoformat()} for key in (question, going)]}))
@@ -330,8 +332,7 @@ async def test_an_old_question_that_was_given_an_end_and_got_it_taken_back_is_as
                     if row["state"] == "live" and row["valid_to"] is None}
         assert open_now == ({"Which soup", "The move"} if back else set())
     assert await _threads(world) == [], "written to today, and quiet all the same"
-    claims = await wire.subject_claims(scenario.engine, access=IdentityAccess(
-        file_persons=scenario.persons, file_policy=scenario.policy)).read(
+    claims = await claims_page(scenario, UNIT).read(
         unit=UNIT, viewer=A, viewer_rooms=frozenset({("signal", ROOM)}))
     assert {(claim["title"], claim["asserted_at"]) for claim in claims} == {
         ("Which soup", told), ("The move", told)}

@@ -503,7 +503,7 @@ def _parts(
         documents=SqlDocumentStore(engine), exports=SqlComputerExportStore(engine),
         document_readers=wires["documents"].ClearedReaders(
             access, lineage, refresh=policy.refresh),
-        claims=memory.subject_claims(engine, access=access),
+        claims=memory.subject_claims(engine, access, lineage),
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),

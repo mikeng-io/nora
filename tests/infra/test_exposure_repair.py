@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard
 from nora.doctrine.loader import Doctrine
 from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
@@ -45,6 +44,7 @@ from nora.memory.domain.admission_proposals import (
     Scope,
 )
 from nora.testing.room_slots import FakeRoomSlots
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_holdings_items import media, row
 from tests.infra.test_retrieval_scope import AT, DM, OTHER, PERSON, ROOM, UNIT, Scenario
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -158,18 +158,18 @@ async def _observation(scenario: Scenario, key: str, target: int | None = None) 
               target_message_id=target)
 
 
-async def _stay(scenario: Scenario, key: str) -> None:
+async def _stay(scenario: Scenario, key: str, *, person: str = PERSON) -> None:
     ms = int(AT.timestamp() * 1000)
     async with scenario.engine.begin() as conn:
         build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
             code_version="fixture", params_sha256="fixture", status="current", through_ms=ms,
             detail={},
         ).returning(ROLLUP_BUILD.c.id))
-    await row(scenario, "presence_stays", key, room=None, at=AT, people=(PERSON,),
-              exposure="location", subject_id=PERSON, person_id=PERSON, circle_id="circle",
+    await row(scenario, "presence_stays", key, room=None, at=AT, people=(person,),
+              exposure="location", subject_id=person, person_id=person, circle_id="circle",
               started_ts=ms - 1000, ended_ts=ms, lat=1.0, lng=2.0, radius_m=5.0, fix_count=2,
               build_id=build,
-              build_lineage=Lineage.of({ROW: (LineageEntry(PRESENCE, PERSON),)}).to_json())
+              build_lineage=Lineage.of({ROW: (LineageEntry(PRESENCE, person),)}).to_json())
 
 
 async def _tool_call(scenario: Scenario, key: str) -> None:
@@ -369,15 +369,16 @@ async def test_a_computed_source_keeps_the_least_its_kind_demands(world: Scenari
     assert (await _exposures(world))["row", "claim:stay"] == "location"
 
 
-async def test_a_repaired_claim_still_hides_a_private_room_and_a_place(world: Scenario) -> None:
+async def test_a_repaired_claim_still_hides_a_private_room_and_where_another_was(
+    world: Scenario,
+) -> None:
     await world.item("told-by-other", room=DM, dm=True, person=OTHER)
-    await _stay(world, "stay")
+    await _stay(world, "stay", person=OTHER)
     await _claim(world, "from-group", "said", part="trait")
     await _claim(world, "from-other-dm", "told-by-other")
     await _claim(world, "from-place", "stay")
     await _store_as_before(world)
-    claims = wire.subject_claims(world.engine, access=IdentityAccess(
-        file_persons=world.persons, file_policy=world.policy))
+    claims = claims_page(world, UNIT)
 
     async def shown() -> set[str]:
         return {claim["id"] for claim in await claims.read(

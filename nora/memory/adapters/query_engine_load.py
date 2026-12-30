@@ -62,6 +62,7 @@ from nora.memory.domain.retrieval import (
     RetrievedRow,
     RetrievedSupport,
 )
+from nora.memory.domain.row_sources import rooms_of
 from nora.memory.domain.time_trigger import decode_time_trigger
 
 #: Causes that withhold single rows, which the load marks or leaves out; any other fails it.
@@ -221,7 +222,7 @@ async def _load_rows(
                 references=refs,
                 occurrence_delivery=deliveries.get(graph_id),
                 edge_cause=withheld_cause or (linked.stop.cause if linked.stop else None),
-                source_rooms=_source_rooms(image), came_of=came_of.get(graph_id, ()),
+                source_rooms=rooms_of(image), came_of=came_of.get(graph_id, ()),
                 made_from=_made_from(row, image),
             )
         )
@@ -538,7 +539,7 @@ def _reference(
     content = image.get("content") if label not in ("witness", "confirmed by") else None
     return RetrievedReference(
         label, key, content, exposure=str(image.get("exposure", "internal")),
-        source_rooms=_source_rooms(image), made_from=_made_from(row, image),
+        source_rooms=rooms_of(image), made_from=_made_from(row, image),
     )
 
 
@@ -556,15 +557,6 @@ def _made_from(row: GraphRow, image: Mapping[str, Any]) -> Lineage | None:
         row.source, origin=origin, lineage=lineage, unit_pass=False,
         subject=people[0] if len(people) == 1 else None,
         is_dm=image.get("conversation_type") == "dm") if row.source else lineage
-
-
-def _source_rooms(image: Mapping[str, Any]) -> frozenset[str]:
-    """Every room a row came from: its origin and each one its lineage reached."""
-    origin = cast(str | None, image.get("origin_room"))
-    lineage = Lineage.from_json(image.get("lineage"), origin=origin)
-    return frozenset(
-        room for room in (origin, *(entry.origin for entry in lineage.entries())) if room
-    )
 
 
 async def _current_grades(

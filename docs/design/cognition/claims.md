@@ -280,11 +280,12 @@ to the writer, who says whether the new thing belongs to it or what sets it apar
 
 ## Disputes, deletion and decay
 
-- Every external claim about a person is visible to that person on the portal,
-  as far as they are among the people of each room it was drawn from
-  ([principles](../principles.md#one-check)): what was said where they are not, in another
-  person's direct room or in a room of others, is not shown, hinted at or counted. A source is shown only to someone who may view the room it was said
-  in, now. What was held of them [before they joined](acquaintances.md#what-was-said-of-them-before) is not shown either. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
+- Every claim about a person that is external or rests on where somebody was is visible to that
+  person on the portal, as far as [Clearance](../system/read-path.md#four-clearances) lets their
+  private chat with Nora tell it: what was said where they are not, in another
+  person's direct room or in a room of others, is not shown, hinted at or counted, and one that names
+  no source is shown to nobody. A cited message is quoted only to someone who may also view the room it was said
+  in, now, and never where it was said in a direct room, whose words stay in it. What was held of them [before they joined](acquaintances.md#what-was-said-of-them-before) is not shown either. Anyone may dispute a claim they can see. A dispute is an item and a stimulus.
 - A dispute or forget request from the claim's subject hides it from rendering
   and retrieval at once; a later revision renders only if it no longer makes
   the disputed claim. Another person's dispute marks it awaiting weighing.

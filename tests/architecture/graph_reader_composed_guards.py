@@ -37,7 +37,6 @@ _INDEX = "nora.subject.sandbox_index"
 _WAKE = "nora.subject.wake_census"
 _AUDIT = "nora.infra.sql.record_store"
 _SOURCE_CUT = "nora.subject.source_cut"
-_SUBJECT = "nora.memory.adapters.subject_claims"
 SOURCE_WATERMARK = Site(_SOURCE_CUT, "source_snapshot", "7b37c2a1b745035135a9")
 WAKE_CENSUS = Site(_WAKE, "wake_census_read", "14e3124c0d575b4ee154")
 _JOURNEY = "evals.journey_graph"
@@ -49,7 +48,10 @@ DROPPED_TABLES = {Site(
 ): {"events"},
     # `IS DISTINCT FROM intention.trigger`, a column, was read as a table.
     Site(_JOURNEY, "JourneyGraph._intention", "3df6f122369d2230a2b9"): {"trigger"},
-    JOURNEY_ROWS: {"trigger"}}
+    JOURNEY_ROWS: {"trigger"},
+    # What kind each room is was told from its messages; Clearance goes by who is in it.
+    Site("nora.memory.adapters.subject_claims", "SqlSubjectClaims.read",
+         "d96e1ce790e37cd8661a"): {"messages"}}
 CHECKPOINT_COMMENT = Site("evals.checkpoint", "save_checkpoint", "0f702bddc444ce6e51db")
 CHECKPOINT_COMMENT_PREDECESSOR = "db157d71c27aa98eef55"
 _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
@@ -57,14 +59,6 @@ _PINS = Path(__file__).with_name("graph_query_reader_allowlist.json")
 # Each section pins the projection, its shared guard and the intervening
 # routing. A SQL guard on one branch cannot establish the rest of a union.
 _COMPOSITIONS = (
-    (
-        # A room's kind counts only where one of its messages is visible.
-        _sites(_SUBJECT, *(("_is_dm_origin", pin) for pin in (
-            "026bdfec7bd0d9661b48", "262b41266a5b6c952505", "d54afa8098271d7c2fa8"))),
-        _nodes(_SUBJECT, _is_dm_origin="c739953611b7f4ff90d0")
-        | _nodes(_REVOCATIONS, graph_visible="e6f382340a39542751ab",
-                 visible_message_parent="2d963ded769efa9dac03"),
-    ),
     (
         {SOURCE_WATERMARK},
         _nodes(_SOURCE_CUT, source_snapshot="0b52fb6b55b885db0e03",
@@ -246,19 +240,3 @@ def apply_composed_guards(
     if pass_through_is_closed(direct, guarded, load, production_modules(("_rows",)),
                               _structural_pins()):
         guarded[JOURNEY_ROWS] = 1
-
-
-def room_kinds_split(
-    pinned: Counter[Site], prior: Counter[Site], guarded: Counter[Site],
-) -> Counter[Site]:
-    """One read of a unit's room kinds became one statement in parts: a step to each room, then
-    whether it has a visible message. Every part stays guarded and the old read is gone."""
-    earlier = {site for site in prior if site[:2] == (_SUBJECT, "_is_dm_origin")}
-    parts = _sites(_SUBJECT, *(("_is_dm_origin", pin) for pin in (
-        "026bdfec7bd0d9661b48", "10019175ee2e650dd56e", "262b41266a5b6c952505",
-        "66208e4c46a78706dfb6", "d54afa8098271d7c2fa8")))
-    if not earlier or parts <= prior.keys() or not parts <= pinned.keys():
-        return Counter()
-    assert not earlier & pinned.keys(), "the read that was split is still there"
-    assert all(pinned[part] == guarded[part] == 1 for part in parts), "a part lost its guard"
-    return Counter(parts)

@@ -1,24 +1,25 @@
 """Read the claims a person can inspect and correct on the portal."""
 
 from collections import defaultdict
-from collections.abc import Collection, Iterable, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, TypeVar
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import held_before
-from nora.domain.acquaintances import Before
-from nora.domain.lineage import ACQUAINTANCE, Lineage, split_room
+from nora.agent.lineage import LineagePolicy
+from nora.domain.clearance import Clearance
+from nora.domain.lineage import split_room
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
-from nora.infra.sql.graph_revocations import visible_message_parent
+from nora.infra.sql.graph_time_schema import SHOWN_EXPOSURES
 from nora.infra.sql.record_store import transcript_select
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.query_engine_holdings import media_shown
+from nora.memory.adapters.retrieval_scope import RetrievalAccess, opted_out_rows, read_cause
 from nora.memory.app.subject_claims import _SHOWN_PARTS
 from nora.memory.domain.matters import MATTERS
 from nora.memory.domain.operations import MemoryOperationKind
@@ -28,8 +29,7 @@ from nora.memory.domain.sightings import SIGHTING_PART
 
 _OWN_DISPUTE = DISPUTE.alias("own_dispute")
 _CLAIM_REGISTRY = REGISTRY.alias("claim_registry")
-#: Each room's key and kind, by its key and by its bare conversation id.
-_Kinds = dict[str, tuple[str, str]]
+_Row = TypeVar("_Row", bound=Mapping[Any, Any])
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,13 +43,13 @@ class ClaimRows:
 
 def _about(person: str) -> sa.ColumnElement[bool]:
     return sa.and_(
-        sa.any_(CLAIM.c.identities) == person, CLAIM.c.exposure == "external",
+        sa.any_(CLAIM.c.identities) == person, CLAIM.c.exposure.in_(SHOWN_EXPOSURES),
         CLAIM.c.state != "superseded",
     )
 
 
 def readable_claims(viewer: str) -> ClaimRows:
-    """The claims the claims read shows `viewer`, before its room and lineage rules."""
+    """The claims about `viewer` that the claims read may list, before who may know them."""
     # A sighting is never shown there, and one person can have any number of them.
     return ClaimRows(CLAIM, sa.and_(
         _about(viewer), visible_to_reads(CLAIM), CLAIM.c.part != SIGHTING_PART))
@@ -86,32 +86,16 @@ class _Acting:
 
 
 class SqlSubjectClaims:
-    def __init__(self, engine: AsyncEngine, access: IdentityAccess | None = None) -> None:
+    def __init__(self, engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy) -> None:
         self._engine = engine
-        self._access = access
-
-    async def _dm_holder(
-        self, origin: str, cache: dict[str, str | None],
-    ) -> str | None:
-        if self._access is None:
-            return None
-        if origin not in cache:
-            platform, conversation = split_room(origin)
-            try:
-                cache[origin] = (
-                    await self._access.direct_holder(platform, conversation)
-                    if platform is not None else None
-                )
-            except Exception as exc:
-                raise RetrievalUnavailableError("access_view_unavailable") from exc
-        return cache[origin]
+        self._access = RetrievalAccess(access, lineage)
 
     async def can_act(
         self, *, kind: MemoryOperationKind, actor: str, unit: str, claim_id: str,
         viewer_rooms: Collection[tuple[str, str]],
     ) -> bool:
-        """Whether `actor` may dispute or forget this claim now: `actionable_claims` and the
-        read's room and lineage rules. Answers no content."""
+        """Whether `actor` may dispute or forget this claim now: `actionable_claims`, and what
+        the read may show them. Answers no content."""
         return bool(await self.read(
             unit=unit, viewer=actor, viewer_rooms=viewer_rooms,
             acting=_Acting(kind, claim_id),
@@ -122,18 +106,16 @@ class SqlSubjectClaims:
         acting: _Acting | None = None, newest: int | None = None,
     ) -> tuple[dict[str, Any], ...]:
         """What `viewer` may read of the claims about them, oldest first; with `newest`, the
-        newest of them alone, so nothing is asked about the evidence of the others."""
-        # design/cognition/claims.md:60 gives the subject this inspection read.
+        newest of them alone, so nothing is asked about the evidence of the others. A room is
+        named, and what was said there quoted, only where it is one of `viewer_rooms`."""
+        # design/cognition/claims.md «Disputes, deletion and decay» gives the subject this read.
         # `acting` is `can_act`'s alone: this select is the one pinned claims read.
         rows = (
             readable_claims(viewer) if acting is None
             else actionable_claims(acting.kind, viewer)
         )
-        try:
-            before = await held_before(self._access, unit, viewer)
-        except Exception as exc:
-            raise RetrievalUnavailableError("access_view_unavailable") from exc
-        if before.lines_unread:  # Any message that is cited here may be a closed one.
+        clearance = await self._access.of_oneself(unit, viewer)
+        if clearance.before.lines_unread:  # Any message that is cited here may be a closed one.
             raise RetrievalUnavailableError("access_view_unavailable")
         # What the operator only dated was still told when it was told.
         told = sa.func.coalesce(CLAIM.c.occurred_at, CLAIM.c.asserted_at)
@@ -145,42 +127,40 @@ class SqlSubjectClaims:
                 CLAIM.c.prediction, CLAIM.c.window_end, CLAIM.c.grade, CLAIM.c.confidence,
                 CLAIM.c.valid_from, CLAIM.c.valid_to, CLAIM.c.sort,
                 CLAIM.c.title, CLAIM.c.summary, CLAIM.c.attribute, CLAIM.c.value,
-                _is_dm_origin(unit).label("room_kinds"),
             ).select_from(rows.source).where(
-                CLAIM.c.unit == unit, rows.allowed,
+                CLAIM.c.unit == unit, rows.allowed, _within(clearance),
                 *(() if acting is None else (CLAIM.c.id == acting.claim_id,)),
             ).order_by(told, CLAIM.c.id))).mappings().all()
         # Asked with the connection given back: the answer takes one of its own from this pool.
-        kinds = _room_kinds(claims[0]["room_kinds"]) if claims else {}
-        visible = await self._visible(claims, viewer, viewer_rooms, kinds, before)
+        visible = await self._of_nobody_off(_shown(claims, clearance, "claim"))
         if not visible or acting is not None:
-            return tuple({"id": claim["id"]} for claim, _ in visible)
+            return tuple({"id": claim["id"]} for claim in visible)
         chosen = visible
-        links = await self._links(
-            unit, [claim["id"] for claim, _ in visible], viewer, viewer_rooms, kinds, before)
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-            under = await _under(conn, unit, [claim for claim, _ in visible], links)
+            links = await _links(conn, unit, [claim["id"] for claim in visible], clearance,
+                                 EDGE.c.type == HANGS_BY, EDGE.c.exposure.in_(SHOWN_EXPOSURES))
+            under = await _under(conn, unit, visible, links)
             # A matter is as new as what was last said in it, so it is never cut off its parts.
-            said = {claim["id"]: claim["asserted_at"] for claim, _ in visible}
+            said = {claim["id"]: claim["asserted_at"] for claim in visible}
             for part, matter in under.items():
                 said[matter] = max(said[matter], said[part])
             if newest is not None:
-                chosen = sorted(visible, key=lambda row: (row[0]["id"] in under, row[0]["id"]))
-                chosen = sorted(chosen, key=lambda row: said[row[0]["id"]], reverse=True)[:newest]
-            ids = tuple(claim["id"] for claim, _ in chosen)
-            citations = [row for row in (await conn.execute(
-                _citations(unit, ids, viewer_rooms))).mappings()
-                if row["target"] not in before.records]
+                chosen = sorted(visible, key=lambda row: (row["id"] in under, row["id"]))
+                chosen = sorted(chosen, key=lambda row: said[row["id"]], reverse=True)[:newest]
+            ids = tuple(claim["id"] for claim in chosen)
+            cites = await _links(conn, unit, ids, clearance, EDGE.c.type == "cites")
+            citations = _quoted((await conn.execute(
+                _citations(unit, cites, viewer_rooms))).mappings().all(), clearance)
             shows = await media_shown(conn, unit, {
-                row["message"] for row in citations if row["message"] is not None})
+                row["message"] for row in citations if row["message"] is not None}, clearance)
             dispute_times = dict((await conn.execute(sa.select(
                 DISPUTE.c.claim_id, sa.func.max(DISPUTE.c.asserted_at),
             ).where(
                 DISPUTE.c.unit == unit, DISPUTE.c.claim_id.in_(ids),
                 visible_to_reads(DISPUTE),
             ).group_by(DISPUTE.c.claim_id))).tuples().all())
-            graded = await _guess_grades(conn, unit, claims)
+            graded = await _guess_grades(conn, unit, visible, clearance)
         by_claim: defaultdict[str, list[dict[str, Any]]] = defaultdict(list)
         for citation in citations:
             entry = {"ref": citation["target"], "kind": "unknown"}
@@ -189,12 +169,11 @@ class SqlSubjectClaims:
                              person_id=citation["person_id"],
                              shows=shows.get(citation["message"], {}))
             by_claim[citation["claim"]].append(entry)
-        shown = {claim["id"]: claim["grade"] for claim, _ in visible}
-        # A grade the viewer may not see leaves the guess it grades as it stands.
-        grades = {guess: shown[grade] for guess, grade in graded if grade in shown}
+        shown = {claim["id"]: claim["grade"] for claim in visible}
+        grades = {guess: shown[grade] for guess, grade in graded}
         return tuple({
-            **{k: v for k, v in claim.items() if k not in ("room_kinds", "lineage")},
-            "dm_origin": origin_is_dm,
+            **{k: v for k, v in claim.items() if k != "lineage"},
+            "dm_origin": claim["origin_room"] in clearance.here,
             "under": under.get(claim["id"]), "last_said": said[claim["id"]],
             "evidence": by_claim.get(claim["id"], []),
             "content": _content_text(claim["content"]),
@@ -203,52 +182,50 @@ class SqlSubjectClaims:
                 dispute_times.get(claim["id"])
                 if claim["state"] == "awaiting_weighing" else None
             ),
-            "origin_room": _origin(claim["origin_room"], origin_is_dm, viewer_rooms),
-        } for claim, origin_is_dm in chosen)
+            "origin_room": _origin(
+                claim["origin_room"], claim["origin_room"] in clearance.here, viewer_rooms),
+        } for claim in chosen)
 
-    async def _links(
-        self, unit: str, claims: Sequence[str], viewer: str,
-        viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds, before: Before,
-    ) -> frozenset[str]:
-        """The links from `claims` to what they hang under, those that `viewer` may see."""
-        e = EDGE.c
-        async with self._engine.connect() as conn:
-            links = (await conn.execute(sa.select(e.id, e.origin_room, e.lineage).where(
-                e.unit == unit, e.src_id.in_(claims), e.type == HANGS_BY, e.state == "live",
-                e.exposure == "external", visible_to_reads(EDGE)))).mappings().all()
-        return frozenset(
-            link["id"] for link, _ in await self._visible(
-                links, viewer, viewer_rooms, kinds, before))
+    async def _of_nobody_off(self, claims: list[sa.RowMapping]) -> list[sa.RowMapping]:
+        """`claims` without those that rest on a post of somebody who let no posts be read."""
+        try:
+            off = await opted_out_rows(
+                self._access.access, {claim["id"]: (dict(claim), False) for claim in claims}, {})
+        except Exception as exc:
+            raise RetrievalUnavailableError(read_cause(exc)) from exc
+        return [claim for claim in claims if claim["id"] not in off]
 
-    async def _visible(
-        self, claims: Sequence[sa.RowMapping], viewer: str,
-        viewer_rooms: Collection[tuple[str, str]], kinds: _Kinds, before: Before,
-    ) -> list[tuple[sa.RowMapping, bool]]:
-        """The rows that `viewer` may see, each with whether its origin is direct."""
-        holders: dict[str, str | None] = {}
-        visible: list[tuple[sa.RowMapping, bool]] = []
-        for claim in claims:
-            origin, origin_is_dm = claim["origin_room"], False
-            told_of = [entry.subject for entry in Lineage.from_json(claim["lineage"]).entries()
-                       if entry.kind == ACQUAINTANCE]
-            if told_of and before.unread:
-                raise RetrievalUnavailableError("access_view_unavailable")
-            if not before.permits(told_of, claim["id"]):
-                continue
-            for ref in _claim_rooms(origin, claim["lineage"]):
-                room, kind = kinds.get(ref, (ref, None))
-                holder = await self._dm_holder(room, holders)
-                if kind is None and holder is None and split_room(room) in viewer_rooms:
-                    kind = "group"
-                # A room nothing shows to be shared may be another person's direct room.
-                is_dm = kind != "group" or holder is not None
-                if is_dm and holder != viewer:
-                    break
-                if ref == origin:
-                    origin_is_dm = is_dm
-            else:
-                visible.append((claim, origin_is_dm))
-        return visible
+
+def _within(clearance: Clearance) -> sa.ColumnElement[bool]:
+    """Claims from a room that is open, or from none, where only their sources can tell."""
+    room = CLAIM.c.origin_room
+    return sa.or_(room.is_(None), room.in_(sorted(clearance.rooms)))
+
+
+def _shown(
+    rows: Sequence[_Row], clearance: Clearance, source: str,
+) -> list[_Row]:
+    """Those of `rows` that `clearance` permits. Raises for one closed as nobody could look."""
+    shown = []
+    for row in rows:
+        about = {"origin": row["origin_room"], "source": source, "record": row["id"]}
+        if clearance.permits(row["lineage"], **about):
+            shown.append(row)
+        elif clearance.unsure(row["lineage"], **about):
+            raise RetrievalUnavailableError("access_view_unavailable")
+    return shown
+
+
+async def _links(
+    conn: AsyncConnection, unit: str, claims: Sequence[str], clearance: Clearance,
+    *kind: sa.ColumnElement[bool],
+) -> frozenset[str]:
+    """The links of one `kind` from `claims` that may be shown."""
+    e = EDGE.c
+    links = (await conn.execute(sa.select(e.id, e.origin_room, e.lineage).where(
+        e.unit == unit, e.src_id.in_(claims), *kind, e.state == "live",
+        visible_to_reads(EDGE)))).mappings().all()
+    return frozenset(link["id"] for link in _shown(links, clearance, "edge"))
 
 
 async def _under(
@@ -273,51 +250,9 @@ async def _under(
     return {row.part: row.id for row in reversed(rows) if row.id not in parts}
 
 
-def _claim_rooms(origin: str | None, raw_lineage: Any) -> tuple[str, ...]:
-    rooms: list[str] = []
-    if origin is not None:
-        rooms.append(origin)
-    for entry in Lineage.from_json(raw_lineage, origin=origin).entries():
-        if entry.origin is not None:
-            rooms.append(entry.origin)
-    return tuple(dict.fromkeys(rooms))
-
-
 def _content_text(value: object) -> str:
     text = value.get("text") if isinstance(value, dict) else value
     return text if isinstance(text, str) else render_graph_content(value)
-
-
-def _is_dm_origin(unit: str) -> sa.ColumnElement[Any]:
-    """What tells a direct origin from a shared one: the kind of each of the unit's rooms."""
-    # One step of an index to each room, then its newest visible line: never a scan of messages.
-    msg, seen = MESSAGES.c, MESSAGES.alias("any_message").c
-    key = (seen.conversation_id, seen.platform, seen.conversation_type)
-    first = sa.select(*key).order_by(*key).limit(1).cte("room", recursive=True)
-    after = sa.select(*key).where(sa.tuple_(*key) > sa.tuple_(*first.c)).order_by(
-        *key).limit(1).lateral()
-    rooms = first.union_all(sa.select(*after.c).select_from(first.join(after, sa.true())))
-    room = rooms.c
-    known = sa.select(msg.id).where(
-        msg.unit == unit, msg.conversation_id == room.conversation_id,
-        msg.platform == room.platform, msg.conversation_type == room.conversation_type,
-        visible_message_parent()).order_by(msg.ts.desc()).limit(1).lateral()
-    return sa.select(sa.func.array_agg(
-        room.conversation_type + ":" + room.platform + ":" + room.conversation_id,
-    )).select_from(rooms.join(known, sa.true())).scalar_subquery()
-
-
-def _room_kinds(rooms: Iterable[str | None] | None) -> _Kinds:
-    kinds: _Kinds = {}
-    for entry in rooms or ():
-        if entry is None:
-            continue
-        kind, _, room = entry.partition(":")
-        for ref in (room, split_room(room)[1]):
-            held = kinds.get(ref)
-            # One id that names two rooms, or a room seen both ways, is never taken as shared.
-            kinds[ref] = (room, kind if held in (None, (room, kind)) else "dm")
-    return kinds
 
 
 def _origin(ref: str | None, is_dm: bool, rooms: Collection[tuple[str, str]]) -> str | None:
@@ -330,36 +265,53 @@ def _origin(ref: str | None, is_dm: bool, rooms: Collection[tuple[str, str]]) ->
 
 
 async def _guess_grades(
-    conn: AsyncConnection, unit: str, claims: Sequence[sa.RowMapping],
+    conn: AsyncConnection, unit: str, claims: Sequence[sa.RowMapping], clearance: Clearance,
 ) -> Sequence[tuple[str, str]]:
-    # design/cognition/claims.md:18-23 puts the assessment on a separate claim.
+    # design/cognition/claims.md «Parts of a profile» puts the assessment on a separate claim. A
+    # grade the viewer may not see leaves the guess it grades as it stands.
     grades = {row["id"] for row in claims if row["part"] == "grade" and row["state"] == "live"}
     guesses = tuple(row["id"] for row in claims if row["part"] == "guess")
     if not grades or not guesses:
         return ()
     edge = EDGE.c
-    links = await conn.execute(sa.select(edge.dst_id, edge.src_id).where(
+    links = (await conn.execute(sa.select(
+        edge.id, edge.dst_id, edge.src_id, edge.origin_room, edge.lineage,
+    ).where(
         edge.unit == unit, edge.type == "grades", edge.state == "live",
         edge.dst_id.in_(guesses), edge.src_id.in_(tuple(grades)), visible_to_reads(EDGE),
-    ).order_by(edge.asserted_at, edge.id))
-    return links.tuples().all()
+    ).order_by(edge.asserted_at, edge.id))).mappings().all()
+    return [(link["dst_id"], link["src_id"]) for link in _shown(links, clearance, "edge")]
+
+
+def _quoted(rows: Sequence[sa.RowMapping], clearance: Clearance) -> list[dict[str, Any]]:
+    """What claims cite, a message with its words only where `clearance` permits it."""
+    # What was held of the viewer before they joined is not even said to be there.
+    said = {row["id"] for row in _shown([
+        {"id": row["message"], "origin_room": row["origin_room"], "lineage": row["lineage"]}
+        for row in rows if row["message"] is not None], clearance, "messages")}
+    return [{**row, "message": row["message"] if row["message"] in said else None}
+            for row in rows if row["target"] not in clearance.before.records]
 
 
 def _citations(
-    unit: str, ids: Sequence[str], viewer_rooms: Collection[tuple[str, str]],
+    unit: str, links: Collection[str], viewer_rooms: Collection[tuple[str, str]],
 ) -> sa.Select[Any]:
     """Resolve raw messages only in rooms the portal viewer belongs to now."""
     edge, msg = EDGE.c, MESSAGES.c
     cites = sa.select(
         edge.src_id.label("claim"), edge.dst_id.label("target"),
     ).where(
-        edge.unit == unit, edge.src_id.in_(ids), edge.type == "cites", edge.state == "live",
+        edge.unit == unit, edge.id.in_(links), edge.state == "live",
         visible_to_reads(EDGE), ~sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
     ).cte("claim_citations")
-    messages = transcript_select().add_columns(msg.graph_id).where(
+    messages = transcript_select().add_columns(
+        msg.graph_id, msg.origin_room, msg.lineage,
+    ).where(
         msg.unit == unit, msg.graph_id.in_(sa.select(cites.c.target)),
-        # design/cognition/boundaries.md:38-43 reserves raw evidence for its room.
+        # design/cognition/boundaries.md reserves raw evidence for its room.
         sa.tuple_(msg.platform, msg.conversation_id).in_(sorted(viewer_rooms)),
+        # What was said in private stays so when its address is nobody's now.
+        msg.conversation_type != "dm",
         msg.exposure == "external",
         visible_to_reads(MESSAGES),
         ~sa.exists(sa.select(MESSAGE_DELETE.c.id).where(MESSAGE_DELETE.c.message_id == msg.id)),
@@ -368,7 +320,7 @@ def _citations(
     body = sa.case((visible.edit_ts.is_not(None), visible.edit_body), else_=visible.body)
     return sa.select(
         cites.c.claim, cites.c.target, visible.graph_id.label("message"),
-        body.label("body"), visible.ts, visible.person_id,
+        body.label("body"), visible.ts, visible.person_id, visible.origin_room, visible.lineage,
     ).select_from(cites.outerjoin(
         messages, visible.graph_id == cites.c.target,
     )).order_by(cites.c.target)

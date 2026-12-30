@@ -80,7 +80,7 @@ class Clearance:
         read = replace(self, before=replace(self.before, unread=False, lines_unread=False))
         if self.could_tell is not None:
             read = replace(read, located=self.could_tell,
-                           told_here=self.told_here or bool(self.could_tell))
+                           told_here=self.told_here or any(self.could_tell))
         return read.permits(raw, **about)
 
     def _person(self, person: str) -> str:
