@@ -251,6 +251,25 @@ async def _count_messages(engine: AsyncEngine) -> int:
         return await conn.scalar(sa.select(sa.func.count()).select_from(MESSAGES)) or 0
 
 
+@pytest.mark.parametrize("end", ["other", "third"], ids=["chain", "ring"])
+async def test_a_removed_node_takes_every_link_that_hangs_on_its_links(engine, end) -> None:
+    """The third link hangs on the second and that on the first; in a ring the first ends at it."""
+    links = {"first": ("note", end), "second": ("first", "other"), "third": ("second", "other"),
+             "stays": ("kept", "other")}
+    async with engine.begin() as conn:
+        for name in ("note", "kept", "other", *links):
+            await conn.execute(sa.insert(REGISTRY).values(
+                id=name, unit=_UNIT, kind="edge" if name in links else "claim"))
+        for name, (source, target) in links.items():
+            await conn.execute(sa.insert(EDGE).values(
+                id=name, unit=_UNIT, kind="edge", basis="observed", state="live", writer="test",
+                exposure="internal", src_id=source, dst_id=target, type="about"))
+        await window_hide._delete_graph_keys(conn, {(_UNIT, "note")}, set())
+        assert list(await conn.scalars(sa.select(EDGE.c.id))) == ["stays"]
+        assert set(await conn.scalars(sa.select(REGISTRY.c.id))) == {"kept", "other", "stays"}
+        await require_no_orphans(conn)
+
+
 async def test_hiding_refuses_a_database_that_is_no_disposable_clone() -> None:
     with pytest.raises(EvidenceError, match="disposable eval clone"):
         await window_hide.hide_clone_recorded_deliveries(

@@ -93,14 +93,16 @@ async def _delete_graph_keys(
         await conn.execute(sa.delete(GRAPH_EXCHANGE).where(
             sa.tuple_(GRAPH_EXCHANGE.c.unit, GRAPH_EXCHANGE.c.graph_id).in_(tombstoned_exchanges),
         ))
-    deleted_edges = set((await conn.execute(
-        sa.delete(EDGE).where(sa.or_(
-            sa.tuple_(EDGE.c.unit, EDGE.c.src_id).in_(dead_nodes),
-            sa.tuple_(EDGE.c.unit, EDGE.c.dst_id).in_(dead_nodes),
-            sa.tuple_(EDGE.c.unit, EDGE.c.id).in_(dead_nodes),
-        )).returning(EDGE.c.unit, EDGE.c.id),
-    )).all())
-    dead_registry = dead_nodes | {(str(u), str(gid)) for u, gid in deleted_edges}
+    dead_registry, gone = set(dead_nodes), dead_nodes
+    while gone:  # A link may start or end at a link, and goes with it.
+        gone = {(str(u), str(gid)) for u, gid in (await conn.execute(
+            sa.delete(EDGE).where(sa.or_(
+                sa.tuple_(EDGE.c.unit, EDGE.c.src_id).in_(gone),
+                sa.tuple_(EDGE.c.unit, EDGE.c.dst_id).in_(gone),
+                sa.tuple_(EDGE.c.unit, EDGE.c.id).in_(gone),
+            )).returning(EDGE.c.unit, EDGE.c.id),
+        )).all()}
+        dead_registry |= gone
     await conn.execute(sa.delete(GRAPH_STIMULUS_CLAIM).where(
         sa.tuple_(GRAPH_STIMULUS_CLAIM.c.unit, GRAPH_STIMULUS_CLAIM.c.graph_id).in_(dead_registry),
     ))
