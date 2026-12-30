@@ -229,6 +229,18 @@ async def test_unread_circles_close_only_what_tells_where_somebody_was(world) ->
         await world.page(CARL)
 
 
+async def test_unread_circles_say_nothing_of_what_is_closed_whoever_shares(world) -> None:
+    """That something is kept from Carl, or from somebody who may not write to Nora in private,
+    is not told by a page that cannot be shown."""
+    told = _on(message(G), LineageEntry("presence", BEN))
+    await _keep(world, {"said-in-friends": CASES["said-in-friends"], "told-in-games": (
+        {"origin_room": None, "exposure": "location", "lineage": told}, set())})
+    world.access._presence_accounts = Circles(None)
+    assert [claim["id"] for claim in await world.page(CARL)] == ["said-in-friends"]
+    with pytest.raises(RetrievalUnavailableError):
+        await world.page(ANNA)
+
+
 async def test_what_is_closed_anyway_makes_no_page_unavailable(world) -> None:
     """Nobody can look who an acquaintance is. That leaves open whether what was told of one in
     Friends is his, and says nothing of what was told in Games, where he is not."""
@@ -262,6 +274,9 @@ async def test_a_cited_message_is_quoted_only_to_whom_it_may_be_shown(world) -> 
         await world.scenario.item(key, f"words of {key}", room=FRIENDS, person=ANNA,
                                   origin_room=F, exposure="external", **planes)
         await write_edge(world.scenario, "noted", key, "cites")
+    await world.scenario.item("linked-in-games", "words of a link", room=FRIENDS, person=ANNA,
+                              origin_room=F, exposure="external")
+    await write_edge(world.scenario, "noted", "linked-in-games", "cites", origin_room=G)
     quoted = {}
     for who in PEOPLE:
         [claim] = await world.page(who)
@@ -270,7 +285,8 @@ async def test_a_cited_message_is_quoted_only_to_whom_it_may_be_shown(world) -> 
         "line": "words of line", "rests-on-games": None, "once-private": None}
     assert quoted[ANNA] == quoted[BEN] == {
         "line": "words of line", "told-of-him": "words of told-of-him",
-        "rests-on-games": "words of rests-on-games", "once-private": None}
+        "rests-on-games": "words of rests-on-games", "once-private": None,
+        "linked-in-games": "words of a link"}
 
 
 # ---- the same, with people, statements and suspension in the database ----------------------------
@@ -323,6 +339,13 @@ async def test_a_page_goes_by_the_recorded_people_and_statements(world, managed)
     for who in (ANNA, BEN):
         with pytest.raises(RetrievalUnavailableError):
             await _shown_to(world, managed, who)
+
+
+async def test_unread_circles_take_no_page_from_who_may_not_write_in_private(
+    world, managed,
+) -> None:
+    managed.access._presence_accounts = Circles(None)
+    assert await _shown_to(world, managed, BEN) == {"said-in-friends"}
 
 
 async def test_a_private_chat_that_could_not_be_asked_about_is_unavailable(world) -> None:

@@ -19,7 +19,6 @@ from nora.infra.sql.record_store import transcript_select
 from nora.infra.sql.schema import MESSAGE_DELETE, MESSAGES
 from nora.memory.adapters.graph_row_render import render_graph_content
 from nora.memory.adapters.query_engine_holdings import media_shown
-from nora.memory.adapters.query_engine_refusals import closed_unread
 from nora.memory.adapters.retrieval_scope import RetrievalAccess, opted_out_rows, read_cause
 from nora.memory.app.subject_claims import _SHOWN_PARTS
 from nora.memory.domain.matters import MATTERS
@@ -139,7 +138,8 @@ class SqlSubjectClaims:
         chosen = visible
         async with self._engine.connect() as raw:
             conn = await raw.execution_options(isolation_level="REPEATABLE READ")
-            links = await _links(conn, unit, [claim["id"] for claim in visible], clearance)
+            links = await _links(conn, unit, [claim["id"] for claim in visible], clearance,
+                                 EDGE.c.type == HANGS_BY, EDGE.c.exposure.in_(SHOWN_EXPOSURES))
             under = await _under(conn, unit, visible, links)
             # A matter is as new as what was last said in it, so it is never cut off its parts.
             said = {claim["id"]: claim["asserted_at"] for claim in visible}
@@ -149,8 +149,9 @@ class SqlSubjectClaims:
                 chosen = sorted(visible, key=lambda row: (row["id"] in under, row["id"]))
                 chosen = sorted(chosen, key=lambda row: said[row["id"]], reverse=True)[:newest]
             ids = tuple(claim["id"] for claim in chosen)
+            cites = await _links(conn, unit, ids, clearance, EDGE.c.type == "cites")
             citations = _quoted((await conn.execute(
-                _citations(unit, ids, viewer_rooms))).mappings().all(), clearance)
+                _citations(unit, cites, viewer_rooms))).mappings().all(), clearance)
             shows = await media_shown(conn, unit, {
                 row["message"] for row in citations if row["message"] is not None}, clearance)
             dispute_times = dict((await conn.execute(sa.select(
@@ -207,22 +208,23 @@ def _shown(
     """Those of `rows` that `clearance` permits. Raises for one closed as nobody could look."""
     shown = []
     for row in rows:
-        if clearance.permits(row["lineage"], origin=row["origin_room"], source=source,
-                             record=row["id"]):
+        about = {"origin": row["origin_room"], "source": source, "record": row["id"]}
+        if clearance.permits(row["lineage"], **about):
             shown.append(row)
-        elif closed_unread(clearance, source, row):
+        elif clearance.unsure(row["lineage"], **about):
             raise RetrievalUnavailableError("access_view_unavailable")
     return shown
 
 
 async def _links(
     conn: AsyncConnection, unit: str, claims: Sequence[str], clearance: Clearance,
+    *kind: sa.ColumnElement[bool],
 ) -> frozenset[str]:
-    """The links from `claims` to what they hang under that may be shown."""
+    """The links of one `kind` from `claims` that may be shown."""
     e = EDGE.c
     links = (await conn.execute(sa.select(e.id, e.origin_room, e.lineage).where(
-        e.unit == unit, e.src_id.in_(claims), e.type == HANGS_BY, e.state == "live",
-        e.exposure.in_(SHOWN_EXPOSURES), visible_to_reads(EDGE)))).mappings().all()
+        e.unit == unit, e.src_id.in_(claims), *kind, e.state == "live",
+        visible_to_reads(EDGE)))).mappings().all()
     return frozenset(link["id"] for link in _shown(links, clearance, "edge"))
 
 
@@ -292,14 +294,14 @@ def _quoted(rows: Sequence[sa.RowMapping], clearance: Clearance) -> list[dict[st
 
 
 def _citations(
-    unit: str, ids: Sequence[str], viewer_rooms: Collection[tuple[str, str]],
+    unit: str, links: Collection[str], viewer_rooms: Collection[tuple[str, str]],
 ) -> sa.Select[Any]:
     """Resolve raw messages only in rooms the portal viewer belongs to now."""
     edge, msg = EDGE.c, MESSAGES.c
     cites = sa.select(
         edge.src_id.label("claim"), edge.dst_id.label("target"),
     ).where(
-        edge.unit == unit, edge.src_id.in_(ids), edge.type == "cites", edge.state == "live",
+        edge.unit == unit, edge.id.in_(links), edge.state == "live",
         visible_to_reads(EDGE), ~sa.func.nora_graph_revoked(edge.unit, edge.dst_id),
     ).cte("claim_citations")
     messages = transcript_select().add_columns(

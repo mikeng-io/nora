@@ -5419,7 +5419,7 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "c9d3689b2a93cd946df2",
+    "fingerprint": "4cff5ba1d45fcc9b9fbc",
     "replaces": "550d5c7b1eb672a1f34c",
     "replacement_reason": "The citation read no longer passes the viewer.",
     "count": 1,
@@ -5461,7 +5461,7 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "836bfcc6eb8a5d762cec"
+      "owner": "7f429e349d37da93f657"
     },
     "excuse": "operational-metadata"
   },
@@ -5490,14 +5490,14 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "836bfcc6eb8a5d762cec"
+      "owner": "7f429e349d37da93f657"
     },
     "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_citations",
-    "fingerprint": "ffb3912698e3e579efbf",
+    "fingerprint": "e758df1abbcfc8aab9bd",
     "count": 1,
     "tables": "E, messages, message_delete, R, F",
     "purpose": "Selected claims' citations, visible transcript vs removed/other room",
