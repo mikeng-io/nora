@@ -137,6 +137,8 @@ class ComputerView:
     machine_read: bool = True
     #: The computer is also that of rooms which are closed here, so its jobs and files are not told.
     machine_shared: bool = False
+    #: Who may know what could not all be read, so there may be more than this.
+    unread: bool = False
 
 
 @runtime_checkable

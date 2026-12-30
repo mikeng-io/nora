@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import uuid
 from collections.abc import Iterable
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
@@ -14,6 +15,7 @@ import pytest
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
 from nora.agent.tool_deps import (
     ComputerDeps,
@@ -25,15 +27,19 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.agent.tools import build_tool_specs
+from nora.app.computer_dispatch import ComputerToolDispatch
 from nora.app.computer_queue import ComputerAdmission
-from nora.domain.computer import BrowseOutcome, computer_unit_scope
+from nora.app.computer_sweeper import ComputerSessionSweeper, SweepRules
+from nora.domain.computer import BrowseOutcome, computer_dm_scope, computer_unit_scope
 from nora.domain.computer_context import ComputerContextCaps, ComputerView
+from nora.domain.computer_leases import ComputerLeases
 from nora.domain.computer_rooms import work_rooms
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.engagement.computer_context import ComputerContextReader
 from nora.engagement.context import TranscriptInjection
+from nora.infra.computer.manager import MAX_PAGE_TARGETS, TabUnavailable
 from nora.language.computer_render import render_computer
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
@@ -54,9 +60,43 @@ ANNA, BEN, CARL = "anna", "ben", "carl"
 FRIENDS, GAMES = "friends", "games"
 UNIT = "unit"
 SCOPE = computer_unit_scope(UNIT)
+OWN = computer_dm_scope("anna-in-unit")
 PEOPLE = {FRIENDS: {ANNA, BEN, CARL}, GAMES: {ANNA, BEN}}
 NOW = datetime(2026, 2, 1, 12, tzinfo=UTC)
+#: What the block says where not every list could be read.
+MORE = "not everything could be looked at: there may be more than this"
 NOBODY_COULD_TELL: frozenset[str] = frozenset({"unasked"})
+
+
+@dataclass(frozen=True)
+class Outage(LineagePolicy):
+    """The lists of people as they are read while some of them cannot be."""
+
+    fault: str = ""
+
+    async def read_room(self, **asked: Any) -> RenderRoom:
+        target = await super().read_room(**asked)
+        if self.fault == "circles":
+            return replace(target, circles_unread=True)
+        if not self.fault:
+            return target
+
+        def cut(room: RoomFacts) -> RoomFacts:
+            return replace(room, persons=None) if room.primary_id == self.fault else room
+
+        return replace(target, room=cut(target.room), rooms=tuple(map(cut, target.rooms)),
+                       unknown_members=True)
+
+
+class HostOfTheVm:
+    """The host's own say on a computer: what it was asked, by operation."""
+
+    def __init__(self) -> None:
+        self.asked: list[str] = []
+
+    async def request(self, operation: str, _scope: str, _key: str) -> dict[str, Any]:
+        self.asked.append(operation)
+        return {"status": "ok", "idle_eligible": True}
 
 
 class Browser:
@@ -67,10 +107,15 @@ class Browser:
 
     async def browse(self, *, scope, objective, start_url=None, task_id=None, record=None):
         owner = task_id or uuid.uuid4()
-        async with self.manager.acquire(scope, owner, must_exist=task_id is not None) as bound:
-            bound.page.cdp.targets[bound.page.target_id]["url"] = start_url or "https://b.example"
-            return BrowseOutcome("ok", answer="seen", url=start_url or "",
-                                 task_id=str(owner), tab=bound.page.target_id)
+        try:
+            async with self.manager.acquire(
+                    scope, owner, must_exist=task_id is not None) as bound:
+                bound.page.cdp.targets[bound.page.target_id]["url"] = (
+                    start_url or "https://b.example")
+                return BrowseOutcome("ok", answer="seen", url=start_url or "",
+                                     task_id=str(owner), tab=bound.page.target_id)
+        except TabUnavailable as refused:
+            return BrowseOutcome("unavailable", reason=refused.reason)
 
 
 class World:
@@ -79,6 +124,9 @@ class World:
     def __init__(self, monkeypatch) -> None:
         self.people: dict[str, set[str]] = {room: set(who) for room, who in PEOPLE.items()}
         self.at = NOW
+        self.fault = ""
+        self.own_chat = False
+        self.host = HostOfTheVm()
         self.runtime = FakeSandboxRuntime(clock=lambda: self.at)
         self.tasks = FakeComputerTaskStore()
         self.sessions = FakeComputerSessionStore(tasks=self.tasks)
@@ -86,7 +134,8 @@ class World:
         self.admission = ComputerAdmission(
             tasks=self.tasks, redis=FakeStreamRedis(), clock=lambda: self.at,
             reconcile=lambda scope: asyncio.sleep(0, "quiet"))
-        self.rig = _wired(monkeypatch, tasks=self.tasks, segments=self.admission)
+        self.rig = _wired(monkeypatch, tasks=self.tasks, segments=self.admission,
+                          lifecycle=self.host)
         _register(self.rig.runtime, scope=SCOPE)
         self.persons = Persons(
             {who: PersonRef(who, who.title()) for who in (ANNA, BEN, CARL)},
@@ -97,9 +146,11 @@ class World:
             metrics=Metrics(), scope_for=self.scope_for, room_tasks=self.tasks, tasks=self.tasks,
             tabs=self.rig.tabs)
 
-    @staticmethod
-    def scope_for(platform, conversation_id, conversation_type, **_: Any) -> str:
-        return "" if platform == PORTAL else SCOPE
+    def scope_for(self, platform, conversation_id, conversation_type, **_: Any) -> str:
+        return SCOPE if platform != PORTAL else OWN if self.own_chat else ""
+
+    def lineage(self, policy: Policy, access: IdentityAccess) -> LineagePolicy:
+        return replace(Outage.from_policy(policy, access=access), fault=self.fault)
 
     def policy(self) -> Policy:
         rooms = tuple(Conversation("signal", frozenset({key}), frozenset(who), primary_id=key,
@@ -125,16 +176,30 @@ class World:
                 store=None, conversation_id=key, persons=self.persons, deliverer=None,
                 conversation_type="dm" if platform == PORTAL else "group",
                 metrics=Metrics(), room=room, question=asks, dream_adaptor=dream),
-            collaborators=ToolCollaborators(
-                media=MediaDeps(blob_store=FakeBlobStore()),
-                memory=MemoryDeps(lineage=LineagePolicy.from_policy(policy, access=access)),
-                computer=ComputerDeps(
-                    computer=self.runtime, computer_events=self.events,
-                    computer_sessions=self.sessions, browser=Browser(self.rig.manager),
-                    browser_manager=self.rig.manager, computer_admission=self.admission,
-                    computer_scope_for=self.scope_for),
-                runtime=RuntimeDeps(unit_for=lambda *_: UNIT, clock=lambda: self.at))))
+            collaborators=self.collaborators(policy, access)))
         return {s.name: s.call for s in specs}
+
+    def collaborators(self, policy: Policy, access: IdentityAccess) -> ToolCollaborators:
+        return ToolCollaborators(
+            media=MediaDeps(blob_store=FakeBlobStore()),
+            memory=MemoryDeps(lineage=self.lineage(policy, access)),
+            computer=ComputerDeps(
+                computer=self.runtime, computer_events=self.events,
+                computer_sessions=self.sessions, browser=Browser(self.rig.manager),
+                browser_manager=self.rig.manager, computer_admission=self.admission,
+                computer_scope_for=self.scope_for),
+            runtime=RuntimeDeps(unit_for=lambda *_: UNIT, clock=lambda: self.at))
+
+    async def run_queued(self, task: Any) -> Any:
+        """A queued task's turn, asked anew with the rooms as they are when it comes."""
+        policy = self.policy()
+        access = IdentityAccess.for_files(self.persons, policy)
+        dispatch = ComputerToolDispatch(
+            registry=ToolRegistry(collaborators=self.collaborators(policy, access)), store=None,
+            persons=self.persons, metrics=Metrics(), rosters=self.rosters(None), policy=policy,
+            scope_for=self.scope_for, access=access)
+        claimed = await self.tasks.try_claim_head(task.id, now=self.at)
+        return await self.admission.run_segment(claimed, dispatch(claimed))
 
     async def block(self, key: str, *, there: Iterable[str] | None = None) -> str:
         """The computer block as the turn of a message in `key` carries it."""
@@ -147,7 +212,7 @@ class World:
         injection = TranscriptInjection(
             record_store=FakeRecordStore(), persons=self.persons, context_window=5,
             metrics=Metrics(), policy=policy, access=access, computer=self.reader,
-            lineage=LineagePolicy.from_policy(policy, access=access), rosters=self.rosters(there))
+            lineage=self.lineage(policy, access), rosters=self.rosters(there))
         got = await injection.assemble(request=EngagementRequest(
             message=NormalizedMessage(
                 platform=platform, conversation_id=key, sender_id=ANNA, sender_name="Anna",
@@ -298,16 +363,59 @@ async def test_a_popup_is_from_the_rooms_of_the_page_that_opened_it(world):
     assert str(popup.task_id) == tab and popup.rooms == (f"signal:{GAMES}",)
 
 
-async def test_where_nobody_can_tell_who_is_here_it_is_unavailable_and_never_nothing(world):
+async def test_the_places_own_work_is_told_when_nobody_can_tell_who_is_there(world):
     tab = await _work_in_games(world)
     unasked = {"there": NOBODY_COULD_TELL}
-    assert await world.block(GAMES, **unasked) == ""
-    assert await world.listed(GAMES, **unasked) == "unavailable"
+    assert MORE in await world.block(GAMES, **unasked)
+    assert await world.listed(GAMES, **unasked) == ["work out the scores"]
     tools = world.tools(GAMES, **unasked)
+    assert (await tools["web_browse"](objective="go on", task=tab))["status"] == "ok"
+    # Nothing of its own, and nobody can say whether it may know of more.
+    assert await world.listed(FRIENDS, **unasked) == "unavailable"
+    assert await world.block(FRIENDS, **unasked) == MORE
+
+
+@pytest.mark.parametrize("fault", ["circles", GAMES], ids=["who shares where", "members"])
+async def test_what_is_open_is_told_through_an_outage_and_said_to_be_perhaps_not_all(world, fault):
+    tab = await _work_in_games(world)
+    world.fault = fault
+    got = await world.tools(GAMES)["computer_session_list"]()
+    assert [s["objective"] for s in got["sessions"]] == ["work out the scores"]
+    assert "may be more" in got["note"]
+    block = await world.block(GAMES)
+    assert "ran `python scores.py`" in block and MORE in block
+    # Friends has none: it is not said that there is none, nor that a task does not exist.
+    assert await world.listed(FRIENDS) == "unavailable" and await world.block(FRIENDS) == MORE
+    friends, never = world.tools(FRIENDS), str(uuid.uuid4())
+    for call in (friends["computer_cancel"], friends["computer_capture"],
+                 lambda task: friends["web_browse"](objective="go on", task=task)):
+        got = await call(task=tab)
+        assert got == await call(task=never) and got["status"] == "unavailable"
+        assert "who may know" in got["reason"]
+    assert [t.status for t in world.rig.tabs.rows.values()] == ["open"]
+
+
+async def test_a_place_that_is_no_room_of_hers_is_told_nothing(world):
+    await _work_in_games(world)
+    del world.people[GAMES]
+    world.people["other"] = {ANNA}
+    tools = world.tools(GAMES, there={ANNA})
+    got = await tools["computer_session_list"]()
+    assert got["status"] == "unavailable" and "who may know" in got["reason"]
+    assert await world.block(GAMES, there={ANNA}) == ""
+
+
+async def test_tabs_that_cannot_be_read_are_unavailable_and_not_missing(world, monkeypatch):
+    tab = await _work_in_games(world)
+
+    async def down(*_: Any) -> Any:
+        raise OSError("the store is down")
+
+    monkeypatch.setattr(world.rig.tabs, "for_task", down)
+    tools = world.tools(GAMES)
     for got in (await tools["computer_cancel"](task=tab), await tools["computer_capture"](task=tab),
                 await tools["web_browse"](objective="go on", task=tab)):
-        assert got["status"] == "unavailable" and "check" in got["note"]
-    assert [t.status for t in world.rig.tabs.rows.values()] == ["open"]
+        assert got["status"] == "unavailable" and "could not be read" in got["reason"]
 
 
 async def test_somebody_nora_does_not_know_closes_the_other_rooms_and_not_the_place_itself(world):
@@ -334,13 +442,101 @@ async def test_a_pass_over_the_unit_sees_all_rooms_and_its_own_work_is_no_single
     assert work_rooms("signal", FRIENDS, "dreamer:cognition") == ()
 
 
-async def test_the_sweep_and_the_cap_still_see_every_rooms_work(world):
+async def test_the_tab_limit_counts_the_tabs_of_every_room(world):
     await _work_in_games(world)
+    for n in range(MAX_PAGE_TARGETS - 1):
+        page = await world.tools(FRIENDS)["web_browse"](
+            objective="trip", start_url=f"https://trip.example/{n}")
+        assert page["status"] == "ok"
+    for key in (FRIENDS, GAMES):
+        got = await world.tools(key)["web_browse"](
+            objective="one more", start_url="https://more.example")
+        assert (got["status"], got["reason"]) == ("unavailable", "cap"), key
+
+
+async def test_the_computer_stops_only_when_the_work_of_every_room_is_idle(world, monkeypatch):
+    async def stopped(_scope: str) -> bool:
+        return True
+
+    monkeypatch.setattr(world.rig.manager, "_stop_guest", stopped)
+    await _work_in_games(world)
+    world.at = NOW + timedelta(minutes=8)
+    await world.tools(FRIENDS)["web_browse"](objective="trip", start_url="https://trip.example")
+    for tab in list(world.rig.tabs.rows.values()):  # the browser's own clock stands still
+        if tab.rooms == (f"signal:{FRIENDS}",):
+            world.rig.tabs.rows[tab.id] = replace(tab, last_activity_at=world.at)
+    assert await world.rig.manager.sweep(now=NOW + timedelta(minutes=11)) == 1
+    assert {t.rooms: t.status for t in world.rig.tabs.rows.values()} == {
+        (f"signal:{GAMES}",): "expired", (f"signal:{FRIENDS}",): "open"}
+    assert "idle-stop" not in world.host.asked
+    assert await world.rig.manager.sweep(now=NOW + timedelta(minutes=19)) == 1
+    assert "idle-stop" in world.host.asked
+
+
+async def test_the_session_sweep_ends_the_idle_work_of_every_room(world):
+    await _work_in_games(world)
+    world.runtime.tmux_by_scope.clear()
+    world.runtime.processes_by_scope.clear()
     await world.tools(FRIENDS, "plan the trip")["computer_run"](command="ls trip")
-    assert {s.conversation_id for s in await world.sessions.open_sessions(limit=9)} == {
-        FRIENDS, GAMES}
+    world.at += timedelta(hours=25)
+    sweeper = ComputerSessionSweeper(
+        sessions=world.sessions, events=world.events, runtime=world.runtime,
+        leases=ComputerLeases(), rules=SweepRules(), clock=lambda: world.at, metrics=Metrics())
+    assert await sweeper.sweep_once() == 2
+    assert await world.sessions.open_sessions(limit=9) == []
+
+
+async def test_a_private_chat_with_a_computer_of_its_own_is_told_of_both(world):
+    world.own_chat = True
+    tab = await _work_in_games(world)
+    await world.tools(ANNA, "write my diary")["computer_write"](path="diary.txt", content="dear")
+    assert set(await world.listed(ANNA)) == {"write my diary", "work out the scores"}
+    block = await world.block(ANNA)
+    assert "file diary.txt" in block and tab in block
+    assert "tmux" not in block and "file scores.csv" not in block, "the unit's carry no room"
     world.at += timedelta(hours=1)
-    assert await world.rig.manager.sweep(now=NOW + timedelta(hours=1)) == 1
+    shown = {s["objective"]: s["status"] for s in (
+        await world.tools(ANNA)["computer_session_list"]())["sessions"]}
+    assert shown == {"write my diary": "idle", "work out the scores": "running unknown"}
+    assert await world.listed(GAMES) == ["work out the scores"]
+    assert "diary" not in await world.block(GAMES)
+    # The page is on the unit's computer, which her chat does not drive.
+    got = await world.tools(ANNA)["web_browse"](objective="go on", task=tab)
+    assert (got["status"], got["reason"]) == ("unavailable", "expired")
+
+
+async def test_a_queued_task_is_judged_by_who_is_in_the_room_when_it_runs(world):
+    tab = await _work_in_games(world)
+    world.people["pair"] = {ANNA, BEN}
+
+    async def queued() -> Any:
+        world.at += timedelta(seconds=1)
+        return (await world.admission.submit(
+            scope=SCOPE, kind="browse",
+            payload={"tool": "web_browse", "args": {"objective": "go on", "task": tab}},
+            origin={"platform": "signal", "conversation_id": "pair", "actor": "tag",
+                    "conversation_type": "group", "requester_person_id": ANNA})).task
+
+    busy = await world.admission.submit(scope=SCOPE, kind="native", payload={}, origin={})
+    first, second = await queued(), await queued()
+    await world.admission.run_segment(busy.task, asyncio.sleep(0, {"status": "ok"}))
+    assert (await world.run_queued(first))["status"] == "ok"
+    [page] = world.rig.tabs.rows.values()
+    world.people[GAMES] = {ANNA}  # Ben left before its turn came
+    got = await world.run_queued(second)
+    assert (got["status"], got["reason"]) == ("unavailable", "expired")
+    assert world.rig.tabs.rows[page.id].detail == page.detail, "nobody went on with it"
+
+
+async def test_a_pass_over_the_unit_leaves_files_untold_once_one_of_its_rooms_has_left(world):
+    world.people[FRIENDS] = {ANNA, BEN}
+    world.runtime.start_tmux(SCOPE, "comparing", running=True)
+    await world.tools(FRIENDS, "", dream="cognition")["computer_write"](path="all.csv", content="1")
+    await world.tools(FRIENDS, "plan the trip")["computer_run"](command="ls trip")
+    assert "file all.csv" in await world.block(FRIENDS)
+    del world.people[GAMES]
+    left = await world.block(FRIENDS)
+    assert "ran `ls trip`" in left and "all.csv" not in left and "comparing" not in left
 
 
 async def test_a_row_that_a_store_should_not_have_found_is_kept_back(world, monkeypatch, caplog):

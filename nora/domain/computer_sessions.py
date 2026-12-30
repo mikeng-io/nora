@@ -242,7 +242,7 @@ class ComputerSessionStore(Protocol):
 
     async def used_beside(self, *, scope: str, rooms: Collection[str]) -> bool:
         """Whether work outside `rooms` was ever done on the computer `scope`: a session, or a
-        queued task."""
+        queued task. A task that cannot say its rooms counts; the sweep's own rows do not."""
         ...
 
     async def note_resources(

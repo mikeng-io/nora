@@ -69,6 +69,11 @@ class OpenWork:
         return self.clearance.rooms
 
     @property
+    def unread(self) -> bool:
+        """Whether more may be open than could be told, so nothing found is not «none»."""
+        return self.clearance.unread
+
+    @property
     def unit_rooms(self) -> tuple[str, ...]:
         """Every group of the unit by its full name: what a pass over the whole unit is from."""
         return tuple(sorted(r for r in self.clearance.groups if split_room(r)[0] is not None))
@@ -102,6 +107,6 @@ class OpenWork:
 
 def open_work(clearance: Clearance | None, *, own: str, unit: str) -> OpenWork | None:
     """What these readers may be shown; None where nobody could tell who they are."""
-    if clearance is None or clearance.unread or not clearance.rooms:
+    if clearance is None or not clearance.rooms:
         return None
     return OpenWork(clearance, own, unit)

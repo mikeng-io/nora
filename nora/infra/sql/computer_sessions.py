@@ -22,7 +22,7 @@ from nora.domain.computer_sessions import (
     ensure_utc_event,
     normalise_session,
 )
-from nora.infra.sql.computer_rooms import from_rooms, in_rooms
+from nora.infra.sql.computer_rooms import from_rooms, in_rooms, tasks_from_rooms
 from nora.infra.sql.schema import COMPUTER_SESSIONS, COMPUTER_TASKS
 
 T = COMPUTER_SESSIONS
@@ -123,14 +123,11 @@ class SqlComputerSessionStore:
 
     async def used_beside(self, *, scope: str, rooms: Collection[str]) -> bool:
         q = COMPUTER_TASKS.c
-        asked = q.origin["conversation_id"].astext
-        # A sweep's own row names no room and is no work of one.
         stmt = sa.select(sa.or_(
             sa.exists().where(_workspace_scope == scope,
                               ~in_rooms(T.c.platform, T.c.conversation_id, rooms)),
-            sa.exists().where(q.scope == scope, sa.func.coalesce(asked, "") != "",
-                              ~in_rooms(sa.func.coalesce(q.origin["platform"].astext, ""), asked,
-                                        rooms))))
+            sa.exists().where(q.scope == scope, q.kind != "maintenance",
+                              ~tasks_from_rooms(rooms))))
         async with self._engine.connect() as conn:
             return bool((await conn.execute(stmt)).scalar())
 

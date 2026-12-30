@@ -37,6 +37,15 @@ def names_only(kept: Any, rooms: Collection[str]) -> sa.ColumnElement[bool]:
                    kept.contained_by(sa.literal(sorted(rooms), pg.JSONB)))
 
 
+def tasks_from_rooms(rooms: Collection[str]) -> sa.ColumnElement[bool]:
+    """Queued work that is from `rooms` alone (`task_rooms`)."""
+    origin = T.c.origin
+    return sa.func.coalesce(sa.case(
+        (origin.has_key("rooms"), names_only(origin["rooms"], rooms)),
+        else_=from_rooms(origin["platform"].astext, origin["conversation_id"].astext,
+                         sa.func.coalesce(origin["actor"].astext, ""), rooms)), sa.false())
+
+
 class SqlRoomTasks:
     """Satisfies `nora.domain.computer_context.RoomTasks`."""
 
@@ -46,13 +55,9 @@ class SqlRoomTasks:
     async def open_in_rooms(
         self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
     ) -> list[ComputerTask]:
-        origin = T.c.origin
         stmt = (sa.select(T)
-                .where(T.c.scope.in_(scopes), T.c.status.in_((QUEUED, RUNNING)), sa.case(
-                    (origin.has_key("rooms"), names_only(origin["rooms"], rooms)),
-                    else_=from_rooms(
-                        origin["platform"].astext, origin["conversation_id"].astext,
-                        sa.func.coalesce(origin["actor"].astext, ""), rooms)))
+                .where(T.c.scope.in_(scopes), T.c.status.in_((QUEUED, RUNNING)),
+                       tasks_from_rooms(rooms))
                 .order_by(T.c.created_at).limit(limit))
         async with self._engine.connect() as conn:
             return [_row(r) for r in (await conn.execute(stmt)).all()]

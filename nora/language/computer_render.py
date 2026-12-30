@@ -169,6 +169,9 @@ def render_computer(view: ComputerView | None) -> ContextBlock | None:
         lines.append(_more(len(view.runs) - caps.max_runs, "commands",
                            min(r.at for r in view.runs[caps.max_runs:]), now))
 
+    if view.unread:
+        lines.append(_Line("not everything could be looked at: there may be more than this", None))
+
     lines = _within_ceiling(lines, caps.max_tokens, now)
     body = render_bullets([line.text for line in lines], mark="")
     if not body:

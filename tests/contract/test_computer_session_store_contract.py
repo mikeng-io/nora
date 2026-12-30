@@ -196,14 +196,26 @@ async def test_a_computer_knows_whether_another_room_ever_used_it(store, tasks_o
     await _open(store, conversation_id="games")
     assert not await beside("signal:games") and await beside("signal:friends")
     assert not await beside("signal:friends", scope=OTHER)
-    # A worker opens no session: its queued row tells. The sweep's own row is nobody's.
-    for origin in ({}, {"platform": "signal", "conversation_id": "friends"}):
-        assert not await beside("signal:games")
-        await tasks_of(store).enqueue(ComputerTask(
-            id=uuid4(), scope=SCOPE, kind="worker", status="done", payload={}, origin=origin,
+    tasks = tasks_of(store)
+
+    async def queued(kind="worker", **origin):
+        await tasks.enqueue(ComputerTask(
+            id=uuid4(), scope=SCOPE, kind=kind, status="done", payload={}, origin=origin,
             created_at=T0, updated_at=T0))
+
+    # The sweep's own row is nobody's work. A worker opens no session: its queued row tells.
+    await queued("maintenance")
+    assert not await beside("signal:games")
+    await queued(platform="signal", conversation_id="friends", actor="subagent")
     assert await beside("signal:games")
     assert not await beside("signal:games", "signal:friends")
+    # A pass over the unit is bound to one room and is from all that it names.
+    unit_pass = {"platform": "signal", "conversation_id": "games", "actor": "dreamer:cognition"}
+    await queued("native", **unit_pass, rooms=["signal:games", "signal:left"])
+    assert await beside("signal:games", "signal:friends")
+    assert not await beside("signal:games", "signal:friends", "signal:left")
+    await queued("native", **unit_pass)
+    assert await beside("signal:games", "signal:friends", "signal:left"), "it cannot say"
 
 
 async def test_sessions_of_other_rooms_never_push_out_an_open_one(store):

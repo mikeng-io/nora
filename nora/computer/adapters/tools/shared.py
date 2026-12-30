@@ -39,11 +39,11 @@ _COMPUTER_BUSY_BACKGROUND: Mapping[str, object] = MappingProxyType(
     }
 )
 
-#: Nobody could tell who is here, so nothing can be said of what the computer did.
+#: Who may know of the computer's work could not be read, so it is not said that there is none.
 _COMPUTER_WHO_IS_HERE: Mapping[str, object] = MappingProxyType(
     {
         "status": "unavailable",
-        "reason": "it could not be read who is here",
+        "reason": "it could not be read who may know of it",
         "note": "I couldn't check just now what of my computer's work may be told here, and "
         "nothing was done. Say so; don't guess.",
     }

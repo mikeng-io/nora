@@ -191,7 +191,8 @@ class ComputerContextReader:
         ]
         # A live queue row IS activity, even before its first audit event lands.
         if not used and not task_rows and not open_rows and not lapsed_rows:
-            return None
+            return ComputerView(now=now, caps=caps, tmux=(), processes=(),
+                                unread=True) if work.unread else None
         machine = await self._machine(work)
         state = machine.state
         tmux = state.tmux if state is not None else None
@@ -316,6 +317,7 @@ class ComputerContextReader:
             instance=instances.get(work.own), state_at=machine.read_at,
             revision=self._revisions[room],
             machine_read=state is not None, machine_shared=machine.shared,
+            unread=work.unread,
         )
 
 

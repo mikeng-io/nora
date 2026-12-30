@@ -439,12 +439,12 @@ class FakeComputerSessionStore:
 
     async def used_beside(self, *, scope: str, rooms: Collection[str]) -> bool:
         self._check()
-        asked = [(t.origin.get("platform"), t.origin.get("conversation_id"))
+        asked = [task_rooms(t.origin)
                  for t in (self._tasks.rows.values() if self._tasks is not None else ())
-                 if t.scope == scope and t.origin.get("conversation_id")]
-        return any(f"{platform}:{key}" not in rooms for platform, key in (*asked, *(
-            (s.platform, s.conversation_id) for s in self.sessions.values()
-            if s.workspace_scope == scope)))
+                 if t.scope == scope and t.kind != "maintenance"]
+        return any(not named or not set(named) <= set(rooms) for named in asked) or any(
+            f"{s.platform}:{s.conversation_id}" not in rooms for s in self.sessions.values()
+            if s.workspace_scope == scope)
 
     async def note_resources(
         self, session_id: UUID, *, tmux: Sequence[str], now: datetime,

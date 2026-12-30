@@ -32,14 +32,13 @@ async def job_running(deps, work: OpenWork) -> bool | None:
     return anything_running(await deps.computer.state(scope=work.own))
 
 
-async def tab_refusal(deps, task: UUID) -> dict[str, object] | None:
+async def tab_refusal(deps, work: OpenWork | None, task: UUID) -> dict[str, object] | None:
     """Why whoever is here may not use a task's browser tab, or None where they may."""
-    work = await deps.computer_ctx._open_work()
     if work is None:
         return dict(_COMPUTER_WHO_IS_HERE)
     try:
-        rooms = (await deps.browser_manager.tab_rooms(work.own, task)
-                 if deps.browser_manager is not None else ())
+        if deps.browser_manager is not None and await owns_tabs(deps, work, task):
+            return None
     except Exception:
         log.exception("browser tab read failed")
         return {
@@ -47,9 +46,7 @@ async def tab_refusal(deps, task: UUID) -> dict[str, object] | None:
             "reason": "the browser tabs could not be read",
             "note": "I couldn't read my browser's tabs just now, and nothing was done. Say so.",
         }
-    if not work.permits(rooms, source="browser_tasks"):
-        return dict(_COMPUTER_NO_SUCH_TAB)
-    return None
+    return dict(_COMPUTER_WHO_IS_HERE if work.unread else _COMPUTER_NO_SUCH_TAB)
 
 
 def session_events(deps, work: OpenWork):

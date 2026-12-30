@@ -13,6 +13,7 @@ depends_on = None
 _OPEN = sa.text("status = 'open'")
 
 
+# After a rollback commands run but sessions go unrecorded; `alembic downgrade` to 0244 restores it
 def upgrade() -> None:
     op.create_index(
         "uq_computer_sessions_open_room", "computer_sessions",

@@ -14,13 +14,13 @@ from nora.agent.toolkit.results import _record
 from nora.computer.adapters.tools.open_work import (
     close_owned_tabs,
     job_running,
-    owns_tabs,
     session_events,
     tab_refusal,
 )
 from nora.computer.adapters.tools.shared import (
     _COMPUTER_BUSY_BACKGROUND,
     _COMPUTER_BUSY_LIVE,
+    _COMPUTER_NO_SUCH_TAB,
     _COMPUTER_OFF,
     _COMPUTER_UNRECORDED,
     _COMPUTER_WHO_IS_HERE,
@@ -139,9 +139,9 @@ def _make_computer_session_list(deps):
                 outcome = "unavailable"
                 return dict(_COMPUTER_WHO_IS_HERE)
             try:
-                rows = work.kept(await computer_sessions.for_scope(
-                    scopes=work.scopes, rooms=work.rooms, limit=_SESSION_LIST_READ,
-                ), row_rooms, source="computer_sessions")
+                found = await computer_sessions.for_scope(
+                    scopes=work.scopes, rooms=work.rooms, limit=_SESSION_LIST_READ)
+                rows = work.kept(found, row_rooms, source="computer_sessions")
             except Exception:
                 log.exception("computer_session_list read failed")
                 outcome = "unavailable"
@@ -164,6 +164,10 @@ def _make_computer_session_list(deps):
                 now=now, idle_after=idle_after, lapsed_visible=lapsed_visible,
                 running=running, events_of=session_events(deps, work),
             )
+            more = work.unread or len(rows) < len(found)
+            if not chosen and more:
+                outcome = "unavailable"
+                return dict(_COMPUTER_WHO_IS_HERE)
             if not chosen:
                 outcome = "nothing_found"
                 return {
@@ -186,7 +190,9 @@ def _make_computer_session_list(deps):
                     ""
                     if running is not None
                     else " Whether a job is still running could not be checked."
-                ),
+                )
+                + (" I could not look at everything, so there may be more than these. Do not say "
+                   "these are all." if more else ""),
             }
         finally:
             await _computer_finish(
@@ -372,7 +378,8 @@ def _make_computer_capture(deps):
                 "reason": "task is not a task id",
                 "note": "Pass the task id a web_browse reply or the computer block gives.",
             }
-        if (refusal := await tab_refusal(deps, task_uuid)) is not None:
+        if (refusal := await tab_refusal(
+                deps, await deps.computer_ctx._open_work(), task_uuid)) is not None:
             return refusal
         session_id = await _computer_session("computer_capture")
         async with _computer_lease("computer_capture", operation_id, session_id) as busy:
@@ -466,7 +473,13 @@ def _make_computer_cancel(deps):
             return dict(_COMPUTER_WHO_IS_HERE)
 
         row = await computer_admission.get(task_uuid)
-        if row is None and browser_manager is not None and await owns_tabs(deps, work, task_uuid):
+        if row is not None and (row.scope != bound_computer_scope or not work.permits(
+                task_rooms(row.origin), source="computer_tasks", record=row.id)):
+            row = None  # From here on it reads like one that never was.
+        refusal = None if row is not None else await tab_refusal(deps, work, task_uuid)
+        if refusal is not None and refusal != _COMPUTER_NO_SUCH_TAB:
+            return refusal
+        if row is None and refusal is None:
             closed = await browser_manager.close_task(
                 bound_computer_scope, task_uuid, reason="the task was closed"
             )
@@ -482,8 +495,7 @@ def _make_computer_cancel(deps):
                     "task": str(task_uuid),
                     "note": "The browser task could not be confirmed closed; retry.",
                 }
-        if row is None or row.scope != bound_computer_scope or not work.permits(
-                task_rooms(row.origin), source="computer_tasks", record=row.id):
+        if row is None:
             return {
                 "status": "nothing_found",
                 "reason": "no computer task by that id on your computer",
@@ -560,7 +572,8 @@ async def _web_browse__prepare(c):
         )
         return (True, None, dict(_COMPUTER_OFF))
     if c.task_uuid is not None and (
-            refusal := await tab_refusal(c.deps, c.task_uuid)) is not None:
+            refusal := await tab_refusal(
+                c.deps, await c.deps.computer_ctx._open_work(), c.task_uuid)) is not None:
         return (True, None, refusal)
     c.session_id = await c._computer_session(c.tool_name)
     c.runner = c.browser
