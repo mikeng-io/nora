@@ -41,6 +41,10 @@ _RESET_ON_CLONE = (
     "compute_job_lease", "computer_tasks", "room_hold", "work_hold",
 )
 
+# Its entries name the process that wrote them, so neither can be cut without the other.
+_AUDIT = ("audit_log", "audit_log_target", "audit_log_count", "audit_log_usage",
+          "service_instance")
+
 
 async def _head_keys(conn: AsyncConnection) -> set[tuple[str, str]]:
     """Registry keys owned by the mutable graph heads, independent of corpus size."""
@@ -106,7 +110,7 @@ async def rewind_saved_state(url: str, before_ms: int) -> None:
 
 
 async def drop_what_no_restore_holds(url: str, before_ms: int) -> None:
-    """Empty the live queues and holds of a fresh saved clone, and its logs from the cut on."""
+    """Empty the queues, holds and audit of a fresh saved clone, and its logs from the cut on."""
     if not is_disposable_clone(make_url(url).database or ""):
         raise EvidenceError("saved state rewind requires a disposable eval clone")
     at = _moment(before_ms)
@@ -118,7 +122,7 @@ async def drop_what_no_restore_holds(url: str, before_ms: int) -> None:
             params = cut_parameters(at, before_ms, at)
             # The rewind itself trims the history and refreshes the search rows.
             for table in NOT_RESTORED.keys() - {"row_history", "graph_search"}:
-                if table in _RESET_ON_CLONE:
+                if table in (*_RESET_ON_CLONE, *_AUDIT):
                     await conn.execute(sa.delete(METADATA.tables[table]))
                 elif later := clocks["public", table].observed_sql():
                     await conn.execute(sa.text(
