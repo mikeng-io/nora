@@ -375,10 +375,22 @@ async def test_the_places_own_work_is_told_when_nobody_can_tell_who_is_there(wor
     assert await world.block(FRIENDS, **unasked) == MORE
 
 
-@pytest.mark.parametrize("fault", ["circles", GAMES], ids=["who shares where", "members"])
-async def test_what_is_open_is_told_through_an_outage_and_said_to_be_perhaps_not_all(world, fault):
+async def test_not_knowing_who_shares_where_they_are_changes_no_word_about_the_work(world):
+    await _work_in_games(world)
+
+    async def told() -> list[Any]:
+        return [(await world.block(key), await world.tools(key)["computer_session_list"]())
+                for key in (GAMES, FRIENDS)]
+
+    before = await told()
+    world.fault = "circles"
+    assert await told() == before
+    assert "ran `python scores.py`" in before[0][0] and before[1][1]["status"] == "nothing_found"
+
+
+async def test_what_is_open_is_told_through_an_outage_and_said_to_be_perhaps_not_all(world):
     tab = await _work_in_games(world)
-    world.fault = fault
+    world.fault = GAMES
     got = await world.tools(GAMES)["computer_session_list"]()
     assert [s["objective"] for s in got["sessions"]] == ["work out the scores"]
     assert "may be more" in got["note"]
