@@ -175,7 +175,7 @@ async def test_completion_commits_the_journal_and_only_own_release(seam):
     assert not await store.identity_held("held-two")
     room = Scope(ScopeKind.ROOM, "signal/generated-room")
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={room.id: ("generated-unit", False)},
         units={"generated-unit"})
@@ -190,7 +190,6 @@ async def test_completion_commits_the_journal_and_only_own_release(seam):
             operation_id="seed-grants",
         )
     ).status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     protected = await authority.check(scope=room, person_id="held-one", permit="view")
     assert protected.verdict is Verdict.UNAVAILABLE
     assert protected.detail == "identity-publication-pending"

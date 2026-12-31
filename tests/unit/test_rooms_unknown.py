@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from nora._member_lists import member_lists, on_any_list
-from nora.domain.access_contract import Action, Effect, Identity, Statement
+from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement
 from nora.domain.managed import (
     AccessQuestion,
     MembershipState,
@@ -17,13 +17,13 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import ActorKind, RosterSync, Scope, ScopeKind, Target, TargetKind
-from nora.domain.resource_registry import DiscoveredRooms, unit_address
+from nora.domain.resource_registry import ChannelObservation, DiscoveredRooms, unit_address
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.managed_authority import AuthorityService
+from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
-from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_managed_authority import (
     PERSON,
     ROOM,
@@ -38,7 +38,7 @@ from tests.web.test_management_reach_api import CHANNEL, GUILD, policy_text
 
 
 async def test_a_roster_that_somebody_left_waits_for_the_process_that_knows_every_room() -> None:
-    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    store, statements, grants = FakeBindingStore(), *fake_access()
     topology = FakeTopologySource(rooms={ROOM.id: UNIT.id}, units={UNIT.id})
     service = AuthorityService(store, statements, grants, topology)
     await _person(store, PERSON)
@@ -97,7 +97,6 @@ async def test_a_server_that_cannot_be_listed_closes_only_its_own_rooms():
     await _person(store, PERSON)
     await statements.change(add=[Statement(
         Identity(PERSON), Action.SPEAK, unit_address(UNIT.id), Effect.ALLOW)], operation_id="op")
-    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
     asked = [AccessQuestion(scope, who, Action.SPEAK)
              for scope in (SPACE_ROOM, ROOM, SPACE, UNIT) for who in (PERSON, None)]
     svc._topology.unlisted = {SPACE_ROOM.id}
@@ -108,3 +107,40 @@ async def test_a_server_that_cannot_be_listed_closes_only_its_own_rooms():
     # A tree that cannot be read at all is another matter: it answers nothing.
     svc._topology.down = True
     assert {a.verdict for a in await svc.check_many(asked)} == {Verdict.UNAVAILABLE}
+
+
+async def test_what_anyone_may_do_is_answered_only_where_the_unlisted_servers_room_is_configured(
+    tmp_path: Path,
+) -> None:
+    own, seen, gone, never = (f"30000000000000000{n}" for n in range(4))
+    (tmp_path / "policy.toml").write_text(
+        policy_text(other_unit=False, second_space=False)
+        + f'\n[[conversations]]\nplatform = "discord"\nid = "{GUILD}/{own}"\nlabel = "Own"\n'
+          'unit = "family"\npersons = ["alice"]\n')
+    listed: dict[str, dict[str, str]] = {"another server": {}}
+    follows = DiscoveredRooms(live_only=True)
+    follows.restore([ChannelObservation(GUILD, seen, "seen", registered=True),
+                     ChannelObservation(GUILD, gone, "gone", registered=True, retired=True)])
+    topology = FileTopologySource(load_policy(
+        tmp_path / "policy.toml", channels=StaticChannelDirectory(listed), discovery=follows))
+    store, statements, grants = FakeBindingStore(), *fake_access()
+    svc = AuthorityService(store, statements, grants, topology)
+    await _person(store, PERSON)
+    await statements.change(add=[
+        Statement(ANYONE, Action.SPEAK, unit_address("family"), Effect.ALLOW)], operation_id="op")
+
+    async def answers() -> list[Verdict]:
+        """For the person and for a stranger, who are always told the same here."""
+        told = await svc.check_many([
+            AccessQuestion(Scope(ScopeKind.ROOM, room_scope_id(platform, room)), who, Action.SPEAK)
+            for who in (PERSON, None) for platform, room in (
+                ("discord", f"{GUILD}/{own}"), ("discord", f"{GUILD}/{seen}"),
+                ("discord", f"{GUILD}/{gone}"), ("discord", f"{GUILD}/{never}"),
+                ("signal", "sig-north"))])
+        assert [one.verdict for one in told[:5]] == [one.verdict for one in told[5:]]
+        return [one.verdict for one in told[:5]]
+
+    yes, untold = Verdict.ALLOWED, Verdict.UNAVAILABLE
+    assert await answers() == [yes, untold, untold, untold, yes]
+    listed[GUILD] = {own: "own", seen: "seen"}
+    assert await answers() == [yes, yes, Verdict.UNKNOWN_SCOPE, Verdict.UNKNOWN_SCOPE, yes]

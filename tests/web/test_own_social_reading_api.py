@@ -21,7 +21,7 @@ from nora.domain.managed import (
 )
 from nora.obs.metrics import Metrics
 from nora.people import ManagedServices, wire
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
@@ -29,7 +29,6 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 
 ADA, BEA = "ada-token-synthetic", "bea-token-synthetic"
 OFF, ON = "turn_off_social_reading", "turn_on_social_reading"
@@ -53,7 +52,7 @@ class _World:
         self.bindings = _Bindings()
         self.sessions = FakeSessionAuthority()
         self.services = ManagedServices(
-            self.bindings, FakeStatementRecord(), FakeGrantStore(), FakeTopologySource(),
+            self.bindings, *fake_access(), FakeTopologySource(),
             FakeIdentityRegistry(), FakeLinkRequests())
         self.client: Any = None
 

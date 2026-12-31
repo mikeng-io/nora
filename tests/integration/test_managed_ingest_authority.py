@@ -71,7 +71,7 @@ async def engine(clean_pg_url):
 async def _pipeline(engine):
     bindings = SqlBindingStore(engine)
     statements = SqlStatementRecord(engine)
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={ROOM.id: ("generated-unit", False),
                SIBLING_ROOM.id: ("generated-sibling-unit", False)},
@@ -95,7 +95,6 @@ async def _pipeline(engine):
             operation_id=f"seed-{person}",
         )).status is OutcomeStatus.COMPLETE
     authority = AuthorityService(bindings, statements, grants, topology)
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     access = IdentityAccess(
         bindings=bindings, authority=authority,
         topology=topology,
@@ -281,12 +280,11 @@ async def test_waiting_out_an_outage_fetches_an_attachment_only_once(engine):
     assert pipeline._metrics.get("nora_messages_total") == 1
 
 
-async def test_a_person_blocked_until_a_change_is_confirmed_is_recorded_not_waited_for(engine):
+async def test_a_person_who_is_denied_here_is_recorded_not_waited_for(engine):
     pipeline, _backend, statements, _, _ = await _pipeline(engine)
     held = next(s for s in await statements.all_statements() if s.subject == Identity(PERSON))
     assert (await statements.change(
-        add=(dataclasses.replace(held, effect=Effect.DENY),),
-        narrow=(Identity(PERSON),), operation_id="generated-operation",
+        add=(dataclasses.replace(held, effect=Effect.DENY),), operation_id="generated-operation",
     )).status is OutcomeStatus.COMPLETE
 
     result = await pipeline.run(message=MESSAGE, durable=True)
@@ -352,7 +350,7 @@ async def test_durable_edit_authority_outage_leaves_edit_unrecorded_until_recove
 
 
 async def test_current_revocation_refuses_managed_ingest_after_a_positive_admission(engine):
-    pipeline, _grants, statements, authority, topology = await _pipeline(engine)
+    pipeline, _grants, statements, _authority, topology = await _pipeline(engine)
     admitted = await pipeline.run(message=MESSAGE, durable=True)
     assert admitted.decision.engage
     assert (await statements.change(
@@ -364,7 +362,6 @@ async def test_current_revocation_refuses_managed_ingest_after_a_positive_admiss
         ),
         operation_id="revoke-person",
     )).status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     refused = await pipeline.run(message=MESSAGE, durable=True)
     assert not refused.decision.engage
     assert refused.decision.reason == "sender_not_allowed"

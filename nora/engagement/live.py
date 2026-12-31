@@ -69,12 +69,12 @@ class SpokenLines(Protocol):
     """The record of a call's lines (`nora.infra.sql.spoken_lines`)."""
 
     async def write_line(self, person_id: str, unit: str, pass_id: str, ordinal: int, by: By,
-                         text: str) -> int: ...
+                         text: str, camera: bool | None) -> int: ...
 
     async def heard_line(self, row_id: int, text: str) -> None: ...
 
     async def close_line(self, row_id: int, *, text: str | None, cut_off: bool,
-                         heard: bool) -> None: ...
+                         heard: bool, camera: bool | None) -> None: ...
 
 
 @dataclass(slots=True)
@@ -85,6 +85,8 @@ class _Line:
     row_id: int = 0
     #: What is known to have been heard of one of hers.
     heard: str = ""
+    #: Whether the camera was on at some moment while it was said; None where nobody told.
+    camera: bool | None = None
 
 
 class LiveCall:
@@ -164,7 +166,9 @@ class LiveCall:
         """Why these words of hers may not be heard, or None."""
         return self._guard(text)
 
-    def begin_line(self, by: By, text: str) -> tuple[int, str | None]:
+    def begin_line(
+        self, by: By, text: str, *, camera: bool | None = None,
+    ) -> tuple[int, str | None]:
         """Begin a line with its first words. One of hers that may not be said is not written: its
         number and the reason come back, and the sound stops."""
         text = text[:MAX_LINE_CHARS]
@@ -175,11 +179,11 @@ class LiveCall:
         if by == "nora" and (refused := self.refuses(text)) is not None:
             self._stopped(refused)
             return ordinal, refused
-        line = self._open[ordinal] = _Line(by, text)
+        line = self._open[ordinal] = _Line(by, text, camera=camera)
 
         async def write() -> None:
             line.row_id = await self._lines.write_line(
-                self.person_id, self.unit, self.pass_id, ordinal, by, text)
+                self.person_id, self.unit, self.pass_id, ordinal, by, text, camera)
             if by == "person":
                 self.asked_in = line.row_id
 
@@ -188,7 +192,7 @@ class LiveCall:
             self.spoken_to.set()
         return ordinal, None
 
-    def hear(self, ordinal: int, text: str) -> str | None:
+    def hear(self, ordinal: int, text: str, *, camera: bool | None = None) -> str | None:
         """A line's words so far. For hers, why they may not go on."""
         line = self._open.get(ordinal)
         if line is None:
@@ -197,6 +201,8 @@ class LiveCall:
             self._stopped(refused)
             return refused  # the refused words are not kept: the line ends as it last was
         line.text = text[:MAX_LINE_CHARS]
+        if camera is not None:
+            line.camera = line.camera or camera
         return None
 
     def heard_so_far(self, ordinal: int, text: str) -> None:
@@ -221,7 +227,7 @@ class LiveCall:
             text = line.text
         self._record(lambda: self._lines.close_line(
             line.row_id, text=text.strip() or None, cut_off=cut_off,
-            heard=heard and bool(text.strip())))
+            heard=heard and bool(text.strip()), camera=line.camera))
 
     def _stopped(self, reason: str) -> None:
         log.error("speech stopped: %s", reason)

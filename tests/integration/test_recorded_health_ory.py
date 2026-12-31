@@ -67,7 +67,6 @@ async def test_the_door_serves_what_nora_recorded_and_less_of_it_to_who_lost_the
             Identity(world.person), Action.MANAGE_GRANTS, room, Effect.ALLOW, authored()),),
             operation_id="lose-the-room")
         assert changed.status.value == "complete", changed
-        assert (await managed.authority.publish()).status.value == "complete"
         status, body = await world.get("/v1/system/health", headers=world.headers)
         nothing = {"reason": None, "last_event_at": None, "first_recorded_at": None}
         assert (status, body["payload"]["items"]) == (200, [

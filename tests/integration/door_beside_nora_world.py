@@ -114,7 +114,6 @@ def write_config(
     cfg["media"]["rustfs"].update(rustfs or {})
     cfg["identity"] = {"backend": "managed", "managed": {
         "kratos_admin_url": ory.kratos_admin, "kratos_public_url": ory.kratos_public,
-        "keto_read_url": ory.keto_read, "keto_write_url": ory.keto_write,
         "timeout_seconds": 30.0}}  # longer than a service stands still
     cfg.setdefault("api", {})["public"] = {
         "enabled": True, "port": 0, "portal_origin": PORTAL_ORIGIN,
@@ -345,7 +344,6 @@ async def seed_person(managed: Any, kratos_admin: str) -> Person:
         Statement(Identity(person), action, resource, Effect.ALLOW, authored())
         for action, resource in allowed), operation_id=f"seed-{uuid.uuid4().hex[:8]}")
     assert changed.status.value == "complete", changed
-    assert (await managed.authority.publish()).status.value == "complete"
     return Person(person, signal_uuid)
 
 

@@ -5,10 +5,11 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
-from typing import TypeVar
+from typing import TypeVar, cast
 
 from nora.domain.media import parse_media_type
 from nora.domain.sent import SentKind, SentThing, words_and_sent
+from nora.domain.spoken import call_mark
 from nora.memory.app.api_reads import Unsettled
 from nora.memory.app.member_reads import raw_text
 from nora.memory.domain.query_engine import (
@@ -24,9 +25,12 @@ Sent = Mapping[str, tuple[SentThing, ...]]
 
 
 def said_in(row: GraphRow) -> str | None:
-    """The words of a message, without what stands in them for what it was sent with."""
+    """The words of a message, without what stands in them for what it was sent with, and behind
+    how they were said where that was in a live call."""
     raw = raw_text(row)
-    return (words_and_sent(raw)[0] or None) if raw else None
+    words = words_and_sent(raw)[0] if raw else ""
+    mark = call_mark(cast(str | None, (row.image or {}).get("raw_json")))
+    return (f"{mark} {words}" if mark else words) if words else None
 
 
 def carried_by(row: GraphRow) -> tuple[SentThing, ...]:

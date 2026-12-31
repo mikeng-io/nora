@@ -113,8 +113,6 @@ class RunningNora:
             operation_id=f"seed-{uuid.uuid4().hex[:8]}",
             **({"add": held} if allow else {"release": held}))
         assert changed.status.value == "complete", changed
-        published = await self.managed.authority.publish()
-        assert published.status.value == "complete", published
 
     async def age(self, seconds: float) -> None:
         async with self.engine.begin() as conn:
@@ -160,7 +158,7 @@ async def server_world(
     and may view it, with a document and an errand in the hall and a document in the vault."""
     cfg = door_config(example_config, tmp_path, ory)
     cfg.policy_file.write_text(SERVER_POLICY, encoding="utf-8")
-    async with door_world(cfg, database_url, publishes=False) as world, running_nora(
+    async with door_world(cfg, database_url) as world, running_nora(
             cfg, database_url) as nora:
         await nora.change(world.person, HALL, allow=True)
         await nora.change(world.person, HALL, allow=True, action=Action.MANAGE_GRANTS)

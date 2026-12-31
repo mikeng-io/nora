@@ -23,7 +23,7 @@ from nora.domain.resource_registry import INSTANCE_SCOPE
 from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
@@ -31,7 +31,6 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.records import FakeRecordStore
-from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import ANYBODY
 from tests.unit.test_fire_path import T0, _job_occasion
 
@@ -47,7 +46,7 @@ def _managed_fire() -> tuple[FakeBindingStore, Any]:
                _M_FIRE_SIBLING.id: (_M_FIRE_UNIT.id, False)},
         units={_M_FIRE_UNIT.id})
     services = ManagedServices(
-        bindings, FakeStatementRecord(), FakeGrantStore(), topology,
+        bindings, *fake_access(), topology,
         FakeIdentityRegistry(), FakeLinkRequests())
     return bindings, services.access
 

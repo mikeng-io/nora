@@ -14,11 +14,11 @@ from nora.domain.access_contract import (
     ResourceAddress,
     ResourceKind,
     Statement,
-    Subject,
     statement_row,
 )
 from nora.domain.changes import Change, management_notice
 from nora.domain.managed import Outcome, complete, denied
+from nora.testing.one_change import writes
 
 
 def _check_statement(statement: Statement) -> bool:
@@ -53,7 +53,6 @@ class FakeStatementRecord:
 
     def __init__(self) -> None:
         self.statements: set[Statement] = set()
-        self.blocks: dict[Subject, str] = {}
         self.down: bool = False
         #: Each change with its operation and a time of its own, a second after the one before: the
         #: database's history.
@@ -74,7 +73,6 @@ class FakeStatementRecord:
         *,
         add: Iterable[Statement] = (),
         release: Iterable[Statement] = (),
-        narrow: Iterable[Subject] = (),
         operation_id: str,
     ) -> Outcome:
         self._up()
@@ -82,6 +80,7 @@ class FakeStatementRecord:
         for statement in to_add:
             if not _check_statement(statement):
                 return denied("invalid-statement")
+        writes(self)
         released, before = frozenset(release), set(self.statements)
         at = datetime(2026, 12, 1, 9, 0, tzinfo=UTC) + timedelta(seconds=len(self.log))
         self.log.append((at, released, frozenset(to_add), operation_id))
@@ -91,20 +90,4 @@ class FakeStatementRecord:
         for statement in before ^ self.statements:
             changed.setdefault(statement.resource, set()).add(statement.action)
         self.told += [_told(place, actions) for place, actions in changed.items()]
-        for subject in {statement.subject for statement in before ^ self.statements}.intersection(
-                narrow):
-            self.blocks.setdefault(subject, operation_id)
-        return complete()
-
-    async def tell_in_force(self, resource: ResourceAddress, actions: Iterable[Action]) -> None:
-        self._up()
-        self.told.append(_told(resource, actions))
-
-    async def blocked_subjects(self) -> frozenset[Subject]:
-        self._up()
-        return frozenset(self.blocks)
-
-    async def clear_blocks(self) -> Outcome:
-        self._up()
-        self.blocks.clear()
         return complete()

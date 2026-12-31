@@ -30,7 +30,7 @@ export type AnswerState = Schemas["MessageAnswer"]["state"];
 export type AnswerStep = NonNullable<Schemas["MessageAnswer"]["step"]>;
 
 /** One line of the room. A card is checked where it is drawn (blocks/blocks.ts), so it is carried unread. */
-export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: LineFile[]; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null; /** While it waits: what she lacks to answer it. */ waitsFor?: Schemas["MessageAnswer"]["waits_for"]; card: LineCard | null; /** Said aloud in a call, and how it ended; null where it was written. */ spoken: Schemas["MessageItem"]["spoken"] };
+export type PortalLine = { about: AskedAbout | null; id: string; from: "person" | "nora"; text: string; at: string; files: LineFile[]; answers: Answered | null; answer: AnswerState | null; step: AnswerStep | null; /** While it waits: what she lacks to answer it. */ waitsFor?: Schemas["MessageAnswer"]["waits_for"]; card: LineCard | null; /** Said aloud in a call, and how it ended; null where it was written. */ spoken: Schemas["MessageItem"]["spoken"]; /** Whether the camera was on while it was; null where nobody knows. */ camera: Schemas["MessageItem"]["camera"] };
 /** Lines in the order they were said, and what to ask with for those before them. */
 export type PortalLines = { lines: PortalLine[]; before: string | null };
 
@@ -38,8 +38,8 @@ export type PortalLines = { lines: PortalLine[]; before: string | null };
 const stepOf = (step: AnswerStep | null | undefined) => (step && `talk.step.${step}` in en ? step : null);
 
 export type SaidLine = Schemas["MessageItem"];
-const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about, card = null, spoken = null }: SaidLine): PortalLine =>
-  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), waitsFor: answer?.waits_for ?? null, about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card, spoken });
+const asLine = ({ id, author, sent_at, text, attachments, reply_to: to, answer, about, card = null, spoken = null, camera = null }: SaidLine): PortalLine =>
+  ({ id, from: author, at: sent_at, text: text ?? "", files: attachments, answers: to ? { line: to.message_id, part: to.part ?? null } : null, answer: answer?.state ?? null, step: stepOf(answer?.step), waitsFor: answer?.waits_for ?? null, about: about ? { kind: about.kind, id: about.id, label: about.name ?? "" } : null, card, spoken, camera });
 
 /** The latest lines, or those before a place that an earlier read gave. */
 export async function portalLines(cursor: string | null): Promise<Read<PortalLines>> {

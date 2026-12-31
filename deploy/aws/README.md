@@ -16,7 +16,7 @@ template they use. Its stack makes:
   asks, which also explains why. AWS chooses its name.
 - **two sets of rights** (IAM policies) on that bucket: one for Nora, which reads, writes and
   deletes, and one for her public door, which reads and writes but deletes nothing.
-- **the sign-in service**: Ory Kratos and Keto in one small Fargate task, at the versions and with
+- **the sign-in service**: Ory Kratos in one small Fargate task, at the version and with
   the settings of [`deploy/ory/`](../ory/README.md). What Nora uses them for is in
   [Ory pinned surface](../../docs/operations/ory.md).
 - **an address in front of it** (an API Gateway HTTP API) that lets only calls signed by the right
@@ -124,8 +124,7 @@ You need:
 folder outside this repository. `make aws-up` puts them into one secret on AWS, without empty lines and
 comments, because it holds at most 64 KB. `secret.toml` needs
 `MEDIA_ENCRYPTION_KEY`, from `openssl rand -base64 32`: without it no function starts. Keep that key: her files are encrypted with it, and nobody
-reads them without it. Leave out `endpoint` in `[media.rustfs]` and the two keys `kratos_admin_key_env`
-and `keto_key_env`. The database, the bucket, the queue, the sign-in service, `[obs.tracing]` and
+reads them without it. Leave out `endpoint` in `[media.rustfs]` and the key `kratos_admin_key_env`. The database, the bucket, the queue, the sign-in service, `[obs.tracing]` and
 `portal_origin`, the web app's address, are filled in for you, and `[subagent]` is off. For her to answer on Telegram with Amazon's
 model, `config.toml` also needs these values, in the tables that are there:
 
@@ -491,10 +490,10 @@ The stack's other outputs say what is left to do:
    that is there. [The guide](../../docs/operations/configuration.md#files-in-amazon-s3) shows them,
    and says what else Nora needs to start with a bucket.
 3. Attach `SignInAdminPolicy` to the role Nora runs as. Whoever has the policy can sign in as
-   anybody, make people and change what they may do.
-   `SignInPolicy` opens `/kratos-public/` and `/keto-read/` alone, which is not enough for her.
+   anybody and make people.
+   `SignInPolicy` opens `/kratos-public/` alone, which is not enough for her.
 4. Put the lines of `SignInToml` into `config.toml`, in the table `[identity.managed]`, in place of
-   the same keys there, and take out `kratos_admin_key_env` and `keto_key_env`.
+   the same keys there, and take out `kratos_admin_key_env`.
    [On AWS](../../docs/operations/ory.md#on-aws) says what they do, and how and from where a new
    installation gets its first admin.
 
@@ -515,13 +514,12 @@ When the database's address or its password changes, type `make aws-up` with the
 - The pasted address goes into AWS Secrets Manager, and the task's first step and Nora's functions read
   it. AWS makes every other credential, and each service gets its own alone.
 - Every connection to the database checks its certificate.
-- Kratos and Keto cannot open the database in the address, where Nora keeps her own data. Every
+- Kratos cannot open the database in the address, where Nora keeps her own data. Every
   other role that could log in still can; one you make later needs `GRANT CONNECT` on it.
 - The task has a public address to reach the database and its images, because a NAT gateway costs
   more than all of this. Nothing on the internet can open a connection to it: only the gateway can.
-- The four doors of Kratos and Keto listen inside the task only. A small nginx passes each call to
-  the one door the gateway names in a header, which a caller cannot set. Keto also opens two ports
-  of its own, 4468 and 4469, on every address of the task; the task's security group closes them.
+- The two doors of Kratos listen inside the task only. A small nginx passes each call to
+  the one door the gateway names in a header, which a caller cannot set.
 
 - The web app's address is open to the internet. The pages are the same for everybody, and for all else
   Nora's door decides who gets in, as at home. It takes a change only from pages of that address.
@@ -573,7 +571,8 @@ modes: the work itself is in your database.
 
 **It never touches your database.** What Nora remembers, the people and their rights stay there, and a stack made
 again with the same address finds them. To delete the people and their rights for good, run there
-`DROP DATABASE kratos; DROP DATABASE keto;` and then `DROP ROLE kratos; DROP ROLE keto;`.
+`DROP DATABASE kratos;` and then `DROP ROLE kratos;`. An earlier version also made
+a database and a role `keto`, which nothing reads any more: drop both the same way, at any time.
 
 If a Nora on a machine of yours uses the stack, first put back what you had in `config.toml` for `[media.rustfs]`
 and `[identity.managed]`, or take it out if you had nothing there, restart her, and detach the policies from their

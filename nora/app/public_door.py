@@ -627,7 +627,7 @@ def public_door(parts: DoorParts) -> web.Application:
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
-        statement_reads=parts.statement_reads, statements=managed.statements,
+        statement_reads=parts.statement_reads,
         roster_services=parts.roster_services, music=parts.music, recognition=parts.recognition,
         gallery=gallery, attachments=attachments,
         recorded_health=parts.recorded_health, herself=parts.herself,

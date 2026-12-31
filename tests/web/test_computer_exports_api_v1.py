@@ -21,7 +21,7 @@ from nora.domain.blobs import PIECE_BYTES, CheckedBlob, HeldBlob
 from nora.domain.computer_exports import ComputerExport, file_names
 from nora.domain.identity import room_handle
 from nora.testing import FakeBlobStore, FakeComputerExportStore
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access, taken_back
 from nora.testing.managed import FakeBindingStore
 from tests.web.test_documents_blobs_api_v1 import (
     ADDR_A,
@@ -132,13 +132,13 @@ async def test_a_removed_member_gets_nothing_found_on_the_very_next_request(
 ) -> None:
     files = _Files()
     sent = await files.add(PDF, title="sent")
-    grants = FakeGrantStore()
+    grants = fake_access()[1]
     client = await _world(aiohttp_client, files, grant_store=grants)
     detail = await _payload(client, f"{LIST}/{sent.id}")
     blob = f"{BLOBS}/{detail['blob']['key']}"
     assert (await client.get(blob, headers=HEADERS_A)).status == 200
 
-    grants._statements = frozenset(s for s in grants._statements if s.resource != ADDR_A)
+    taken_back(grants, ADDR_A)
 
     assert (await _payload(client, LIST))["items"] == []
     await _refused(client, f"{LIST}/{sent.id}")
@@ -148,7 +148,7 @@ async def test_a_removed_member_gets_nothing_found_on_the_very_next_request(
 async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_is_none(
     aiohttp_client: Any,
 ) -> None:
-    files, grants = _Files(), FakeGrantStore()
+    files, grants = _Files(), fake_access()[1]
     await files.add(PDF, title="ours")
     await files.add(PDF, title="theirs", room=ROOM_B)
     app, docs, *_ = await _setup_world(
@@ -172,7 +172,7 @@ async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_
     found = await client.post("/v1/files/queries", json=search, headers=HEADERS_A)
     assert (await found.json())["outcome"] == "nothing_found"
 
-    grants._statements = frozenset(s for s in grants._statements if s.resource != ADDR_A)
+    taken_back(grants, ADDR_A)
     for path in (LIST, documents):
         await _refused(client, f"{path}?room={ours}")
 
@@ -214,10 +214,10 @@ def test_only_a_type_is_the_end_of_a_name(name: str, names: tuple[str, str]) -> 
 
 
 async def test_access_lost_while_the_bytes_load_releases_nothing(aiohttp_client: Any) -> None:
-    grants = FakeGrantStore()
+    grants = fake_access()[1]
 
     async def _revoke(_key: str) -> None:
-        grants._statements = frozenset(s for s in grants._statements if s.resource != ADDR_A)
+        taken_back(grants, ADDR_A)
 
     files = _Files(_HookedBlobStore(after_get=_revoke))
     sent = await files.add(PDF)
@@ -259,14 +259,14 @@ async def test_bytes_are_typed_again_and_only_media_displays(
 
 
 async def test_a_room_lost_while_the_list_is_read_has_no_file_on_it(aiohttp_client: Any) -> None:
-    files, grants = _Files(), FakeGrantStore()
+    files, grants = _Files(), fake_access()[1]
     await files.add(PDF, title="ours")
     client, read = await _world(aiohttp_client, files, grant_store=grants), files.store.page_shared
     assert [e["title"] for e in (await _payload(client, LIST))["items"]] == ["ours"]
 
     async def then_lost(**asked: Any) -> Any:
         rows = await read(**asked)
-        grants._statements = frozenset(s for s in grants._statements if s.resource != ADDR_A)
+        taken_back(grants, ADDR_A)
         return rows
 
     files.store.page_shared = then_lost  # type: ignore[method-assign]
@@ -315,7 +315,7 @@ async def test_an_unreadable_store_or_unchecked_access_is_unavailable(
 ) -> None:
     files = _Files()
     sent = await files.add(PDF)
-    grants = FakeGrantStore()
+    grants = fake_access()[1]
     client = await _world(aiohttp_client, files, grant_store=grants)
     key = (await _payload(client, f"{LIST}/{sent.id}"))["blob"]["key"]
     paths = (LIST, f"{LIST}/{sent.id}", f"{BLOBS}/{key}")

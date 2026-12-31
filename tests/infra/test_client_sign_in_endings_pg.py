@@ -155,8 +155,7 @@ async def test_the_services_built_with_an_issuer_clear_it_on_their_own_pass(
             unused = "http://127.0.0.1:9"
             services = managed_services(
                 managed=ManagedOryConfig(
-                    kratos_admin_url=unused, kratos_public_url=unused, keto_read_url=unused,
-                    keto_write_url=unused, hydra_admin_url=admin),
+                    kratos_admin_url=unused, kratos_public_url=unused, hydra_admin_url=admin),
                 session=http, policy=load_policy(tmp_path / "policy.toml"), engine=engine,
                 credentials={}, apps=("example-game", "example-wiki"))
             for person in ("carol", "dave", "erin"):

@@ -154,7 +154,7 @@ async def _access() -> dict[str, Any]:
         units={"family"},
     )
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
-    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
     for person in ("alice", "bob"):
         await bindings.register(
             person=ManagedPerson(person_id=person, lifecycle=PersonLifecycle.ACTIVE,
@@ -171,7 +171,6 @@ async def _access() -> dict[str, Any]:
                   Effect.ALLOW, authored())
         for person, room in (("alice", ROOM_A), ("bob", ROOM_B))
     ), operation_id="seed")).status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     named = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     assert await named("alice") == frozenset({ROOM_A})
     return {"named": named, "topology": topology, "authority": authority, "bindings": bindings}

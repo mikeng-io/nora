@@ -186,7 +186,7 @@ files:
     Pictures, clips and voice notes:
       bucket: law
       reason: Untrusted descriptions and partial coverage.
-      sha: b9d0c134c38c
+      sha: ca1f46000b9b
     What you may record:
       bucket: law
       reason: Only admitted intentions and confirmed outcomes.

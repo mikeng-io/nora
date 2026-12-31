@@ -1000,7 +1000,7 @@ backend and credential references; the
 consent and scope semantics.
 
 First enable `[identity.managed] deploy_ory` while the backend is still file
-and verify Kratos and Keto are healthy. Follow the
+and verify Kratos is healthy. Follow the
 [installed Ory procedure](ory.md#installed-release-services) for the private
 network, credentials and wrapper prerequisites. Rehearse the handoff on
 isolated generated data and then complete the approved handoff. Preserve

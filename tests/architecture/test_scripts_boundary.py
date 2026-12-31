@@ -16,7 +16,6 @@ _SCRIPTS_MAY_IMPORT: frozenset[str] = frozenset(
     {
         "backfill_mention_people.py",
         "check_ory_clients.py",
-        "check_ory_policy.py",
         "doctrine_check_labelled.py",
         "gen_pg_baseline.py",
         "google_auth.py",

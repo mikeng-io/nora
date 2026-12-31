@@ -77,9 +77,10 @@ OP_ACCT = Identifier("discord", "user_id", "generated-operator-sql")
 NICK = "Generated Sql Nickname"
 
 
-def _scoped_services(store, registry, grants=None):
+def _scoped_services(store, registry):
+    statements = SqlStatementRecord(store._engine.engine)
     return ManagedServices(
-        store, SqlStatementRecord(store._engine), grants or FakeGrantStore(),
+        store, statements, FakeGrantStore(statements),
         FakeTopologySource(rooms={ROOM.id: ("generated-sql-unit", False)},
                            units={"generated-sql-unit"}),
         registry, FakeLinkRequests())
@@ -97,7 +98,6 @@ async def _enroll_operator(store, services):
         add=(Statement(Identity(OPERATOR), Action.MANAGE_MEMBERS, addr, Effect.ALLOW, authored()),),
         operation_id="seed-sql-op",
     )
-    await services.authority.publish()
 
 
 def _profile_op(revision, op_id="generated-sql-op-3", *, nickname=NICK,
@@ -114,8 +114,7 @@ async def test_a_scoped_nickname_persists_without_touching_the_global_name(
     store,
 ):
     registry = FakeIdentityRegistry()
-    grants = FakeGrantStore()
-    services = _scoped_services(store, registry, grants)
+    services = _scoped_services(store, registry)
     await _enroll(store, registry)
     await _enroll_operator(store, services)
 
@@ -142,8 +141,7 @@ async def test_a_reconstructed_service_resumes_the_journaled_scoped_edit(
     store, database
 ):
     registry = FakeIdentityRegistry()
-    grants = FakeGrantStore()
-    flaky = _scoped_services(_FailOnceScopedStore(store._engine), registry, grants)
+    flaky = _scoped_services(_FailOnceScopedStore(store._engine.engine), registry)
     await _enroll(store, registry)
     await _enroll_operator(store, flaky)
 
@@ -160,7 +158,7 @@ async def test_a_reconstructed_service_resumes_the_journaled_scoped_edit(
     engine2 = create_sql_engine(database)
     try:
         recovered = _scoped_services(
-            SqlBindingStore(engine2), registry, grants)
+            SqlBindingStore(engine2), registry)
         finished = await recovered.scoped_profile.reconcile()
     finally:
         await engine2.dispose()
@@ -186,8 +184,7 @@ class _FailOnceScopedStore(SqlBindingStore):
 
 async def test_sql_restart_does_not_retarget_a_pending_former_person_edit(store, database):
     registry = FakeIdentityRegistry()
-    grants = FakeGrantStore()
-    services = _scoped_services(_FailOnceScopedStore(store._engine), registry, grants)
+    services = _scoped_services(_FailOnceScopedStore(store._engine.engine), registry)
     await _enroll(store, registry)
     await _enroll_operator(store, services)
     person = await store.person(PERSON)
@@ -203,11 +200,11 @@ async def test_sql_restart_does_not_retarget_a_pending_former_person_edit(store,
     newer = replace(_profile_op(
         str(current.revision), "generated-sql-newer", nickname="Generated Newer"),
         target=Target(TargetKind.PERSON, person_id=survivor))
-    active = _scoped_services(store, registry, grants)
+    active = _scoped_services(store, registry)
     assert (await active.scoped_profile.apply(newer)).status is OutcomeStatus.COMPLETE
     engine2 = create_sql_engine(database)
     try:
-        recovered = _scoped_services(SqlBindingStore(engine2), registry, grants)
+        recovered = _scoped_services(SqlBindingStore(engine2), registry)
         finished = await recovered.scoped_profile.reconcile()
     finally:
         await engine2.dispose()

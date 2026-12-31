@@ -1,5 +1,34 @@
 # Changelog
 
+## [8.0.110](https://github.com/mikeng-io/nora/compare/v8.0.109...v8.0.110) (2026-12-31)
+
+
+### ⚠ BREAKING CHANGES
+
+* **access:** Keto leaves the product, and an installation updates without a hand ([d30b187](https://github.com/mikeng-io/nora/commit/d30b187bf6abd045eba38df596c1157238fc48b7))
+
+
+### Bug Fixes
+
+* **access:** the release before can start again on this one's database ([4572ec7](https://github.com/mikeng-io/nora/commit/4572ec7fda8c67624e2dbadef6819ded5478409f))
+* **calls:** a call's line that nobody ended does not say that its camera was off ([5398a43](https://github.com/mikeng-io/nora/commit/5398a4374283fba721572e2643491691f0ef1666))
+* **calls:** a call's lines say that they were said in a call and whether its camera was on ([c09f5d7](https://github.com/mikeng-io/nora/commit/c09f5d74c86084e3f950c95ab294581ae2c09287))
+
+## [8.0.109](https://github.com/mikeng-io/nora/compare/v8.0.108...v8.0.109) (2026-12-31)
+
+
+### Bug Fixes
+
+* **location:** a position of the last minutes needs no ping of the phone ([dcf7765](https://github.com/mikeng-io/nora/commit/dcf77650413c69fe92142fe2f9f724bd9df6ab16))
+* **location:** ask the phone where it is unknown whether somebody drives ([441c58d](https://github.com/mikeng-io/nora/commit/441c58d3a2455d5d75ae726f17e7afbf5d79dfc8))
+
+## [8.0.108](https://github.com/mikeng-io/nora/compare/v8.0.107...v8.0.108) (2026-12-31)
+
+
+### Bug Fixes
+
+* **evals:** a story part ends by what is due, not by a released claim ([a9d8d26](https://github.com/mikeng-io/nora/commit/a9d8d267dbe371c8255a61be0398b68fb1587d58))
+
 ## [8.0.107](https://github.com/mikeng-io/nora/compare/v8.0.106...v8.0.107) (2026-12-31)
 
 

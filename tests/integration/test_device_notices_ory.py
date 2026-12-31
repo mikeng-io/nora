@@ -110,8 +110,7 @@ async def test_a_whole_nora_rings_for_her_line_and_forgets_whose_sessions_she_en
     public, private = new_key_pair()
     values = tomllib.loads(env.read_text())
     values["identity"] = {"backend": "managed", "managed": {
-        "kratos_admin_url": ory.kratos_admin, "kratos_public_url": ory.kratos_public,
-        "keto_read_url": ory.keto_read, "keto_write_url": ory.keto_write}}
+        "kratos_admin_url": ory.kratos_admin, "kratos_public_url": ory.kratos_public}}
     values["api"] = {"public": {"portal_origin": PORTAL_ORIGIN}, "notifications": {
         "enabled": True, "public_key": public, "private_key_env": KEY_NAME}}
     env.write_text(tomli_w.dumps(values))
@@ -144,8 +143,6 @@ async def test_a_whole_nora_rings_for_her_line_and_forgets_whose_sessions_she_en
             shared=SimpleNamespace(managed=app.deps.managed_services, ory=http)))
         cfg: Any = SimpleNamespace(identity=app.cfg.identity)
         await _person(process, cfg, person, str(uuid.uuid4()))
-        published = await app.deps.managed_services.authority.publish()
-        assert published.status.value == "complete", published
         sessions = KratosSessionAuthority(
             public=KratosPublicClient(http, ory.kratos_public),
             admin=KratosClient(http, ory.kratos_admin))

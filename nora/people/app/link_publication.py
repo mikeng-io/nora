@@ -1,7 +1,7 @@
-"""Bind bilateral approval to observed ownership and revisions. Under the gate revalidate, journal,
-hold, begin commit, consolidate bindings and statements, retire the old identity and sessions,
-publish and verify. Release only owned holds before marking committed. Incomplete steps keep
-access unavailable until replay proves agreement."""
+"""Bind bilateral approval to observed ownership and revisions. Under the gate revalidate; then
+journal, hold both, begin the request and join bindings, member lists and statements in one change.
+Ending the old identity's sessions is owed from then on. Verified, only the own holds are released
+and the request is marked committed, in one change; until then neither identity acts."""
 
 from __future__ import annotations
 
@@ -44,7 +44,6 @@ from nora.domain.managed_ports import (
     LinkRequestStore,
 )
 from nora.domain.management import LinkSide, Scope, ScopeKind
-from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.managed_ops import (
     _finish,
     _ident_from,
@@ -54,6 +53,7 @@ from nora.people.app.managed_ops import (
     _step_done,
     bound_records,
     end_every_sign_in,
+    in_one_change,
 )
 from nora.people.app.unlinked_proofs import UnlinkedProofs
 from nora.people.domain.statement_record import StatementRecord
@@ -61,7 +61,7 @@ from nora.people.domain.statement_record import StatementRecord
 log = logging.getLogger("nora.people.managed")
 
 _PUBLISH_KIND = "publish_link"
-_PUBLISH_STEPS = ("consolidate", "kratos", "publish", "readback")
+_PUBLISH_STEPS = ("consolidate", "kratos", "readback")
 _UNLINK_KIND = "unlink_account"
 #: How far back an approved request is looked for that nobody began to carry out.
 _TAKEN_UP_WITHIN = timedelta(hours=1)
@@ -100,7 +100,6 @@ class LinkPublicationService:
         self,
         bindings: BindingStore,
         statements: StatementRecord,
-        authority: AuthorityService,
         registry: IdentityRegistry,
         links: LinkRequestStore,
         proofs: UnlinkedProofs | None = None,
@@ -108,7 +107,6 @@ class LinkPublicationService:
         self._proofs = proofs
         self._bindings = bindings
         self._statements = statements
-        self._authority = authority
         self._registry = registry
         self._links = links
 
@@ -307,10 +305,7 @@ class LinkPublicationService:
         if record is not None and record.state is OperationJournalState.COMPLETE:
             return Outcome(OutcomeStatus(record.outcome or "complete"), record.detail)
         if record is None:
-            recorded = await self._record_publish(link, plan)
-            if isinstance(recorded, Outcome):
-                return recorded
-            record = recorded
+            record = self._journaled(link, plan)
         elif dict(record.snapshot) != self._snapshot(link, plan):
             await _finish(self._bindings, record, OperationJournalState.COMPLETE,
                           "denied", "effect-conflict")
@@ -321,39 +316,63 @@ class LinkPublicationService:
         self, record: OperationRecord, link: PendingLink,
         plan: _CommitPlan, now: datetime,
     ) -> Outcome:
-        """Holds first, then the COMMITTING transition, then the journaled steps."""
-        for person in (plan.survivor, plan.loser):
-            outcome = await self._bindings.hold_identity(
-                person_id=person, operation_id=record.operation_id
-            )
-            if outcome.status is not OutcomeStatus.COMPLETE:
-                return outcome
-        try:
+        """Hold both, begin the request and join the two in one change; the sign-in is owed."""
+        tried = replace(record)
+
+        async def joined() -> Outcome:
+            recorded = await self._bindings.record_operation(tried)
+            if recorded.status is not OutcomeStatus.COMPLETE:
+                return recorded
+            held = await self._hold(tried)
+            if held.status is not OutcomeStatus.COMPLETE:
+                return held
             await self._links.begin_commit(
                 link.request_id, owners=plan.owners,
                 active_people=plan.active_people,
                 revisions=plan.revisions, now=now, kept=plan.kept, brought=plan.brought)
+            return await self._step(tried, "consolidate", lambda: self._consolidate(tried))
+
+        try:
+            outcome = await in_one_change(self._bindings, joined)
         except LinkStateError as error:
-            released = await self._release_holds(record)
-            if released.status is not OutcomeStatus.COMPLETE:
-                return released
+            outcome = denied(str(error))
+        if outcome.status is OutcomeStatus.DENIED:
+            await self._closed_before(record, outcome)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        return await self._run_steps(tried)
+
+    async def _closed_before(self, record: OperationRecord, refused: Outcome) -> None:
+        """Close the journal that an earlier try left, where nothing of it can be done."""
+        if await self._bindings.operation(record.operation_id) is not None:
             await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                          "denied", str(error))
-            return denied(str(error))
-        return await self._run_steps(record)
+                          refused.status.value, refused.detail)
+
+    async def _hold(self, record: OperationRecord) -> Outcome:
+        for person in (record.snapshot["survivor"], record.snapshot["loser"]):
+            outcome = await self._bindings.hold_identity(
+                person_id=person, operation_id=record.operation_id)
+            if outcome.status is not OutcomeStatus.COMPLETE:
+                return outcome
+        return complete()
 
     async def _resume_committed(
         self, record: OperationRecord, link: PendingLink
     ) -> Outcome:
         """COMMITTING: re-place this operation's holds and resume its recorded steps."""
-        snapshot = dict(record.snapshot)
-        for person in (snapshot["survivor"], snapshot["loser"]):
-            outcome = await self._bindings.hold_identity(
-                person_id=person, operation_id=record.operation_id
-            )
-            if outcome.status is not OutcomeStatus.COMPLETE:
-                return outcome
-        return await self._run_steps(record, link=link)
+        tried = replace(record)
+
+        async def joined() -> Outcome:
+            held = await self._hold(tried)
+            return held if held.status is not OutcomeStatus.COMPLETE else (
+                await self._step(tried, "consolidate", lambda: self._consolidate(tried)))
+
+        outcome = await in_one_change(self._bindings, joined)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            await _finish(self._bindings, record, OperationJournalState.INCOMPLETE,
+                          outcome.status.value, outcome.detail)
+            return outcome
+        return await self._run_steps(tried, link=link)
 
     async def _finish_committed(self, record: OperationRecord | None) -> Outcome:
         """COMMITTED: release this operation's holds and close the journal."""
@@ -370,7 +389,7 @@ class LinkPublicationService:
         return complete()
 
     async def _plan(self, link: PendingLink) -> _CommitPlan | Outcome:
-        """The live revalidation plus the exact Keto fact set to normalize."""
+        """The live revalidation, and what it was read from."""
         bound = await self._bound({
             side: link.pair.account(side) for side in LinkSide
         })
@@ -429,33 +448,21 @@ class LinkPublicationService:
             },
         }
 
-    async def _record_publish(
-        self, link: PendingLink, plan: _CommitPlan
-    ) -> OperationRecord | Outcome:
-        record = OperationRecord(
+    def _journaled(self, link: PendingLink, plan: _CommitPlan) -> OperationRecord:
+        return OperationRecord(
             operation_id=_journal_id(link.request_id),
             kind=_PUBLISH_KIND,
             state=OperationJournalState.PENDING,
             steps=MappingProxyType(dict.fromkeys(_PUBLISH_STEPS, "pending")),
             snapshot=MappingProxyType(self._snapshot(link, plan)),
         )
-        outcome = await self._bindings.record_operation(record)
-        return record if outcome.status is OutcomeStatus.COMPLETE else outcome
 
     async def _run_steps(
         self, record: OperationRecord, link: PendingLink | None = None
     ) -> Outcome:
         snapshot = dict(record.snapshot)
         outcome = await self._step(
-            record, "consolidate",
-            lambda: self._consolidate(snapshot),
-        )
-        if outcome.status is OutcomeStatus.COMPLETE:
-            outcome = await self._step(
-                record, "kratos", lambda: self._sign_out(snapshot["loser"]))
-        if outcome.status is OutcomeStatus.COMPLETE:
-            outcome = await self._step(
-                record, "publish", self._authority._publish)
+            record, "kratos", lambda: self._sign_out(snapshot["loser"]))
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
                 record, "readback", lambda: self._readback(snapshot))
@@ -465,7 +472,9 @@ class LinkPublicationService:
             return outcome
         return await self._tail(record, link)
 
-    async def _consolidate(self, snapshot: Mapping[str, Any]) -> Outcome:
+    async def _consolidate(self, record: OperationRecord) -> Outcome:
+        """The former identity's accounts, member lists and statements, all to who stays."""
+        snapshot = record.snapshot
         survivor, loser = snapshot["survivor"], snapshot["loser"]
         outcome = await self._bindings.consolidate(survivor=survivor, former=loser)
         if outcome.status is not OutcomeStatus.COMPLETE:
@@ -473,7 +482,7 @@ class LinkPublicationService:
         held = [s for s in await self._statements.all_statements() if s.subject == Identity(loser)]
         return await self._statements.change(
             add=[replace(s, subject=Identity(survivor)) for s in held], release=held,
-            operation_id=_journal_id(snapshot["request_id"]))
+            operation_id=record.operation_id)
 
     async def _step(
         self, record: OperationRecord, step: str, effect: Any
@@ -527,17 +536,16 @@ class LinkPublicationService:
             link = await self._links.get(request_id)
         if link is None or link.state not in {LinkState.COMMITTING, LinkState.COMMITTED}:
             return unavailable("request-state-unconfirmed")
-        if link.state is LinkState.COMMITTING:
-            await self._links.mark_committed(request_id)
-        released = await self._release_holds(record)
-        if released.status is not OutcomeStatus.COMPLETE:
-            return released
-        await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                      "complete")
-        return complete()
+
+        async def ended() -> Outcome:
+            if link.state is LinkState.COMMITTING:
+                await self._links.mark_committed(request_id)
+            return await self._finish_committed(record)
+
+        return await in_one_change(self._bindings, ended)
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Resume only recorded publish and unlink steps. Session and authority journals have
+        """Resume only recorded link and unlink steps. Session and authority journals have
         separate owners. The last step of an unlink is taken outside the lock."""
         async with self._bindings.mutation():
             finished = await self._reconcile()
@@ -601,7 +609,7 @@ class LinkPublicationService:
     ) -> Outcome:
         # PENDING with a journal: the commit attempt died before the
         # transition — rebuild the plan; drift in the recorded effect
-        # refuses instead of silently publishing a different one.
+        # refuses instead of silently making a different one.
         plan = await self._plan(link)
         if isinstance(plan, Outcome):
             if plan.status is OutcomeStatus.DENIED:

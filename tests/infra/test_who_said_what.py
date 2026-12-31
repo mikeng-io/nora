@@ -150,7 +150,7 @@ async def _who(talk, *members: str, ceiling: datetime | None = None):
         READ, frozenset(), None, RetrievalBounds(0, 1, 5, talk.start, now, ceiling), now,
     ) as read:
         read._read.context = True
-        return (await _speakers(read._read, {"talk": row})).get("talk")
+        return (await _speakers(read._read, {"talk": row}))[0].get("talk")
 
 
 async def test_only_a_message_that_is_there_has_a_speaker(talk):

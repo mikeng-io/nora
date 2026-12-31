@@ -51,10 +51,10 @@ async def holds_management(
     bindings: BindingStore, statements: StatementRecord, person_id: str,
 ) -> bool | None:
     """Whether the record allows any id of theirs a management action; None when unread. One
-    denied elsewhere or not published yet counts: it may be in force the moment after."""
+    denied elsewhere counts too: it may be in force the moment after."""
     try:
         ids = await bindings.identity_ids(person_id)
-        # ponytail: reads every statement, as each publish does; by person when it shows.
+        # ponytail: reads every statement; by person when it shows.
         found = await statements.all_statements()
     except Exception as exc:  # noqa: BLE001 — unknown, and told as that
         log.error("management actions unread: error=%s", type(exc).__name__)

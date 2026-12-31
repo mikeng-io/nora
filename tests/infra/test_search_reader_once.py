@@ -63,7 +63,7 @@ _LINEAGE = LineagePolicy(rooms=_FACTS, _by_id={("signal", r.primary_id): r for r
 
 class _CountedGrants(FakeGrantStore):
     def __init__(self) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.asked = 0
         self.hang = None  # called, then waited on for ever
 
@@ -91,7 +91,6 @@ class _World:
 
     async def change(self, **changed) -> None:
         await self.statements.change(operation_id=str(uuid4()), **changed)
-        await self.authority.publish()
 
     async def take_away(self) -> None:
         """One of the two may no longer see the room beside."""
@@ -134,7 +133,8 @@ class _World:
 
 @pytest.fixture
 async def world(scenario) -> _World:
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _CountedGrants()
+    bindings, grants = FakeBindingStore(), _CountedGrants()
+    statements = grants.statements
     topology = FakeTopologySource(
         rooms={f"signal/{room}": (UNIT, False) for room in (ROOM, OTHER_ROOM)},
         units={UNIT})

@@ -33,6 +33,7 @@ from nora.domain.management import (
     LinkSide,
     Operation,
 )
+from nora.testing.one_change import writes
 
 
 def unavailable_outcome() -> Outcome:
@@ -127,6 +128,7 @@ class FakeLinkRequests(LinkRequestStore):
             if recorded.effect_id != link.effect_id:
                 raise LinkStateError("request identity already names a different effect")
             return recorded
+        writes(self)
         self.requests[link.request_id] = link
         self.challenges.update(
             {(link.request_id, side): nonces[side] for side in LinkSide})
@@ -156,6 +158,7 @@ class FakeLinkRequests(LinkRequestStore):
         if previous is not None:
             return link
         changed = link.decide(operation, proof, now=now)
+        writes(self)
         self.decisions[operation.operation_id] = (payload.request_id, effect)
         self.requests[payload.request_id] = changed
         return changed
@@ -178,6 +181,7 @@ class FakeLinkRequests(LinkRequestStore):
     async def close(self, request_id: str) -> None:
         link = self.requests.get(request_id)
         if link is not None:
+            writes(self)
             self.requests[request_id] = link.close()
 
     async def begin_commit(
@@ -188,6 +192,7 @@ class FakeLinkRequests(LinkRequestStore):
         link = self.requests.get(request_id)
         if link is None:
             raise LinkStateError("unknown private link request")
+        writes(self)
         changed = link.begin_commit(
             now=now, owners=owners, active_people=active_people,
             revisions=revisions, kept=kept, brought=brought)
@@ -198,6 +203,7 @@ class FakeLinkRequests(LinkRequestStore):
         link = self.requests.get(request_id)
         if link is None:
             raise LinkStateError("unknown private link request")
+        writes(self)
         changed = link.mark_committed()
         self.requests[request_id] = changed
         return changed

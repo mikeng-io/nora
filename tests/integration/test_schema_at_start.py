@@ -147,8 +147,7 @@ def _managed(process: Process, area: str) -> Config:
         {"presence.managed_circle_ids": ("generated-circle",)} if area == "presence" else {}))
     return cfg.model_copy(update={"identity": IdentityBackendConfig(
         backend="managed", managed=ManagedOryConfig(
-            **dict.fromkeys(("kratos_admin_url", "kratos_public_url", "keto_read_url",
-                             "keto_write_url"), "http://127.0.0.1:1")))})
+            kratos_admin_url="http://127.0.0.1:1", kratos_public_url="http://127.0.0.1:1"))})
 
 
 def _entered(process: Process, opening: AbstractAsyncContextManager[object]):

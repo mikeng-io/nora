@@ -31,7 +31,6 @@ async def _grant_room(services, statements, person_id: str) -> None:
         ),
         operation_id=f"seed-room-{person_id}",
     )
-    await services.authority.publish()
 
 
 async def test_a_room_nickname_targets_the_member_not_their_global_name():

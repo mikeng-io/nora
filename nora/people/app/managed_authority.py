@@ -1,6 +1,5 @@
-"""Record access statements in Nora's store and publish statements in force to the grant store.
-Narrowing writes a subject-wide block in the same transaction as the record change; only a
-completed publish clears standing blocks. Missing live answers stay unavailable."""
+"""Change access statements with the member lists that go with them, and answer who may do what.
+A change is in force with its commit. Missing live answers stay unavailable."""
 
 from __future__ import annotations
 
@@ -23,7 +22,6 @@ from nora.domain.access_contract import (
     refusal,
 )
 from nora.domain.managed import (
-    AUTHORITY_BLOCKED,
     AccessQuestion,
     CheckResult,
     ManagedError,
@@ -39,6 +37,7 @@ from nora.domain.managed import (
     check_unavailable,
     complete,
     denied,
+    incomplete,
     unavailable,
     unknown_scope,
 )
@@ -71,7 +70,8 @@ from nora.people.app.managed_ops import (
     _step_done,
     _steps_for,
     _unrecorded,
-    finish_published,
+    close_recorded,
+    in_one_change,
 )
 from nora.people.app.one_question import asked_together
 from nora.people.app.senders import current_senders
@@ -83,7 +83,7 @@ _TREE_TRIES = 2  # how often a question is asked while the tree moves on under i
 
 
 class AuthorityService:
-    """Scoped grants, delegation, roster statement sync, publishing and batched `check_many`."""
+    """Scoped grants, delegation, roster statement sync and batched `check_many`."""
 
     def __init__(
         self,
@@ -99,50 +99,9 @@ class AuthorityService:
         self._topology = topology
         self._freshness = freshness or ObservationFreshness()
 
-    async def publish(self) -> Outcome:
-        """Read the statement record and rebuild the grant store under `bindings.mutation()`."""
-        try:
-            async with self._bindings.mutation():
-                return await self._publish()
-        except ManagedError:
-            raise
-        except Exception:
-            log.exception("authority publish failed")
-            return unavailable("store-failure")
-
     async def _rooms_unknown(self) -> Outcome | None:
-        """The answer where not every room is listed; the running Nora finishes what stays open."""
+        """The answer where not every room is listed; the running Nora finishes what is owed."""
         return None if await self._topology.rooms_known() else unavailable("rooms-unknown")
-
-    async def _publish(self) -> Outcome:
-        """Must run inside `bindings.mutation()` from reading the record through read-back."""
-        # Under the lock that every change of tree or statements takes: this is all there is.
-        await self._topology.refresh(anew=True)
-        # A rebuild from half the rooms would withdraw everybody's access to the other half.
-        if (unknown := await self._rooms_unknown()) is not None:
-            return unknown
-        registry = await self._topology.registry()
-        held = await self._statements.all_statements()
-        publishable: list[Statement] = []
-        skipped = 0
-        for statement in held:
-            if refusal(statement, registry) is not None:
-                skipped += 1
-            else:
-                publishable.append(statement)
-        if skipped:
-            log.warning(
-                "authority publish skipped %d statement(s) refused by current registry",
-                skipped)
-        outcome = await self._grants.rebuild(registry, publishable)
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return outcome
-        cleared = await self._statements.clear_blocks()
-        if cleared.status is not OutcomeStatus.COMPLETE:
-            return cleared
-        if self._topology.rooms_on_record:
-            await finish_published(self._bindings)
-        return complete()
 
     async def check(
         self, *, scope: Scope, person_id: str | None, permit: Action | str
@@ -153,7 +112,7 @@ class AuthorityService:
     async def check_many(
         self, questions: Sequence[AccessQuestion]
     ) -> tuple[CheckResult, ...]:
-        """Check holds, blocks, known scopes and lifecycles once per person, then one
+        """Check holds, known scopes and lifecycles once per person, then one
         `GrantStore.ask`. Missing live answers stay unavailable."""
         if not questions:
             return ()
@@ -180,11 +139,8 @@ class AuthorityService:
         return tuple(check_unavailable("grants-changing") for _ in questions)
 
     async def _ask(self, questions: Sequence[AccessQuestion]) -> tuple[CheckResult, ...]:
-        blocked = await self._statements.blocked_subjects()
-        if ANYONE in blocked:  # it may reach every asker
-            return tuple(check_unavailable(AUTHORITY_BLOCKED) for _ in questions)
         senders = await current_senders(
-            self._bindings, {q.person_id for q in questions if q.person_id is not None}, blocked)
+            self._bindings, {q.person_id for q in questions if q.person_id is not None})
         addresses: dict[Scope, ResourceAddress | CheckResult] = {}
         results: list[CheckResult] = []
         asked: dict[int, Question] = {}
@@ -258,10 +214,9 @@ class AuthorityService:
         invalid = await self._validate_statements(op, address)
         if invalid is not None:
             return invalid
-        observation = await self._admit_observation(op)
-        if observation is not None:
-            return observation
-        return await self._run(op, None)
+        outcome = await in_one_change(self._bindings, lambda: self._begun(op))
+        await self.tree_follows()
+        return outcome
 
     async def _no_such_scope(self, scope: Scope | None) -> Outcome:
         """A room that is not listed is absent only where every room is known."""
@@ -325,7 +280,7 @@ class AuthorityService:
         return None
 
     async def _admit_observation(self, op: Operation) -> Outcome | None:
-        """Pre-journal admission: one freshness policy, one durable mark."""
+        """One freshness policy, one durable mark."""
         if op.kind != "sync_membership":
             return None
         payload = op.payload
@@ -409,7 +364,7 @@ class AuthorityService:
                 "newer-observation-accepted",
             )
             return complete("superseded")
-        return await self._run(None, current)
+        return await self._resumed(effect, current)
 
     async def _canonicalize_effect(self, effect: _ReplayOp) -> _ReplayOp:
         """A journaled effect's subjects resolve through stable aliases."""
@@ -486,61 +441,55 @@ class AuthorityService:
             return denied("operator-self-promotion")
         return None
 
-    async def _run(
-        self, op: Operation | None, replay: OperationRecord | None
-    ) -> Outcome:
-        """Apply a journaled authority effect — first pass journals, replay resumes."""
-        if replay is not None:
-            effect = _rebuild(replay)
-            if effect is None:
-                return unavailable("journal-unreplayable")
-            effect = await self._canonicalize_effect(effect)
-            record = replay
-        else:
-            if op is None or op.target.scope is None:
-                raise ManagedError("an authority operation names a scope target")
-            recorded = await _record(self._bindings, op, _steps_for(op))
-            if isinstance(recorded, Outcome):
-                return recorded
-            record = recorded
-            effect = _ReplayOp(
-                operation_id=op.operation_id,
-                kind=op.kind,
-                person_id=op.target.person_id,
-                scope=op.target.scope,
-                payload=op.payload,
-                sync_source=str(record.snapshot.get("sync_source", "sync")),
-                service=str(record.snapshot.get("service") or ""),
-            )
-            effect = await self._canonicalize_effect(effect)
+    async def _begun(self, op: Operation) -> Outcome:
+        """Journal and carry out a new operation, inside the change it is one with."""
+        refused = await self._admit_observation(op)
+        if refused is not None:
+            return refused
+        record = await _record(self._bindings, op, _steps_for(op))
+        if isinstance(record, Outcome):
+            return record
+        effect = _rebuild(record)
+        if effect is None:
+            raise ManagedError("an authority operation names a scope target")
+        return await self._carried_out(await self._canonicalize_effect(effect), record)
 
+    async def _resumed(self, effect: _ReplayOp, record: OperationRecord) -> Outcome:
+        """Carry out what an operation left owed, or say in its record why it comes to nothing."""
+        outcome = await in_one_change(
+            self._bindings, lambda: self._carried_out(effect, replace(record)))
+        await self.tree_follows()
+        if outcome.status in (OutcomeStatus.COMPLETE, OutcomeStatus.INCOMPLETE):
+            return outcome
+        if (outcome.status is OutcomeStatus.DENIED and effect.kind != "sync_membership"
+                and _pending(record, "record")):
+            # Refused with nothing applied: left open, it would hold up every later change.
+            await _finish(self._bindings, record, OperationJournalState.COMPLETE,
+                          outcome.status.value, outcome.detail)
+            return outcome
+        return await _fail(self._bindings, record, outcome)
+
+    async def _carried_out(self, effect: _ReplayOp, record: OperationRecord) -> Outcome:
         if effect.kind == "sync_membership":
             outcome = await self._sync_effects(effect, record)
         else:
             outcome = await self._statement_effects(effect, record)
-            if outcome.status is OutcomeStatus.DENIED and _pending(record, "record"):
-                # Refused with nothing applied: left open, it would hold up every later change.
-                await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                              outcome.status.value, outcome.detail)
-                return outcome
+        if outcome.status is OutcomeStatus.COMPLETE:
+            await _finish(self._bindings, record, OperationJournalState.COMPLETE, "complete")
+        return outcome
 
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return await _fail(self._bindings, record, outcome)
-        await _finish(
-            self._bindings, record, OperationJournalState.COMPLETE, "complete"
-        )
-        if isinstance(effect.payload, (AccessChange, Delegation)):
-            await self._tell_in_force(effect.scope, effect.payload.actions)
-        return complete()
+    async def _owed(self, record: OperationRecord, why: Outcome) -> Outcome:
+        """Leave the rest of `record` to whoever knows every room."""
+        await _finish(self._bindings, record, OperationJournalState.INCOMPLETE,
+                      why.status.value, why.detail)
+        return incomplete(why.detail)
 
-    async def _tell_in_force(self, scope: Scope, actions: frozenset[Action]) -> None:
-        """The change is whole without it: a notice that is lost is covered by the next read."""
+    async def tree_follows(self) -> None:
+        """Have who is listed in a room as it is on record now; the next pass looks again."""
         try:
-            address = await self._topology.address_of(scope)
-            if address is not None:
-                await self._statements.tell_in_force(address, actions)
+            await self._topology.refresh(anew=True)
         except Exception as exc:  # noqa: BLE001 — never undo or misname a finished change
-            log.warning("statements in force, notice not sent: %s", type(exc).__name__)
+            log.warning("the tree does not follow the statements yet: %s", type(exc).__name__)
 
     async def _run_step(
         self, record: OperationRecord, step: str, effect: StepEffect
@@ -578,13 +527,11 @@ class AuthorityService:
         )
         if outcome.status is OutcomeStatus.COMPLETE and isinstance(payload, AccessChange):
             outcome = await self._run_step(
-                record, "binding", lambda: self._room_member(effect, payload))
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return outcome
-        return await self._run_step(record, "publish", self._publish)
+                record, "binding", lambda: self._room_member(effect, payload, record))
+        return outcome
 
     async def _room_member(
-        self, effect: _ReplayOp, payload: AccessChange
+        self, effect: _ReplayOp, payload: AccessChange, record: OperationRecord,
     ) -> Outcome:
         """Who is let into a room by hand is also on its member list, until that is taken back."""
         if (effect.scope.kind is not ScopeKind.ROOM or payload.effect is not Effect.ALLOW
@@ -596,7 +543,7 @@ class AuthorityService:
                 source=MEMBER_BY_HAND)
         # Whoever still holds a room that is not listed here has not left its unit.
         if (unknown := await self._rooms_unknown()) is not None:
-            return unknown
+            return await self._owed(record, unknown)
         address = await self._topology.address_of(effect.scope)
         for held in await self._bindings.memberships_for(payload.subject.id):
             # A room the topology no longer knows has no other id to match.
@@ -627,11 +574,9 @@ class AuthorityService:
             for action in sorted(payload.actions, key=lambda a: a.value)
         )
         adding = effect.kind in ("grant_access", "delegate")
-        narrows = (payload.effect is Effect.DENY) is adding
         return await self._statements.change(
             add=stmts if adding else (),
             release=() if adding else stmts,
-            narrow=(subject,) if narrows else (),
             operation_id=effect.operation_id,
         )
 
@@ -676,7 +621,7 @@ class AuthorityService:
                 ):
                     retracted.add(m.person_id)
         if retracted and (unknown := await self._rooms_unknown()) is not None:
-            return unknown
+            return await self._owed(record, unknown)
         outcome = await self._run_batch(
             record,
             "binding",
@@ -698,9 +643,6 @@ class AuthorityService:
                 ),
             ],
         )
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return outcome
-        outcome = await self._run_step(record, "publish", self._publish)
         if outcome.status is not OutcomeStatus.COMPLETE:
             return outcome
         return await roster_observations.settle(
@@ -740,17 +682,11 @@ class AuthorityService:
                     and statement.subject.id not in joined | kept
                 ):
                     release.append(statement)
-        narrow = tuple(dict.fromkeys(s.subject for s in release))
         return await self._statements.change(
-            add=add,
-            release=release,
-            narrow=narrow,
-            operation_id=effect.operation_id,
-        )
+            add=add, release=release, operation_id=effect.operation_id)
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Resume every journaled-but-unfinished authority operation, then publish so an
-        emptied grant store or an added/moved room is put right."""
+        """Resume every authority operation that left something owed."""
         async with self._bindings.mutation():
             return await self._reconcile()
 
@@ -779,17 +715,6 @@ class AuthorityService:
                 current = await self._bindings.operation(record.operation_id)
                 if current is not None and current.state is OperationJournalState.COMPLETE:
                     finished.append(current)
-        # ponytail: an emptied grant store or an added/moved room waits up to one reconciliation
-        # interval; trigger publish on reload or discovery if immediate sync is needed.
-        try:
-            published = await self._publish()
-            if published.status is not OutcomeStatus.COMPLETE:
-                log.warning(
-                    "authority reconcile publish incomplete (%s)",
-                    published.detail or published.status.value,
-                )
-        except ManagedError:
-            raise
-        except Exception:
-            log.exception("authority reconcile publish failed")
+        await close_recorded(self._bindings)
+        await self.tree_follows()
         return tuple(finished)

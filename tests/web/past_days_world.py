@@ -122,7 +122,6 @@ class World:
                      if one.resource == address],
             add=[Statement(Identity(who), Action.VIEW, address, Effect.ALLOW, authored())
                  for who in people], operation_id=str(uuid4()))
-        await self.authority.publish()
 
     async def opened(self, room: tuple[str, str], *people: str, location: bool = True) -> None:
         """Another room of the unit, with its people."""
@@ -250,7 +249,7 @@ async def build_world(
     bindings, statements = FakeBindingStore(), FakeStatementRecord()
     topology = FakeTopologySource(
         rooms={ROOM_SCOPE.id: (UNIT, False)}, units={UNIT})
-    authority = AuthorityService(bindings, statements, FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, statements, FakeGrantStore(statements), topology)
     async with engine.begin() as conn:
         build = await conn.scalar(sa.insert(ROLLUP_BUILD).values(
             code_version="fixture", params_sha256="", status="current",

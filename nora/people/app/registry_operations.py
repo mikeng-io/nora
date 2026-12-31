@@ -172,7 +172,7 @@ class RegistryOperations:
     async def _carry_out(
         self, held: RegistryTransaction, person: str, asked: RegistryAsked, key: str,
     ) -> ManagementOperation:
-        """Decide and store under the lock that `held` keeps. Incomplete: it is not in force yet."""
+        """Decide and store under the lock that `held` keeps."""
         read = await self._changes.stage(held, person)
         if read is None:
             return _unavailable(asked)
@@ -191,11 +191,7 @@ class RegistryOperations:
 
     async def _followed(self, done: ManagementOperation, key: str) -> ManagementOperation:
         """What was stored, in force and as its record has it; it is stored whatever comes now."""
-        if done.outcome is OperationOutcome.COMPLETE:
-            await self._changes.topology.refresh()  # it changed no tree, but how a room is set
-            record = await self._bindings.operation(key)
-        else:
-            record = await self._changes.in_force(key)
+        record = await self._changes.followed(key)
         if record is None:
             return done
         return replace(done, outcome=_from_record(record, done.id).outcome,

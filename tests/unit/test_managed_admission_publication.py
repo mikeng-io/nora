@@ -37,7 +37,7 @@ from tests.unit.test_managed_admission import _NoWrites, _sources
 def graph():
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
     return store, statements, grants, registry, FileAdmission(
         bindings=store,
@@ -57,7 +57,7 @@ async def test_a_failed_protected_publication_leaves_no_part_of_the_person(
     admission = FileAdmission(
         bindings=store,
         statements=statements,
-        grants=FakeGrantStore(),
+        grants=FakeGrantStore(statements),
         kratos=FakeAdmissionKratos(registry.identities),
         probe=probe,
     )
@@ -78,13 +78,12 @@ async def test_a_resume_reprotects_its_owned_rows_before_publishing_more(
     tmp_path,
 ):
     store = FakeBindingStore()
-    statements = FakeStatementRecord()
-    grants = _NoWrites()
+    statements = _NoWrites()
     registry = FakeIdentityRegistry()
     admission = FileAdmission(
         bindings=store,
         statements=statements,
-        grants=grants,
+        grants=FakeGrantStore(statements),
         kratos=FakeAdmissionKratos(registry.identities),
         probe=FakeAdmissionProbe(store, statements),
     )
@@ -123,7 +122,7 @@ async def test_a_resume_reprotects_its_owned_rows_before_publishing_more(
     assert all([
         await store.identity_held(pid) for pid in ("miles", "ada", "listed_only")
     ])
-    grants.writes_ok = True
+    statements.writes_ok = True
     outcome = await admission.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
     assert len(store.accounts) == 4 and not store.identity_holds
@@ -138,7 +137,7 @@ async def test_completion_commits_the_journal_and_own_release_together(
     admission = FileAdmission(
         bindings=store,
         statements=statements,
-        grants=FakeGrantStore(),
+        grants=FakeGrantStore(statements),
         kratos=FakeAdmissionKratos(registry.identities),
         probe=probe,
     )
@@ -172,7 +171,7 @@ async def test_a_journal_the_completion_cannot_land_is_never_complete(
     admission = FileAdmission(
         bindings=store,
         statements=statements,
-        grants=FakeGrantStore(),
+        grants=FakeGrantStore(statements),
         kratos=FakeAdmissionKratos(registry.identities),
         probe=_DropJournal(store, statements),
     )
@@ -211,12 +210,12 @@ async def test_completion_releases_only_this_imports_holds(tmp_path, graph):
 
 
 async def test_retry_reasserts_done_holds_after_a_partial_legacy_release(tmp_path):
-    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), _NoWrites()
+    store, statements = FakeBindingStore(), _NoWrites()
     kratos = FakeAdmissionKratos()
     admission = FileAdmission(
         bindings=store,
         statements=statements,
-        grants=grants,
+        grants=FakeGrantStore(statements),
         kratos=kratos,
         probe=FakeAdmissionProbe(store, statements),
     )
@@ -230,6 +229,6 @@ async def test_retry_reasserts_done_holds_after_a_partial_legacy_release(tmp_pat
     second = await admission.apply(identity, policy)
     assert second.status is OutcomeStatus.UNAVAILABLE
     assert await store.identity_held("miles")
-    grants.writes_ok = True
+    statements.writes_ok = True
     assert (await admission.apply(identity, policy)).status is OutcomeStatus.COMPLETE
     assert not store.identity_holds

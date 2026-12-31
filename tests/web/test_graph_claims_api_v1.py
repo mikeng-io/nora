@@ -45,7 +45,7 @@ from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, ViewerScopes, viewer_scopes
 from nora.testing import FakeDocumentStore
 from nora.testing.documents import FakeDocumentReaders
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access, taken_back
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -162,12 +162,11 @@ async def _register(
         )
 
 
-async def _publish(
-    statements: FakeStatementRecord, authority: AuthorityService, *add: Statement,
+async def _give(
+    statements: FakeStatementRecord, *add: Statement,
 ) -> None:
     out = await statements.change(add=add, operation_id=f"op-{uuid4().hex[:8]}")
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _setup_world(
@@ -180,8 +179,9 @@ async def _setup_world(
 ) -> tuple[Any, ...]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
-    statements = FakeStatementRecord()
-    grants = grant_store if grant_store is not None else FakeGrantStore()
+    grants = grant_store or fake_access()[1]
+    statements = grants.statements
+    assert isinstance(statements, FakeStatementRecord)
     topology = FakeTopologySource(
         rooms={
             SCOPE_A.id: (UNIT_MAIN.id, False),
@@ -200,8 +200,8 @@ async def _setup_world(
     )
     await _register(bindings, None, person_id="dan", display_name="Dan")
     await bindings.hold_identity(person_id="dan", operation_id="op-hold-dan")
-    await _publish(
-        statements, authority,
+    await _give(
+        statements,
         Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
         Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
     )
@@ -288,7 +288,7 @@ async def test_contract_document_matches_router_and_rejects_malformed_queries(
 async def test_viewer_scopes_grants_unit_via_view_room_open_room_or_direct_in_one_check() -> None:
     class _CountingGrants(FakeGrantStore):
         def __init__(self) -> None:
-            super().__init__()
+            super().__init__(FakeStatementRecord())
             self.ask_calls = 0
 
         async def ask(self, questions: Any, registry: Any) -> Any:
@@ -296,8 +296,8 @@ async def test_viewer_scopes_grants_unit_via_view_room_open_room_or_direct_in_on
             return await super().ask(questions, registry)
 
     bindings = FakeBindingStore()
-    statements = FakeStatementRecord()
     grants = _CountingGrants()
+    statements = grants.statements
     topology = FakeTopologySource(
         rooms={
             SCOPE_A.id: (UNIT_MAIN.id, False),
@@ -311,8 +311,8 @@ async def test_viewer_scopes_grants_unit_via_view_room_open_room_or_direct_in_on
     await _register(bindings, None, person_id="alice", display_name="Alice")
     await _register(bindings, None, person_id="bob", display_name="Bob")
     await _register(bindings, None, person_id="erin", display_name="Erin")
-    await _publish(
-        statements, authority,
+    await _give(
+        statements,
         Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
         Statement(Identity("bob"), Action.DIRECT, ADDR_MAIN, Effect.ALLOW, authored()),
         Statement(Identity("erin"), Action.VIEW, ADDR_CLUB, Effect.ALLOW, authored()),
@@ -326,8 +326,8 @@ async def test_viewer_scopes_grants_unit_via_view_room_open_room_or_direct_in_on
     assert alice_scopes.rooms == frozenset({ROOM_OPEN})
 
     # Deny ROOM_OPEN to bob so bob only holds DIRECT on family (and no viewable room).
-    await _publish(
-        statements, authority,
+    await _give(
+        statements,
         Statement(Identity("bob"), Action.VIEW, ADDR_OPEN, Effect.DENY, authored()),
     )
     grants.ask_calls = 0
@@ -588,7 +588,7 @@ async def test_unknown_and_unreadable_units_are_byte_equal_nothing_found(
 
 class _ChangeOnSecondAskGrantStore(FakeGrantStore):
     def __init__(self, mode: str) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.mode = mode
         self.arm = False
         self.calls = 0
@@ -600,14 +600,11 @@ class _ChangeOnSecondAskGrantStore(FakeGrantStore):
                 if self.mode == "down":
                     self.down = True
                 elif self.mode == "revoke":
-                    self._statements = frozenset(
-                        st for st in self._statements if st.resource != ADDR_A
-                    )
+                    taken_back(self, ADDR_A)
                 elif self.mode == "grant":
-                    self._statements = self._statements | {
+                    await self.statements.change(operation_id="granted", add=(
                         Statement(Identity("alice"), Action.VIEW, ADDR_CLUB, Effect.ALLOW,
-                                  authored()),
-                    }
+                                  authored()),))
         return await super().ask(questions, registry)
 
 
@@ -690,15 +687,15 @@ async def test_read_timeout_returns_503_unavailable(aiohttp_client: Any) -> None
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={SCOPE_A.id: (UNIT_MAIN.id, False)},
         units={UNIT_MAIN.id},
     )
     authority = AuthorityService(bindings, statements, grants, topology)
     await _register(bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A)
-    await _publish(
-        statements, authority,
+    await _give(
+        statements,
         Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
     )
     route = claims_route(

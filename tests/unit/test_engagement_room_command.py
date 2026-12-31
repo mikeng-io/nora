@@ -55,7 +55,7 @@ def _room_management():
     """`RoomManagement` over the shared managed fakes — `g1` a known scope."""
     bindings = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={room_scope_id("signal", "g1"): ("unit-a", False)},
         units={"unit-a"},
@@ -89,7 +89,6 @@ async def _room_operator(services: ManagedServices) -> None:
         ),
         operation_id="seed-op",
     )
-    await services.authority.publish()
 
 
 def _command(

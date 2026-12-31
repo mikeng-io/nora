@@ -162,8 +162,7 @@ async def test_real_sql_and_ory_community_work(clean_pg_url, tmp_path, ory, popu
     try:
         async with aiohttp.ClientSession(trace_configs=[trace]) as session:
             services = managed_services(managed=ManagedOryConfig(
-                kratos_admin_url=ory.kratos_admin, keto_read_url=ory.keto_read,
-                keto_write_url=ory.keto_write), session=session,
+                kratos_admin_url=ory.kratos_admin), session=session,
                 policy=load_policy(policy_path), engine=engine, credentials={})
             provisioning = RosterProvisioning(services.bindings,
                 services.topology, services.registration, services.authority)

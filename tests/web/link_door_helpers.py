@@ -86,7 +86,7 @@ class LinkWorld:
         self.metrics = Metrics()
         self.ahead = timedelta(0)
         self.services = ManagedServices(
-            self.bindings, self.statements, FakeGrantStore(),
+            self.bindings, self.statements, FakeGrantStore(self.statements),
             FakeTopologySource(rooms={}, units={UNIT.id}),
             self.registry, self.links, proofs=FakeProofAuthority())
         #: Who turned recognition or the reading of their social accounts off.

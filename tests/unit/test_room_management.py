@@ -110,7 +110,7 @@ def _services(
 ]:
     bindings = bindings or FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={ROOM_ID: (UNIT_ID, False)},
         units={UNIT_ID},
@@ -180,7 +180,6 @@ async def _operator(
             operation_id=f"seed-op-{resource.key}",
         )
     ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _can_speak(services: ManagedServices, person_id: str) -> bool:
@@ -363,7 +362,6 @@ async def test_remove_reports_still_allowed_when_another_statement_grants_speak(
             operation_id="seed-unit-and-room",
         )
     ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     management = RoomManagement(services)
     remove = await management.invoke(
         _message("!!!member remove", mentions=frozenset({TARGET_ID}), message_id="m-rem"),
@@ -543,7 +541,6 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
     assert (
         await statements.change(release=(op_manage,), operation_id="revoke-op")
     ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     refused = await management.invoke(message, RoomRequest(kind="register"))
     assert refused.status is OutcomeStatus.DENIED
     assert refused.detail == "operator-not-authorized"
@@ -557,7 +554,6 @@ async def test_a_revoked_operator_cannot_resume_through_the_journal():
     assert (
         await statements.change(add=(op_manage,), operation_id="restore-op")
     ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     resumed = await management.invoke(message, RoomRequest(kind="register"))
     assert resumed.status is OutcomeStatus.COMPLETE
 
@@ -610,7 +606,6 @@ async def test_revocation_between_messages_refuses_at_commitment():
     assert (
         await statements.change(release=(op_grants,), operation_id="revoke-op")
     ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     outcome = await management.invoke(
         _message(
             "!!!member remove",
@@ -834,7 +829,6 @@ async def test_a_room_member_can_be_named_for_membership():
             operation_id="seed-alice",
         )
     ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
     management = RoomManagement(services)
     outcome = await management.invoke(
         _message("!!!member remove alice"),

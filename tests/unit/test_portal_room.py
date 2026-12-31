@@ -110,8 +110,9 @@ def managed_services(grants: Any = None) -> ManagedServices:
         rooms={room_scope_id("signal", GROUP): (PRIMARY, False)},
         units={PRIMARY}, primary_unit=PRIMARY,
     )
+    statements = FakeStatementRecord()
     return ManagedServices(
-        bindings, FakeStatementRecord(), grants or FakeGrantStore(), topology,
+        bindings, statements, grants or FakeGrantStore(statements), topology,
         FakeIdentityRegistry(), FakeLinkRequests(),
     )
 
@@ -170,7 +171,6 @@ async def grant(services: Any, *statements: Statement, release: tuple = ()) -> N
     out = await services.statements.change(
         add=statements, release=release, operation_id=f"op-portal-{next(_OPERATIONS)}")
     assert out.status is OutcomeStatus.COMPLETE, out
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 UNIT_AT = unit_address(PRIMARY)

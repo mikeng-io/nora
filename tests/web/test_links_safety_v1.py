@@ -10,8 +10,11 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import Identifier
-from nora.domain.managed import unavailable
+from nora.domain.managed import MembershipState, OutcomeStatus, unavailable
+from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import room_address
 from nora.people.app.session_operations import from_record, journal_id
 from tests.web.link_door_helpers import ACCOUNTS, LINKS, OPERATIONS, LinkWorld
 
@@ -177,17 +180,53 @@ async def test_a_request_refused_for_good_is_closed_and_not_shown_with_two_appro
     assert await world.holder_of(BEN) == "ben"
 
 
-async def test_where_not_every_room_is_known_the_link_is_incomplete_until_nora_finishes(world):
+def _says(person: str, room: str) -> Statement:
+    return Statement(Identity(person), Action.VIEW, room_address("signal", room), Effect.ALLOW,
+                     authored())
+
+
+async def test_where_not_every_room_is_known_the_link_is_whole_at_once(world):
+    """Whoever joins two people moves what each holds, and asks of no room whether it is there."""
+    for person in ("ada", "ben"):
+        assert (await world.bindings.set_membership(
+            person_id=person, scope=Scope(ScopeKind.ROOM, f"discord/unlisted/{person}"),
+            member=True, source="sync")).status is OutcomeStatus.COMPLETE
+        await world.statements.change(add=[_says(person, person)], operation_id=f"of-{person}")
     await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
     await world.approve(world.ada)
     world.services.topology.partial = True
     answer = await world.approve(world.ben)
+    assert (answer["outcome"], answer["reason"]) == ("complete", None)
+    [stays] = {await world.holder_of(ADA), await world.holder_of(BEN)}
+    for person in ("ada", "ben"):
+        assert not await world.bindings.identity_held(person)
+    assert set(await world.statements.all_statements()) == {
+        _says(stays, "ada"), _says(stays, "ben")}
+    lists = await world.bindings.memberships_for(stays)
+    assert {(one.scope.id, one.state) for one in lists} == {
+        (f"discord/unlisted/{person}", MembershipState.MEMBER) for person in ("ada", "ben")}
+    assert not await world.bindings.incomplete_operations()
+
+
+async def test_a_link_is_incomplete_until_nora_has_ended_the_sessions_of_the_other(world):
+    await world.bring(world.ben, world.ben_account, world.ada, world.ada_account)
+    await world.approve(world.ada)
+
+    async def _away(**_kwargs: Any) -> Any:
+        return unavailable("down")
+
+    whole, world.registry.drop_sessions = world.registry.drop_sessions, _away
+    answer = await world.approve(world.ben)
     assert (answer["outcome"], answer["reason"]) == ("incomplete", None)
-    assert await world.bindings.identity_held("ada")
-    world.services.topology.partial = False
+    [stays] = {await world.holder_of(ADA), await world.holder_of(BEN)}
+    assert await world.bindings.identity_held(stays)  # joined, and nobody acts as them yet
+    recorded = await _recorded(world, "ben", answer["id"])
+    assert (await world.portal.settled("ben", recorded)).outcome.value == "incomplete"
+
+    world.registry.drop_sessions = whole
     await world.services.reconcile()
-    assert not await world.bindings.identity_held("ada")
-    settled = await world.portal.settled("ben", await _recorded(world, "ben", answer["id"]))
+    assert not await world.bindings.identity_held(stays)
+    settled = await world.portal.settled("ben", recorded)
     assert (settled.outcome.value, settled.state) == ("complete", "linked")
 
 

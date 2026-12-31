@@ -76,7 +76,7 @@ async def world(clean_pg_url, tmp_path):
     services = ManagedServices(
         bindings,
         statements,
-        FakeGrantStore(),
+        FakeGrantStore(statements),
         FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)}, units={"generated-unit"}),
         FakeIdentityRegistry(),
         FakeLinkRequests(),
@@ -93,7 +93,6 @@ async def world(clean_pg_url, tmp_path):
         ),
         operation_id="generated-view",
     )
-    await services.authority.publish()
     access = services.access
     engine = create_sql_engine(clean_pg_url)
     store = social_store(engine, access.persons_view(), access.live_social_off)

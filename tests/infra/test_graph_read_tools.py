@@ -430,11 +430,10 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
     from nora.domain.management import Scope, ScopeKind
     from nora.domain.resource_registry import room_address
     from nora.people.app.managed_authority import AuthorityService
-    from nora.testing.grant_store import FakeGrantStore
+    from nora.testing.grant_store import fake_access
     from nora.testing.managed import FakeBindingStore, FakeTopologySource
-    from nora.testing.statement_record import FakeStatementRecord
 
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    bindings, statements, grants = FakeBindingStore(), *fake_access()
     topology = FakeTopologySource(
         rooms={f"signal/{ROOM}": (UNIT, False)},
         units={UNIT})
@@ -459,7 +458,6 @@ async def _managed_access(members: tuple[str, ...] = (_PERSON_A,), *, display_na
                  Statement(Identity(pid), Action.VIEW, room_addr, Effect.ALLOW, authored())),
             operation_id=f"seed-{pid}")
     authority = AuthorityService(bindings, statements, grants, topology)
-    await authority.publish()
     return bindings, IdentityAccess(
         bindings=bindings, authority=authority, topology=topology)
 

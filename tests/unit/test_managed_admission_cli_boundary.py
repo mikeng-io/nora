@@ -67,7 +67,6 @@ persons = ["{_SENTINEL}"]
 
 _TARGET = (
     "--database-url", "generated", "--kratos-admin-url", "generated",
-    "--keto-read-url", "generated", "--keto-write-url", "generated",
 )
 
 
@@ -87,7 +86,7 @@ def _argv(command, identity, policy, *extra):
 def _services(store=None, statements=None, grants=None, kratos=None):
     store = store or FakeBindingStore()
     statements = statements or FakeStatementRecord()
-    grants = grants or FakeGrantStore()
+    grants = grants or FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
     kratos = kratos if kratos is not None else FakeAdmissionKratos(registry.identities)
 
@@ -283,8 +282,6 @@ async def test_a_missing_configured_credential_is_unavailable(
         "plan", identity_path, policy_path,
         "--database-url", "postgresql+asyncpg://127.0.0.1:1/generated",
         "--kratos-admin-url", "http://127.0.0.1:1",
-        "--keto-read-url", "http://127.0.0.1:1",
-        "--keto-write-url", "http://127.0.0.1:1",
         "--kratos-admin-key-env", "GENERATED_ORY_KEY",
     ))   # no services= — the real `_target_services` boundary
     captured = _clean(_SENTINEL, capsys)
@@ -301,8 +298,6 @@ async def test_a_credential_value_never_leaks_through_setup(sources, capsys, mon
         "plan", identity_path, policy_path,
         "--database-url", "postgresql+asyncpg://127.0.0.1:1/generated",
         "--kratos-admin-url", f"http://{_SENTINEL}.invalid",
-        "--keto-read-url", "http://127.0.0.1:1",
-        "--keto-write-url", "http://127.0.0.1:1",
         "--kratos-admin-key-env", "GENERATED_ORY_KEY",
     ))
     captured = _clean(_SENTINEL, capsys)   # neither key value nor endpoint
@@ -443,7 +438,7 @@ async def test_apply_failure_never_logs_exception_parameters(
 
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     registry = FakeIdentityRegistry()
 
     @asynccontextmanager
@@ -484,7 +479,7 @@ async def test_a_real_sql_exception_never_reaches_the_report(
         yield FileAdmission(
             bindings=store,
             statements=statements,
-            grants=FakeGrantStore(),
+            grants=FakeGrantStore(statements),
             kratos=FakeAdmissionKratos(),
             probe=_SqlLeakyProbe(store, statements),
         )
@@ -512,7 +507,7 @@ async def test_a_real_transport_failure_reports_unavailable_without_the_endpoint
             yield FileAdmission(
                 bindings=store,
                 statements=statements,
-                grants=FakeGrantStore(),
+                grants=FakeGrantStore(statements),
                 kratos=KratosAdmission(KratosClient(
                     session=session, admin_url=endpoint, timeout_seconds=2.0)),
                 probe=FakeAdmissionProbe(store, statements),

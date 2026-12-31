@@ -328,7 +328,6 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
         ),
         operation_id="seed-alice-1",
     )
-    await services.authority.publish()
     management = RoomManagement(services)
 
     # Explicit account + a mention naming ANOTHER person: clarify, never pick.
@@ -369,7 +368,6 @@ async def test_an_explicit_target_and_mentions_resolve_as_one_set():
         ),
         operation_id="seed-alice-2",
     )
-    await services.authority.publish()
     result = await management.invoke(
         _message(
             "!!!member remove alice",

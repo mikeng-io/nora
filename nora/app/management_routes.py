@@ -34,7 +34,6 @@ from nora.people import (
     RegistryReads,
     SessionAuthority,
     SocialChoiceOperations,
-    StatementRecord,
     identities_route,
     looks_after_instance,
     manage_people_routes,
@@ -63,7 +62,6 @@ def management_routes(
     server_label: Callable[[str, str], str] | None,
     unit_label: Callable[[str], str],
     statement_reads: StatementReads | None,
-    statements: StatementRecord | None,
     roster_services: Mapping[str, frozenset[str]] | None,
     recorded_health: RecordedHealth | None,
     sessions: SessionAuthority,
@@ -139,16 +137,16 @@ def management_routes(
             manages=manages_settings)))
     if installation is not None:
         routes.append(installations_route(installation, features=features))
-    if statement_reads is not None or statements is not None:
-        if statement_reads is None or statements is None or topology is None or authority is None:
-            raise ValueError("statement_reads, statements, topology and authority go together")
+    if statement_reads is not None:
+        if topology is None or authority is None:
+            raise ValueError("statement_reads, topology and authority go together")
         routes.append(statements_route(
-            topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings, services=roster_services,
+            topology=topology, authority=authority, reads=statement_reads,
+            services=roster_services,
         ))
         routes.append(subjects_route(
-            topology=topology, authority=authority, reads=statement_reads, record=statements,
-            bindings=bindings, services=roster_services,
+            topology=topology, authority=authority, reads=statement_reads,
+            services=roster_services,
         ))
         routes += manage_people_routes(
             topology=topology, authority=authority, reads=statement_reads, sessions=sessions,

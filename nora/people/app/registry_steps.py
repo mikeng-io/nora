@@ -1,5 +1,5 @@
-"""How a change of groups, servers and rooms is decided and brought in force: read, stored and
-published in one order, whoever asked for it (`docs/design/identity/access.md`, Two records)."""
+"""How a change of groups, servers and rooms is decided and stored, whoever asked for it
+(`docs/design/identity/access.md`)."""
 
 from __future__ import annotations
 
@@ -23,7 +23,6 @@ from nora.domain.registry_rows import RegistryRecord, RegistryRows, RegistryTran
 from nora.domain.resource_registry import INSTANCE, PolicyRegistry, unit_address
 from nora.domain.values import now_utc
 from nora.people.app.managed_authority import AuthorityService
-from nora.people.app.managed_ops import ONLY_PUBLISH
 from nora.people.app.management_reach import Reach, read_reach, resource_id
 from nora.people.app.registry_change import store_change
 from nora.people.app.registry_stage import (
@@ -34,7 +33,6 @@ from nora.people.app.registry_stage import (
     parent_of,
     row_of,
     state_of,
-    tree_of,
     with_discovered,
     without_untouched,
 )
@@ -129,32 +127,23 @@ class RegistryChanges:
         self, held: RegistryTransaction, stage: Stage, done: Edited, kind: str, key: str,
         actor: str, snapshot: Mapping[str, object],
     ) -> OperationOutcome:
-        """The rows, the statements that go with them and the operation, all or none. Complete, or
-        incomplete while what is published is another tree."""
-        before, after = tree_of(stage.rows), tree_of(done.rows)
+        """The rows, the statements that go with them and the operation, all or none."""
         wanted = without_untouched(done.rows, stage.rows, held.standing, held.named)
         operation = OperationRecord(
-            key, kind, (OperationJournalState.COMPLETE if before == after
-                        else OperationJournalState.PENDING),
-            MappingProxyType({}) if before == after else ONLY_PUBLISH,
-            outcome=OperationOutcome.COMPLETE.value if before == after else "",
+            key, kind, OperationJournalState.COMPLETE, MappingProxyType({}),
+            outcome=OperationOutcome.COMPLETE.value,
             snapshot=MappingProxyType({**snapshot, "resource": resource_id(done.place)}),
             actor=actor)
         if not await store_change(held, wanted, operation, before=stage.rows):
             await self.bindings.record_operation(operation)  # it was so already
             return OperationOutcome.COMPLETE
         await held.write_statements(add=done.add, release=done.release, operation_id=key)
-        if before - after:
-            # Somebody may do less by this tree than by the one that is published. What is only
-            # added needs no block: until it is published it is denied.
-            await held.block_everyone(key)
         await held.announce([done.place])
-        return OperationOutcome.COMPLETE if before == after else OperationOutcome.INCOMPLETE
+        return OperationOutcome.COMPLETE
 
-    async def in_force(self, key: str) -> OperationRecord | None:
-        """Publish what is on record, and how the operation stands then. One that stays open is
-        closed by whoever publishes next: the running Nora does at her next pass."""
-        await self.authority.publish()
+    async def followed(self, key: str) -> OperationRecord | None:
+        """The operation as it is recorded, once this process answers from what it changed."""
+        await self.authority.tree_follows()
         return await self.bindings.operation(key)
 
     async def told(self, done: Edited) -> Effects | None:

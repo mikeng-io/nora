@@ -2,7 +2,7 @@
 
 The request row serializes decisions from both holders. Operation keys are
 serialized separately so a retry cannot become a different request or effect.
-This store never transfers accounts or treats an approval as published access.
+This store never transfers accounts or treats an approval as access.
 """
 
 from __future__ import annotations
@@ -30,6 +30,7 @@ from nora.domain.changes import management_notice
 from nora.domain.identity import Identifier
 from nora.domain.management import LinkApproval, LinkRefusal, LinkSide, Operation
 from nora.infra.sql.changes import publish
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema import (
     MANAGED_LINK_DECISION,
     MANAGED_LINK_DELIVERY,
@@ -100,7 +101,7 @@ def _moment(name: str) -> sa.ColumnElement[datetime]:
 
 class SqlLinkRequests:
     def __init__(self, engine: AsyncEngine) -> None:
-        self._engine = engine
+        self._engine = Joining(engine)
 
     async def create(
         self, link: PendingLink, *, nonces: Mapping[LinkSide, str]
@@ -218,7 +219,7 @@ class SqlLinkRequests:
     ) -> PendingLink:
         """The approval-to-COMMITTING transition under the request's lock —
         live owners/lifecycle/revisions are supplied by the caller, who holds
-        the store mutation lock so the reads cannot drift before publish."""
+        the store mutation lock so the reads cannot drift."""
         async with self._engine.begin() as connection:
             await _operation_lock(connection, request_id)
             value = await connection.scalar(sa.select(MANAGED_LINK_REQUEST.c.snapshot)
@@ -261,4 +262,4 @@ class SqlLinkRequests:
             return changed
 
     async def aclose(self) -> None:
-        await self._engine.dispose()
+        await self._engine.engine.dispose()

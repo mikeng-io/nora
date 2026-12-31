@@ -13,7 +13,6 @@ from nora.infra.ory.http import (
 )
 from nora.infra.ory.hydra import HydraClient
 from nora.infra.ory.hydra_walk import hydra_walk
-from nora.infra.ory.keto import DEFAULT_MAX_BATCH_CHECK_SIZE, KetoClient, RelationTuple
 from nora.infra.ory.kratos import (
     KratosClient,
     KratosIdentity,
@@ -25,11 +24,9 @@ from nora.infra.ory.kratos_proofs import KratosFlow, KratosProofClient, KratosPr
 from nora.infra.ory.kratos_providers import KratosProviderClient
 
 __all__ = [
-    "DEFAULT_MAX_BATCH_CHECK_SIZE",
     "HttpResult",
     "HttpStatus",
     "HydraClient",
-    "KetoClient",
     "KratosClient",
     "KratosFlow",
     "KratosIdentity",
@@ -42,7 +39,6 @@ __all__ = [
     "OrySession",
     "OrySignInError",
     "OryTransportError",
-    "RelationTuple",
     "SignedSession",
     "hydra_walk",
     "request",

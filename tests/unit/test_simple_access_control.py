@@ -258,8 +258,6 @@ persons = ["{PRIVATE.id}"]
         add=(Statement(MEMBER, Action.SPEAK, room_addr, Effect.ALLOW, authored()),),
         operation_id="op-denied",
     )).status is OutcomeStatus.DENIED
-    assert (await records.clear_blocks()).status is OutcomeStatus.DENIED
-    assert (await grants.rebuild(policy.registry, policy.statements)).status is OutcomeStatus.DENIED
 
 
 async def test_a_private_listing_gets_a_direct_room_in_the_primary_unit(tmp_path):

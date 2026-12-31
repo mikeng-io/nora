@@ -207,7 +207,7 @@ async def test_a_registered_channel_stays_available_when_the_directory_cannot_lo
 def test_a_server_is_answered_for_as_its_rooms_are(
     tmp_path: Path, person: str, allowed: bool,
 ) -> None:
-    """The file says who may speak in a whole server, and the evaluator reads that as Keto does."""
+    """The file says who may speak in a whole server, and the evaluator reads it as that."""
     path = tmp_path / "policy.toml"
     write_policy_shape(path)
     policy = load_policy(path)

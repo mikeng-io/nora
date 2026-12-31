@@ -243,9 +243,10 @@ class _Conversation:
     async def _said(self, told: Said) -> None:
         number = self._numbers.get(told.line)
         if number is None:
-            self._numbers[told.line], refused = self._call.begin_line(told.by, told.text)
+            self._numbers[told.line], refused = self._call.begin_line(
+                told.by, told.text, camera=told.camera)
         else:
-            refused = self._call.hear(number, told.text)
+            refused = self._call.hear(number, told.text, camera=told.camera)
         if told.by == "nora":
             await self._tell(StopLine(line=told.line) if refused else Read(line=told.line))
 

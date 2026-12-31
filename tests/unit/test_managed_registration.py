@@ -47,14 +47,11 @@ from nora.domain.management import (
 )
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed import RegistrationService
-from nora.people.app.managed_authority import AuthorityService
 from nora.people.app.unlinked_proofs import UnlinkedProofs
-from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
-    FakeTopologySource,
 )
 from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -398,10 +395,7 @@ async def test_unlink_requires_confirmed_session_revocation_and_reconciles(failu
     registry.down = False
     registry.identities[PERSON] = identity
     statements = FakeStatementRecord()
-    authority = AuthorityService(
-        store, statements, FakeGrantStore(), FakeTopologySource()
-    )
-    recovery = LinkPublicationService(store, statements, authority, registry, FakeLinkRequests(),
+    recovery = LinkPublicationService(store, statements, registry, FakeLinkRequests(),
                                       _no_proofs(store))
     finished = await recovery.reconcile()
     assert [row.operation_id for row in finished] == [operation.operation_id]
@@ -607,10 +601,8 @@ async def test_an_interrupted_registration_resumes_only_the_owed_steps():
 @pytest.mark.parametrize(
     ("step", "state", "done_steps", "pending_steps"),
     [
-        ("binding", OperationJournalState.PENDING,
-         (), ("binding", "membership", "kratos", "correlation")),
-        ("membership", OperationJournalState.INCOMPLETE,
-         ("binding",), ("membership", "kratos", "correlation")),
+        ("binding", None, (), ()),
+        ("membership", None, (), ()),
         ("correlation", OperationJournalState.INCOMPLETE,
          ("binding", "membership", "kratos"), ("correlation",)),
         ("finish", OperationJournalState.INCOMPLETE,
@@ -620,26 +612,21 @@ async def test_an_interrupted_registration_resumes_only_the_owed_steps():
 async def test_an_interrupted_registration_resumes_each_boundary(
     step, state, done_steps, pending_steps
 ):
-    """A crash at every journaled boundary resumes the remaining steps
-    only — steps already done are never re-run, so the one person, one
-    account and one Kratos identity the journal recorded stay singular."""
+    """A crash while Nora's own record is written leaves nothing of the person; one after it
+    resumes only what is owed, so there is one person, one account and one Kratos identity."""
     store, registry, svc = _service()
     store = _CrashAtStep(step)
     svc = RegistrationService(store, registry)
     outcome = await _register(svc, "op-1")
-    # A crash before ANY step committed is the clean outage; a crash after
-    # one is the partial write the caller must hear named.
     assert outcome.status is (
-        OutcomeStatus.UNAVAILABLE if step == "binding"
-        else OutcomeStatus.INCOMPLETE
-    )
+        OutcomeStatus.UNAVAILABLE if state is None else OutcomeStatus.INCOMPLETE)
     record = await store.operation("op-1")
-    assert record is not None
-    assert record.state is state
+    assert (None if record is None else record.state) is state
+    assert bool(store.people) is (state is not None) is bool(store.accounts)
     for done in done_steps:
-        assert record.steps[done] == "done"
+        assert record is not None and record.steps[done] == "done"
     for pending in pending_steps:
-        assert record.steps[pending] == "pending"
+        assert record is not None and record.steps[pending] == "pending"
     bound_before = await store.record_for(account=ACCT)
     outcome = await _register(svc, "op-1")
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -649,10 +636,8 @@ async def test_an_interrupted_registration_resumes_each_boundary(
     assert record.state is OperationJournalState.COMPLETE
     person = await store.person(PERSON)
     assert person is not None and person.kratos_identity_id
-    # Only the owed steps ran again: the crashed step was retried once,
-    # done steps never re-ran (the finish crash re-runs nothing).
-    assert store.calls["binding"] == (2 if step == "binding" else 1)
-    assert store.calls["membership"] == (2 if step == "membership" else 1)
+    # What stood was not written again; what was undone is not counted either.
+    assert store.calls["binding"] == store.calls["membership"] == 1
     assert store.calls["correlation"] == (2 if step == "correlation" else 1)
     assert len(store.people) == 1 and len(store.accounts) == 1
     assert len(registry.identities) == 1

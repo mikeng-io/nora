@@ -16,6 +16,7 @@ import pytest
 import yaml
 
 from scripts import komodo_deploy, release_bundle, secret_delivery
+from tests.unit.earlier_release import KETO_SECRETS
 from tests.unit.test_installed_ory import (
     DOCKER_CLI,
     ISSUER_SECRETS,
@@ -446,13 +447,13 @@ def test_the_doors_credentials_are_named_from_the_settings_it_reads():
     config = {"store": {"database_url_env": "A"}, "obs": {"errors": {"dsn_env": "B"}},
               "otp": {"secret_env": "C", "api_token_env": "NOT_OTP_BEARER"},
               "presence": {"directory_key_env": "D", "password_env": "NOT_PRESENCE"},
-              "identity": {"managed": {"kratos_admin_key_env": "E", "keto_key_env": "F"},
+              "identity": {"managed": {"kratos_admin_key_env": "E"},
                            "authentication": {"portal": {"key_env": "NOT_OLD_PORTAL"}}},
-              "media": {"encryption_key_env": "G", "rustfs": {"access_key_env": "H"}},
+              "media": {"encryption_key_env": "G", "rustfs": {"access_key_env": "F"}},
               "bridges": {"token_env": "NOT_BRIDGE"}}
-    names = [*"ABCDEFGH", "NOT_OTP_BEARER", "NOT_PRESENCE", "NOT_OLD_PORTAL", "NOT_BRIDGE"]
+    names = [*"ABCDEFG", "NOT_OTP_BEARER", "NOT_PRESENCE", "NOT_OLD_PORTAL", "NOT_BRIDGE"]
     given = secret_delivery.public_door_credentials(config, dict.fromkeys(names, "generated"))
-    assert set(given) == set("ABCDEFGH")
+    assert set(given) == set("ABCDEFG")
 
 
 def test_the_presence_service_is_given_the_key_it_asks_for_under_any_name():
@@ -493,6 +494,32 @@ def test_a_wrapper_that_still_wants_the_old_web_app_refuses_before_it_does_anyth
     with pytest.raises(ValueError, match="service set"):
         host.deploy()
     assert host.calls == []
+    assert not (host.control / "release-attempt.json").exists()  # so it can be tried again
+
+
+@DOCKER_CLI
+def test_a_wrapper_that_still_wants_keto_refuses_before_it_replaces_anything(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+):
+    """v8.0.107's, on a host that has not replaced it: Compose knows no such service."""
+    wrapper = _older_wrapper("552f0cee4fcaefb402792903eb651f8135ee416c", tmp_path, monkeypatch)
+    host = Host(tmp_path, monkeypatch, wrapper)
+    host.credentials |= KETO_SECRETS
+    host.configure("[identity.managed]\ndeploy_ory = true\n")
+
+    def run(command: list[str], *, stage: str, **more: Any) -> str:
+        if stage == "pull":  # for real, but for what would be fetched
+            at = command.index("pull") + 1
+            gone = [name for name in command[at:] if name in ("keto", "keto-migrate")]
+            return host._run([*command[:at], *gone], stage=stage)
+        return host.run(command, stage=stage, **more)
+
+    monkeypatch.setattr(wrapper, "run", run)
+    with pytest.raises(wrapper.CommandError, match="pull"):
+        host.deploy()
+    [said] = host.control.glob("failure-*.log")
+    assert "no such service: keto" in said.read_text()
+    assert host.calls and all("config" in command for _, command in host.calls)
     assert not (host.control / "release-attempt.json").exists()  # so it can be tried again
 
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.util
 import json
 import re
@@ -19,11 +18,11 @@ from pydantic import ValidationError
 from nora.config.identity import IdentityBackendConfig
 from scripts import komodo_deploy, release_bundle, secret_delivery
 from scripts.instance.postgres import _READABLE
+from tests.unit.earlier_release import KETO_SECRETS, give_keto
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY_SECRETS = {
     "ORY_KRATOS_DB_PASSWORD": "generated-kratos-db",
-    "ORY_KETO_DB_PASSWORD": "generated-keto-db",
     "ORY_KRATOS_SECRET_DEFAULT": "d" * 32,
     "ORY_KRATOS_SECRET_COOKIE": "c" * 32,
     "ORY_KRATOS_SECRET_PAGINATION": "p" * 32,
@@ -38,7 +37,7 @@ ISSUER_SECRETS = {
 ISSUER = "https://nora.example"
 WITH_ISSUER = (f'[identity.managed]\ndeploy_ory = true\nhydra_admin_url = "http://hydra:4445"\n'
                f'[api.public]\nurl = "{ISSUER}"\n')
-ORY_SERVICES = {"ory-provision", "kratos-migrate", "keto-migrate", "kratos", "keto"}
+ORY_SERVICES = {"ory-provision", "kratos-migrate", "kratos"}
 ORY_MEMBERS = ORY_SERVICES | {"db", "nora", "presence", "analytics"}
 DOCKER_CLI = pytest.mark.skipif(shutil.which("docker") is None, reason="Docker CLI is required")
 
@@ -84,7 +83,7 @@ def test_the_bridges_list_of_an_added_agent_may_read_what_the_release_gives_the_
     given = set(re.findall(r"'(\w+)'", listed.group(1)))
     # The view is not among them: nobody new is let in at an added agent's bridges yet.
     assert given - set(_READABLE) == {"first_account_door"}
-    assert "access_statement" in _READABLE
+    assert set(_READABLE) - given == {"managed_authority_block"}  # an earlier release's
 
 
 @pytest.fixture
@@ -98,14 +97,15 @@ def release(tmp_path):
 
 
 @DOCKER_CLI
-def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path, monkeypatch):
+def test_rendered_ory_config_uses_the_committed_schema(release, tmp_path, monkeypatch):
     path, _, _, variables = release
     prefix = compose(path, write_env(tmp_path / "compose.env", variables | ORY_SECRETS),
                      "ory-release-model")
     control = tmp_path / "control"
     control.mkdir()
     monkeypatch.setattr(komodo_deploy, "__file__", str(control / "komodo_deploy.py"))
-    overlay = komodo_deploy.ory_overlay(prefix, control)
+    carried, overlay = komodo_deploy.ory_overlay(prefix, control)
+    assert set(carried) == ORY_SERVICES
     assert Path(overlay[1]).stat().st_mode & 0o777 == 0o600
     model = json.loads(komodo_deploy.run([*prefix, *overlay, "config", "--format", "json"],
                                         stage="render-installed-ory", output=True))
@@ -123,31 +123,19 @@ def test_rendered_ory_config_uses_the_committed_schema_and_opl(release, tmp_path
     for name in ORY_SERVICES:
         service = model["services"][name]
         assert "ports" not in service and "volumes" not in service
-        assert set(service["networks"]) == {"ory"} | ({"keto-read"} if name == "keto" else set())
+        assert set(service["networks"]) == {"ory"}
 
     assert model["networks"]["ory"]["internal"] is True
-    # The publisher of the bridges' access list reads the grants: it meets Keto on a network where
-    # only the read listener answers, and gets the one database role that can only look.
-    assert model["networks"]["keto-read"]["internal"] is True
-    assert {name for name, service in model["services"].items()
-            if "keto-read" in service.get("networks", {})} == {"keto", "bridge-projection"}
-    assert model["services"]["keto"]["networks"]["ory"]["aliases"] == ["keto-write"]
-    keto = yaml.safe_load(model["configs"]["ory-keto"]["content"])["serve"]
-    assert (keto["read"]["host"], keto["write"]["host"]) == ("0.0.0.0", "keto-write")
+    # The publisher of the bridges' access list gets the one database role that can only look.
     publisher = model["services"]["bridge-projection"]["environment"]
     assert publisher["NORA_ACCESS_DATABASE_URL"].startswith(
         "postgresql+asyncpg://nora_access_reader:")
     assert not {"DATABASE_URL", "POSTGRES_PASSWORD"} & set(publisher)
     assert {name for name, service in model["services"].items()
             if "ory" in service.get("networks", {})} == ORY_MEMBERS
-    for identifier, source in (
-        ("ory-identity-schema", "kratos/identity.schema.json"),
-        ("ory-namespaces", "keto/namespaces.ts"),
-    ):
-        # Compose's JSON output escapes dollar characters for another parse.
-        content = model["configs"][identifier]["content"].replace("$$", "$").encode()
-        assert hashlib.sha256(content).digest() == hashlib.sha256(
-            (ROOT / "deploy/ory" / source).read_bytes()).digest()
+    # Compose's JSON output escapes dollar characters for another parse.
+    schema = model["configs"]["ory-identity-schema"]["content"].replace("$$", "$").encode()
+    assert schema == (ROOT / "deploy/ory/kratos/identity.schema.json").read_bytes()
 
 
 @DOCKER_CLI
@@ -161,7 +149,7 @@ def test_the_issuer_shares_a_network_with_nora_and_the_database_alone(
     control.mkdir()
 
     def model(issuer: komodo_deploy.Issuer | None) -> dict:
-        overlay = komodo_deploy.ory_overlay(prefix, control, issuer)
+        _, overlay = komodo_deploy.ory_overlay(prefix, control, issuer)
         assert all(Path(file).stat().st_mode & 0o777 == 0o600 for file in overlay[1::2])
         return json.loads(komodo_deploy.run([*prefix, *overlay, "config", "--format", "json"],
                                             stage="render-installed-issuer", output=True))
@@ -217,7 +205,7 @@ def test_the_discord_file_changes_only_what_the_installed_kratos_needs(
         prefix = ["docker", "compose", "-p", "ory-discord-model", "-f", str(path),
                   *secret_delivery.prepare(runtime, {}, output_directory=control)]
         return json.loads(komodo_deploy.run(
-            [*prefix, *komodo_deploy.ory_overlay(prefix, control), "config", "--format", "json"],
+            [*prefix, *komodo_deploy.ory_overlay(prefix, control)[1], "config", "--format", "json"],
             stage="render-discord", output=True))
 
     without = installed()
@@ -470,11 +458,13 @@ def test_deploy_ory_is_a_strict_boolean_independent_of_backend():
 
 def test_ory_dsn_override_requires_a_postgres_role_database_and_sslmode():
     dsn = "postgres://kratos:generated@restore-db:5432/kratos?sslmode=require"
-    komodo_deploy.validate_ory_secrets(ORY_SECRETS | {"ORY_KRATOS_DSN": dsn})
+    secret_delivery.validate_ory_credentials(
+        ORY_SECRETS | {"ORY_KRATOS_DSN": dsn}, {}, issuer=False)
     for bad in (dsn.replace("?sslmode=require", ""), dsn.replace("5432", "private"),
                 dsn.replace("/kratos?", "/nora?"), dsn.replace("postgres://", "sqlite://")):
         with pytest.raises(ValueError, match=r"^malformed Ory DSN$"):
-            komodo_deploy.validate_ory_secrets(ORY_SECRETS | {"ORY_KRATOS_DSN": bad})
+            secret_delivery.validate_ory_credentials(
+                ORY_SECRETS | {"ORY_KRATOS_DSN": bad}, {}, issuer=False)
 
 
 @pytest.fixture
@@ -501,7 +491,8 @@ def transaction(release, tmp_path, monkeypatch):
     model["services"]["stt"].update(mem_limit=8 * 1024**3, memswap_limit=8 * 1024**3)
     calls = []
     issuer = {"network": None, "containers": (), "attached": False}
-    state = {"network": None, "containers": (), "attached": False, "issuer": issuer}
+    state = {"network": None, "containers": (), "attached": False, "issuer": issuer,
+             "model": model, "keto": {}}
 
     def run(command, *, stage, output=False):
         calls.append((stage, command))
@@ -517,6 +508,10 @@ def transaction(release, tmp_path, monkeypatch):
         return parts(command, stage)
 
     def parts(command, stage):
+        if stage.startswith("keto-"):
+            if isinstance(answer := whole["keto"].get(stage, ""), Exception):
+                raise answer
+            return answer
         state = whole["issuer"] if stage.startswith("issuer-") else whole
         stage = stage.replace("issuer-", "ory-", 1)
         if stage == "ory-create":
@@ -561,19 +556,17 @@ def test_key_on_pulls_attaches_provisions_migrates_and_waits_before_nora(transac
     prefix, manifest, runtime, calls, _ = transaction
     (runtime / "config.toml").write_text("[identity.managed]\ndeploy_ory = true\n")
     komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
-    lifecycle = {"pull", "ory-db-attach", "ory-provision", "ory-kratos-migrate",
-                 "ory-keto-migrate", "ory-ready", "recreate"}
+    lifecycle = {"pull", "ory-db-attach", "ory-provision", "ory-kratos-migrate", "ory-ready",
+                 "recreate"}
     assert [stage for stage, _ in calls if stage in lifecycle] == [
-        "pull", "ory-db-attach", "ory-provision", "ory-kratos-migrate",
-        "ory-keto-migrate", "ory-ready", "recreate",
-    ]
+        "pull", "ory-db-attach", "ory-provision", "ory-kratos-migrate", "ory-ready", "recreate"]
     assert set(next(cmd for stage, cmd in calls if stage == "pull")) >= ORY_SERVICES
     assert "--wait" in next(cmd for stage, cmd in calls if stage == "ory-ready")
 
 
 @pytest.mark.parametrize("key,bad", [
     ("ORY_KRATOS_DB_PASSWORD", None),
-    ("ORY_KETO_DB_PASSWORD", "generated-unsafe/"),
+    ("ORY_KRATOS_DB_PASSWORD", "generated-unsafe/"),
     ("ORY_KRATOS_SECRET_CIPHER", "generated-short"),
     ("ORY_KRATOS_SECRET_PAGINATION", None),
 ])
@@ -704,3 +697,104 @@ def test_every_service_that_asks_or_answers_who_shares_a_circle_has_the_key():
     key = "NORA_PRESENCE_DIRECTORY_KEY"
     for name in ("nora", "presence", "public-door"):
         assert key in str(asked[name]["environment"]), name
+
+
+# --- Keto left the release: the script takes one without it and, for the way back, one with it ---
+
+
+def _with_ory(runtime, monkeypatch, **more):
+    """`deploy_ory` on, and in `.env` what Keto needs only where `more` says so."""
+    for name in ("ORY_KETO_DB_PASSWORD", "ORY_KETO_DSN"):
+        monkeypatch.delenv(name, raising=False)
+    (runtime / "config.toml").write_text("[identity.managed]\ndeploy_ory = true\n")
+    with (runtime / ".env").open("a") as env:
+        env.writelines(f"{name}={value}\n" for name, value in more.items())
+
+
+def test_a_release_without_keto_takes_away_the_earlier_ones_once_the_new_nora_runs(
+        transaction, monkeypatch, capsys):
+    prefix, manifest, runtime, calls, state = transaction
+    _with_ory(runtime, monkeypatch, **KETO_SECRETS)
+    state["keto"] = {"keto-find-containers": "earlier-keto",
+                     "keto-network": "ory-transaction_keto-read"}
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    stages = [stage for stage, _ in calls]
+    # A Nora of that release still asks it until she is replaced.
+    taken = ["keto-find-containers", "keto-remove-containers", "keto-network",
+             "keto-remove-network"]
+    assert stages[stages.index("stamp-readback") + 1:] == taken
+    assert [stage for stage in stages if stage.startswith("keto-")] == taken
+    told = dict(calls)
+    assert told["keto-remove-containers"] == ["docker", "rm", "-f", "earlier-keto"]
+    assert told["keto-find-containers"][3:] == [
+        "--filter", "label=com.docker.compose.project=ory-transaction",
+        "--filter", "label=io.nora.release.ory=true",
+        "--filter", "label=com.docker.compose.service=keto"]
+    assert told["keto-remove-network"] == [
+        "docker", "network", "rm", "ory-transaction_keto-read"]
+    assert told["ory-ready"][-1:] == ["kratos"]
+    assert not {"keto", "keto-migrate"} & {*told["pull"], *told["ory-ready"]}
+    [line] = [line for line in capsys.readouterr().out.splitlines() if "KETO" in line]
+    assert line == "SECRETS: nothing reads ORY_KETO_DB_PASSWORD any more; ignored"
+
+
+@pytest.mark.parametrize(("stage", "fault", "why"), [
+    ("keto-remove-network", komodo_deploy.CommandError("this", 1, None), "this failed (exit 1)"),
+    ("keto-network", ValueError("two networks"), "ValueError"),
+    ("keto-remove-containers", OSError("no docker"), "OSError")])
+def test_an_earlier_keto_that_cannot_be_taken_away_is_told_and_fails_no_release(
+        transaction, tmp_path, capsys, stage, fault, why):
+    prefix, manifest, runtime, _, state = transaction
+    state["keto"] = {"keto-find-containers": "one", "keto-network": "its", stage: fault}
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert json.loads((tmp_path / "release-deploy.json").read_text()) == manifest
+    assert not (tmp_path / "release-attempt.json").exists()
+    left = capsys.readouterr().out.splitlines()[-2]
+    assert left.startswith(f"LEFT OVER: keto of an earlier release is still there: {why}")
+
+
+def test_an_installation_that_never_heard_of_keto_is_told_nothing_of_it(
+        transaction, monkeypatch, capsys):
+    prefix, manifest, runtime, calls, _ = transaction
+    _with_ory(runtime, monkeypatch)
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert "recreate" in dict(calls)
+    assert not {"keto-remove-containers", "keto-remove-network"} & set(dict(calls))
+    assert "keto" not in capsys.readouterr().out.lower()
+
+
+def test_going_back_to_a_release_with_keto_brings_it_back(transaction, monkeypatch, capsys):
+    prefix, manifest, runtime, calls, state = transaction
+    _with_ory(runtime, monkeypatch, **KETO_SECRETS)
+    give_keto(state["model"])
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    stages = [stage for stage, _ in calls]
+    lifecycle = ["pull", "ory-provision", "ory-kratos-migrate", "ory-keto-migrate", "ory-ready",
+                 "recreate"]
+    assert [stage for stage in stages if stage in lifecycle] == lifecycle
+    told = dict(calls)
+    assert {"keto", "keto-migrate"} <= set(told["pull"])
+    assert told["ory-ready"][-2:] == ["kratos", "keto"]
+    assert not [stage for stage in stages if stage.startswith("keto-")]
+    assert "ignored" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("left", [
+    {}, {"ORY_KETO_DB_PASSWORD": "generated-unsafe/"},
+    {**KETO_SECRETS, "ORY_KETO_DSN": "postgres://keto:generated@db:5432/nora?sslmode=disable"}])
+def test_a_release_with_keto_is_refused_without_its_password_before_anything_is_replaced(
+        transaction, tmp_path, monkeypatch, left):
+    prefix, manifest, runtime, calls, state = transaction
+    _with_ory(runtime, monkeypatch, **left)
+    give_keto(state["model"])
+    with pytest.raises(ValueError, match="malformed Ory"):
+        komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert [stage for stage, _ in calls] == ["ory-release-config"]
+    assert not (tmp_path / "release-attempt.json").exists()
+
+
+def test_where_ory_is_off_what_an_earlier_release_left_of_keto_goes_too(transaction):
+    prefix, manifest, runtime, calls, state = transaction
+    state["keto"] = {"keto-network": "ory-transaction_keto-read"}
+    komodo_deploy.apply_release(prefix, manifest, runtime, "ory-transaction")
+    assert dict(calls)["keto-remove-network"][-1] == "ory-transaction_keto-read"

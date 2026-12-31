@@ -4,9 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Collection
 
-from nora.domain.access_contract import Identity, Subject
+from nora.domain.access_contract import Identity
 from nora.domain.managed import (
-    AUTHORITY_BLOCKED,
     CheckResult,
     PersonLifecycle,
     PersonStanding,
@@ -17,35 +16,26 @@ from nora.domain.managed_ports import BindingStore
 
 
 async def current_senders(
-    bindings: BindingStore, people: Collection[str], blocked: frozenset[Subject],
+    bindings: BindingStore, people: Collection[str],
 ) -> dict[str, Identity | CheckResult]:
     """Each person's current identity, or the answer that stands in front of the contract; all of
     them from one read."""
     if not people:
         return {}
     standings = await bindings.standings_of(people)
-    return {person: _recorded(person, standings[person], blocked) if person in standings
-            else await _unrecorded(bindings, person, blocked) for person in people}
+    return {person: _recorded(standings[person]) if person in standings
+            else await _unrecorded(bindings, person) for person in people}
 
 
-def _recorded(
-    person_id: str, standing: PersonStanding, blocked: frozenset[Subject],
-) -> Identity | CheckResult:
-    canonical = standing.person.person_id
+def _recorded(standing: PersonStanding) -> Identity | CheckResult:
     if standing.held:
         return check_unavailable("identity-publication-pending")
-    if blocked & {Identity(person_id), Identity(canonical)}:
-        return check_unavailable(AUTHORITY_BLOCKED)
-    return _known_as(canonical, standing.person.lifecycle)
+    return _known_as(standing.person.person_id, standing.person.lifecycle)
 
 
-async def _unrecorded(
-    bindings: BindingStore, person_id: str, blocked: frozenset[Subject],
-) -> Identity | CheckResult:
+async def _unrecorded(bindings: BindingStore, person_id: str) -> Identity | CheckResult:
     """Whom the store holds no record of: a file installation may still list them."""
     canonical = await bindings.canonical_person(person_id)
-    if blocked & {Identity(person_id), Identity(canonical or person_id)}:
-        return check_unavailable(AUTHORITY_BLOCKED)
     if canonical is None:
         return check_denied("unknown-person")
     return _known_as(canonical, await bindings.person_lifecycle(canonical))

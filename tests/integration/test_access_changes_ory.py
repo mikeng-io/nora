@@ -1,4 +1,4 @@
-"""Access changed on the real public door, with real Postgres, Kratos sessions and Keto.
+"""Access changed on the real public door, with real Postgres and Kratos sessions.
 
 Every way a room stops naming a person falls under the documents read's one rule: each sends one
 access changed per collection at the next fixed check, a gained room sends content changed, and a
@@ -146,8 +146,7 @@ async def test_every_way_a_room_stops_naming_a_person_is_one_access_changed(
             async with aiohttp.ClientSession() as http:
                 services = managed_services(
                     managed=ManagedOryConfig(
-                        kratos_admin_url=stack.kratos_admin, kratos_public_url=stack.kratos_public,
-                        keto_read_url=stack.keto_read, keto_write_url=stack.keto_write),
+                        kratos_admin_url=stack.kratos_admin, kratos_public_url=stack.kratos_public),
                     session=http, policy=_policy(ROOMS), engine=engine, credentials={},
                 )
                 public = KratosPublicClient(http, stack.kratos_public)
@@ -205,7 +204,6 @@ async def _publish(services: Any, *, add: tuple[Statement, ...] = (),
     assert (await services.statements.change(add=add, release=release,
                                              operation_id=f"op-{uuid4()}")
             ).status is OutcomeStatus.COMPLETE
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentStore,

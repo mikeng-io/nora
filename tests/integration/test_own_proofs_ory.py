@@ -264,9 +264,8 @@ async def test_a_passkey_they_do_not_call_theirs_is_gone_before_they_manage_anyt
     topology = FileTopologySource(Policy(conversations=(
         Conversation(platform="signal", ids=frozenset({"hall"}), persons=None, unit=UNIT.key),)))
     services = ManagedServices(
-        world.bindings, world.statements, FakeGrantStore(), topology, world.services.registry,
-        FakeLinkRequests(), proofs=world.services.proofs)
-    await services.authority.publish()
+        world.bindings, world.statements, FakeGrantStore(world.statements), topology,
+        world.services.registry, FakeLinkRequests(), proofs=world.services.proofs)
     name, browser = await world.person()
     own = await add_passkey(browser)
     (theirs,) = await browser.proofs()

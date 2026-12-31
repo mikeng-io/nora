@@ -214,7 +214,7 @@ async def test_groups_degrades_to_one_sentence_when_the_daemon_is_down(env, caps
 
 def _managed(env) -> None:
     cfg = tomllib.loads(env["path"].read_text())
-    listeners = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
+    listeners = ("kratos_admin_url", "kratos_public_url")
     cfg["identity"] = {
         "backend": "managed", "managed": dict.fromkeys(listeners, "http://127.0.0.1:1")}
     env["path"].write_text(tomli_w.dumps(cfg))

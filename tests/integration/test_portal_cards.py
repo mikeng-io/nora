@@ -33,10 +33,9 @@ from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeBlobStore, FakeMediaObjectStore
 from nora.testing.documents import FakeDocumentReaders
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
-from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import answering
 from tests.integration.portal_world import (
     OTHER,
@@ -109,8 +108,7 @@ async def _door(world: World, aiohttp_client: Any, *, screen: Any = lambda _text
     for who, token in TOKENS.items():
         await _person(bindings, sessions, who, token)
     topology = FakeTopologySource(rooms={}, units={UNIT})
-    authority = AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology)
-    await authority.publish()
+    authority = AuthorityService(bindings, *fake_access(), topology)
     blobs, rows = FakeBlobStore(), SqlTranscriptHistory(world.engine)
     documents = SqlDocumentStore(world.engine)
 

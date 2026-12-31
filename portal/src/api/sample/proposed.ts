@@ -25,7 +25,7 @@ type Said = { text: string; about: SaidLine["about"]; reply_to: SaidLine["reply_
 const card = (...children: Node[]): LineCard => ({ spec: { blocks: 1, root: { type: "Card", props: {}, children } satisfies Root }, blobs: blobs() });
 
 const line = (id: string, author: SaidLine["author"], sent_at: string, text: string, more: Partial<SaidLine> = {}): SaidLine =>
-  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, card: null, spoken: null, answer: author === "person" ? { state: "answered", step: null, waits_for: null } : null, ...more });
+  ({ id, author, sent_at, text, platform: "portal", attachments: [], reply_to: null, about: null, card: null, spoken: null, camera: null, answer: author === "person" ? { state: "answered", step: null, waits_for: null } : null, ...more });
 
 const file = (id: string, kind: SaidLine["attachments"][number]["kind"], name: string | null, media_type: string, size: number, hash = "0".repeat(64)): SaidLine["attachments"][number] =>
   ({ id: `att-${id}`, kind, name, sent_at: ago(24), blob: { key: id, hash, media_type, size, width: null, height: null } });

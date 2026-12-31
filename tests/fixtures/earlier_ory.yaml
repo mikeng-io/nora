@@ -1,0 +1,34 @@
+# What the last releases with Keto had in `x-nora-ory` beside today's parts. The host's scripts take
+# such a release too, for the way back (tests/unit/earlier_release.py). The provisioning and the
+# permissions, which no script reads, are left out.
+services:
+  keto-migrate:
+    image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+    labels: {io.nora.release.ory: "true"}
+    networks: [ory]
+    environment:
+      DSN: ${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}
+    configs: [{source: ory-keto, target: /etc/keto/keto.yaml}]
+    entrypoint: ["keto", "migrate", "up", "-c", "/etc/keto/keto.yaml", "--yes"]
+  keto:
+    image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
+    labels: {io.nora.release.ory: "true"}
+    networks:
+      ory: {aliases: [keto-write]}
+      keto-read: {}
+    environment:
+      DSN: ${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}
+    configs: [{source: ory-keto, target: /etc/keto/keto.yaml}]
+    command: ["serve", "-c", "/etc/keto/keto.yaml"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4466/health/ready"]
+  bridge-projection:
+    networks: [keto-read]
+networks:
+  keto-read: {internal: true}
+configs:
+  ory-keto:
+    content: |
+      serve:
+        read: {host: 0.0.0.0, port: 4466}
+        write: {host: keto-write, port: 4467}

@@ -9,7 +9,6 @@ from urllib.parse import unquote
 from nora.domain.access_contract import Action
 from nora.domain.admitted_senders import EVERY_SENDER, AdmittedSenders, SendersUnreadableError
 from nora.domain.managed import (
-    AUTHORITY_BLOCKED,
     AccessQuestion,
     CheckResult,
     Verdict,
@@ -21,12 +20,12 @@ if TYPE_CHECKING:
     from nora.people.app.managed_authority import AuthorityService
     from nora.policy import Policy
 
-#: The store was read, and it says that this one person's access is being changed.
-_CHANGING = frozenset({AUTHORITY_BLOCKED, "identity-publication-pending"})
+#: The store was read, and it says that this one person is on hold for a link.
+_ON_HOLD = "identity-publication-pending"
 
 
 def _may(answer: CheckResult) -> bool:
-    if answer.verdict is Verdict.UNAVAILABLE and answer.detail not in _CHANGING:
+    if answer.verdict is Verdict.UNAVAILABLE and answer.detail != _ON_HOLD:
         raise SendersUnreadableError("grants-unavailable")
     return answer.allowed
 

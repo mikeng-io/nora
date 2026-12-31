@@ -1,4 +1,4 @@
-"""Transfer memberships, accounts, authority blocks and aliases atomically while retaining
+"""Transfer memberships, accounts and aliases atomically while retaining
 historical provenance. Hold the survivor as the former person retires because retirement
 cascades the former publication holds.
 """
@@ -234,7 +234,7 @@ async def consolidate_people(
     await conn.execute(sa.delete(MANAGED_IDENTITY_HOLD).where(
         MANAGED_IDENTITY_HOLD.c.person_id == former,
     ))
-    # Scoped nicknames follow the canonical person like authority blocks;
+    # Scoped nicknames follow the canonical person;
     # on a same-scope collision the survivor's own name wins.
     await conn.execute(
         pg_insert(MANAGED_SCOPED_NAME)

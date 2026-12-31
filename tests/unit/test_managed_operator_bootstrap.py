@@ -36,7 +36,7 @@ persons = ["{PERSON}"]
     bindings = FakeBindingStore()
     bindings.people[PERSON] = ManagedPerson(PERSON, PersonLifecycle.ACTIVE)
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     services = ManagedServices(
         bindings, statements, grants,
         FakeTopologySource(units={UNIT}),
@@ -51,7 +51,6 @@ persons = ["{PERSON}"]
             action, "--scope-kind", kind, "--scope-id", scope_id, "--delegatee", PERSON,
             "--policy", str(policy), "--database-url", "postgresql+asyncpg://localhost/generated",
             "--kratos-admin-url", "http://127.0.0.1:1",
-            "--keto-read-url", "http://127.0.0.1:2", "--keto-write-url", "http://127.0.0.1:3",
         ]
 
     return arguments, submit, grants
@@ -101,14 +100,15 @@ async def test_plan_submits_nothing(command, capsys):
     submit.assert_not_awaited()
 
 
-async def test_unreachable_keto_exits_3_and_reports_nothing_complete(command, capsys):
+async def test_statements_that_cannot_be_written_exit_3_and_report_nothing_complete(
+    command, capsys, monkeypatch,
+):
     arguments, submit, grants = command
-    grants.down = True
+    monkeypatch.setattr(grants.statements, "change", AsyncMock(side_effect=ConnectionError))
     assert await run(arguments("apply")) == 3
     submit.assert_awaited_once()
     captured = capsys.readouterr()
-    assert captured.out.startswith(("unavailable: ", "incomplete: "))
-    assert not captured.out.startswith("complete:")
+    assert captured.out.startswith("unavailable: ")
     assert captured.err == ""
 
 

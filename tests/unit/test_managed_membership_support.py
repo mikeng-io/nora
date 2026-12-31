@@ -27,18 +27,13 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
-from nora.people.app.managed_authority import AuthorityService
-from nora.testing.managed import FakeBindingStore, FakeTopologySource
-from nora.testing.statement_record import FakeStatementRecord
 from tests.unit.test_managed_authority import (
     PERSON,
     ROOM,
     ROOM_ADDR,
-    UNIT,
     _grant_operator,
     _op,
     _person,
-    _RebuildFails,
     _seed,
     _service,
 )
@@ -132,43 +127,3 @@ async def test_roster_departure_releases_only_its_own_holds_not_authored() -> No
         in remaining
     )
     assert (await service.check(scope=ROOM, person_id=PERSON, permit=Action.SPEAK)).allowed
-
-
-async def test_reconciliation_clears_block_after_interrupted_revoke() -> None:
-    store = FakeBindingStore()
-    statements = FakeStatementRecord()
-    grants = _RebuildFails()
-    topology = FakeTopologySource(
-        rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id}
-    )
-    service = AuthorityService(store, statements, grants, topology)
-    await _person(store, PERSON)
-    await _grant_operator(store, statements, service, Action.MANAGE_GRANTS)
-    roster = derived_from('sync:["bridge","collection-a"]')
-    await _seed(
-        statements,
-        service,
-        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()),
-        Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.ALLOW, roster),
-    )
-    grants.fail_rebuild = True
-    operation = _op(
-        "generated-interrupted-revoke",
-        "revoke_access",
-        target=Target(TargetKind.SCOPE, scope=ROOM),
-        payload=AccessChange(
-            effect=Effect.ALLOW,
-            subject=Identity(PERSON),
-            actions=frozenset({Action.VIEW}),
-        ),
-    )
-    result = await service.apply(operation)
-    assert result.status is OutcomeStatus.INCOMPLETE
-    assert (
-        await service.check(scope=ROOM, person_id=PERSON, permit=Action.VIEW)
-    ).verdict is Verdict.UNAVAILABLE
-    grants.fail_rebuild = False
-    resumed = AuthorityService(store, statements, grants, topology)
-    finished = await resumed.reconcile()
-    assert [r.operation_id for r in finished] == [operation.operation_id]
-    assert (await resumed.check(scope=ROOM, person_id=PERSON, permit=Action.VIEW)).allowed

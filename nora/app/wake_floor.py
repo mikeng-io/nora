@@ -33,6 +33,7 @@ from nora.domain.presence_circles import CircleUnavailableError
 from nora.domain.self_presence import KnownRoom, UnitRooms
 from nora.domain.transcript_history import RecordQuery
 from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.portal_records import as_heard
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.slot_keys import resolve_room
 from nora.infra.sql.presence import PresenceStore
@@ -581,7 +582,7 @@ class WakeRoomFloor:
         seed_pass_shown(hit.graph_id for row, hit in visible if hit.graph_id and not row.is_nora)
         lines = tuple(
             TranscriptLine(
-                row, room_key(room.platform, id_),
+                as_heard(row), room_key(room.platform, id_),
                 item=hit.graph_id if (
                     row.delivery_status is DeliveryStatus.SENT if row.is_nora
                     else hit.graph_id in message_claims
