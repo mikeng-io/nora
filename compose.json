@@ -1,41 +1,7 @@
 {
   "services": {
-    "redis": {
-      "image": "redis:7.4-alpine@sha256:8da19c7399dca900c6822a1cf30f9d2285585e2c4b457ff4095b0f4500054d3f",
-      "container_name": "nora-redis",
-      "mem_limit": "512m",
-      "memswap_limit": "513m",
-      "mem_reservation": "64m",
-      "restart": "unless-stopped",
-      "networks": [
-        "nora"
-      ],
-      "environment": [
-        "NORA_REDIS_PRODUCER_PASSWORD=${NORA_REDIS_PRODUCER_PASSWORD:?set NORA_REDIS_PRODUCER_PASSWORD in .env}",
-        "NORA_REDIS_CONSUMER_PASSWORD=${NORA_REDIS_CONSUMER_PASSWORD:?set NORA_REDIS_CONSUMER_PASSWORD in .env}",
-        "NORA_REDIS_INSPECTOR_PASSWORD=${NORA_REDIS_INSPECTOR_PASSWORD:?set NORA_REDIS_INSPECTOR_PASSWORD in .env}"
-      ],
-      "entrypoint": [
-        "/bin/sh",
-        "-c",
-        "umask 077 && case \"$$NORA_REDIS_PRODUCER_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_PRODUCER_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && case \"$$NORA_REDIS_CONSUMER_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_CONSUMER_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && case \"$$NORA_REDIS_INSPECTOR_PASSWORD\" in *[!A-Za-z0-9_-]*|'') echo 'nora-redis: NORA_REDIS_INSPECTOR_PASSWORD must match [A-Za-z0-9_-]+ (the generated secrets.token_urlsafe charset): it lands in a redis://user:pass@ URL and an ACL >-field' >&2; exit 1 ;; esac && printf '%s\\n' 'user default off resetpass ~* &* +@all' \"user nq-producer on >$$NORA_REDIS_PRODUCER_PASSWORD ~nq:* +xadd +set +get +eval +evalsha +script|load +xgroup|create +xinfo|groups +xpending +ping\" \"user nq-consumer on >$$NORA_REDIS_CONSUMER_PASSWORD ~nq:* +xreadgroup +xack +xautoclaim +xpending +xinfo +xrange +xgroup|create +time +ping\" \"user nq-inspector on >$$NORA_REDIS_INSPECTOR_PASSWORD ~nq:* +xinfo +xlen +xpending +xrange +xread +get +time +info +ping\" > /run/acl/users.acl &&${NORA_ADDED_AGENTS:+ { cat /data/agents/*.acl >> /run/acl/users.acl || :; } &&} chown redis:redis /run/acl/users.acl && exec docker-entrypoint.sh redis-server --aclfile /run/acl/users.acl --appendonly yes --appendfsync everysec --maxmemory-policy noeviction --no-appendfsync-on-rewrite no --dir /data"
-      ],
-      "tmpfs": [
-        "/run/acl"
-      ],
-      "volumes": [
-        "redis-data:/data"
-      ],
-      "logging": {
-        "driver": "json-file",
-        "options": {
-          "max-size": "10m",
-          "max-file": "3"
-        }
-      }
-    },
     "signal-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:ed0666eae118e0fb31cf5697dd474128448458d7d404acc95cc7b467bc16cd5d",
+      "image": "ghcr.io/mikeng-io/nora-signal-bridge@sha256:f8430ba446cb9e12e36351f6f76ff51afe9ca0d97a3ef66682f3b33516f5475d",
       "container_name": "signal-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -52,7 +18,8 @@
       "environment": [
         "XDG_DATA_HOME=/data",
         "SIGNAL_ACCOUNT=${SIGNAL_ACCOUNT:-}",
-        "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
+        "NORA_BRIDGE_INTAKE_URL=${NORA_BRIDGE_INTAKE_URL:-http://nora:9110}",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL=${SIGNAL_BRIDGE_INTAKE_CREDENTIAL:-}",
         "NORA_BRIDGE_RECOGNISER=${SIGNAL_BRIDGE_RECOGNISER:-}",
         "NORA_BRIDGE_PROJECTION_RECOGNISER=${SIGNAL_BRIDGE_PROJECTION_RECOGNISER:-}",
         "NORA_BRIDGE_OPERATOR_RECOGNISER=${SIGNAL_BRIDGE_OPERATOR_RECOGNISER:-}",
@@ -83,9 +50,6 @@
         "retries": 10,
         "start_period": "30s"
       },
-      "depends_on": [
-        "redis"
-      ],
       "logging": {
         "driver": "json-file",
         "options": {
@@ -95,7 +59,7 @@
       }
     },
     "discord-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:5f65c22d54e8f08d465fdbe5926f37294e804b719a2c7c8c826cc495df792033",
+      "image": "ghcr.io/mikeng-io/nora-discord-bridge@sha256:b56edfa334d8e1b8470a03e4ee24207c2a84e573d5bac1ab25405355b971a3c0",
       "container_name": "discord-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -111,7 +75,8 @@
       ],
       "environment": [
         "DISCORD_BOT_TOKEN=${DISCORD_BOT_TOKEN:-}",
-        "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
+        "NORA_BRIDGE_INTAKE_URL=${NORA_BRIDGE_INTAKE_URL:-http://nora:9110}",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL=${DISCORD_BRIDGE_INTAKE_CREDENTIAL:-}",
         "NORA_BRIDGE_RECOGNISER=${DISCORD_BRIDGE_RECOGNISER:-}",
         "NORA_BRIDGE_PROJECTION_RECOGNISER=${DISCORD_BRIDGE_PROJECTION_RECOGNISER:-}",
         "NORA_BRIDGE_OPERATOR_RECOGNISER=${DISCORD_BRIDGE_OPERATOR_RECOGNISER:-}",
@@ -144,9 +109,6 @@
         "start_period": "45s"
       },
       "depends_on": {
-        "redis": {
-          "condition": "service_started"
-        },
         "db": {
           "condition": "service_healthy"
         }
@@ -160,7 +122,7 @@
       }
     },
     "whatsapp-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:62a6a0df8f2fefc7c9cea3c5dd76cd141d8d3d446ce118dd82b8db471b4ecd5c",
+      "image": "ghcr.io/mikeng-io/nora-whatsapp-bridge@sha256:fe8cbc2bf5bacd8aa14d9ddabb2c67e9a2fbc782e17e589b3c929c353327c5eb",
       "container_name": "whatsapp-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -178,7 +140,8 @@
         "NORA_BRIDGE_RECOGNISER=${WHATSAPP_BRIDGE_RECOGNISER:-}",
         "NORA_BRIDGE_PROJECTION_RECOGNISER=${WHATSAPP_BRIDGE_PROJECTION_RECOGNISER:-}",
         "NORA_BRIDGE_OPERATOR_RECOGNISER=${WHATSAPP_BRIDGE_OPERATOR_RECOGNISER:-}",
-        "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
+        "NORA_BRIDGE_INTAKE_URL=${NORA_BRIDGE_INTAKE_URL:-http://nora:9110}",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL=${WHATSAPP_BRIDGE_INTAKE_CREDENTIAL:-}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
         "NORA_BRIDGE_ACCOUNT_KEY=${WHATSAPP_BRIDGE_ACCOUNT_KEY:-}",
@@ -187,9 +150,6 @@
         "DATABASE_URL=${NORA_WHATSAPP_BRIDGE_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?}@db:5432/nora}",
         "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=${OTEL_EXPORTER_OTLP_TRACES_ENDPOINT:-}",
         "OTEL_SERVICE_NAME=whatsapp-bridge"
-      ],
-      "depends_on": [
-        "redis"
       ],
       "command": [
         "node",
@@ -222,7 +182,7 @@
       }
     },
     "instagram-bridge": {
-      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:19e23b8a8cf917a55156c0a67494d964695120e98b1aabf45d2449c1612979fd",
+      "image": "ghcr.io/mikeng-io/nora-instagram-bridge@sha256:e989aa791029b9570cb5b5daccf4d5ec8d7f8aa7ebac6fca7368f453c7f4cbea",
       "container_name": "instagram-bridge",
       "restart": "unless-stopped",
       "networks": [
@@ -242,7 +202,8 @@
         "NORA_BRIDGE_PROJECTION_RECOGNISER=${INSTAGRAM_BRIDGE_PROJECTION_RECOGNISER:-}",
         "NORA_BRIDGE_OPERATOR_RECOGNISER=${INSTAGRAM_BRIDGE_OPERATOR_RECOGNISER:-}",
         "NORA_BRIDGE_TOKEN=${NORA_BRIDGE_TOKEN:?set NORA_BRIDGE_TOKEN in the host environment first}",
-        "NORA_REDIS_URL=redis://nq-producer:${NORA_REDIS_PRODUCER_PASSWORD:?}@redis:6379/0",
+        "NORA_BRIDGE_INTAKE_URL=${NORA_BRIDGE_INTAKE_URL:-http://nora:9110}",
+        "NORA_BRIDGE_INTAKE_CREDENTIAL=${INSTAGRAM_BRIDGE_INTAKE_CREDENTIAL:-}",
         "NORA_BRIDGE_API_TOKEN=${NORA_BRIDGE_API_TOKEN:-${NORA_BRIDGE_TOKEN}}",
         "NORA_BRIDGE_CORRELATION_KEY=${NORA_BRIDGE_CORRELATION_KEY:?}",
         "NORA_BRIDGE_CORRELATION_KEY_VERSION=${NORA_BRIDGE_CORRELATION_KEY_VERSION:-1}",
@@ -259,9 +220,6 @@
         "INSTAGRAM_TIMELINE_DOC_ID=${INSTAGRAM_TIMELINE_DOC_ID:-}",
         "INSTAGRAM_LIKE_DOC_ID=${INSTAGRAM_LIKE_DOC_ID:-}",
         "INSTAGRAM_UNLIKE_DOC_ID=${INSTAGRAM_UNLIKE_DOC_ID:-}"
-      ],
-      "depends_on": [
-        "redis"
       ],
       "command": [
         "--port",
@@ -292,7 +250,7 @@
       }
     },
     "bridge-projection": {
-      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:5bcf1313eaf8d70531e65ce58a373c23e8057732564fe2aab31fd76fc699e91c",
+      "image": "ghcr.io/mikeng-io/nora-bridge-projection@sha256:86c03e4d65442b6c1615eb12110e08a0422b3a19d666ce9b8e8ca5b3c180d1c7",
       "container_name": "bridge-projection",
       "restart": "unless-stopped",
       "networks": [
@@ -348,7 +306,7 @@
       "mem_limit": "3g",
       "memswap_limit": "3073m",
       "mem_reservation": "512m",
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:a3b65bfeea8c67c2ce7085217bad536bbda015411264e1e0f4717fef44a89089",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e09cdd649f30bec80c666c9e0500f5b01cc97483b7b3155c31ec1df551c8eda7",
       "container_name": "nora",
       "restart": "unless-stopped",
       "stop_grace_period": "75s",
@@ -401,7 +359,10 @@
         "INSTAGRAM_BRIDGE_CREDENTIAL=${INSTAGRAM_BRIDGE_CREDENTIAL:-}",
         "SOCIAL_BRIDGE_CREDENTIAL=${SOCIAL_BRIDGE_CREDENTIAL:-}",
         "NORA_OPERATOR_TOKEN=${NORA_OPERATOR_TOKEN:-}",
-        "NORA_REDIS_URL=redis://nq-consumer:${NORA_REDIS_CONSUMER_PASSWORD:?}@redis:6379/0",
+        "SIGNAL_BRIDGE_INTAKE_RECOGNISER=${SIGNAL_BRIDGE_INTAKE_RECOGNISER:-}",
+        "DISCORD_BRIDGE_INTAKE_RECOGNISER=${DISCORD_BRIDGE_INTAKE_RECOGNISER:-}",
+        "WHATSAPP_BRIDGE_INTAKE_RECOGNISER=${WHATSAPP_BRIDGE_INTAKE_RECOGNISER:-}",
+        "INSTAGRAM_BRIDGE_INTAKE_RECOGNISER=${INSTAGRAM_BRIDGE_INTAKE_RECOGNISER:-}",
         "DATABASE_URL=${NORA_MAIN_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}",
         "LANGFUSE_OTLP_HEADERS=${LANGFUSE_OTLP_HEADERS:-}",
         "SENTRY_DSN=${SENTRY_DSN:-}",
@@ -450,7 +411,7 @@
       }
     },
     "http-egress": {
-      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:ed13f0753e34c4c6e407a0c8cf2db05cec45709b2588d32ec03f8f2fcf2ae0e2",
+      "image": "ghcr.io/mikeng-io/nora-http-egress@sha256:0b47f5eb50d400c431dda534252e84775d4f918a21a2439e0882633efd0e4571",
       "restart": "unless-stopped",
       "networks": [
         "nora",
@@ -468,7 +429,7 @@
       "mem_limit": "256m"
     },
     "presence": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:a3b65bfeea8c67c2ce7085217bad536bbda015411264e1e0f4717fef44a89089",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e09cdd649f30bec80c666c9e0500f5b01cc97483b7b3155c31ec1df551c8eda7",
       "container_name": "presence",
       "mem_limit": "512m",
       "memswap_limit": "513m",
@@ -524,7 +485,7 @@
       }
     },
     "analytics": {
-      "image": "ghcr.io/mikeng-io/nora-nora@sha256:a3b65bfeea8c67c2ce7085217bad536bbda015411264e1e0f4717fef44a89089",
+      "image": "ghcr.io/mikeng-io/nora-nora@sha256:e09cdd649f30bec80c666c9e0500f5b01cc97483b7b3155c31ec1df551c8eda7",
       "container_name": "analytics",
       "restart": "unless-stopped",
       "entrypoint": [
@@ -1023,7 +984,6 @@
     }
   },
   "volumes": {
-    "redis-data": null,
     "bridge-projection": null,
     "db-data": null,
     "rustfs-data": null,
@@ -1034,7 +994,7 @@
   "x-nora-portal": {
     "services": {
       "public-door": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:a3b65bfeea8c67c2ce7085217bad536bbda015411264e1e0f4717fef44a89089",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:e09cdd649f30bec80c666c9e0500f5b01cc97483b7b3155c31ec1df551c8eda7",
         "container_name": "nora-public-door",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1117,7 +1077,7 @@
         }
       },
       "portal": {
-        "image": "ghcr.io/mikeng-io/nora-portal@sha256:9dd0ac279518fbaa1235f9824a737a055df2daf7aa4568b341c34e53607e3edd",
+        "image": "ghcr.io/mikeng-io/nora-portal@sha256:58cff9a11fe2e8d2bb88f75d5c5e70de82bbdfe1e921c2c43ecd3785fa4d80ee",
         "container_name": "nora-portal",
         "labels": {
           "io.nora.release.portal": "true"
@@ -1221,7 +1181,7 @@
   "x-nora-live-call": {
     "services": {
       "call-host": {
-        "image": "ghcr.io/mikeng-io/nora-nora@sha256:a3b65bfeea8c67c2ce7085217bad536bbda015411264e1e0f4717fef44a89089",
+        "image": "ghcr.io/mikeng-io/nora-nora@sha256:e09cdd649f30bec80c666c9e0500f5b01cc97483b7b3155c31ec1df551c8eda7",
         "container_name": "nora-call-host",
         "labels": {
           "io.nora.release.live-call": "true"
