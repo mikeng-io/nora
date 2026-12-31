@@ -232,6 +232,24 @@ async def test_a_closed_message_of_another_room_takes_no_place_in_a_search(unit,
     assert "ninety" in str(found.rows[0].content) and await room.shown(row)
 
 
+async def test_a_closed_talk_of_another_room_takes_no_place_among_the_talks_with_a_word(
+        unit, monkeypatch):
+    room = Room(unit)
+    await room.says(content="The cedar lantern costs ninety")
+    for day in range(1, 5):  # What is typed in it may be told; the talk with its picture may not.
+        await room.says(minute=day * 1440, content="The cedar lantern")
+        await room.says(minute=day * 1440 + 1, content="", **PICTURE)
+    monkeypatch.setattr(query_engine_matches, "LEXICAL_SCOPE_ROWS", 2)
+    tell_across_rooms(unit)
+    now = datetime.now(UTC)
+    found = await unit.service().search(
+        WIDER, RetrievalAnchors(kind="exchange", exact_terms=("cedar",)),
+        replace(BOUNDS, until=now), concerns=frozenset(), as_of=None, already_shown=frozenset(),
+        now=now)
+    assert (found.status, found.match_count) == ("ok", 1), found
+    assert "ninety" in str(found.rows[0].content)
+
+
 async def test_a_limit_that_a_message_has_already_is_kept_by_it_and_its_talk(unit):
     room = Room(unit)
     row = await room.says(content="The cedar draft")
