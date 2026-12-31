@@ -193,7 +193,7 @@ async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
             result = await part.lexical(term)
         assert "measure-lexical" in result.ids, result
         if real_unit_growth:
-            assert result.cause == "lexical_breadth", result
+            assert "lexical_breadth" in result.reasons, result
 
     async def walk():
         async with adapter.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as part:
@@ -208,7 +208,7 @@ async def _timed_keyed_reads(scenario, *, cut, real_unit_growth=False):
         async with adapter.open_retrieval(READ, frozenset(), None, bounds, NOW) as part:
             await part.resolve_exact_seeds(("measure-head",))
             result = await part.fresh_items({"measure-head": 0})
-        assert result.outside_window and not result.links
+        assert "time_window" in result.reasons and not result.links
 
     async def load():
         async with adapter.open_retrieval(READ, frozenset(), None, BOUNDS, NOW) as part:

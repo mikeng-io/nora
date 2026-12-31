@@ -285,7 +285,7 @@ async def _time_recall_set(retrieval, queries, bounds):
         started = perf_counter()
         result = await time_retrieval_vector(retrieval, vector, bounds)
         elapsed.append(1000 * (perf_counter() - started))
-        assert result.ids and not result.outside_window, result
+        assert result.ids and "time_window" not in result.reasons, result
     return elapsed
 
 

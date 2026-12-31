@@ -113,7 +113,7 @@ async def test_lexical_seed_returns_admitted_oracle(scenario, case, fill, record
         assert result.stop is not None and result.stop.bound == "breadth"
         # Her search tool looks as far, and says so too.
         found = await specs(scenario)["graph_search"](query=query)
-        assert found["status"] == "partial" and "reached a bound" in found["note"], found
+        assert (found["status"], found["limit"]) == ("ok", "lexical_breadth"), found
 
 
 async def test_lexical_unscoped_above_budget_is_unavailable(scenario):

@@ -73,7 +73,7 @@ async def test_standing_groups_show_the_room_position(scenario) -> None:
     assert [entry.row.graph_id for entry in view.settled] == ["settled"]
     (entry,) = view.situation
     assert (entry.row.graph_id, entry.age, entry.items_since) == ("situation", NOW - AT, 1)
-    assert (view.status, view.limits) == ("partial", ("depth",))
+    assert (view.status, view.limits) == ("ok", ("depth",))
 
 
 async def test_child_nests_under_its_parent(scenario) -> None:
@@ -349,11 +349,11 @@ async def test_selected_edges_scale_with_rows_without_expanding_the_walk(scenari
         assert sum(len(row.references) for row in rows) == 40
         assert all(not ref.withheld for row in rows for ref in row.references)
         neighbours = await graph.walk_frontier(("hub",), frozenset(keys))
-        assert neighbours["hub"].cause == "edges_limit"
+        assert neighbours["hub"].reasons == ("edges_limit",)
         assert neighbours["hub"].ids
 
 
-async def test_settled_rows_report_a_partial_edge_load(scenario):
+async def test_settled_rows_say_that_there_are_more_edges(scenario):
     await intention(scenario, "settled", state="ended", ending="achieved", ended_at=AT)
     await intention(scenario, "other", state="ended", ending="achieved", ended_at=AT)
     await scenario.claim("denied", exposure="operator")
@@ -369,11 +369,11 @@ async def test_settled_rows_report_a_partial_edge_load(scenario):
         RetrievalAnchors(include_settled=True), RoomFacts("signal", frozenset({ROOM}), UNIT, None),
         ROOM_KEY, {}, frozenset(), frozenset(), (), (), {}, whole_unit=True,
     )
-    for limit, status, cause in ((30, "ok", None), (16, "partial", "edges_limit")):
+    for limit, limits in ((30, ()), (16, ("edges_limit",))):
         result = await service.retrieve(READ, seeds.anchors, replace(BOUNDS, rows=limit), now=NOW)
-        assert (result.status, result.cause) == (status, cause)
+        assert (result.status, result.cause, result.limits) == ("ok", None, limits)
         row = next(row for row in result.rows if row.graph_id == "settled")
-        assert (len(row.references) < 33) == (status == "partial")
+        assert (len(row.references) < 33) == bool(limits)
         (block,), shown = _presentation_order(
             replace(declaration("wake"), presentations=("intentions_and_situations",)), seeds,
             result, (), NOW, claims=RetrievalResult("ok", result.bounds),
@@ -383,9 +383,7 @@ async def test_settled_rows_report_a_partial_edge_load(scenario):
         body = str(block.body)
         assert "denied" not in body
         assert "other" in shown and "settled" in shown
-        assert body.count("Graph read is partial: edges_limit.") == int(cause is not None)
-        assert dict(block.attrs).get("status", "ok") == status
-        assert dict(block.attrs).get("cause") == cause
+        assert block.attrs == ((("limit", "edges_limit"),) if limits else ())
 
 
 async def test_withheld_and_tombstoned_rows_do_not_fill_the_settled_slots(scenario):

@@ -244,12 +244,13 @@ COGNITION_COUNTERS: tuple[tuple[str, str, tuple[str, ...]], ...] = (
     (
         "nora_cognition_assembly_total",
         "Cognitive Graph pass context assemblies by pass_name and status "
-        "(ok / partial / unavailable).",
+        "(ok / partial, where something was not read / unavailable).",
         ("pass_name", "status"),
     ),
     (
         "nora_cognition_query_total",
-        "Cognitive Graph scoped retrievals by status (ok / nothing_found / partial / unavailable).",
+        "Cognitive Graph scoped retrievals by status (ok, also where there is more than fits / "
+        "nothing_found / partial, where something was not read / unavailable).",
         ("status",),
     ),
     (

@@ -55,7 +55,7 @@ class ReviewAnchors:
     evidence: tuple[tuple[str, str], ...]
     cursor: ReviewCursor | None
     since: datetime | None
-    partial: str | None = None
+    partial: tuple[str, ...] = ()
 
 
 async def review_anchors(
@@ -119,7 +119,7 @@ async def _review_page(
     evidence: list[tuple[str, str]] = []
     cursor = None
     since = None
-    partial = "review_target_bound" if incomplete else None
+    partial = ["review_target_bound"] if incomplete else []
     for target in chosen:
         id_ = target.graph_id
         raw_end = (target.image or {}).get("window_end")
@@ -131,13 +131,10 @@ async def _review_page(
             ids = await lesson_evidence_ids(read._conn, read.unit, id_, now)
             found = await read.open_rows(ids, projection="structure")
             fact_cap = 1 + _LESSON_VERDICT_CAP
-        if found.status == "unavailable":
-            partial = partial or found.cause
-        elif found.stop is not None:
-            partial = partial or f"{found.stop.operation}_{found.stop.bound}"
+        partial.extend(filter(None, (found.cause, found.stop.cause if found.stop else None)))
         covering = found.values[:fact_cap]
         since = min(since or now, *(row.event_time or now for row in (target, *covering)))
         due.append(id_)
         evidence.extend((row.graph_id, id_) for row in covering)
         cursor = ReviewCursor(priority[id_])
-    return ReviewAnchors(tuple(due), tuple(evidence), cursor, since, partial)
+    return ReviewAnchors(tuple(due), tuple(evidence), cursor, since, tuple(partial))

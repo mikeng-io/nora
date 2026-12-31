@@ -28,7 +28,7 @@ A read is one engine session whose operations share one snapshot.
 |---|---|
 | **read context** | the authority, the scope it allows, the time domain and the work budget |
 | **operations** | open rows by id; follow edges by endpoint, type and time; search text and vectors; look up keys and ranges, test existence and count or aggregate over an indexed range of a kind's, item source's or aggregate family's table; trace a row's revisions and merges; open history as of a system time or over a system-time range; page a declared job's range by cursor |
-| **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), partial (naming the operation and bound that stopped it) or unavailable |
+| **answer** | rows, a count or aggregate, an existence result or a page, with a status: ok (possibly empty, which a tool reports as nothing found), unavailable, or the operation and bound that stopped it ([what that means](#more-is-not-unread)) |
 
 Each operation runs on its own indexed path ([storage](storage.md#access)).
 
@@ -129,7 +129,7 @@ revisions or sources unrelated to the request.
 
   Lexical search ranks a scope exactly when it can examine the scope within
   the read's budget. Otherwise it ranks the newest part of the scope it can
-  examine and answers partial. An exact-term scan is the lexical search over
+  examine and says so. An exact-term scan is the lexical search over
   the whole scope that decides a read's [coverage](retrieval.md#rules).
 
   Vector search orders a scope exactly by the indexed vector prefix when it
@@ -145,10 +145,21 @@ revisions or sources unrelated to the request.
 
 - Every operation runs under its own work bound. Except for vector ranking's
   unfilled slots (above), candidates left unexamined when a bound is reached
-  make the answer partial, never a silent omission and
-  never a scan of the unit. A count stopped by its bound is partial and a lower
+  are said, never a silent omission and
+  never a scan of the unit. A count stopped by its bound is a lower
   bound, never an exact-looking number.
 - A read's content is serialised only for the rows it selects.
+
+### More is not unread
+
+Why a read ended is one of two things, and one list in code says which. Both are told where both hold.
+
+- **There is more than fits.** A bound was reached; what is given is right. The read is ok and names its limit.
+- **Something was not read** that should have been: a failed statement, time that ran out, a source that is away, a row nobody could
+  look up or follow to its current version. The read is partial and names the cause, or unavailable where nothing can be trusted.
+  A reason that is not on the list counts here.
+- Where a bound makes an answer wrong and not only short, it is no mere limit: a count says *at least*, and *nothing found* is said
+  only where all was looked through.
 
 ## Past time
 

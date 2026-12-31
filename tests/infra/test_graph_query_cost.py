@@ -515,7 +515,7 @@ async def test_vector_model_transition_counts_only_the_query_model(scenario, rec
     result = await service.retrieve(
         READ, RetrievalAnchors(query=term), BOUNDS, now=REVIEW_PROBE_NOW,
     )
-    assert result.status == "partial", result
+    assert result.status == "ok" and "vector_candidates" in result.limits, result
     assert "old-model-text" in {row.graph_id for row in result.rows}, result
     async with store.open_audience(
         READ, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), GraphReadBudget(20, 128, 4, 20, 1, 12),

@@ -2,23 +2,24 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar, get_args
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.sent import SentKind
 from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.member_scope import MemberScope
-from nora.memory.domain.retrieval import ReadingRoom
 
 if TYPE_CHECKING:
     from nora.memory.domain.holdings import Window
+    from nora.memory.domain.retrieval import ReadingRoom
 
 ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
+#: `partial` is one operation that names its `stop`; `told_apart` says what that means to a reader.
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
 ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
@@ -99,6 +100,32 @@ class GraphStop:
     @property
     def cause(self) -> str:
         return f"{self.operation}_{'limit' if self.operation == self.bound else self.bound}"
+
+
+#: Why a read can end where there is more than fits: what it gives is right as far as it goes. Any
+#: other reason is something that should have been looked at and was not, or was not to the end.
+LIMITS = frozenset({
+    "rows", "depth", "fan_out", "time_window",
+    # A block's own places, and what a pass is told to start from.
+    "claims_rows", "profile_evidence_limit", "standing_limit",
+    "anchor_secondary_bound", "anchor_links_bound", "review_target_bound",
+    # Where an operation stopped. Past the revisions it may follow, nobody knows which one stands.
+    *(GraphStop(operation, bound).cause for operation in get_args(ReadOperation)
+      for bound in get_args(ReadBound) if bound not in ("revision_hops", "time")),
+})
+
+
+def told_apart(reasons: Iterable[str | None]) -> tuple[tuple[str, ...], str | None]:
+    """Of the reasons why a read ended: its limits, and all that was not read."""
+    given = dict.fromkeys(one for told in reasons if told for one in told.split(", "))
+    return (tuple(one for one in given if one in LIMITS),
+            ", ".join(one for one in given if one not in LIMITS) or None)
+
+
+def ending_note(limits: Iterable[str], cause: str | None) -> str:
+    """How a read ended, in the same words wherever the model reads one."""
+    more, unread = ", ".join(limits), cause and f"Not all of this could be read ({cause})."
+    return " ".join(filter(None, (more and f"There is more than is shown ({more}).", unread)))
 
 
 _Row = TypeVar("_Row")

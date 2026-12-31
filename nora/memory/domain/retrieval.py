@@ -13,11 +13,11 @@ from nora.domain.lineage import Lineage, LiveRoom, RenderRoom
 from nora.memory.domain.events import EventPlace, PartOfDay
 from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
+from nora.memory.domain.query_engine import told_apart
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
 
 OccurrenceDelivery = tuple[datetime, Literal["sent", "not sent"]]
 RetrievalStatus = Literal["ok", "partial", "nothing_found", "unavailable"]
-RetrievalLimit = Literal["rows", "depth", "fan_out", "time_window"]
 RETRIEVAL_TIMEOUT_SECONDS = 12.0
 
 
@@ -258,8 +258,8 @@ class RetrievedRow:
         return (*own, *references, *(key for key, _ in self.came_of if key))
 
 
-def edge_cause(rows: Iterable[RetrievedRow]) -> str | None:
-    return next((row.edge_cause for row in rows if row.edge_cause), None)
+def edge_causes(rows: Iterable[RetrievedRow]) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(row.edge_cause for row in rows if row.edge_cause))
 
 
 @dataclass(frozen=True, slots=True)
@@ -267,7 +267,7 @@ class RetrievalResult:
     status: RetrievalStatus
     bounds: RetrievalBounds
     rows: tuple[RetrievedRow, ...] = ()
-    limits: tuple[RetrievalLimit, ...] = ()
+    limits: tuple[str, ...] = ()
     cause: str | None = None
     new_count: int = 0
     match_count: int | None = None
@@ -285,24 +285,31 @@ class RetrievalResult:
 
     def of_share(self, share: ClaimShare) -> RetrievalResult:
         """This claim read as the block showing `share` reports it."""
-        if share not in self.cut or self.status == "unavailable":
+        return self.ended_by("claims_rows") if share in self.cut else self
+
+    def ended_by(self, *reasons: str | None) -> RetrievalResult:
+        """This read when it also ended for `reasons`. Where it is merely full it stays ok; that it
+        found nothing is told only where it looked through everything."""
+        if self.status == "unavailable":
             return self
-        return replace(self, status="partial", cause=self.cause or "claims_rows")
+        limits, cause = told_apart((*self.limits, self.cause, *reasons))
+        short = cause or (limits and not self.rows)
+        return replace(self, limits=limits, cause=cause, status=(
+            "partial" if short else "ok" if self.rows else "nothing_found"))
 
 
 @dataclass(frozen=True, slots=True)
 class Candidates:
     ids: tuple[str, ...] = ()
-    outside_window: bool = False
-    cause: str | None = None
+    #: Why these are not all, as `told_apart` takes them.
+    reasons: tuple[str, ...] = ()
     cut: frozenset[ClaimShare] = frozenset()
 
 
 @dataclass(frozen=True, slots=True)
 class FreshCandidates:
     links: tuple[tuple[str, str], ...] = ()
-    outside_window: bool = False
-    cause: str | None = None
+    reasons: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

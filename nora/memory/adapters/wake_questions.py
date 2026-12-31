@@ -109,16 +109,12 @@ class SqlWakeQuestions:
                 start = asyncio.get_running_loop().time()
         # What is found takes the places of what the walk reached last; nothing found takes none.
         far = {row.graph_id for row in walked[free - len(got.rows):]}
-        limits = (*base.limits, *(("rows",) if far else ()), *(("depth",) if got.rows else ()))
         return replace(
             base, rows=(*(row for row in base.rows if row.graph_id not in far), *got.rows),
-            status="partial" if got.cause or limits else base.status,
-            limits=tuple(dict.fromkeys(limits)),
-            cause=", ".join(filter(None, (base.cause, got.cause))) or None,
             new_count=base.new_count - len(far) + len(got.rows),
             # None there are is told only where everything was looked at.
-            entities=got.things or (None if got.cause else ()),
-        )
+            entities=got.things or (None if got.causes else ()),
+        ).ended_by("rows" if far else None, "depth" if got.rows else None, *got.causes)
 
 
 @dataclass(slots=True)
@@ -143,19 +139,16 @@ class _Asked:
     #: All that is missing: what one part lost says nothing of the others.
     causes: dict[str, None] = field(default_factory=dict)
 
-    @property
-    def cause(self) -> str | None:
-        return ", ".join(self.causes) or None
-
     def missed(self, how: str = "unread") -> None:
         self.causes[f"{self.part}_{how}"] = None
 
     def take(self, found: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
-        """The rows of a read, and in the cause that it could not read all it was to read."""
-        # That a search for the nearest finds more than it brings is no lack.
-        if found.status == "unavailable" or (
-                found.stop and found.stop.operation not in ("lexical", "vector")):
+        """The rows of a read, and among the causes why they are not all it was to read."""
+        if found.status == "unavailable":
             self.missed()
+        # That a search for the nearest finds more than it brings is no lack.
+        elif found.stop and found.stop.operation not in ("lexical", "vector"):
+            self.causes[found.stop.cause] = None
         return found.values
 
     async def questions(self, read: SqlGraphRead) -> None:
@@ -168,8 +161,10 @@ class _Asked:
                 talks.values(),
                 (row for row in rows if row.source in ("media_item", "social_item")))
             for row in sorted(part, key=_newest, reverse=True)))
-        if len(talks) < len(messages) or len(asking) > MAX_QUESTIONS:
+        if len(talks) < len(messages):
             self.missed()
+        if len(asking) > MAX_QUESTIONS:
+            self.causes["rows"] = None
         self.known.update(asking)
         self.lists = {key: [] for key in asking[:MAX_QUESTIONS]}
         self.texts = self.take(await read.open_rows(tuple(self.lists)))

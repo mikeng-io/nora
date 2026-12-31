@@ -418,7 +418,8 @@ async def measure_retrieval_vector(
         read_status, = observed
         if compare_confirmation:
             await assert_vector_confirmation_equal(graph._read, read_status, vector, graph._model)
-        return {"ids": result.ids, "cause": result.cause, "outside": result.outside_window,
+        return {"ids": result.ids, "cause": next(
+                    (why for why in result.reasons if why != "time_window"), None),
                 "status": read_status.status,
                 **await _measure_vector_plan(graph._read, statements)}
 

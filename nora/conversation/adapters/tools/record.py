@@ -27,7 +27,7 @@ from nora.domain.media import TranscriptKind
 from nora.domain.observation_render import SourceEvent
 from nora.domain.observations import SourceScope
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import note_beside, note_sources, remember_tool_words
+from nora.memory import ending_note, note_beside, note_sources, remember_tool_words
 from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.tools")
@@ -170,7 +170,7 @@ async def _transcript_search__query(c):
             )
         elif status == "partial":
             note = (
-                "The history scan reached its bound, so this is only part of the record. "
+                "The record could not be looked through to its end, so this is only part of it. "
                 "Say what you found or couldn't check, never that nobody said it."
             )
         elif status == "nothing_found":
@@ -179,7 +179,7 @@ async def _transcript_search__query(c):
                 "them in anyone's mouth; say you did not find them, not that they were never said."
             )
         else:
-            note = None
+            note = ending_note((result["limit"],), None) if result.get("limit") else None
         payload = {"status": status, **asked}
         if hits:
             payload["said_by"] = hits

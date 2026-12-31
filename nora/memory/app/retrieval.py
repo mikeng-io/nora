@@ -17,12 +17,11 @@ from nora.memory.domain.retrieval import (
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
-    RetrievalLimit,
     RetrievalReader,
     RetrievalResult,
     RetrievalUnavailableError,
     ScopedGraph,
-    edge_cause,
+    edge_causes,
 )
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import annotate, span
@@ -36,8 +35,8 @@ _RANK_OFFSET = 60
 class _Walk:
     bounds: RetrievalBounds
     distances: dict[str, int] = field(default_factory=dict)
-    limits: dict[RetrievalLimit, None] = field(default_factory=dict)
-    cause: str | None = None
+    #: Why there may be more than it has, each once.
+    reasons: dict[str, None] = field(default_factory=dict)
     #: What is found shares its places with what links lead to.
     shares: bool = False
     waiting: list[tuple[Candidates, int]] = field(default_factory=list)
@@ -50,17 +49,14 @@ class _Walk:
         if share := share and self.shares:
             self.waiting.append((candidates, distance))
             places = (places + len(self.distances) + 1) // 2
-        if candidates.cause is not None:
-            self.cause = candidates.cause
-        if candidates.outside_window:
-            self.limits["time_window"] = None
+        self.reasons.update(dict.fromkeys(candidates.reasons))
         added = []
         for graph_id in candidates.ids:
             if graph_id in self.distances:
                 continue
             if len(self.distances) == places:
                 if not share:
-                    self.limits["rows"] = None
+                    self.reasons["rows"] = None
                 break
             self.distances[graph_id] = distance
             added.append(graph_id)
@@ -74,16 +70,13 @@ class _Walk:
             neighbours_by_anchor = await graph.walk_frontier(frontier, frozenset(self.distances))
             for graph_id in frontier:
                 neighbours = neighbours_by_anchor.get(graph_id, Candidates())
-                if neighbours.cause is not None:
-                    self.cause = neighbours.cause
-                if neighbours.outside_window:
-                    self.limits["time_window"] = None
+                self.reasons.update(dict.fromkeys(neighbours.reasons))
                 if depth == self.bounds.depth:
                     if neighbours.ids:
-                        self.limits["depth"] = None
+                        self.reasons["depth"] = None
                     continue
                 if len(neighbours.ids) > self.bounds.fan_out:
-                    self.limits["fan_out"] = None
+                    self.reasons["fan_out"] = None
                 links.append(Candidates(neighbours.ids[:self.bounds.fan_out]))
                 if not self.shares:
                     following.extend(self.collect(links[-1], depth + 1))
@@ -179,31 +172,26 @@ class RetrievalService:
             ):
                 if claim_subjects:
                     claims = await _load_claims(graph, claim_subjects, bounds)
-                degraded = await self._seed(graph, anchors, walk, query)
+                await self._seed(graph, anchors, walk, query)
                 settled = await graph.recent_settled() if anchors.include_settled else Candidates()
                 deeds = await graph.recent_deeds() if anchors.include_settled else Candidates()
-                walk.cause = walk.cause or settled.cause or deeds.cause or graph.left_out
+                walk.reasons.update(dict.fromkeys((*settled.reasons, *deeds.reasons)))
                 if not walk.distances and not settled.ids and not deeds.ids:
-                    return RetrievalResult(
-                        "partial" if walk.limits or walk.cause else "nothing_found", bounds,
-                        limits=tuple(walk.limits), cause=walk.cause, claims=claims,
-                    )
+                    return RetrievalResult("nothing_found", bounds, claims=claims).ended_by(
+                        *walk.reasons, graph.left_out)
                 await walk.expand(graph, tuple(walk.distances))
                 fresh = await graph.fresh_items(walk.distances)
                 for graph_id, claim_id in fresh.links:
                     distance = walk.distances[claim_id] + 1
                     if distance > bounds.depth:
-                        walk.limits["depth"] = None
+                        walk.reasons["depth"] = None
                     else:
                         walk.collect(Candidates((graph_id,)), distance)
-                if fresh.cause is not None:
-                    walk.cause = fresh.cause
-                if fresh.outside_window:
-                    walk.limits["time_window"] = None
+                walk.reasons.update(dict.fromkeys(fresh.reasons))
                 for graph_id in (*settled.ids, *deeds.ids):
                     walk.distances.setdefault(graph_id, 0)
                 rows = await graph.load(walk.distances, already_shown)
-                walk.cause = walk.cause or graph.left_out
+                left_out = graph.left_out
         except RetrievalUnavailableError as exc:
             return RetrievalResult("unavailable", bounds, cause=str(exc), claims=claims)
         if any(row.unavailable for row in rows):
@@ -212,16 +200,12 @@ class RetrievalService:
                 new_count=sum(not row.already_shown for row in rows), claims=claims,
             )
         if any(row.items_since_cause == "items_since_unavailable" for row in rows):
-            degraded = "items_since_unavailable"
-        elif any("published_occurrences" in row.close_when
-                 and row.close_when["published_occurrences"] is None for row in rows):
-            degraded = "occurrences_unavailable"
-        degraded = degraded or walk.cause or edge_cause(rows)
+            walk.reasons["items_since_unavailable"] = None
+        if any(row.close_when.get("published_occurrences", 0) is None for row in rows):
+            walk.reasons["occurrences_unavailable"] = None
         return RetrievalResult(
-            "partial" if degraded or walk.limits else "ok",
-            bounds, rows, tuple(walk.limits), degraded,
-            sum(not row.already_shown for row in rows), claims=claims,
-        )
+            "ok", bounds, rows, new_count=sum(not row.already_shown for row in rows), claims=claims,
+        ).ended_by(*walk.reasons, left_out, *edge_causes(rows))
 
     async def search(
         self, room: ReadingRoom, request: RetrievalAnchors, bounds: RetrievalBounds,
@@ -262,23 +246,21 @@ class RetrievalService:
         coverage: Literal["complete", "partial"] | None = None
         if matches.exact_count is not None:
             coverage = "complete" if matches.exact_complete else "partial"
-        cause = ("aggregate_input_revoked" if matches.unavailable_inputs else
-                 edge_cause(rows) or (fresh.cause if fresh else None) or left_out
-                 or matches.cause)
-        partial = (
-            coverage == "partial" or matches.filtered_overflow or cause is not None
-            or bool(walk.limits) or bool(fresh and fresh.outside_window)
-        )
-        if matches.filtered_overflow:
-            walk.limits["rows"] = None
         return RetrievalResult(
-            "partial" if partial else "ok" if rows else "nothing_found",
-            bounds, rows, tuple(walk.limits), cause,
+            "ok", bounds, rows,
             new_count=sum(not row.already_shown for row in rows),
             match_count=matches.exact_count if matches.count_complete else None,
             match_count_at_least=matches.exact_count if not matches.count_complete else None,
             coverage=coverage,
             raw_fallback=matches.raw_fallback, near=frozenset(near),
+        ).ended_by(
+            "aggregate_input_revoked" if matches.unavailable_inputs else None,
+            *edge_causes(rows), *walk.reasons, *(fresh.reasons if fresh else ()), left_out,
+            matches.cause,
+            # What was counted to its end is only more than fits; otherwise the count may be wrong.
+            None if coverage != "partial" else "rows" if matches.count_complete
+            else None if left_out else "exact_scan_unfinished",
+            "rows" if matches.filtered_overflow else None,
         )
 
     async def read_claims(
@@ -294,20 +276,21 @@ class RetrievalService:
     async def _seed(
         self, graph: ScopedGraph, anchors: RetrievalAnchors, walk: _Walk,
         asked: AskedQuery,
-    ) -> str | None:
+    ) -> None:
         ids = (*anchors.graph_ids, *(h.removeprefix("graph:") for h in anchors.handles
                                      if h.startswith("graph:")))
         if ids:
             walk.collect(await graph.resolve_exact_seeds(ids), 0)
         query = anchors.query.strip()
         if not query:
-            return None
+            return
         try:
             by_words = await graph.lexical(query)
         except RetrievalUnavailableError as exc:
             if not walk.distances:
                 raise
-            return str(exc)
+            walk.reasons[str(exc)] = None
+            return
         try:
             if asked.vector is None:
                 raise RetrievalUnavailableError("query_embedder_unavailable")
@@ -320,9 +303,9 @@ class RetrievalService:
             walk.collect(by_words, 0, share=True)
             if not walk.distances:
                 raise RetrievalUnavailableError("query_embedding_failed") from exc
-            return "query_embedding_failed"
+            walk.reasons["query_embedding_failed"] = None
+            return
         walk.collect(fused(by_words, await graph.vector(vector)), 0, share=True)
-        return None
 
 
 def fused(*searches: Candidates) -> Candidates:
@@ -333,8 +316,7 @@ def fused(*searches: Candidates) -> Candidates:
             scores[graph_id] = scores.get(graph_id, 0.0) + 1 / (_RANK_OFFSET + rank)
     return Candidates(
         tuple(sorted(scores, key=lambda graph_id: -scores[graph_id])),
-        any(found.outside_window for found in searches),
-        next((found.cause for found in reversed(searches) if found.cause is not None), None),
+        tuple(dict.fromkeys(reason for found in searches for reason in found.reasons)),
     )
 
 
@@ -358,15 +340,14 @@ async def _load_claims(
         for cite in row.evidence if not cite.deleted_source
     ))
     keys = dict.fromkeys(evidence_ids[:bounds.rows], 2)
-    cause = claims.cause or ("profile_evidence_limit" if len(evidence_ids) > bounds.rows else None)
     try:
         evidence = await graph.load(keys, frozenset()) if keys else ()
     except RetrievalUnavailableError as exc:
-        return RetrievalResult("partial", bounds, rows, cause=str(exc), new_count=len(rows),
-                               cut=claims.cut)
-    cause = cause or edge_cause(rows) or edge_cause(evidence)
+        return RetrievalResult("ok", bounds, rows, new_count=len(rows), cut=claims.cut).ended_by(
+            str(exc))
     return RetrievalResult(
-        "partial" if cause else "ok" if rows else "nothing_found",
-        bounds, (*rows, *(row for row in evidence if row.kind == "item")),
-        cause=cause, new_count=len(rows), cut=claims.cut,
-    )
+        "ok", bounds, (*rows, *(row for row in evidence if row.kind == "item")),
+        new_count=len(rows), cut=claims.cut,
+    ).ended_by(
+        *claims.reasons, "profile_evidence_limit" if len(evidence_ids) > bounds.rows else None,
+        *edge_causes((*rows, *evidence)))

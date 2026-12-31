@@ -72,6 +72,17 @@ def test_graph_blocks_render_retrieval_status(status) -> None:
         assert all(not "".join(element.itertext()).strip() for element in elements)
 
 
+def test_a_full_block_names_its_limit_and_an_empty_one_is_not_called_empty_for_it() -> None:
+    blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
+    full = RetrievalResult("nothing_found", BOUNDS, (CLAIM,)).ended_by("rows")
+    assert blocks.related_block(full, full.rows).attrs == (("limit", "rows"),)
+    # The read has rows, and none of them is for this block.
+    assert blocks.lessons_block(full, ()).attrs == (("status", "partial"), ("limit", "rows"))
+    whole = RetrievalResult("ok", BOUNDS, (CLAIM,))
+    assert blocks.related_block(whole, whole.rows).attrs == ()
+    assert blocks.lessons_block(whole, ()).attrs == (("status", "empty"),)
+
+
 def test_live_standing_keeps_status_without_a_redundant_description() -> None:
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     block, _shown = blocks.standing_block(

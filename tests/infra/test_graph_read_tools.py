@@ -243,7 +243,7 @@ async def test_reflection_delivers_whole_rows_and_only_those_rows_are_citable(sc
         payload = json.dumps(result, ensure_ascii=False)
         result = json.loads(payload)
         assert len(payload) <= MAX_MEMORY_RESULT_CHARS
-        assert result["status"] == "partial"
+        assert result["status"] == "ok"
         assert "Narrow" in result["note"]
         total = len(items) + (verb == "graph_read")
         assert result["rows_omitted"] == total - len(result["keys"]) > 0
@@ -279,8 +279,8 @@ async def test_read_returns_neighbours_only_up_to_the_requested_depth(scenario):
     await write_edge(scenario, "claim:base", "item:support", "cites")
     read = specs(scenario)["graph_read"]
     shallow = await read("claim:base", depth=0)
-    assert shallow["status"] == "partial"
-    assert "depth" in shallow["note"]
+    assert (shallow["status"], shallow["limit"]) == ("ok", "depth")
+    assert "There is more than is shown (depth)." in shallow["note"]
     assert shallow["keys"] == [["claim", "claim:base"]]
     wide = await read("claim:base", depth=1)
     assert ["item", "item:support"] in wide["keys"]
@@ -528,7 +528,7 @@ async def test_an_ambiguous_person_is_asked_about_not_searched(scenario):
     ("term", "limit", "status", "count"),
     [
         ("absentword", 2, "nothing_found", 0),
-        ("literalword", 2, "partial", 3),
+        ("literalword", 2, "ok", 3),
         ("literalword", 3, "ok", 3),
     ],
 )
@@ -650,8 +650,8 @@ async def test_transcript_coverage_depends_on_lines_even_when_their_edges_are_cu
     assert "note" not in full
     await scenario.item("overflow", term, at=AT + timedelta(seconds=20))
     cut = await search(words=term)
-    assert (cut["status"], cut["coverage"]) == ("partial", "partial")
-    assert "only part of the record" in cut["note"]
+    assert (cut["status"], cut["coverage"]) == ("ok", "partial")
+    assert cut["match_count_at_least"] == 21 and "more than is shown" in cut["note"]
 
 
 async def test_graph_search_reports_cut_edges_separately_from_exact_coverage(scenario):
@@ -663,12 +663,12 @@ async def test_graph_search_reports_cut_edges_separately_from_exact_coverage(sce
     tools = specs(scenario)
     result = await tools["graph_search"](kind="claim", exact_terms=["generated-dense-selection"])
     assert (result["coverage"], result["match_count"]) == ("complete", 1)
-    assert result["status"] == "partial"
-    assert result["note"].count("Graph read is partial: edges_limit.") == 1
-    assert "Graph read is partial" not in result["rows"]
+    assert result["status"] == "ok"
+    assert result["note"].count("There is more than is shown (edges_limit).") == 1
+    assert "more than is shown" not in result["rows"]
     limited = await tools["graph_read"]("dense", depth=0)
     assert "depth" in limited["note"] and "edges_limit" in limited["note"]
-    assert "These are the closest matches only" in limited["note"]
+    assert limited["limit"] == "edges_limit, depth"
 
 
 async def test_transcript_history_exact_scan_failure_is_unavailable_never_nothing_found(

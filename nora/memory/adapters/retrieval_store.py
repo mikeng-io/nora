@@ -202,7 +202,7 @@ class _EngineRetrieval:
         read = self._read
         audience = read._audience
         if audience is None:
-            return Candidates(cause="reading_room_unavailable")
+            return Candidates(reasons=("reading_room_unavailable",))
         scope = audience.scope
         rooms = scope.search_rooms if scope.whole_unit else audience.aliases
         origins = tuple(sorted(rooms or ()))
@@ -224,14 +224,14 @@ class _EngineRetrieval:
                         break
                     after = page[-1]
         except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
-            return Candidates(cause="settled_read_unavailable")
+            return Candidates(reasons=("settled_read_unavailable",))
         return Candidates(tuple(settled[:SETTLED_LIMIT]))
 
     async def recent_deeds(self) -> Candidates:
         read = self._read
         audience = read._audience
         if audience is None:
-            return Candidates(cause="reading_room_unavailable")
+            return Candidates(reasons=("reading_room_unavailable",))
         scope = audience.scope
         rooms = scope.search_rooms if scope.whole_unit else audience.aliases
         origins = tuple(sorted(rooms or ()))
@@ -253,7 +253,7 @@ class _EngineRetrieval:
                         break
                     after = page[-1]
         except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
-            return Candidates(cause="deed_read_unavailable")
+            return Candidates(reasons=("deed_read_unavailable",))
         return Candidates(tuple(deeds[:DEED_LIMIT]))
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
@@ -275,14 +275,15 @@ class _EngineRetrieval:
         self,
         rows: tuple[GraphRow, ...],
         limit: int,
-        cause: str | None = None, *, exact: bool = False,
+        reasons: tuple[str, ...] = (), *, exact: bool = False,
     ) -> Candidates:
         accepted = tuple(row.graph_id for row in rows if self._inside(row.event_time) or (
             exact and row.pointer is not None and row.state == "admitted"
             and row.event_time is not None and row.event_time <= self._bounds.until
         ) or (exact and row.source == "presence_derived_places" and self._current(row)))
         self._claim_keys.update(row.graph_id for row in rows if row.kind == "claim")
-        return Candidates(accepted[:limit], len(accepted) != len(rows), cause)
+        outside = ("time_window",) if len(accepted) != len(rows) else ()
+        return Candidates(accepted[:limit], (*outside, *reasons))
 
     async def resolve_exact_seeds(self, graph_ids: tuple[str, ...]) -> Candidates:
         result = await self._read.resolve_rows(graph_ids)
@@ -290,7 +291,7 @@ class _EngineRetrieval:
             row.graph_id for row in result.values
             if row.pointer is not None and row.pointer[0] == "identity"
         )
-        return self._candidates(result.values, self._bounds.rows + 1, _cause(result), exact=True)
+        return self._candidates(result.values, self._bounds.rows + 1, _reasons(result), exact=True)
 
     async def lexical(self, query: str) -> Candidates:
         return await self._ranked(await self._read.lexical(query, titles=self._titles))
@@ -311,7 +312,7 @@ class _EngineRetrieval:
         return {key: talk for key in asked if (talk := self._talk_of[key])}
 
     async def _ranked(self, result: GraphReadResult[GraphRow]) -> Candidates:
-        cause = _cause(result)
+        reasons = _reasons(result)
         rows = result.values
         if self._read.context:
             exchanges = await self._talks(rows)
@@ -319,8 +320,10 @@ class _EngineRetrieval:
                 chosen.graph_id: chosen for row in rows
                 if (chosen := exchanges.get(row.graph_id, row))
             }.values())
-        candidates = self._candidates(rows, self._bounds.rows + 1, cause)
-        return replace(candidates, outside_window=result.outside_seed_window != "none")
+        # Whether something lies outside the time is the search's to say, not that of its talks.
+        outside = ("time_window",) if result.outside_seed_window != "none" else ()
+        return replace(self._candidates(rows, self._bounds.rows + 1),
+                       reasons=(*outside, *reasons))
 
     async def walk_frontier(
         self,
@@ -330,9 +333,9 @@ class _EngineRetrieval:
         if not frontier:
             return {}
         links, rows = await self._read.edge_batch(frontier)
-        cause = _cause(links)
+        reasons = _reasons(links)
         if not links.values:
-            return {anchor: Candidates(cause=cause) for anchor in frontier}
+            return {anchor: Candidates(reasons=reasons) for anchor in frontier}
         answer = self._read.follows_links
         talks = await self._talks(rows.values()) if answer else {}
         rows = rows | {talk.graph_id: talk for talk in talks.values()}
@@ -383,7 +386,7 @@ class _EngineRetrieval:
                     )
                 ),
                 self._bounds.fan_out + 1,
-                cause,
+                reasons,
             )
             for anchor, neighbours in by_anchor.items()
         }
@@ -393,23 +396,23 @@ class _EngineRetrieval:
         if not reached:
             return FreshCandidates()
         links: dict[str, tuple[str, datetime]] = {}
-        outside = False
+        outside: tuple[str, ...] = ()
         until = self._read._time.event_ceiling or self._read._time.clock
         later = await later_evidence(self._read, reached, until)
-        cause = _cause(later)
+        reasons = _reasons(later)
         talks = {} if not self._read.follows_links else await self._talks(
             item for _, item in later.values)
         for root, item in ((root, talks.get(row.graph_id, row)) for root, row in later.values):
             if item.graph_id in distances:
                 continue
             if not self._inside(item.event_time):
-                outside = True
+                outside = ("time_window",)
                 continue
             old = links.get(item.graph_id)
             if old is None or (distances[root], root) < (distances[old[0]], old[0]):
                 links[item.graph_id] = root, item.asserted_at or until
         ordered = sorted(links, key=lambda key: (-links[key][1].timestamp(), key))
-        return FreshCandidates(tuple((key, links[key][0]) for key in ordered), outside, cause)
+        return FreshCandidates(tuple((key, links[key][0]) for key in ordered), (*outside, *reasons))
 
     async def load(
         self,
@@ -422,7 +425,7 @@ class _EngineRetrieval:
         )
 
 
-def _cause(result: GraphReadResult) -> str | None:
+def _reasons(result: GraphReadResult) -> tuple[str, ...]:
     if result.status == "unavailable":
         raise RetrievalUnavailableError(result.cause or "graph_read_unavailable")
-    return result.stop.cause if result.stop else None
+    return (result.stop.cause,) if result.stop else ()

@@ -11,7 +11,7 @@ from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds, Retr
 
 NOW = datetime(2026, 10, 2, 10, 48, tzinfo=UTC)
 BOUNDS = RetrievalBounds(1, 1, 1, NOW - timedelta(days=1), NOW)
-WALK_CUT = RetrievalResult("partial", BOUNDS, limits=("rows", "fan_out"), cause="edges_limit")
+WALK_CUT = RetrievalResult("ok", BOUNDS, limits=("rows", "fan_out", "edges_limit"))
 
 
 def _standing(*, cut: bool) -> dict[str, str]:
@@ -35,4 +35,4 @@ def test_no_commitments_reads_empty_even_when_the_walk_was_cut():
 
 def test_a_cut_commitment_read_says_so():
     attrs = _standing(cut=True)
-    assert attrs.get("status") == "partial" and attrs.get("cause") == "standing_limit"
+    assert attrs == {"status": "partial", "limit": "standing_limit"}

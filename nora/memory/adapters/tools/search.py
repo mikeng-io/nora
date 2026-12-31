@@ -24,7 +24,7 @@ from nora.agent.toolkit.spec import _spec
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.models import PersonRef
 from nora.language.context_render import render_graph_result
-from nora.memory.adapters.graph_row_render import partial_note, render_graph_rows, row_handles
+from nora.memory.adapters.graph_row_render import render_graph_rows, row_handles
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_load import load_selected
@@ -41,7 +41,12 @@ from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.pass_inputs import PassScope
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
+from nora.memory.domain.query_engine import (
+    GraphReadBudget,
+    GraphReadTime,
+    SeedWindow,
+    ending_note,
+)
 from nora.memory.domain.retrieval import (
     RETRIEVAL_TIMEOUT_SECONDS,
     SEARCH_KINDS,
@@ -53,7 +58,6 @@ from nora.memory.domain.retrieval import (
     RetrievalUnavailableError,
     RetrievedRow,
     SearchKind,
-    edge_cause,
 )
 
 MAX_MEMORY_RESULT_CHARS = 4000
@@ -270,18 +274,15 @@ class GraphReadTools:
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
                         fan_out=bounds.fan_out,
                     )
-            output_complete = scan_complete and count is not None and count <= bounds.rows
-            coverage = "complete" if output_complete else "partial"
+            output_complete = scan_complete and count <= bounds.rows
             result = RetrievalResult(
-                "unavailable" if missing and not rows else
-                "partial" if not output_complete else
-                "ok" if rows else "nothing_found",
-                bounds, rows,
+                "unavailable" if missing and not rows else "ok", bounds, rows,
                 cause="aggregate_input_revoked" if missing else read.left_out,
                 match_count=count if output_complete else None,
                 match_count_at_least=None if output_complete else count,
-                coverage=coverage,
-            )
+                coverage="complete" if output_complete else "partial",
+            ).ended_by("rows" if count > bounds.rows else None,
+                       None if scan_complete or read.left_out else "exact_scan_unfinished")
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
             cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
             if cause == "snapshot_unavailable":
@@ -303,6 +304,7 @@ class GraphReadTools:
                 hits.append({"who": who, "line": " ".join((*filter(None, row.call_marks), body))})
         payload: dict[str, object] = {
             "status": result.status,
+            "limit": ", ".join(result.limits) or None,
             "coverage": result.coverage,
             "match_count": result.match_count,
             "match_count_at_least": result.match_count_at_least,
@@ -378,28 +380,19 @@ def _read_payload(
                 "social posts, pages, and her own outputs. Places and other rollups "
                 "require an explicit kind."
             )
-        if result.coverage == "partial":
-            note += " The result reached a bound."
-    elif search and result.status == "partial":
-        note = f"The graph read reached a bound in {window}. Exact coverage was not measured."
-        if "rows" in result.limits:
-            note += " There may be more than is listed: name a shorter time, a person or a kind."
     elif search:
         note = f"Searched {window}. Exact coverage was not measured."
-    elif result.status == "partial":
-        reasons = ", ".join((*result.limits, *((result.cause,) if result.cause else ())))
-        note = partial_note(reasons)
-        if result.limits or not result.cause or result.cause != edge_cause(result.rows):
-            note += " These are the closest matches only; more exist past the read limit."
-    elif result.status == "nothing_found":
-        note = f"No graph rows matched in {window}."
-    else:
+    elif result.rows:
         note = "These graph rows matched in this scope."
-    if search and (edge_stop := edge_cause(result.rows)):
-        note += f" {partial_note(edge_stop)}"
-    if not result.rows or result.status == "partial":
+    else:
+        note = f"No graph rows matched in {window}."
+    if ended := ending_note(result.limits, result.cause):
+        note += f" {ended}"
+        if search and "rows" in result.limits:
+            note += " Name a shorter time, a person or a kind to see the rest."
+    if ended or not result.rows:
         note += _NOT_FOUND_IS_NOT_NEVER
-    if result.cause == "aggregate_input_revoked":
+    if "aggregate_input_revoked" in (result.cause or ""):
         note += " Some computed rows depend on evidence that is no longer available."
     if result.raw_fallback:
         note += " Showing items because no derived row matched."
@@ -419,8 +412,9 @@ def _read_payload(
         if not selected:
             note += " The first row alone exceeds the limit."
     payload = {
-        "status": "partial" if omitted else result.status,
+        "status": "partial" if omitted and not selected else result.status,
         "note": note + subject_note, "rows": rows,
+        **({"limit": ", ".join(result.limits)} if result.limits else {}),
         "keys": [[row.kind, handles[row.graph_id]] for row in selected],
         **({"rows_omitted": omitted} if omitted else {}),
         **({"coverage": result.coverage} if result.coverage is not None else {}),
@@ -457,7 +451,7 @@ def _day(at: datetime) -> str:
 
 _GRAPH_NOTES = {
     "ok": "These graph rows matched in this scope.",
-    "partial": "The graph read reached a limit.",
+    "partial": "Not all of the graph could be read.",
     "nothing_found": "No graph rows matched in this scope.",
     "unavailable": "The graph could not be read.",
 }
