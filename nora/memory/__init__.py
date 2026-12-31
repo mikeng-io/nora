@@ -120,6 +120,7 @@ from nora.memory.domain.operations import MemoryOperations as MemoryOperations
 from nora.memory.domain.operations import MemoryOperationWrite as MemoryOperationWrite
 from nora.memory.domain.operations import ThreadStopping as ThreadStopping
 from nora.memory.domain.operator_changes import operator_pass as operator_pass
+from nora.memory.domain.page_limits import may_leave as may_leave
 from nora.memory.domain.page_limits import on_a_page as on_a_page
 from nora.memory.domain.page_limits import told_as_account as told_as_account
 from nora.memory.domain.pass_declarations import PassName as PassName
@@ -237,6 +238,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.offer_holder", __name__), name)
     if name in ("LearnedSkillReads", "ShownSkill"):
         return getattr(import_module(".app.skills_shown", __name__), name)
+    if name == "OutsideGraph":
+        return getattr(import_module(".app.member_reads", __name__), name)
     if name == "HoldingChangeAudience":
         return getattr(import_module(".app.holding_notices", __name__), name)
     if name == "ReleaseGuard":

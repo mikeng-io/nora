@@ -69,7 +69,7 @@ class SubjectClaimsRead(Protocol):
 
     def __call__(
         self, *, unit: str, viewer: str, viewer_rooms: Collection[RoomKey],
-        newest: int | None = None,
+        newest: int | None = None, outside: bool = False,
     ) -> Awaitable[tuple[dict[str, Any], ...]]: ...
 
 

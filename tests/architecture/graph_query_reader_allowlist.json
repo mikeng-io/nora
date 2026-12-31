@@ -340,7 +340,7 @@
     "symbol": "SqlDrafts.page",
     "fingerprint": "b094bc7126e2fc1a55c9",
     "count": 1,
-    "owner": "ec3c7678e9edee990336",
+    "owner": "bcca8a61c1d3d924ceb0",
     "guard": "guarded",
     "reachable_from": null,
     "proof": "Pages a person's own drafts under the same test of each asking message; returns drafts, never a message."
@@ -5401,9 +5401,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "d96e1ce790e37cd8661a",
-    "replaces": "162f7f63adc3e3c3fee6",
-    "replacement_reason": "The claim heads are asked for within the rooms open to the viewer, and no longer carry what kind each room of the unit is.",
+    "fingerprint": "c89ccdede8efc3e21d1f",
+    "replaces": "d96e1ce790e37cd8661a",
+    "replacement_reason": "The claim heads are asked for by exposure too, so that what is only of a location room is not read for an MCP client.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",

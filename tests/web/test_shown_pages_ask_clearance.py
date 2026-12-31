@@ -20,7 +20,7 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
-from nora.agent.own_pages import OwnPages
+from nora.agent.own_pages import OwnPages, for_outside
 from nora.agent.whereis import resolvable_places
 from nora.computer.app.export_reads import ExportReads
 from nora.conversation import LineFileReads
@@ -356,6 +356,28 @@ async def _agree(shown: Shown, expected: dict[str, frozenset[str]]) -> None:
 
 async def test_each_page_and_the_private_chat_give_one_answer(shown: Shown) -> None:
     await _agree(shown, AS_IT_IS)
+
+
+async def test_outside_a_page_has_only_what_every_shared_room_it_is_from_may_show(
+    shown: Shown,
+) -> None:
+    """As an MCP client of the person's is told: nothing of a private chat, theirs or not."""
+    for who in PEOPLE:
+        may = {key for key, people in AS_IT_IS.items() if who in people}
+        for reads in (shown.gallery().for_outside().list_media,
+                      shown.attachments().for_outside().list_files):
+            read = await reads(who, unit=UNIT, limit=50)
+            names = {(one.medium.file if hasattr(one, "medium") else one.file).name
+                     for one in _whole(read)}
+            of_page = {name for name in shown.files if name.endswith(
+                ".jpg" if reads.__name__ == "list_media" else ".pdf")}
+            assert names == {name for name in may & of_page
+                             if not name.startswith("sent-in-alices-chat")}, (who, reads.__name__)
+        made = ExportReads(
+            store=SqlComputerExportStore(shown.world.engine),
+            clearances=for_outside(shown.pages), primary_room=lambda _platform, room: room)
+        assert {one.export.title for one in _whole(await made.list_exports(who))} == {
+            title for title in may & set(MADE) if title != "made-in-alices-chat"}
 
 
 async def _joins(shown: Shown) -> dict[str, frozenset[str]]:

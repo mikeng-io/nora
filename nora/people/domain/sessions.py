@@ -76,6 +76,10 @@ class Issuer(Protocol):
         """The client sign-in waiting for approval."""
         ...
 
+    async def register_for(self, *, client_id: str, audience: tuple[str, ...]) -> Outcome:
+        """Register the client for `audience`, all of it, so that its tokens can be renewed."""
+        ...
+
     async def accept_consent(
         self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],
         approved_with: str, approval: Approval,

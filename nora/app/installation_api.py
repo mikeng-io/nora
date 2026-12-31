@@ -13,7 +13,7 @@ from pydantic import BaseModel, Field
 
 from nora.conversation import ATTACHMENTS_MAX
 from nora.domain.api import (
-    CallerKind,
+    PEOPLE_AND_MCP,
     ContractName,
     Page,
     Read,
@@ -24,7 +24,7 @@ from nora.domain.api import (
 )
 from nora.domain.values import now_utc
 from nora.infra.sql.features import FeatureName, SqlFeatures
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, open_to_mcp
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -37,6 +37,7 @@ _SOURCE = "system.installations"
 _FEATURES_SECONDS = 2.0
 
 
+@open_to_mcp("size", "count", "media_types", "voice_seconds")
 class Uploads(BaseModel):
     """What may be sent to Nora with a message."""
 
@@ -47,6 +48,7 @@ class Uploads(BaseModel):
         description="The longest a voice note may be; null when only its size counts.")
 
 
+@open_to_mcp("name", "url")
 class NamedApp(BaseModel):
     """An app that learns from Nora who somebody is, and nothing more."""
 
@@ -54,6 +56,7 @@ class NamedApp(BaseModel):
     url: str = Field(description="Where its own page is.")
 
 
+@open_to_mcp("id", "timezone", "uploads", "apps", "features")
 class InstallationItem(BaseModel):
     """What a person's client needs to know of the Nora it speaks with. What is switched off is
     null. No setting's name, host of Nora's, version or credential's presence belongs in it."""
@@ -119,7 +122,7 @@ def installations_route(
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="installations", stable_name="installations",
         summary="Tell what this installation of Nora offers and allows.",
-        item_type=InstallationItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        item_type=InstallationItem, callers=PEOPLE_AND_MCP, list_handler=_list,
         description="What this installation of Nora offers and allows: one item, the same for "
         "everyone signed in.",
     )

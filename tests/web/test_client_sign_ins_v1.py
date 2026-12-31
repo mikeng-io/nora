@@ -27,11 +27,14 @@ from nora.infra.ory import HydraClient
 from nora.infra.ory.hydra import APPROVAL_MARK
 from nora.obs.metrics import Metrics
 from nora.people import OwnChangeAudience
+from nora.people.app import client_sign_in
+from nora.people.domain.audit_kinds import CLIENT_USED
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import ChangeHub, ChangesRoute, ChangeTimings
 from tests.fakes import ManualClock
+from tests.web.test_mcp_door_v1 import WORDS, Small
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 PORTAL = "https://portal.example"
@@ -130,7 +133,13 @@ async def _nothing() -> None:
 
 
 @pytest.fixture
-async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
+def also_served() -> tuple[Any, ...]:
+    """Operations the door serves beside those of `management`."""
+    return ()
+
+
+@pytest.fixture
+async def world(aiohttp_client: Any, aiohttp_server: Any, also_served: tuple[Any, ...]) -> Any:
     hydra, bindings, sessions = HydraAnswers(), FakeBindingStore(), FakeSessionAuthority()
     for person, token in (("alice", ALICE), ("bob", BOB)):
         await bindings.register(
@@ -151,9 +160,9 @@ async def world(aiohttp_client: Any, aiohttp_server: Any) -> Any:
         issuer = HydraClient(http, str(server.make_url("")).rstrip("/"))
         door = build_public_door(
             routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
-            operations=public_operations(
+            operations=(*public_operations(
                 bindings=bindings, sessions=sessions, statements=statements,
-                fresh_proof_seconds=300, issuer=issuer),
+                fresh_proof_seconds=300, issuer=issuer), *also_served),
             metrics=Metrics(), bindings=bindings, sessions=sessions, portal_origin=PORTAL,
             issuer=issuer, issuer_url=NORA, resource_url=NORA, fresh_proof_seconds=300,
             statements=statements,
@@ -322,8 +331,12 @@ async def test_an_mcp_clients_token_reaches_nothing_that_is_not_opened_to_it(
     _, contract = await world.get("/v1/contract", ALICE)
     token = world.hydra.approve("model", "alice", kinds=["management.end_session"],
                                 client_class="mcp")
-    paths = [path for path, methods in contract["paths"].items() if "get" in methods]
-    assert {"/v1/contract", SIGN_INS, SESSIONS, "/v1/changes"} <= set(paths)
+    paths = [path for path, methods in contract["paths"].items()
+             if "get" in methods and path != "/v1/contract"]
+    assert {SIGN_INS, SESSIONS, "/v1/changes"} <= set(paths)
+    # Even what it may read of itself names none of that, though its grant says a kind of it.
+    status, own = await world.get("/v1/contract", token)
+    assert (status, list(own["paths"])) == (200, ["/v1/contract"])
     for path in paths:
         assert await world.get(path.replace("{", "").replace("}", ""), token) == (
             404, {"error": "not_found"}), path
@@ -333,6 +346,26 @@ async def test_an_mcp_clients_token_reaches_nothing_that_is_not_opened_to_it(
     assert [i["id"] for i in (await world.get(SIGN_INS, ALICE))[1]["payload"]["items"]] == ["model"]
     assert (await world.end(ALICE, "model"))[1]["outcome"] == "complete"
     assert (await world.get(SESSIONS, token))[0] == 401
+
+
+@pytest.mark.parametrize("also_served", [(Small().operations(),)])
+async def test_what_an_mcp_client_does_is_in_the_audit_log_with_the_sign_in_it_came_through(
+    world: _World, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Through the running door, which also takes the coordinates out of what it answers."""
+    token = world.hydra.approve("model", "alice", kinds=["graph.do"], client_class="mcp")
+    kept: list[Any] = []
+    monkeypatch.setattr(client_sign_in, "happened", lambda kind, **how: kept.append((kind, how)))
+    notes = []
+    for who in (token, ALICE):  # Her own session is no client.
+        async with world.client.post(
+                "/v1/graph/operations", headers={"Authorization": f"Bearer {who}"},
+                json={"id": str(uuid4()), "kind": "do"}) as resp:
+            notes.append((await resp.json())["payload"]["note"])
+    assert notes == ["at [location withheld] now", WORDS]
+    assert kept == [(CLIENT_USED, {
+        "actor": "person", "person": "alice", "target": "graph.do", "through": "model",
+        "status": "success", "reason": None})]
 
 
 async def _suspended_and_back(world: _World) -> None:

@@ -125,6 +125,17 @@ async def list_own_accounts(
     return complete(), ordered
 
 
+async def viewed_rooms(
+    person: str, *, bindings: BindingStore, topology: TopologySource, authority: AuthorityService,
+    room_label: RoomLabel,
+) -> tuple[ViewableRoom, ...] | None:
+    """The group rooms `person` may view now, however they ask; None where that cannot be told."""
+    _, found = await list_own_rooms(
+        Caller(CallerKind.PERSON, person_id=person), bindings=bindings, topology=topology,
+        authority=authority, room_label=room_label)
+    return found
+
+
 async def list_own_rooms(
     caller: Caller,
     *,

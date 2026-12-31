@@ -9,7 +9,7 @@ import logging
 import re
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from time import monotonic
 from typing import Annotated, Any, Generic, TypeVar, Union
@@ -26,8 +26,6 @@ from pydantic import (
 )
 
 from nora.domain.api import (
-    OPERATION_OUTCOMES,
-    READ_OUTCOMES,
     Caller,
     CallerKind,
     ContractName,
@@ -46,19 +44,17 @@ from nora.domain.room_hold import RoomHolds
 from .body import (
     CALLER_KEY,
     COOKIE_AUTH_KEY,
-    PERSON_PARAMETER,
     SIGN_IN_MAX_BODY_BYTES,
     read_bounded_body,
     refused_sender,
 )
 from .envelope import (
-    ReadEnvelope,
     ReadSourcePayload,
     ScopePayload,
     serialize_item_read,
     unavailable_envelope,
 )
-from .responses import FRESH_PROOF_PROPERTIES
+from .outside import Mask, open_to_mcp, told
 from .routes import STABLE_NAME_RE, ItemHandler
 
 log = logging.getLogger("nora.web.v1.operations")
@@ -68,47 +64,24 @@ PayloadT = TypeVar("PayloadT")
 #: Seconds a submission waits for another process's hold on its identity before it is unavailable.
 IDENTITY_WAIT_SECONDS = 5.0
 _RETRY_SECONDS = 0.25
-_KIND_MARK = "x-nora-operation-kind"
-OperationKindName = Annotated[str, WithJsonSchema({"type": "string", _KIND_MARK: True})]
+KIND_MARK = "x-nora-operation-kind"
+OperationKindName = Annotated[str, WithJsonSchema({"type": "string", KIND_MARK: True})]
 """A `contract.kind` name; the contract document closes it to the kinds its door serves."""
 
 _KIND_RE = re.compile(r"^[a-z][a-z0-9_]*$")
-_REF_TEMPLATE = "#/components/schemas/{model}"
-_UNIDENTIFIED: dict[str, Any] = {
-    "type": "object",
-    "properties": {"error": {"type": "string"}},
-    "required": ["error"],
-}
-_UNAUTHORIZED: dict[str, Any] = {
-    "description": "No known caller.",
-    "content": {"application/json": {"schema": _UNIDENTIFIED}},
-}
-_REFUSED: dict[str, Any] = {
-    "type": "object",
-    "properties": {
-        "error": {
-            "type": "string", "enum": ["forbidden", "different_person", "fresh_proof_required"],
-        },
-        **FRESH_PROOF_PROPERTIES,
-    },
-    "required": ["error"],
-}
-
-_SHARED_PATH = (
-    "An identity another owner of this contract already holds is `rejected` with no payload "
-    "and changes nothing; its record reads back by id."
-)
-
 OperationHandler = Callable[[OperationRequest], Awaitable[OperationAnswer[Any]]]
 FreshProofCheck = Callable[[Caller], Awaitable[MissingProof | None]]
 """`None` when the caller holds fresh proof, else what is missing; raises when unreadable."""
 RefusedFirst = Callable[[OperationRequest], Awaitable[OperationAnswer[Any] | None]]
 """The answer no fresh proof would change, given before one is asked for; else `None`."""
 RecordOperation = Callable[[str, str, str], None]
+RecordUse = Callable[[Caller, str, OperationOutcome], None]
+"""Told of every `contract.kind` an MCP client's sign-in was used for, and how that ended."""
 RecordReadFn = Callable[[str, str, str], None]
 TraceIdFn = Callable[[], str | None]
 
 
+@open_to_mcp("outcome", "payload", "when", "source_info", "scope", "trace")
 class OperationEnvelope(BaseModel, Generic[PayloadT]):
     """Six-part wire answer shared by every v1 operation route."""
 
@@ -124,9 +97,9 @@ class OperationEnvelope(BaseModel, Generic[PayloadT]):
 
 @dataclass(frozen=True)
 class OperationKindSpec:
-    """One closed operation kind and its strict Pydantic request model; `callers`, when set,
-    replaces its route's. After `refused_first`, a `fresh_proof` kind without a recent proof is
-    refused with 403 `fresh_proof_required` and the `steps` that would do."""
+    """One closed operation kind and its strict request model. Its `callers` replace its route's
+    and alone can open it to an MCP client. After `refused_first`, a `fresh_proof` kind without a
+    recent proof is refused with 403 `fresh_proof_required` and the `steps` that would do."""
 
     kind: str
     request_type: type[BaseModel]
@@ -214,14 +187,13 @@ def serialize_operation_answer(
     answer: OperationAnswer[Any],
     *,
     result_type: type[BaseModel],
-    trace_id: str | None,
+    trace_id: str | None, outside: Mask | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Validate and serialize an operation answer into `(status, json_body)`."""
-    payload = (
-        result_type.model_validate(answer.payload).model_dump(mode="json")
-        if answer.payload is not None
-        else None
-    )
+    """Validate and serialize an operation answer into `(status, json_body)`; with `outside`, as an
+    MCP client is told it."""
+    result = None if answer.payload is None else result_type.model_validate(answer.payload)
+    payload = None if result is None else (
+        result.model_dump(mode="json") if outside is None else told(result, outside))
     envelope = OperationEnvelope[Any].model_validate(
         {
             "outcome": answer.outcome,
@@ -276,7 +248,7 @@ def validate_operation_routes(
         if route.stable_name in seen_names:
             raise ValueError(f"duplicate route stable name: {route.stable_name!r}")
         seen_names.add(route.stable_name)
-    for owners in _owners_by_path(operations):
+    for owners in owners_by_path(operations):
         if len(owners) > 1:
             kinds = [spec for owner in owners for spec in owner.kinds]
             if len({spec.kind for spec in kinds}) != len(kinds):
@@ -289,7 +261,7 @@ def validate_operation_routes(
             seen_paths.add(path)
 
 
-def _owners_by_path(operations: Sequence[OperationRoute]) -> list[tuple[OperationRoute, ...]]:
+def owners_by_path(operations: Sequence[OperationRoute]) -> list[tuple[OperationRoute, ...]]:
     """The routes of each contract, in declaration order: one path, one or several owners."""
     grouped: dict[ContractName, list[OperationRoute]] = {}
     for route in operations:
@@ -297,21 +269,49 @@ def _owners_by_path(operations: Sequence[OperationRoute]) -> list[tuple[Operatio
     return [tuple(owners) for owners in grouped.values()]
 
 
-def _kind_callers(owners: Sequence[OperationRoute]) -> dict[str, frozenset[CallerKind]]:
-    return {spec.kind: spec.callers if spec.callers is not None else owner.callers
+def is_opened(spec: OperationKindSpec) -> bool:
+    """Whether an MCP client may be granted the kind: it says so itself, and needs no fresh proof,
+    which no client can give."""
+    return spec.callers is not None and CallerKind.MCP in spec.callers and not spec.fresh_proof
+
+
+def kind_callers_of(owners: Sequence[OperationRoute]) -> dict[str, frozenset[CallerKind]]:
+    outside = frozenset({CallerKind.MCP})
+    return {spec.kind: ((spec.callers if spec.callers is not None else owner.callers) - outside)
+            | (outside if is_opened(spec) else frozenset())
             for owner in owners for spec in owner.kinds}
 
 
-def _path_callers(owners: Sequence[OperationRoute]) -> frozenset[CallerKind]:
-    return frozenset().union(*_kind_callers(owners).values())
+def opened_to_mcp(
+    operations: Sequence[OperationRoute], granted: frozenset[str] | None = None,
+) -> tuple[OperationRoute, ...]:
+    """`operations` with the kinds alone that are opened to an MCP client and, when given, that its
+    grant names. An owner without one is not there."""
+    found = []
+    for owner in operations:
+        kinds = tuple(spec for spec in owner.kinds if is_opened(spec) and (
+            granted is None or f"{owner.contract.value}.{spec.kind}" in granted))
+        if kinds:
+            found.append(replace(owner, kinds=kinds, unsupported=owner.unsupported & {
+                spec.kind for spec in kinds}))
+    return tuple(found)
+
+
+def path_callers_of(owners: Sequence[OperationRoute]) -> frozenset[CallerKind]:
+    return frozenset().union(*kind_callers_of(owners).values())
 
 
 def _owners_of(owners: Sequence[OperationRoute], caller: Caller) -> list[OperationRoute]:
     """Owners with a kind of the caller's kind, registration aside: all that can hold its ids."""
-    return [o for o in owners if caller.kind in _path_callers((o,))]
+    return [o for o in owners if caller.kind in path_callers_of((o,))]
 
 
-def _path_name(owners: tuple[OperationRoute, ...]) -> str:
+def path_names(operations: Sequence[OperationRoute]) -> dict[ContractName, str]:
+    """What each contract's operations are called, however few of them a document tells of."""
+    return {owners[0].contract: path_name(owners) for owners in owners_by_path(operations)}
+
+
+def path_name(owners: tuple[OperationRoute, ...]) -> str:
     return owners[0].stable_name if len(owners) == 1 else f"{owners[0].contract.value}_operations"
 
 
@@ -424,14 +424,14 @@ def operation_callers_for_path(
     path: str, operations: Sequence[OperationRoute],
 ) -> frozenset[CallerKind] | None:
     """Return allowed caller kinds for an operation submit or read-back path, or None."""
-    for owners in _owners_by_path(operations):
+    for owners in owners_by_path(operations):
         submit_path = owners[0].submit_path
         if path == submit_path:
-            return _path_callers(owners)
+            return path_callers_of(owners)
         if path.startswith(submit_path + "/"):
             rest = path[len(submit_path) + 1 :]
             if rest and "/" not in rest:
-                return _path_callers(owners)
+                return path_callers_of(owners)
     return None
 
 
@@ -452,14 +452,16 @@ def _make_submit_view(
     trace_id: TraceIdFn,
     locks: IdentityLocks,
     session_cookie: str | None,
+    mask: Mask,
+    record_use: RecordUse | None,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     route = owners[0]
     adapter = _build_union_adapter(tuple(spec for owner in owners for spec in owner.kinds))
     owner_of = {spec.kind: owner for owner in owners for spec in owner.kinds}
-    kind_callers, path_callers = _kind_callers(owners), _path_callers(owners)
+    kind_callers, path_callers = kind_callers_of(owners), path_callers_of(owners)
     needs_fresh_proof = {
         spec.kind: spec.refused_first for o in owners for spec in o.kinds if spec.fresh_proof}
-    name = _path_name(owners)
+    name = path_name(owners)
     body_limit = max(owner.max_body_bytes for owner in owners)
 
     async def _handle(request: web.Request) -> web.Response:
@@ -480,7 +482,9 @@ def _make_submit_view(
 
         kind: str = payload.kind
         allowed = caller.may_submit(route.contract, kind)
-        if caller.kind not in kind_callers[kind] or (caller.service is not None and not allowed):
+        # A kind that an MCP client's grant does not name is not in the contract it is given.
+        if caller.kind not in kind_callers[kind] or (
+                not allowed and (caller.outside or caller.service is not None)):
             return web.json_response({"error": "not_found"}, status=404)
         if not allowed:  # the person approved this client for other kinds
             return web.json_response({"error": "forbidden"}, status=403)
@@ -510,6 +514,7 @@ def _make_submit_view(
                     answer = await _submit_to_owner(owner, others, op_request)
             status, body = serialize_operation_answer(
                 answer, result_type=owner.result_type, trace_id=trace_id(),
+                outside=mask if caller.outside else None,
             )
             outcome, signed_out = answer.outcome, answer.ended_own_session
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
@@ -528,6 +533,8 @@ def _make_submit_view(
             )
         if record_operation is not None:
             record_operation(route.contract.value, kind, outcome.value)
+        if caller.outside and record_use is not None:
+            record_use(caller, f"{route.contract.value}.{kind}", outcome)
         response = web.json_response(body, status=status)
         if signed_out and session_cookie is not None and request.get(COOKIE_AUTH_KEY, False):
             # A browser ignores this for a `__Host-` name unless it is Secure and on `/`.
@@ -538,7 +545,7 @@ def _make_submit_view(
     return _handle
 
 
-def _id_type(owners: Sequence[OperationRoute]) -> TypeAdapter[Any]:
+def id_type(owners: Sequence[OperationRoute]) -> TypeAdapter[Any]:
     """The ids a path's operations may have, as the types of its kinds say."""
     said: list[Any] = []
     for field in (spec.request_type.model_fields["id"] for o in owners for spec in o.kinds):
@@ -554,8 +561,14 @@ def _make_get_view(
     *,
     record_read: RecordReadFn,
     trace_id: TraceIdFn,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
-    route, path_callers, ids = owners[0], _path_callers(owners), _id_type(owners)
+    route, path_callers, ids = owners[0], path_callers_of(owners), id_type(owners)
+    kind_callers = kind_callers_of(owners)
+
+    def _is_told(caller: Caller, kind: str) -> bool:
+        """Whether an MCP client may read back this kind: the same it may submit."""
+        return caller.kind in kind_callers.get(kind, ()) and caller.may_submit(route.contract, kind)
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[CALLER_KEY]
@@ -570,7 +583,12 @@ def _make_get_view(
         read_request = ReadRequest(caller=caller, item_id=item_id)
         try:
             read, result_type = await _read_back(tuple(_owners_of(owners, caller)), read_request)
-            status, body = serialize_item_read(read, item_type=result_type, trace_id=trace_id())
+            if caller.outside and read.payload is not None and not _is_told(
+                    caller, read.payload.kind):
+                read = replace(read, outcome=ReadOutcome.NOTHING_FOUND, payload=None,
+                               complete=True, failed_sources=())
+            status, body = serialize_item_read(read, item_type=result_type, trace_id=trace_id(),
+                                               outside=mask if caller.outside else None)
             outcome = read.outcome
         except Exception as exc:  # noqa: BLE001 — fail closed as unavailable
             log.error(
@@ -581,7 +599,7 @@ def _make_get_view(
             outcome = ReadOutcome.UNAVAILABLE
             status = 503
             body = unavailable_envelope(
-                source=_path_name(owners),
+                source=path_name(owners),
                 when=datetime.now(UTC),
                 trace_id=trace_id(),
             )
@@ -599,13 +617,15 @@ def register_operation_routes(
     record_read: RecordReadFn,
     record_operation: RecordOperation | None,
     trace_id: TraceIdFn,
+    mask: Mask,
     identities: RoomHolds | None = None,
     session_cookie: str | None = None,
+    record_use: RecordUse | None = None,
 ) -> None:
     """Register `POST /v1/{contract}/operations` and `GET /v1/{contract}/operations/{id}`;
     `identities` holds a shared path's identities where every process serving it sees them."""
     app[IDENTITY_LOCKS] = locks = IdentityLocks(identities)
-    for owners in _owners_by_path(operations):
+    for owners in owners_by_path(operations):
         app.router.add_post(
             owners[0].submit_path,
             _make_submit_view(
@@ -615,163 +635,11 @@ def register_operation_routes(
                 trace_id=trace_id,
                 locks=locks,
                 session_cookie=session_cookie,
+                mask=mask,
+                record_use=record_use,
             ),
         )
         app.router.add_get(
             owners[0].get_path,
-            _make_get_view(owners, record_read=record_read, trace_id=trace_id),
+            _make_get_view(owners, record_read=record_read, trace_id=trace_id, mask=mask),
         )
-
-
-def _register_schema(
-    schemas: dict[str, Any], name: str, model: type[BaseModel],
-) -> dict[str, str]:
-    raw = model.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
-    defs = raw.pop("$defs", None)
-    if isinstance(defs, dict):
-        for def_name, def_schema in defs.items():
-            if schemas.setdefault(def_name, def_schema) != def_schema:
-                raise ValueError(f"two different contract types are named {def_name!r}")
-    schemas[name] = raw
-    return {"$ref": f"#/components/schemas/{name}"}
-
-
-def _said_beforehand(owners: Sequence[OperationRoute]) -> dict[str, Any]:
-    """What the document alone tells: several owners, whose each kind is, and those not offered."""
-    unsupported = sorted(kind for owner in owners for kind in owner.unsupported)
-    of_kinds = {kind: sorted(c.value for c in callers)
-                for kind, callers in _kind_callers(owners).items()}
-    apart = len({tuple(callers) for callers in of_kinds.values()}) > 1
-    return {**({"description": _SHARED_PATH} if len(owners) > 1 else {}),
-            **({"x-nora-kind-callers": of_kinds} if apart else {}),
-            **({"x-nora-unsupported": unsupported} if unsupported else {})}
-
-
-def add_operation_paths(
-    paths: dict[str, Any],
-    schemas: dict[str, Any],
-    operations: Sequence[OperationRoute],
-) -> None:
-    """Add OpenAPI 3.1 entries for declared operation submit and read-back routes."""
-    for owners in _owners_by_path(operations):
-        route, name = owners[0], _path_name(owners)
-        kinds = [(owner, spec) for owner in owners for spec in owner.kinds]
-        callers = sorted(c.value for c in _path_callers(owners))
-        kind_refs: list[dict[str, str]] = []
-        mapping: dict[str, str] = {}
-        for owner, spec in kinds:
-            ref = _register_schema(schemas, f"{owner.stable_name}.{spec.kind}", spec.request_type)
-            kind_refs.append(ref)
-            mapping[spec.kind] = ref["$ref"]
-        body_schema: dict[str, Any] = (
-            kind_refs[0]
-            if len(kind_refs) == 1
-            else {
-                "oneOf": kind_refs,
-                "discriminator": {"propertyName": "kind", "mapping": mapping},
-            }
-        )
-        result_type: Any = Union[tuple(owner.result_type for owner in owners)]  # noqa: UP007
-        submit_model: Any = OperationEnvelope[result_type]
-        submit_ref = _register_schema(schemas, f"{name}.result", submit_model)
-        read_model: Any = ReadEnvelope[result_type]
-        read_ref = _register_schema(schemas, f"{name}.record", read_model)
-        paths[route.submit_path] = {
-            "post": {
-                "operationId": f"submit_{name}",
-                "summary": f"Submit one {route.contract.value} operation of the kind in its body.",
-                "x-nora-contract": route.contract.value,
-                "x-nora-name": name,
-                "x-nora-callers": callers,
-                "x-nora-kind": "operation",
-                "x-nora-operation-kinds": [spec.kind for _, spec in kinds],
-                "x-nora-fresh-proof": [spec.kind for _, spec in kinds if spec.fresh_proof],
-                "x-nora-outcomes": list(OPERATION_OUTCOMES),
-                "parameters": [PERSON_PARAMETER],
-                "requestBody": {
-                    "required": True,
-                    "content": {"application/json": {"schema": body_schema}},
-                },
-                "responses": {
-                    "200": {
-                        "description": "Operation ended in a final outcome.",
-                        "content": {"application/json": {"schema": submit_ref}},
-                    },
-                    "400": {
-                        "description": "Malformed operation request.",
-                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
-                    },
-                    "401": _UNAUTHORIZED,
-                    "403": {
-                        "description": (
-                            "Request origin refused for a browser session, or a kind the "
-                            "client sign-in's approval does not name; `different_person` when "
-                            "`Nora-Person` names somebody else; or a kind needing fresh proof "
-                            "without it: `steps` names each that would do. Such an operation is "
-                            "not recorded: the same id is sent again after the proof."
-                        ),
-                        "content": {"application/json": {"schema": _REFUSED}},
-                    },
-                    "413": {
-                        "description": "Request body too large.",
-                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
-                    },
-                    "503": {
-                        "description": "Unavailable or uncertain.",
-                        "content": {
-                            "application/json": {
-                                "schema": {"anyOf": [submit_ref, _UNIDENTIFIED]},
-                            },
-                        },
-                    },
-                },
-            },
-        }
-        paths[route.submit_path]["post"] |= _said_beforehand(owners)
-        paths[route.get_path] = {
-            "get": {
-                "operationId": f"get_{name}",
-                "summary": f"Read what became of one {route.contract.value} operation by its id.",
-                "x-nora-contract": route.contract.value,
-                "x-nora-collection": "operations",
-                "x-nora-name": name,
-                "x-nora-callers": callers,
-                "x-nora-kind": "operation_record",
-                "x-nora-outcomes": list(READ_OUTCOMES),
-                "parameters": [
-                    {"name": "id", "in": "path", "required": True,
-                     "schema": _id_type(owners).json_schema()},
-                ],
-                "responses": {
-                    "200": {
-                        "description": "Read completed (outcome is ok or nothing_found).",
-                        "content": {"application/json": {"schema": read_ref}},
-                    },
-                    "400": {
-                        "description": "Malformed request.",
-                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
-                    },
-                    "401": _UNAUTHORIZED,
-                    "503": {
-                        "description": "Unavailable.",
-                        "content": {
-                            "application/json": {
-                                "schema": {"anyOf": [read_ref, _UNIDENTIFIED]},
-                            },
-                        },
-                    },
-                },
-            },
-        }
-
-
-def close_operation_kind_names(schema: Any, operations: Sequence[OperationRoute]) -> Any:
-    """`schema`, every `OperationKindName` in it closed in place to `operations`' kinds."""
-    if isinstance(schema, dict) and schema.pop(_KIND_MARK, None):
-        schema["enum"] = sorted(
-            f"{route.contract.value}.{spec.kind}" for route in operations for spec in route.kinds)
-    parts = schema.values() if isinstance(schema, dict) else schema
-    if isinstance(schema, (dict, list)):
-        for part in parts:
-            close_operation_kind_names(part, operations)
-    return schema

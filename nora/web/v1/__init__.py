@@ -39,6 +39,8 @@ from .operations import OperationKindName as OperationKindName
 from .operations import OperationKindSpec as OperationKindSpec
 from .operations import OperationRoute as OperationRoute
 from .operations import RecordOperation as RecordOperation
+from .operations import RecordUse as RecordUse
+from .outside import open_to_mcp as open_to_mcp
 from .page_traces import PageTraces as PageTraces
 from .part import build_part as build_part
 from .part import build_service_door as build_service_door

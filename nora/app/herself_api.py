@@ -30,7 +30,8 @@ from nora.agent.surface import MUSIC_TOOLS
 from nora.app.composition_skills import known_tools, skill_dirs
 from nora.doctrine.loader import AUDIENCES, Doctrine, render_section
 from nora.domain.api import (
-    CallerKind,
+    PEOPLE_AND_MCP,
+    ByCaller,
     ContractName,
     Page,
     Read,
@@ -42,7 +43,7 @@ from nora.domain.api import (
 from nora.domain.prompt import undash
 from nora.domain.values import now_utc
 from nora.skills.loader import Skill, SkillStore
-from nora.web.v1 import CollectionRoute
+from nora.web.v1 import CollectionRoute, open_to_mcp
 
 if TYPE_CHECKING:
     from nora.config import Config
@@ -206,6 +207,7 @@ class Herself:
             and (title := screen(_spoken(skill.name))))
 
 
+@open_to_mcp("id", "title", "group", "description")
 class SystemTool(BaseModel):
     """One tool that is switched on. Never its instruction, its settings or its limits."""
 
@@ -216,6 +218,8 @@ class SystemTool(BaseModel):
         description="What it does, in one plain English sentence. Null when it may not be told.")
 
 
+@open_to_mcp(
+    "id", "title", "kind", "when", "unit", "learned_at", "rests_on", "state")
 class SystemSkill(BaseModel):
     """One skill she can use: one written for her, or one she learned in a unit."""
 
@@ -241,6 +245,7 @@ class SystemSkill(BaseModel):
         "an authored one."))
 
 
+@open_to_mcp("unit")
 class SkillsQuery(BaseModel):
     """`unit` adds what she learned there; without it only the authored skills are listed."""
 
@@ -284,7 +289,7 @@ def system_tools_route(
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="tools", stable_name="tools",
         summary="List the tools this installation has switched on.",
-        item_type=SystemTool, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        item_type=SystemTool, callers=PEOPLE_AND_MCP, list_handler=_list,
         description="Every tool this installation's settings switch on, whole and in one page. "
         "Whether a tool has the key it needs is never said, so a listed one may still not work "
         "here. `social_read` is listed only where social reading is on, since elsewhere there is "
@@ -294,11 +299,11 @@ def system_tools_route(
 
 
 def system_skills_route(
-    *, herself: Herself, learned: LearnedShown, clock: Callable[[], datetime] = now_utc,
+    *, herself: Herself, learned: ByCaller[LearnedShown], clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[SystemSkill]:
-    """Declare `system` `skills`: the authored ones for everyone signed in, and with a unit the
-    ones learned there that this person may see. One needing a tool that is off is not listed, as
-    she cannot use it, and an authored one wins over a learned one of the same id."""
+    """Declare `system` `skills`: the authored ones, and with a unit those learned there that this
+    caller may be told of. One that needs a tool that is off is not listed, and an authored one
+    wins over a learned one of the same id."""
 
     async def _list(request: ReadRequest) -> Read[Page[SystemSkill]]:
         observed_at = clock()
@@ -311,7 +316,7 @@ def system_skills_route(
                             scope=_INSTALLATION)
             if request.caller.person_id is None:
                 raise TypeError("learned skills are read by a person")
-            found = await learned(request.caller.person_id, unit)
+            found = await learned(request.caller)(request.caller.person_id, unit)
             if found.payload is None:
                 return replace(found, payload=None)
             here = await asyncio.to_thread(
@@ -326,14 +331,16 @@ def system_skills_route(
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="skills", stable_name="skills",
         summary="List the skills written for Nora and those she learned in a unit.",
-        item_type=SystemSkill, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        item_type=SystemSkill, callers=PEOPLE_AND_MCP, list_handler=_list,
         query_type=SkillsQuery,
         description="The skills written for her, and with `unit` those she learned there and this "
         "person may see, whole and in one page. A unit that is not theirs is nothing found.",
     )
 
 
-def herself_routes(herself: Herself, learned: LearnedShown) -> tuple[CollectionRoute[Any], ...]:
+def herself_routes(
+    herself: Herself, learned: ByCaller[LearnedShown],
+) -> tuple[CollectionRoute[Any], ...]:
     """What the door serves of Nora herself, beside her health."""
     return (system_tools_route(herself=herself),
             system_skills_route(herself=herself, learned=learned))

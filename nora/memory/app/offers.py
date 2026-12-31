@@ -3,6 +3,7 @@ computed from the rows the member authority admits and from nothing else."""
 
 from __future__ import annotations
 
+import copy
 from collections.abc import Awaitable, Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
@@ -31,7 +32,7 @@ from nora.memory.app.api_reads import (
     Unsettled,
     now_utc,
 )
-from nora.memory.app.member_reads import MemberAccess, MemberGraph, read_twice
+from nora.memory.app.member_reads import MemberAccess, MemberGraph, OutsideGraph, read_twice
 from nora.memory.domain.conditions import Predicate, decode_condition
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadResult, GraphRow
 from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
@@ -260,6 +261,12 @@ class OfferReads:
         self._primary_room = primary_room
         self._timeout = read_timeout
         self._guard = ReleaseGuard(source=_SOURCE, bindings=bindings, screen=screen, clock=clock)
+
+    def for_outside(self) -> OfferReads:
+        """The same offers for an MCP client: those alone that may leave Nora."""
+        narrowed = copy.copy(self)
+        narrowed._graph = OutsideGraph(self._graph)
+        return narrowed
 
     async def _read(
         self, viewer: str, unit: str, now: datetime,

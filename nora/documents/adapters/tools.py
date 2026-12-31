@@ -7,11 +7,11 @@ from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import UUID
 
-from nora.agent.toolkit.pages import _without_map_coordinates
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.documents.check import READ_CHARS, readable
 from nora.domain.documents import is_handle as _is_document_handle
+from nora.domain.documents import without_map_coordinates
 from nora.domain.identity import room_handle
 from nora.memory import note_beside, note_sources
 from nora.obs.logging import current_tag_id
@@ -30,7 +30,7 @@ def _content(spec, for_edit: bool = False) -> dict:
             f"This document exceeds {READ_CHARS} readable characters. Shorten or split it."
         )}
     if for_edit:
-        editable = _without_map_coordinates(spec)
+        editable = without_map_coordinates(spec)
         if len(json.dumps(editable, ensure_ascii=False)) > _EDIT_CHARS:
             return {"status": "unavailable", "note": (
                 f"The edit JSON exceeds {_EDIT_CHARS} characters. Shorten or split the document."

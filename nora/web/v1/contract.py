@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
+from dataclasses import replace
 from typing import Any
 
 from pydantic import BaseModel
@@ -11,12 +12,13 @@ from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     MAX_PAGE_LIMIT,
     READ_OUTCOMES,
+    CallerKind,
     ContractName,
 )
 
 from .blobs import BlobRoute, add_blob_paths
 from .changes_route import ChangesRoute, add_changes_path
-from .description import SESSION_SCHEME, describe_door, ways_in
+from .description import ABOUT_OUTSIDE, SESSION_SCHEME, describe_door, way_in_outside, ways_in
 from .envelope import (
     SCHEMA_REF_TEMPLATE as _REF_TEMPLATE,
 )
@@ -38,7 +40,9 @@ from .envelope import (
     register_schema_defs as _register_defs,
 )
 from .line_route import LineRoute, add_line_path
-from .operations import OperationRoute, add_operation_paths, close_operation_kind_names
+from .operation_paths import add_operation_paths, close_operation_kind_names
+from .operations import OperationRoute, opened_to_mcp, path_names
+from .outside import OPENED, only_what_is_opened
 from .reports import ReportRoute, add_report_paths
 from .responses import FRESH_PROOF_PROPERTIES
 from .routes import CONTRACT_PATH, CollectionRoute, SignInStep, SubCollectionRoute
@@ -54,6 +58,28 @@ _STEP_REFUSED: dict[str, Any] = {
     "required": ["error"],
 }
 
+_THIS_DOCUMENT: dict[str, Any] = {
+    "get": {
+        "operationId": "get_contract",
+        "summary": "Read this document: the routes of this door's contracts.",
+        "responses": {
+            "200": {
+                "description": "OpenAPI 3.1 contract document.",
+                "content": {"application/json": {"schema": {"type": "object"}}},
+            },
+            "401": _UNAUTHORIZED,
+            "503": {
+                "description": "The check of who is calling could not be made.",
+                "content": {"application/json": {"schema": _UNIDENTIFIED}},
+            },
+        },
+    },
+}
+
+
+def _opened(callers: Collection[CallerKind]) -> dict[str, Any]:
+    return {OPENED: True} if CallerKind.MCP in callers else {}
+
 
 def _query_parameters(
     schemas: dict[str, Any],
@@ -61,8 +87,10 @@ def _query_parameters(
     query_type: type[BaseModel] | None,
     paged: bool,
     max_limit: int = MAX_PAGE_LIMIT,
+    callers: Collection[CallerKind] = (),
 ) -> list[dict[str, Any]]:
     """Build OpenAPI query parameter entries from a declared query model and paging settings."""
+    opened = _opened(callers)
     params: list[dict[str, Any]] = []
     if query_type is not None:
         raw = query_type.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
@@ -83,7 +111,7 @@ def _query_parameters(
                 "name": "cursor",
                 "in": "query",
                 "required": False,
-                "schema": {"type": "string"},
+                "schema": {"type": "string", **opened},
             },
         )
         params.append(
@@ -96,6 +124,7 @@ def _query_parameters(
                     "minimum": 1,
                     "maximum": max_limit,
                     "default": DEFAULT_PAGE_LIMIT,
+                    **opened,
                 },
             },
         )
@@ -112,8 +141,9 @@ def _register_query_body_schema(
         raise ValueError(f"route {route.stable_name!r} has no query_body_type")
     raw = body_type.model_json_schema(by_alias=True, ref_template=_REF_TEMPLATE)
     _register_defs(schemas, raw)
+    opened = _opened(route.callers)
     properties: dict[str, Any] = {
-        "collection": {"type": "string", "const": route.collection},
+        "collection": {"type": "string", "const": route.collection, **opened},
         **raw.get("properties", {}),
     }
     required = ["collection", *[f for f in raw.get("required", ()) if f != "collection"]]
@@ -121,12 +151,14 @@ def _register_query_body_schema(
         properties["cursor"] = {
             "anyOf": [{"type": "string"}, {"type": "null"}],
             "default": None,
+            **opened,
         }
         properties["limit"] = {
             "type": "integer",
             "minimum": 1,
             "maximum": route.max_limit,
             "default": DEFAULT_PAGE_LIMIT,
+            **opened,
         }
     schema_name = f"{route.stable_name}.query"
     schemas[schema_name] = {
@@ -254,8 +286,8 @@ def _add_sub_collection_paths(
     schemas: dict[str, Any],
     route: CollectionRoute[Any],
     sub: SubCollectionRoute[Any],
-    callers: list[str],
 ) -> None:
+    callers = sorted(caller.value for caller in route.sub_callers)
     sub_list_path = route.sub_list_path
     if sub_list_path is None:
         return
@@ -270,7 +302,8 @@ def _add_sub_collection_paths(
             "required": True,
             "schema": {"type": "string"},
         },
-        *_query_parameters(schemas, query_type=sub.query_type, paged=sub.paged),
+        *_query_parameters(schemas, query_type=sub.query_type, paged=sub.paged,
+                            callers=route.sub_callers),
     ]
     paths[sub_list_path] = {
         "get": {
@@ -282,6 +315,7 @@ def _add_sub_collection_paths(
             "x-nora-name": sub.stable_name,
             "x-nora-callers": callers,
             "x-nora-kind": "sub_list",
+            **_opened(route.sub_callers),
             "x-nora-outcomes": list(READ_OUTCOMES),
             "parameters": list_params,
             "responses": _read_responses(sub_list_ref),
@@ -304,6 +338,7 @@ def _add_sub_collection_paths(
                 "x-nora-name": sub.stable_name,
                 "x-nora-callers": callers,
                 "x-nora-kind": "sub_item",
+                **_opened(route.sub_callers),
                 "x-nora-outcomes": list(READ_OUTCOMES),
                 "parameters": [
                     {
@@ -357,6 +392,7 @@ def _add_contract_query_paths(
                 "x-nora-collections": collections,
                 "x-nora-callers": callers,
                 "x-nora-kind": "query",
+                **_opened({c for r, _ in entries for c in r.callers}),
                 "x-nora-outcomes": list(READ_OUTCOMES),
                 "requestBody": {
                     "required": True,
@@ -376,30 +412,20 @@ def build_contract_document(
     changes: ChangesRoute | None = None, line: LineRoute | None = None,
     reports: Sequence[ReportRoute] = (),
     session_cookie: str | None = None, about: str | None = None,
+    granted: frozenset[str] | None = None,
 ) -> dict[str, Any]:
     """Generate the OpenAPI 3.1 contract document from declared routes and item types; the door
-    that takes people's `session_cookie` is the public one. `about` says what this server is."""
+    that takes people's `session_cookie` is the public one, and `about` says what a server is. With
+    `granted`, the kinds of an MCP client's grant, only what is opened to that client is in it."""
+    names = path_names(operations)
+    if granted is not None:
+        routes = [route if CallerKind.MCP in route.sub_callers else replace(
+            route, sub_collection=None) for route in routes if CallerKind.MCP in route.callers]
+        operations = opened_to_mcp(operations, granted)
+        blobs = [replace(blob, upload=None) for blob in blobs if CallerKind.MCP in blob.callers]
+        sign_in_steps, reports, changes, line = (), (), None, None
     schemas: dict[str, Any] = {}
-    paths: dict[str, Any] = {
-        CONTRACT_PATH: {
-            "get": {
-                "operationId": "get_contract",
-                "summary": "Read this document: the routes of this door's contracts.",
-                "responses": {
-                    "200": {
-                        "description": "OpenAPI 3.1 contract document.",
-                        "content": {"application/json": {"schema": {"type": "object"}}},
-                    },
-                    "401": _UNAUTHORIZED,
-                    "503": {
-                        "description": "The check of who is calling could not be made.",
-                        "content": {"application/json": {"schema": _UNIDENTIFIED}},
-                    },
-                },
-            },
-        },
-    }
-
+    paths: dict[str, Any] = {CONTRACT_PATH: _THIS_DOCUMENT}
     query_routes: dict[ContractName, list[tuple[CollectionRoute[Any], dict[str, str]]]] = {}
     for route in routes:
         callers = sorted(caller.value for caller in route.callers)
@@ -415,12 +441,14 @@ def build_contract_document(
             "x-nora-name": route.stable_name,
             "x-nora-callers": callers,
             "x-nora-kind": "list",
+            **_opened(route.callers),
             "x-nora-outcomes": list(READ_OUTCOMES),
             "responses": _read_responses(list_ref),
             **({"description": route.description} if route.description else {}),
         }
         list_params = _query_parameters(
             schemas, query_type=route.query_type, paged=route.paged, max_limit=route.max_limit,
+            callers=route.callers,
         )
         if list_params:
             list_op["parameters"] = list_params
@@ -441,6 +469,7 @@ def build_contract_document(
                     "x-nora-name": route.stable_name,
                     "x-nora-callers": callers,
                     "x-nora-kind": "item",
+                    **_opened(route.callers),
                     "x-nora-outcomes": list(READ_OUTCOMES),
                     "parameters": [
                         {
@@ -455,13 +484,13 @@ def build_contract_document(
             }
 
         if route.sub_collection is not None:
-            _add_sub_collection_paths(paths, schemas, route, route.sub_collection, callers)
+            _add_sub_collection_paths(paths, schemas, route, route.sub_collection)
 
         if route.query_handler is not None:
             query_routes.setdefault(route.contract, []).append((route, list_ref))
 
     _add_contract_query_paths(paths, schemas, query_routes)
-    add_operation_paths(paths, schemas, operations)
+    add_operation_paths(paths, schemas, operations, names)
 
     _add_sign_in_paths(paths, schemas, sign_in_steps)
     add_blob_paths(paths, schemas, blobs)
@@ -471,9 +500,12 @@ def build_contract_document(
     if line is not None:
         add_line_path(paths, schemas, line)
 
+    if granted is not None:
+        schemas = only_what_is_opened(paths, schemas)
     return describe_door({
         "openapi": "3.1.0",
         "info": {"title": "Nora API", "version": "1"},
         "paths": paths,
         "components": {"schemas": close_operation_kind_names(schemas, operations)},
-    }, ways_in(session_cookie), about)
+    }, ways_in(session_cookie) if granted is None else way_in_outside(),
+        about if granted is None else ABOUT_OUTSIDE)

@@ -7,7 +7,7 @@ from collections.abc import Awaitable, Callable, Collection, Mapping
 from dataclasses import dataclass, replace
 from typing import Protocol, TypeVar
 
-from nora.agent.own_pages import OwnClearances
+from nora.agent.own_pages import OwnClearances, for_outside
 from nora.domain.api import NamedRoom
 from nora.media.app.gallery import NotVisible, Unsettled
 from nora.media.domain.attachments import FileKey, FileScope, Room, SentFile
@@ -35,6 +35,13 @@ class Authority:
     line_keys: Callable[[str, Collection[int]], Awaitable[Mapping[int, tuple[str, ...]]]]
     primary_room: Callable[[str, str], str]
     room_label: Callable[[str, str], str]
+
+    def for_outside(self) -> Authority:
+        """The same for an MCP client: group rooms alone, and no line of a private chat."""
+        async def _no_lines(_viewer: str, _rows: Collection[int]) -> Mapping[int, tuple[str, ...]]:
+            return {}
+
+        return replace(self, clearances=for_outside(self.clearances), line_keys=_no_lines)
 
     async def twice(
         self, viewer: str, load: Callable[[FileScope], Awaitable[T]], *, unit: str | None = None,

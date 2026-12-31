@@ -3,9 +3,10 @@ clearance, which is asked again about each message that was found. It takes no l
 
 from __future__ import annotations
 
-from collections.abc import Collection
+import functools
+from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Generic, TypeVar
 
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -31,6 +32,8 @@ from nora.media.domain.attachments import (
     SentFile,
 )
 from nora.media.domain.carried import still_carried
+
+T = TypeVar("T")
 
 _M = MESSAGES.c
 #: How a message is registered: under this, and a digest.
@@ -125,21 +128,55 @@ def told_file(scope: FileScope, row: Any) -> tuple[SentFile | None, bool]:
         return None, False
 
 
+class ToldPage(Generic[T]):
+    """The first `limit` rows after a place, taken from a walk that is read until it `goes_on` no
+    more. One that `tell` leaves out for good is passed over, so that neither the length of a page
+    nor its cursor says that it is there; one that cannot be settled has its place."""
+
+    def __init__(
+        self, tell: Callable[[Any], tuple[T | None, bool]], *, after: FilePlace | None, limit: int,
+    ) -> None:
+        self._tell, self._limit = tell, limit
+        self._told: list[T | None] = []
+        self._last, self._full, self._settled = after, False, True
+        #: Where the walk stands, and whether there may be more to read from there.
+        self.at, self.goes_on = after, True
+
+    def take(self, rows: Sequence[Any]) -> None:
+        """What was read from `at`: one more than the limit, or fewer at the end."""
+        self.goes_on = len(rows) > self._limit
+        for row in rows:
+            one, known = self._tell(row)
+            if one is None and known:
+                continue
+            if len(self._told) == self._limit:
+                self._full, self.goes_on = True, False
+                return
+            self._told.append(one)
+            self._last, self._settled = place_of(row), self._settled and known
+        if rows:
+            self.at = place_of(rows[-1])
+
+    @property
+    def told(self) -> tuple[tuple[T, ...], FilePlace | None, bool]:
+        """The page, where the next one starts and whether all of it is settled."""
+        return (tuple(one for one in self._told if one is not None),
+                self._last if self._full else None, self._settled)
+
+
 class SqlAttachments:
     def __init__(self, engine: AsyncEngine) -> None:
         self._engine = engine
 
     async def page(self, scope: FileScope, *, after: FilePlace | None, limit: int) -> FilePage:
+        page = ToldPage(functools.partial(told_file, scope), after=after, limit=limit)
         async with self._engine.connect() as conn:
             await conn.execute(OWN_PLAN)
-            rows = (await conn.execute(admitted(
-                scope, is_a_file(), limit + 1, *(after_place(after) if after else ())))).all()
-        last = rows[limit - 1] if len(rows) > limit else None
-        told = [told_file(scope, row) for row in rows[:limit]]
-        return FilePage(
-            tuple(file for file, _ in told if file is not None),
-            place_of(last) if last is not None else None,
-            all(settled for _, settled in told))
+            while page.goes_on:
+                page.take((await conn.execute(admitted(
+                    scope, is_a_file(), limit + 1,
+                    *(after_place(page.at) if page.at else ())))).all())
+        return FilePage(*page.told)
 
     async def file(self, scope: FileScope, key: FileKey) -> SentFile | None:
         async with self._engine.connect() as conn:

@@ -16,7 +16,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import DataError, IntegrityError, SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
-from nora.domain.audit_log import Counts, Ending, Entry, Part, new_id
+from nora.domain.audit_log import Counts, Ending, Entry, Part, declared, new_id
+from nora.domain.values import parse_uuid
 from nora.infra.sql.one_pass import came_of, looked_at, woke_by
 from nora.infra.sql.schema_audit_log import (
     AUDIT_LOG,
@@ -138,11 +139,14 @@ class SqlAuditLog:
         written = (await conn.execute(sa.insert(AUDIT_LOG).values(
             [self._row(row, units, rooms) for row in new],
         ).returning(AUDIT_LOG.c.id, AUDIT_LOG.c.parent_id))).all()
-        if targets := [{"entry_id": entry.id, "position": 1, "type": entry.kind.of,
+        if targets := [{"entry_id": entry.id, "position": 1, "role": "target",
+                        "type": entry.kind.of,
                         "name": entry.target if entry.object_id is None else None,
                         "object_id": entry.object_id}
                        for entry in entries
-                       if entry.kind.of and (entry.target or entry.object_id)]:
+                       if entry.kind.of and (entry.target or entry.object_id)
+                       ] + [_through(entry.id, entry.through)
+                            for entry in entries if entry.through is not None]:
             await conn.execute(sa.insert(AUDIT_LOG_TARGET), targets)
         if used := [{"entry_id": entry.id, **asdict(entry.usage)}
                     for entry in entries if entry.usage is not None]:
@@ -167,6 +171,13 @@ class SqlAuditLog:
             "unplaced": place.unit is not None and unit is None,
             "parent_id": entry.parent, "pass_id": entry.pass_id,
             "trace_id": entry.trace_id, "span_id": entry.span_id, **_ended(row)}
+
+
+def _through(entry: UUID, sign_in: str) -> dict[str, Any]:
+    """The client sign-in something was done through, by the id its issuer gave it."""
+    known = parse_uuid(sign_in)
+    return {"entry_id": entry, "position": 2, "role": "related", "type": "client_sign_in",
+            "name": declared(sign_in) if known is None else None, "object_id": known}
 
 
 class _Room(NamedTuple):

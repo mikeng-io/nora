@@ -130,17 +130,19 @@ class SqlGraphQueryEngine:
 
     @asynccontextmanager
     async def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AsyncIterator[SqlMemberRead]:
-        """A read for one signed-in person; its authority is asked here, never passed in. Its
-        time begins with its turn, so waiting for the person's other reads costs it none."""
+        """A read for one signed-in person; its authority is asked here, never passed in, and
+        `outside` only narrows it to what may leave Nora. Its time begins with its turn, so waiting
+        for the person's other reads costs it none."""
         turn = nullcontext() if self._turns is None else self._turns.of(viewer)
-        async with turn, self._open_member(unit, viewer, time, budget) as read:
+        async with turn, self._open_member(unit, viewer, time, budget, outside) as read:
             yield read
 
     @asynccontextmanager
     async def _open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, outside: bool,
     ) -> AsyncIterator[SqlMemberRead]:
         if self._viewer_access is None or not unit or not viewer:
             raise RetrievalUnavailableError("member_authority_unavailable")
@@ -148,7 +150,7 @@ class SqlGraphQueryEngine:
         try:
             async with asyncio.timeout_at(deadline):
                 scope, snapshot = await member_scope(
-                    self._viewer_access, self._access, unit, viewer,
+                    self._viewer_access, self._access, unit, viewer, outside=outside,
                 )
             async with _read_snapshot(self._engine) as conn:
                 session = member_read(

@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.documents.app.media import RASTER_MEDIA_TYPES, encode_blob_key, is_full_sha
 from nora.documents.app.operations import DocumentOperations
+from nora.documents.app.readers import OutsideReaders
 from nora.documents.app.reads import (
     DocumentReads,
     PrimaryRoom,
@@ -20,8 +21,10 @@ from nora.documents.app.reads import (
 )
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    PEOPLE,
+    PEOPLE_AND_MCP,
+    ByCaller,
     Caller,
-    CallerKind,
     ContractName,
     OperationAnswer,
     OperationRequest,
@@ -45,6 +48,7 @@ from nora.domain.documents import (
     StoredDocument,
     StoredRevision,
     normalize_query,
+    without_map_coordinates,
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.values import now_utc
@@ -57,19 +61,22 @@ from nora.web.v1 import (
     PersonRef,
     RoomRef,
     SubCollectionRoute,
+    open_to_mcp,
 )
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
+_DetailT = TypeVar("_DetailT", "DocumentDetail", "DocumentRevisionDetail")
 
 #: What a person's own edit is recorded as; every other writer is Nora.
 _PORTAL_WRITER = "portal:"
 _MAX_REVISION = 2**31 - 1
 
 _RoomId = Annotated[str, Field(min_length=1, max_length=128, description=(
-    "Only this room's, by its id as `GET /v1/management/rooms` gives it."))]
+    "Only this room's, by its id as the list of rooms gives it."))]
 
 
+@open_to_mcp("state", "room")
 class DocumentListParams(BaseModel):
     """Typed query parameters for `GET /v1/files/documents`."""
 
@@ -79,6 +86,7 @@ class DocumentListParams(BaseModel):
     room: _RoomId | None = None
 
 
+@open_to_mcp("words", "state", "room")
 class DocumentQueryParams(BaseModel):
     """Typed search filter for `POST /v1/files/queries` (`collection='documents'`)."""
 
@@ -98,6 +106,9 @@ class DocumentQueryParams(BaseModel):
         return value
 
 
+@open_to_mcp(
+    "id", "title", "revision", "state", "created_at", "changed_at", "created_by", "room",
+    "platform")
 class DocumentItem(BaseModel):
     """One document summary returned by list and query reads (never a conversation id)."""
 
@@ -113,6 +124,7 @@ class DocumentItem(BaseModel):
     platform: str
 
 
+@open_to_mcp("key", "hash")
 class DocumentBlobRef(BaseModel):
     """Opaque blob key and content hash for one picture a document revision names."""
 
@@ -120,6 +132,7 @@ class DocumentBlobRef(BaseModel):
     hash: str
 
 
+@open_to_mcp("spec", "media", "blobs")
 class DocumentDetail(DocumentItem):
     """One document with its checked specification, picture hashes and opaque blob keys."""
 
@@ -128,6 +141,7 @@ class DocumentDetail(DocumentItem):
     blobs: list[DocumentBlobRef]
 
 
+@open_to_mcp("revision", "title", "recorded_at", "author")
 class DocumentRevisionItem(BaseModel):
     """One entry of a document's revision history."""
 
@@ -137,6 +151,7 @@ class DocumentRevisionItem(BaseModel):
     author: Literal["person", "nora"]
 
 
+@open_to_mcp("spec", "media", "blobs")
 class DocumentRevisionDetail(DocumentRevisionItem):
     """One revision snapshot with its checked specification, picture hashes and blob keys."""
 
@@ -181,6 +196,11 @@ def _to_detail(shown: Shown[StoredDocument]) -> DocumentDetail:
     )
 
 
+def _without_positions(detail: _DetailT) -> _DetailT:
+    """A document whose maps say no more than what is on them: for an MCP client."""
+    return detail.model_copy(update={"spec": without_map_coordinates(detail.spec)})
+
+
 def _revision_fields(entry: RevisionRecord | StoredRevision) -> dict[str, Any]:
     return {
         "revision": entry.revision,
@@ -214,20 +234,20 @@ def documents_route(
     clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[DocumentItem]:
     """Declare the `files` contract's `documents` collection, its query endpoint and `revisions`."""
-    reads = DocumentReads(
+    readers_of = ByCaller(*(DocumentReads(
         store=store,
         bindings=bindings,
-        readers=readers,
+        readers=held,
         room_label=room_label, primary_room=primary_room,
         clock=clock,
-    )
+    ) for held in (readers, OutsideReaders(readers))))
 
     async def _list_documents(request: ReadRequest) -> Read[Page[DocumentItem]]:
         params: DocumentListParams = (
             request.params if isinstance(request.params, DocumentListParams)
             else DocumentListParams()
         )
-        result = await reads.list_documents(
+        result = await readers_of(request.caller).list_documents(
             request.caller.require_person_id("documents route"),
             state=params.state,
             room=params.room,
@@ -239,7 +259,7 @@ def documents_route(
     async def _query_documents(request: ReadRequest) -> Read[Page[DocumentItem]]:
         if not isinstance(request.params, DocumentQueryParams):
             raise TypeError("query_documents requires DocumentQueryParams")
-        result = await reads.list_documents(
+        result = await readers_of(request.caller).list_documents(
             request.caller.require_person_id("documents route"),
             state=request.params.state,
             query=request.params.words,
@@ -252,15 +272,16 @@ def documents_route(
     async def _get_document(request: ReadRequest) -> Read[DocumentDetail]:
         if request.item_id is None:
             raise ValueError("get_document requires item_id")
-        result = await reads.get_document(
+        result = await readers_of(request.caller).get_document(
             request.caller.require_person_id("documents route"), ref=request.item_id,
         )
-        return result.map(_to_detail)
+        detail = result.map(_to_detail)
+        return detail.map(_without_positions) if request.caller.outside else detail
 
     async def _list_revisions(request: ReadRequest) -> Read[Page[DocumentRevisionItem]]:
         if request.item_id is None:
             raise ValueError("list_revisions requires item_id")
-        result = await reads.list_revisions(
+        result = await readers_of(request.caller).list_revisions(
             request.caller.require_person_id("documents route"), ref=request.item_id,
             cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
@@ -270,12 +291,13 @@ def documents_route(
     async def _get_revision(request: ReadRequest) -> Read[DocumentRevisionDetail]:
         if request.item_id is None or request.sub_item_id is None:
             raise ValueError("get_revision requires item_id and sub_item_id")
-        result = await reads.get_revision(
+        result = await readers_of(request.caller).get_revision(
             request.caller.require_person_id("documents route"),
             ref=request.item_id,
             revision_ref=request.sub_item_id,
         )
-        return result.map(_to_revision_detail)
+        detail = result.map(_to_revision_detail)
+        return detail.map(_without_positions) if request.caller.outside else detail
 
     revisions = SubCollectionRoute(
         name="revisions",
@@ -286,6 +308,7 @@ def documents_route(
         item_handler=_get_revision,
         paged=True,
         item_param="n",
+        callers=PEOPLE_AND_MCP,
     )
 
     return CollectionRoute(
@@ -295,7 +318,7 @@ def documents_route(
         summary="List the documents of the rooms the caller may view.",
         item_type=DocumentItem,
         detail_type=DocumentDetail,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         list_handler=_list_documents,
         item_handler=_get_document,
         query_type=DocumentListParams,
@@ -363,6 +386,8 @@ class ReviseDocumentOperation(BaseModel):
     observed_revision: Annotated[int, Field(ge=1, le=_MAX_REVISION)]
 
 
+@open_to_mcp(
+    "id", "kind", "subject", "outcome", "reason", "revision", "state", "recorded_at")
 class DocumentOperationItem(BaseModel):
     """One recorded document operation: echoed ids, outcome, revision and state only."""
 
@@ -396,7 +421,8 @@ def documents_operations_route(
     clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/files/operations` and `GET /v1/files/operations/{id}`."""
-    ops = DocumentOperations(store=store, readers=readers, clock=clock)
+    ops = ByCaller(*(DocumentOperations(store=store, readers=held, clock=clock)
+                     for held in (readers, OutsideReaders(readers))))
 
     async def _submit(request: OperationRequest) -> OperationAnswer[DocumentOperationItem]:
         body = request.payload
@@ -412,7 +438,7 @@ def documents_operations_route(
         ):
             raise TypeError("unexpected documents operation payload")
         target_rev = body.revision if isinstance(body, RestoreDocumentOperation) else None
-        result = await ops.apply(
+        result = await ops(request.caller).apply(
             actor=request.caller.require_person_id("documents operation route"),
             operation_id=body.id,
             kind=body.kind,
@@ -425,7 +451,7 @@ def documents_operations_route(
     async def _get(request: ReadRequest) -> Read[DocumentOperationItem]:
         if request.item_id is None:
             raise ValueError("get_operation requires item_id")
-        result = await ops.get_operation(
+        result = await ops(request.caller).get_operation(
             request.caller.require_person_id("documents route"), operation_id=request.item_id,
         )
         return result.map(_to_operation_item)
@@ -433,13 +459,13 @@ def documents_operations_route(
     return OperationRoute(
         contract=ContractName.FILES,
         stable_name="document_operations",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE,
         kinds=(
-            OperationKindSpec("archive", ArchiveDocumentOperation),
-            OperationKindSpec("delete", DeleteDocumentOperation),
-            OperationKindSpec("restore", RestoreDocumentOperation),
-            OperationKindSpec("publish", PublishDocumentOperation),
-            OperationKindSpec("revise", ReviseDocumentOperation),
+            OperationKindSpec("archive", ArchiveDocumentOperation, callers=PEOPLE_AND_MCP),
+            OperationKindSpec("delete", DeleteDocumentOperation, callers=PEOPLE_AND_MCP),
+            OperationKindSpec("restore", RestoreDocumentOperation, callers=PEOPLE_AND_MCP),
+            OperationKindSpec("publish", PublishDocumentOperation, callers=PEOPLE_AND_MCP),
+            OperationKindSpec("revise", ReviseDocumentOperation, callers=PEOPLE_AND_MCP),
         ),
         result_type=DocumentOperationItem,
         submit_handler=_submit,
@@ -456,16 +482,17 @@ def documents_blob_route(
     clock: Callable[[], datetime] = now_utc,
 ) -> BlobRoute:
     """Declare the `files` picture blob read route (`GET /v1/files/blobs/{key}`)."""
-    reads = DocumentReads(
+    reads = ByCaller(*(DocumentReads(
         store=store,
         bindings=bindings,
-        readers=readers,
+        readers=held,
         blobs=blobs,
         clock=clock,
-    )
+    ) for held in (readers, OutsideReaders(readers))))
 
     async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
-        result = await reads.get_blob(caller.require_person_id("documents blob route"), key)
+        result = await reads(caller).get_blob(
+            caller.require_person_id("documents blob route"), key)
         return result.map(
             lambda pic: BlobPayload(media_type=pic.media_type, content=pic.blob),
         )
@@ -473,7 +500,7 @@ def documents_blob_route(
     return BlobRoute(
         contract=ContractName.FILES,
         stable_name="document_blobs",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         media_types=RASTER_MEDIA_TYPES,
         handler=_get_blob,
     )

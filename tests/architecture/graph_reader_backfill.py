@@ -151,7 +151,7 @@ DRAFT_SITES: dict[Site, tuple[str, str]] = {
         "for it may be read. Returns the draft, never the message.",
     ),
     Site(_DRAFTS, "SqlDrafts.page", "b094bc7126e2fc1a55c9"): (
-        "ec3c7678e9edee990336",
+        "bcca8a61c1d3d924ceb0",
         "Pages a person's own drafts under the same test of each asking message; returns "
         "drafts, never a message.",
     ),

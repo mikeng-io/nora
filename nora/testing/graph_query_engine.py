@@ -128,7 +128,8 @@ class FakeGraphQueryEngine:
 
     @asynccontextmanager
     async def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AsyncIterator[FakeMemberRead]:
         if self._viewer_access is None or not unit or not viewer:
             raise RetrievalUnavailableError("member_authority_unavailable")
@@ -151,11 +152,12 @@ class FakeGraphQueryEngine:
                and self._holders.get(room) == viewer and unit in snapshot.direct_units]
         known = {ref: room_key(room.platform, room.primary_id)
                  for room in shared for ref in room.references}
+        clearance = for_oneself(
+            RenderRoom(RoomFacts("", frozenset(), unit, frozenset()), rooms=shared, mode="on"),
+            viewer, frozenset[str]().union(*(room.references for room in own)))
         scope = MemberScope(
-            unit=unit, viewer_ids=frozenset({viewer}), known=known,
-            clearance=for_oneself(
-                RenderRoom(RoomFacts("", frozenset(), unit, frozenset()), rooms=shared, mode="on"),
-                viewer, frozenset[str]().union(*(room.references for room in own))),
+            unit=unit, viewer_ids=frozenset({viewer}), known=known, outside=outside,
+            clearance=clearance.for_outside() if outside else clearance,
             viewed=frozenset(room_key(*room) for room in here
                              if snapshot.room_units.get(room) == unit))
         rows = tuple(

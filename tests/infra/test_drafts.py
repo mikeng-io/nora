@@ -146,6 +146,7 @@ class World:
         self.doctrine = DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
                                       metrics=self.metrics)
         self.client: Any = None
+        self.routes: Any = ()
         #: What an ordinary relay said, and how that turn ended.
         self.relayed: list[str] = []
         self.spoke = "sent"
@@ -247,11 +248,11 @@ async def world(engine: Any, aiohttp_client: Any, tmp_path: Any) -> World:
     common: dict[str, Any] = {
         "drafts": world.drafts, "access": world, "clock": world.clock,
         "screen": lambda text: "leak" if SCREENED in text else None}
+    world.routes = (drafts_route(
+        **common, room_label=lambda _platform, room: f"Room {room}",
+        viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority)),)
     world.client = await aiohttp_client(build_public_door(
-        routes=(drafts_route(
-            **common, room_label=lambda _platform, room: f"Room {room}",
-            viewer_access=functools.partial(
-                viewer_scopes, topology=topology, authority=authority)),),
+        routes=world.routes,
         operations=(approval_operations_route(**common, sent=True),),
         metrics=world.metrics, bindings=bindings, sessions=sessions))
     return world
