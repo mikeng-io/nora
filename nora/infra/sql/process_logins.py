@@ -50,6 +50,11 @@ _RIGHTS = """
     -- Only these two carry out what somebody asked for, and nobody deletes it.
     REVOKE INSERT, UPDATE, DELETE ON managed_operation FROM nora_process;
     GRANT INSERT, UPDATE ON managed_operation TO nora_credential_door, nora_credential_opener;
+    -- The main process alone writes a setting. The door asks for one and switches a feature.
+    REVOKE INSERT, UPDATE, DELETE ON setting, setting_request, feature_change FROM nora_process;
+    GRANT INSERT, UPDATE, DELETE ON setting TO nora_credential_opener;
+    GRANT INSERT ON setting_request, feature_change TO nora_credential_door, nora_credential_opener;
+    GRANT UPDATE ON setting_request TO nora_credential_opener;
     -- What happened is not written again, and nobody names another as who wrote it.
     REVOKE UPDATE, DELETE ON audit_log_target, audit_log_count, audit_log_usage FROM nora_process;
     REVOKE INSERT, UPDATE, DELETE ON service_instance, audit_log FROM nora_process;
