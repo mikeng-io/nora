@@ -412,7 +412,9 @@ Seven upgrades need extra care before deploying:
   `secret_delivery.py`, `verify-deploy.py`, `nora_host.py` and `instance/` beside each other in the wrapper's folder,
   under the [deploy lock](../../deploy/komodo/README.md#incremental-artifacts-and-native-recreation). They take a release
   with Keto and one without. The older ones refuse this release at `pull`, before anything is replaced, and she goes on
-  as she was. Keto's settings and secrets may stay: what is left of them is named in one line and ignored. Keep them, and
+  as she was. Take a `keto` service out of your own files in
+  `compose.d/`, or Compose refuses the release: "has neither an image nor a build context". Keto's settings and secrets
+  may stay: what is left of them is named in one line and ignored. Keep them, and
   its database, while you may want to go back, which is to the release just before this one and no further; an agent added
   since then cannot go back with it. Once nobody wants that, this drops the database and its login, and for an added
   agent the same with `nora_NAME_keto`:
