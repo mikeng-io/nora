@@ -50,15 +50,21 @@ def chat(world: World, acts: Acts) -> GroupMusicInChat:
 
     store = world.store()
     return GroupMusicInChat(
-        reads=MusicReads(store=store, opens=world.opens, names=_names,
-                         source=world.source),
+        reads=lambda opens: MusicReads(
+            store=store, opens=opens, names=_names, source=world.source),
         operations=MusicOperations(store=store, member_units=world.member_units),
         member_units=world.member_units, canonical_person=_canonical,
         effects=acts)  # type: ignore[arg-type]
 
 
-def by(person: str, unit: str | None = UNIT) -> MusicAsker:
-    return MusicAsker(person_id=person, platform="signal", conversation_id="g1", unit=unit)
+def by(person: str, unit: str | None = UNIT, *, told: bool = True) -> MusicAsker:
+    """`told`: whether whoever is in the chat may know what is the unit's."""
+
+    async def _opens(_unit: str) -> bool:
+        return told
+
+    return MusicAsker(person_id=person, platform="signal", conversation_id="g1", unit=unit,
+                      opens=_opens)
 
 
 async def _held(world: World, unit: str = UNIT) -> Any:
@@ -236,15 +242,26 @@ async def test_only_people_of_the_group_hear_about_or_change_its_music(
 ) -> None:
     await _ask_for(chat, world, "mei", 1)
     before, kept, searched = await _held(world), len(acts.kept), world.source.asked
-    outsider = by("ravi")
+    outsider = by("ravi", told=False)
     for answer in (
         await chat.play(asker=outsider, query_or_url="x"), await chat.skip(asker=outsider),
         await chat.top(asker=outsider, position=1), await chat.stop(asker=outsider),
         await chat.resume(asker=outsider), await chat.status(asker=outsider),
     ):
         assert (answer.status, answer.title, answer.upcoming) == ("unavailable", None, ())
-        assert "Only people of this group" in answer.note
+        assert "one of its people" in answer.note
     assert (await _held(world), len(acts.kept), world.source.asked) == (before, kept, searched)
+
+
+async def test_who_is_not_of_the_group_changes_nothing_where_its_music_may_be_told(
+    world: World, chat: GroupMusicInChat,
+) -> None:
+    await _ask_for(chat, world, "mei", 1)
+    before = await _held(world)
+    for answer in (await _ask_for(chat, world, "ravi", 2), await chat.skip(asker=by("ravi")),
+                   await chat.stop(asker=by("ravi"))):
+        assert answer.status == "unavailable" and "one of its people" in answer.note
+    assert await _held(world) == before
 
 
 async def test_a_chat_without_a_unit_stands_for_the_only_one_and_never_for_one_of_several(

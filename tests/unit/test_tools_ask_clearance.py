@@ -16,6 +16,7 @@ from nora.agent.room import Room
 from nora.agent.subagent_desk import SubagentDesk
 from nora.agent.tool_deps import (
     ConversationDeps,
+    LocationDeps,
     MediaDeps,
     MemoryDeps,
     RuntimeDeps,
@@ -41,6 +42,7 @@ from nora.domain.lineage import (
     message,
 )
 from nora.domain.models import NormalizedMessage
+from nora.domain.ports import MusicBridges
 from nora.domain.social_stream import RecordedItem
 from nora.domain.subagent import SUBAGENT_KIND
 from nora.engagement.self_presence import PresenceReader
@@ -113,6 +115,11 @@ class Tools(World):
         self.media = MediaDeps()
         self.profiles: Any = None
         self.location = frozenset(location)
+        self.whereabouts = LocationDeps()
+        self.music = MusicBridges()
+        #: Who asks in a group; in a private chat it is whose chat it is.
+        self.asks: str | None = None
+        self.platform = "signal"
 
     def lineage(self) -> LineagePolicy:
         policy = LineagePolicy.from_policy(self.policy, access=self.access)
@@ -123,8 +130,8 @@ class Tools(World):
 
     def at(self, place: str) -> dict[str, Any]:
         private = place not in PEOPLE
-        room = Room(platform=PORTAL if private else "signal", conversation_id=place,
-                    access=self.access, tagger=self.persons.by_person.get(place),
+        room = Room(platform=PORTAL if private else self.platform, conversation_id=place,
+                    access=self.access, tagger=self.persons.by_person.get(self.asks or place),
                     roster_source=None if private else self.roster)
         reader = PresenceReader(policy=self.policy, adapters={}, rosters=self.rosters)
         reader.activity = _Activity()
@@ -140,9 +147,10 @@ class Tools(World):
                 memory=MemoryDeps(lineage=self.lineage(), graph_retrieval=self.graph,
                                   profile_reader=self.profiles),
                 media=self.media,
-                conversation=ConversationDeps(rooms=reader),
+                conversation=ConversationDeps(rooms=reader, music=self.music),
+                location=self.whereabouts,
                 social_web=SocialWebDeps(social_items=self.posts, social_source=self.live),
-                runtime=RuntimeDeps(clock=lambda: NOW, subagent=desk)),
+                runtime=RuntimeDeps(clock=lambda: NOW, subagent=desk, unit_for=lambda *_: "unit")),
         ))}
 
     async def ask(self, place: str, tool: str, **asked: Any) -> dict[str, Any]:

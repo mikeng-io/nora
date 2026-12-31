@@ -79,16 +79,13 @@ def chat(
 ) -> GroupMusicInChat:
     """A group's music as people ask Nora for it in a chat."""
     store = SqlMusicStore(engine)
-
-    async def _member(person: str, unit: str) -> bool:
-        return unit in await member_units(person)
+    source = SourceSounds(YtDlpSource())
 
     async def _no_names(_ids: frozenset[str]) -> dict[str, str]:
         return {}
 
     return GroupMusicInChat(
-        reads=MusicReads(store=store, opens=_member, names=_no_names,
-                         source=SourceSounds(YtDlpSource())),
+        reads=lambda opens: MusicReads(store=store, opens=opens, names=_no_names, source=source),
         operations=MusicOperations(store=store, member_units=member_units),
         member_units=member_units, canonical_person=canonical_person, effects=effects)
 

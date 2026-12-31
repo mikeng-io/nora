@@ -318,7 +318,8 @@ async def test_group_music_executor(acts, monkeypatch):
         return_value="fixture-person"), effects=EffectRecorder(envelope))
     with act_pass(AUTHORITY):
         added = await chat.play(asker=MusicAsker(
-            "fixture-person", "signal", PASS.room.removeprefix("signal:"), PASS.unit),
+            "fixture-person", "signal", PASS.room.removeprefix("signal:"), PASS.unit,
+            opens=AsyncMock(return_value=True)),
             query_or_url="generated")
     assert (added.status, added.title) == ("ok", "Generated track")
     await _recorded(engine, "music.group")

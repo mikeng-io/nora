@@ -8,6 +8,7 @@ from nora.agent.egress import scan_outside
 from nora.agent.toolkit.results import _record
 from nora.agent.toolkit.spec import _spec
 from nora.domain.ports import MusicAsker, MusicBridges, MusicToolOutcome
+from nora.memory import note_beside
 
 log = logging.getLogger("nora.tools")
 
@@ -71,7 +72,8 @@ def _player(deps, bridges: MusicBridges) -> tuple[Any, dict[str, Any]] | None:
     return bridges.group, {"asker": MusicAsker(
         person_id=room.tagger.person_id, platform=room.platform,
         conversation_id=deps.conversation_id,
-        unit=deps._unit() if deps.conversation_type == "group" else None)}
+        unit=deps._unit() if deps.conversation_type == "group" else None,
+        opens=deps.unit_is_open)}
 
 
 async def _asked(
@@ -159,6 +161,7 @@ def _make_music_read(deps):
         Returns `status`: ok (`title` is on now; off Discord `next` lists what
         follows, in order), nothing_found or unavailable, with a `note`.
         """
+        note_beside()  # What plays in a room is that room's; a group's list says whose it is.
         _, result = await _asked(
             deps, music, "music_read", lambda player, who: player.status(**who))
         return result

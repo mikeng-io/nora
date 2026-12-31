@@ -3,6 +3,8 @@ the delegation to that player. The players themselves have tests of their own.""
 
 from __future__ import annotations
 
+from unittest.mock import AsyncMock
+
 from nora.agent.room import Room
 from nora.agent.surface import ToolScope
 from nora.agent.tool_deps import (
@@ -123,7 +125,7 @@ async def test_the_chat_decides_which_player_a_music_tool_controls():
         voice, group = _FakeGroup(), _FakeGroup()
         tools = _specs(platform=platform, music=voice, group=group, tagger=_MILES)
         asker = MusicAsker(person_id="miles", platform=platform, conversation_id="g1/c1",
-                           unit="family")
+                           unit="family", opens=AsyncMock())
         for tool, args, called, given in asked:
             out = await tools[tool](**args)
             assert group.calls.pop() == (called, {"asker": asker, **given}), tool

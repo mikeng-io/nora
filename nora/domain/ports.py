@@ -1148,13 +1148,15 @@ class MusicToolBridge(Protocol):
 
 @dataclass(frozen=True)
 class MusicAsker:
-    """The person who asks for a change to their group's music, and the chat they ask in. `unit`
-    is None when the chat stands for none: a private one, or a room without one."""
+    """The person who asks for a change to their group's music, and the chat they ask in."""
 
     person_id: str
     platform: str
     conversation_id: str
+    #: None when the chat stands for none: a private one, or a room without one.
     unit: str | None
+    #: Whether whoever is there now may know what is a unit's; it raises when nobody can tell.
+    opens: Callable[[str], Awaitable[bool]] = field(compare=False, repr=False)
 
 
 @runtime_checkable

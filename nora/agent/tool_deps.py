@@ -43,6 +43,7 @@ from nora.domain.external_files import (
     resolve_file_code,
 )
 from nora.domain.lineage import LineageEntry, RenderRoom
+from nora.domain.managed import AccessUnreadError
 from nora.domain.media import HANDLE_CHARS, GifCandidate, MediaObject, born_in_room
 from nora.domain.mobility_place_forecast import place_words
 from nora.domain.models import PersonRef, TranscriptRow
@@ -313,6 +314,14 @@ class ToolDeps:
                 await access.person_ref(ref.person_id, scope=scope) or ref
                 for ref in await access.person_refs() if ref.person_id in open_])
         return WhoseIsOpen(unit, people, clearance)
+
+    async def unit_is_open(self, unit: str) -> bool:
+        """Whether whoever is here may know what is `unit`'s. Raises when nobody can tell."""
+        found = await self._cleared()
+        if found is None or (found[1].unread and not found[1].unit):
+            raise AccessUnreadError("who is here could not be read")
+        room = found[0].room
+        return room is not None and room.unit == unit and found[1].unit
 
     @property
     def _identities(self) -> Any:
