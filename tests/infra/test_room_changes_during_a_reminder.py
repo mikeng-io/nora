@@ -146,8 +146,8 @@ async def test_a_reminder_waits_when_only_what_it_rests_on_is_hidden_from_who_jo
     pytest.param((), JOINED, False, id="joined, and all of it is the room's own"),
     pytest.param((_between(lambda: note_sources(None)),), JOINED, True,
                  id="joined, and something shown does not say its sources"),
-    pytest.param((("member_list", {}),), JOINED, True,
-                 id="joined after a tool answered for who was here"),
+    pytest.param((("member_list", {}),), JOINED, False,
+                 id="joined after she asked who is here, which is the room's own"),
     pytest.param((), (), True, id="nobody listed"),
     pytest.param((), None, True, id="members unread"),
 ])
