@@ -1,5 +1,13 @@
 # Changelog
 
+## [8.0.124](https://github.com/mikeng-io/nora/compare/v8.0.123...v8.0.124) (2026-12-31)
+
+
+### Bug Fixes
+
+* **security:** bridges can no longer write settings or feature switches ([3ff8f82](https://github.com/mikeng-io/nora/commit/3ff8f827bd9ffb824a3bb62ab4a0b5c45e9d267d))
+* **security:** the public door cannot forge what became of a request ([a945568](https://github.com/mikeng-io/nora/commit/a945568a6cdb24c0914d878b2d4ff458512e0f03))
+
 ## [8.0.123](https://github.com/mikeng-io/nora/compare/v8.0.122...v8.0.123) (2026-12-31)
 
 
