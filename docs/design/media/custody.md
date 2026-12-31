@@ -125,9 +125,9 @@ image, is in [generation](generation.md).
 A file that somebody sent in a room, other than a picture or a video, can be found again and
 downloaded in the portal, with its name, who sent it and when.
 
-- **The room decides who sees it, now.** A group room's files are seen by whoever may view the
-  room, what was sent before they joined too, and one sent in a direct room by the person who held that room when it was sent, and by
-  nobody else. A room is always named with its platform: two platforms may use one id.
+- **[Clearance](../system/read-path.md#four-clearances) decides who sees it, now.** A group room's files are seen by whoever is in the
+  room, what was sent before they joined too, unless the message rests on a room they are not in. One
+  sent in somebody's own web chat is seen by them and by nobody else. A room is always named with its platform: two platforms may use one id.
 - **A direct room's file is its line's.** What the conversation shows its holder of a line decides
   whether a file of it is listed, and the file is opened there alone, under one key and in the way
   a [message's files](../web/chat.md#pictures-files-and-voice) are. What follows on how a file

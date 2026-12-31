@@ -23,14 +23,15 @@ its address is a page that does not exist. Its reads stay: they also give the pi
 
 ## What it shows
 
-A person sees the pictures of the rooms they may view now, the recorded posts that one of those
-rooms may be shown, and their own direct rooms' pictures, which nobody else sees. They narrow it by person,
+A person sees what their private chat with Nora may show them, by their [clearance](../system/read-path.md#four-clearances):
+the pictures of the groups they are in now, the unit's recorded posts, and those of their own web
+chat, which nobody else sees. They narrow it by person,
 thing, room, time or words. A picture whose bytes have expired leaves it.
 
 - **Posts and rooms are one list**, by when each was posted or sent. What Nora sent herself, stickers
   and the cover of a shared link are not in it.
 - **Somebody who joined a room later sees its older pictures too**, as they do its
-  [files](../media/custody.md#files-people-sent): the room is asked who may view it now, never since when.
+  [files](../media/custody.md#files-people-sent): who is in the room now is asked, never since when.
 - **A direct room's picture is its line's.** It is here as long as the conversation shows its holder
   the line, and the picture itself is opened there.
 - **A room's picture says who is in it where it is opened**, if she [names people there](../media/recognition.md#in-pictures-people-send-in-a-group-room). The
@@ -66,7 +67,7 @@ place, a thin frame, and so does each thing named. Which face somebody picks sta
 - **A video shows its names without places**, because no video is searched for faces when it is
   opened.
 - **Who hears that the gallery changed** follows who may see the picture: a room's picture, those
-  who may view the room; a direct room's, its owner; a recorded post, those who may view a room it
+  who are in the room; a direct room's, its owner; a recorded post, those who may view a room it
   may be shown in. A change to references is told to their person alone.
 
 ## What a person can do

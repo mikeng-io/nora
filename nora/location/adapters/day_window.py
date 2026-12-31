@@ -17,12 +17,11 @@ _COUNTED = range(1971, 9999)
 WINDOW = (
     " Ask for one calendar day with `date`, or for a window of at most 31 days with `since` and "
     "`until`; with none of them it is today. A day is one in the installation's timezone, whose "
-    "offset every time in the answer carries. `person` keeps one person. Only somebody the "
-    "signed-in person may see now and could see then, by the audience recorded for that time, is "
-    "in it; somebody else, somebody who does not share now and nobody at all answer the same. A "
-    "window of which nobody asked about can be told anything is `unavailable`, never an empty "
-    "list: one before the audience was recorded, or from which positions are no longer kept. A "
-    "list whose `complete` is false, an empty one too, lacks a part that could not be read, as "
+    "offset every time in the answer carries. `person` keeps one person. Only somebody whose "
+    "whereabouts the signed-in person may know now is in it; somebody else, somebody who does not "
+    "share now and nobody at all answer the same. A window of which nobody asked about can be told "
+    "anything is `unavailable`, never an empty list: one from which positions are no longer kept. "
+    "A list whose `complete` is false, an empty one too, lacks a part that could not be read, as "
     "where somebody's phone has had no signal since; ask with `person` to learn whose."
 )
 

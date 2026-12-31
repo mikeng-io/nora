@@ -448,13 +448,13 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.sighting_limits", "named_by"),
     ("nora.media.adapters.gallery_store", "_texts"),
 } | {
-    # The files people sent, for one person's own screen: by the rooms they may view now, or the
-    # recorded owner of a direct room. No row goes to a model.
+    # The files people sent, for one person's own screen: within the rooms of their clearance,
+    # which is asked again about each row. No row goes to a model.
     ("nora.infra.sql.attachment_notices", name)
     for name in ("files_as_sent", "carries_files", "_tell")
 } | {
     ("nora.media.adapters.attachment_store", name)
-    for name in ("_files", "admitted", "after_place", "the_file", "unowned", "SqlAttachments.page",
+    for name in ("_files", "admitted", "after_place", "the_file", "SqlAttachments.page",
                  "SqlAttachments.file")
 } | {
     # The pictures among them, for the gallery and for their small copies, by the same rule.

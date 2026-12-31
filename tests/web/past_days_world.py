@@ -272,7 +272,6 @@ async def build_world(
     async def circles() -> Mapping[str, frozenset[str]]:
         return dict(world.circles)
 
-
     world.routes = map_routes(
         past_days=DaySources(
             episodes=episodes or SqlPastDays(engine), timezone="Asia/Hong_Kong",
