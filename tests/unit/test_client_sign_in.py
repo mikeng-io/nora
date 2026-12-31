@@ -9,7 +9,7 @@ import json
 import threading
 import time
 from collections.abc import Iterator
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from dataclasses import replace
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -94,7 +94,9 @@ def answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, lis
             self.send_response(status)
             self.end_headers()
             if status != 204:
-                self.wfile.write(json.dumps(body).encode())
+                raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+                with suppress(ConnectionError):  # a client may stop reading what is too long
+                    self.wfile.write(raw)
 
         do_GET = do_POST = do_DELETE = _answer  # noqa: N815 — the names http.server calls
 

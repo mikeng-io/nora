@@ -3,12 +3,14 @@ asked, and its operation kinds, with the fields each takes. Read from the docume
 
 from __future__ import annotations
 
-import json
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from .strict_json import parse_json
+
 _REF = "#/components/schemas/"
+_OWN_REF = "#/$defs/"
 _NON_TEXT = {"integer", "number", "boolean", "array", "object"}
 Schema = dict[str, Any]
 
@@ -39,7 +41,7 @@ class Collection:
     @property
     def needed_query_fields(self) -> frozenset[str]:
         """The filters a query cannot do without."""
-        return frozenset(self.query.get("required", ())) - {"collection"}
+        return frozenset(_words(self.query.get("required"))) - {"collection"}
 
 
 @dataclass(frozen=True)
@@ -63,7 +65,22 @@ class OperationKind:
     @property
     def of_one_run(self) -> bool:
         """Whether it is made for one run of a process: a lost answer is then never read back."""
-        return "run" in self.request.get("required", ())
+        return "run" in self.needed_fields
+
+    @property
+    def fields(self) -> dict[str, Schema]:
+        """The fields of its request, by name."""
+        return _mapping(self.request.get("properties"))
+
+    @property
+    def needed_fields(self) -> frozenset[str]:
+        """The fields its request cannot do without."""
+        return frozenset(_words(self.request.get("required")))
+
+    @property
+    def closed(self) -> bool:
+        """Whether its request takes no field beside `fields`."""
+        return self.request.get("additionalProperties") is False
 
 
 def _mapping(value: Any) -> dict[str, Any]:
@@ -72,6 +89,10 @@ def _mapping(value: Any) -> dict[str, Any]:
 
 def _words(value: Any) -> list[str]:
     return [word for word in value if isinstance(word, str)] if isinstance(value, list) else []
+
+
+def _parts(value: Any) -> list[Schema]:
+    return [part for part in value if isinstance(part, dict)] if isinstance(value, list) else []
 
 
 class Contract:
@@ -84,16 +105,17 @@ class Contract:
         routes = [
             (path, route) for path, methods in _mapping(document.get("paths")).items()
             for route in _mapping(methods).values()
-            if isinstance(route, dict) and caller in route.get("x-nora-callers", [caller])
+            if isinstance(route, dict)
+            and ("x-nora-callers" not in route or caller in _words(route["x-nora-callers"]))
         ]
-        records = {route.get("x-nora-contract"): path for path, route in routes
+        records = {str(route.get("x-nora-contract")): path for path, route in routes
                    if route.get("x-nora-kind") == "operation_record"}
         for path, route in routes:
             kind = route.get("x-nora-kind")
             if kind in ("list", "item"):
                 self._add_read(path, route, kind)
             elif kind == "operation":
-                self._add_operations(path, route, records.get(route.get("x-nora-contract")))
+                self._add_operations(path, route, records.get(str(route.get("x-nora-contract"))))
         for path, route in routes:
             if route.get("x-nora-kind") == "query":
                 self._add_queries(path, route)
@@ -111,8 +133,8 @@ class Contract:
             found.item_path = path
             return
         found.list_path, found.summary = path, str(route.get("summary", ""))
-        filters = [p for p in route.get("parameters", [])
-                   if isinstance(p, dict) and p.get("in") == "query"]
+        filters = [p for p in _parts(route.get("parameters"))
+                   if p.get("in") == "query" and isinstance(p.get("name"), str)]
         found.parameters = {p["name"]: _mapping(p.get("schema")) for p in filters}
         found.needed_parameters = frozenset(p["name"] for p in filters if p.get("required"))
 
@@ -143,20 +165,55 @@ class Contract:
         """Each shape a route's body may have, with the name of its schema."""
         content = _mapping(_mapping(route.get("requestBody")).get("content"))
         schema = _mapping(_mapping(content.get("application/json")).get("schema"))
-        for shape in schema.get("oneOf", [schema]):
-            name = str(_mapping(shape).get("$ref", "")).removeprefix(_REF)
+        for shape in _parts(schema.get("oneOf")) or [schema]:
+            name = str(shape.get("$ref", "")).removeprefix(_REF)
             if name in self._schemas:
                 yield name, _mapping(self._schemas[name])
 
     def _shapes(self, schema: Schema) -> list[Schema]:
-        """The plain shapes `schema` allows, references and alternatives followed."""
-        ref = schema.get("$ref")
-        if isinstance(ref, str):
-            return self._shapes(_mapping(self._schemas.get(ref.removeprefix(_REF))))
-        either = schema.get("anyOf") or schema.get("oneOf")
-        if isinstance(either, list):
-            return [shape for one in either for shape in self._shapes(_mapping(one))]
-        return [schema]
+        """The plain shapes `schema` allows, each reference followed once: one may lead back."""
+        found: list[Schema] = []
+        waiting, followed = [schema], set[str]()
+        while waiting:
+            one = waiting.pop(0)
+            ref, either = one.get("$ref"), one.get("anyOf") or one.get("oneOf")
+            if isinstance(ref, str):
+                if ref not in followed:
+                    followed.add(ref)
+                    waiting.append(_mapping(self._schemas.get(ref.removeprefix(_REF))))
+            elif isinstance(either, list):
+                waiting.extend(_parts(either))
+            else:
+                found.append(one)
+        return found
+
+    def _types(self, schema: Schema) -> set[str]:
+        said = [shape.get("type") for shape in self._shapes(schema)]
+        return {word for one in said for word in (_words(one) or [str(one)])}
+
+    def self_contained(self, schema: Schema) -> Schema:
+        """`schema` as a document of its own: whatever it refers to is in its `$defs`, so a tool
+        that knows nothing of this contract can read it."""
+        used: dict[str, Any] = {}
+        waiting: list[str] = []
+
+        def moved(part: Any) -> Any:
+            if isinstance(part, dict):
+                return {name: moved(value) for name, value in part.items()}
+            if isinstance(part, list):
+                return [moved(value) for value in part]
+            if isinstance(part, str) and part.startswith(_REF):
+                waiting.append(part.removeprefix(_REF))
+                return _OWN_REF + part.removeprefix(_REF)
+            return part
+
+        whole: Schema = moved(schema)
+        while waiting:
+            name = waiting.pop()
+            if name not in used:
+                used[name] = {}
+                used[name] = moved(_mapping(self._schemas.get(name)))
+        return {**whole, "$defs": used} if used else whole
 
     def field(self, schema: Schema, path: Sequence[str]) -> Schema | None:
         """The schema of the field at `path` below `schema`, or None where there is none."""
@@ -171,7 +228,7 @@ class Contract:
 
     def is_list(self, schema: Schema) -> bool:
         """Whether the field takes several values."""
-        return any(shape.get("type") == "array" for shape in self._shapes(schema))
+        return "array" in self._types(schema)
 
     def is_secret(self, schema: Schema) -> bool:
         """Whether a value of this schema is a credential, which Nora takes and never shows."""
@@ -193,13 +250,13 @@ class Contract:
     def typed(self, schema: Schema, text: str) -> Any:
         """`text` as the field's type: text where it takes only text, else JSON. Raises ValueError
         when it fits neither."""
-        types = {shape.get("type") for shape in self._shapes(schema)}
+        types = self._types(schema)
         if not types & _NON_TEXT:
             return text
         try:
-            return json.loads(text)
-        except json.JSONDecodeError:
+            return parse_json(text)
+        except ValueError:
             if "string" in types:
                 return text
-            kinds = " or ".join(sorted(str(t) for t in types & _NON_TEXT))
+            kinds = " or ".join(sorted(types & _NON_TEXT))
             raise ValueError(f"takes {kinds}") from None

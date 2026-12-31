@@ -193,7 +193,7 @@ def run_login(
     err = sys.stderr if stderr is None else stderr
     origin = _origin(server)
     if origin is None:
-        err.write(f"wrong use: invalid server address {server!r}; pass https://host\n")
+        err.write("wrong use: invalid server address; pass https://host\n")
         return EXIT_WRONG_USE
     if _file_for(origin).exists():
         err.write(f"wrong use: already signed in to {origin}; run 'nora logout {origin}' first\n")
@@ -303,7 +303,7 @@ def run_logout(
     err = sys.stderr if stderr is None else stderr
     origin = _origin(server)
     if origin is None:
-        err.write(f"wrong use: invalid server address {server!r}; pass https://host\n")
+        err.write("wrong use: invalid server address; pass https://host\n")
         return EXIT_WRONG_USE
     path = _file_for(origin)
     if not path.exists():

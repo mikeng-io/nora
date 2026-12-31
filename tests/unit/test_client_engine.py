@@ -3,18 +3,20 @@ send a credential to, how it types a value, and how an unsafe or broken server i
 
 from __future__ import annotations
 
+import io
 import json
 import socket
 import threading
 from pathlib import Path
 from typing import Any
 
+import jsonschema
 import pytest
 
-from nora.clients import CallError, Contract, Engine
-from nora.clients.exits import exit_code
-from nora.clients.transport import exchange, same_origin_url
-from nora.domain.api import OPERATION_OUTCOMES
+from nora.clients import CallError, Contract, Engine, run_do, run_get
+from nora.clients.exits import operation_exit, read_exit
+from nora.clients.transport import MAX_ANSWER_BYTES, exchange, same_origin_url
+from nora.domain.api import OPERATION_OUTCOMES, READ_OUTCOMES
 from tests.unit.test_client_sign_in import answering
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -129,11 +131,11 @@ def test_the_contract_marks_a_connections_values_as_secret(public: Contract) -> 
     assert not public.holds_secret(request, {"subject": "telegram"})
 
 
-def test_an_operation_of_one_run_is_never_read_back() -> None:
+def _of_one_run() -> dict[str, Any]:
     schema = {"properties": {"kind": {"const": "say"}, "id": {}, "run": {}},
               "required": ["id", "kind", "run"]}
     marks = {"x-nora-contract": "voice", "x-nora-callers": ["person"]}
-    contract = {
+    return {
         "paths": {
             "/v1/voice/operations": {"post": {
                 **marks, "x-nora-kind": "operation", "x-nora-operation-kinds": ["say"],
@@ -141,7 +143,10 @@ def test_an_operation_of_one_run_is_never_read_back() -> None:
                     "schema": {"$ref": "#/components/schemas/say"}}}}}},
             "/v1/voice/operations/{id}": {"get": {**marks, "x-nora-kind": "operation_record"}}},
         "components": {"schemas": {"say": schema}}}
-    with answering({"GET /v1/contract": (200, contract),
+
+
+def test_an_operation_of_one_run_is_not_read_back_after_a_lost_answer() -> None:
+    with answering({"GET /v1/contract": (200, _of_one_run()),
                     "POST /v1/voice/operations": (502, None)}) as (server, asked):
         said = Engine(base_url=server, token=TOKEN, caller="person").operate(
             "voice.say", {"run": "r1"})
@@ -150,9 +155,13 @@ def test_an_operation_of_one_run_is_never_read_back() -> None:
 
 
 def test_every_outcome_of_the_contract_has_the_exit_code_of_its_group() -> None:
-    assert {outcome: exit_code(outcome) for outcome in OPERATION_OUTCOMES} == {
+    assert {outcome: operation_exit(outcome) for outcome in OPERATION_OUTCOMES} == {
         "complete": 0, "pending": 3, "denied": 5, "rejected": 5, "unsupported": 5,
         "incomplete": 3, "uncertain": 3, "unavailable": 3}
+    assert {outcome: read_exit(outcome) for outcome in READ_OUTCOMES} == {
+        "ok": 0, "nothing_found": 1, "unavailable": 3}
+    # Another kind of answer's word, or an unknown one, never says that it went well.
+    assert (operation_exit("ok"), read_exit("complete"), read_exit("new")) == (3, 3, 3)
 
 
 def test_an_answer_cut_short_is_told_in_the_reply_and_may_have_been_taken() -> None:
@@ -167,4 +176,87 @@ def test_an_answer_cut_short_is_told_in_the_reply_and_may_have_been_taken() -> N
         thread.start()
         reply = exchange("GET", f"http://127.0.0.1:{listening.getsockname()[1]}/v1/contract")
         thread.join()
-    assert (reply.status, reply.sent, reply.why) == (None, True, "IncompleteRead")
+    assert (reply.status, reply.sent, reply.why) == (200, True, "non-JSON response")
+
+
+def test_a_pending_operation_of_one_run_is_waited_for_like_any_other() -> None:
+    identity = "00000000-0000-4000-8000-000000000001"
+    with answering({
+        "GET /v1/contract": (200, _of_one_run()),
+        "POST /v1/voice/operations": (200, {"outcome": "pending"}),
+        f"GET /v1/voice/operations/{identity}": (
+            200, {"outcome": "ok", "payload": {"kind": "say", "outcome": "complete"}}),
+    }) as (server, _):
+        said = Engine(base_url=server, token=TOKEN, caller="person", sleep=lambda _: None).operate(
+            "voice.say", {"run": "r1"}, operation_id=identity)
+    assert said.outcome == "complete"
+
+
+@pytest.mark.parametrize("outcome", ["ok", "nothing_found", "\x1b[2Jcomplete"])
+def test_a_word_that_is_no_operations_outcome_never_exits_as_done(outcome: str) -> None:
+    out, err = io.StringIO(), io.StringIO()
+    with answering({"GET /v1/contract": (200, _of_one_run()),
+                    "POST /v1/voice/operations": (200, {"outcome": outcome})}) as (server, _):
+        code = run_do(base_url=server, token=TOKEN, signed_in=True, operation="voice.say",
+                      fields=("run=r1",), stdin=io.StringIO(), stdout=out, stderr=err)
+    assert code == 3 and "\x1b" not in out.getvalue() + err.getvalue()
+
+
+def test_a_word_of_the_servers_never_steers_the_terminal() -> None:
+    out, err = io.StringIO(), io.StringIO()
+    contract = {"paths": {"/v1/a/b": {"get": {"x-nora-kind": "list", "x-nora-name": "b"}}}}
+    with answering({"GET /v1/contract": (200, contract),
+                    "GET /v1/a/b": (200, {"outcome": "\x1b[2Jok"})}) as (server, _):
+        code = run_get(base_url=server, token=TOKEN, signed_in=True, collection="b",
+                       stdout=out, stderr=err)
+    assert code == 3 and "\\x1b[2Jok" in err.getvalue() and "\x1b" not in err.getvalue()
+
+
+@pytest.mark.parametrize("raw", [
+    b"[" * 200_000, b'{"a":' * 500 + b"1" + b"}" * 500, b'{"n": ' + b"9" * 5000 + b"}",
+    b'{"n": NaN}', b'{"a": "\xff"}', b"{}" + b" " * MAX_ANSWER_BYTES,
+], ids=["unclosed", "deep", "long number", "no number", "no text", "too large"])
+def test_an_answer_that_cannot_be_read_is_unavailable_and_stops_nothing(raw: bytes) -> None:
+    with answering({"GET /v1/contract": (200, raw)}) as (server, _), \
+            pytest.raises(CallError) as refused:
+        Engine(base_url=server, token=TOKEN, caller="person").contract()
+    assert refused.value.outcome == "unavailable"
+
+
+def test_a_contract_that_leads_back_to_itself_is_read() -> None:
+    contract = Contract({"components": {"schemas": {
+        "a": {"$ref": "#/components/schemas/b"},
+        "b": {"anyOf": [{"$ref": "#/components/schemas/a"}, {"type": "integer"}]}}}},
+        caller="person")
+    around = {"$ref": "#/components/schemas/a"}
+    assert contract.typed(around, "3") == 3
+    assert contract.field(around, ["x"]) is None and not contract.holds_secret(around, {"x": 1})
+    assert set(contract.self_contained(around)["$defs"]) == {"a", "b"}
+
+
+@pytest.mark.parametrize("route", [
+    {"x-nora-callers": 3}, {"parameters": 3}, {"parameters": [{"in": "query"}]},
+    {"x-nora-contract": []}, {"requestBody": []},
+    {"x-nora-kind": "operation", "requestBody": {"content": {"application/json": {
+        "schema": {"oneOf": 3}}}}},
+])
+def test_a_malformed_part_of_a_contract_is_passed_over(route: dict[str, Any]) -> None:
+    good = {"x-nora-kind": "list", "x-nora-name": "good"}
+    contract = Contract({"paths": {"/v1/a/b": {"get": {"x-nora-kind": "list", **route}},
+                                   "/v1/a/good": {"get": good}}}, caller="person")
+    assert set(contract.collections) == {"good"}
+
+
+def test_a_request_can_be_given_to_a_tool_that_does_not_know_the_contract(
+    public: Contract,
+) -> None:
+    for kind in public.operations.values():
+        schema = public.self_contained(kind.request)
+        # Its patterns are of the web's own kind, which Python's reader of them does not know.
+        jsonschema.Draft202012Validator.check_schema(
+            schema, format_checker=jsonschema.FormatChecker(formats=()))
+        assert "#/components/" not in json.dumps(schema)
+    place = public.self_contained(public.operations["intake.save_place"].request)
+    checker = jsonschema.Draft202012Validator(place["properties"]["coordinate"] | {
+        "$defs": place["$defs"]})
+    assert not checker.is_valid({"latitude": "north"})  # what it refers to is really there

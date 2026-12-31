@@ -4,12 +4,13 @@ It holds no rule about who may do what: the door it calls decides."""
 
 from __future__ import annotations
 
+import math
 import time
 import urllib.parse
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any, NoReturn, TypeVar
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from .contract import Collection, Contract, OperationKind
 from .transport import (
@@ -20,6 +21,8 @@ from .transport import (
     validated_origin,
 )
 
+INVALID_ADDRESS = ("invalid API address; pass an http(s)://host:port address without a path or "
+                   "a user name")
 CONTRACT_PATH = "/v1/contract"
 DEFAULT_WAIT_SECONDS = 30.0
 #: How long an operation whose answer was lost is looked for, which may be before it is recorded.
@@ -69,8 +72,7 @@ class Engine:
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         if validated_origin(base_url) is None:
-            raise CallError("wrong_use", f"invalid API address {base_url!r}; "
-                                         "pass an http(s)://host:port address")
+            raise CallError("wrong_use", INVALID_ADDRESS)
         self._base_url, self._token, self._caller = base_url, token, caller
         self._timeout, self._sleep, self._clock = timeout_seconds, sleep, clock
         self._contract: Contract | None = None
@@ -132,12 +134,19 @@ class Engine:
     ) -> Answer:
         """Submit one operation and wait, within the bound, until its end is known. An answer that
         was lost is looked for by reading back; nothing is ever sent twice."""
-        kind, identity = self.operation(name), operation_id or new_operation_id()
+        kind = self.operation(name)
+        identity = new_operation_id() if operation_id is None else operation_id
+        if not identity.strip():
+            raise CallError("wrong_use", "an operation's id must not be blank")
+        if not (math.isfinite(wait_seconds) and wait_seconds >= 0):
+            raise CallError("wrong_use", "the wait must be a number of seconds, not below zero")
         request = {**fields, "id": identity, "kind": kind.kind}
         _check_fields(kind, request)
         reply = self._call("POST", kind.submit_path, json_body=request)
         if _is_lost(reply):
             said = Answer("uncertain", None, reply.why or f"HTTP {reply.status}")
+            if kind.of_one_run:  # a later run has no record of it, which would prove nothing
+                return said
         else:
             try:
                 said = self._answer(reply, repr(name))
@@ -146,12 +155,12 @@ class Engine:
                     raise
                 raise CallError("denied", f"{name!r} is not open to this credential",
                                 exc.body) from None
-        if said.outcome not in ("pending", "uncertain") or kind.of_one_run:
+        if said.outcome not in ("pending", "uncertain"):
             return said
-        return self._follow(kind, identity, said, wait_seconds)
+        return self._follow(kind, request, said, wait_seconds)
 
     def _follow(
-        self, kind: OperationKind, identity: str, said: Answer, wait_seconds: float,
+        self, kind: OperationKind, request: Mapping[str, Any], said: Answer, wait_seconds: float,
     ) -> Answer:
         """Read the record back until it has ended or the bound is reached."""
         started, pause = self._clock(), _FIRST_PAUSE_SECONDS
@@ -164,10 +173,12 @@ class Engine:
             self._sleep(min(pause, left))
             pause = min(pause * 1.5, _LONGEST_PAUSE_SECONDS)
             try:
-                record = self.read_back(kind, identity)
+                record = self.read_back(kind, str(request["id"]))
             except CallError as exc:  # not recorded yet, or not to be told now: ask again
                 said = Answer(said.outcome, said.body, exc.why)
                 continue
+            if not _is_of(record.payload, request):
+                return Answer("uncertain", None, "the record under this id is another operation's")
             if record.outcome != "pending":
                 return record
             said = record
@@ -234,16 +245,34 @@ def _is_lost(reply: Reply) -> bool:
 def _with_id(template: str, item_id: str) -> str:
     if not item_id.strip() or item_id in (".", ".."):
         raise CallError("wrong_use", "an id must not be blank or a dot segment")
-    return template.replace("{id}", urllib.parse.quote(item_id, safe=""))
+    try:
+        return template.replace("{id}", urllib.parse.quote(item_id, safe=""))
+    except UnicodeEncodeError:
+        raise CallError("wrong_use", "an id must be text") from None
+
+
+def _is_of(record: Any, request: Mapping[str, Any]) -> bool:
+    """Whether a record is of what was submitted, as far as it names its kind and subject."""
+    def plain(value: Any) -> str:
+        try:
+            return str(UUID(str(value)))  # one id may be written in several ways
+        except ValueError:
+            return str(value)
+
+    return all(record.get(name) is None or request.get(name) is None
+               or plain(record[name]) == plain(request[name]) for name in ("kind", "subject"))
 
 
 def _query_string(filters: Mapping[str, Any]) -> str:
     def text(value: Any) -> str:
         return str(value).lower() if isinstance(value, bool) else str(value)
 
-    return urllib.parse.urlencode([
-        (name, text(one)) for name, value in filters.items()
-        for one in (value if isinstance(value, list) else [value])])
+    try:
+        return urllib.parse.urlencode([
+            (name, text(one)) for name, value in filters.items()
+            for one in (value if isinstance(value, list) else [value])])
+    except UnicodeEncodeError:
+        raise CallError("wrong_use", "a filter must be text") from None
 
 
 def _check_given(name: str, needed: frozenset[str], given: Mapping[str, Any]) -> None:
@@ -253,8 +282,8 @@ def _check_given(name: str, needed: frozenset[str], given: Mapping[str, Any]) ->
 
 def _check_fields(kind: OperationKind, request: Mapping[str, Any]) -> None:
     """Refuse a field the kind does not have, or lacks, by its name alone."""
-    known = kind.request.get("properties", {})
-    if kind.request.get("additionalProperties") is False and (unknown := set(request) - set(known)):
+    known = kind.fields
+    if kind.closed and (unknown := set(request) - set(known)):
         raise CallError("wrong_use", f"{kind.name!r} has no field {', '.join(sorted(unknown))}; "
                                      f"it takes {', '.join(sorted(set(known) - {'id', 'kind'}))}")
-    _check_given(kind.name, frozenset(kind.request.get("required", ())), request)
+    _check_given(kind.name, kind.needed_fields, request)

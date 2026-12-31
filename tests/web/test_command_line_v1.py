@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 from nora.__main__ import build_parser
 from nora.app import cli
 from nora.app.api import build_private_door, build_public_door
+from nora.clients.commands import choose_door
 from nora.clients.login import _save
 from nora.domain.api import (
     CallerKind,
@@ -84,6 +85,10 @@ class Erase(_Strict):
 
 class Paint(_Strict):
     kind: Literal["paint"]
+
+
+class Whisper(_Strict):
+    kind: Literal["whisper"]
 
 
 class Record(BaseModel):
@@ -173,7 +178,8 @@ class Desk:
             contract=ContractName.FILES, stable_name="widget_operations", callers=BOTH,
             kinds=(OperationKindSpec("rename", Rename), OperationKindSpec("connect", Connect),
                    OperationKindSpec("erase", Erase, fresh_proof=True),
-                   OperationKindSpec("paint", Paint)),
+                   OperationKindSpec("paint", Paint),
+                   OperationKindSpec("whisper", Whisper, callers=frozenset({CallerKind.PERSON}))),
             unsupported=frozenset({"paint"}), result_type=Record, submit_handler=self.submit,
             get_handler=self.record, fresh_proof=self.missing_proof),)
 
@@ -187,6 +193,13 @@ class Desk:
         if self.drops_answers and request.method == "POST" and request.transport is not None:
             request.transport.abort()
         return answer
+
+
+class _Unread(dict[str, Record]):
+    """Records that are kept and that no read-back finds."""
+
+    def get(self, _key: str, default: Any = None) -> Any:
+        return default
 
 
 def _read(payload: Any) -> Read[Any]:
@@ -255,9 +268,10 @@ def nora(
     """Run one `nora` command line; its exit code, standard output and standard error."""
 
     async def _run(
-        *words: str, stdin: str = "", terminal: bool = False,
+        *words: str, stdin: str | io.TextIOWrapper = "", terminal: bool = False,
     ) -> tuple[int, str, str]:
-        monkeypatch.setattr("sys.stdin", (_Terminal if terminal else io.StringIO)(stdin))
+        monkeypatch.setattr("sys.stdin", stdin if isinstance(stdin, io.TextIOWrapper)
+                            else (_Terminal if terminal else io.StringIO)(stdin))
         args = build_parser().parse_args(["--config", str(tmp_path / "none.toml"), *words])
         code = await cli.execute(args)
         said = capsys.readouterr()
@@ -350,11 +364,32 @@ async def test_a_lost_answer_without_a_record_is_uncertain(
     nora: Any, desk: Desk, private: str,
 ) -> None:
     desk.drops_answers = True
-    desk.records = SimpleNamespace(  # type: ignore[assignment]
-        get=lambda *_: None, __contains__=lambda *_: False)
+    desk.records = _Unread()
     code, out, err = await nora(*RENAME, "--url", private, "--wait", "0.3")
     assert (code, out) == (3, "")
     assert "uncertain: files.rename" in err and "--id " in err
+    assert len(desk.applied) == 1
+
+
+@pytest.mark.parametrize("other", [{"kind": "erase"}, {"subject": "w-2"}])
+async def test_a_record_of_another_operation_is_never_taken_for_the_end_of_this_one(
+    nora: Any, desk: Desk, private: str, other: dict[str, str],
+) -> None:
+    identity = str(uuid4())
+    desk.drops_answers = True
+    desk.records[identity] = Record.model_validate({
+        "id": identity, "kind": "rename", "subject": "w-1", "outcome": "complete",
+        "recorded_at": datetime.now(UTC), **other})
+    code, out, err = await nora(*RENAME, "--url", private, "--id", identity)
+    assert (code, out) == (3, "") and "another operation's" in err
+
+
+async def test_an_operation_not_open_to_the_credential_is_refused(
+    nora: Any, desk: Desk, private: str,
+) -> None:
+    code, out, err = await nora("do", "files.whisper", "--url", private)  # a person's alone
+    assert (code, out, desk.applied) == (5, "", [])
+    assert "denied: 'files.whisper' is not open to this credential" in err
 
 
 async def test_a_secret_reaches_nora_from_standard_input_and_is_never_shown(
@@ -372,11 +407,12 @@ async def test_a_secret_reaches_nora_from_standard_input_and_is_never_shown(
     assert not any(SECRET in out + err for _, out, err in ways)
 
 
+@pytest.mark.parametrize("asked", [("--secret-stdin", "values.token"), ("--data", "-")])
 async def test_a_secret_is_never_typed_where_a_terminal_shows_it(
-    nora: Any, desk: Desk, private: str,
+    nora: Any, desk: Desk, private: str, asked: tuple[str, str],
 ) -> None:
-    code, _, err = await nora("do", "files.connect", "--field", "subject=w-1", "--secret-stdin",
-                              "values.token", "--url", private, stdin=SECRET, terminal=True)
+    code, _, err = await nora("do", "files.connect", "--field", "subject=w-1", *asked,
+                              "--url", private, stdin=SECRET, terminal=True)
     assert (code, desk.applied) == (2, []) and "pipe it" in err
 
 
@@ -395,12 +431,20 @@ async def test_a_secret_given_as_an_argument_is_refused_and_not_repeated(
 
 
 @pytest.mark.parametrize(("words", "said"), [
-    (("files.unknown",), "available: files.connect, files.erase, files.paint, files.rename"),
+    (("files.unknown",),
+     "available: files.connect, files.erase, files.paint, files.rename, files.whisper"),
     (("files.rename", "--field", "subject=w-1"), "needs name, revision"),
     (("files.rename", "--field", "colour=red"), "no field 'colour'"),
     (("files.rename", "--data", '{"colour": "red"}'), "no field colour"),
     (("files.rename", "--field", "revision=three"), "revision takes integer"),
-    (("files.rename", "--field", "subject"), "name=value"),
+    (("files.rename", "--field", SECRET), "value 1 is not of the form name=value"),
+    (("files.rename", "--id", ""), "id must not be blank"),
+    (("files.rename", "--data", '{"id": 7}'), "id is no text"),
+    (("files.rename", "--data", '{"id": "a"}', "--id", "b"), "another than --id"),
+    (("files.paint", "--wait", "nan"), "the wait must be"),
+    (("files.paint", "--wait", "-1"), "the wait must be"),
+    (("files.rename", "--data", "[" * 100_000), "not a JSON object"),
+    (("files.rename", "--field", f"revision={'9' * 5000}"), "revision takes integer"),
     (("files.rename", "--field", "name=a", "--field", "name=b"), "given twice"),
     (("files.rename", "--data", "[1]"), "not a JSON object"),
     (("files.rename", "--data", '{"kind": "erase"}'), "another kind"),
@@ -411,7 +455,7 @@ async def test_wrong_use_is_told_before_anything_is_sent(
     nora: Any, desk: Desk, private: str, words: tuple[str, ...], said: str,
 ) -> None:
     code, out, err = await nora("do", *words, "--url", private)
-    assert (code, out) == (2, "") and said in err
+    assert (code, out) == (2, "") and said in err and SECRET not in err
     assert desk.urls == ["GET /v1/contract"]
 
 
@@ -462,12 +506,39 @@ async def test_without_an_operator_credential_the_default_sign_in_is_used(
     assert (await nora(*RENAME))[0] == 0
 
 
+@pytest.mark.parametrize("url", [
+    "https://nora.invalid", "http://nora.invalid", "https://127.0.0.1:9110", "http://8.8.8.8",
+    "http://134744072", "http://[::ffff:8.8.8.8]", "http://127.0.0.1.nora.invalid",
+])
 async def test_the_operator_credential_is_never_sent_to_a_server_on_the_internet(
-    nora: Any,
+    nora: Any, url: str,
 ) -> None:
-    code, _, err = await nora("get", "gadgets", "--url", "https://nora.invalid")
-    assert code == 4 and "nora login https://nora.invalid" in err
+    code, _, err = await nora("get", "gadgets", "--url", url)
+    assert code == 4 and f"nora login {url}" in err
     assert "calling" not in err
+
+
+@pytest.mark.parametrize("url", [
+    "http://nora:9110", "http://localhost:9110", "http://10.1.2.3:9110", "http://192.168.1.9",
+    "http://[::1]:9110"])
+def test_the_operator_credential_opens_a_private_door_in_her_own_network(url: str) -> None:
+    door = choose_door(url=url, instance=None, private_url="http://127.0.0.1:9110",
+                       operator_token=lambda: OPERATOR)
+    assert (door.base_url, door.token, door.signed_in) == (url, OPERATOR, False)
+
+
+@pytest.mark.parametrize("url", ["", "http://me:hidden@127.0.0.1:9110", "http://:9110"])
+async def test_an_address_that_names_no_server_alone_is_wrong_use(nora: Any, url: str) -> None:
+    code, _, err = await nora("get", "gadgets", "--url", url)
+    assert code == 2 and "invalid API address" in err and "hidden" not in err
+
+
+async def test_standard_input_that_is_no_text_is_wrong_use(
+    nora: Any, desk: Desk, private: str,
+) -> None:
+    raw = io.TextIOWrapper(io.BytesIO(b'{"subject": "\xff"}'), encoding="utf-8")
+    code, _, err = await nora("do", "files.erase", "--data", "-", "--url", private, stdin=raw)
+    assert (code, desk.applied) == (2, []) and "not UTF-8" in err
 
 
 async def test_a_refused_credential_is_not_signed_in(

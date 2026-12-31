@@ -12,7 +12,11 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
+from .strict_json import parse_json
+
 DEFAULT_TIMEOUT_SECONDS = 10.0
+#: The most of one answer that is read, many times the largest page or contract document.
+MAX_ANSWER_BYTES = 16 * 1024 * 1024
 #: Failures of making the connection: the request never left, so nothing can have been done.
 _NEVER_SENT = (ConnectionRefusedError, socket.gaierror, ssl.SSLCertVerificationError)
 
@@ -38,7 +42,8 @@ class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 def validated_origin(base_url: str) -> tuple[str, str] | None:
-    """Return `(scheme, netloc)` for a valid http/https address, else None."""
+    """`(scheme, netloc)` of an http or https address that names a server and nothing else, not
+    even who asks, else None."""
     try:
         parsed = urllib.parse.urlsplit(base_url)
         _ = parsed.port  # raises on a port that is no number
@@ -46,7 +51,7 @@ def validated_origin(base_url: str) -> tuple[str, str] | None:
         return None
     if any(char.isspace() for char in base_url):
         return None
-    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname or "@" in parsed.netloc:
         return None
     if parsed.path not in {"", "/"} or parsed.query or parsed.fragment:
         return None
@@ -94,18 +99,20 @@ def exchange(
     try:
         try:
             with opener.open(req, timeout=timeout_seconds) as resp:
-                status, raw = resp.status, resp.read()
+                status, raw = resp.status, resp.read(MAX_ANSWER_BYTES + 1)
         except urllib.error.HTTPError as exc:
-            status, raw = exc.code, exc.read()
+            status, raw = exc.code, exc.read(MAX_ANSWER_BYTES + 1)
     except Exception as exc:  # noqa: BLE001 — a broken answer raises outside OSError too
         reason = getattr(exc, "reason", exc)
         return Reply(None, why=(str(reason) if isinstance(reason, OSError) else "")
                      or type(reason).__name__, sent=not isinstance(reason, _NEVER_SENT))
     if 300 <= status < 400:
         return Reply(status, why="redirect refused")
+    if len(raw) > MAX_ANSWER_BYTES:
+        return Reply(status, why="an answer too large to read")
     if not raw.strip():
         return Reply(status)
     try:
-        return Reply(status, json.loads(raw))
-    except (json.JSONDecodeError, UnicodeDecodeError):
+        return Reply(status, parse_json(raw))
+    except ValueError:
         return Reply(status, why="non-JSON response")

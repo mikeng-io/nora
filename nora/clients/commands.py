@@ -4,18 +4,29 @@ says which one it calls, prints the answer and exits by its outcome."""
 from __future__ import annotations
 
 import argparse
+import ipaddress
 import json
+import re
 import sys
+import urllib.parse
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, TextIO
 
 from .contract import Contract, Schema
-from .engine import DEFAULT_WAIT_SECONDS, Answer, CallError, Engine, new_operation_id
-from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, exit_code
+from .engine import (
+    DEFAULT_WAIT_SECONDS,
+    INVALID_ADDRESS,
+    Answer,
+    CallError,
+    Engine,
+    new_operation_id,
+)
+from .exits import EXIT_NOT_SIGNED_IN, operation_exit, read_exit
 from .login import kept_sign_ins, signed_in_token
 from .output import format_fields, format_table, printable
-from .transport import DEFAULT_TIMEOUT_SECONDS
+from .strict_json import parse_json
+from .transport import DEFAULT_TIMEOUT_SECONDS, validated_origin
 
 _EXIT_CODES = (
     "exit codes: 0 complete or found; 1 nothing found; 2 wrong use; 3 unavailable, or not known to "
@@ -25,6 +36,14 @@ _NO_CREDENTIAL = (
     "NORA_OPERATOR_TOKEN is unset and this device keeps no sign-in to use; at the host set it in "
     "the environment or secret.toml and restart Nora to open the private door, elsewhere run "
     "'nora login https://<server>'")
+
+
+#: Where a private door may be: this device, or a network that no address on the internet is in.
+_OWN_NETWORKS = tuple(map(ipaddress.ip_network, (
+    "127.0.0.0/8", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "::1/128", "fc00::/7")))
+#: A host's name inside one network, such as a container's; it never starts with a digit, since
+#: a bare number is an address too.
+_LOCAL_NAME = re.compile(r"[a-z][a-z0-9_-]*")
 
 
 @dataclass(frozen=True)
@@ -63,10 +82,12 @@ def choose_door(
             raise CallError("wrong_use", f"no sign-in is kept as {instance!r}; "
                                          f"kept: {', '.join(sorted(kept)) or 'none'}")
         return _signed_in(kept[instance])
-    address = url or private_url
+    address = private_url if url is None else url
+    if validated_origin(address) is None:
+        raise CallError("wrong_use", INVALID_ADDRESS)
     if (door := _sign_in_at(address)) is not None:
         return door
-    if address.lower().startswith("https://"):  # the private door has no TLS: this is not hers
+    if address != private_url and not _may_be_private(address):
         raise CallError("not_signed_in", f"no sign-in at {address}, and the operator credential is "
                                          f"for the private door alone; run 'nora login {address}'")
     if token := operator_token():
@@ -77,6 +98,19 @@ def choose_door(
                                          f"one with --instance: {', '.join(sorted(kept))}")
         return _signed_in(kept.get("default") or next(iter(kept.values())))
     raise CallError("not_signed_in", _NO_CREDENTIAL)
+
+
+def _may_be_private(address: str) -> bool:
+    """Whether a private door can be there: it has no TLS and is never on the internet."""
+    parsed = urllib.parse.urlsplit(address)
+    host = parsed.hostname or ""
+    if parsed.scheme != "http":
+        return False
+    try:
+        found = ipaddress.ip_address(host)
+    except ValueError:
+        return _LOCAL_NAME.fullmatch(host) is not None
+    return any(found in network for network in _OWN_NETWORKS)
 
 
 def _sign_in_at(server: str) -> Door | None:
@@ -93,9 +127,8 @@ def _signed_in(server: str) -> Door:
     return door
 
 
-def _tell(err: TextIO, outcome: str, why: str) -> int:
-    err.write(f"{outcome.replace('_', ' ')}: {printable(why)}\n")
-    return exit_code(outcome)
+def _tell(err: TextIO, outcome: str, why: str) -> None:
+    err.write(f"{printable(outcome.replace('_', ' '))}: {printable(why)}\n")
 
 
 def _opened(door: Door, err: TextIO, timeout_seconds: float) -> Engine:
@@ -107,7 +140,7 @@ def _opened(door: Door, err: TextIO, timeout_seconds: float) -> Engine:
     return engine
 
 
-def _failed(door: Door, exc: CallError, *, as_json: bool, out: TextIO, err: TextIO) -> int:
+def _failed(door: Door, exc: CallError, *, as_json: bool, out: TextIO, err: TextIO) -> None:
     """Tell a call that ended without an answer of the contract, and what to do about it."""
     if as_json and exc.body is not None:
         out.write(json.dumps(exc.body, indent=2) + "\n")
@@ -116,15 +149,14 @@ def _failed(door: Door, exc: CallError, *, as_json: bool, out: TextIO, err: Text
         why += "; do it in Nora's web app, where you can show it"
         if isinstance(exc.body, dict) and exc.body.get("reason") == "set_up_at_host":
             why += ", once whoever runs Nora has set up a passkey or second factor with you"
-    return _tell(err, exc.outcome, why)
+    _tell(err, exc.outcome, why)
 
 
 def _pairs(given: Sequence[str]) -> list[tuple[str, str]]:
     pairs = [text.partition("=") for text in given]
-    if wrong := next((name for name, equals, _ in pairs if not (name and equals)), None):
-        raise CallError("wrong_use", f"{wrong!r} is not of the form name=value")
-    if any(not name for name, _, _ in pairs):
-        raise CallError("wrong_use", "a value needs a name: name=value")
+    for number, (name, equals, _) in enumerate(pairs, 1):
+        if not (name and equals):  # not repeated, since it may be a credential without its name
+            raise CallError("wrong_use", f"value {number} is not of the form name=value")
     return [(name, value) for name, _, value in pairs]
 
 
@@ -167,18 +199,19 @@ def run_get(
         engine = _opened(door, err, timeout_seconds)
         answer = engine.read(collection, item_id, _filters(engine, collection, filters))
     except CallError as exc:
-        return _failed(door, exc, as_json=as_json, out=out, err=err)
+        _failed(door, exc, as_json=as_json, out=out, err=err)
+        return read_exit(exc.outcome)
     if as_json:
         out.write(json.dumps(answer.body, indent=2) + "\n")
     elif answer.outcome == "ok":
         out.write(format_table(answer.payload))
         _tell_of_the_rest(answer.payload, err)
-    if answer.outcome == "ok":
-        return EXIT_OK
     if answer.outcome == "nothing_found":
-        return _tell(err, answer.outcome, repr(collection if item_id is None else item_id))
-    return _tell(err, answer.outcome, "Nora could not complete the read"
-                 f"{_failed_sources(answer)}; check Nora's logs and retry")
+        _tell(err, answer.outcome, repr(collection if item_id is None else item_id))
+    elif answer.outcome != "ok":
+        _tell(err, answer.outcome, "Nora could not complete the read"
+              f"{_failed_sources(answer)}; check Nora's logs and retry")
+    return read_exit(answer.outcome)
 
 
 def _tell_of_the_rest(page: Any, err: TextIO) -> None:
@@ -211,8 +244,8 @@ def _put(request: dict[str, Any], path: Sequence[str], value: Any) -> None:
 
 def _object(text: str, source: str) -> dict[str, Any]:
     try:
-        value = json.loads(text)
-    except ValueError:  # its own message could quote a credential
+        value = parse_json(text)
+    except ValueError:
         value = None
     if not isinstance(value, dict):
         raise CallError("wrong_use", f"{source} is not a JSON object")
@@ -228,8 +261,11 @@ def _fields(
     from_stdin = data == "-"
     if from_stdin and secret_field is not None:
         raise CallError("wrong_use", "standard input holds either the fields or one secret")
-    request = {} if data is None else _object(
-        stdin.read() if from_stdin else data, "standard input" if from_stdin else "--data")
+    request: dict[str, Any] = {}
+    if from_stdin:
+        request = _object(_piped(stdin, "the fields"), "standard input")
+    elif data is not None:
+        request = _object(data, "--data")
     if not from_stdin and contract.holds_secret(schema, request):
         raise CallError("wrong_use", "--data holds a credential; give it on standard input")
     for name, text in _pairs(given):
@@ -250,11 +286,31 @@ def _fields(
     return request
 
 
+def _piped(stdin: TextIO, what: str) -> str:
+    """The text piped into the command; a terminal would show what is typed, so it is refused."""
+    if stdin.isatty():
+        raise CallError("wrong_use", f"a terminal would show {what}; pipe it into this command")
+    try:
+        text = stdin.read()
+        text.encode()  # bytes that are no text may be read as half characters
+    except UnicodeError:
+        raise CallError("wrong_use", "standard input is not UTF-8 text") from None
+    return text
+
+
+def _identity(given: str | None, said: Any) -> str:
+    """The operation's id from `--id` or the fields, which agree if both give one, else a new."""
+    if said is not None and (not isinstance(said, str) or given not in (None, said)):
+        raise CallError("wrong_use", "the fields' id is no text, or is another than --id")
+    identity = given if given is not None else said
+    if identity is not None and not identity.strip():
+        raise CallError("wrong_use", "an operation's id must not be blank")
+    return new_operation_id() if identity is None else identity
+
+
 def _secret(name: str, stdin: TextIO) -> str:
     """One secret from standard input, without its line's end."""
-    if stdin.isatty():
-        raise CallError("wrong_use", f"a terminal would show {name}; pipe it into this command")
-    secret = stdin.read().removesuffix("\n").removesuffix("\r")
+    secret = _piped(stdin, name).removesuffix("\n").removesuffix("\r")
     if not secret:
         raise CallError("wrong_use", f"standard input holds no {name}")
     return secret
@@ -277,26 +333,26 @@ def run_do(
         engine = _opened(door, err, timeout_seconds)
         request = _fields(engine, operation, data=data, given=fields, secret_field=secret_field,
                           stdin=sys.stdin if stdin is None else stdin)
-        said_id = request.pop("id", None)
+        identity = _identity(operation_id, request.pop("id", None))
         if request.pop("kind", None) not in (None, engine.operation(operation).kind):
             raise CallError("wrong_use", f"the fields name another kind than {operation!r}")
-        identity = operation_id or (said_id if isinstance(said_id, str) else new_operation_id())
         err.write(f"operation {printable(identity)}\n")  # said first, so a stop never loses it
         answer = engine.operate(operation, request, operation_id=identity,
                                 wait_seconds=wait_seconds)
     except CallError as exc:
-        return _failed(door, exc, as_json=as_json, out=out, err=err)
+        _failed(door, exc, as_json=as_json, out=out, err=err)
+        return operation_exit(exc.outcome)
     if as_json and answer.body is not None:
         out.write(json.dumps(answer.body, indent=2) + "\n")
     elif answer.body is not None:
         out.write(f"{printable(answer.outcome)}: {operation}\n{format_fields(answer.payload)}")
     if answer.outcome in ("pending", "uncertain"):
         why = f" ({answer.why})" if answer.why else ""
-        return _tell(err, answer.outcome, f"{operation} is not known to have ended{why}; the same "
-                     f"command with --id {identity} asks again and does nothing twice")
-    if answer.outcome == "unavailable":
-        return _tell(err, answer.outcome, f"nothing was attempted{_failed_sources(answer)}")
-    return exit_code(answer.outcome)
+        _tell(err, answer.outcome, f"{operation} is not known to have ended{why}; the same "
+              f"command with --id {identity} asks again and does nothing twice")
+    elif answer.outcome == "unavailable":
+        _tell(err, answer.outcome, f"nothing was attempted{_failed_sources(answer)}")
+    return operation_exit(answer.outcome)
 
 
 def _with_door(
@@ -307,7 +363,8 @@ def _with_door(
         door = choose_door(url=args.url, instance=args.instance, private_url=private_url,
                            operator_token=operator_token)
     except CallError as exc:
-        return _tell(sys.stderr, exc.outcome, exc.why)
+        _tell(sys.stderr, exc.outcome, exc.why)
+        return operation_exit(exc.outcome)
     return run(base_url=door.base_url, token=door.token, signed_in=door.signed_in,
                as_json=args.as_json, **asked)
 
