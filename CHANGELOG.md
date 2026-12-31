@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.119](https://github.com/mikeng-io/nora/compare/v8.0.118...v8.0.119) (2026-12-31)
+
+
+### Bug Fixes
+
+* **memory:** newer items of a room are counted once and as far as it matters ([d199d90](https://github.com/mikeng-io/nora/commit/d199d9065c2ac69b45a93325bebe1ff0dbc40b09))
+
 ## [8.0.118](https://github.com/mikeng-io/nora/compare/v8.0.117...v8.0.118) (2026-12-31)
 
 
