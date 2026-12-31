@@ -201,6 +201,38 @@ async def test_an_intention_that_tells_nothing_of_it_is_everybodys(unit, content
     assert entry["status"] == "admitted" and await on_carls_page(unit, entry["id"]), entry
 
 
+@pytest.mark.parametrize(("line", "content"), [
+    ("Ana thinks that the harbour closes early", "Ask whether that ferry leaves from the harbour."),
+    ("我哋星期六去離島", "問吓我哋係咪星期六開會。"),
+])
+async def test_a_word_that_only_joins_others_repeats_nothing(unit, line, content):
+    await unit.item("joined", line, room=OTHER_ROOM)
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "joined", "absent")
+        entry = await says(offered, content, "absent")
+    assert "It says what" not in entry["note"], entry
+    assert await on_carls_page(unit, entry["id"])
+
+
+@pytest.mark.parametrize("content", [
+    "Say that the crew agreed on a 6-day wait for the Norwegian copper tiles.",
+    "Ask whether the 2-day wait is really meant for the Norwegian copper tiles.",
+], ids=["the answer", "a question"])
+async def test_a_question_with_the_words_of_the_answer_is_closed_like_it(unit, content):
+    """Both name the same things in the same words, and only one tells what was agreed. No count of
+    words tells them apart, so both are Nora's alone."""
+    await unit.item("table", "Our standard wait is within 2 days, see Section 6")
+    await unit.item("agreed", "Noted, a 6-day wait for the Norwegian copper tiles",
+                    room=OTHER_ROOM)
+    offered = tools(unit)
+    with reflection():
+        await reads(offered, "agreed", "table")
+        entry = await says(offered, content, "table")
+    assert "agreed" in entry["note"], entry
+    assert not await on_carls_page(unit, entry["id"])
+
+
 @pytest.mark.parametrize(("ago", "closed", "words"), [
     ("Are we really buying that company?", "deal", LEAKS["words of a smaller group"][2]),
     ("Let us start at 10:30", "van", "The Orchard meeting on Friday starts at 10:30."),

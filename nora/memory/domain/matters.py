@@ -120,6 +120,15 @@ def words_of(text: str) -> Iterator[str]:
             yield piece
 
 
+#: Words that join others and tell nothing themselves: two texts that share one share no matter.
+COMMON: Final = frozenset((  # noqa: SIM905
+    "that this these those with from into onto than then them they their theirs there here your "
+    "yours ours have been were will would could should shall might must what when where which "
+    "while whom whose because also just very some such each both about "
+    "我哋 你哋 佢哋 我們 你們 他們 她們 呢個 嗰個 這個 那個 "
+    "因為 所以 但係 但是 如果 就係 就是").split())
+
+
 def tells(said: Iterable[str], words: Collection[str]) -> bool:
     """Whether `said` has two of `words`. Chinese pairs that share a character are one word."""
     count, before = 0, ""

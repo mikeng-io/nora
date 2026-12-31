@@ -11,7 +11,7 @@ from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.infra.sql.graph_revocations import graph_visible
 from nora.infra.sql.schema import MESSAGES
 from nora.memory.domain.admission_ports import AdmissionUnavailableError
-from nora.memory.domain.matters import is_chinese, tells, words_of
+from nora.memory.domain.matters import COMMON, is_chinese, tells, words_of
 from nora.memory.domain.time_trigger import aware_instant
 
 #: Fields of a stored row that hold an id, a time or a word of a closed list. All others are said.
@@ -51,7 +51,8 @@ _SHOWN = " UNION ALL ".join((
 
 def said(value: object) -> Iterator[str]:
     if isinstance(value, str) and aware_instant(value) is None:
-        yield from (word for word in words_of(value) if len(word) > 1 or not is_chinese(word))
+        yield from (word for word in words_of(value)
+                    if word not in COMMON and (len(word) > 1 or not is_chinese(word)))
     elif isinstance(value, (Mapping, list, tuple)):
         for held in ([held for name, held in value.items() if name not in CODED]
                      if isinstance(value, Mapping) else value):
