@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.102](https://github.com/mikeng-io/nora/compare/v8.0.101...v8.0.102) (2026-12-31)
+
+
+### Bug Fixes
+
+* **clearance:** a room where anyone may look has every known identity among its people ([115fbde](https://github.com/mikeng-io/nora/commit/115fbde160a0b0add720a4019004783b2e76ef69))
+
 ## [8.0.101](https://github.com/mikeng-io/nora/compare/v8.0.100...v8.0.101) (2026-12-31)
 
 
