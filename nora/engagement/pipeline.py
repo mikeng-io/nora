@@ -535,7 +535,7 @@ class EngagementPipeline:
             budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
             terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
             param_names=self._tool_registry.param_names_in(msg.platform),
-            audience=_audience(request), here=shown_room(ctx),
+            audience=audience_names.PROACTIVE if look else audience_names.TAG, here=shown_room(ctx),
             cacheable_tools=self._tool_registry.cacheable_tools(),
             tool_call_log_store=self._tool_call_log_store,
             reasoning_strip_store=self._reasoning_strip_store,
