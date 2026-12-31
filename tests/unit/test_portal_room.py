@@ -276,7 +276,17 @@ async def test_a_portal_address_is_its_canonical_active_person(access):
     assert [r.person_id for r in await access.room_refs(PORTAL, ADA)] == [ADA]
     assert await access.direct_addresses(PORTAL) == frozenset({ADA, BEN, ADMIN})
     assert await access.scope_admitted(PORTAL, ADA)
+    assert [await access.direct_holder(PORTAL, who) for who in (ADA, OLD, SUS, NOBODY)] == [
+        ADA, ADA, None, None]
     assert await access.resolve_account(PORTAL, ADA) is None  # the portal holds no account
+
+
+async def test_who_holds_a_web_chat_is_never_nobody_while_people_cannot_be_read():
+    services = managed_services()
+    services.bindings.down = True
+    for who in (ADA, OLD, SUS, NOBODY):
+        with pytest.raises(RuntimeError):
+            await services.access.direct_holder(PORTAL, who)
 
 
 async def test_a_portal_rooms_people_are_its_holder_with_no_roster_asked(access):

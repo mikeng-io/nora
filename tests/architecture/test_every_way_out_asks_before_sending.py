@@ -8,7 +8,7 @@ import functools
 from collections.abc import Iterator
 from pathlib import Path
 
-from nora.agent.before_sending import ASKED, RESTS_ON_NOTHING
+from nora.agent.before_sending import ASKED, FOR_EVERYBODY, RESTS_ON_NOTHING
 
 ROOT = Path(__file__).resolve().parents[2]
 #: Never part of a running Nora: stand-ins, and the subject of an eval.
@@ -25,6 +25,45 @@ FROM_THE_PLATFORM = {
     "nora.platform.discord.music_notify": "what the player plays",
     "nora.platform.discord.command_acts": "the answer to a command of the player",
     "nora.platform.signal.consent": "the question whether an account is linked",
+}
+#: Each call by which something can leave an adapter or a bridge. But for those above, they carry
+#: what the ways out handed over, or say nothing to anybody. A new one is looked at before it joins.
+_IN_THE_PLATFORMS = {
+    "nora.platform.bridge.calls": "self._session.request",
+    "nora.platform.bridge.intake": "session.post",
+    "nora.platform.bridge.projection": "self._reloads.poll",
+    "nora.platform.discord.adapter": "self._reactor.react self._sender.send",
+    "nora.platform.discord.bridge_app":
+        "bridge._reactor.react bridge._sender.send message.edit",
+    "nora.platform.discord.bridge_control":
+        "self._delegate.poll self._delegate.react self._delegate.vote",
+    "nora.platform.discord.command_acts": "interaction.followup.send message.edit "
+        "interaction.response.edit_message interaction.response.send_message",
+    "nora.platform.discord.music_notify": "channel.send",
+    "nora.platform.discord.poll_action": "bridge._sender.poll",
+    "nora.platform.discord.react": "session.request",
+    "nora.platform.discord.send": "session.post",
+    "nora.platform.signal.adapter": "self._reactor.react self._sender.send",
+    "nora.platform.signal.consent": "self._sender.send",
+    "nora.platform.signal.directory": "client.call",
+    "nora.platform.signal.media": "self._rpc.call",
+    "nora.platform.signal.poll": "self._rpc_client.call",
+    "nora.platform.signal.react": "self._rpc_client.call",
+    "nora.platform.signal.rpc": "session.post",
+    "nora.platform.signal.send": "self.send",
+    "nora.platform.telegram.bot_api": "session.post",
+    "nora.platform.telegram.bridge": "self.api.call",
+    "nora.platform.telegram.send": "self._api.call",
+    "deploy.signal-bridge.wrapper": "s.post self._reactor.react self._sender.send",
+}
+_SENDS = {"send", "send_message", "send_file", "reply", "edit", "edit_message", "react",
+          "add_reaction", "poll", "vote", "call", "post", "request"}
+#: What each that asks hands over as its permit, and the call that puts the question.
+_PERMITS = {
+    "nora.engagement.pipeline": ("again.allowed", "partial(self._sending.here, "),
+    "nora.app.fire": ("state.permit.allowed", "state.permit = asked_by("),
+    "nora.app.proactive_fire": ("admission.allowed", "partial(self._sending.here, "),
+    "nora.app.draft_send": ("_take", "self._relay.say_approved("),
 }
 
 
@@ -84,27 +123,30 @@ def _ways_out() -> dict[str, list[ast.Call]]:
 
 
 def test_every_way_out_is_on_the_list_and_nothing_else_is() -> None:
-    assert set(_ways_out()) == ASKED | RESTS_ON_NOTHING.keys()
-    assert not ASKED & RESTS_ON_NOTHING.keys()
+    assert sorted(_ways_out()) == sorted((*ASKED, *RESTS_ON_NOTHING, *FOR_EVERYBODY))
 
 
 def test_who_asks_hands_the_question_to_every_delivery_it_builds() -> None:
+    trees = dict(_modules())
     for module, built in _ways_out().items():
         given = [ast.unparse(k.value) for call in built for k in call.keywords
                  if k.arg == "send_permitted"]
         if module in ASKED:
             assert built and len(given) == len(built), module
-            assert not {"True", "False"} & set(given), module
+            permit, asks = _PERMITS[module]
+            assert set(given) == {permit} and asks in ast.unparse(trees[module]), module
         else:
             assert set(given) <= {"False"}, f"{module} asks, so it belongs to those who ask"
 
 
-def test_what_a_platform_says_by_itself_is_on_the_list_too() -> None:
-    """A send that no request of Nora's caused, found by who it is handed to."""
-    found = set()
-    for module, tree in _modules(_PLATFORMS):
+def test_nothing_else_beside_a_platform_sends() -> None:
+    """Each call by which words, a mark or a poll can leave a bridge or an adapter, by its name."""
+    found: dict[str, set[str]] = {}
+    for module, tree in (*_modules(_PLATFORMS), *_modules("deploy/")):
+        if module.startswith("deploy.") and "-bridge." not in module:
+            continue
         for name, _ in _calls(tree):
-            if name in ("channel.send", "interaction.followup.send") or (
-                    name == "self._sender.send" and module.endswith(".consent")):
-                found.add(module)
-    assert found == FROM_THE_PLATFORM.keys()
+            if "." in name and name.rpartition(".")[2] in _SENDS:
+                found.setdefault(module, set()).add(name)
+    assert found == {module: set(names.split()) for module, names in _IN_THE_PLATFORMS.items()}
+    assert FROM_THE_PLATFORM.keys() <= found.keys()

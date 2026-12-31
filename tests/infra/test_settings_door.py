@@ -600,7 +600,9 @@ async def test_the_door_as_it_is_built_opens_to_manage_settings_and_to_nothing_e
         operations=public_operations(
             bindings=world.bindings, sessions=world.sessions, statements=FakeStatementRecord(),
             fresh_proof_seconds=300, topology=world.topology, authority=world.authority,
-            settings=settings, documents=SimpleNamespace()),  # type: ignore[arg-type]
+            settings=settings,
+            documents=SimpleNamespace(),  # type: ignore[arg-type]
+            document_readers=SimpleNamespace()),  # type: ignore[arg-type]
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
     before = await door.held()
     for person in (*ADMINS, "members"):

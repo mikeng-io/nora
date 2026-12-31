@@ -202,8 +202,9 @@ async def test_a_pass_in_an_unlisted_room_writes_nothing_under_the_listed_one(en
     )
     service = admission(engine, persons, policy, guard, room_slots=FakeRoomSlots({}),
                         content_checks=False)
-    with delivery.pass_scope(SimpleNamespace(message=message, tag_id="pass", tagger=None),
-                             "called", "", ""):
+    turn = SimpleNamespace(message=message, tag_id="pass", tagger=None, documents=None,
+                           subagents=None, computer=None, asked_about=None)
+    with delivery.pass_scope(turn, "called", "", ""):
         active = active_act_authority()
         assert active is not None and active.pass_context is not None
         context = replace(active.pass_context, occasion="wake")
