@@ -16,7 +16,11 @@ from nora.domain.kept import kept
 from nora.domain.lineage import Lineage
 from nora.domain.story_reads import STORY_RECEIPT, asks_for_story, is_story_text
 from nora.memory.domain.acts import NEVER_LEFT, Act, ActAuthority, Outcome
-from nora.memory.domain.authored_output import authored_text, without_reasoning
+from nora.memory.domain.authored_output import (
+    authored_text,
+    without_graph_rows,
+    without_reasoning,
+)
 
 T = TypeVar("T")
 T_co = TypeVar("T_co", covariant=True)
@@ -138,7 +142,7 @@ class ActEnvelope:
             receipts = [json.dumps(STORY_RECEIPT)]
             measured = {}
         else:
-            receipts = [self._tool_text(text) for text in texts]
+            receipts = [self._tool_text(text) for text in without_graph_rows(name, texts)]
             if texts:  # a picture is not measured, nor what the pass keeps no word of
                 measured["bytes"] = sum(len(text.encode()) for text in texts)
         content = {

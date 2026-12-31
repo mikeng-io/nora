@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import Any
 
 from nora.domain.lineage import Lineage
+from nora.memory.domain.authored_output import shown_tool_call
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
 from nora.memory.domain.told_of import acquaintances_in
@@ -38,7 +39,7 @@ def _instant(value: str | None) -> datetime | None:
 
 
 def _content(
-    source: str, image: Mapping[str, Any], located: Callable[[str], bool] | None,
+    source: str, image: Mapping[str, Any], located: Callable[[str], bool] | None, call_bytes: int,
 ) -> object:
     """`located`: of whom a place may be told here. None is a unit read, which no room sees."""
     if source in ROLLUP_CONTENT_FIELDS:
@@ -84,9 +85,12 @@ def _content(
     if source == "social_item":
         return _social_content(image, located)
     if source == "nora_pass_output":
-        return {key: image[key] for key in (
+        output = {key: image[key] for key in (
             "output_kind", "content", "silence_reason", "recheck_reason", "authority_intention",
         ) if image.get(key) is not None}
+        if output.get("output_kind") == "tool_call":
+            output["content"] = shown_tool_call(output.get("content"), call_bytes)
+        return output
     if source == "nora_act":
         return {key: image.get(key) for key in ("act_kind", "executor", "fulfils")}
     if source == "nora_act_outcome":
