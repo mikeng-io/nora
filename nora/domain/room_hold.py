@@ -3,6 +3,7 @@ pass runs under, which the outbound path confirms before each message leaves."""
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from contextvars import ContextVar
 from typing import Protocol
 
@@ -31,6 +32,8 @@ class HeldRoom(Protocol):
     lost: bool
     #: A message reached the wire under this hold, so it may have been heard.
     spoke: bool
+    #: Asked before each message, where the work may speak only while it is so; None asks nothing.
+    still: Callable[[], Awaitable[bool]] | None
 
     def lose(self) -> None:
         """End the work under this hold: it may no longer speak or renew."""
