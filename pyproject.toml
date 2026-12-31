@@ -168,6 +168,7 @@ warn_unused_ignores = true
 module = [
     "nora.domain.*", "nora.config", "nora.config.*",
     "nora.clients", "nora.clients.*", "nora.calls", "nora.calls.*",
+    "nora.host_cli", "nora.host_cli.*",
     "nora.music", "nora.music.*",
     "nora.app.*", "nora.infra.*", "nora.presence.*",
     "nora.ingest.*", "nora.analytics.*", "nora.doctrine.*", "nora.language.*",
