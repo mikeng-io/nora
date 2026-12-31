@@ -53,6 +53,7 @@ from nora.app.draft_send import draft_sender
 from nora.app.first_account_chat import first_accounts
 from nora.app.graph_observe import graph_observe
 from nora.app.lifecycle import StartupOwner
+from nora.app.operator_door import operator_parts
 from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.source_health import AdapterHealthRecorder
 from nora.app.wake_rooms import WakeRoomSlots
@@ -573,6 +574,8 @@ def assemble_dependencies(
         ),
         otp=runtime_loops.otp, link_holder=capabilities.first_holder, slots=capabilities.slots,
         job_results=fire.job_results, live_passes=runtime_loops.live_passes,
+        operator=operator_parts(
+            cfg, core.engine, policy=core.allowlist, access=core.access),
         custody=core.custody, owed_readings=capabilities.comprehension,
         drafts=draft_sender(
             cfg, relay=capabilities.relay, access=core.access, registry=platforms.registry,

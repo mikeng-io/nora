@@ -101,6 +101,7 @@ class Contract:
     """A contract document as `caller` (`operator`, `person` or `mcp`) may use it."""
 
     def __init__(self, document: Mapping[str, Any], *, caller: str) -> None:
+        self._caller = caller
         self._schemas = _mapping(_mapping(document.get("components")).get("schemas"))
         self.collections: dict[str, Collection] = {}
         self.operations: dict[str, OperationKind] = {}
@@ -160,9 +161,12 @@ class Contract:
     def _add_operations(self, path: str, route: Schema, record_path: str | None) -> None:
         contract = str(route.get("x-nora-contract", ""))
         served = _words(route.get("x-nora-operation-kinds"))
+        # Said where the kinds of one route are not all for the same callers.
+        apart = _mapping(route.get("x-nora-kind-callers"))
         for _name, body in self._bodies(route):
             kind = _mapping(_mapping(body.get("properties")).get("kind")).get("const")
-            if kind not in served:
+            if kind not in served or (
+                    kind in apart and self._caller not in _words(apart[kind])):
                 continue
             found = OperationKind(
                 contract=contract, kind=str(kind), summary=str(route.get("summary", "")),

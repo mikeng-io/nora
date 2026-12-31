@@ -80,6 +80,7 @@ def _record(row: Any) -> MemoryOperationRecord:
     return MemoryOperationRecord(
         actor=row.actor, id=row.id, kind=row.kind, unit=row.unit, subject=row.subject,
         digest=row.digest, outcome=row.outcome, reason=row.reason, recorded_at=row.recorded_at,
+        revision=row.revision,
     )
 
 
@@ -104,7 +105,7 @@ async def write_operation(
 ) -> MemoryOperationWrite:
     row = (await conn.execute(pg_insert(MEMORY_OPERATION).values(
         actor=op.actor, id=op.id, kind=op.kind, unit=op.unit, subject=op.subject,
-        digest=op.digest, outcome=op.outcome, reason=op.reason,
+        digest=op.digest, outcome=op.outcome, reason=op.reason, revision=op.revision,
     ).on_conflict_do_nothing(index_elements=["actor", "id"]).returning(MEMORY_OPERATION))).first()
     if row is not None:
         return MemoryOperationWrite("written", _record(row))
@@ -133,12 +134,29 @@ async def _rollback(trans: Any) -> None:
         return
 
 
-class SqlMemoryIntake:
+class SqlOperationRecords:
+    """`OperationRecords` in Postgres."""
+
+    def __init__(self, engine: AsyncEngine) -> None:
+        self._engine = engine
+
+    async def operation(
+        self, *, actor: str, operation_id: UUID,
+    ) -> MemoryOperationRecord | None:
+        async with self._engine.connect() as conn:
+            return await find_operation(conn, actor, operation_id)
+
+    async def record_rejection(self, record: MemoryOperationIn) -> MemoryOperationWrite:
+        async with self._engine.begin() as conn:
+            return await write_operation(conn, record)
+
+
+class SqlMemoryIntake(SqlOperationRecords):
     def __init__(
         self, engine: AsyncEngine, registration: SqlItemRegistration, graph: SqlCognitiveGraph,
         *, support: SqlClaimSupport | None = None,
     ) -> None:
-        self._engine = engine
+        super().__init__(engine)
         self._registration = registration
         self._graph = graph
         self._support = support or SqlClaimSupport(engine, graph)
@@ -150,16 +168,6 @@ class SqlMemoryIntake:
                 CLAIM.c.unit == unit, CLAIM.c.id == claim_id,
             ))).first()
         return None if row is None else tuple(row.identities or ())
-
-    async def operation(
-        self, *, actor: str, operation_id: UUID,
-    ) -> MemoryOperationRecord | None:
-        async with self._engine.connect() as conn:
-            return await find_operation(conn, actor, operation_id)
-
-    async def record_rejection(self, record: MemoryOperationIn) -> MemoryOperationWrite:
-        async with self._engine.begin() as conn:
-            return await write_operation(conn, record)
 
     async def apply(self, record: MemoryOperationIn, *, at: datetime) -> MemoryOperationWrite:
         """Apply a person's operation once per id; refused when it cannot be linked to them."""

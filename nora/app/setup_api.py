@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Literal, Protocol
 from pydantic import BaseModel, Field
 
 from nora.app.installation_api import takes_files
+from nora.app.operator_caller import PEOPLE_ALONE, who_did
 from nora.app.status_api import ByManagement, RecordedHealth
 from nora.domain.api import (
     CallerKind,
@@ -89,7 +90,8 @@ class FeatureItem(BaseModel):
 
     id: FeatureName
     on: bool
-    changed_by: PersonRef | None = Field(description="Null while it was never switched.")
+    changed_by: PersonRef | None = Field(
+        description="Null where it was done at the host, and while it was never switched.")
     changed_at: datetime | None
 
 
@@ -227,13 +229,12 @@ class Setup:
 
     async def _features(self) -> list[FeatureItem]:
         changes = await self.features.newest_changes()
-        names = await self.names(frozenset(change.person_id for change in changes.values()))
+        people = await who_did((change.person_id for change in changes.values()), self.names)
         return [
             FeatureItem(id=name, on=False, changed_by=None, changed_at=None)
             if (change := changes.get(name)) is None else
             FeatureItem(id=name, on=change.turned_on, changed_at=change.changed_at,
-                        changed_by=PersonRef(id=change.person_id,
-                                             name=names.get(change.person_id)))
+                        changed_by=people.get(change.person_id))
             for name in FEATURES]
 
 
@@ -250,7 +251,10 @@ def _at(ms: int | None) -> datetime | None:
     return None if ms is None else _EPOCH + timedelta(milliseconds=ms)
 
 
-def setups_route(setup: Setup, *, by_management: ByManagement) -> CollectionRoute[SetupItem]:
+def setups_route(
+    setup: Setup, *, by_management: ByManagement,
+    callers: frozenset[CallerKind] = PEOPLE_ALONE,
+) -> CollectionRoute[SetupItem]:
     """Declare `system` `setups`: one item. `by_management` says who may be told; anybody else
     is answered as if there were none."""
 
@@ -278,7 +282,7 @@ def setups_route(setup: Setup, *, by_management: ByManagement) -> CollectionRout
     return CollectionRoute(
         contract=ContractName.SYSTEM, collection="setups", stable_name="setups",
         summary="Tell how this Nora is connected and which parts are on.",
-        item_type=SetupItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
+        item_type=SetupItem, callers=callers, list_handler=_list,
         description="How this Nora is connected, which model does what and which parts are on: "
         "one item, for whoever holds a management action on the primary unit or the instance, and "
         "nothing found for anybody else.",

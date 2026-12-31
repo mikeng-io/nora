@@ -56,7 +56,7 @@ GRAPH_READERS = (
     "nora.memory.adapters.claim_support",
     "nora.memory.adapters.intention_verdicts",
     "nora.memory.adapters.lesson_tally",
-    "nora.app.lessons_cli",
+    "nora.memory.adapters.lessons",
     "nora.memory.adapters.learning_reads",
 )
 

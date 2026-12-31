@@ -25,6 +25,7 @@ from pydantic import (
 from nora import memory
 from nora.agent.catalog.entries import NATIVE_TOOLS
 from nora.agent.catalog.model import NativeTool, ToolGroup
+from nora.app.operator_caller import PEOPLE_ALONE
 from nora.app.status_api import ByManagement, managed_read
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
@@ -547,6 +548,7 @@ def _before(cursor: str | None, asked: PassesQuery) -> PassPlace | None:
 
 def usage_routes(
     reads: UsageReads, *, by_management: ByManagement,
+    callers: frozenset[CallerKind] = PEOPLE_ALONE,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Declare the three. `by_management` says who may manage settings;
     anybody else is answered as if there were none."""
@@ -574,7 +576,7 @@ def usage_routes(
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="pass-counts", stable_name="pass_counts",
             summary="Count what Nora did in the last days.",
-            item_type=PassCount, callers=frozenset({CallerKind.PERSON}),
+            item_type=PassCount, callers=callers,
             list_handler=_counts_page, query_type=PassCountsQuery, item_name="count of passes",
             description="One item: how many passes there were on each day, at each hour and in "
             "each unit, by what she did in them, and how long an answer took, for the last `days`. "
@@ -584,7 +586,7 @@ def usage_routes(
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="usage", stable_name="usage",
             summary="Tell what Nora's calls of models took in one month or the last days.",
-            item_type=UsageItem, callers=frozenset({CallerKind.PERSON}),
+            item_type=UsageItem, callers=callers,
             list_handler=_usage_page, query_type=UsageQuery, item_name="part of the usage",
             description="What the calls of models took in one `month` or the last `days`, one of "
             "the two, by day, unit, job or model, with their cost at the price of that time; for "
@@ -598,7 +600,7 @@ def usage_routes(
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="passes", stable_name="passes",
             summary="List the passes in which Nora asked a model.",
-            item_type=PassItem, callers=frozenset({CallerKind.PERSON}),
+            item_type=PassItem, callers=callers,
             list_handler=_passes_page, query_type=PassesQuery, paged=True, item_name="pass",
             item_handler=_one_pass, detail_type=PassDetail,
             description="The passes in which Nora asked a model, the latest first: when, what "

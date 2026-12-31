@@ -17,7 +17,9 @@ import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from nora.access import IdentityAccess
 from nora.app.api import build_private_door, private_operations, private_routes
+from nora.app.operator_door import operator_parts
 from nora.calls.adapters.pass_line import closed_route
 from nora.domain.api import ContractName, ServiceRegistration
 from nora.domain.models import NormalizedMessage
@@ -26,9 +28,11 @@ from nora.infra.sql.schema import BRIDGE_WORK
 from nora.infra.voice.http_controller import VoiceControllerClient
 from nora.infra.voice.hub import VoiceControllerHub
 from nora.obs.metrics import Metrics
+from nora.persons import Persons
 from nora.platform.bridge.envelope import Envelope, canonical_source_key, event_id
 from nora.platform.bridge.rehydrate import message_to_dict
 from nora.platform.registry import AdapterRegistry
+from nora.policy import Policy
 from nora.testing import FakeRecordStore
 from nora.voice import wire
 from nora.voice.adapters.player import controller_events
@@ -101,6 +105,7 @@ async def _kept(url: str) -> AsyncIterator[SqlBridgeStore]:
 
 async def test_the_private_door_keeps_every_rule_of_the_api(
     clean_pg_url: str, aiohttp_server: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
+    example_config: Any,
 ) -> None:
     noted: list[int] = []
     monkeypatch.setattr(
@@ -126,6 +131,9 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
                     None, hub,
                     records=tmp_path / "voice-events.sqlite", source="nora"),
                 registry=AdapterRegistry(adapters={}, identities={}),
+                operator=operator_parts(
+                    example_config, store._engine, policy=Policy(()),
+                    access=IdentityAccess.for_files(Persons({}, {}), Policy(()))),
                 record_store=FakeRecordStore(), doctrine_store=None, bridge_runtime=SimpleNamespace(
                     store=store, set_aside=_none_set_aside, inspect_queues=_not_inspected))
             server = await aiohttp_server(build_private_door(
@@ -151,7 +159,7 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
                     _utterance, lambda sent: {**sent, "words": "something else"}),
                 "voice.playback_event": Sample(
                     _played, lambda sent: {**sent, "generation": "run-2"})},
-            narrow=Narrow(NARROW_CREDENTIAL),
+            narrow=Narrow(NARROW_CREDENTIAL), queries={"/v1/management/usage": {"days": 14}},
             effects=_effects, restart=_start))
 
     assert said(report) == []
@@ -164,7 +172,21 @@ async def test_the_private_door_keeps_every_rule_of_the_api(
             "that is `uncertain` is not seen",
             "the suite cannot stop it during the effect, so whether the identity was written down "
             "first is not seen")]
+    # There is one operator, so what they send has no second caller to be told apart from. The
+    # operator door's own tests send these.
+    operators = [f"POST /v1/management/operations {kind}: no sample of the operation" for kind in (
+        "turn_on_feature", "turn_off_feature", "give_credential", "accept_account",
+        "leave_connecting", "pause_connection", "resume_connection", "disconnect",
+        "set_setting", "unset_setting", "set_price", "unset_price")]
+    empty = [f"GET /v1/management/{name}{left}" for name in ("configuration-changes", "passes")
+             for left in (": it holds fewer than two, so its pages are not followed",
+                          "/{id}: the list is empty, so nothing is read by its id")]
     assert sorted(report.unchecked) == sorted([
+        *operators, *empty, "POST /v1/intake/operations correction: no sample of the operation",
+        "GET /v1/graph/lessons: it needs a filter",
+        "GET /v1/management/pass-counts: its filters are not tried: days",
+        "GET /v1/management/passes: its filters are not tried: date, kind, outcome, unit",
+        "GET /v1/management/usage: its filters are not tried: days, grouping, month, unit",
         # A line that is held open, which this suite does not speak on.
         "GET /v1/voice/live-passes: the suite has no check of `call`",
         "GET /v1/system/own-credentials: its filters are not tried: version",

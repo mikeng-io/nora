@@ -22,6 +22,7 @@ from pydantic import BaseModel, ConfigDict, SecretStr
 from nora.__main__ import build_parser
 from nora.app import cli
 from nora.app.api import build_private_door, build_public_door
+from nora.clients import Contract
 from nora.clients.commands import choose_door
 from nora.clients.login import _save
 from nora.domain.api import (
@@ -384,10 +385,25 @@ async def test_a_record_of_another_operation_is_never_taken_for_the_end_of_this_
     assert (code, out) == (3, "") and "another operation's" in err
 
 
-async def test_an_operation_not_open_to_the_credential_is_refused(
+async def test_an_operation_not_open_to_the_credential_is_not_offered(
     nora: Any, desk: Desk, private: str,
 ) -> None:
     code, out, err = await nora("do", "files.whisper", "--url", private)  # a person's alone
+    assert (code, out, desk.urls) == (2, "", ["GET /v1/contract"])
+    assert "unknown operation 'files.whisper'" in err
+
+
+async def test_a_server_that_does_not_say_whose_a_kind_is_refuses_it_itself(
+    nora: Any, desk: Desk, private: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def _as_an_older_release(document: dict[str, Any], *, caller: str) -> Contract:
+        for methods in document["paths"].values():
+            for route in methods.values():
+                route.pop("x-nora-kind-callers", None)
+        return Contract(document, caller=caller)
+
+    monkeypatch.setattr("nora.clients.engine.Contract", _as_an_older_release)
+    code, out, err = await nora("do", "files.whisper", "--url", private)
     assert (code, out, desk.applied) == (5, "", [])
     assert "denied: 'files.whisper' is not open to this credential" in err
 
@@ -432,7 +448,7 @@ async def test_a_secret_given_as_an_argument_is_refused_and_not_repeated(
 
 @pytest.mark.parametrize(("words", "said"), [
     (("files.unknown",),
-     "available: files.connect, files.erase, files.paint, files.rename, files.whisper"),
+     "available: files.connect, files.erase, files.paint, files.rename\n"),
     (("files.rename", "--field", "subject=w-1"), "needs name, revision"),
     (("files.rename", "--field", "colour=red"), "no field 'colour'"),
     (("files.rename", "--data", '{"colour": "red"}'), "no field colour"),

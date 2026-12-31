@@ -52,6 +52,655 @@
     "title": "BridgeEventItem",
     "type": "object"
    },
+   "ConfigurationChangeItem": {
+    "description": "One change of how this Nora is set up.",
+    "properties": {
+     "after": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "$ref": "#/components/schemas/SetRates"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null: it was set back, or it is of a connection, where none is told.",
+      "title": "After"
+     },
+     "at": {
+      "description": "When it was asked for.",
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "before": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "$ref": "#/components/schemas/SetRates"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null: nothing was set, or it is of a connection, where none is told.",
+      "title": "Before"
+     },
+     "by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host."
+     },
+     "change": {
+      "description": "All but `setting` and `price` are of a connection. `connected`: somebody said that the account a credential belongs to is meant.",
+      "enum": [
+       "setting",
+       "price",
+       "credential_given",
+       "credential_replaced",
+       "connected",
+       "paused",
+       "resumed",
+       "disconnected"
+      ],
+      "title": "Change",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What an outside service is called. Null for all else, and where none is known.",
+      "title": "Name"
+     },
+     "outcome": {
+      "description": "`running` and `failed` are of a connection alone, which is tried after it was asked for. One that failed changed nothing.",
+      "enum": [
+       "done",
+       "failed",
+       "running"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "turned_away",
+         "other_account",
+         "no_answer",
+         "waiting",
+         "lapsed",
+         "left",
+         "failed",
+         "stale_revision",
+         "not_allowed",
+         "at_host",
+         "not_connected",
+         "not_offered",
+         "no_such_attempt"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, as the operation itself tells it.",
+      "title": "Reason"
+     },
+     "subject": {
+      "description": "What was changed, by its id, such as a connection's. It may be there no more.",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "change",
+     "subject",
+     "name",
+     "before",
+     "after",
+     "at",
+     "by",
+     "outcome",
+     "reason"
+    ],
+    "title": "ConfigurationChangeItem",
+    "type": "object"
+   },
+   "ConnectionChange": {
+    "description": "How what was asked of a connection stands.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whose it is, once the service said so and where it says so. Told to who asked, and to who may say that it is meant while it waits for that.",
+      "title": "Account"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "turned_away",
+         "other_account",
+         "no_answer",
+         "waiting",
+         "lapsed",
+         "left",
+         "failed",
+         "stale_revision",
+         "not_allowed",
+         "at_host",
+         "not_connected",
+         "not_offered",
+         "no_such_attempt"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was changed. `turned_away`: the service does not take it. `other_account`: it belongs to another account than before. `waiting`: another one is being tried. `lapsed`: nobody went on for ten minutes. `not_allowed`: a first account takes every management action. `at_host`: the host's file holds it. `not_offered`: it can't be done here.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "state": {
+      "anyOf": [
+       {
+        "enum": [
+         "asked",
+         "trying",
+         "answered"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "While it goes on: `asked`, `trying` while the service is asked, `answered` once it said whose account it is and somebody has to say that it is meant.",
+      "title": "State"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "ConnectionChange",
+    "type": "object"
+   },
+   "ConnectionItem": {
+    "description": "One way in for messages, or for where people are.",
+    "properties": {
+     "id": {
+      "enum": [
+       "signal",
+       "whatsapp",
+       "discord",
+       "instagram",
+       "telegram",
+       "life360"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "last_message_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When anybody but Nora last wrote in a group room there. Null for none, and for Life360.",
+      "title": "Last Message At"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while it is off or unknown, and where it began before the record goes.",
+      "title": "Since"
+     },
+     "state": {
+      "description": "`needs_you` where its account was signed out or turned away, which only a person mends; `unknown` where its last sign of life is too old.",
+      "enum": [
+       "connected",
+       "partly",
+       "needs_you",
+       "not_working",
+       "unknown",
+       "off"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "state",
+     "since",
+     "last_message_at"
+    ],
+    "title": "ConnectionItem",
+    "type": "object"
+   },
+   "CorrectionItem": {
+    "description": "One correction, or why it retired nothing.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "correction",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_lesson",
+         "stale_revision",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was retired. `no_such_lesson`: none of this id held in the unit. `stale_revision`: it had changed since it was read.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With `stale_revision`, the one there was when it was refused.",
+      "title": "Revision"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "unit",
+     "subject",
+     "outcome",
+     "recorded_at"
+    ],
+    "title": "CorrectionItem",
+    "type": "object"
+   },
+   "Cost": {
+    "description": "What the priced calls cost, in one currency and from one kind of price.",
+    "properties": {
+     "amount": {
+      "description": "A decimal number, not rounded.",
+      "title": "Amount",
+      "type": "string"
+     },
+     "currency": {
+      "description": "Its three-letter code.",
+      "title": "Currency",
+      "type": "string"
+     },
+     "list_price": {
+      "description": "Whether it is reckoned at the makers' public list prices, and not at what was set for this instance. The first list price of a model is also taken for calls before it. What was really paid can be less, by a plan, or more: a long context and what is written to a cache can cost more than this price.",
+      "title": "List Price",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "currency",
+     "amount",
+     "list_price"
+    ],
+    "title": "Cost",
+    "type": "object"
+   },
+   "CredentialInUse": {
+    "description": "That there is one. Nothing tells what it is, or a part of it.",
+    "properties": {
+     "by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the operator gave it at the host or the host's file holds it."
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Since when it is in use. Null where the host's file holds it.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "since",
+     "by"
+    ],
+    "title": "CredentialInUse",
+    "type": "object"
+   },
+   "DayNumbers": {
+    "properties": {
+     "answered": {
+      "description": "She was called, and it is done.",
+      "title": "Answered",
+      "type": "integer"
+     },
+     "date": {
+      "title": "Date",
+      "type": "string"
+     },
+     "failed": {
+      "description": "Any that failed, those among them of which nothing sent arrived.",
+      "title": "Failed",
+      "type": "integer"
+     },
+     "middle_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The median time of the day's answers. Null where there was none.",
+      "title": "Middle Seconds"
+     },
+     "own": {
+      "description": "She began by herself, and it is done.",
+      "title": "Own",
+      "type": "integer"
+     },
+     "reflected": {
+      "description": "A wake or a review, done.",
+      "title": "Reflected",
+      "type": "integer"
+     },
+     "silent": {
+      "description": "She was called or began by herself, and chose to say nothing.",
+      "title": "Silent",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "answered",
+     "reflected",
+     "own",
+     "silent",
+     "failed",
+     "date",
+     "middle_seconds"
+    ],
+    "title": "DayNumbers",
+    "type": "object"
+   },
+   "DoctrineLayerItem": {
+    "description": "Which version of one layer of her doctrine runs, and nothing of what it says.",
+    "properties": {
+     "id": {
+      "enum": [
+       "character",
+       "law",
+       "practice"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "since": {
+      "description": "When she loaded her doctrine last.",
+      "format": "date-time",
+      "title": "Since",
+      "type": "string"
+     },
+     "version": {
+      "description": "Another one once any of its words changed.",
+      "title": "Version",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "since"
+    ],
+    "title": "DoctrineLayerItem",
+    "type": "object"
+   },
+   "FeatureItem": {
+    "description": "A feature of everybody's web app, switched by the `management` operations\n`turn_on_feature` and `turn_off_feature`. One that was never switched is off.",
+    "properties": {
+     "changed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Changed At"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host, and while it was never switched."
+     },
+     "id": {
+      "const": "gallery",
+      "title": "Id",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "on",
+     "changed_by",
+     "changed_at"
+    ],
+    "title": "FeatureItem",
+    "type": "object"
+   },
+   "FeatureOperationItem": {
+    "description": "One recorded switch of a feature, or the refusal of one whose id is another operation's.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "turn_on_feature",
+       "turn_off_feature"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "default": "complete",
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "const": "operation_conflict",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject"
+    ],
+    "title": "FeatureOperationItem",
+    "type": "object"
+   },
    "HealthPart": {
     "description": "Sanitized status of one installation part: no account, handle, path or free text.",
     "properties": {
@@ -120,6 +769,277 @@
     "title": "HealthPart",
     "type": "object"
    },
+   "HourNumbers": {
+    "properties": {
+     "answered": {
+      "description": "She was called, and it is done.",
+      "title": "Answered",
+      "type": "integer"
+     },
+     "failed": {
+      "description": "Any that failed, those among them of which nothing sent arrived.",
+      "title": "Failed",
+      "type": "integer"
+     },
+     "hour": {
+      "maximum": 23,
+      "minimum": 0,
+      "title": "Hour",
+      "type": "integer"
+     },
+     "own": {
+      "description": "She began by herself, and it is done.",
+      "title": "Own",
+      "type": "integer"
+     },
+     "reflected": {
+      "description": "A wake or a review, done.",
+      "title": "Reflected",
+      "type": "integer"
+     },
+     "silent": {
+      "description": "She was called or began by herself, and chose to say nothing.",
+      "title": "Silent",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "answered",
+     "reflected",
+     "own",
+     "silent",
+     "failed",
+     "hour"
+    ],
+    "title": "HourNumbers",
+    "type": "object"
+   },
+   "LaterPass": {
+    "properties": {
+     "began_at": {
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "began_at"
+    ],
+    "title": "LaterPass",
+    "type": "object"
+   },
+   "LearnedSkillContent": {
+    "description": "How to get one kind of result, as Nora wrote it down.",
+    "properties": {
+     "body": {
+      "title": "Body",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "tools": {
+      "description": "The names of the tools it uses.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "when_to_load": {
+      "description": "What it is for, by which she decides to read it.",
+      "title": "When To Load",
+      "type": "string"
+     }
+    },
+    "required": [
+     "name",
+     "when_to_load",
+     "body",
+     "tools"
+    ],
+    "title": "LearnedSkillContent",
+    "type": "object"
+   },
+   "LessonItem": {
+    "description": "One lesson or learned skill of a unit.",
+    "properties": {
+     "cites": {
+      "description": "The ids of what taught it.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Cites",
+      "type": "array"
+     },
+     "contradiction": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How many outcomes spoke against it. Null while nothing was counted.",
+      "title": "Contradiction"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "lesson",
+       "skill"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "description": "Another one once what it says or cites or what came of it changed. A `correction` names it.",
+      "title": "Revision",
+      "type": "string"
+     },
+     "skill": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LearnedSkillContent"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null for a lesson."
+     },
+     "state": {
+      "enum": [
+       "live",
+       "retired"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "support": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How many outcomes spoke for it. Null while nothing was counted.",
+      "title": "Support"
+     },
+     "text": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What a lesson says. Null for a learned skill.",
+      "title": "Text"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "written_at": {
+      "description": "Of a retired one, when it was retired.",
+      "format": "date-time",
+      "title": "Written At",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "unit",
+     "kind",
+     "state",
+     "text",
+     "skill",
+     "support",
+     "contradiction",
+     "cites",
+     "written_at",
+     "revision"
+    ],
+    "title": "LessonItem",
+    "type": "object"
+   },
+   "LookCount": {
+    "properties": {
+     "count": {
+      "description": "How many times she looked, not how much she found.",
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "chat",
+       "memory",
+       "people",
+       "places",
+       "web",
+       "social",
+       "media",
+       "music",
+       "documents",
+       "computer",
+       "jobs",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "LookCount",
+    "type": "object"
+   },
+   "ModelItem": {
+    "description": "The model that does one job. A job that is switched off is not there.",
+    "properties": {
+     "job": {
+      "enum": [
+       "talking",
+       "remembering",
+       "searching",
+       "looking",
+       "watching",
+       "listening",
+       "speaking",
+       "drawing",
+       "filming"
+      ],
+      "title": "Job",
+      "type": "string"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "job",
+     "name"
+    ],
+    "title": "ModelItem",
+    "type": "object"
+   },
    "OperationOutcome": {
     "description": "Closed set of outcomes for every API operation.",
     "enum": [
@@ -134,6 +1054,224 @@
     ],
     "title": "OperationOutcome",
     "type": "string"
+   },
+   "OutsideConnection": {
+    "description": "One outside service that Nora uses or could use.",
+    "properties": {
+     "account": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "By the name the service gives it: a handle, or a phone by its last four digits. Null where it has none or it is not known.",
+      "title": "Account"
+     },
+     "asks": {
+      "description": "What is pasted, by the names it is kept under.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Asks",
+      "type": "array"
+     },
+     "at_host": {
+      "description": "Whether the host's file holds the credential. It works, and is changed there.",
+      "title": "At Host",
+      "type": "boolean"
+     },
+     "being_tried": {
+      "description": "Whether something that was given for it is being tried or waits for somebody to say that its account is meant. Until that ended nothing else can be given.",
+      "title": "Being Tried",
+      "type": "boolean"
+     },
+     "bound": {
+      "description": "Whether it is known which account it was, also after it was disconnected: only that one is taken back here.",
+      "title": "Bound",
+      "type": "boolean"
+     },
+     "credential": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/CredentialInUse"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null while there is none."
+     },
+     "health_part": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The part of `system/health` that tells of it. `model` is on the provider of the model that answers people, and on none where that one is not listed here, such as one on Bedrock. Null where no part does.",
+      "title": "Health Part"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "description": "What it is used for.",
+      "enum": [
+       "chat",
+       "models",
+       "search",
+       "maps",
+       "positions"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_written_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When anybody but Nora last wrote in a group there, never in private.",
+      "title": "Last Written At"
+     },
+     "name": {
+      "description": "What the service is called: a provider of models by its name in the settings, and `models` where it has none there.",
+      "title": "Name",
+      "type": "string"
+     },
+     "offers": {
+      "description": "What the caller can do with it now.",
+      "items": {
+       "enum": [
+        "connect",
+        "replace",
+        "pause",
+        "resume",
+        "disconnect",
+        "relink"
+       ],
+       "type": "string"
+      },
+      "title": "Offers",
+      "type": "array"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "signed_out",
+         "reconnecting",
+         "not_answering",
+         "behind",
+         "refused",
+         "no_model",
+         "not_asked"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it is `not_working` or `needs_you`, and `not_asked` where it is `unknown` because Nora has asked nothing there since she started or was given another key: the same that `system/health` says of `health_part`. Null where that does not say, and else.",
+      "title": "Reason"
+     },
+     "revision": {
+      "description": "Another value for each change, which an operation names back.",
+      "title": "Revision",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Since"
+     },
+     "state": {
+      "description": "`waiting` for somebody to say that the account is meant. `connecting` while it is being tried, and for minutes after a start or a change while it has not answered. `not_working` where it is down since. `needs_you` where the service turned the account away. `unwatched` where the host's file holds the key and nothing asks the service how it is: no fault, and no claim that it works. `unknown` where `health_part` can't tell now.",
+      "enum": [
+       "not_set_up",
+       "waiting",
+       "connecting",
+       "connected",
+       "not_working",
+       "needs_you",
+       "paused",
+       "unwatched",
+       "unknown"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "trying": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The id of the operation that is making it now, for `GET management/operations/{id}`. Null also where the caller neither asked for it nor can do anything with it.",
+      "title": "Trying"
+     },
+     "used": {
+      "description": "Whether her settings have her use it now. One that is not used can be given a key first, and then be chosen.",
+      "title": "Used",
+      "type": "boolean"
+     },
+     "way": {
+      "description": "How it is made: something is pasted, a phone scans a code, somebody signs in at the provider, or it is done at the host.",
+      "enum": [
+       "paste",
+       "scan",
+       "sign_in",
+       "host"
+      ],
+      "title": "Way",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "name",
+     "way",
+     "asks",
+     "account",
+     "bound",
+     "state",
+     "since",
+     "reason",
+     "health_part",
+     "last_written_at",
+     "credential",
+     "used",
+     "at_host",
+     "offers",
+     "being_tried",
+     "trying",
+     "revision"
+    ],
+    "title": "OutsideConnection",
+    "type": "object"
    },
    "OwnCredentialItem": {
     "description": "What the asking service connects with.",
@@ -185,6 +1323,137 @@
     "title": "OwnCredentialItem",
     "type": "object"
    },
+   "OwnPriceItem": {
+    "description": "One price that was set here.",
+    "properties": {
+     "price": {
+      "$ref": "#/components/schemas/Rates"
+     },
+     "set_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where nobody recorded it.",
+      "title": "Set At"
+     },
+     "set_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host."
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "From when it counts, until the next one. Null: for every recorded call.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "price",
+     "since",
+     "set_at",
+     "set_by"
+    ],
+    "title": "OwnPriceItem",
+    "type": "object"
+   },
+   "PagePayload_ConfigurationChangeItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ConfigurationChangeItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ConfigurationChangeItem]",
+    "type": "object"
+   },
+   "PagePayload_DoctrineLayerItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/DoctrineLayerItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[DoctrineLayerItem]",
+    "type": "object"
+   },
    "PagePayload_HealthPart_": {
     "properties": {
      "complete": {
@@ -222,6 +1491,84 @@
      "complete"
     ],
     "title": "PagePayload[HealthPart]",
+    "type": "object"
+   },
+   "PagePayload_LessonItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/LessonItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[LessonItem]",
+    "type": "object"
+   },
+   "PagePayload_OutsideConnection_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/OutsideConnection"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[OutsideConnection]",
     "type": "object"
    },
    "PagePayload_OwnCredentialItem_": {
@@ -263,6 +1610,123 @@
     "title": "PagePayload[OwnCredentialItem]",
     "type": "object"
    },
+   "PagePayload_PassCount_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PassCount"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PassCount]",
+    "type": "object"
+   },
+   "PagePayload_PassItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PassItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PassItem]",
+    "type": "object"
+   },
+   "PagePayload_PriceItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/PriceItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[PriceItem]",
+    "type": "object"
+   },
    "PagePayload_QueueItem_": {
     "properties": {
      "complete": {
@@ -302,6 +1766,157 @@
     "title": "PagePayload[QueueItem]",
     "type": "object"
    },
+   "PagePayload_SettingItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SettingItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SettingItem]",
+    "type": "object"
+   },
+   "PagePayload_SetupItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/SetupItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[SetupItem]",
+    "type": "object"
+   },
+   "PagePayload_UsageItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean"
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/UsageItem"
+      },
+      "title": "Items",
+      "type": "array"
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor"
+     },
+     "order": {
+      "title": "Order",
+      "type": "string"
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[UsageItem]",
+    "type": "object"
+   },
+   "PartItem": {
+    "description": "An optional part, and whether it is on.",
+    "properties": {
+     "id": {
+      "enum": [
+       "documents",
+       "cards",
+       "web",
+       "helpers",
+       "computer",
+       "files",
+       "faces",
+       "map",
+       "routes",
+       "playing",
+       "social",
+       "music",
+       "notices"
+      ],
+      "title": "Id",
+      "type": "string"
+     },
+     "on": {
+      "title": "On",
+      "type": "boolean"
+     }
+    },
+    "required": [
+     "id",
+     "on"
+    ],
+    "title": "PartItem",
+    "type": "object"
+   },
    "PartState": {
     "description": "Health state of one measured installation part.",
     "enum": [
@@ -311,6 +1926,1113 @@
     ],
     "title": "PartState",
     "type": "string"
+   },
+   "PassActItem": {
+    "description": "One thing it did besides sending.",
+    "properties": {
+     "act": {
+      "description": "`outside_tool` is one of a server that is not Nora's own.",
+      "enum": [
+       "document",
+       "social",
+       "vote",
+       "music",
+       "voice",
+       "computer",
+       "helper",
+       "outside_tool"
+      ],
+      "title": "Act",
+      "type": "string"
+     },
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "done",
+       "failed",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "act",
+     "state"
+    ],
+    "title": "PassActItem",
+    "type": "object"
+   },
+   "PassCallItem": {
+    "description": "One call of a model.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "cached_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Those of the input read from a cache.",
+      "title": "Cached Tokens"
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the provider did not tell.",
+      "title": "Input Tokens"
+     },
+     "job": {
+      "description": "What it was for, as `usage` tells it.",
+      "title": "Job",
+      "type": "string"
+     },
+     "model": {
+      "description": "As it was asked for.",
+      "title": "Model",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "ok",
+       "failed",
+       "timeout"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where the provider did not tell.",
+      "title": "Output Tokens"
+     },
+     "seconds": {
+      "title": "Seconds",
+      "type": "number"
+     },
+     "served_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The model that answered. Null where the provider did not say.",
+      "title": "Served Model"
+     }
+    },
+    "required": [
+     "at",
+     "job",
+     "model",
+     "served_model",
+     "seconds",
+     "outcome",
+     "input_tokens",
+     "cached_tokens",
+     "output_tokens"
+    ],
+    "title": "PassCallItem",
+    "type": "object"
+   },
+   "PassCount": {
+    "description": "What she did in the last days, today among them, in units alone.",
+    "properties": {
+     "days": {
+      "description": "Twice as many as asked for, to compare, the oldest first and today last. One before the record began is left out.",
+      "items": {
+       "$ref": "#/components/schemas/DayNumbers"
+      },
+      "title": "Days",
+      "type": "array"
+     },
+     "hours": {
+      "description": "Each hour of the clock over the days asked for.",
+      "items": {
+       "$ref": "#/components/schemas/HourNumbers"
+      },
+      "title": "Hours",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "middle_seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The median time of all answers of the days asked for.",
+      "title": "Middle Seconds"
+     },
+     "middle_seconds_before": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The same of as many days before them.",
+      "title": "Middle Seconds Before"
+     },
+     "uncounted": {
+      "description": "Passes of the days asked for that still run, or of which the record does not tell the end or what woke her. They are in no other number.",
+      "title": "Uncounted",
+      "type": "integer"
+     },
+     "uncounted_before": {
+      "description": "The same of as many days before them.",
+      "title": "Uncounted Before",
+      "type": "integer"
+     },
+     "units": {
+      "description": "Each unit in which she did anything in the days asked for, the most first.",
+      "items": {
+       "$ref": "#/components/schemas/UnitNumbers"
+      },
+      "title": "Units",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "days",
+     "hours",
+     "units",
+     "middle_seconds",
+     "middle_seconds_before",
+     "uncounted",
+     "uncounted_before"
+    ],
+    "title": "PassCount",
+    "type": "object"
+   },
+   "PassDetail": {
+    "description": "All that the record may tell of one pass: each thing in the order of time.",
+    "properties": {
+     "acts": {
+      "items": {
+       "$ref": "#/components/schemas/PassActItem"
+      },
+      "title": "Acts",
+      "type": "array"
+     },
+     "began_at": {
+      "description": "When it first asked a model.",
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "calls": {
+      "items": {
+       "$ref": "#/components/schemas/PassCallItem"
+      },
+      "title": "Calls",
+      "type": "array"
+     },
+     "calls_without_price": {
+      "description": "With any, the cost is not whole.",
+      "title": "Calls Without Price",
+      "type": "integer"
+     },
+     "calls_without_tokens": {
+      "description": "With any, the cost is not whole.",
+      "title": "Calls Without Tokens",
+      "type": "integer"
+     },
+     "costs": {
+      "description": "Empty where nothing is priced, which is not free.",
+      "items": {
+       "$ref": "#/components/schemas/Cost"
+      },
+      "title": "Costs",
+      "type": "array"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kept": {
+      "$ref": "#/components/schemas/PassKept"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "answer",
+         "reflection",
+         "own"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
+      "title": "Kind"
+     },
+     "looks": {
+      "description": "What she looked things up in, the most first.",
+      "items": {
+       "$ref": "#/components/schemas/LookCount"
+      },
+      "title": "Looks",
+      "type": "array"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/PassModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "occasion": {
+      "anyOf": [
+       {
+        "enum": [
+         "called",
+         "proactive",
+         "wake",
+         "review"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What woke her. Null where the record does not say.",
+      "title": "Occasion"
+     },
+     "outcome": {
+      "description": "`failed` also where nothing it sent arrived. Where that is uncertain it is `done`, and `sent` says so.",
+      "enum": [
+       "done",
+       "silent",
+       "failed",
+       "running",
+       "unknown"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "restarted",
+         "provider_error",
+         "provider_timeout",
+         "rate_limited",
+         "error",
+         "not_delivered",
+         "refused"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, and null where it did not. `restarted`: the process it ran in ended. `provider_error`, `provider_timeout`, `rate_limited`: its last call of a model failed so. `refused`: she was not let do what it was for. `not_delivered`: nothing it sent arrived. `error`: that it failed is known and nothing more.",
+      "title": "Reason"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The rule that woke a `wake`, where there was one.",
+      "title": "Rule"
+     },
+     "seconds": {
+      "description": "Until its last answer, leaving out its helpers.",
+      "title": "Seconds",
+      "type": "number"
+     },
+     "sendings": {
+      "items": {
+       "$ref": "#/components/schemas/PassSendingItem"
+      },
+      "title": "Sendings",
+      "type": "array"
+     },
+     "sent": {
+      "anyOf": [
+       {
+        "enum": [
+         "arrived",
+         "partly",
+         "not_arrived",
+         "uncertain"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether what it sent arrived. Null: it sent nothing.",
+      "title": "Sent"
+     },
+     "taken_up_again": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LaterPass"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The next pass that took up what this one left undone, where it failed and one is known."
+     },
+     "took_up": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What new things it took up, the most first. Null where that is not known.",
+      "title": "Took Up"
+     },
+     "tools": {
+      "description": "The names of the tools it used, each once.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "trace_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its trace, where one was made.",
+      "title": "Trace Id"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
+     },
+     "uses": {
+      "items": {
+       "$ref": "#/components/schemas/PassToolItem"
+      },
+      "title": "Uses",
+      "type": "array"
+     }
+    },
+    "required": [
+     "id",
+     "began_at",
+     "seconds",
+     "unit",
+     "unit_name",
+     "occasion",
+     "kind",
+     "rule",
+     "outcome",
+     "reason",
+     "took_up",
+     "looks",
+     "kept",
+     "taken_up_again",
+     "models",
+     "tools",
+     "sent",
+     "trace_id",
+     "calls",
+     "uses",
+     "sendings",
+     "acts",
+     "costs",
+     "calls_without_tokens",
+     "calls_without_price"
+    ],
+    "title": "PassDetail",
+    "type": "object"
+   },
+   "PassItem": {
+    "description": "One pass of a unit that asked a model.",
+    "properties": {
+     "began_at": {
+      "description": "When it first asked a model.",
+      "format": "date-time",
+      "title": "Began At",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kept": {
+      "$ref": "#/components/schemas/PassKept"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "answer",
+         "reflection",
+         "own"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "An `answer` where she was called, a `reflection` for a wake or a review, `own` where she began by herself. Null where the record does not say.",
+      "title": "Kind"
+     },
+     "looks": {
+      "description": "What she looked things up in, the most first.",
+      "items": {
+       "$ref": "#/components/schemas/LookCount"
+      },
+      "title": "Looks",
+      "type": "array"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/PassModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "occasion": {
+      "anyOf": [
+       {
+        "enum": [
+         "called",
+         "proactive",
+         "wake",
+         "review"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What woke her. Null where the record does not say.",
+      "title": "Occasion"
+     },
+     "outcome": {
+      "description": "`failed` also where nothing it sent arrived. Where that is uncertain it is `done`, and `sent` says so.",
+      "enum": [
+       "done",
+       "silent",
+       "failed",
+       "running",
+       "unknown"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "restarted",
+         "provider_error",
+         "provider_timeout",
+         "rate_limited",
+         "error",
+         "not_delivered",
+         "refused"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Why it failed, and null where it did not. `restarted`: the process it ran in ended. `provider_error`, `provider_timeout`, `rate_limited`: its last call of a model failed so. `refused`: she was not let do what it was for. `not_delivered`: nothing it sent arrived. `error`: that it failed is known and nothing more.",
+      "title": "Reason"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The rule that woke a `wake`, where there was one.",
+      "title": "Rule"
+     },
+     "seconds": {
+      "description": "Until its last answer, leaving out its helpers.",
+      "title": "Seconds",
+      "type": "number"
+     },
+     "sent": {
+      "anyOf": [
+       {
+        "enum": [
+         "arrived",
+         "partly",
+         "not_arrived",
+         "uncertain"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether what it sent arrived. Null: it sent nothing.",
+      "title": "Sent"
+     },
+     "taken_up_again": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/LaterPass"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The next pass that took up what this one left undone, where it failed and one is known."
+     },
+     "took_up": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/WakeCount"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What new things it took up, the most first. Null where that is not known.",
+      "title": "Took Up"
+     },
+     "tools": {
+      "description": "The names of the tools it used, each once.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Tools",
+      "type": "array"
+     },
+     "trace_id": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its trace, where one was made.",
+      "title": "Trace Id"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "began_at",
+     "seconds",
+     "unit",
+     "unit_name",
+     "occasion",
+     "kind",
+     "rule",
+     "outcome",
+     "reason",
+     "took_up",
+     "looks",
+     "kept",
+     "taken_up_again",
+     "models",
+     "tools",
+     "sent",
+     "trace_id"
+    ],
+    "title": "PassItem",
+    "type": "object"
+   },
+   "PassKept": {
+    "description": "How much it wrote down that is still held, and nothing of what.",
+    "properties": {
+     "claims": {
+      "description": "What she took to be so.",
+      "title": "Claims",
+      "type": "integer"
+     },
+     "intentions": {
+      "description": "What she means to do.",
+      "title": "Intentions",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "claims",
+     "intentions"
+    ],
+    "title": "PassKept",
+    "type": "object"
+   },
+   "PassModelItem": {
+    "description": "What one model took in a pass.",
+    "properties": {
+     "calls": {
+      "title": "Calls",
+      "type": "integer"
+     },
+     "input_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where a provider did not tell.",
+      "title": "Input Tokens"
+     },
+     "name": {
+      "description": "As it was asked for.",
+      "title": "Name",
+      "type": "string"
+     },
+     "output_tokens": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where a provider did not tell.",
+      "title": "Output Tokens"
+     },
+     "served_model": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The model that answered. Null where the provider did not say.",
+      "title": "Served Model"
+     }
+    },
+    "required": [
+     "name",
+     "served_model",
+     "calls",
+     "input_tokens",
+     "output_tokens"
+    ],
+    "title": "PassModelItem",
+    "type": "object"
+   },
+   "PassSendingItem": {
+    "description": "One thing it sent. What, and to whom, is not told.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "platform": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Where it went to the room she was in. Null for any other place.",
+      "title": "Platform"
+     },
+     "verdict": {
+      "enum": [
+       "arrived",
+       "not_arrived",
+       "uncertain"
+      ],
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "platform",
+     "verdict"
+    ],
+    "title": "PassSendingItem",
+    "type": "object"
+   },
+   "PassToolItem": {
+    "description": "One use of a tool. What was asked of it and what it gave are not told.",
+    "properties": {
+     "at": {
+      "format": "date-time",
+      "title": "At",
+      "type": "string"
+     },
+     "does": {
+      "anyOf": [
+       {
+        "enum": [
+         "looks",
+         "changes"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Does"
+     },
+     "error": {
+      "anyOf": [
+       {
+        "enum": [
+         "timeout",
+         "refused",
+         "not_found",
+         "error"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it did not fail.",
+      "title": "Error"
+     },
+     "kind": {
+      "anyOf": [
+       {
+        "enum": [
+         "chat",
+         "memory",
+         "people",
+         "places",
+         "web",
+         "social",
+         "media",
+         "music",
+         "documents",
+         "computer",
+         "jobs",
+         "other"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null for a tool that is not hers, or no longer, as is what it does.",
+      "title": "Kind"
+     },
+     "result_size": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ResultSize"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How much it gave. Null where it was not measured."
+     },
+     "seconds": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was not measured.",
+      "title": "Seconds"
+     },
+     "state": {
+      "enum": [
+       "done",
+       "failed",
+       "uncertain"
+      ],
+      "title": "State",
+      "type": "string"
+     },
+     "tool": {
+      "description": "Its name.",
+      "title": "Tool",
+      "type": "string"
+     }
+    },
+    "required": [
+     "at",
+     "tool",
+     "kind",
+     "does",
+     "state",
+     "seconds",
+     "result_size",
+     "error"
+    ],
+    "title": "PassToolItem",
+    "type": "object"
+   },
+   "PersonRef": {
+    "description": "A person by Nora's id and the name they go by; null when the name cannot be told.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Name"
+     }
+    },
+    "required": [
+     "id",
+     "name"
+    ],
+    "title": "PersonRef",
+    "type": "object"
+   },
+   "PriceItem": {
+    "description": "What one model costs.",
+    "properties": {
+     "id": {
+      "description": "The model by the name `usage` tells it under.",
+      "title": "Id",
+      "type": "string"
+     },
+     "list_price": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Whether that is its maker's list price, and not one that was set here. Null where it has none.",
+      "title": "List Price"
+     },
+     "listed": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rates"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Its maker's list price, as this Nora knows it, which holds where none is set."
+     },
+     "own": {
+      "description": "What was set here, the latest first: one can count from later than now.",
+      "items": {
+       "$ref": "#/components/schemas/OwnPriceItem"
+      },
+      "title": "Own",
+      "type": "array"
+     },
+     "price": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/Rates"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What holds now. Null: it is not priced."
+     },
+     "revision": {
+      "description": "Another one once anything of `own` changed.",
+      "title": "Revision",
+      "type": "string"
+     },
+     "set_as": {
+      "description": "The name that what is set stands under. Another one than `id` where one model answered by two names, such as with a date: a change of one is then one of both.",
+      "title": "Set As",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "price",
+     "list_price",
+     "listed",
+     "own",
+     "set_as",
+     "revision"
+    ],
+    "title": "PriceItem",
+    "type": "object"
+   },
+   "PriceOperationItem": {
+    "description": "One recorded change of a price, or why there was none.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "set_price",
+       "unset_price"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "stale_revision",
+         "no_such_price",
+         "operation_conflict"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was changed. `stale_revision`: it was changed since. `no_such_price`: nothing was set that could be taken back.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "revision": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With `stale_revision`, the one now, also when it is sent again. Null where the operation is read back.",
+      "title": "Revision"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome"
+    ],
+    "title": "PriceOperationItem",
+    "type": "object"
    },
    "QueueItem": {
     "description": "One platform's durable work queue.",
@@ -402,6 +3124,46 @@
     "title": "QueueWork",
     "type": "object"
    },
+   "Rates": {
+    "additionalProperties": false,
+    "description": "What a million tokens cost, as decimal numbers.",
+    "properties": {
+     "cached": {
+      "description": "Of those of the input that are read from a cache.",
+      "maxLength": 22,
+      "pattern": "^[0-9]{1,9}(\\.[0-9]{1,12})?$",
+      "title": "Cached",
+      "type": "string"
+     },
+     "currency": {
+      "description": "Its three-letter code.",
+      "maxLength": 3,
+      "pattern": "^[A-Z]{3}$",
+      "title": "Currency",
+      "type": "string"
+     },
+     "input": {
+      "maxLength": 22,
+      "pattern": "^[0-9]{1,9}(\\.[0-9]{1,12})?$",
+      "title": "Input",
+      "type": "string"
+     },
+     "output": {
+      "maxLength": 22,
+      "pattern": "^[0-9]{1,9}(\\.[0-9]{1,12})?$",
+      "title": "Output",
+      "type": "string"
+     }
+    },
+    "required": [
+     "currency",
+     "input",
+     "cached",
+     "output"
+    ],
+    "title": "Rates",
+    "type": "object"
+   },
    "ReadOutcome": {
     "description": "Closed three-state outcome for every API read.",
     "enum": [
@@ -438,6 +3200,28 @@
     "title": "ReadSourcePayload",
     "type": "object"
    },
+   "ResultSize": {
+    "properties": {
+     "amount": {
+      "title": "Amount",
+      "type": "integer"
+     },
+     "unit": {
+      "enum": [
+       "things",
+       "bytes"
+      ],
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "unit",
+     "amount"
+    ],
+    "title": "ResultSize",
+    "type": "object"
+   },
    "ScopeKind": {
     "description": "Boundary within which an API read was evaluated.",
     "enum": [
@@ -460,6 +3244,568 @@
     "title": "ScopePayload",
     "type": "object"
    },
+   "SetRates": {
+    "description": "What was set as the price of a model: what a million tokens cost, as decimal numbers.",
+    "properties": {
+     "cached": {
+      "title": "Cached",
+      "type": "string"
+     },
+     "currency": {
+      "title": "Currency",
+      "type": "string"
+     },
+     "input": {
+      "title": "Input",
+      "type": "string"
+     },
+     "output": {
+      "title": "Output",
+      "type": "string"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "From when it counts. Null: for every recorded call.",
+      "title": "Since"
+     }
+    },
+    "required": [
+     "currency",
+     "input",
+     "cached",
+     "output",
+     "since"
+    ],
+    "title": "SetRates",
+    "type": "object"
+   },
+   "SettingItem": {
+    "description": "One declared choice of how she behaves.",
+    "properties": {
+     "applies": {
+      "description": "When a change of it counts.",
+      "enum": [
+       "at_once",
+       "next_start"
+      ],
+      "title": "Applies",
+      "type": "string"
+     },
+     "area": {
+      "description": "The question it stands under: how she thinks, what she may do, when she speaks unasked, what she keeps.",
+      "enum": [
+       "thinks",
+       "does",
+       "speaks",
+       "keeps"
+      ],
+      "title": "Area",
+      "type": "string"
+     },
+     "at_host": {
+      "description": "Whether the host's file holds it, so that it is here to read alone.",
+      "title": "At Host",
+      "type": "boolean"
+     },
+     "changed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "When what is set was set. Null while the default or the host's file holds.",
+      "title": "Changed At"
+     },
+     "changed_by": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PersonRef"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it was done at the host."
+     },
+     "choices": {
+      "anyOf": [
+       {
+        "items": {
+         "type": "string"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Every value it takes, in order. Null where any that fits will do.",
+      "title": "Choices"
+     },
+     "default": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null: there is none, and it can't be set back.",
+      "title": "Default"
+     },
+     "id": {
+      "description": "Its name in the declaration, such as `llm.reasoning_effort`.",
+      "title": "Id",
+      "type": "string"
+     },
+     "ignored": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What is stored and does not hold, because this release does not allow it. `value` is then what holds instead, and a change names this one as `seen`.",
+      "title": "Ignored"
+     },
+     "kind": {
+      "enum": [
+       "text",
+       "number",
+       "flag"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "least": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The least a number may be, itself allowed.",
+      "title": "Least"
+     },
+     "more": {
+      "anyOf": [
+       {
+        "enum": [
+         "costs",
+         "reaches",
+         "keeps"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What there is more of the further up its value is: a higher number, on, or a choice further down the list. Of a text without choices any other value may.",
+      "title": "More"
+     },
+     "most": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The most a number may be, itself allowed.",
+      "title": "Most"
+     },
+     "readers": {
+      "description": "The processes beside Nora's own whose work goes by it, each from its own start. The position collector stops at once where it is switched off.",
+      "items": {
+       "enum": [
+        "position_collector",
+        "public_door"
+       ],
+       "type": "string"
+      },
+      "title": "Readers",
+      "type": "array"
+     },
+     "runs": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What runs now, where that is another until the next start.",
+      "title": "Runs"
+     },
+     "runs_known": {
+      "description": "Whether it is known what runs. False until a Nora that records it started, and always with `readers`: then nobody may say that a change is applied.",
+      "title": "Runs Known",
+      "type": "boolean"
+     },
+     "slug": {
+      "description": "Its short name, as an address holds it: `reasoning-effort`.",
+      "title": "Slug",
+      "type": "string"
+     },
+     "standard": {
+      "description": "Whether nothing is set, so that the default holds.",
+      "title": "Standard",
+      "type": "boolean"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What is set, or the default where nothing is. Null: it must be set.",
+      "title": "Value"
+     },
+     "whole": {
+      "description": "Whether a number has to be a whole one.",
+      "title": "Whole",
+      "type": "boolean"
+     },
+     "words": {
+      "additionalProperties": {
+       "$ref": "#/components/schemas/SettingWords"
+      },
+      "description": "By language: `en`, `zh-Hant-HK` and `zh-Hans`.",
+      "title": "Words",
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "slug",
+     "area",
+     "words",
+     "kind",
+     "choices",
+     "least",
+     "most",
+     "whole",
+     "value",
+     "standard",
+     "default",
+     "applies",
+     "runs",
+     "runs_known",
+     "readers",
+     "ignored",
+     "more",
+     "at_host",
+     "changed_at",
+     "changed_by"
+    ],
+    "title": "SettingItem",
+    "type": "object"
+   },
+   "SettingOperationItem": {
+    "description": "One change of a setting that was asked for. While it is `pending` it is read back.",
+    "properties": {
+     "current": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "integer"
+       },
+       {
+        "type": "number"
+       },
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "With `stale_revision`: what is set now, null where nothing is.",
+      "title": "Current"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "enum": [
+       "set_setting",
+       "unset_setting"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "names": {
+      "description": "The settings that `reason` is about.",
+      "items": {
+       "type": "string"
+      },
+      "title": "Names",
+      "type": "array"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "pending",
+       "rejected",
+       "denied",
+       "unavailable"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "no_such_setting",
+         "stale_revision",
+         "not_allowed",
+         "clash",
+         "no_credential",
+         "in_file",
+         "at_host",
+         "operation_conflict",
+         "not_carried_out"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Why nothing was changed. `stale_revision`: it was changed since, and `current` is what is set. `not_allowed`: a value it does not take. `clash`: with it the settings break a rule, told in `rule`. `no_credential`: a start with it would lack one. `in_file`: the host's file still gives `names` another value. `at_host`: the host's file holds the settings, and nothing was recorded. `not_carried_out`: Nora did not take it in time.",
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "rule": {
+      "anyOf": [
+       {
+        "additionalProperties": {
+         "type": "string"
+        },
+        "type": "object"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "What the settings may not be, by language as in `words` of a setting. Null where nobody has words for it.",
+      "title": "Rule"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome"
+    ],
+    "title": "SettingOperationItem",
+    "type": "object"
+   },
+   "SettingWords": {
+    "description": "What a setting is called and does, in one language.",
+    "properties": {
+     "about": {
+      "description": "What it does, in a sentence.",
+      "title": "About",
+      "type": "string"
+     },
+     "choices": {
+      "additionalProperties": {
+       "type": "string"
+      },
+      "description": "What its choices are called. One that is not here is shown as it is.",
+      "title": "Choices",
+      "type": "object"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "unit": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "In what a number is counted.",
+      "title": "Unit"
+     }
+    },
+    "required": [
+     "name",
+     "about",
+     "choices",
+     "unit"
+    ],
+    "title": "SettingWords",
+    "type": "object"
+   },
+   "SetupItem": {
+    "description": "This Nora as she runs. Of all of it only `features` are changed through this API.",
+    "properties": {
+     "connections": {
+      "items": {
+       "$ref": "#/components/schemas/ConnectionItem"
+      },
+      "title": "Connections",
+      "type": "array"
+     },
+     "features": {
+      "items": {
+       "$ref": "#/components/schemas/FeatureItem"
+      },
+      "title": "Features",
+      "type": "array"
+     },
+     "id": {
+      "description": "Always `setup`: there is one.",
+      "title": "Id",
+      "type": "string"
+     },
+     "models": {
+      "items": {
+       "$ref": "#/components/schemas/ModelItem"
+      },
+      "title": "Models",
+      "type": "array"
+     },
+     "parts": {
+      "items": {
+       "$ref": "#/components/schemas/PartItem"
+      },
+      "title": "Parts",
+      "type": "array"
+     },
+     "plugins": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Plugins",
+      "type": "array"
+     },
+     "started_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Started At"
+     },
+     "version": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where her own start did not record one.",
+      "title": "Version"
+     }
+    },
+    "required": [
+     "id",
+     "version",
+     "started_at",
+     "connections",
+     "models",
+     "parts",
+     "plugins",
+     "features"
+    ],
+    "title": "SetupItem",
+    "type": "object"
+   },
    "SongItem": {
     "description": "A song on a player's list.",
     "properties": {
@@ -477,6 +3823,184 @@
      "address"
     ],
     "title": "SongItem",
+    "type": "object"
+   },
+   "UnitNumbers": {
+    "properties": {
+     "answered": {
+      "description": "She was called, and it is done.",
+      "title": "Answered",
+      "type": "integer"
+     },
+     "failed": {
+      "description": "Any that failed, those among them of which nothing sent arrived.",
+      "title": "Failed",
+      "type": "integer"
+     },
+     "own": {
+      "description": "She began by herself, and it is done.",
+      "title": "Own",
+      "type": "integer"
+     },
+     "reflected": {
+      "description": "A wake or a review, done.",
+      "title": "Reflected",
+      "type": "integer"
+     },
+     "silent": {
+      "description": "She was called or began by herself, and chose to say nothing.",
+      "title": "Silent",
+      "type": "integer"
+     },
+     "unit": {
+      "title": "Unit",
+      "type": "string"
+     },
+     "unit_name": {
+      "title": "Unit Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "answered",
+     "reflected",
+     "own",
+     "silent",
+     "failed",
+     "unit",
+     "unit_name"
+    ],
+    "title": "UnitNumbers",
+    "type": "object"
+   },
+   "UsageItem": {
+    "description": "What the calls of one day, unit, job or model took. Tokens are the sum of what the\nproviders told.",
+    "properties": {
+     "cached_tokens": {
+      "title": "Cached Tokens",
+      "type": "integer"
+     },
+     "calls": {
+      "title": "Calls",
+      "type": "integer"
+     },
+     "calls_without_price": {
+      "description": "Calls of a model that had no price then. With any, or with any calls without tokens, the cost is not whole.",
+      "title": "Calls Without Price",
+      "type": "integer"
+     },
+     "calls_without_served_model": {
+      "description": "Calls of which only the model asked for is known, and not which answered.",
+      "title": "Calls Without Served Model",
+      "type": "integer"
+     },
+     "calls_without_tokens": {
+      "description": "Calls whose tokens are not known. With any, the sums are not whole.",
+      "title": "Calls Without Tokens",
+      "type": "integer"
+     },
+     "costs": {
+      "description": "Empty where nothing is priced, which is not free.",
+      "items": {
+       "$ref": "#/components/schemas/Cost"
+      },
+      "title": "Costs",
+      "type": "array"
+     },
+     "days": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "How many days were asked for. Null where a month was.",
+      "title": "Days"
+     },
+     "failed_calls": {
+      "title": "Failed Calls",
+      "type": "integer"
+     },
+     "grouping": {
+      "enum": [
+       "day",
+       "unit",
+       "job",
+       "model"
+      ],
+      "title": "Grouping",
+      "type": "string"
+     },
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "input_tokens": {
+      "description": "Those read from a cache included.",
+      "title": "Input Tokens",
+      "type": "integer"
+     },
+     "month": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The month asked for. Null where days were.",
+      "title": "Month"
+     },
+     "name": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "What people are shown a unit as. Null for all else.",
+      "title": "Name"
+     },
+     "output_tokens": {
+      "title": "Output Tokens",
+      "type": "integer"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "The day, unit, job or model it is about, a model by the name of the one that answered where that is known. Null for the one sum of what belongs to no unit now: private rooms, work that serves no single unit, and a unit that is off.",
+      "title": "Value"
+     }
+    },
+    "required": [
+     "id",
+     "month",
+     "days",
+     "grouping",
+     "value",
+     "name",
+     "calls",
+     "failed_calls",
+     "input_tokens",
+     "cached_tokens",
+     "output_tokens",
+     "calls_without_tokens",
+     "calls_without_served_model",
+     "calls_without_price",
+     "costs"
+    ],
+    "title": "UsageItem",
     "type": "object"
    },
    "VoiceOperationItem": {
@@ -577,6 +4101,39 @@
     "title": "VoiceOperationItem",
     "type": "object"
    },
+   "WakeCount": {
+    "properties": {
+     "count": {
+      "title": "Count",
+      "type": "integer"
+     },
+     "kind": {
+      "enum": [
+       "message",
+       "message_changed",
+       "file",
+       "post",
+       "whereabouts",
+       "activity",
+       "room_changed",
+       "own_act",
+       "due",
+       "job",
+       "watched",
+       "memory",
+       "other"
+      ],
+      "title": "Kind",
+      "type": "string"
+     }
+    },
+    "required": [
+     "kind",
+     "count"
+    ],
+    "title": "WakeCount",
+    "type": "object"
+   },
    "WokenUtteranceItem": {
     "description": "What became of an utterance. It does not repeat the words.",
     "properties": {
@@ -663,6 +4220,574 @@
      "envelope"
     ],
     "title": "BridgeEventOperation",
+    "type": "object"
+   },
+   "configuration_changes.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ConfigurationChangeItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[ConfigurationChangeItem]",
+    "type": "object"
+   },
+   "configuration_changes.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ConfigurationChangeItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ConfigurationChangeItem]]",
+    "type": "object"
+   },
+   "connection_operations.accept_account": {
+    "additionalProperties": false,
+    "description": "Says that `account`, as it was shown, is meant. Only then a first account counts.",
+    "properties": {
+     "account": {
+      "maxLength": 256,
+      "minLength": 1,
+      "title": "Account",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "accept_account",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "trying": {
+      "description": "The operation that brought it.",
+      "format": "uuid",
+      "title": "Trying",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "trying",
+     "account"
+    ],
+    "title": "AcceptAccount",
+    "type": "object"
+   },
+   "connection_operations.disconnect": {
+    "additionalProperties": false,
+    "description": "Ends one and removes its credential. Which account it was stays known.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "disconnect",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "Disconnect",
+    "type": "object"
+   },
+   "connection_operations.give_credential": {
+    "additionalProperties": false,
+    "description": "Gives what the service asks for, for the first time or in place of what is there, which\nworks on until the new one worked. No value is in any answer, record or log.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "give_credential",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "values": {
+      "additionalProperties": {
+       "format": "password",
+       "type": "string",
+       "writeOnly": true
+      },
+      "description": "By the names in `asks` of the connection, each one word of 8 to 3000 characters.",
+      "maxProperties": 4,
+      "minProperties": 1,
+      "title": "Values",
+      "type": "object"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "values",
+     "revision"
+    ],
+    "title": "GiveCredential",
+    "type": "object"
+   },
+   "connection_operations.leave_connecting": {
+    "additionalProperties": false,
+    "description": "Leaves what is under way. What was given for it is removed, and what worked works on.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "leave_connecting",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "trying": {
+      "format": "uuid",
+      "title": "Trying",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "trying"
+    ],
+    "title": "LeaveConnecting",
+    "type": "object"
+   },
+   "connection_operations.pause_connection": {
+    "additionalProperties": false,
+    "description": "Stops one that keeps its account and its credential.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "pause_connection",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "PauseConnection",
+    "type": "object"
+   },
+   "connection_operations.resume_connection": {
+    "additionalProperties": false,
+    "description": "Goes on with one that was paused.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "resume_connection",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "pattern": "^[^\\x00]+$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "ResumeConnection",
+    "type": "object"
+   },
+   "connections.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_OutsideConnection_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[OutsideConnection]]",
+    "type": "object"
+   },
+   "correction_operations.correction": {
+    "additionalProperties": false,
+    "description": "Typed request body for `correction`: retires a lesson or learned skill, which is not\nlearned again from what taught it. `subject` is its id and `revision` the one that was read;\nanother one now refuses it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "correction",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "unit": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Unit",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "unit",
+     "subject",
+     "kind",
+     "revision"
+    ],
+    "title": "CorrectionOperation",
+    "type": "object"
+   },
+   "doctrine_layers.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_DoctrineLayerItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[DoctrineLayerItem]]",
+    "type": "object"
+   },
+   "feature_operations.turn_off_feature": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_off_feature`: nobody's web app shows it. It hides a page and\nchanges nothing of who may read what the page is made of.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_off_feature",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TurnOffFeatureOperation",
+    "type": "object"
+   },
+   "feature_operations.turn_on_feature": {
+    "additionalProperties": false,
+    "description": "Typed request body for `turn_on_feature`: everybody's web app shows it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "turn_on_feature",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "const": "gallery",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "subject",
+     "kind"
+    ],
+    "title": "TurnOnFeatureOperation",
     "type": "object"
    },
    "health.item": {
@@ -794,6 +4919,9 @@
         "$ref": "#/components/schemas/WokenUtteranceItem"
        },
        {
+        "$ref": "#/components/schemas/CorrectionItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -834,7 +4962,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[BridgeEventItem, WokenUtteranceItem]]",
+    "title": "ReadEnvelope[Union[BridgeEventItem, WokenUtteranceItem, CorrectionItem]]",
     "type": "object"
    },
    "intake_operations.result": {
@@ -854,6 +4982,9 @@
         "$ref": "#/components/schemas/WokenUtteranceItem"
        },
        {
+        "$ref": "#/components/schemas/CorrectionItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -894,7 +5025,63 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[BridgeEventItem, WokenUtteranceItem]]",
+    "title": "OperationEnvelope[Union[BridgeEventItem, WokenUtteranceItem, CorrectionItem]]",
+    "type": "object"
+   },
+   "lessons.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_LessonItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[LessonItem]]",
     "type": "object"
    },
    "live_passes.from_host": {
@@ -1907,6 +6094,138 @@
     "title": "StopLine",
     "type": "object"
    },
+   "management_operations.record": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FeatureOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/ConnectionChange"
+       },
+       {
+        "$ref": "#/components/schemas/SettingOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/PriceOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Payload"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[Union[FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem]]",
+    "type": "object"
+   },
+   "management_operations.result": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/OperationOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/FeatureOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/ConnectionChange"
+       },
+       {
+        "$ref": "#/components/schemas/SettingOperationItem"
+       },
+       {
+        "$ref": "#/components/schemas/PriceOperationItem"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Payload"
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "OperationEnvelope[Union[FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem]]",
+    "type": "object"
+   },
    "own_credentials.list": {
     "properties": {
      "from": {
@@ -1961,6 +6280,314 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[OwnCredentialItem]]",
+    "type": "object"
+   },
+   "pass_counts.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PassCount_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PassCount]]",
+    "type": "object"
+   },
+   "passes.item": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PassDetail"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PassDetail]",
+    "type": "object"
+   },
+   "passes.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PassItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PassItem]]",
+    "type": "object"
+   },
+   "price_operations.set_price": {
+    "additionalProperties": false,
+    "description": "Typed request body for `set_price`: what a model costs here, whatever its maker lists. All\nof it zero is for a plan that is paid by the month. `revision` is that of the price the asker\nsaw; another one now refuses it.",
+    "properties": {
+     "applies": {
+      "description": "`from_now`: calls of before keep the price they had, and what was set for later is taken back. `every_call`: also those recorded before, and it takes the place of all that was set.",
+      "enum": [
+       "from_now",
+       "every_call"
+      ],
+      "title": "Applies",
+      "type": "string"
+     },
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "set_price",
+      "title": "Kind",
+      "type": "string"
+     },
+     "price": {
+      "$ref": "#/components/schemas/Rates"
+     },
+     "revision": {
+      "maxLength": 64,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "price",
+     "applies",
+     "revision"
+    ],
+    "title": "SetPriceOperation",
+    "type": "object"
+   },
+   "price_operations.unset_price": {
+    "additionalProperties": false,
+    "description": "Typed request body for `unset_price`: takes back all that was set for a model, for calls of\nbefore as well, so that its list price holds.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "unset_price",
+      "title": "Kind",
+      "type": "string"
+     },
+     "revision": {
+      "maxLength": 64,
+      "title": "Revision",
+      "type": "string"
+     },
+     "subject": {
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "revision"
+    ],
+    "title": "UnsetPriceOperation",
+    "type": "object"
+   },
+   "prices.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_PriceItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[PriceItem]]",
     "type": "object"
    },
    "queues.item": {
@@ -2073,6 +6700,307 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[QueueItem]]",
+    "type": "object"
+   },
+   "setting_operations.set_setting": {
+    "additionalProperties": false,
+    "description": "Typed request body for `set_setting`. `seen` is what was set when the asker looked, null\nwhere nothing was: another there now refuses it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "set_setting",
+      "title": "Kind",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "maximum": 1000000000000000,
+        "minimum": -1000000000000000,
+        "type": "integer"
+       },
+       {
+        "maximum": 1000000000000000.0,
+        "minimum": -1000000000000000.0,
+        "type": "number"
+       },
+       {
+        "maxLength": 400,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Seen"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_.]*$",
+      "title": "Subject",
+      "type": "string"
+     },
+     "value": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "maximum": 1000000000000000,
+        "minimum": -1000000000000000,
+        "type": "integer"
+       },
+       {
+        "maximum": 1000000000000000.0,
+        "minimum": -1000000000000000.0,
+        "type": "number"
+       },
+       {
+        "maxLength": 400,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       }
+      ],
+      "title": "Value"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "value",
+     "seen"
+    ],
+    "title": "SetSettingOperation",
+    "type": "object"
+   },
+   "setting_operations.unset_setting": {
+    "additionalProperties": false,
+    "description": "Typed request body for `unset_setting`: the default holds again, also a later one. A setting\nthat this release no longer has is taken away by it.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "unset_setting",
+      "title": "Kind",
+      "type": "string"
+     },
+     "seen": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "maximum": 1000000000000000,
+        "minimum": -1000000000000000,
+        "type": "integer"
+       },
+       {
+        "maximum": 1000000000000000.0,
+        "minimum": -1000000000000000.0,
+        "type": "number"
+       },
+       {
+        "maxLength": 400,
+        "pattern": "^[^\\x00]*$",
+        "type": "string"
+       }
+      ],
+      "title": "Seen"
+     },
+     "subject": {
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_.]*$",
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "seen"
+    ],
+    "title": "UnsetSettingOperation",
+    "type": "object"
+   },
+   "settings.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SettingItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SettingItem]]",
+    "type": "object"
+   },
+   "setups.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_SetupItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[SetupItem]]",
+    "type": "object"
+   },
+   "usage.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload"
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome"
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_UsageItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace"
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string"
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[UsageItem]]",
     "type": "object"
    },
    "voice_operations.playback_event": {
@@ -2432,6 +7360,152 @@
     ]
    }
   },
+  "/v1/graph/lessons": {
+   "get": {
+    "description": "What Nora learned in one unit about how to act and how to get something done, the latest first, with what taught it and what came of it; for the operator alone. A unit that is off or was never there is nothing found.",
+    "operationId": "list_lessons",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "state",
+      "required": false,
+      "schema": {
+       "default": "live",
+       "enum": [
+        "live",
+        "retired"
+       ],
+       "title": "State",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/lessons.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/lessons.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List the lessons and learned skills of a unit.",
+    "tags": [
+     "graph"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "lessons",
+    "x-nora-contract": "graph",
+    "x-nora-kind": "list",
+    "x-nora-name": "lessons",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/intake/operations": {
    "post": {
     "description": "An identity another owner of this contract already holds is `rejected` with no payload and changes nothing; its record reads back by id.",
@@ -2453,6 +7527,7 @@
        "schema": {
         "discriminator": {
          "mapping": {
+          "correction": "#/components/schemas/correction_operations.correction",
           "event": "#/components/schemas/bridge_event_operations.event",
           "woken_utterance": "#/components/schemas/woken_utterances.woken_utterance"
          },
@@ -2464,6 +7539,9 @@
          },
          {
           "$ref": "#/components/schemas/woken_utterances.woken_utterance"
+         },
+         {
+          "$ref": "#/components/schemas/correction_operations.correction"
          }
         ]
        }
@@ -2612,25 +7690,33 @@
       "description": "Unavailable or uncertain."
      }
     },
-    "security": [
-     {
-      "service": []
-     }
-    ],
     "summary": "Submit one intake operation of the kind in its body.",
     "tags": [
      "intake"
     ],
     "x-nora-callers": [
+     "operator",
      "service"
     ],
     "x-nora-contract": "intake",
     "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
+    "x-nora-kind-callers": {
+     "correction": [
+      "operator"
+     ],
+     "event": [
+      "service"
+     ],
+     "woken_utterance": [
+      "service"
+     ]
+    },
     "x-nora-name": "intake_operations",
     "x-nora-operation-kinds": [
      "event",
-     "woken_utterance"
+     "woken_utterance",
+     "correction"
     ],
     "x-nora-outcomes": [
      "complete",
@@ -2661,6 +7747,10 @@
         },
         {
          "pattern": "^[A-Za-z0-9._~:-]{1,128}$",
+         "type": "string"
+        },
+        {
+         "format": "uuid",
          "type": "string"
         }
        ]
@@ -2740,22 +7830,1627 @@
       "description": "Unavailable."
      }
     },
-    "security": [
-     {
-      "service": []
-     }
-    ],
     "summary": "Read what became of one intake operation by its id.",
     "tags": [
      "intake"
     ],
     "x-nora-callers": [
+     "operator",
      "service"
     ],
     "x-nora-collection": "operations",
     "x-nora-contract": "intake",
     "x-nora-kind": "operation_record",
     "x-nora-name": "intake_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/configuration-changes": {
+   "get": {
+    "description": "What was changed, when, by whom and how it ended, the latest first: settings and prices, from what to what, for whoever may manage settings, and connections, without a credential or an account, for whoever may manage credentials. Nothing tells that there are changes the caller may not read, and to who may read none it is nothing found. What was refused at once is not here.",
+    "operationId": "list_configuration_changes",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/configuration_changes.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/configuration_changes.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List what was changed of how Nora is set up.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "configuration-changes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "configuration_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/configuration-changes/{id}": {
+   "get": {
+    "operationId": "get_configuration_changes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/configuration_changes.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/configuration_changes.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read one configuration change by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "configuration-changes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "configuration_changes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/connections": {
+   "get": {
+    "description": "Every outside service this release knows that Nora uses or could use, in one page, for whoever may manage credentials on the instance, and nothing found for anybody else. No credential and no part of one is in it.",
+    "operationId": "list_connections",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/connections.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/connections.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Tell what Nora is connected to outside and how each stands.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "connections",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "connections",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/doctrine-layers": {
+   "get": {
+    "description": "Her character, law and practice by the version that runs, and nothing of what they say; for whoever may manage settings, and nothing found for anybody else. The answer is not complete where her last start recorded none.",
+    "operationId": "list_doctrine_layers",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/doctrine_layers.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/doctrine_layers.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Tell which version of each layer of her doctrine runs.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "doctrine-layers",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "doctrine_layers",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/operations": {
+   "post": {
+    "description": "An identity another owner of this contract already holds is `rejected` with no payload and changes nothing; its record reads back by id.",
+    "operationId": "submit_management_operations",
+    "parameters": [
+     {
+      "description": "The person the client acts for. The operation is refused when somebody else is signed in. It never sets the actor.",
+      "in": "header",
+      "name": "Nora-Person",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "discriminator": {
+         "mapping": {
+          "accept_account": "#/components/schemas/connection_operations.accept_account",
+          "disconnect": "#/components/schemas/connection_operations.disconnect",
+          "give_credential": "#/components/schemas/connection_operations.give_credential",
+          "leave_connecting": "#/components/schemas/connection_operations.leave_connecting",
+          "pause_connection": "#/components/schemas/connection_operations.pause_connection",
+          "resume_connection": "#/components/schemas/connection_operations.resume_connection",
+          "set_price": "#/components/schemas/price_operations.set_price",
+          "set_setting": "#/components/schemas/setting_operations.set_setting",
+          "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
+          "turn_on_feature": "#/components/schemas/feature_operations.turn_on_feature",
+          "unset_price": "#/components/schemas/price_operations.unset_price",
+          "unset_setting": "#/components/schemas/setting_operations.unset_setting"
+         },
+         "propertyName": "kind"
+        },
+        "oneOf": [
+         {
+          "$ref": "#/components/schemas/feature_operations.turn_on_feature"
+         },
+         {
+          "$ref": "#/components/schemas/feature_operations.turn_off_feature"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.give_credential"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.accept_account"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.leave_connecting"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.pause_connection"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.resume_connection"
+         },
+         {
+          "$ref": "#/components/schemas/connection_operations.disconnect"
+         },
+         {
+          "$ref": "#/components/schemas/setting_operations.set_setting"
+         },
+         {
+          "$ref": "#/components/schemas/setting_operations.unset_setting"
+         },
+         {
+          "$ref": "#/components/schemas/price_operations.set_price"
+         },
+         {
+          "$ref": "#/components/schemas/price_operations.unset_price"
+         }
+        ]
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/management_operations.result"
+        }
+       }
+      },
+      "description": "Operation ended in a final outcome."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed operation request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "403": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "enum": [
+            "forbidden",
+            "different_person",
+            "fresh_proof_required"
+           ],
+           "type": "string"
+          },
+          "reason": {
+           "description": "With `fresh_proof_required` and no `steps`: this person must show a passkey or a second factor because they hold a management action, and has none. A code never stands in for one, so whoever runs Nora has to set one up with them at the host first.",
+           "enum": [
+            "set_up_at_host"
+           ],
+           "type": "string"
+          },
+          "step": {
+           "enum": [
+            "second_factor",
+            "sign_in"
+           ],
+           "type": "string"
+          },
+          "steps": {
+           "description": "With `fresh_proof_required`: every `kind` of `POST /v1/sign-in/proof` that would do for this person. Nothing was recorded, so the same request, its id included, is sent again after it.",
+           "items": {
+            "enum": [
+             "code",
+             "passkey",
+             "second_factor",
+             "host_code"
+            ],
+            "type": "string"
+           },
+           "type": "array"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request origin refused for a browser session, or a kind the client sign-in's approval does not name; `different_person` when `Nora-Person` names somebody else; or a kind needing fresh proof without it: `steps` names each that would do. Such an operation is not recorded: the same id is sent again after the proof."
+     },
+     "413": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Request body too large."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/management_operations.result"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable or uncertain."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Submit one management operation of the kind in its body.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-contract": "management",
+    "x-nora-fresh-proof": [],
+    "x-nora-kind": "operation",
+    "x-nora-name": "management_operations",
+    "x-nora-operation-kinds": [
+     "turn_on_feature",
+     "turn_off_feature",
+     "give_credential",
+     "accept_account",
+     "leave_connecting",
+     "pause_connection",
+     "resume_connection",
+     "disconnect",
+     "set_setting",
+     "unset_setting",
+     "set_price",
+     "unset_price"
+    ],
+    "x-nora-outcomes": [
+     "complete",
+     "pending",
+     "denied",
+     "rejected",
+     "unsupported",
+     "incomplete",
+     "uncertain",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/operations/{id}": {
+   "get": {
+    "operationId": "get_management_operations",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "format": "uuid",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/management_operations.record"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed request."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/management_operations.record"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read what became of one management operation by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "operations",
+    "x-nora-contract": "management",
+    "x-nora-kind": "operation_record",
+    "x-nora-name": "management_operations",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/pass-counts": {
+   "get": {
+    "description": "One item: how many passes there were on each day, at each hour and in each unit, by what she did in them, and how long an answer took, for the last `days`. Days and hours are of her own time zone. None of a private room is in any number. For whoever may manage settings, and nothing found for anybody else.",
+    "operationId": "list_pass_counts",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "default": 14,
+       "enum": [
+        14,
+        30
+       ],
+       "title": "Days",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/pass_counts.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/pass_counts.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Count what Nora did in the last days.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "pass-counts",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "pass_counts",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/passes": {
+   "get": {
+    "description": "The passes in which Nora asked a model, the latest first: when, what woke her, in which unit, how it ended, which models and tools, and whether what she sent arrived. Never what was said or by whom, and none of a private room. Of one kind, outcome or day a page may hold few or none and still name the next. One is told with each thing it did, and one of a private room as if it was not there. For whoever may manage settings, and nothing found for anybody else.",
+    "operationId": "list_passes",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "pattern": "^[^\\x00]+$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Unit"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "answer",
+          "reflection",
+          "own"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Kind"
+      }
+     },
+     {
+      "in": "query",
+      "name": "outcome",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "done",
+          "silent",
+          "failed",
+          "running",
+          "unknown"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Outcome"
+      }
+     },
+     {
+      "in": "query",
+      "name": "date",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Date"
+      }
+     },
+     {
+      "in": "query",
+      "name": "cursor",
+      "required": false,
+      "schema": {
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "limit",
+      "required": false,
+      "schema": {
+       "default": 25,
+       "maximum": 50,
+       "minimum": 1,
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/passes.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/passes.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List the passes in which Nora asked a model.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "passes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "passes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/passes/{id}": {
+   "get": {
+    "operationId": "get_passes",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "id",
+      "required": true,
+      "schema": {
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/passes.item"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/passes.item"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Read one pass by its id.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "passes",
+    "x-nora-contract": "management",
+    "x-nora-kind": "item",
+    "x-nora-name": "passes",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/prices": {
+   "get": {
+    "description": "Each model that answered in a unit, and each that a price was set for, with its maker's list price, what was set here and since when; for whoever may manage settings, and nothing found for anybody else. A model that no unit used, but a private room or the trial of a key, is not told, and one that is only listed is not there: a price can be set for either.",
+    "operationId": "list_prices",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/prices.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/prices.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List what the models Nora used cost.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "prices",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "prices",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/settings": {
+   "get": {
+    "description": "Every declared setting with its words, what it takes, its value, what runs and who changed it; for whoever may manage settings, and nothing found for anybody else. No credential and no address is one.",
+    "operationId": "list_settings",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/settings.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/settings.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "List how Nora is set.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "settings",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "settings",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/management/usage": {
+   "get": {
+    "description": "What the calls of models took in one `month` or the last `days`, one of the two, by day, unit, job or model, with their cost at the price of that time; for whoever may manage settings, and nothing found for anybody else. What belongs to no unit, private rooms among it, is one sum without a day, told from a day after the month is over until its first calls are deleted; before and after that the answer is not complete. By `days` it is never told, so that answer is never complete: today is the last of them, and the days themselves are told with as many before them, to compare.",
+    "operationId": "list_usage",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "month",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "pattern": "^20\\d\\d-(0[1-9]|1[0-2])$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Month"
+      }
+     },
+     {
+      "in": "query",
+      "name": "days",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          14,
+          30
+         ],
+         "type": "integer"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Days"
+      }
+     },
+     {
+      "in": "query",
+      "name": "grouping",
+      "required": false,
+      "schema": {
+       "default": "model",
+       "enum": [
+        "day",
+        "unit",
+        "job",
+        "model"
+       ],
+       "title": "Grouping",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "unit",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "pattern": "^[^\\x00]+$",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Unit"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/usage.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/usage.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Tell what Nora's calls of models took in one month or the last days.",
+    "tags": [
+     "management"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "usage",
+    "x-nora-contract": "management",
+    "x-nora-kind": "list",
+    "x-nora-name": "usage",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
@@ -3300,6 +9995,106 @@
     ]
    }
   },
+  "/v1/system/setups": {
+   "get": {
+    "description": "How this Nora is connected, which model does what and which parts are on: one item, for whoever holds a management action on the primary unit or the instance, and nothing found for anybody else.",
+    "operationId": "list_setups",
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/setups.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/setups.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "security": [
+     {
+      "operator": []
+     }
+    ],
+    "summary": "Tell how this Nora is connected and which parts are on.",
+    "tags": [
+     "system"
+    ],
+    "x-nora-callers": [
+     "operator"
+    ],
+    "x-nora-collection": "setups",
+    "x-nora-contract": "system",
+    "x-nora-kind": "list",
+    "x-nora-name": "setups",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
   "/v1/voice/live-passes": {
    "get": {
     "description": "Text messages only, as `x-nora-messages` says for each direction. The first is `open`. Closing the line ends the call, as cut off unless it is closed as a normal end.",
@@ -3728,8 +10523,16 @@
  ],
  "tags": [
   {
+   "description": "What Nora holds, read only.",
+   "name": "graph"
+  },
+  {
    "description": "What happened, for Nora to take in.",
    "name": "intake"
+  },
+  {
+   "description": "Identities, accounts, sessions, rooms, resources and access statements.",
+   "name": "management"
   },
   {
    "description": "A process's health, tools and skills; its queues, reload and pause.",

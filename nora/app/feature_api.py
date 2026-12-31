@@ -9,9 +9,9 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict
 
+from nora.app.operator_caller import asker, callers_by
 from nora.app.status_api import ByManagement, refused_to_manage
 from nora.domain.api import (
-    CallerKind,
     ContractName,
     OperationAnswer,
     OperationOutcome,
@@ -69,10 +69,12 @@ def _item(change: FeatureChange) -> FeatureOperationItem:
 
 
 def feature_operations_route(
-    store: SqlFeatures, *, by_management: ByManagement, fresh_proof: FreshProofCheck,
+    store: SqlFeatures, *, by_management: ByManagement,
+    fresh_proof: FreshProofCheck | None,
 ) -> OperationRoute:
     """Declare both kinds beside people's on `POST /v1/management/operations`. `by_management`
-    says who looks after the primary unit; nobody else has them."""
+    says who looks after the primary unit; nobody else has them. Without `fresh_proof` they are
+    the operator's."""
 
     def _answer(
         outcome: OperationOutcome, payload: FeatureOperationItem | None = None,
@@ -87,7 +89,7 @@ def feature_operations_route(
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[FeatureOperationItem]:
-        body, person = request.payload, request.caller.person_id
+        body, person = request.payload, asker(request.caller)
         if not isinstance(body, (TurnOnFeatureOperation, TurnOffFeatureOperation)):
             raise TypeError("unexpected feature payload")
         refused = await refused_to_manage(request.caller, by_management)
@@ -103,7 +105,7 @@ def feature_operations_route(
         return _answer(OperationOutcome.COMPLETE, _item(found))
 
     async def _get(request: ReadRequest) -> Read[FeatureOperationItem]:
-        person, found = request.caller.person_id, None
+        person, found = asker(request.caller), None
         try:
             asked = UUID(request.item_id or "")
         except ValueError:
@@ -116,9 +118,10 @@ def feature_operations_route(
 
     return OperationRoute(
         contract=ContractName.MANAGEMENT, stable_name="feature_operations",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=callers_by(fresh_proof),
         kinds=tuple(
-            OperationKindSpec(kind, model, fresh_proof=True, refused_first=_refused_first)
+            OperationKindSpec(
+                kind, model, fresh_proof=fresh_proof is not None, refused_first=_refused_first)
             for kind, model in ((_ON, TurnOnFeatureOperation), (_OFF, TurnOffFeatureOperation))),
         result_type=FeatureOperationItem, submit_handler=_submit, get_handler=_get,
         fresh_proof=fresh_proof)

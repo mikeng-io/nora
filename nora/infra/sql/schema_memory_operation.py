@@ -1,4 +1,5 @@
-"""Memory's append-only record of each `intake` dispute, forget or stop, keyed per actor."""
+"""Memory's append-only record of each `intake` dispute, forget, stop or
+correction, keyed per actor."""
 
 from __future__ import annotations
 
@@ -8,12 +9,14 @@ from sqlalchemy.dialects import postgresql as pg
 from nora.infra.sql.metadata import METADATA
 
 # The vocabularies of `nora.memory.domain.operations`, which this module may not import.
-_KINDS = ("dispute", "forget", "stop")
+_CLAIM_KINDS = ("dispute", "forget")
+_KINDS = (*_CLAIM_KINDS, "stop", "correction")
 _OUTCOMES = ("complete", "rejected")
 _STOP_REASONS = (
     "no_such_thread", "already_ended", "owed_to_someone_else", "owed_to_no_one_person",
     "being_delivered",
 )
+_CORRECTION_REASONS = ("no_such_lesson", "stale_revision")
 
 
 def _sql_in(values: tuple[str, ...]) -> str:
@@ -32,6 +35,8 @@ MEMORY_OPERATION = sa.Table(
     sa.Column("digest", sa.Text, nullable=False),
     sa.Column("outcome", sa.Text, nullable=False),
     sa.Column("reason", sa.Text, nullable=True),
+    # With `stale_revision`, the one there was.
+    sa.Column("revision", sa.Text, nullable=True),
     sa.Column(
         "recorded_at",
         sa.DateTime(timezone=True),
@@ -51,9 +56,14 @@ MEMORY_OPERATION = sa.Table(
         f"outcome IN ({_sql_in(_OUTCOMES)})", name="ck_memory_operation_outcome",
     ),
     sa.CheckConstraint(
-        f"reason IS NULL OR (kind <> 'stop' AND reason = 'no_such_claim') "
-        f"OR (kind = 'stop' AND reason IN ({_sql_in(_STOP_REASONS)}))",
+        f"reason IS NULL OR (kind IN ({_sql_in(_CLAIM_KINDS)}) AND reason = 'no_such_claim') "
+        f"OR (kind = 'stop' AND reason IN ({_sql_in(_STOP_REASONS)})) "
+        f"OR (kind = 'correction' AND reason IN ({_sql_in(_CORRECTION_REASONS)}))",
         name="ck_memory_operation_reason",
+    ),
+    sa.CheckConstraint(
+        "(revision IS NOT NULL) = (reason IS NOT DISTINCT FROM 'stale_revision')",
+        name="ck_memory_operation_revision",
     ),
     sa.CheckConstraint(
         "(outcome = 'complete' AND reason IS NULL) "

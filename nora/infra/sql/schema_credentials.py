@@ -45,7 +45,7 @@ CREDENTIAL = sa.Table(
     "credential", METADATA,
     sa.Column("service", sa.Text, primary_key=True),
     sa.Column("name", sa.Text, primary_key=True),
-    # The door may not name it, so what the door adds is always a candidate.
+    # Whoever adds one may not name it, so what is added is always a candidate.
     sa.Column("state", sa.Text, primary_key=True, server_default="candidate"),
     sa.Column("sealed_value", sa.LargeBinary, nullable=False),
     sa.Column("sealed_data_key", sa.LargeBinary, nullable=False),
