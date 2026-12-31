@@ -151,6 +151,7 @@ class PlatformsModelsWiring:
     runner: Any
     skills: Any
     limits: Any
+    look_runner: Any
     proactive_runner: Any
     summons_runner: Any
 
@@ -383,5 +384,6 @@ async def compose_platforms_and_models(
         extra_model_clients=m_lane.extra_model_clients, model_client_for=m_lane.model_client_for,
         route_model=m_lane.route_model, tier=m_lane.tier, browser=browser, lineage=lineage,
         runner=m_runner.runner, skills=m_runner.skills, limits=m_runners.limits,
+        look_runner=m_runners.look_runner,
         proactive_runner=m_runners.proactive_runner, summons_runner=m_runners.summons_runner,
     )

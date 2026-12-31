@@ -69,9 +69,11 @@ class PollActs:
         except Exception as error:  # noqa: BLE001 — logged by _log_failure
             self._log_failure("a message that never left stays open", error)
 
-    def _hold_lapsed(self) -> bool:
+    async def _hold_lapsed(self) -> bool:
         """Whether a stall voided the hold (lost, not cancelled); otherwise this send speaks."""
         if self._hold is not None:
+            if self._hold.still is not None and not await self._hold.still():
+                self._hold.lost = True
             self._hold.lost = self._hold.lost or not self._hold.alive()
             self._hold.spoke = self._hold.spoke or not self._hold.lost
         return self._hold is not None and self._hold.lost
@@ -121,7 +123,7 @@ class PollActs:
 
         async def create() -> SendResult:
             nonlocal asked
-            if self._hold_lapsed():
+            if await self._hold_lapsed():
                 return SendResult(ok=False, never_left=True)
             asked = True
             return await adapter.poll(target=self._target, question=question,
@@ -195,7 +197,7 @@ class PollActs:
             return self._last_outcome
 
         async def cast() -> SendResult:
-            if self._hold_lapsed():
+            if await self._hold_lapsed():
                 return SendResult(ok=False, never_left=True)
             return await self._adapter.vote(target=self._target, poll=poll, options=options)
 

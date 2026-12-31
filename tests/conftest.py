@@ -545,6 +545,7 @@ enabled = false
 text = "nora"
 min_interval_seconds = 5
 [platforms.signal]
+enabled = true
 account = "generated-signal-account"
 base_url = "http://signal-bridge.generated:18090"
 [dreamer]

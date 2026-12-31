@@ -18,11 +18,12 @@ from nora.conversation import (
     line_files_blob_route,
 )
 from nora.documents import documents_blob_route
-from nora.domain.api import Caller, Read
+from nora.domain.api import Caller, Read, ReadOutcome, Scope, ScopeKind
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
+from nora.domain.values import now_utc
 from nora.music import DoorMusic, music_blob_route
 from nora.people import AuthorityService
 from nora.web.v1 import BlobPayload, BlobRoute
@@ -40,6 +41,9 @@ def _files_blobs(
 
     async def _get(caller: Caller, key: str) -> Read[BlobPayload]:
         owner = next((route for is_its_key, route in others if is_its_key(key)), documents)
+        if caller.kind not in owner.callers:  # The one path is open to more than each owner is.
+            return Read(outcome=ReadOutcome.NOTHING_FOUND, payload=None, observed_at=now_utc(),
+                        source=documents.stable_name, scope=Scope(kind=ScopeKind.SELF))
         return await owner.handler(caller, key)
 
     routes = (documents, *(route for _, route in others))

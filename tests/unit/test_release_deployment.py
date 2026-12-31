@@ -727,13 +727,13 @@ def test_complete_image_build_uses_selected_source_version_and_channel(
     monkeypatch.setattr(subprocess, 'run', execute)
     args = ['--channel', selected['channel'], '--version', selected['version'],
             '--source', selected['commit']]
-    for name in bundle.BUILDS:
+    for name, version in dict.fromkeys(bundle.BUILDS, selected['version']).items():
         monkeypatch.setattr(sys, 'argv', ['release_bundle.py', 'build', *args, '--image', name])
         bundle.main()
         receipt = json.loads(Path(f'release-output/{name}.json').read_text())['artifact']
         assert (receipt['name'], receipt['version'], receipt['commit'], receipt['channel']) == (
             name, selected['version'], selected['commit'], selected['channel'])
-        identity = selected['version'] if channel == 'release' else f'sha-{selected["commit"]}'
+        identity = f'{version}-amd64' if channel == 'release' else f'sha-{selected["commit"]}'
         assert built[-1][built[-1].index('-t') + 1] == f'{bundle.REGISTRY}{name}:{identity}'
         assert f'org.opencontainers.image.revision={selected["commit"]}' in built[-1]
         assert f'org.opencontainers.image.version={selected["version"]}' in built[-1]

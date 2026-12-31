@@ -100,7 +100,9 @@ class WholeGallery:
         self, *, posts: GalleryReads, store: SentMediaStore, authority: Authority,
         screen: Callable[[str], str | None], blobs: CheckedBlobs | None = None,
         clock: Callable[[], datetime] = now_utc, faces: RoomFaces | None = None,
+        outside: bool = False,
     ) -> None:
+        self._outside = outside
         self._faces = faces
         self._posts = posts
         self._store = store
@@ -108,6 +110,13 @@ class WholeGallery:
         self._screen = screen
         self._blobs = blobs
         self._clock = clock
+
+    def for_outside(self) -> WholeGallery:
+        """The same for an MCP client: what people sent in group rooms and no post, nobody named in
+        it, and only Nora's own small copy, which says nothing of where it is from."""
+        return WholeGallery(
+            posts=self._posts, store=self._store, authority=self._authority.for_outside(),
+            screen=self._screen, blobs=self._blobs, clock=self._clock, outside=True)
 
     async def list_media(
         self, viewer: str, *, unit: str, limit: int, cursor: str | None = None,
@@ -145,7 +154,8 @@ class WholeGallery:
         async def _load(scope: FileScope) -> tuple[Page[ShownItem], bool]:
             inside = self._authority.within(scope, unit, room)
             parts: list[Looked[ShownItem]] = []
-            if room is None:  # This also refuses a unit the viewer does not read.
+            # This also refuses a unit the viewer does not read.
+            if room is None and not self._outside:
                 parts.append(await _of_posts())
             if person is None:
                 parts.append(await _of_rooms(inside))
@@ -214,10 +224,12 @@ class WholeGallery:
 
     async def get_medium(self, viewer: str, ref: str) -> Read[ShownItem]:
         key = decode_file(ref)
-        if key is None:
+        if key is None and not self._outside:
             return await self._posts.get_medium(viewer, ref)
 
         async def _load(scope: FileScope) -> tuple[ShownItem, bool]:
+            if key is None:
+                raise NotVisible
             shown = await self._with_people(await self._one(viewer, scope, key))
             if shown.room is None or shown.full is None or self._blobs is None:
                 return shown, True
@@ -274,11 +286,13 @@ class WholeGallery:
         """The bytes of a medium or of its small copy. Whether both may still be read is asked
         after the whole file was checked, which can take a while."""
         named = decode_blob(token)
-        if named is None:
+        if named is None and not self._outside:
             return await self._posts.get_blob(viewer, token)
-        key, size = named
 
         async def _load(scope: FileScope) -> tuple[OpenedMedium, bool]:
+            if named is None or (self._outside and named[1] != "small"):
+                raise NotVisible
+            key, size = named
             if self._blobs is None:
                 raise Unsettled
             sha256 = self._sha256(await self._one(viewer, scope, key), size)

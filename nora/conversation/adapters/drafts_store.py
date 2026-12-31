@@ -72,8 +72,14 @@ class SqlDrafts:
 
     async def page(
         self, askers: frozenset[str], *, before: tuple[datetime, UUID] | None, limit: int,
+        within: frozenset[tuple[str, str]] | None = None,
     ) -> tuple[Draft, ...]:
         query = sa.select(DRAFTS).where(_D.asker.in_(sorted(askers)), _stands())
+        if within is not None:
+            rooms = sorted(within)
+            query = query.where(
+                sa.tuple_(_D.source_platform, _D.source_conversation_id).in_(rooms),
+                sa.tuple_(_D.platform, _D.conversation_id).in_(rooms))
         if before is not None:
             query = query.where(sa.tuple_(_D.made_at, _D.id) < sa.tuple_(
                 sa.literal(before[0], _D.made_at.type), sa.literal(before[1], _D.id.type)))

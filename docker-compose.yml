@@ -572,7 +572,7 @@ services:
       # This is a floor, not the fix. A container-level default still means the
       # same code gives different answers in different environments and no test
       # can catch it; the timezone belongs in config.toml, read explicitly.
-      - TZ=Asia/Hong_Kong
+      - TZ=${TZ:-Asia/Hong_Kong}
     volumes:
       # `${NORA_DATA_HOST_ROOT:-./data}`: the host directory this bind mounts
       # is overridable (the eval sandbox points it at a scratch directory).
@@ -671,7 +671,7 @@ services:
       # poll cost real billed requests for addresses nobody ever read.
       # Same reasoning as nora's TZ: fix timestamps and logs should read in the
       # group's clock, not UTC.
-      - TZ=Asia/Hong_Kong
+      - TZ=${TZ:-Asia/Hong_Kong}
     volumes:
       - ./config.toml:/app/config.toml:ro
       # The circle/member mapping — the collector's entire roster (DEC-54).
@@ -704,7 +704,7 @@ services:
         condition: service_healthy
     environment:
       - DATABASE_URL=${NORA_ANALYTICS_DATABASE_URL:-postgresql+asyncpg://nora:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}@db/nora}
-      - TZ=Asia/Hong_Kong
+      - TZ=${TZ:-Asia/Hong_Kong}
     volumes:
       - ./config.toml:/app/config.toml:ro
       - ./identity.toml:/app/identity.toml:ro
@@ -784,8 +784,9 @@ services:
   #   (.env; default ./models/embedder), never downloaded by the container.
   #   The two file names are the ones `config.toml [memory.index]
   #   embedder_model` describes; a different file is a different model.
-  # - Threads capped at 4 and memory at 4g with no swap (`stt`'s reason: the
-  #   weights stay resident), so a backfill leaves the turn path its CPU.
+  # - Threads capped at 4 and no swap (`stt`'s reason: the weights stay
+  #   resident). It has the least claim to the CPU, so a backfill leaves the
+  #   turn path its share.
   # - nora reaches it on the `embedder` network, which is internal. The eval
   #   suite runs on the host, where neither `embedder` nor the container's
   #   address on an internal network answers, and docker publishes no port
@@ -841,7 +842,8 @@ services:
       - "0.0.0.0"
       - "--port"
       - "8080"
-    cpus: 1.5  # it works through a backlog for hours, and people wait for the rest of the machine
+    cpus: 4  # one for each of its threads: every question waits for its vector
+    cpu_shares: 256  # a backlog runs for hours, so it takes only what nobody else asks for
     mem_limit: 5500m  # it holds 4.5 GB while it works, 4.8 at most
     memswap_limit: 5501m
     volumes:
@@ -1335,7 +1337,7 @@ x-nora-portal:
         NORA_PRESENCE_DIRECTORY_KEY: ${NORA_PRESENCE_DIRECTORY_KEY:-}
         SENTRY_DSN: ${SENTRY_DSN:-}
         LANGFUSE_OTLP_HEADERS: ${LANGFUSE_OTLP_HEADERS:-}
-        TZ: Asia/Hong_Kong
+        TZ: ${TZ:-Asia/Hong_Kong}
       volumes:
         - ./config.toml:/app/config.toml:ro
         - ./identity.toml:/app/identity.toml:ro
@@ -1437,7 +1439,7 @@ x-nora-live-call:
       entrypoint: ["/app/.venv/bin/python", "-m", "nora.app.call_host_process"]
       command: ["--config", "config.toml", "--host", "0.0.0.0", "--port", "9114"]
       environment:
-        TZ: Asia/Hong_Kong
+        TZ: ${TZ:-Asia/Hong_Kong}
       volumes: ["./config.toml:/app/config.toml:ro"]
       read_only: true
       tmpfs: ["/tmp:size=16m"]
@@ -1478,7 +1480,7 @@ x-nora-social-write:
         NORA_INSTAGRAM_BRIDGE_URL: http://instagram-bridge:18082
         NORA_SOCIAL_WRITE_STATE_DIR: /app/data
         NORA_SOCIAL_WRITE_BRIDGE_HOST: 0.0.0.0
-        TZ: Asia/Hong_Kong
+        TZ: ${TZ:-Asia/Hong_Kong}
       # Halts, spent tokens and today's count. The image owns /app/data, so a new volume is writable.
       volumes: ["social-write-state:/app/data"]
       read_only: true
@@ -1527,7 +1529,7 @@ x-nora-accounts:
         NORA_ACCOUNTS_SANDBOX_URL: http://172.17.0.1:18766
         NORA_SOCIAL_BRIDGE_HOST: 0.0.0.0
         NORA_SOCIAL_BRIDGE_STATE_DIR: /app/data
-        TZ: Asia/Hong_Kong
+        TZ: ${TZ:-Asia/Hong_Kong}
       # Since when each session is proved. The image owns /app/data, so a new volume is writable.
       volumes: ["accounts-state:/app/data"]
       read_only: true

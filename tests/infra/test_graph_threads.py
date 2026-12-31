@@ -80,8 +80,8 @@ class _Graph:
             viewer_access=self.ask,
         )
         opened = self.engine.open_member
-        self.engine.open_member = lambda unit, viewer, time, budget: opened(
-            unit, viewer, time, replace(budget, seconds=seconds))
+        self.engine.open_member = lambda unit, viewer, time, budget, **how: opened(
+            unit, viewer, time, replace(budget, seconds=seconds), **how)
 
     async def ask(self, viewer: str) -> Any:
         self.calls += 1

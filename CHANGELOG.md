@@ -1,5 +1,79 @@
 # Changelog
 
+## [8.0.122](https://github.com/mikeng-io/nora/compare/v8.0.121...v8.0.122) (2026-12-31)
+
+
+### Features
+
+* **api:** open Nora's API to MCP clients with views that may leave her ([1c18dd4](https://github.com/mikeng-io/nora/commit/1c18dd420454f57ae5d2fdad7479fb078f8ec4b0))
+
+
+### Bug Fixes
+
+* **api:** neither name of a file sent to an MCP client holds a coordinate ([8e11624](https://github.com/mikeng-io/nora/commit/8e116246c10187900273b64cab216a7280005197))
+* **api:** no page, name or picture tells an MCP client of what is withheld ([03b9fb5](https://github.com/mikeng-io/nora/commit/03b9fb5b41f5e8a2485f4e95768d693dcf2b1328))
+
+## [8.0.121](https://github.com/mikeng-io/nora/compare/v8.0.120...v8.0.121) (2026-12-31)
+
+
+### Features
+
+* **config:** an installation may leave out [platforms.signal] ([06ac7be](https://github.com/mikeng-io/nora/commit/06ac7beb23956fc5d963f24242836a30517300b1))
+
+## [8.0.120](https://github.com/mikeng-io/nora/compare/v8.0.119...v8.0.120) (2026-12-31)
+
+
+### Features
+
+* **engagement:** look once at a room that went quiet ([11877d3](https://github.com/mikeng-io/nora/commit/11877d3ddd495e35cf7ca977c9039588ca968c17))
+
+
+### Bug Fixes
+
+* **engagement:** a quiet look asks both permissions and stays inside ([5edab49](https://github.com/mikeng-io/nora/commit/5edab49c024b166ebbae08f50d57f719cec9c530))
+* **engagement:** a quiet look has no asker and sees a call made by an edit ([f3a33ee](https://github.com/mikeng-io/nora/commit/f3a33ee12e78e1102e74572d2393ed7339bf2531))
+* **engagement:** declare the hold's question on the room hold's protocol ([575dba1](https://github.com/mikeng-io/nora/commit/575dba112e2a1e9c598bf375476f85dd505cbec5))
+* **evals:** a story misses no look at a quiet room ([6875252](https://github.com/mikeng-io/nora/commit/687525284d7f80e8b798d21739d9920208ee98f3))
+* **memory:** a silence on record outweighs a call that sent nothing ([876a12f](https://github.com/mikeng-io/nora/commit/876a12f28c8c2bb691a5a989560e57c06cf21839))
+* **memory:** words nobody was sent are why a pass was silent ([208a595](https://github.com/mikeng-io/nora/commit/208a5955e0189c0b8cf74dd2e142dd049a0d7fd4))
+
+
+### Performance
+
+* **engagement:** a quiet look reads a fixed stretch of the queue ([6d012c6](https://github.com/mikeng-io/nora/commit/6d012c6128de43c7037189b914c5db62d1445564))
+
+## [8.0.119](https://github.com/mikeng-io/nora/compare/v8.0.118...v8.0.119) (2026-12-31)
+
+
+### Bug Fixes
+
+* **memory:** newer items of a room are counted once and as far as it matters ([d199d90](https://github.com/mikeng-io/nora/commit/d199d9065c2ac69b45a93325bebe1ff0dbc40b09))
+
+## [8.0.118](https://github.com/mikeng-io/nora/compare/v8.0.117...v8.0.118) (2026-12-31)
+
+
+### Performance
+
+* **deploy:** the embedder gets its four cores and gives way to everybody else ([d40519c](https://github.com/mikeng-io/nora/commit/d40519cebd42eaf8c010541056f503990fc512d1))
+
+## [8.0.117](https://github.com/mikeng-io/nora/compare/v8.0.116...v8.0.117) (2026-12-31)
+
+
+### Features
+
+* **api:** the contract says who may send each kind where they differ ([e300968](https://github.com/mikeng-io/nora/commit/e30096835ed57202c643a6dba0ffcc2e54981392))
+* **api:** the operator manages settings, connections, prices and features at the private door ([e009e4c](https://github.com/mikeng-io/nora/commit/e009e4cb2729d4a643b28022efc03479068a1a99))
+* **cli:** offer Nora's API to outside models with `nora mcp` ([d6aa1e3](https://github.com/mikeng-io/nora/commit/d6aa1e309cb2bb8789cf984dff885150ba2d558e))
+
+
+### Bug Fixes
+
+* **clearance:** a named link is not typed words, and closed talks take no place in a search ([6fd5164](https://github.com/mikeng-io/nora/commit/6fd5164f5ac7b2b61c11e55b19d830070d278225))
+* **cli:** bound what waits in `nora mcp` and refuse what is no contract ([0588119](https://github.com/mikeng-io/nora/commit/058811991cec81241402587e35bc179d83edb70d))
+* **memory:** a word that nobody said hides no row of a search ([e133836](https://github.com/mikeng-io/nora/commit/e133836c677abc381ee486965e8edc62b2258230))
+* **memory:** weigh words in the talks as they are really kept ([bcd08e8](https://github.com/mikeng-io/nora/commit/bcd08e8f5c93701a7ab86ad414e1bbe287c3baed))
+* **security:** only the main process writes in the operator's name ([8e7dadb](https://github.com/mikeng-io/nora/commit/8e7dadb861d66fbc73b6429be14df60d12bf8bdd))
+
 ## [8.0.116](https://github.com/mikeng-io/nora/compare/v8.0.115...v8.0.116) (2026-12-31)
 
 

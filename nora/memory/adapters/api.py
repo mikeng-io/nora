@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import functools
 import logging
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import replace
@@ -12,7 +13,8 @@ from typing import Annotated, Any, Literal, TypeVar, cast
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.domain.api import (
-    CallerKind,
+    PEOPLE_AND_MCP,
+    ByCaller,
     ContractName,
     NamedRoom,
     Page,
@@ -37,7 +39,7 @@ from nora.memory.app.subject_claims import (
     ViewerAccess,
 )
 from nora.memory.domain.graph import Confidence
-from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef, open_to_mcp
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -51,6 +53,7 @@ def _now_utc() -> datetime:
     return datetime.now(UTC)
 
 
+@open_to_mcp("unit")
 class ClaimListParams(BaseModel):
     """Typed query parameters for `GET /v1/graph/claims`."""
 
@@ -86,6 +89,7 @@ class AttachedPicture(BaseModel):
     small: AttachedCopy | None = Field(None, description="Null while there is none.")
 
 
+@open_to_mcp("kind", "description")
 class SentWith(BaseModel):
     """A picture, a voice message or a file that came with a message."""
 
@@ -134,6 +138,7 @@ async def with_pictures(
                        if isinstance(page, Page) else page), {}
 
 
+@open_to_mcp("text", "attached", "sent_at", "sent_by")
 class ClaimSource(BaseModel):
     """One visible message supporting a claim; never carries a room key or graph id."""
 
@@ -143,6 +148,10 @@ class ClaimSource(BaseModel):
     sent_by: PersonRef | None = None
 
 
+@open_to_mcp(
+    "id", "unit", "part", "text", "title", "summary", "attribute", "value", "state", "reasoning",
+    "confidence", "asserted_at", "prediction", "since", "until", "verdict", "disputed_at", "under",
+    "room", "sources")
 class ClaimItem(BaseModel):
     """One external claim Nora holds about the signed-in viewer in a unit."""
 
@@ -246,21 +255,22 @@ def claims_route(
     clock: Callable[[], datetime] = _now_utc,
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> CollectionRoute[ClaimItem]:
-    """Declare the `graph` `claims` collection route for a signed-in person."""
-    reads = SubjectClaimReads(
-        read=read,
+    """Declare the `graph` `claims` collection route for a signed-in person, and an MCP client."""
+    reads = ByCaller(*(SubjectClaimReads(
+        read=held,
         bindings=bindings,
         viewer_access=viewer_access,
         screen=screen,
         room_label=room_label, primary_room=primary_room,
         clock=clock,
         read_timeout=read_timeout,
-    )
+    ) for held in (read, functools.partial(read, outside=True))))
 
     async def _list_claims(request: ReadRequest) -> Read[Page[ClaimItem]]:
         if not isinstance(request.params, ClaimListParams):
             raise TypeError("list_claims requires ClaimListParams")
-        result = await reads.list_claims(_viewer_id(request), unit=request.params.unit)
+        result = await reads(request.caller).list_claims(
+            _viewer_id(request), unit=request.params.unit)
         return _map_page_read(result, _to_item)
 
     return CollectionRoute(
@@ -269,7 +279,7 @@ def claims_route(
         stable_name="claims",
         summary="List the newest of what Nora believes about the caller in a unit.",
         item_type=ClaimItem,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         list_handler=_list_claims,
         query_type=ClaimListParams,
         paged=False,

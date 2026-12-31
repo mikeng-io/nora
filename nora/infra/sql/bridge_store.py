@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.changes import line_change
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.lineage import PORTAL, room_key
 from nora.domain.turn_step import TurnStep
 from nora.domain.work_nudges import WorkKind
@@ -38,6 +39,7 @@ from .schema import (
 log = logging.getLogger("nora.infra.sql.bridge_store")
 
 WORK_KINDS = frozenset({
+    QUIET_LOOK,
     "ingest", "stimulus", "turn",
     "receipt",
 })

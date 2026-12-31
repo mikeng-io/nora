@@ -91,6 +91,10 @@ enabled = true
 
 [engagement.queue]
 max_depth = 16
+# Look once at what people said when a room goes quiet and nobody called her; most looks end in
+# silence. Only where policy.toml gives the room `ambient` and `proactive`.
+look_when_quiet = false
+quiet_seconds = 120
 
 [engagement.trigger]
 enabled = true

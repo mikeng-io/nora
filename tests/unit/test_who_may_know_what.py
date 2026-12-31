@@ -698,3 +698,38 @@ def test_the_people_of_a_unit_are_whom_its_own_groups_name() -> None:
     rooms = (room("signal", UNIT, ANNA), room("signal", "other", BEN), room(PORTAL, UNIT, CARL),
              RoomFacts("signal", frozenset({"anybody"}), UNIT, None))
     assert people_of(RenderRoom(None, rooms=rooms), UNIT) == {ANNA}
+
+
+@pytest.mark.parametrize(("known", "leaves"), [
+    (_said(F), True), (_said(G), True),
+    ({"lineage": _from(F, G)}, True),
+    (_said(A, dm=True), False),
+    ({"origin": F, "lineage": _from(F, A)}, False),
+    ({"origin": F, "lineage": Lineage.of({ROW: [unresolved(A)]})}, False),
+    ({"origin": F, "lineage": Lineage.of({ROW: [unresolved(None)]})}, False),
+    ({"origin": A, "source": "nora_act_outcome"}, False),
+    ({"lineage": _whereabouts(ANNA)}, False),
+    ({"origin": F, "lineage": _whereabouts(ANNA)}, False),
+    ({"lineage": _played(ANNA)}, False),
+    ({"source": "presence_stays", "lineage": _whereabouts(BEN)}, False),
+], ids=["friends", "games", "both", "own chat", "partly from own chat", "in own chat, unplaced",
+        "from nobody knows where", "a deed in own chat", "own whereabouts",
+        "own whereabouts, said in friends", "own play", "whereabouts of one who shares"])
+async def test_of_what_a_page_shows_only_words_of_shared_rooms_leave_for_an_mcp_client(
+    known, leaves,
+) -> None:
+    asked = _access(on={FRIENDS, GAMES}, circles=SHARING)
+    _, page = await Readers(asked.access, asked._lineage).clearance_of(ANNA, UNIT)
+    said = {"origin": None, "source": "claim", **known}
+    lineage = said.pop("lineage", None)
+    raw = lineage.to_json() if isinstance(lineage, Lineage) else lineage or {}
+    if said["origin"] or lineage is not None:
+        assert page.for_outside().permits(raw, **said) is leaves
+    assert page.permits(raw, **said) or _nowhere(lineage), "the person reads it"
+    # Of another private chat than the one it is asked for, too.
+    assert not page.for_outside(frozenset({F, A})).permits(
+        _from(F).to_json(), origin=F, source="claim")
+
+
+def _nowhere(lineage: Any) -> bool:
+    return isinstance(lineage, Lineage) and lineage == Lineage.of({ROW: [unresolved(None)]})

@@ -15,6 +15,7 @@ from nora.domain.managed import CheckResult
 from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
     LEXICAL_SCOPE_ROWS,
+    NEWER_ITEMS,
     EdgeType,
     EntityGraphKey,
     GraphReadBudget,
@@ -127,7 +128,8 @@ class FakeGraphQueryEngine:
 
     @asynccontextmanager
     async def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AsyncIterator[FakeMemberRead]:
         if self._viewer_access is None or not unit or not viewer:
             raise RetrievalUnavailableError("member_authority_unavailable")
@@ -150,11 +152,12 @@ class FakeGraphQueryEngine:
                and self._holders.get(room) == viewer and unit in snapshot.direct_units]
         known = {ref: room_key(room.platform, room.primary_id)
                  for room in shared for ref in room.references}
+        clearance = for_oneself(
+            RenderRoom(RoomFacts("", frozenset(), unit, frozenset()), rooms=shared, mode="on"),
+            viewer, frozenset[str]().union(*(room.references for room in own)))
         scope = MemberScope(
-            unit=unit, viewer_ids=frozenset({viewer}), known=known,
-            clearance=for_oneself(
-                RenderRoom(RoomFacts("", frozenset(), unit, frozenset()), rooms=shared, mode="on"),
-                viewer, frozenset[str]().union(*(room.references for room in own))),
+            unit=unit, viewer_ids=frozenset({viewer}), known=known, outside=outside,
+            clearance=clearance.for_outside() if outside else clearance,
             viewed=frozenset(room_key(*room) for room in here
                              if snapshot.room_units.get(room) == unit))
         rows = tuple(
@@ -536,28 +539,29 @@ class _FakeGraphRead:
         )
         return self._result(ordered, "range")
 
-    async def room_item_count(
-        self,
-        room: str,
-        since: datetime,
-        until: datetime,
-    ) -> GraphReadResult[int]:
-        if room != self._room:
+    async def newer_items(
+        self, room: str, since: tuple[datetime, ...], until: datetime,
+    ) -> GraphReadResult[int | None]:
+        if room != self._room or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
-        keys = [
-            key
-            for key, v in self._versions.items()
-            if v.row.image is not None
-            and v.row.image.get("origin_room") == room
-            and v.row.kind == "item"
-            and v.row.event_time is not None
-            and since < v.row.event_time <= min(until, self._time.event_ceiling or until)
-        ]
+        end = min(until, self._time.event_ceiling or until)
+        items = sorted(((v.row.event_time, key) for key, v in self._versions.items()
+                        if v.row.image is not None and v.row.image.get("origin_room") == room
+                        and v.row.kind == "item" and v.row.event_time is not None
+                        and v.row.event_time <= end), reverse=True)
         cap = self._budget.candidates
-        count = sum(self._eligible(key) is not None for key in keys[:cap])
-        if len(keys) > cap:
-            return GraphReadResult("partial", (count,), GraphStop("range", "candidates"))
-        return self._result((count,), "range")
+
+        def newer(start: datetime) -> int | None:
+            after = [key for at, key in items if at > start]
+            count = sum(self._eligible(key) is not None for key in after[:cap])
+            if count > NEWER_ITEMS:
+                return NEWER_ITEMS + 1
+            return None if len(after) > cap else count
+
+        totals = tuple(map(newer, since))
+        if None in totals:
+            return GraphReadResult("partial", totals, GraphStop("range", "candidates"))
+        return self._result(totals, "range")
 
 
 def _identities(row: GraphRow) -> tuple[str, ...]:

@@ -88,7 +88,7 @@ def test_a_credential_is_sent_only_to_a_plain_path_of_the_api(path: str) -> None
 
 
 def test_an_unsafe_path_in_a_contract_is_never_called() -> None:
-    contract = {"paths": {"//evil.example/v1/x": {
+    contract = {"openapi": "3.1.0", "paths": {"//evil.example/v1/x": {
         "get": {"x-nora-kind": "list", "x-nora-name": "bait"}}}}
     with answering({"GET /v1/contract": (200, contract)}) as (server, asked), \
             pytest.raises(CallError) as refused:
@@ -103,7 +103,9 @@ def test_a_credential_no_header_can_hold_is_not_repeated_in_the_refusal() -> Non
 
 
 @pytest.mark.parametrize("answer", [
-    (404, {"error": "not_found"}), (200, ["no", "contract"]), (502, None)])
+    (404, {"error": "not_found"}), (200, ["no", "contract"]), (502, None), (200, {}),
+    (200, {"paths": {}}), (200, {"openapi": "3.1.0"}), (200, {"openapi": 3, "paths": {}}),
+    (200, {"openapi": "3.1.0", "paths": []})])
 def test_a_server_that_gives_no_contract_is_unavailable(answer: tuple[int, Any]) -> None:
     with answering({"GET /v1/contract": answer}) as (server, _), \
             pytest.raises(CallError) as refused:
@@ -140,7 +142,7 @@ def _of_one_run() -> dict[str, Any]:
               "required": ["id", "kind", "run"]}
     marks = {"x-nora-contract": "voice", "x-nora-callers": ["person"]}
     return {
-        "paths": {
+        "openapi": "3.1.0", "paths": {
             "/v1/voice/operations": {"post": {
                 **marks, "x-nora-kind": "operation", "x-nora-operation-kinds": ["say"],
                 "requestBody": {"content": {"application/json": {
@@ -208,7 +210,8 @@ def test_a_word_that_is_no_operations_outcome_never_exits_as_done(outcome: str) 
 
 def test_a_word_of_the_servers_never_steers_the_terminal() -> None:
     out, err = io.StringIO(), io.StringIO()
-    contract = {"paths": {"/v1/a/b": {"get": {"x-nora-kind": "list", "x-nora-name": "b"}}}}
+    contract = {"openapi": "3.1.0", "paths": {
+        "/v1/a/b": {"get": {"x-nora-kind": "list", "x-nora-name": "b"}}}}
     with answering({"GET /v1/contract": (200, contract),
                     "GET /v1/a/b": (200, {"outcome": "\x1b[2Jok"})}) as (server, _):
         code = run_get(base_url=server, token=TOKEN, signed_in=True, collection="b",
@@ -218,13 +221,14 @@ def test_a_word_of_the_servers_never_steers_the_terminal() -> None:
 
 @pytest.mark.parametrize("raw", [
     b"[" * 200_000, b'{"a":' * 500 + b"1" + b"}" * 500, b'{"n": ' + b"9" * 5000 + b"}",
-    b'{"n": NaN}', b'{"a": "\xff"}', b"{}" + b" " * MAX_ANSWER_BYTES,
-], ids=["unclosed", "deep", "long number", "no number", "no text", "too large"])
+    b'{"n": NaN}', b'{"n": -1e400}', b'{"a": "\xff"}', b"{}" + b" " * MAX_ANSWER_BYTES,
+], ids=["unclosed", "deep", "long number", "no number", "infinite", "no text", "too large"])
 def test_an_answer_that_cannot_be_read_is_unavailable_and_stops_nothing(raw: bytes) -> None:
     with answering({"GET /v1/contract": (200, raw)}) as (server, _), \
             pytest.raises(CallError) as refused:
         Engine(base_url=server, token=TOKEN, caller="person").contract()
     assert refused.value.outcome == "unavailable"
+    assert "no contract document" not in refused.value.why  # it was not read at all
 
 
 def test_a_contract_that_leads_back_to_itself_is_read() -> None:

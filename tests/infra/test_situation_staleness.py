@@ -5,14 +5,17 @@ from contextlib import contextmanager
 from dataclasses import replace
 from datetime import timedelta
 
+import pytest
 import sqlalchemy as sa
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.lineage import PORTAL, LiveRoom, RoomFacts
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION
 from nora.memory.adapters.graph_row_render import render_graph_row
+from nora.memory.domain.query_engine import NEWER_ITEMS
 from nora.memory.domain.retrieval import ReadingRoom, RetrievedEdge
 from nora.policy import Policy
+from tests.fixtures.graph_query_measurements import _statement_count
 from tests.infra.test_retrieval_scope import (
     AT,
     BOUNDS,
@@ -132,12 +135,63 @@ async def test_failed_count_returns_a_partial_row_and_keeps_the_snapshot_usable(
     service = scenario.service()
     anchors = references("situation")
     assert (await service.retrieve(READ, anchors, BOUNDS)).rows[0].items_since == 1
-    with refuse_count(scenario.engine, "WITH room_item_candidates AS"):
+    with refuse_count(scenario.engine, "nora_pass_output.output_kind !="):
         result = await service.retrieve(READ, anchors, BOUNDS)
     (row,) = result.rows
     assert (result.status, result.cause, row.items_since) == (
         "partial", "items_since_unavailable", None,
     )
+
+
+def _shown(row) -> str:
+    return render_graph_row(
+        row, now=AT + timedelta(days=1), dm_rooms=frozenset(),
+        reading_room=RoomFacts("signal", frozenset({ROOM}), UNIT, frozenset({PERSON})))
+
+
+@pytest.mark.parametrize("extra", [0, 1, 200], ids=["a talk's worth", "one more", "a busy room"])
+async def test_more_than_a_talk_of_newer_items_is_an_answer(scenario, extra) -> None:
+    await scenario.claim("situation", part="situation")
+    await scenario.claim("newer", part="situation", asserted_at=AT + timedelta(
+        seconds=NEWER_ITEMS + extra - 2))
+    for n in range(1, NEWER_ITEMS + extra + 1):
+        await scenario.item(f"later-{n}", at=AT + timedelta(seconds=n))
+    result = await scenario.service().retrieve(READ, references("situation", "newer"), BOUNDS)
+    rows = {row.graph_id: _shown(row) for row in result.rows if row.kind == "claim"}
+    assert (result.status, result.cause) == ("ok", None)
+    assert (f"More than {NEWER_ITEMS} newer records" if extra else f"{NEWER_ITEMS} newer records"
+            ) in rows["situation"]
+    assert "2 newer records" in rows["newer"]
+
+
+async def test_items_that_are_kept_back_are_neither_counted_nor_hinted_at(scenario) -> None:
+    """The newest of the room are all kept back: it looks behind them and says what is there."""
+    await scenario.claim("situation", part="situation")
+    for n in range(1, 4):
+        await scenario.item(f"open-{n}", at=AT + timedelta(seconds=n))
+    asked = references("situation")
+    before = await scenario.service().retrieve(READ, asked, BOUNDS)
+    for n in range(NEWER_ITEMS + 6):
+        kept = {"exposure": "operator"} if n % 2 else {
+            "lineage": [["message", None, f"signal:{OTHER_ROOM}"]]}
+        await scenario.item(f"kept-{n}", at=AT + timedelta(minutes=1, seconds=n), **kept)
+    after = await scenario.service().retrieve(READ, asked, BOUNDS)
+    assert after == before and after.status == "ok"
+    assert "3 newer records" in _shown(after.rows[0])
+
+
+async def test_a_room_is_read_once_for_all_that_is_concluded_of_it(scenario) -> None:
+    keys = tuple(f"situation-{n}" for n in range(12))
+    for n, key in enumerate(keys):
+        await scenario.claim(key, part="situation", asserted_at=AT - timedelta(minutes=n))
+    await scenario.item("later", at=AT + timedelta(minutes=1))
+    sent = []
+    for asked in (keys[:1], keys):
+        with _statement_count(scenario.engine) as statements:
+            result = await scenario.service().retrieve(READ, references(*asked), BOUNDS)
+        assert {row.items_since for row in result.rows} == {1}
+        sent.append(sum("nora_pass_output.output_kind !=" in text for text, _ in statements))
+    assert sent == [1, 1]
 
 
 async def test_retrieval_carries_bounds_endings_and_outgoing_targets(scenario) -> None:

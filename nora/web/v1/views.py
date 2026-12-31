@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import json
 import logging
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Sequence
 from datetime import UTC, datetime
 from typing import Any
 
@@ -28,6 +28,7 @@ from .blobs import is_there as _is_there
 from .body import CALLER_KEY as _CALLER_KEY
 from .body import read_bounded_body as _read_bounded_body
 from .envelope import serialize_item_read, serialize_list_read, unavailable_envelope
+from .outside import Mask, asks_only_what_is_opened
 from .query import parse_limit_json as _parse_limit_json
 from .query import parse_query_params as _parse_query_params
 from .responses import bad_request as _bad_request
@@ -43,6 +44,11 @@ from .routes import (
 log = logging.getLogger("nora.web.v1")
 
 
+def _asked(request: web.Request) -> Iterator[str]:
+    """The filters a request names, beside where its page begins and how long it is."""
+    return (name for name in request.query if name not in ("cursor", "limit"))
+
+
 async def _run_list_handler(
     *,
     handler: ListHandler[Any],
@@ -53,11 +59,13 @@ async def _run_list_handler(
     source: str,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> web.Response:
     try:
         read = await handler(read_request)
         status, body = serialize_list_read(
             read, item_type=item_type, trace_id=trace_id(),
+            outside=mask if read_request.caller.outside else None,
         )
         outcome = read.outcome
     except (InvalidCursorError, InvalidQueryError):
@@ -90,11 +98,13 @@ async def _run_item_handler(
     source: str,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> web.Response:
     try:
         read = await handler(read_request)
         status, body = serialize_item_read(
             read, item_type=item_type, trace_id=trace_id(),
+            outside=mask if read_request.caller.outside else None,
         )
         outcome = read.outcome
     except Exception as exc:  # noqa: BLE001 — fail closed as unavailable, never empty ok
@@ -120,6 +130,7 @@ def _make_list_view(
     *,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     """Build the aiohttp handler for a declared collection list route."""
     list_handler = route.list_handler
@@ -133,7 +144,8 @@ def _make_list_view(
         parsed = _parse_query_params(
             request, query_type=route.query_type, paged=route.paged, max_limit=route.max_limit,
         )
-        if parsed is None:
+        if parsed is None or (caller.outside and not asks_only_what_is_opened(
+                route.query_type, _asked(request))):
             return _bad_request()
         params, cursor, limit = parsed
         read_request = ReadRequest(
@@ -148,6 +160,7 @@ def _make_list_view(
             source=route.stable_name,
             record=record,
             trace_id=trace_id,
+            mask=mask,
         )
 
     return _handle
@@ -158,6 +171,7 @@ def _make_item_view(
     *,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     """Build the aiohttp handler for a declared one-item route."""
     item_handler = route.item_handler
@@ -185,6 +199,7 @@ def _make_item_view(
             source=route.stable_name,
             record=record,
             trace_id=trace_id,
+            mask=mask,
         )
 
     return _handle
@@ -195,6 +210,7 @@ def _make_sub_list_view(
     *,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     """Build the aiohttp handler for a declared sub-collection list route."""
     sub = route.sub_collection
@@ -203,12 +219,13 @@ def _make_sub_list_view(
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[_CALLER_KEY]
-        if caller.kind not in route.callers:
+        if caller.kind not in route.sub_callers:
             return _not_found()
         parsed = _parse_query_params(
             request, query_type=sub.query_type, paged=sub.paged,
         )
-        if parsed is None:
+        if parsed is None or (caller.outside and not asks_only_what_is_opened(
+                sub.query_type, _asked(request))):
             return _bad_request()
         item_id = request.match_info["id"]
         if not item_id.strip():
@@ -226,6 +243,7 @@ def _make_sub_list_view(
             source=sub.stable_name,
             record=record,
             trace_id=trace_id,
+            mask=mask,
         )
 
     return _handle
@@ -236,6 +254,7 @@ def _make_sub_item_view(
     *,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     """Build the aiohttp handler for a declared sub-collection one-item route."""
     sub = route.sub_collection
@@ -246,7 +265,7 @@ def _make_sub_item_view(
 
     async def _handle(request: web.Request) -> web.Response:
         caller: Caller = request[_CALLER_KEY]
-        if caller.kind not in route.callers:
+        if caller.kind not in route.sub_callers:
             return _not_found()
         if request.query:
             return _bad_request()
@@ -266,6 +285,7 @@ def _make_sub_item_view(
             source=sub.stable_name,
             record=record,
             trace_id=trace_id,
+            mask=mask,
         )
 
     return _handle
@@ -276,6 +296,7 @@ def _make_query_view(
     *,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> Callable[[web.Request], Awaitable[web.Response]]:
     """Build the aiohttp handler for `POST /v1/{contract}/queries`."""
     by_collection = {route.collection: route for route in routes}
@@ -330,7 +351,8 @@ def _make_query_view(
         query_handler = target.query_handler
         if body_type is None or query_handler is None:
             return _bad_request()
-        if set(parsed) - set(body_type.model_fields):
+        if set(parsed) - set(body_type.model_fields) or (
+                caller.outside and not asks_only_what_is_opened(body_type, parsed)):
             return _bad_request()
         try:
             query_model = body_type.model_validate(parsed)
@@ -349,6 +371,7 @@ def _make_query_view(
             source=target.stable_name,
             record=record,
             trace_id=trace_id,
+            mask=mask,
         )
 
     return _handle
@@ -360,33 +383,34 @@ def register_collection_routes(
     *,
     record: RecordRead,
     trace_id: TraceId,
+    mask: Mask,
 ) -> None:
     query_groups: dict[ContractName, list[CollectionRoute[Any]]] = {}
     for route in declared_routes:
         if route.list_handler is not None:
             app.router.add_get(
                 route.list_path,
-                _make_list_view(route, record=record, trace_id=trace_id),
+                _make_list_view(route, record=record, trace_id=trace_id, mask=mask),
             )
         if route.item_path is not None:
             app.router.add_get(
                 route.item_path,
-                _make_item_view(route, record=record, trace_id=trace_id),
+                _make_item_view(route, record=record, trace_id=trace_id, mask=mask),
             )
         if route.sub_list_path is not None:
             app.router.add_get(
                 route.sub_list_path,
-                _make_sub_list_view(route, record=record, trace_id=trace_id),
+                _make_sub_list_view(route, record=record, trace_id=trace_id, mask=mask),
             )
         if route.sub_item_path is not None:
             app.router.add_get(
                 route.sub_item_path,
-                _make_sub_item_view(route, record=record, trace_id=trace_id),
+                _make_sub_item_view(route, record=record, trace_id=trace_id, mask=mask),
             )
         if route.query_handler is not None:
             query_groups.setdefault(route.contract, []).append(route)
     for contract, group in query_groups.items():
         app.router.add_post(
             f"/v1/{contract.value}/queries",
-            _make_query_view(group, record=record, trace_id=trace_id),
+            _make_query_view(group, record=record, trace_id=trace_id, mask=mask),
         )

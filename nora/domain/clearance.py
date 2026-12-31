@@ -73,6 +73,15 @@ class Clearance:
     #: reader is known and in it. Nobody may look there for that, so they are no part of `rooms`.
     told: frozenset[str] = frozenset()
 
+    def for_outside(self, private: frozenset[str] | None = None) -> Clearance:
+        """What of this may leave Nora, to a model somebody else runs: nothing from a private chat,
+        of which `private` are the references and else those of `here`, nor of where anybody is or
+        was, or of what they play. What could not be placed may be from such a chat."""
+        return replace(
+            self, here=frozenset(), rooms=self.rooms - (self.here if private is None else private),
+            located=(), could_tell=None, told_here=False, told=frozenset(), players=frozenset(),
+            oneself=None)
+
     @property
     def location_unread(self) -> bool:
         """Whether nobody could look who tells where they are, or to whom."""

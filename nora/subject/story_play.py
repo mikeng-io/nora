@@ -34,6 +34,7 @@ from nora.subject.obtain import SemanticClock
 from nora.subject.story import Event, Story, given
 from nora.subject.story_places import Looks, Whereabouts
 from nora.subject.story_private import PrivateRooms
+from nora.subject.story_quiet import QuietRooms
 from nora.subject.story_readback import (
     Called,
     called_forth,
@@ -159,6 +160,7 @@ class StoryPlayer:
         if (embed := subject.deps.memory_embed) is not None:
             # Its own list names units with a group room; a story may have a private room alone.
             embed._units = lambda: (subject.unit,)
+        self._quiet = QuietRooms(driver.engine, subject.cfg)
         self._answering: set[asyncio.Task[None]] = set()
         self._tally = _Tally()
         self._folds: list[int] = []
@@ -219,6 +221,7 @@ class StoryPlayer:
 
     async def _require_whole(self, until: datetime) -> None:
         """By the database: all was played, all that was due is done, and nothing is later."""
+        await self._quiet.require_ended(until)
         await require_as_played(self._engine, self._story, self._until_ms)
         if self._whereabouts is not None:
             await self._whereabouts.require_kept(
@@ -259,11 +262,23 @@ class StoryPlayer:
 
     async def _live_until(self, at: datetime, *, ends: bool = False) -> None:
         """Let Nora do what is due before `at`, and say each reply that she calls forth."""
-        while (reply := await self._live_on(at, ends=ends)) is not None:
-            if len(self._replied) == _MOST_REPLIES:
-                raise EvidenceError(f"story: more than {_MOST_REPLIES} replies in one part")
-            self._replied.append(reply.id)
-            await self._say(reply)
+        while True:
+            with self._clock.held():  # the queue of a running Nora is done with this by now
+                look = await self._quiet.next(at)
+            to = at if look is None else max(look.at, self._clock())
+            if (reply := await self._live_on(to, ends=ends and look is None)) is not None:
+                if len(self._replied) == _MOST_REPLIES:
+                    raise EvidenceError(f"story: more than {_MOST_REPLIES} replies in one part")
+                self._replied.append(reply.id)
+                await self._say(reply)
+            elif look is None:
+                return
+            else:
+                self._clock.resume()
+                self._clock.advance_to(max(look.at, self._clock()))
+                with self._clock.held():
+                    await self._quiet.take(look)
+                self._answering.add(asyncio.create_task(self._quiet.ended(look)))
 
     async def _live_on(self, before: datetime, *, ends: bool) -> Event | None:
         """Live until then, or to an earlier reply; where the part `ends`, answer beyond it."""

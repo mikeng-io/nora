@@ -80,7 +80,7 @@ STANDARDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 #: pull request that builds it.
 NOT_BUILT: frozenset[str] = frozenset({
     "collection computer/files", "collection computer/terminals",
-    "collection graph/rooms", "collection graph/situations",
+    "collection graph/situations",
     "collection intake/unplaced-events",
     "collection presence/activity",
     "collection sources/comments", "collection sources/follow-requests",

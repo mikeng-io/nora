@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from opentelemetry.trace.propagation.tracecontext import TraceContextTextMapPropagator
 
 from nora.app.bridge_reader import record_intake_event
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.infra.sql.cognitive_graph_schema import GRAPH_STIMULUS_CLAIM
 from nora.infra.sql.engine import bind_sql_clock, create_sql_engine
@@ -111,7 +112,8 @@ async def settled_event(
                 event = (await conn.execute(sa.select(BRIDGE_EVENT).where(
                     BRIDGE_EVENT.c.id == canonical))).mappings().one_or_none()
                 work = (await conn.execute(sa.select(BRIDGE_WORK).where(
-                    BRIDGE_WORK.c.event_id == canonical))).mappings().all()
+                    BRIDGE_WORK.c.event_id == canonical,
+                    BRIDGE_WORK.c.kind != QUIET_LOOK))).mappings().all()  # it waits for a quiet
             if (event and event["state"] in {"done", "intentional_skip"}
                     and work and all(w["state"] in {"done", "intentional_skip"}
                                      for w in work)):

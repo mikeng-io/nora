@@ -47,6 +47,7 @@ class PassContext:
     asked: str | None = None  # the message a called pass answers
     answered: str | None = None  # the words of Nora's that message answers
     spoken: bool = False  # it answers a request of a live call
+    look: bool = False  # a room that went quiet opened it: nobody waits for what it says
 
     def __post_init__(self) -> None:
         if self.room is not None and split_room(self.room)[0] is None:

@@ -10,7 +10,8 @@ from typing import Any, Literal, cast
 from pydantic import AwareDatetime, BaseModel, Field, model_validator
 
 from nora.domain.api import (
-    CallerKind,
+    PEOPLE_AND_MCP,
+    ByCaller,
     ContractName,
     InvalidQueryError,
     Page,
@@ -37,9 +38,9 @@ from nora.memory.app.api_reads import (
     now_utc,
 )
 from nora.memory.app.holdings import HoldingReads, ShownBefore, ShownHolding, Words
-from nora.memory.app.member_reads import MemberAccess, MemberGraph
+from nora.memory.app.member_reads import MemberAccess, MemberGraph, OutsideGraph
 from nora.memory.domain.holdings import MAX_HOLDING_IDS, MAX_HOLDINGS_PAGE, MAX_WINDOW, HoldingState
-from nora.web.v1 import CollectionRoute, PersonRef, RoomRef
+from nora.web.v1 import CollectionRoute, PersonRef, RoomRef, open_to_mcp
 
 HOLDINGS_DESCRIPTION = (
     "What Nora holds, as the signed-in person may see it: what happened and what was counted, "
@@ -58,6 +59,7 @@ HOLDINGS_DESCRIPTION = (
 )
 
 
+@open_to_mcp("since", "until", "open", "ids")
 class HoldingListParams(ClaimListParams):
     """Typed query parameters for `GET /v1/graph/holdings`: a window of the unit's time, by
     default the 90 days before now; or `open=true` for every open row, however old; or `ids`,
@@ -85,6 +87,7 @@ class HoldingListParams(ClaimListParams):
         return self
 
 
+@open_to_mcp("type", "to")
 class HoldingLine(BaseModel):
     """An edge leaving the row, to a row the viewer may see; the other end may lie outside
     the page, or be of a kind this read does not send, and keeps its id."""
@@ -103,6 +106,10 @@ class HoldingBefore(BaseModel):
     written_at: datetime | None = Field(None, description="When Nora had written that.")
 
 
+@open_to_mcp(
+    "id", "kind", "form", "what", "at", "by", "people", "room", "state", "reasoning", "confidence",
+    "due_at", "lines", "words", "text", "title", "summary", "attribute", "value", "of", "emoji",
+    "attached", "replies", "reactions", "ended_at")
 class Holding(BaseModel):
     """One row of what Nora holds, as the signed-in person may see it: an item (what was said,
     shared or seen), an aggregate (what code counted or put together), a claim or an
@@ -173,6 +180,7 @@ class Holding(BaseModel):
         "for a fact, a trait or a guess."))
 
 
+@open_to_mcp("unit", "thread")
 class HoldingDetail(Holding):
     """A row with its words, its unit and the address of the thread it anchors or anchored."""
 
@@ -226,17 +234,19 @@ def holdings_route(
     pictures: SentPictures | None = None,
 ) -> CollectionRoute[Holding]:
     """Declare the `graph` `holdings` collection route for a signed-in person; with `pictures`,
-    words come with the pictures sent with them."""
-    reads = HoldingReads(
-        graph=graph, bindings=bindings, viewer_access=viewer_access, screen=screen,
+    words come with the pictures sent with them, though never to an MCP client."""
+    readers = ByCaller(*(HoldingReads(
+        graph=held, bindings=bindings, viewer_access=viewer_access, screen=screen,
         room_label=room_label, clock=clock, read_timeout=read_timeout,
-    )
+    ) for held in (graph, OutsideGraph(graph))))
+    shown_pictures = ByCaller(pictures, None)
 
     async def _list(request: ReadRequest) -> Read[Page[Holding]]:
         params = request.params
         if not isinstance(params, HoldingListParams):
             raise TypeError("list_holdings requires HoldingListParams")
         viewer, limit = _viewer_id(request), request.limit
+        reads = readers(request.caller)
         if limit is None:
             raise TypeError("list_holdings requires a page limit")
         if params.ids is not None:
@@ -251,7 +261,7 @@ def holdings_route(
             result = await reads.list_window(
                 viewer, unit=params.unit, since=params.since, until=params.until,
                 cursor=request.cursor, limit=limit)
-        result, found = await with_pictures(pictures, viewer, result, (
+        result, found = await with_pictures(shown_pictures(request.caller), viewer, result, (
             thing for row in (result.payload.items if result.payload else ())
             for thing in row.attached))
         return _map_page_read(result, lambda row: _to_item(row, found))
@@ -260,9 +270,10 @@ def holdings_route(
         if request.item_id is None:
             raise TypeError("get_holding requires an item id")
         viewer = _viewer_id(request)
-        result = await reads.get_holding(viewer, holding_id=request.item_id)
+        result = await readers(request.caller).get_holding(viewer, holding_id=request.item_id)
         result, found = await with_pictures(
-            pictures, viewer, result, result.payload.attached if result.payload else ())
+            shown_pictures(request.caller), viewer, result,
+            result.payload.attached if result.payload else ())
         payload = None if result.payload is None else _to_detail(result.payload, found)
         return cast("Read[HoldingDetail]", replace(cast("Any", result), payload=payload))
 
@@ -272,7 +283,7 @@ def holdings_route(
         stable_name="holdings",
         summary="List what Nora holds, as the caller may see it over time.",
         item_type=Holding,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         list_handler=_list,
         item_handler=_item,
         detail_type=HoldingDetail,

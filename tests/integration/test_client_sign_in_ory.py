@@ -545,13 +545,26 @@ async def test_a_person_lets_an_outside_model_in_and_it_reaches_nothing_not_open
                 "grant_type": "authorization_code", "code": code, "redirect_uri": BACK,
                 "client_id": client["client_id"], "code_verifier": VERIFIER}) as resp:
             assert resp.status == 200, await resp.text()
-            token = (await resp.json())["access_token"]
+            given = await resp.json()
+        token = given["access_token"]
         seen = await world.introspect(token)
         assert (seen["active"], seen["aud"], seen["ext"][APPROVAL_MARK]["client_class"],
                 seen["ext"][APPROVAL_MARK]["kinds"]) == (True, [world.server], "mcp", [])
         assert await world.status_with(token) == 404  # known to the door, unlike an unknown token
         [listed] = await _own_sign_ins(world)
         assert (listed["claimed_name"], listed["kinds"]) == ("Nora herself", [])
+
+        # It named Nora by `resource` and is registered for no audience of its own, and still its
+        # token renews, for the same Nora and by the same approval.
+        async with world.http.post(f"{world.hydra.public_url}/oauth2/token", data={
+                "grant_type": "refresh_token", "refresh_token": given["refresh_token"],
+                "client_id": client["client_id"]}) as resp:
+            assert resp.status == 200, await resp.text()
+            renewed = (await resp.json())["access_token"]
+        again = await world.introspect(renewed)
+        assert renewed != token and (again["active"], again["aud"], again["ext"]) == (
+            True, [world.server], seen["ext"])
+        assert await world.status_with(renewed) == 404
 
 
 async def test_no_client_of_two_grants_and_no_way_back_smuggled_in_is_approvable(

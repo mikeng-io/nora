@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import functools
 import inspect
+import json
 import logging
 from collections.abc import Awaitable, Callable, Sequence
 from typing import Any
@@ -24,10 +26,12 @@ from .line_route import LineRoute, register_line_route
 from .operations import (
     OperationRoute,
     RecordOperation,
+    RecordUse,
     operation_callers_for_path,
     register_operation_routes,
     validate_operation_routes,
 )
+from .outside import Mask, no_mask
 from .reports import ReportRoute, register_report_routes
 from .responses import not_found as _not_found
 from .responses import unauthorized as _unauthorized
@@ -139,9 +143,9 @@ def _callers_for_path(
             sub = route.sub_collection
             if sub is not None and parts[0] and len(parts) >= 2 and parts[1] == sub.name:
                 if len(parts) == 2:
-                    return route.callers
+                    return route.sub_callers
                 if len(parts) == 3 and parts[2] and sub.item_handler is not None:
-                    return route.callers
+                    return route.sub_callers
     if path in query_callers:
         return frozenset(query_callers[path])
     return operation_callers_for_path(path, operations)
@@ -200,6 +204,8 @@ def _make_auth_middleware(
         except web.HTTPNotFound:
             return _not_found()
         except web.HTTPMethodNotAllowed:
+            if caller.outside:
+                return _not_found()  # it is told of no path that is not in its own contract
             allowed = _callers_for_path(
                 request.path, declared_routes, declared_operations, changes, line)
             allowed = frozenset() if is_blob_path(request.path, declared_blobs) else allowed
@@ -227,9 +233,11 @@ def build_door(
     identities: RoomHolds | None = None,
     reports: Sequence[ReportRoute] = (), about: str | None = None,
     replaced: ReplacedSession | None = None, line: LineRoute | None = None,
+    mask: Mask = no_mask, record_use: RecordUse | None = None,
 ) -> web.Application:
-    """Build an authenticated aiohttp application serving declared v1 routes and /v1/contract;
-    `identities` holds a shared operation path's identities for every process serving it."""
+    """An authenticated aiohttp application of these v1 routes and /v1/contract. `identities` holds
+    a shared operation path's identities for every process serving it; `mask` takes coordinates out
+    of what an MCP client is told, and `record_use` is told of each operation one submits."""
     declared_routes = tuple(routes)
     declared_steps = tuple(sign_in_steps)
     declared_operations = tuple(operations)
@@ -246,10 +254,14 @@ def build_door(
             raise ValueError("sign-in steps require a session_cookie")
 
     sign_in_paths = frozenset(s.path for s in declared_steps if not s.needs_session)
-    contract_doc = build_contract_document(declared_routes, sign_in_steps=declared_steps,
-                                           operations=declared_operations, blobs=blobs,
-                                           changes=changes, reports=reports, line=line,
-                                           session_cookie=session_cookie, about=about)
+    describe = functools.partial(
+        build_contract_document, declared_routes, sign_in_steps=declared_steps,
+        operations=declared_operations, blobs=blobs, changes=changes, reports=reports, line=line,
+        session_cookie=session_cookie, about=about)
+    contract_doc = describe()
+    # What was granted differs from client to client, and few are ever asked for.
+    outside_doc = functools.lru_cache(maxsize=32)(
+        lambda granted: json.dumps(describe(granted=granted)))
 
     auth_middleware = _make_auth_middleware(
         declared_routes=declared_routes,
@@ -265,12 +277,14 @@ def build_door(
     app = web.Application(middlewares=[auth_middleware])
 
     async def _contract(request: web.Request) -> web.Response:
-        if request[_CALLER_KEY].kind is CallerKind.MCP:
-            return _not_found()  # it is told only what is opened to it, and this says all
+        caller: Caller = request[_CALLER_KEY]
+        if caller.outside:
+            return web.json_response(text=outside_doc(caller.kinds or frozenset()))
         return web.json_response(contract_doc)
 
     app.router.add_get(CONTRACT_PATH, _contract)
-    _register_collection_routes(app, declared_routes, record=record, trace_id=trace_id)
+    _register_collection_routes(app, declared_routes, record=record, trace_id=trace_id,
+                                mask=mask)
     register_operation_routes(
         app,
         declared_operations,
@@ -280,8 +294,10 @@ def build_door(
         trace_id=trace_id,
         identities=identities,
         session_cookie=session_cookie,
+        mask=mask,
+        record_use=record_use,
     )
-    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id,
+    register_blob_routes(app, blobs, _CALLER_KEY, record, trace_id, mask=mask,
                          portal_origin=validated_origin)
     register_changes_route(app, changes, portal_origin=validated_origin)
     register_line_route(app, line, portal_origin=validated_origin)

@@ -9,6 +9,8 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nora.domain.api import Page, Read, ReadOutcome, ScopeKind
 
+from .outside import Mask, open_to_mcp, told
+
 ItemT = TypeVar("ItemT", bound=BaseModel)
 PayloadT = TypeVar("PayloadT")
 
@@ -45,6 +47,7 @@ def register_envelope_schema(
     return {"$ref": f"#/components/schemas/{name}"}
 
 
+@open_to_mcp("source", "complete", "failed")
 class ReadSourcePayload(BaseModel):
     """Wire representation of the read's `from` provenance block."""
 
@@ -53,12 +56,14 @@ class ReadSourcePayload(BaseModel):
     failed: list[str] = Field(default_factory=list)
 
 
+@open_to_mcp("kind")
 class ScopePayload(BaseModel):
     """Wire representation of the read's `scope` block."""
 
     kind: ScopeKind
 
 
+@open_to_mcp("items", "order", "next_cursor", "complete")
 class PagePayload(BaseModel, Generic[ItemT]):
     """Wire representation of a paged collection payload."""
 
@@ -71,6 +76,7 @@ class PagePayload(BaseModel, Generic[ItemT]):
     )
 
 
+@open_to_mcp("since", "until")
 class CoversPayload(BaseModel):
     """The time a list speaks for; nothing is said of what lies outside it."""
 
@@ -78,12 +84,14 @@ class CoversPayload(BaseModel):
     until: datetime
 
 
+@open_to_mcp("covers")
 class CoveredPagePayload(PagePayload[ItemT], Generic[ItemT]):
     """A page about a stretch of time: what is not listed inside `covers` did not happen there."""
 
     covers: CoversPayload
 
 
+@open_to_mcp("outcome", "payload", "when", "source_info", "scope", "trace")
 class ReadEnvelope(BaseModel, Generic[PayloadT]):
     """Six-part wire answer shared by every v1 read route."""
 
@@ -126,13 +134,20 @@ def serialize_read_envelope(
     return envelope.model_dump(mode="json", by_alias=True)
 
 
+def _said(payload: BaseModel, outside: Mask | None) -> dict[str, Any]:
+    said: dict[str, Any] = (
+        payload.model_dump(mode="json") if outside is None else told(payload, outside))
+    return said
+
+
 def serialize_list_read(
     read: Read[Page[ItemT]],
     *,
     item_type: type[ItemT],
-    trace_id: str | None,
+    trace_id: str | None, outside: Mask | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Validate and serialize a collection read into `(status, json_body)`."""
+    """Validate and serialize a collection read into `(status, json_body)`; with `outside`, as an
+    MCP client is told it."""
     payload: dict[str, Any] | None = None
     if read.payload is not None:
         items = [item_type.model_validate(item) for item in read.payload.items]
@@ -142,13 +157,13 @@ def serialize_list_read(
             page_model = CoveredPagePayload[item_type]  # type: ignore[valid-type]
             since, until = read.payload.covers
             extra = {"covers": CoversPayload(since=since, until=until)}
-        payload = page_model(
+        payload = _said(page_model(
             items=items,
             order=read.payload.order,
             next_cursor=read.payload.next_cursor,
             complete=read.payload.complete,
             **extra,
-        ).model_dump(mode="json")
+        ), outside)
     return http_status_for(read.outcome), serialize_read_envelope(
         read, payload=payload, trace_id=trace_id,
     )
@@ -158,11 +173,12 @@ def serialize_item_read(
     read: Read[ItemT],
     *,
     item_type: type[ItemT],
-    trace_id: str | None,
+    trace_id: str | None, outside: Mask | None = None,
 ) -> tuple[int, dict[str, Any]]:
-    """Validate and serialize a one-item read into `(status, json_body)`."""
+    """Validate and serialize a one-item read into `(status, json_body)`; with `outside`, as an
+    MCP client is told it."""
     payload = (
-        item_type.model_validate(read.payload).model_dump(mode="json")
+        _said(item_type.model_validate(read.payload), outside)
         if read.payload is not None
         else None
     )

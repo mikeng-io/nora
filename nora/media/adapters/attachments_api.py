@@ -10,8 +10,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    PEOPLE,
+    PEOPLE_AND_MCP,
+    ByCaller,
     Caller,
-    CallerKind,
     ContractName,
     Page,
     Read,
@@ -19,7 +21,7 @@ from nora.domain.api import (
 )
 from nora.media.app.attachments import AttachmentReads, ShownFile
 from nora.media.domain.attachments import SERVED_TYPES, decode_blob
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, PersonRef, RoomRef, open_to_mcp
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
@@ -36,6 +38,7 @@ ATTACHMENTS_DESCRIPTION = (
 )
 
 
+@open_to_mcp("unit", "room")
 class AttachmentListParams(BaseModel):
     """Typed query parameters for `GET /v1/files/attachments`: one unit, and one room of it."""
 
@@ -43,7 +46,7 @@ class AttachmentListParams(BaseModel):
 
     unit: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)]
     room: Annotated[str, Field(min_length=1, max_length=_ID_MAX_LENGTH)] | None = Field(
-        None, description="A room's id, as `GET /v1/management/rooms` gives it.")
+        None, description="A room's id, as the list of rooms gives it.")
 
     @field_validator("unit", "room")
     @classmethod
@@ -53,6 +56,7 @@ class AttachmentListParams(BaseModel):
         return value
 
 
+@open_to_mcp("kind", "room")
 class RoomSource(BaseModel):
     """The group room a file was sent in."""
 
@@ -66,6 +70,7 @@ class DirectSource(BaseModel):
     kind: Literal["direct"]
 
 
+@open_to_mcp("media_type", "size")
 class AttachmentBlob(BaseModel):
     """The file's bytes. A shared room's is a download, `application/octet-stream` unless its bytes
     prove a type no browser runs, and not sent when it is a picture or a video. A direct room's is
@@ -79,6 +84,7 @@ class AttachmentBlob(BaseModel):
     size: int
 
 
+@open_to_mcp("id", "name", "sent_at", "sent_by", "source", "blob")
 class AttachmentItem(BaseModel):
     """One file somebody sent."""
 
@@ -108,12 +114,13 @@ def _to_item(shown: ShownFile) -> AttachmentItem:
 
 def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]:
     """Declare the `files` contract's `attachments` collection."""
+    readers = ByCaller(reads, reads.for_outside())
 
     async def _list(request: ReadRequest) -> Read[Page[AttachmentItem]]:
         params = request.params
         if not isinstance(params, AttachmentListParams):
             raise TypeError("list_attachments requires AttachmentListParams")
-        found = await reads.list_files(
+        found = await readers(request.caller).list_files(
             request.caller.require_person_id("the files people sent"),
             unit=params.unit, room=params.room, cursor=request.cursor,
             limit=request.limit if request.limit is not None else DEFAULT_PAGE_LIMIT,
@@ -123,7 +130,7 @@ def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]
     async def _item(request: ReadRequest) -> Read[AttachmentItem]:
         if request.item_id is None:
             raise TypeError("get_attachment requires an item id")
-        found = await reads.get_file(
+        found = await readers(request.caller).get_file(
             request.caller.require_person_id("the files people sent"), request.item_id,
         )
         return found.map(_to_item)
@@ -134,7 +141,7 @@ def attachments_route(reads: AttachmentReads) -> CollectionRoute[AttachmentItem]
         stable_name="attachments",
         summary="List the files people sent in a unit, pictures and videos aside.",
         item_type=AttachmentItem,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         list_handler=_list,
         item_handler=_item,
         query_type=AttachmentListParams,
@@ -160,7 +167,8 @@ def attachment_blob_route(reads: AttachmentReads) -> BlobRoute:
     return BlobRoute(
         contract=ContractName.FILES,
         stable_name="attachment_blobs",
-        callers=frozenset({CallerKind.PERSON}),
+        # What a file says of itself is still in it, so an MCP client is sent none.
+        callers=PEOPLE,
         media_types=SERVED_TYPES,
         handler=_get,
     )
