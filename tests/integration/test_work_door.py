@@ -12,6 +12,7 @@ from collections import Counter
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
@@ -312,16 +313,22 @@ async def test_it_refuses_settings_that_nobody_there_would_carry_a_change_of_out
             pass
 
 
+#: What a read asks for that answers nothing without it.
+ASKED_WITH = {"/v1/management/usage": {"days": "14"}, "/v1/graph/lessons": {"unit": UNIT}}
+
+
 async def test_no_read_of_the_private_door_leaves_anything_running(make, monkeypatch):
     monkeypatch.setenv(OPERATOR_TOKEN_ENV, "generated-operator-token")
     async with make().door() as door:
-        paths = [route.resource.canonical.replace("{id}", "unknown")
+        paths = [route.resource.canonical.replace("{id}", str(uuid4()))
                  for route in door.process.private.app.router.routes() if route.method == "GET"]
         before = asyncio.all_tasks()
         for path in paths:
-            async with door.http.get(f"{door.private_url}{path}", headers={
+            asked = ASKED_WITH.get(path, {})
+            async with door.http.get(f"{door.private_url}{path}", params=asked, headers={
                     "Authorization": "Bearer generated-operator-token"}) as resp:
                 # No queue inspector runs on the work door: unavailable, never empty.
                 expected = {503} if path.startswith("/v1/system/queues") else {200, 404}
                 assert resp.status in expected, (path, await resp.text())
-        assert "/v1/contract" in paths and _tasks_beside(before) == Counter()
+                assert not asked or (await resp.json())["outcome"] == "ok", path
+        assert {"/v1/contract", *ASKED_WITH} <= set(paths) and _tasks_beside(before) == Counter()
