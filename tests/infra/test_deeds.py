@@ -155,6 +155,7 @@ def _send_deps(deliverer: SimpleNamespace) -> SimpleNamespace:
         blob_store=None,
         cards=None,
         _in_library=lambda _handle: False,
+        clearance=None,  # asked for a picture alone
         gif_candidates={},
         gif_query=[""],
         content_checks=False,
