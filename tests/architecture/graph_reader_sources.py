@@ -131,7 +131,8 @@ def _scan_revision(revision: str) -> Counter[Site]:
 
 def git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603 — fixed Git subcommands over resolved commits.
-        ["git", *args], cwd=root, capture_output=True, text=True, timeout=10,
+        # A machine with the light checkout downloads an old file's text here.
+        ["git", *args], cwd=root, capture_output=True, text=True, timeout=30,
     )
 
 

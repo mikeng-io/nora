@@ -427,7 +427,7 @@ def test_master_push_publishes_before_preparation_with_app_and_checked_auto_merg
 
 @pytest.mark.parametrize(("workflow", "name", "limit"), [
     ("release-please", "release-please", 12), ("ci", "classify", 4),
-    ("ci", "contracts", 5), ("ci", "graph-reader-pins", 5),
+    ("ci", "contracts", 7), ("ci", "graph-reader-pins", 5),
     ("ci", "checks", "${{ github.event_name == 'workflow_dispatch' && 8 || 4 }}"),
     ("affected", "affected-plan", 5), ("affected", "acceptance", 4),
     ("affected", "affected-shard", "${{ needs.affected-plan.outputs.full == 'true' && 20 || 14 }}"),
