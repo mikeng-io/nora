@@ -108,6 +108,8 @@ class QuietLooks:
         finally:
             del self.running[room]
             await runner._slots.release_and_dispatch(room)
+        if hold.lost and not hold.spoke:
+            raise HoldLost
         return ("done" if ended in ("message_send", "silent") else "intentional_skip"), ended
 
 

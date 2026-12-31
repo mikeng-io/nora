@@ -14,11 +14,11 @@ from evals.runner_cli import _offline_reflection_stub
 from nora.app.bridge_queue import WorkRunner
 from nora.app.quiet_look import QuietLooks
 from nora.domain.engagement import QUIET_LOOK
-from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT
+from nora.infra.sql.cognitive_graph_schema import GRAPH_DEED, NORA_PASS_OUTPUT
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
 from nora.subject.story_quiet import QuietRooms
-from tests.integration.subject.eval_runner_support import evidence_run
+from tests.integration.subject.eval_runner_support import GeneratedModel, evidence_run
 from tests.integration.subject.test_story_play import _cases, _runner, _shown
 from tests.integration.subject.test_story_play import _credentials as _credentials
 from tests.integration.subject.test_story_play import empty as empty
@@ -50,7 +50,7 @@ async def test_a_quiet_room_of_a_story_is_looked_at_when_the_story_says_so(
         async with engine.connect() as conn:
             work, trace = BRIDGE_WORK.c, TAG_TRACE.c
             rows = (await conn.execute(sa.select(work.payload, work.state, work.result).where(
-                work.payload["occasion"].as_string() == QUIET_LOOK).order_by(work.id))).all()
+                work.kind == QUIET_LOOK).order_by(work.id))).all()
             began = list(await conn.scalars(sa.select(trace.started_at).where(
                 trace.occasion == QUIET_LOOK)))
     finally:
@@ -59,7 +59,7 @@ async def test_a_quiet_room_of_a_story_is_looked_at_when_the_story_says_so(
         assert (looks, rows, began) == ([], [], [])
         return
     assert looks and "lunch at the pier?" in _shown(looks[0])
-    ran = [row for row in rows if "disposition" in (row.result or {})]
+    ran = [row for row in rows if row.result["disposition"] == "silent"]
     assert [row.payload["message"]["body"] for row in ran] == ["yes, one o'clock"]
     assert len(rows) == 3 and {row.state for row in rows} == {"done", "intentional_skip"}
     assert len(began) == 1
@@ -84,7 +84,7 @@ async def test_a_slow_queue_makes_no_look_late_and_loses_none(
         async with self._engine.connect() as conn:
             waits.extend(await conn.scalars(sa.select(
                 BRIDGE_WORK.c.due_at > sa.func.now() + sa.text("interval '1 year'")).where(
-                    BRIDGE_WORK.c.payload["occasion"].as_string() == QUIET_LOOK,
+                    BRIDGE_WORK.c.kind == QUIET_LOOK,
                     BRIDGE_WORK.c.state == "pending")))
         return look
 
@@ -127,7 +127,9 @@ async def test_a_part_that_ends_before_its_looks_have_is_an_error(
         return None
 
     async def only_marks(self, look):
-        self._taken.add(look.work)
+        async with self._engine.begin() as conn:
+            await conn.execute(sa.update(BRIDGE_WORK).where(
+                BRIDGE_WORK.c.id == look.work).values(state="running"))
 
     if fault == "not taken":
         monkeypatch.setattr(QuietRooms, "next", nothing)
@@ -139,7 +141,7 @@ async def test_a_part_that_ends_before_its_looks_have_is_an_error(
                      example_config_path, **{"engagement.queue.look_when_quiet": True})
     with evidence_run(tmp_path):
         trial = await runner.run(lived)
-    assert trial.verdict == ERROR and "looks at quiet rooms never ended" in str(trial.error)
+    assert trial.verdict == ERROR and "looks at quiet rooms were never ended" in str(trial.error)
 
 
 async def test_a_look_that_the_real_clock_opened_is_an_error(
@@ -202,3 +204,44 @@ async def test_what_a_look_wrote_and_did_not_send_is_told_to_the_next_as_why_it_
     [later] = [text for text in shown if "Nobody has called you" in text and "here now" in text]
     assert "Silent because “Nothing to write.” At 2026-11-20T10:02" in later
     assert "Decision expression. Nothing to write. At 2026-11-20T10:02" not in later
+
+
+async def test_a_look_that_leaves_a_private_note_alone_has_ended(
+    empty, clean_pg_url, tmp_path, example_config_path,
+):
+    """Through the real loop: the call ends the turn, and no words of code's own are its reason."""
+    note = "They are fine without me."
+    asked = []
+
+    async def model(request):
+        body = await request.json()
+        if "Nobody has called you" in _shown(body):
+            asked.append(body)
+            leaves = GeneratedModel(first_tool=("message_send", {"handoff_note": note}))
+            return await leaves(request)
+        return await _offline_reflection_stub(request)
+
+    story, (lived, _) = _cases(tmp_path, events=_talk)
+    runner = _runner(tmp_path, story, clean_pg_url, empty, model, example_config_path,
+                     **{"engagement.queue.look_when_quiet": True})
+    with evidence_run(tmp_path):
+        trial = await runner.run(lived)
+    assert trial.verdict == PASS, trial.error
+    engine = create_sql_engine(str(sa.make_url(clean_pg_url).set(
+        database=checkpoint_database(lived.stimuli[-1].checkpoint),
+    ).render_as_string(hide_password=False)))
+    out = NORA_PASS_OUTPUT.c
+    try:
+        async with engine.connect() as conn:
+            kept = {(row.output_kind, (row.content or {}).get("text"), row.silence_reason)
+                    for row in await conn.execute(sa.select(
+                        out.output_kind, out.content, out.silence_reason).where(
+                            out.occasion == "proactive",
+                            out.output_kind.in_(("handoff_note", "expression", "silence"))))}
+            ended = set(await conn.scalars(sa.select(GRAPH_DEED.c.outcome).where(
+                GRAPH_DEED.c.occasion == "proactive")))
+    finally:
+        await engine.dispose()
+    assert len(asked) == 2, "one call to the model for each look"
+    assert kept == {("handoff_note", note, None), ("silence", None, None)}
+    assert ended == {"silent"}, "a note that nobody got is no answer"
