@@ -22,6 +22,7 @@ documents link to that document; they never restate it.
 | guide | Nora explained for people | derived from design; defines nothing | `docs/guide/` |
 | operations | how Nora is run: hosts, deployment, configuration, observation, backup, restore, incidents | source of operating procedure | `docs/operations/` |
 | engineering | how a change to Nora is made and checked: conventions, code standards, orchestration, review, testing, evaluation, lessons, documents | source of engineering process | `docs/engineering/` |
+| research | what Nora is used to find out, and what was found | source of findings; defines nothing about how she works | `docs/research/` |
 | instruction | what an agent loads | source of agent procedure | `AGENTS.md`, `.agents/` |
 | runtime | what Nora herself reads | product code | `nora/doctrine/`, `nora/skills/` |
 | log | what happened and when | record | git, PRs, `CHANGELOG.md` (generated), work issues, GitHub Project, GitHub Issues |
@@ -43,7 +44,7 @@ describes only its own directory and links design and operations for everything 
   "why".
 - **No logs in the tree.** A dated file, a review record, an audit or a status report goes to its
   issue or PR.
-- **Present tense, no history**, in design, decision, guide, operations, engineering and instruction.
+- **Present tense, no history**, in design, decision, guide, operations, engineering, research and instruction.
   There are no dates, no "amended", no "was X, now Y", and no superseded or deprecated banners. Git
   and the ADRs hold the history. The one retained exception is
   [Conventions rationale](conventions-rationale.md), the historical reasoning behind the current
