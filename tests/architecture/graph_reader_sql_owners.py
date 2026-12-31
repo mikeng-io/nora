@@ -418,6 +418,13 @@ WRITE_SQL_OWNERS = {
     ("nora.subject.window_run", "_proactive_state"),
     ("nora.subject.window_run", "_recorded_wakes"),
     ("nora.subject.window_run", "owning_wake_passes"),
+    # Which of the unit's claims never closed: claimant, state and pass id alone.
+    ("nora.subject.window_run", "left_undone"),
+} | {
+    # An invented story's own trial, which began in an empty database: what stands there is held
+    # against the story, and what Nora did goes into the run's evidence. No row goes to a model.
+    ("nora.subject.story_readback", name)
+    for name in ("require_as_played", "require_nothing_later", "what_she_did", "_rows")
 } | {
     # Recognition's inputs: which social items a unit still holds bytes for, whether a person may
     # be named in one, and which sightings to hide or end. No row goes to a model.

@@ -154,7 +154,7 @@ class StoryPlayer:
             embed._units = lambda: (subject.unit,)
         self._answering: set[asyncio.Task[None]] = set()
         self._tally = _Tally()
-        self._folds: dict[int, int] = {}
+        self._folds: list[int] = []
 
     async def play(self, until: datetime) -> Lived:
         since = self._clock()
@@ -283,7 +283,8 @@ class StoryPlayer:
 
     async def _fold(self, at_ms: int) -> None:
         with self._tally.timed("places"):
-            self._folds[at_ms] = await given(self._whereabouts).fold()
+            await given(self._whereabouts).fold(at_ms)
+        self._folds.append(at_ms)
         self._tally.folds += 1
 
     async def _analyze(self) -> None:

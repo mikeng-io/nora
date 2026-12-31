@@ -241,8 +241,8 @@ def _nobody_is_seen_once(monkeypatch):
     monkeypatch.setattr(Phones, "read_circle", read)
 
 
-async def _folds_nothing(self):
-    return await self._analytics.runner.projection_time()
+async def _folds_nothing(self, at_ms):
+    return None
 
 
 def _skips_the_last_fold(monkeypatch):

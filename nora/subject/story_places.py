@@ -6,7 +6,7 @@ from __future__ import annotations
 import hashlib
 import math
 from bisect import bisect_right
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
@@ -159,22 +159,21 @@ class Whereabouts:
         if read.status is not ReadStatus.OK:
             raise EvidenceError("story: the collector did not keep a position")
 
-    async def fold(self) -> int:
-        """One tick of the analytics process, and the time it folded up to; a person it could not
-        fold stops the story."""
-        runner = self._analytics.runner
-        if runner is None or (through_ms := await runner.projection_time()) is None:
-            raise EvidenceError("story: the analytics have nothing to fold")
-        build_id = await runner.ensure_build(through_ms=through_ms)
-        report = await runner.run(build_id=build_id, through_ms=through_ms)
+    async def fold(self, at_ms: int) -> None:
+        """One tick of the analytics process; a person it could not fold stops the story."""
+        # A running Nora's platforms say each minute that they are up. A story's do not, so here a
+        # quiet room would hold everybody's stays back.
+        if (runner := self._analytics.runner) is None:
+            raise EvidenceError("story: the subject has no analytics")
+        build_id = await runner.ensure_build(through_ms=at_ms)
+        report = await runner.run(build_id=build_id, through_ms=at_ms)
         if report.failed:
             raise EvidenceError("story: the analytics could not fold everybody")
-        return through_ms
 
-    async def require_kept(self, since_ms: int, until_ms: int, folds: Mapping[int, int]) -> None:
+    async def require_kept(self, since_ms: int, until_ms: int, folds: Sequence[int]) -> None:
         """Every position the phones told before `until_ms` stands in the database, with who was
-        reachable and who was not. `folds`: by when it was due, how far each fold of the part got;
-        none is missing, and what is kept reaches as far as the last."""
+        reachable and who was not. `folds`: when each fold of the part ran; none that was due is
+        missing, and what is kept reaches as far as the last."""
         at_ms = self._looks.between(self._looks.at_ms, -1, until_ms - 1)
         told = [(member.life360_id, look, member) for look in at_ms
                 for member in self._phones.members(look)]
@@ -196,5 +195,5 @@ class Whereabouts:
             folded = await conn.scalar(sa.select(b.through_ms).where(b.status == "current"))
         if kept != fixes or known != states:
             raise EvidenceError("story: the positions on record are not those the phones told")
-        if tuple(folds) != tuple(due) or (due and (folded is None or folded < folds[due[-1]])):
+        if tuple(folds) != tuple(due) or (due and (folded is None or folded < due[-1])):
             raise EvidenceError("story: the positions were not folded")
