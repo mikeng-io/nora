@@ -17,22 +17,13 @@ import stat
 import sys
 import tempfile
 import time
-import urllib.error
 import urllib.parse
-import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, TextIO
 
-from .api import (
-    DEFAULT_TIMEOUT_SECONDS,
-    EXIT_NOT_SIGNED_IN,
-    EXIT_OK,
-    EXIT_UNAVAILABLE,
-    EXIT_WRONG_USE,
-    _NoRedirectHandler,
-    _validated_origin,
-)
+from .exits import EXIT_NOT_SIGNED_IN, EXIT_OK, EXIT_UNAVAILABLE, EXIT_WRONG_USE
+from .transport import DEFAULT_TIMEOUT_SECONDS, exchange, validated_origin
 
 SIGN_IN_DIR_ENV = "NORA_SIGN_IN_DIR"
 RESOURCE_METADATA_PATH = "/.well-known/oauth-protected-resource"
@@ -50,34 +41,10 @@ def _call(
     json_body: Any = None, token: str | None = None,
     timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> Answer:
-    """One HTTP exchange: no redirect is followed and no ambient proxy is used."""
-    if not url.startswith(("http://", "https://")):
-        return None, None, "unsupported scheme"
-    headers = {"Accept": "application/json"}
-    data: bytes | None = None
-    if form is not None:
-        data = urllib.parse.urlencode(form).encode()
-        headers["Content-Type"] = "application/x-www-form-urlencoded"
-    elif json_body is not None:
-        data = json.dumps(json_body).encode()
-        headers["Content-Type"] = "application/json"
-    if token is not None:
-        headers["Authorization"] = f"Bearer {token}"
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), _NoRedirectHandler())
-    req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310
-    try:
-        with opener.open(req, timeout=timeout_seconds) as resp:
-            status, raw = resp.status, resp.read()
-    except urllib.error.HTTPError as exc:
-        status, raw = exc.code, exc.read()
-    except (urllib.error.URLError, TimeoutError, OSError) as exc:
-        return None, None, str(getattr(exc, "reason", exc))
-    if not raw.strip():
-        return status, None, None
-    try:
-        return status, json.loads(raw), None
-    except (json.JSONDecodeError, UnicodeDecodeError):
-        return status, None, "non-JSON response"
+    """One exchange with the server or its issuer, as `(status, body, why)`."""
+    reply = exchange(method, url, form=form, json_body=json_body, token=token,
+                     timeout_seconds=timeout_seconds)
+    return reply.status, reply.body, reply.why
 
 
 def sign_in_dir() -> Path:
@@ -89,7 +56,7 @@ def sign_in_dir() -> Path:
 
 
 def _origin(server: str) -> str | None:
-    found = _validated_origin(server)
+    found = validated_origin(server)
     return None if found is None else f"{found[0]}://{found[1]}"
 
 
@@ -128,6 +95,31 @@ def _locked(origin: str) -> Iterator[None]:
         yield
     finally:
         os.close(fd)
+
+
+def _name_of(origin: str, record: dict[str, Any]) -> str:
+    """What a sign-in is kept as: the name given at login, else its server's own host."""
+    name = record.get("instance")
+    return name if isinstance(name, str) and name else urllib.parse.urlsplit(origin).netloc
+
+
+def kept_sign_ins() -> dict[str, str]:
+    """The server of each sign-in this device keeps, by the name it is kept under."""
+    found: dict[str, str] = {}
+    try:
+        paths = sorted(sign_in_dir().glob("*.json"))
+    except OSError:  # a folder this user cannot read holds no sign-in of theirs
+        return found
+    for path in paths:
+        try:
+            record = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        server = record.get("server") if isinstance(record, dict) else None
+        # Only the file of that very server speaks for it; whether it may be used is asked later.
+        if isinstance(server, str) and _origin(server) == server and _file_for(server) == path:
+            found.setdefault(_name_of(server, record), server)
+    return found
 
 
 def _load(origin: str) -> tuple[dict[str, Any] | None, str | None]:
@@ -191,18 +183,24 @@ def _wait_for_token(
 
 
 def run_login(
-    *, server: str, timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
+    *, server: str, instance: str | None = None,
+    timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
     stderr: TextIO | None = None, sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> int:
-    """Sign this device in to `server`, approved by the person in their browser."""
+    """Sign this device in to `server`, approved by the person in their browser, and keep the
+    sign-in under the name `instance`, or the server's host where none is given."""
     err = sys.stderr if stderr is None else stderr
     origin = _origin(server)
     if origin is None:
-        err.write(f"wrong use: invalid server address {server!r}; pass https://host\n")
+        err.write("wrong use: invalid server address; pass https://host\n")
         return EXIT_WRONG_USE
     if _file_for(origin).exists():
         err.write(f"wrong use: already signed in to {origin}; run 'nora logout {origin}' first\n")
+        return EXIT_WRONG_USE
+    name = _name_of(origin, {"instance": instance})
+    if name in (kept := kept_sign_ins()):
+        err.write(f"wrong use: {name!r} is the sign-in at {kept[name]}; give another --instance\n")
         return EXIT_WRONG_USE
     meta, missing = _discover(origin, timeout_seconds)
     if meta is None:
@@ -216,7 +214,8 @@ def run_login(
         err.write(f"unavailable: {origin} did not register this device ({why or status})\n")
         return EXIT_UNAVAILABLE
     record: dict[str, Any] = {
-        "server": origin, "resource": meta["resource"], "token_endpoint": meta["token_endpoint"],
+        "server": origin, "instance": name, "resource": meta["resource"],
+        "token_endpoint": meta["token_endpoint"],
         "client_id": client["client_id"],
         "registration_client_uri": client.get("registration_client_uri"),
         "registration_access_token": client.get("registration_access_token")}
@@ -236,7 +235,7 @@ def run_login(
         err.write(f"not signed in: {failed}\n")
         return EXIT_NOT_SIGNED_IN
     _save(origin, {**record, **_token_fields(tokens)})
-    err.write(f"signed in to {origin}\n")
+    err.write(f"signed in to {origin}, kept as {name!r}\n")
     return EXIT_OK
 
 
@@ -304,7 +303,7 @@ def run_logout(
     err = sys.stderr if stderr is None else stderr
     origin = _origin(server)
     if origin is None:
-        err.write(f"wrong use: invalid server address {server!r}; pass https://host\n")
+        err.write("wrong use: invalid server address; pass https://host\n")
         return EXIT_WRONG_USE
     path = _file_for(origin)
     if not path.exists():
@@ -354,6 +353,9 @@ def add_sign_in_subcommands(
     login_cmd = subparsers.add_parser(
         "login", parents=[parent], help="sign this device in to a Nora, approved in your browser")
     login_cmd.add_argument("server", help="the Nora's address, for example https://nora.example")
+    login_cmd.add_argument(
+        "--instance", default=None,
+        help="the name to keep this sign-in under (default: the server's host)")
     login_cmd.set_defaults(func=login)
     logout_cmd = subparsers.add_parser(
         "logout", parents=[parent], help="end this device's sign-in at a Nora")
