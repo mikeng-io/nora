@@ -2,103 +2,58 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Collection, Sequence
+from typing import Protocol
 
 from nora.domain.access_contract import (
-    PARENT_KINDS,
     Question,
     ResourceAddress,
-    ResourceKind,
     ResourceRegistry,
     Statement,
-    authored,
     evaluate,
-    refusal,
     resolve_question,
 )
-from nora.domain.access_contract import (
-    Verdict as ContractVerdict,
-)
-from nora.domain.managed import (
-    CheckResult,
-    Outcome,
-    allowed,
-    check_denied,
-    check_unavailable,
-    complete,
-    denied,
-    unavailable,
-)
+from nora.domain.access_contract import Verdict as ContractVerdict
+from nora.domain.managed import CheckResult, allowed, check_denied, check_unavailable
+from nora.testing.statement_record import FakeStatementRecord
+
+
+class _Record(Protocol):
+    async def all_statements(self) -> Collection[Statement]: ...
 
 
 class FakeGrantStore:
-    """Contract-bound in-memory `GrantStore` with switchable outages and write tracking."""
+    """Contract-bound `GrantStore` over any statement record, with a switchable outage."""
 
-    def __init__(self) -> None:
-        self._statements: frozenset[Statement] = frozenset()
-        self._containment: frozenset[tuple[ResourceAddress, ResourceAddress]] = frozenset()
+    def __init__(self, statements: _Record) -> None:
+        self.statements = statements
         self.down: bool = False
-        self.write_count: int = 0
-        self.foreign_present: bool = False
 
     async def ask(
         self,
         questions: Sequence[Question],
         registry: ResourceRegistry,
     ) -> tuple[CheckResult, ...]:
-        if not questions:
-            return ()
-        results: list[CheckResult] = []
-        for question in questions:
-            if resolve_question(question, registry) is None:
-                results.append(check_denied())
-                continue
-            if self.down:
-                results.append(check_unavailable("store-down"))
-                continue
-            verdict = evaluate(question, self._statements, registry)
-            results.append(allowed() if verdict is ContractVerdict.ALLOWED else check_denied())
-        return tuple(results)
+        asked = [one for one in questions if resolve_question(one, registry) is not None]
+        if not asked:
+            return tuple(check_denied() for _ in questions)
+        held = () if self.down else await self.statements.all_statements()
+        return tuple(
+            check_denied() if one not in asked
+            else check_unavailable("store-down") if self.down
+            else allowed() if evaluate(one, held, registry) is ContractVerdict.ALLOWED
+            else check_denied()
+            for one in questions)
 
-    async def rebuild(
-        self,
-        registry: ResourceRegistry,
-        statements: Iterable[Statement],
-    ) -> Outcome:
-        held_statements = tuple(statements)
-        for statement in held_statements:
-            reason = refusal(statement, registry)
-            if reason is not None:
-                return denied(reason.value)
-        if self.down:
-            return unavailable("store-down")
-        desired_containment = frozenset(
-            (resource.address, resource.parent)
-            for resource in registry.registered()
-            if resource.address.kind is not ResourceKind.DIRECT_ROOM
-            and resource.parent is not None
-            and resource.parent.kind in PARENT_KINDS[resource.address.kind]
-            and registry.lookup(resource.parent) is not None
-        )
-        desired_statements = frozenset(
-            Statement(
-                subject=statement.subject,
-                action=statement.action,
-                resource=statement.resource,
-                effect=statement.effect,
-                source=authored(),
-            )
-            for statement in held_statements
-            if (held := registry.lookup(statement.resource)) is not None and not held.retired
-        )
-        if (
-            not self.foreign_present
-            and desired_containment == self._containment
-            and desired_statements == self._statements
-        ):
-            return complete()
-        self._containment = desired_containment
-        self._statements = desired_statements
-        self.foreign_present = False
-        self.write_count += 1
-        return complete()
+
+def fake_access() -> tuple[FakeStatementRecord, FakeGrantStore]:
+    """An empty statement record, and the grant store that answers from it."""
+    statements = FakeStatementRecord()
+    return statements, FakeGrantStore(statements)
+
+
+def taken_back(grants: FakeGrantStore, place: ResourceAddress) -> None:
+    """Every statement on `place` goes at once, as another process would have it."""
+    assert isinstance(grants.statements, FakeStatementRecord)
+    grants.statements.statements = {
+        one for one in grants.statements.statements if one.resource != place}

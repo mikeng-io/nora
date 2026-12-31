@@ -108,21 +108,19 @@ async def _register_signal(
     return acct_id
 
 
-async def _publish(
+async def _give(
     statements: FakeStatementRecord,
-    authority: AuthorityService,
     *add: Statement,
 ) -> None:
     out = await statements.change(add=add, operation_id=f"op-{uuid4().hex[:8]}")
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str], tuple[str, str]]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
 
     room_a = ("signal", "sig-conv-alpha")
     room_b = ("signal", "sig-conv-beta")
@@ -168,9 +166,8 @@ async def _seed_two_people_world() -> tuple[Any, str, str, str, tuple[str, str],
         )
     _mint(sessions, token=TOKEN_A, person_id="alice")
     _mint(sessions, token=TOKEN_B, person_id="bob")
-    await _publish(
+    await _give(
         statements,
-        authority,
         Statement(
             Identity("alice"), Action.VIEW,
             ResourceAddress(ResourceKind.GROUP_ROOM, "signal/sig-conv-alpha"),
@@ -402,13 +399,13 @@ async def test_merge_or_suspension_during_rooms_read_is_unavailable_and_disclose
         },
         units={"family"},
     )
-    grants = _SuspendOnAsk()
+    grants = _SuspendOnAsk(statements)
     authority = AuthorityService(bindings, statements, grants, topology)
     for pid, phone in (("alice", "+15550106001"), ("bob", "+15550106002")):
         await _register_signal(bindings, person_id=pid, phone=phone)
     _mint(sessions, token=TOKEN_A, person_id="alice")
-    await _publish(
-        statements, authority,
+    await _give(
+        statements,
         Statement(Identity("alice"), Action.VIEW, room_address(*room_a), Effect.ALLOW, authored()),
         Statement(Identity("bob"), Action.VIEW, room_address(*room_b), Effect.ALLOW, authored()),
     )
@@ -480,14 +477,13 @@ async def test_discovery_failure_makes_rooms_read_unavailable_and_empty_label_is
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     authority = AuthorityService(bindings, statements, grants, topology)
 
     await _register_signal(bindings, person_id="alice", phone="+15550103333", display_name="Alice")
     _mint(sessions, token=TOKEN_A, person_id="alice")
-    await _publish(
+    await _give(
         statements,
-        authority,
         Statement(
             Identity("alice"), Action.VIEW,
             room_address("signal", "sig-declared"), Effect.ALLOW, authored(),
@@ -585,7 +581,7 @@ async def _seed_planted_world(
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     authority = AuthorityService(bindings, statements, grants, topology)
 
     acct_id = str(uuid4())
@@ -606,9 +602,8 @@ async def _seed_planted_world(
         ),
     )
     _mint(sessions, token=TOKEN_A, person_id="alice")
-    await _publish(
+    await _give(
         statements,
-        authority,
         Statement(
             Identity("alice"), Action.VIEW,
             room_address("signal", planted_conv), Effect.ALLOW, authored(),
@@ -718,7 +713,7 @@ async def test_contract_document_matches_router_for_management_reads(
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={"signal/r1": ("family", False)},
         units={"family"},

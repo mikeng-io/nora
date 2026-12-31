@@ -176,6 +176,7 @@ class HostCall:
         self._unmarked: tuple[int, bytes, float] | None = None
         self._late: set[asyncio.Task[None]] = set()
         self._times_off = 0
+        self._camera = False
         #: How long each marked picture waited for its marks, in seconds, and how many went plain.
         self.marked_after: list[float] = []
         self.plain = 0
@@ -245,6 +246,7 @@ class HostCall:
                     await self._pictured(told)
                 case CameraOff():
                     self._times_off += 1
+                    self._camera = False
                     self._view, self._unmarked = "(camera) The camera is off.", None
                     if self._knows_faces:
                         await self._held.tell(Unseen())
@@ -272,6 +274,7 @@ class HostCall:
             jpeg = base64.b64decode(picture.jpeg, validate=True)
         except (binascii.Error, ValueError):
             return
+        self._camera = True
         if not self._knows_faces:
             await self._speech.see(jpeg)
             return
@@ -428,7 +431,8 @@ class HostCall:
             self._theirs = _Theirs(self._id("p"))
         self._theirs.text = (self._theirs.text + words)[:_LINE_CHARS]
         if self._theirs.text.strip():
-            await self._held.tell(Said(line=self._theirs.id, by="person", text=self._theirs.text))
+            await self._held.tell(Said(
+                line=self._theirs.id, by="person", text=self._theirs.text, camera=self._camera))
             await self._page.say(Line(
                 id=self._theirs.id, by="person", text=self._theirs.text, state="open"))
 
@@ -447,7 +451,8 @@ class HostCall:
         line = await self._hers()
         if (line.text + words).strip() and len(line.text) + len(words) <= _LINE_CHARS:
             line.say(words)
-            await self._held.tell(Said(line=line.id, by="nora", text=line.text))
+            await self._held.tell(Said(
+                line=line.id, by="nora", text=line.text, camera=self._camera))
 
     async def _let_play(self, line: HerLine) -> None:
         now, goes_on = self._clock(), line.played > 0

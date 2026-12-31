@@ -69,11 +69,11 @@ def _addr(room: tuple[str, str]) -> ResourceAddress:
 
 
 class _SlowGrants(FakeGrantStore):
-    """Keto that answers only after `delay` seconds of the injected clock; while `late` holds
+    """A store that answers only after `delay` seconds of the injected clock; while `late` holds
     waits, each question is answered when asked but returned only after the next of them."""
 
     def __init__(self, clock: ManualClock) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.clock = clock
         self.delay = 0.0
         self.late: list[float] = []
@@ -123,7 +123,8 @@ async def _world() -> World:
         rooms={scope.id: ("family", room == ROOM_OPEN) for room, scope in scopes.items()},
         units={"family"},
     )
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), _SlowGrants(clock)
+    bindings, grants = FakeBindingStore(), _SlowGrants(clock)
+    statements = grants.statements
     authority = AuthorityService(bindings, statements, grants, topology)
     sessions = FakeSessionAuthority()
     for person in ("alice", "bob"):
@@ -140,7 +141,6 @@ async def _world() -> World:
     ), operation_id="seed")).status is OutcomeStatus.COMPLETE
     assert (await statements.change(release=(left,), operation_id="alice-leaves")).status \
         is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     named = functools.partial(named_viewable_rooms, topology=topology, authority=authority)
     assert await named("alice") == frozenset({ROOM_A})  # the rule, read from the real code
     hub = ChangeHub({ContractName.FILES: DocumentChangeAudience(named)}, TIMINGS, clock)
@@ -182,14 +182,14 @@ class _SlowNobody:
         return NamedRoomsView(frozenset())
 
 
-async def _run(*, keto: str, writes: list[tuple[float, Change]], other: bool = False) -> World:
+async def _run(*, access: str, writes: list[tuple[float, Change]], other: bool = False) -> World:
     """One stream from 0 to past its life; `writes` are published at their times."""
     world = await _world()
     task = await _open(world)
     if other:
         world.hub.audiences[ContractName.GRAPH] = _SlowNobody(world.clock)
-    world.grants.delay = 2.0 if keto == "slow" else 0.0
-    world.grants.down = keto == "failing"
+    world.grants.delay = 2.0 if access == "slow" else 0.0
+    world.grants.down = access == "failing"
     for at, change in writes:
         await world.clock.advance_to(at)
         world.hub.received(change)
@@ -203,18 +203,18 @@ def _hidden(room: tuple[str, str], burst: bool) -> list[tuple[float, Change]]:
     return [(3.0 + i, document_change(room, WRITTEN_COLLECTIONS)) for i in range(count)]
 
 
-@pytest.mark.parametrize("keto", ["ok", "slow", "failing"])
+@pytest.mark.parametrize("access", ["ok", "slow", "failing"])
 @pytest.mark.parametrize("burst", [False, True])
 @pytest.mark.parametrize("room", [ROOM_B, ROOM_OPEN, ROOM_LEFT])
 async def test_a_change_the_person_may_not_see_leaves_the_frames_of_a_run_with_no_write(
-    room: tuple[str, str], burst: bool, keto: str,
+    room: tuple[str, str], burst: bool, access: str,
 ) -> None:
-    control = await _run(keto=keto, writes=[])
-    hidden = await _run(keto=keto, writes=_hidden(room, burst))
+    control = await _run(access=access, writes=[])
+    hidden = await _run(access=access, writes=_hidden(room, burst))
     assert hidden.frames == control.frames
     assert hidden.closed_at == control.closed_at
-    visible = await _run(keto=keto, writes=_hidden(ROOM_A, burst))  # the positive control
-    if keto != "failing":
+    visible = await _run(access=access, writes=_hidden(ROOM_A, burst))  # the positive control
+    if access != "failing":
         assert visible.frames != control.frames
 
 
@@ -231,18 +231,18 @@ def _sequence(order: str, hidden: Change) -> list[tuple[float, Change]]:
     return [(2.5 + 0.6 * i, VISIBLE if kind == "V" else hidden) for i, kind in enumerate(order)]
 
 
-@pytest.mark.parametrize("keto", ["ok", "slow", "failing"])
+@pytest.mark.parametrize("access", ["ok", "slow", "failing"])
 @pytest.mark.parametrize("order", list(ORDERS))
 @pytest.mark.parametrize("room", [ROOM_B, ROOM_OPEN, ROOM_LEFT])
 async def test_a_hidden_change_never_moves_a_visible_one(
-    room: tuple[str, str], order: str, keto: str,
+    room: tuple[str, str], order: str, access: str,
 ) -> None:
     writes = _sequence(ORDERS[order], document_change(room, WRITTEN_COLLECTIONS))
-    control = await _run(keto=keto, writes=[(at, c) for at, c in writes if c == VISIBLE])
-    mixed = await _run(keto=keto, writes=writes)
+    control = await _run(access=access, writes=[(at, c) for at, c in writes if c == VISIBLE])
+    mixed = await _run(access=access, writes=writes)
     assert mixed.frames == control.frames
     assert mixed.closed_at == control.closed_at
-    if keto != "failing":  # the positive control: the visible ones were sent
+    if access != "failing":  # the positive control: the visible ones were sent
         assert any(frame.startswith(b"data: ") for _, frame in control.frames)
 
 
@@ -250,9 +250,9 @@ async def test_a_hidden_change_never_moves_a_visible_one(
 async def test_a_hidden_change_of_another_contract_never_moves_a_visible_one(order: str) -> None:
     hidden = Change(ContractName.GRAPH, ("messages",), ("family",))
     writes = _sequence(ORDERS[order], hidden)
-    control = await _run(keto="ok", other=True,
+    control = await _run(access="ok", other=True,
                          writes=[(at, c) for at, c in writes if c == VISIBLE])
-    mixed = await _run(keto="ok", other=True, writes=writes)
+    mixed = await _run(access="ok", other=True, writes=writes)
     assert mixed.frames == control.frames and mixed.closed_at == control.closed_at
     assert any(frame.startswith(b"data: ") for _, frame in control.frames)
 
@@ -295,11 +295,12 @@ async def _kratos_down(world: World) -> None:
     world.sessions.down = True
 
 
-async def _keto_down(world: World) -> None:
+async def _access_down(world: World) -> None:
     world.grants.down = True
 
 
-@pytest.mark.parametrize("end", [_end_session, _suspend, _hold, _merged, _kratos_down, _keto_down])
+@pytest.mark.parametrize("end", [
+    _end_session, _suspend, _hold, _merged, _kratos_down, _access_down])
 async def test_an_ended_session_or_lost_access_closes_the_stream_at_the_next_fixed_check(
     end: Any,
 ) -> None:

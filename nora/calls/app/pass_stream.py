@@ -56,6 +56,8 @@ class Said(_Told):
     line: LineId
     by: Literal["person", "nora"]
     text: Annotated[str, StringConstraints(min_length=1, max_length=MAX_WORDS)]
+    camera: bool | None = Field(
+        None, description="Whether the camera was on when these words came; null for not known.")
 
 
 class HeardSoFar(_Told):

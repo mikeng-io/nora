@@ -1,13 +1,14 @@
 """`AuthorityService` against the in-memory `StatementRecord` and `GrantStore` fakes.
 
-Covers batched checks, whole-subject narrowing blocks (including `*anyone*`),
-live operator revalidation, journaled replay/reconcile, and source-owned roster holds.
+Covers batched checks, live operator revalidation, journaled replay/reconcile, and
+source-owned roster holds.
 """
 
 from __future__ import annotations
 
 import time
 from dataclasses import replace
+from types import MappingProxyType
 from uuid import uuid4
 
 from nora.domain.access_contract import (
@@ -23,14 +24,13 @@ from nora.domain.access_contract import (
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
-    AUTHORITY_BLOCKED,
     AccessQuestion,
     AccountState,
     ManagedAccount,
     ManagedPerson,
     MembershipState,
     OperationJournalState,
-    Outcome,
+    OperationRecord,
     OutcomeStatus,
     PersonLifecycle,
     Verdict,
@@ -49,7 +49,8 @@ from nora.domain.management import (
 )
 from nora.domain.resource_registry import INSTANCE, INSTANCE_SCOPE
 from nora.people.app.managed import AuthorityService
-from nora.testing.grant_store import FakeGrantStore
+from nora.people.app.managed_ops import _journaled
+from nora.testing.grant_store import FakeGrantStore, fake_access
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -66,26 +67,11 @@ OPERATOR = "person_op"
 MEMBER_ID = Identifier(platform="signal", kind="uuid", value="85290000101")
 
 
-class _RebuildFails(FakeGrantStore):
-    """A grant store that answers reads but refuses `rebuild` — the outage a
-    narrowing change meets between `record` and `publish`."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self.fail_rebuild = False
-
-    async def rebuild(self, registry, statements) -> Outcome:
-        if self.fail_rebuild:
-            return Outcome(OutcomeStatus.UNAVAILABLE, "down")
-        return await super().rebuild(registry, statements)
-
-
 def _service(
-    grants: FakeGrantStore | None = None, store: FakeBindingStore | None = None,
+    store: FakeBindingStore | None = None,
 ) -> tuple[FakeBindingStore, FakeStatementRecord, FakeGrantStore, AuthorityService]:
     store = store or FakeBindingStore()
-    statements = FakeStatementRecord()
-    grants = grants or FakeGrantStore()
+    statements, grants = fake_access()
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False), SPACE_ROOM.id: (UNIT.id, False)},
         units={UNIT.id},
@@ -137,6 +123,16 @@ def _op(
     )
 
 
+async def left_open(store: FakeBindingStore, op: Operation, *done: str) -> OperationRecord:
+    """The journal of `op` as a release that wrote step by step left it, with only `done` done."""
+    steps = {step: "done" if step in done else "pending"
+             for step in ("record", "binding", "publish")}
+    record = replace(_journaled(op, ()), state=OperationJournalState.INCOMPLETE,
+                     steps=MappingProxyType(steps))
+    await store.record_operation(record)
+    return record
+
+
 async def _seed(
     statements: FakeStatementRecord,
     svc: AuthorityService,
@@ -145,7 +141,6 @@ async def _seed(
     assert (
         await statements.change(add=items, operation_id=f"seed-{uuid4().hex[:8]}")
     ).status is OutcomeStatus.COMPLETE
-    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
 
 
 async def _grant_operator(
@@ -167,7 +162,7 @@ async def _grant_operator(
     )
 
 
-async def test_retired_subject_checks_the_survivors_permissions_and_blocks():
+async def test_a_retired_subject_has_the_survivors_permissions():
     store, statements, _grants, svc = _service()
     await _person(store, PERSON)
     former = "generated-retired-person"
@@ -187,10 +182,6 @@ async def test_retired_subject_checks_the_survivors_permissions_and_blocks():
         Statement(Identity(PERSON), Action.VIEW, ROOM_ADDR, Effect.DENY, authored()),
     )
     assert (await svc.check(scope=ROOM, person_id=former, permit="view")).verdict is Verdict.DENIED
-    statements.blocks[Identity(PERSON)] = "generated-op"
-    assert (
-        await svc.check(scope=ROOM, person_id=former, permit="view")
-    ).verdict is Verdict.UNAVAILABLE
 
 
 async def test_publication_hold_blocks_checks_and_new_mutations_until_its_owner_releases():
@@ -232,7 +223,6 @@ async def test_membership_alone_allows_no_speak_or_view():
     store, _statements, _grants, svc = _service()
     await _person(store, PERSON)
     await store.set_membership(person_id=PERSON, scope=ROOM, member=True, source="registration")
-    assert (await svc.publish()).status is OutcomeStatus.COMPLETE
     for action in (Action.SPEAK, Action.VIEW):
         assert (
             await svc.check(scope=ROOM, person_id=PERSON, permit=action)
@@ -352,24 +342,8 @@ async def test_a_suspended_person_denies_every_check():
     assert result.detail == "person-suspended"
 
 
-async def test_an_authority_block_covers_whole_subject_across_unit_and_rooms():
+async def test_what_is_taken_from_anyone_is_refused_at_once_and_holds_nobody_up():
     store, statements, _grants, svc = _service()
-    await _person(store, PERSON)
-    await _seed(
-        statements,
-        svc,
-        Statement(Identity(PERSON), Action.SPEAK, UNIT_ADDR, Effect.ALLOW, authored()),
-    )
-    statements.blocks[Identity(PERSON)] = "op-x"
-    for scope in (UNIT, ROOM, SPACE_ROOM):
-        result = await svc.check(scope=scope, person_id=PERSON, permit="speak")
-        assert result.verdict is Verdict.UNAVAILABLE
-        assert result.detail == AUTHORITY_BLOCKED
-
-
-async def test_narrowing_anyone_blocks_every_question_until_published():
-    grants = _RebuildFails()
-    store, statements, grants, svc = _service(grants=grants)
     await _person(store, PERSON)
     await _seed(
         statements,
@@ -377,41 +351,17 @@ async def test_narrowing_anyone_blocks_every_question_until_published():
         Statement(ANYONE, Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()),
         Statement(Identity(PERSON), Action.VIEW, UNIT_ADDR, Effect.ALLOW, authored()),
     )
-    grants.fail_rebuild = True
-    outcome = await svc.apply(
-        _op(
-            "op-revoke-anyone",
-            "revoke_access",
-            actor_kind=ActorKind.INSTALLATION,
-            target=Target(kind=TargetKind.SCOPE, scope=ROOM),
-            payload=AccessChange(
-                effect=Effect.ALLOW,
-                subject=ANYONE,
-                actions=frozenset({Action.SPEAK}),
-            ),
-        )
-    )
-    assert outcome.status is OutcomeStatus.INCOMPLETE
-    assert ANYONE in await statements.blocked_subjects()
-    # Unresolved sender and unrelated resolved person are both unavailable while *anyone* is blocked
-    answers = await svc.check_many(
-        (
-            AccessQuestion(ROOM, None, Action.SPEAK),
-            AccessQuestion(UNIT, PERSON, Action.VIEW),
-        )
-    )
-    assert [a.verdict for a in answers] == [Verdict.UNAVAILABLE, Verdict.UNAVAILABLE]
-    grants.fail_rebuild = False
-    finished = await svc.reconcile()
-    assert [r.operation_id for r in finished] == ["op-revoke-anyone"]
-    assert await statements.blocked_subjects() == frozenset()
-    answers = await svc.check_many(
-        (
-            AccessQuestion(ROOM, None, Action.SPEAK),
-            AccessQuestion(UNIT, PERSON, Action.VIEW),
-        )
-    )
-    assert [a.verdict for a in answers] == [Verdict.DENIED, Verdict.ALLOWED]
+    outcome = await svc.apply(_op(
+        "op-revoke-anyone", "revoke_access", actor_kind=ActorKind.INSTALLATION,
+        target=Target(kind=TargetKind.SCOPE, scope=ROOM),
+        payload=AccessChange(
+            effect=Effect.ALLOW, subject=ANYONE, actions=frozenset({Action.SPEAK}))))
+    assert outcome.status is OutcomeStatus.COMPLETE
+    assert not await store.incomplete_operations()
+    answers = await svc.check_many((
+        AccessQuestion(ROOM, None, Action.SPEAK), AccessQuestion(ROOM, PERSON, Action.SPEAK),
+        AccessQuestion(UNIT, PERSON, Action.VIEW)))
+    assert [a.verdict for a in answers] == [Verdict.DENIED, Verdict.DENIED, Verdict.ALLOWED]
 
 
 async def test_operator_authority_is_revalidated_at_commitment():
@@ -497,50 +447,8 @@ async def test_a_multi_permit_grant_applies_every_permit():
         assert result.verdict is Verdict.ALLOWED
 
 
-async def test_a_failed_narrowing_publish_blocks_person_in_unit_and_rooms_until_reconciled():
-    grants = _RebuildFails()
-    store, statements, grants, svc = _service(grants=grants)
-    await _person(store, OPERATOR)
-    await _person(store, PERSON)
-    await _seed(
-        statements,
-        svc,
-        Statement(Identity(PERSON), Action.SPEAK, UNIT_ADDR, Effect.ALLOW, authored()),
-    )
-    grants.fail_rebuild = True
-    outcome = await svc.apply(
-        _op(
-            "op-1",
-            "revoke_access",
-            actor_kind=ActorKind.INSTALLATION,
-            target=Target(kind=TargetKind.SCOPE, scope=UNIT),
-            payload=AccessChange(
-                effect=Effect.ALLOW,
-                subject=Identity(PERSON),
-                actions=frozenset({Action.SPEAK}),
-            ),
-        )
-    )
-    assert outcome.status is OutcomeStatus.INCOMPLETE
-    assert await statements.blocked_subjects() == frozenset({Identity(PERSON)})
-    assert (
-        await svc.check(scope=UNIT, person_id=PERSON, permit="speak")
-    ).verdict is Verdict.UNAVAILABLE
-    assert (
-        await svc.check(scope=ROOM, person_id=PERSON, permit="speak")
-    ).verdict is Verdict.UNAVAILABLE
-
-    grants.fail_rebuild = False
-    finished = await svc.reconcile()
-    assert [r.operation_id for r in finished] == ["op-1"]
-    assert await statements.blocked_subjects() == frozenset()
-    assert (await svc.check(scope=UNIT, person_id=PERSON, permit="speak")).verdict is Verdict.DENIED
-    assert (await svc.check(scope=ROOM, person_id=PERSON, permit="speak")).verdict is Verdict.DENIED
-
-
 async def test_a_stale_replay_cannot_revoke_a_later_completed_grant():
-    grants = _RebuildFails()
-    store, statements, grants, service = _service(grants=grants)
+    store, statements, _grants, service = _service()
     await _person(store, PERSON)
     await _grant_operator(store, statements, service, Action.MANAGE_GRANTS)
     await _seed(
@@ -549,39 +457,41 @@ async def test_a_stale_replay_cannot_revoke_a_later_completed_grant():
         Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored()),
     )
     payload = AccessChange(
-        effect=Effect.ALLOW, subject=Identity(PERSON), actions=frozenset({Action.SPEAK})
-    )
+        effect=Effect.ALLOW, subject=Identity(PERSON), actions=frozenset({Action.SPEAK}))
     target = Target(kind=TargetKind.SCOPE, scope=ROOM)
-    grants.fail_rebuild = True
-    failed = await service.apply(
-        _op(
-            "generated-old-revoke",
-            "revoke_access",
-            actor_kind=ActorKind.INSTALLATION,
-            target=target,
-            payload=payload,
-        )
-    )
-    assert failed.status is OutcomeStatus.INCOMPLETE
-    stale = await store.operation("generated-old-revoke")
-    assert stale is not None and stale.state is OperationJournalState.INCOMPLETE
-    grants.fail_rebuild = False
+    stale = await left_open(store, _op(
+        "generated-old-revoke", "revoke_access", target=target, payload=payload))
+
+    async def speaks() -> bool:
+        return (await service.check(scope=ROOM, person_id=PERSON, permit="speak")).allowed
+
     assert (await service.apply_replay(replace(stale))).status is OutcomeStatus.COMPLETE
-    assert (
-        await service.check(scope=ROOM, person_id=PERSON, permit="speak")
-    ).verdict is Verdict.DENIED
-    assert (
-        await service.apply(
-            _op("generated-later-grant", "grant_access", target=target, payload=payload)
-        )
-    ).status is OutcomeStatus.COMPLETE
-    assert (
-        await service.check(scope=ROOM, person_id=PERSON, permit="speak")
-    ).verdict is Verdict.ALLOWED
+    assert not await speaks()
+    assert (await service.apply(_op(
+        "generated-later-grant", "grant_access", target=target, payload=payload)
+    )).status is OutcomeStatus.COMPLETE
     assert (await service.apply_replay(stale)).status is OutcomeStatus.COMPLETE
-    assert (
-        await service.check(scope=ROOM, person_id=PERSON, permit="speak")
-    ).verdict is Verdict.ALLOWED
+    assert await speaks()
+
+
+async def test_what_an_earlier_release_left_to_be_published_is_closed_and_changes_nothing():
+    store, statements, _grants, service = _service()
+    await _person(store, PERSON)
+    held = Statement(Identity(PERSON), Action.SPEAK, ROOM_ADDR, Effect.ALLOW, authored())
+    await _seed(statements, service, held)
+    await left_open(store, _op(
+        "generated-grant", "grant_access", target=Target(kind=TargetKind.SCOPE, scope=ROOM),
+        payload=AccessChange(effect=Effect.ALLOW, subject=Identity(PERSON),
+                             actions=frozenset({Action.SPEAK}))), "record", "binding")
+    await store.record_operation(OperationRecord(
+        "generated-room", "add_room", OperationJournalState.PENDING,
+        MappingProxyType({"publish": "pending"})))
+    await service.reconcile()
+    assert not await store.incomplete_operations()
+    for operation_id in ("generated-grant", "generated-room"):
+        record = await store.operation(operation_id)
+        assert record is not None and record.outcome == "complete"
+    assert await statements.all_statements() == (held,)
 
 
 async def test_a_reused_operation_id_with_a_different_effect_conflicts():
@@ -830,7 +740,7 @@ async def test_a_delegation_in_another_unit_cannot_reach_this_room():
     other_room = Scope(ScopeKind.ROOM, "signal/conv-other")
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False), other_room.id: (other_unit.id, False)},
         units={UNIT.id, other_unit.id},

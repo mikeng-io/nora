@@ -6,6 +6,7 @@ unheld, and complete-plus-released never lands half-visible."""
 
 import asyncio
 import time
+from dataclasses import replace
 from types import MappingProxyType
 
 import pytest
@@ -112,24 +113,18 @@ def admission(engine, grants=None, kratos=None):
     return FileAdmission(
         bindings=SqlBindingStore(engine),
         statements=SqlStatementRecord(engine),
-        grants=grants or FakeGrantStore(),
+        grants=grants or FakeGrantStore(SqlStatementRecord(engine)),
         kratos=kratos or FakeAdmissionKratos(),
         probe=SqlAdmissionProbe(engine),
     )
 
 
-class _NoWrites(FakeGrantStore):
-    """Reads answer; rebuild reports an outage — the authority step
+class _NoWrites(SqlStatementRecord):
+    """Reads answer; a write reports an outage — the authority step
     fails mid-journal while the claim probe still passes."""
 
-    def __init__(self) -> None:
-        super().__init__()
-        self.writes_ok = False
-
-    async def rebuild(self, registry, statements):
-        if not self.writes_ok:
-            return unavailable("outage")
-        return await super().rebuild(registry, statements)
+    async def change(self, **changed):
+        return unavailable("outage")
 
 
 async def _foreign_account(store):
@@ -215,9 +210,8 @@ async def test_an_import_agrees_with_the_record_that_answers_from_it(engine, sou
 async def test_fresh_engine_resumes_the_interrupted_import(engine, database, sources):
     """An outage mid-run leaves the journaled steps; a fresh engine and
     service finish exactly the missing work."""
-    backend = _NoWrites()
     kratos = FakeAdmissionKratos()   # Kratos persists — only the process/engine restarts
-    service = admission(engine, backend, kratos)
+    service = replace(admission(engine, kratos=kratos), statements=_NoWrites(engine))
     identity_path, policy_path = sources
     first = await service.apply(identity_path, policy_path)
     assert first.status is OutcomeStatus.UNAVAILABLE
@@ -226,8 +220,7 @@ async def test_fresh_engine_resumes_the_interrupted_import(engine, database, sou
     await engine.dispose()
     restarted = create_sql_engine(database)
     try:
-        backend.writes_ok = True
-        resumed = admission(restarted, backend, kratos)
+        resumed = admission(restarted, kratos=kratos)
         outcome = await resumed.apply(identity_path, policy_path)
         assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
         store = SqlBindingStore(restarted)
@@ -272,7 +265,7 @@ async def test_fresh_engine_recovers_an_owned_create_after_process_loss(
     correlation. A new engine, store and seam read the durable marker,
     adopt exactly that record and finish — one identity, no rewrite."""
     store = SqlBindingStore(engine)
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(SqlStatementRecord(engine))
     identities: dict = {}
     identity_path, policy_path = sources
     service = FileAdmission(
@@ -419,7 +412,7 @@ async def test_complete_and_release_become_visible_together(
                 await conn.execute(sa.text(
                     f"SELECT pg_advisory_lock({_COMPLETE_LOCK})"))
                 identity_path, policy_path = sources
-                grants = FakeGrantStore()
+                grants = FakeGrantStore(SqlStatementRecord(engine))
                 service = admission(engine, grants)
                 policy = load_policy(policy_path)
                 access = _reader_access(reader, grants, policy_path)
@@ -477,7 +470,7 @@ async def test_a_completion_commit_failure_leaves_incomplete_and_held(
         body="RAISE EXCEPTION 'injected hold-delete failure';")
     try:
         identity_path, policy_path = sources
-        grants = FakeGrantStore()
+        grants = FakeGrantStore(SqlStatementRecord(engine))
         service = admission(engine, grants)
         outcome = await service.apply(identity_path, policy_path)
         assert outcome.status is OutcomeStatus.UNAVAILABLE
@@ -577,7 +570,7 @@ async def test_a_journal_rebound_under_completion_never_completes(engine, source
     swapped = FileAdmission(
         bindings=SqlBindingStore(engine),
         statements=SqlStatementRecord(engine),
-        grants=FakeGrantStore(),
+        grants=FakeGrantStore(SqlStatementRecord(engine)),
         kratos=FakeAdmissionKratos(),
         probe=_SwapJournal(engine),
     ) if changed else admission(engine)

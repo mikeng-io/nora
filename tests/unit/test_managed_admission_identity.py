@@ -23,7 +23,7 @@ from nora.people.app.managed_admission_identity import (
     admission_marker,
     ensure_owned,
 )
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access
 from nora.testing.managed import FakeBindingStore
 from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import FakeAdmissionKratos, FakeAdmissionProbe
@@ -85,7 +85,7 @@ async def test_a_collision_landing_mid_apply_refuses_without_adopting(tmp_path):
     """A record appearing between the fresh check and the create is foreign
     unless it carries this import's marker — refused, byte-identical, never
     correlated into the binding store."""
-    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    store, statements, grants = FakeBindingStore(), *fake_access()
     kratos = _ForeignOnCreate()
     admission = FileAdmission(
         bindings=store,
@@ -111,7 +111,7 @@ async def test_an_owned_create_recovers_under_a_new_service_and_stays_single(
     """Create committed, correlate lost: a fresh seam over the same Kratos
     world reads the durable marker, adopts exactly that record and finishes
     — one identity per person, `social=false` preserved for miles."""
-    store, statements, grants = _DropFirstCorrelate(), FakeStatementRecord(), FakeGrantStore()
+    store, statements, grants = _DropFirstCorrelate(), *fake_access()
     identities: dict = {}
     admission = FileAdmission(
         bindings=store,
@@ -172,7 +172,7 @@ async def test_resume_refuses_a_collision_without_this_imports_marker(
     """On resume the record holding the external id is foreign whenever the
     durable evidence is absent, malformed or names another import — refused
     untouched, never adopted to satisfy the pending step."""
-    store, statements, grants = _DropFirstCorrelate(), FakeStatementRecord(), FakeGrantStore()
+    store, statements, grants = _DropFirstCorrelate(), *fake_access()
     identities: dict = {}
     admission = FileAdmission(
         bindings=store,
@@ -217,7 +217,7 @@ async def test_readback_fails_closed_when_the_owned_record_drifted(
     admission = FileAdmission(
         bindings=store,
         statements=statements,
-        grants=FakeGrantStore(),
+        grants=FakeGrantStore(statements),
         kratos=kratos,
         probe=FakeAdmissionProbe(store, statements),
     )
@@ -246,7 +246,7 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
                     state=view.state, traits=view.traits, metadata_admin=None)
             return outcome, view
 
-    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    store, statements, grants = FakeBindingStore(), *fake_access()
     kratos = _DropMarkerEcho()
     admission = FileAdmission(
         bindings=store,
@@ -268,7 +268,7 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
 async def test_a_kratos_outage_on_the_fresh_claim_is_unavailable(tmp_path):
     """A fresh claim cannot confirm the target is empty while Kratos is
     down — unavailable before anything is written, never a guessed grant."""
-    store, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    store, statements, grants = FakeBindingStore(), *fake_access()
     kratos = FakeAdmissionKratos()
     kratos.down = True
     admission = FileAdmission(

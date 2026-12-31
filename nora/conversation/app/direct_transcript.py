@@ -60,7 +60,7 @@ from nora.domain.management import ScopeKind as AccessScopeKind
 from nora.domain.media import MediaBlob, blobs_from_media_json, without_media_markers
 from nora.domain.models import DeliveryStatus
 from nora.domain.prompt import contains_source_span
-from nora.domain.spoken import SpokenState, spoken_state
+from nora.domain.spoken import SpokenState, camera_on, spoken_state
 from nora.domain.transcript_history import RecordHit
 from nora.domain.values import now_utc
 
@@ -133,6 +133,8 @@ class ShownMessage:
     card: Card | None = None
     #: On a line of a live call.
     spoken: SpokenState | None = None
+    #: Whether the camera was on while it was said; None where that is not known.
+    camera: bool | None = None
 
 
 def shown_text(hit: RecordHit, screen: TextScreen) -> str | None:
@@ -315,6 +317,7 @@ class DirectTranscriptReads:
             about=about.get(row.id),
             card=cards.get(row.id),
             spoken=spoken_state(row.raw_json) if hit.platform == PORTAL else None,
+            camera=camera_on(row.raw_json) if hit.platform == PORTAL else None,
         )
 
     async def _replies(

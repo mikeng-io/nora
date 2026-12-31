@@ -19,13 +19,16 @@ from .docker import docker, inspect, labelled, named, server
 from .record import LABEL, TOLD, Agent, Installation, RefusedError
 
 #: What an added agent runs, besides the bridges chosen for it.
-CORE = ("nora", "public-door", "portal", "portal-relay", "kratos", "keto")
+CORE = ("nora", "public-door", "portal", "portal-relay", "kratos")
 ISSUER = ("hydra", "portal-issuer")
-MIGRATIONS = ("kratos-migrate", "keto-migrate")
-_ORY = ("kratos", "keto", "hydra", *MIGRATIONS, "hydra-migrate")
-#: Its networks, in the order of their addresses. True: nothing on it has a way out.
-OWN = {"nora": False, "ory": True, "keto-read": True, "ory-issuer": True, "portal": True,
-       "portal-front": False}
+MIGRATIONS = ("kratos-migrate",)
+#: What only an earlier release has, run and migrated where it is brought to such a one again.
+EARLIER, EARLIER_MIGRATIONS = ("keto",), ("keto-migrate",)
+_ORY = ("kratos", "hydra", *MIGRATIONS, "hydra-migrate", *EARLIER, *EARLIER_MIGRATIONS)
+#: Its networks. True: nothing on it has a way out.
+OWN = {"nora": False, "ory": True, "ory-issuer": True, "portal": True, "portal-front": False}
+#: The one of `EARLIER`, with no way out either.
+EARLIER_NETWORK = "keto-read"
 #: One for each shared part, with that part's service of the installation and who calls it. Ory
 #: reaches PostgreSQL apart from the others, so that no bridge meets an identity service.
 SHARED = {
@@ -40,7 +43,8 @@ SHARED = {
 #: Slot order for `/28` subnets inside an agent's `/24`. `None` holds the retired `queue` slot so
 #: later shared networks keep their original subnets on existing added agents.
 _NETWORK_SLOTS: tuple[str | None, ...] = (
-    *OWN, "db", "db-ory", None, "files", "embedder", "face-recogniser", "speech", "reader",
+    "nora", "ory", EARLIER_NETWORK, "ory-issuer", "portal", "portal-front",
+    "db", "db-ory", None, "files", "embedder", "face-recogniser", "speech", "reader",
 )
 #: Where a listener that asks for no credential binds: a name it has on its own network alone.
 _INSIDE = {
@@ -63,6 +67,17 @@ def services(agent: Agent) -> list[str]:
             *((*bridges(agent), _PROJECTION) if agent.platforms else ())]
 
 
+def migrations(agent: Agent, *, earlier: bool) -> list[str]:
+    """Each Ory service's part of the migrations, run with the login that owns its database."""
+    return [*MIGRATIONS, *(EARLIER_MIGRATIONS if earlier else ()),
+            *(("hydra-migrate",) if agent.secure else ())]
+
+
+def has_earlier(release: dict[str, Any]) -> bool:
+    """Whether the release is one that still carries `EARLIER`."""
+    return set(EARLIER) <= release.get("x-nora-ory", {}).get("services", {}).keys()
+
+
 def network(agent: Agent, name: str) -> str:
     return f"{agent.project}-{name}"
 
@@ -80,12 +95,13 @@ def free_subnet(taken: Iterable[str]) -> str:
     raise RefusedError(f"no part of {_RANGE} is free for another agent's networks")
 
 
-def make_networks(agent: Agent) -> None:
-    """Make the agent's networks and bring each shared server to the one it is met on."""
+def make_networks(agent: Agent, *, earlier: bool) -> None:
+    """Make the agent's networks and bring each shared server to the one it is met on. `earlier`:
+    for a release that `has_earlier`."""
     subnets = list(ipaddress.ip_network(agent.subnet).subnets(new_prefix=28))
     here = set(labelled("network", f"{LABEL}={agent.project}"))
     for index, name in enumerate(_NETWORK_SLOTS):
-        if name is None:
+        if name is None or (name == EARLIER_NETWORK and not earlier):
             continue
         wanted = network(agent, name)
         shared = SHARED.get(name)
@@ -95,7 +111,7 @@ def make_networks(agent: Agent) -> None:
         if wanted not in here:
             isolated = ("--opt", "com.docker.network.bridge.gateway_mode_ipv4=isolated")
             docker("network", "create", "--label", f"{LABEL}={agent.project}", "--subnet",
-                   str(subnets[index]), *(("--internal",) if shared or OWN[name] else ()),
+                   str(subnets[index]), *(("--internal",) if shared or OWN.get(name, True) else ()),
                    *(isolated if name == "portal" else ()), wanted, step=f"make network {name}")
         if part is not None and shared is not None:
             _join(part, wanted, shared[0])
@@ -109,7 +125,17 @@ def _join(container: str, wanted: str, alias: str) -> None:
 
 def remove_networks(agent: Agent) -> None:
     """Take the shared servers off the agent's networks and remove those that carry its name."""
-    for found in inspect("network", *labelled("network", f"{LABEL}={agent.project}")):
+    _remove(*labelled("network", f"{LABEL}={agent.project}"))
+
+
+def remove_earlier_network(agent: Agent) -> None:
+    """Give back the addresses that an earlier release's part had."""
+    if EARLIER_NETWORK in present(agent):
+        _remove(network(agent, EARLIER_NETWORK))
+
+
+def _remove(*names: str) -> None:
+    for found in inspect("network", *names):
         for container in found.get("Containers") or {}:
             docker("network", "disconnect", found["Id"], container, step="leave a network")
         docker("network", "rm", found["Id"], step="remove a network")
@@ -161,16 +187,18 @@ def render(release: dict[str, Any], agent: Agent, *, networks: set[str],
     `settings` tells one state of its files from another, for Compose looks at no file's words, nor
     at those it writes itself."""
     whole = _whole(release, agent)
-    wanted = [*services(agent), *MIGRATIONS, *(("hydra-migrate",) if agent.secure else ())]
+    earlier = has_earlier(release)
+    running = [*services(agent), *(EARLIER if earlier else ())]
+    wanted = [*running, *migrations(agent, earlier=earlier)]
     made: dict[str, Any] = {}
     for name in wanted:
         service = made[name] = whole["services"][name]
         service.pop("build", None)
         service.pop("depends_on", None)
-        service["networks"] = _networks(agent, name, networks)
+        service["networks"] = _networks(agent, name, networks, earlier=earlier)
         service["environment"] = _environment(agent, name, _mapped(service.get("environment")))
         service["environment"].update({key: f"${{{key}:-}}" for key in named.get(name, ())})
-        if name in services(agent):
+        if name in running:
             service["container_name"] = f"{agent.project}-{name}"
         else:
             service["profiles"] = ["once"]
@@ -198,15 +226,15 @@ def render(release: dict[str, Any], agent: Agent, *, networks: set[str],
     }
 
 
-def _networks(agent: Agent, name: str, present: set[str]) -> dict[str, Any]:
+def _networks(agent: Agent, name: str, present: set[str], *, earlier: bool) -> dict[str, Any]:
     own = {
         "nora": ["nora", "ory", *(["ory-issuer"] if agent.secure else [])],
         "public-door": ["nora", "ory", "portal", *(["ory-issuer"] if agent.secure else [])],
         "portal": ["portal"], "portal-relay": ["portal", "portal-front"],
         "portal-issuer": ["portal", "ory-issuer"], "kratos": ["ory"],
-        "keto": ["ory", "keto-read"], "hydra": ["ory-issuer"],
+        "keto": ["ory", EARLIER_NETWORK], "hydra": ["ory-issuer"],
         "kratos-migrate": [], "keto-migrate": [], "hydra-migrate": [],
-        _PROJECTION: ["nora", "keto-read"],
+        _PROJECTION: ["nora", *([EARLIER_NETWORK] if earlier else [])],
     }.get(name, ["nora"])
     callers = {name, "bridges"} if name in bridges(agent) else {name}
     met = [part for part, (_, those) in SHARED.items() if part in present and callers & set(those)]

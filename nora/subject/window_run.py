@@ -100,16 +100,38 @@ async def _opening_state(
     return wake_parked, proactive_parked, wake_passes, history_id
 
 
-async def _proactive_state(
-    engine: AsyncEngine, unit: str, until: datetime,
-    ignore_parked: frozenset[tuple[str, str, str]],
-) -> tuple[bool, bool, datetime | None]:
-    """Return `(in_flight, has_new_parked, next_due_at)` for `unit`'s proactive claims."""
+async def _proactive_due(
+    conn: AsyncConnection, unit: str, until: datetime,
+) -> list[tuple[str, datetime, datetime]]:
+    """Each open plan due by `until` and not taken up: its id, since when, and when to try it."""
     s, c, i = GRAPH_STIMULUS.c, GRAPH_STIMULUS_CLAIM.c, INTENTION.c
     match = sa.and_(
         c.unit == s.unit, c.kind == s.kind, c.graph_id == s.graph_id,
         c.occurrence == s.occurrence, c.claimant == "proactive",
     )
+    due = await conn.execute(
+        sa.select(s.graph_id, s.eligible_at, memory.wire.reminder_free_at())
+        .select_from(
+            GRAPH_STIMULUS.join(INTENTION, (i.unit == s.unit) & (i.id == s.graph_id))
+            .outerjoin(GRAPH_STIMULUS_CLAIM, match),
+        )
+        .where(
+            s.unit == unit, s.kind == "intention_due", s.eligible_at <= until,
+            i.state == "open", visible_to_reads(INTENTION),
+            sa.or_(c.state.is_(None), c.state == "released"),
+        ),
+    )
+    # A held child waits for its wake, so the poller would never take it up.
+    held = await memory.wire.held_intentions(conn, unit)
+    return [(graph_id, since, at) for graph_id, since, at in due if (unit, graph_id) not in held]
+
+
+async def _proactive_state(
+    engine: AsyncEngine, unit: str, until: datetime,
+    ignore_parked: frozenset[tuple[str, str, str]],
+) -> tuple[bool, bool, datetime | None]:
+    """Return `(in_flight, has_new_parked, next_due_at)` for `unit`'s proactive claims."""
+    c = GRAPH_STIMULUS_CLAIM.c
     async with engine.connect() as conn:
         active = (await conn.execute(sa.select(c.kind, c.graph_id, c.occurrence, c.state).where(
             c.unit == unit, c.claimant == "proactive", c.state.in_(("claimed", "parked")),
@@ -119,22 +141,8 @@ async def _proactive_state(
             r.state == "parked" and (r.kind, r.graph_id, r.occurrence) not in ignore_parked
             for r in active
         )
-        due = await conn.execute(
-            sa.select(s.graph_id, memory.wire.reminder_free_at())
-            .select_from(
-                GRAPH_STIMULUS.join(INTENTION, (i.unit == s.unit) & (i.id == s.graph_id))
-                .outerjoin(GRAPH_STIMULUS_CLAIM, match),
-            )
-            .where(
-                s.unit == unit, s.kind == "intention_due", s.eligible_at <= until,
-                i.state == "open", visible_to_reads(INTENTION),
-                sa.or_(c.state.is_(None), c.state == "released"),
-            ),
-        )
-        # A held child waits for its wake, so the poller would never take it up. The time is past
-        # `until` when all that is left rests.
-        held = await memory.wire.held_intentions(conn, unit)
-        next_due = min((at for graph_id, at in due if (unit, graph_id) not in held), default=None)
+        # The time is past `until` when all that is left rests.
+        next_due = min((at for *_, at in await _proactive_due(conn, unit, until)), default=None)
     return in_flight, parked, next_due
 
 
@@ -501,25 +509,32 @@ async def left_undone(
     driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
 ) -> tuple[str, ...]:
     """What she owed by `until` and has not done, by the database and her own rules. `since` anchors
-    the poller's grid. An item that a closed pass left for the next is none: that pass ended."""
+    the poller's grid. An item a closed pass left for the next is none, nor is a released plan that
+    has since ended or rests until after `until`."""
     unit, poller = driver.subject.unit, driver.subject.deps.wake_poller
     last_tick = _last_poller_tick(since, until, driver.subject.cfg.cognition.tick_seconds)
     c = GRAPH_STIMULUS_CLAIM.c
     async with driver.engine.connect() as conn:
-        rows = (await conn.execute(sa.select(c.claimant, c.state, c.pass_id).where(
-            c.unit == unit).distinct())).all()
+        rows = (await conn.execute(sa.select(
+            c.claimant, c.state, c.pass_id, c.graph_id, c.claimed).where(c.unit == unit))).all()
+        due = (await _proactive_due(conn, unit, until)
+               if driver.subject.cfg.heartbeat.enabled else [])
     closed = {row.pass_id for row in rows if row.state == "closed"}
-    undone = {f"{row.claimant} {row.state}" for row in rows if row.state != "closed"
+    undone = {f"{row.claimant} {row.state}" for row in rows if row.claimant != "proactive"
+              and row.state != "closed"
               and not (row.state == "released" and row.pass_id in closed)}
+    undone |= {f"proactive {row.state}: {row.graph_id}, taken up {row.claimed.isoformat()}"
+               for row in rows
+               if row.claimant == "proactive" and row.state in ("claimed", "parked")}
+    undone |= {f"proactive due: {plan}, since {at.isoformat()}"
+               + (f", to be tried again {free.isoformat()}" if free > at else "")
+               for plan, at, free in due if free <= until}
     step = await poller.next_window_step(unit, clock(), until, claim_until=last_tick)
     if step.status not in ("done", "stranded"):
         undone.add(f"wake {step.status}")
     review = await poller.next_review_step(unit, clock(), last_tick)
     if review is not None and review[1] == "review_stranded":
         undone.add("review released")
-    if driver.subject.cfg.heartbeat.enabled and (
-            await _proactive_state(driver.engine, unit, until, frozenset()))[2] is not None:
-        undone.add("proactive due")
     return tuple(sorted(undone))
 
 

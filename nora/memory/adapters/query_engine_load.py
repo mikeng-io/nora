@@ -15,8 +15,9 @@ from nora.agent.social_read import location_shown
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column, source_lineage
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.lineage import PORTAL, ROW, Lineage, message
 from nora.domain.prompt import clip, evidence_time
+from nora.domain.spoken import call_mark
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
 from nora.infra.sql.schema import MESSAGES
@@ -153,7 +154,7 @@ async def _load_rows(
             read._conn, read.unit, scheduled, ceiling)
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
-    speakers = await _speakers(read, base)
+    speakers, call_marks = await _speakers(read, base)
     added = {**await _deed_details(read, base), **await sighted_people(read, base)}
     rows, came_of = [], await _came_of(read, base)
     withheld = clock_projection() if read._time.event_ceiling is not None else None
@@ -220,6 +221,7 @@ async def _load_rows(
                 room_id=audience.scope.room_keys.get(str(image.get("origin_room") or "")),
                 support=claim_support, lesson_tally=lesson_tally,
                 speakers=speakers.get(graph_id, ()),
+                call_marks=call_marks.get(graph_id, ()),
                 items_since=count, items_since_cause=count_cause,
                 input_digest=(
                     content_digest(row.source, image)
@@ -402,26 +404,40 @@ def _answered_revision(image: Mapping[str, Any], covered: set[int]) -> int:
 
 async def _speakers(
     read: SqlGraphRead, base: Mapping[str, GraphRow],
-) -> dict[str, tuple[str | None, ...]]:
-    """Who said each line of the talks, by the IDs of their messages and never by the text."""
+) -> tuple[dict[str, tuple[str | None, ...]], dict[str, tuple[str | None, ...]]]:
+    """Who said each line of the talks, for a context, and how each line of a live call was said."""
+    # By the IDs of their messages and never by the text.
+    marks: dict[str, tuple[str | None, ...]] = {
+        key: (mark,) for key, row in base.items() if row.source == "messages"
+        and (mark := call_mark(cast(str | None, (row.image or {}).get("raw_json"))))}
     # At a clock as the messages stood then, and of nobody where no version tells how one stood.
-    talks = {key: tuple((row.image or {}).get("members") or ()) for key, row in base.items()
-             if read.context and row.source == "graph_exchange" and not row.deleted_source}
+    # A tool's result names no speakers, so only a talk that may hold a call's lines is asked about.
+    talks = {key: tuple(cast(list[str], (row.image or {}).get("members") or ()))
+             for key, row in base.items()
+             if row.source == "graph_exchange" and not row.deleted_source
+             and (read.context or (row.image or {}).get("platform") == PORTAL)}
     if not any(talks.values()):
-        return {}
+        return {}, marks
     wanted = sorted({key for keys in talks.values() for key in keys})
     m, at = MESSAGES.c, read._time.event_ceiling or read._time.system_at
     image = sa.func.jsonb_build_object(*chain.from_iterable(
-        (name, m[name]) for name in ("is_nora", "person_id", "sender_id", "hidden_at")))
+        (name, m[name]) for name in ("is_nora", "person_id", "sender_id", "hidden_at")),
+        "raw_json", sa.case((m.platform == PORTAL, m.raw_json)))
     messages = sa.select(m.graph_id, image.label("image"), sa.literal("live").label("op")).where(
         m.unit == read.unit, m.graph_id.in_(wanted),
     ) if at is None else _as_of(at, "messages", read.unit, wanted)
-    said = {row.graph_id: None if row.op == "delete" or row.image["hidden_at"] is not None
-            else "nora" if row.image["is_nora"]
-            else row.image["person_id"] or sender_handle(row.image["sender_id"])
-            for row in await read._conn.execute(messages)}
-    return {talk: tuple(said.get(key) for key in keys) for talk, keys in talks.items()
-            if at is None or said.keys() >= set(keys)}
+    said: dict[str, tuple[str | None, str | None]] = {}
+    for row in await read._conn.execute(messages):
+        gone = row.op == "delete" or row.image["hidden_at"] is not None
+        said[row.graph_id] = (None, None) if gone else (
+            "nora" if row.image["is_nora"]
+            else row.image["person_id"] or sender_handle(row.image["sender_id"]),
+            call_mark(row.image.get("raw_json")))
+    told = {talk: tuple(said.get(key, (None, None)) for key in keys)
+            for talk, keys in talks.items() if at is None or said.keys() >= set(keys)}
+    marks |= {talk: tuple(mark for _, mark in lines) for talk, lines in told.items()}
+    return {talk: tuple(who for who, _ in lines) for talk, lines in told.items()
+            if read.context}, marks
 
 
 async def _deed_details(

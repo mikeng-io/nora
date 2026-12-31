@@ -454,7 +454,7 @@ async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
     """Real `RoomManagement` over the managed fakes; the sender is the room's operator."""
     bindings = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={room_scope_id(PLATFORM, CONV): ("unit-a", False)},
         units={"unit-a"},
@@ -484,7 +484,6 @@ async def _managed_room() -> tuple[RoomManagement, FakeBindingStore]:
         ),
         operation_id="seed-op",
     )
-    await services.authority.publish()
     return management, bindings
 
 

@@ -21,7 +21,6 @@ except ModuleNotFoundError:
     from scripts import secret_delivery as delivery
 
 _READY_SECONDS = 300
-#: Each Ory service's part of the migrations, run with the login that owns its database.
 _CHECKS = {
     "nora": 'from nora.config import load; load(Path("/tmp/config.toml"), reads_settings=False)',
     "public-door": "from nora.app.public_door_process import public_door_process; "
@@ -34,6 +33,11 @@ class Release:
 
     def __init__(self, home: Installation) -> None:
         self.home, self.model = home, model.released(home)
+
+    @property
+    def earlier(self) -> bool:
+        """Whether it is one that still carries what later ones have not (`model.EARLIER`)."""
+        return model.has_earlier(self.model)
 
     @property
     def image(self) -> str:
@@ -61,7 +65,7 @@ def bring_up(agent: Agent, release: Release) -> None:
     log = agent.home.control / "failed"
     files.write_seed(agent, release.image)
     files.let_nora_read(agent, release.image)
-    model.make_networks(agent)
+    model.make_networks(agent, earlier=release.earlier)
     Postgres(agent.home).close_all()  # a database made or restored since lets everybody in
     rendered = model.render(release.model, agent, networks=model.present(agent),
                             named=_named_credentials(agent), settings=_state_of_files(agent))
@@ -76,13 +80,15 @@ def bring_up(agent: Agent, release: Release) -> None:
     _check(agent, prefix, release, log)
     write_private(made / "failed.json", json.dumps({"release": release.called}))
     _migrate(agent, prefix, release, log)
-    running = model.services(agent)
+    running = [*model.services(agent), *(model.EARLIER if release.earlier else ())]
     clear_unstarted(agent.project, running)
     docker(*prefix, "up", "-d", "--no-build", "--pull", "never", "--remove-orphans", "--wait",
            "--wait-timeout", str(_READY_SECONDS), *running, step="start", log=log,
            within=_READY_SECONDS + 120)
     _verifier().verify_services(
         agent.project, {name: rendered["services"][name]["image"] for name in running}, settle=3)
+    if not release.earlier:
+        model.remove_earlier_network(agent)
     write_private(made / "release.json", json.dumps({"release": release.called}))
     (made / "failed.json").unlink()
 
@@ -131,7 +137,7 @@ def _migrate(agent: Agent, prefix: list[str], release: Release, log: Path) -> No
     migrate(release.image, owner, network=model.network(agent, "db"),
             config=agent.folder / "config.toml", log=log)
     Postgres(agent.home).let_the_reader_read(agent)
-    for service in (*model.MIGRATIONS, *(("hydra-migrate",) if agent.secure else ())):
+    for service in model.migrations(agent, earlier=release.earlier):
         docker(*prefix, "run", "--rm", "-T", "--no-deps", service, step=service, log=log)
 
 

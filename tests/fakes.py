@@ -319,7 +319,6 @@ class FakeAdmissionProbe:
                 for r in store.operations.values()
             ),
             holds=frozenset(store.identity_holds),
-            blocks=len(self._statements.blocks) if self._statements is not None else 0,
             link_rows=0,
             scoped_names=len(store.scoped_names),
             statements=held_statements,

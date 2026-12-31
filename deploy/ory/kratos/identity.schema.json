@@ -6,7 +6,7 @@
   "properties": {
     "traits": {
       "type": "object",
-      "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.",
+      "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: who holds an account and who may do what are in Nora's own record, not in mutable traits.",
       "properties": {
         "display_name": {
           "type": "string",
@@ -20,7 +20,7 @@
         },
         "social": {
           "type": "boolean",
-          "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's binding store and Keto — and an absent or malformed value reads as unavailable, never inferred enabled."
+          "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's own record — and an absent or malformed value reads as unavailable, never inferred enabled."
         },
         "labels": {
           "type": "object",

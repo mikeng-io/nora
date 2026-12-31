@@ -11,13 +11,12 @@ from nora.people import AuthorityService
 from nora.people.adapters.file_backend import FileTopologySource
 from nora.people.app.portal_access import named_viewable_rooms, viewer_scopes
 from nora.policy import Conversation, Policy
-from nora.testing.grant_store import FakeGrantStore
-from nora.testing.statement_record import FakeStatementRecord
+from nora.testing.grant_store import fake_access
 from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, intention, make_door
 from tests.infra.test_graph_threads import A, B, _reads
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_retrieval_scope import ROOM, UNIT
-from tests.web.test_management_reads_api import _publish
+from tests.web.test_management_reads_api import _give
 
 LEFT, LEFT_ROOM = "unit-that-is-off", "room-that-is-off"
 
@@ -43,11 +42,9 @@ async def test_a_person_of_both_units_finds_what_one_holds_only_while_it_is_on(
     if not on:
         scenario.policy = _named((ROOM, UNIT))
     door = await make_door(scenario, aiohttp_client)
-    statements, grants = FakeStatementRecord(), FakeGrantStore()
-    asked = AuthorityService(door.graph.bindings, statements, grants,
-                             FileTopologySource(both))
+    statements, grants = fake_access()
     for room in (ROOM, LEFT_ROOM):
-        await _publish(statements, asked, Statement(
+        await _give(statements, Statement(
             Identity(A), Action.VIEW, room_address("signal", room), Effect.ALLOW, authored()))
     topology = FileTopologySource(scenario.policy)
     authority = AuthorityService(door.graph.bindings, statements, grants, topology)

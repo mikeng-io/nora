@@ -542,7 +542,7 @@ class HolderLinkService:
         person_id: str,
         proof: ConsentProof,
     ) -> LinkActionResult:
-        """Persist one side's decision and centrally publish a fully approved request."""
+        """Persist one side's decision and complete a fully approved request."""
         if kind == "approve_link" and proof.surface is not ConsentSurface.PORTAL_SECOND_FACTOR:
             try:
                 managers = await self._publication.managers(frozenset({link.owners[side]}))

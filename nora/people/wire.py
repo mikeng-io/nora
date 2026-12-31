@@ -265,13 +265,12 @@ def managed_services(
     lock_engine: AsyncEngine | None = None, sessions_ended: SessionsEnded | None = None,
     keeps_rooms: bool = False, apps: Sequence[str] = (),
 ) -> ManagedServices:
-    """Build PostgreSQL, Keto and Kratos services over `ory_session` and private credentials.
+    """Build PostgreSQL and Kratos services over `ory_session` and private credentials.
     Leaving a unit, or a link to an id that is off, erases what `recognition_erasers` learned. A
     small `engine` needs a `lock_engine` of four connections. What `apps` were told ends here."""
     # Only the running Nora `keeps_rooms`: any other process leaves her what needs every room.
     # Policy keeps topology because Nora owns configuration.
     from nora._member_lists import on_any_list
-    from nora.infra.ory import KetoClient
     from nora.infra.sql.account_links import SqlLinkRequests
     from nora.infra.sql.managed_identity import SqlBindingStore
     from nora.infra.sql.statement_record import SqlStatementRecord
@@ -280,7 +279,6 @@ def managed_services(
         membership_ended,
     )
     from nora.people.adapters.file_backend import FileTopologySource
-    from nora.people.adapters.keto_grant_store import KetoGrantStore
     from nora.people.adapters.kratos_registry import KratosIdentityRegistry
     from nora.people.adapters.member_lists import SqlMemberLists
     from nora.people.adapters.recognition_choice import SqlRecognitionChoice
@@ -289,13 +287,6 @@ def managed_services(
     from nora.people.app.client_sign_in_cleanup import ClientSignInCleanup
     from nora.people.app.managed import ManagedServices
 
-    keto_client = KetoClient(
-        session=session,
-        read_url=managed.keto_read_url,
-        write_url=managed.keto_write_url,
-        timeout_seconds=managed.timeout_seconds,
-        api_key=_ory_key(credentials, managed.keto_key_env),
-    )
     kratos_client = _kratos_admin(managed, session, credentials)
     topology = FileTopologySource(policy, keeps_rooms=keeps_rooms)
     hydra = issuer(managed, session)
@@ -315,8 +306,7 @@ def managed_services(
     return ManagedServices(
         bindings=bindings,
         statements=SqlStatementRecord(engine=engine),
-        # Keto is kept as the statements stand, for the release before this one. Nothing asks it.
-        grants=RecordGrantStore(engine, publishes_to=KetoGrantStore(keto_client)),
+        grants=RecordGrantStore(engine),
         topology=topology,
         registry=KratosIdentityRegistry(kratos_client, sessions_ended=sessions_ended),
         proofs=_proof_authority(managed, session, kratos_client,

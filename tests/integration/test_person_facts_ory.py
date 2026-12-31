@@ -47,8 +47,7 @@ async def test_the_facts_come_over_once_and_kratos_keeps_every_identity_as_it_wa
     async with aiohttp.ClientSession() as http:
         kratos = KratosClient(http, ory.kratos_admin)
         managed = ManagedOryConfig(
-            kratos_admin_url=ory.kratos_admin, keto_read_url=ory.keto_read,
-            keto_write_url=ory.keto_write)
+            kratos_admin_url=ory.kratos_admin)
 
         def reaching(at: ManagedOryConfig) -> dict:
             return {"managed": at, "session": http, "engine": engine, "credentials": {}}

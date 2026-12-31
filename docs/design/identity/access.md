@@ -199,6 +199,9 @@ Nora's database holds every statement with its sources, and the [registry](resou
   so no answer joins an old allow with a new deny, or one tree's rooms with another one's statements.
 - **A change is in force when it is recorded.** Nothing is published after it. What was taken away is refused at the
   next question, in every process.
+- **All of a change is recorded, or none of it**: statements, member lists, tree, suspension and the operation's own
+  entry. What it owes elsewhere, such as ending sign-ins, is recorded as owed with it. So is taking somebody off a member
+  list where not every room is known: only a process that knows them all can tell whether they left the unit.
 - **Everything that decides asks the evaluator**: admission, tools, delivery, the portal, presence, the bridges'
   admission projection and every management operation. A page may show statements; it judges none. A stricter question,
   such as whether somebody holds any management action even where it is denied, is a question of the evaluator too.

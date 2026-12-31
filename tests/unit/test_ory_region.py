@@ -13,8 +13,8 @@ from nora.config.identity import ManagedOryConfig
 REGION = "ap-southeast-1"
 GATEWAY = f"https://a1b2c3.execute-api.{REGION}.amazonaws.com"
 WHOLE = {"region": REGION, "kratos_admin_url": f"{GATEWAY}/kratos-admin",
-         "kratos_public_url": f"{GATEWAY}/kratos-public", "keto_read_url": f"{GATEWAY}/keto-read",
-         "keto_write_url": f"{GATEWAY}/keto-write", "hydra_admin_url": f"{GATEWAY}/hydra-admin"}
+         "kratos_public_url": f"{GATEWAY}/kratos-public",
+         "hydra_admin_url": f"{GATEWAY}/hydra-admin"}
 
 
 def test_the_gateways_own_addresses_are_taken():
@@ -22,10 +22,9 @@ def test_the_gateways_own_addresses_are_taken():
     assert ManagedOryConfig().region == ""
 
 
-@pytest.mark.parametrize("key", ["kratos_admin_key_env", "keto_key_env"])
-def test_a_region_beside_a_key_is_refused(key):
-    with pytest.raises(ValidationError, match=f"region and {key}"):
-        ManagedOryConfig(**WHOLE, **{key: "ORY_KEY"})
+def test_a_region_beside_a_key_is_refused():
+    with pytest.raises(ValidationError, match="region and kratos_admin_key_env"):
+        ManagedOryConfig(**WHOLE, kratos_admin_key_env="ORY_KEY")
 
 
 @pytest.mark.parametrize("name", [name for name in WHOLE if name != "region"])
@@ -60,8 +59,8 @@ def test_a_refusal_does_not_repeat_the_address(example_config_path: Path):
     with example_config_path.open("a", encoding="utf-8") as config:
         config.write("\n[identity.managed]\n" + "".join(
             f'{name} = "{value}"\n' for name, value in {
-                **WHOLE, "keto_write_url": f"{GATEWAY}/keto-write?key=made-up-word",
+                **WHOLE, "hydra_admin_url": f"{GATEWAY}/hydra-admin?key=made-up-word",
             }.items()))
-    with pytest.raises(ConfigError, match="keto_write_url") as refused:
+    with pytest.raises(ConfigError, match="hydra_admin_url") as refused:
         load(example_config_path, require_secrets=False)
     assert "made-up-word" not in str(refused.value)

@@ -143,9 +143,7 @@ def test_the_outputs_are_the_config_and_each_policy(template):
         else f"https://{_named(template, part)}" for part in outputs["SignInToml"]["Fn::Join"][1])
     assert tomllib.loads(said) == {"identity": {"managed": {
         "region": "REGION", "kratos_admin_url": "https://SignInApi/kratos-admin",
-        "kratos_public_url": "https://SignInApi/kratos-public",
-        "keto_read_url": "https://SignInApi/keto-read",
-        "keto_write_url": "https://SignInApi/keto-write"}}}
+        "kratos_public_url": "https://SignInApi/kratos-public"}}}
     for output, starts in (("WritePolicy", "FilesWrite"), ("DoorPolicy", "FilesDoor"),
                            ("SignInPolicy", "SignInCall"), ("SignInAdminPolicy", "SignInAdmin")):
         assert outputs[output]["Ref"] in policies and outputs[output]["Ref"].startswith(starts)
@@ -204,24 +202,23 @@ def test_aws_makes_every_other_credential(template):
     del made["DatabaseAddressSecret"]
     assert made == {name: {
         "GenerateSecretString": {"ExcludePunctuation": True, "PasswordLength": 32}}
-        for name in ("KratosPassword", "KetoPassword", "KratosSecret")}
+        for name in ("KratosPassword", "KratosSecret")}
 
 
 def test_a_container_gets_its_own_credentials_and_no_other(template, containers):
     got = {name: {secret["Name"]: _named(template, secret["ValueFrom"])
                   for secret in made.get("Secrets", [])} for name, made in containers.items()}
     assert got == {
-        "prepare": {"ADDRESS": "DatabaseAddressSecret", "KRATOS_PASSWORD": "KratosPassword",
-                    "KETO_PASSWORD": "KetoPassword"},
+        "prepare": {"ADDRESS": "DatabaseAddressSecret", "KRATOS_PASSWORD": "KratosPassword"},
         "kratos": {"PASSWORD": "KratosPassword", "SECRETS_DEFAULT": "KratosSecret"},
-        "keto": {"PASSWORD": "KetoPassword"}, "router": {}}
+        "router": {}}
 
 
 def test_no_credential_is_in_the_plain_environment_or_an_output(template, containers):
     secret = set(_all(template, "AWS::SecretsManager::Secret")) | {"DatabaseAddress"}
     plain = [made.get("Environment", []) for made in containers.values()]
     assert [[value["Name"] for value in each] for each in plain] == [
-        [], ["SETTINGS", "HELD"], ["SETTINGS", "HELD"], ["SETTINGS"]]
+        [], ["SETTINGS", "HELD"], ["SETTINGS"]]
     # They are plain text, and the one reference in them is the web app's address.
     assert set(_references(plain)) == {"WebApp", "Domain"}
     shown = json.dumps([template["Outputs"], plain, [c["Command"] for c in containers.values()]])
@@ -257,7 +254,7 @@ def test_every_route_asks_for_a_signature_and_leads_to_its_own_door(template):
         assert (to["ConnectionType"], to["IntegrationType"]) == ("VPC_LINK", "HTTP_PROXY")
         doors[route["Properties"]["RouteKey"]] = to["RequestParameters"]
     assert doors == {f"ANY /{door}/{{proxy+}}": {"overwrite:header.x-nora-door": door}
-                     for door in ("kratos-public", "kratos-admin", "keto-read", "keto-write")}
+                     for door in ("kratos-public", "kratos-admin")}
 
 
 METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE")
@@ -282,8 +279,6 @@ def _allows(template: dict, policy: str, method: str, path: str) -> bool:
     ("GET", "/kratos-public/sessions/whoami"),
     ("POST", "/kratos-public/self-service/recovery"),
     ("DELETE", "/kratos-public/self-service/logout/api"),
-    ("GET", "/keto-read/relation-tuples"),
-    ("POST", "/keto-read/relation-tuples/batch/check"),
 ])
 def test_both_policies_allow_the_ordinary_calls_nora_makes(template, policy, method, path):
     assert _allows(template, policy, method, path)
@@ -295,50 +290,36 @@ def test_both_policies_allow_the_ordinary_calls_nora_makes(template, policy, met
     "/kratos-admin/kratos-public/{up}/identities",
     "/kratos-admin/kratos-public/{up}/admin/recovery/code",
     "/kratos-admin/GET/kratos-public/{up}/{up}/identities",
-    "/keto-write/admin/relation-tuples",
-    "/keto-write/keto-read/{up}/admin/relation-tuples",
-    "/keto-write/POST/keto-read/{up}/{up}/admin/relation-tuples",
+    "/kratos-admin/POST/kratos-public/{up}/{up}/admin/identities",
 ])
-def test_the_ordinary_policy_reaches_no_admin_or_write_route(template, path, up):
+def test_the_ordinary_policy_reaches_no_admin_route(template, path, up):
     crafted = path.format(up=up)
     assert not [method for method in METHODS if _allows(template, "SignInCall", method, crafted)]
     assert _allows(template, "SignInAdmin", "POST", crafted)
 
 
-def test_the_services_are_the_ones_deploy_ory_pins_and_sets(containers):
-    pinned = yaml.safe_load((ORY / "compose.yaml").read_text())["services"]
-    for service in ("kratos", "keto"):
-        assert containers[service]["Image"].split("@") == [
-            f"oryd/{service}", pinned[service]["image"].split("@")[1]]
-        wanted = yaml.safe_load((ORY / service / f"{service}.dev.yaml").read_text())
-        settings, held = (each["Value"] for each in containers[service]["Environment"])
-        parts = settings["Fn::Join"][1] if service == "kratos" else [settings]
-        made = json.loads("".join("HOST" if part == HOST else part for part in parts))
-        file = {"kratos": lambda s: s["identity"]["schemas"][0], "keto": lambda s: s["namespaces"]}
-        key, name = {"kratos": ("url", "identity.schema.json"),
-                     "keto": ("location", "namespaces.ts")}[service]
-        assert file[service](made).pop(key) == "file:///tmp/held"
-        script, text = containers[service]["Command"][0], held
-        assert script.index('printf %s "$HELD" > /tmp/held\n') < script.index(f"{service} migrate")
-        whole = (ORY / service / name).read_text()
-        if service == "keto":
-            assert "//" not in text  # a rule behind it would be off
-            whole = re.sub(r"//.*", "", whole)
-        if service == "kratos":
-            assert json.loads(text) == json.loads(whole)
-        for part in (r"\w+|[^\w\s]", r'"[^"]*"'):  # no two words run together, no text changed
-            assert service == "kratos" or re.findall(part, text) == re.findall(part, whole)
-        del wanted["dsn"], file[service](wanted)[key]
-        if service == "kratos":  # a passkey belongs to the one address the web app opens at
-            wanted["selfservice"]["methods"]["passkey"]["config"]["rp"] |= {
-                "id": "HOST", "origins": ["https://HOST"]}
-        assert made == wanted
-        assert "--dev" not in containers[service]["Command"][0]
+def test_the_service_is_the_one_deploy_ory_pins_and_sets(containers):
+    pinned = yaml.safe_load((ORY / "compose.yaml").read_text())["services"]["kratos"]["image"]
+    kratos = containers["kratos"]
+    assert kratos["Image"].split("@") == ["oryd/kratos", pinned.split("@")[1]]
+    wanted = yaml.safe_load((ORY / "kratos/kratos.dev.yaml").read_text())
+    settings, held = (each["Value"] for each in kratos["Environment"])
+    made = json.loads("".join("HOST" if part == HOST else part for part in settings["Fn::Join"][1]))
+    assert made["identity"]["schemas"][0].pop("url") == "file:///tmp/held"
+    script = kratos["Command"][0]
+    assert script.index('printf %s "$HELD" > /tmp/held\n') < script.index("kratos migrate")
+    assert json.loads(held) == json.loads((ORY / "kratos/identity.schema.json").read_text())
+    del wanted["dsn"], wanted["identity"]["schemas"][0]["url"]
+    # A passkey belongs to the one address the web app opens at.
+    wanted["selfservice"]["methods"]["passkey"]["config"]["rp"] |= {
+        "id": "HOST", "origins": ["https://HOST"]}
+    assert made == wanted
+    assert "--dev" not in script
     assert all("@sha256:" in made["Image"] for made in containers.values())
 
 
 def test_every_database_connection_checks_the_certificate(containers):
-    for name in ("prepare", "kratos", "keto"):
+    for name in ("prepare", "kratos"):
         script = containers[name]["Command"][0]
         assert "sslmode=verify-full" in script
         assert script.count("sslmode=") == 1
@@ -347,13 +328,12 @@ def test_every_database_connection_checks_the_certificate(containers):
 
 def test_nothing_serves_before_the_first_step_ended_well(template, containers):
     assert containers["prepare"]["Essential"] is False  # ECS asks this of a step that ends
-    for service in ("kratos", "keto"):
-        assert containers[service]["Essential"] is True
-        assert containers[service]["DependsOn"] == [
-            {"ContainerName": "prepare", "Condition": "SUCCESS"}]
-        script = containers[service]["Command"][0]
-        assert script.startswith("set -eu\n")
-        assert script.index(f"{service} migrate ") < script.index(f"exec {service} serve ")
+    assert containers["kratos"]["Essential"] is True
+    assert containers["kratos"]["DependsOn"] == [
+        {"ContainerName": "prepare", "Condition": "SUCCESS"}]
+    script = containers["kratos"]["Command"][0]
+    assert script.startswith("set -eu\n")
+    assert script.index("kratos migrate ") < script.index("exec kratos serve ")
     deployed = _only(template, "AWS::ECS::Service")["Properties"]["DeploymentConfiguration"]
     assert deployed["DeploymentCircuitBreaker"] == {"Enable": True, "Rollback": True}
     assert _only(
@@ -363,8 +343,7 @@ def test_nothing_serves_before_the_first_step_ended_well(template, containers):
 def test_the_health_check_asks_alive_and_never_ready(containers):
     asked = {name: made["HealthCheck"]["Command"][-1]
              for name, made in containers.items() if "HealthCheck" in made}
-    assert asked == {"kratos": "http://127.0.0.1:4434/health/alive",
-                     "keto": "http://127.0.0.1:4466/health/alive"}
+    assert asked == {"kratos": "http://127.0.0.1:4434/health/alive"}
     # The first migrations run before a service answers.
     assert {containers[name]["HealthCheck"]["StartPeriod"] for name in asked} == {300}
 
@@ -589,10 +568,8 @@ def test_an_image_can_be_read_whatever_the_umask_of_the_checkout_was(folder):
 
 
 def test_what_takes_telegrams_messages_reads_and_nudges_and_changes_nothing(template):
-    calls, send = _statements(template, "RecordMessage")
+    [send] = _statements(template, "RecordMessage")
     assert (send["Action"], _named(template, send["Resource"])) == ("sqs:SendMessage", "Queue")
-    assert [_text(each).partition("$default/")[2] for each in calls["Resource"]] == [
-        "GET/keto-read/*", "POST/keto-read/*"]
 
 
 def test_every_function_reads_her_files_and_writes_its_log(template):
@@ -655,7 +632,7 @@ def test_her_work_is_started_once_her_sign_in_service_can_answer(template):
     needed = {name for kind in ("ECS::Service", "ApiGatewayV2::Route", "ApiGatewayV2::Stage",
                                 "ApiGatewayV2::Integration", "EC2::SecurityGroupIngress")
               for name in _all(template, f"AWS::{kind}")}
-    assert len(needed) == 11 and needed <= waits
+    assert len(needed) == 7 and needed <= waits
 
 
 def test_a_version_is_made_again_when_the_template_changes_what_it_is_made_of(tmp_path, template):

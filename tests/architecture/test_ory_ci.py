@@ -14,7 +14,7 @@ HALVES = {"ory": "gate", "ory-journey": "journey"}
 
 
 @pytest.mark.parametrize("path", [
-    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
+    "deploy/ory/compose.yaml", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
     "scripts/ci_ory.py",
@@ -95,7 +95,7 @@ def test_the_journey_job_mirrors_the_ory_gate_wiring():
     names = [s.get("name") for s in journey["steps"]]
     for required in (
         "Start disposable pinned Ory services",
-        "Execute policy and production-client contracts",
+        "Execute production-client contracts",
         "Managed identity contracts",
         "Remove disposable services and data",
     ):

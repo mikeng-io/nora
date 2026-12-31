@@ -22,10 +22,8 @@ from nora.domain.access_contract import (
     Effect,
     Identity,
     ResourceAddress,
-    ResourceRegistry,
     Statement,
     authored,
-    resolve_question,
 )
 from nora.domain.authentication import PersonSession, RoomAuthentication, SessionProof
 from nora.domain.identity import Identifier
@@ -37,7 +35,6 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
     Verdict,
-    check_denied,
 )
 from nora.domain.resource_registry import (
     INSTANCE,
@@ -117,35 +114,17 @@ Hook = Callable[[], Awaitable[None]]
 
 
 class Grants(FakeGrantStore):
-    """The grant store as Keto is: it answers by the tree it was last given, whatever tree the
-    asking process has. Its writes can fail, and something can happen while it is asked."""
+    """The grant store, where something can happen while it is asked."""
 
-    away = False
-    published: ResourceRegistry | None = None
     asked = 0
     while_asked: Hook | None = None
-    while_written: Hook | None = None
 
     async def ask(self, questions: Any, registry: Any) -> Any:
         self.asked += 1
-        known = [resolve_question(one, registry) is not None for one in questions]
-        answers = await super().ask(questions, self.published or registry)
+        answers = await super().ask(questions, registry)
         if self.while_asked is not None:
             await self.while_asked()
-        return tuple(answer if held else check_denied()
-                     for answer, held in zip(answers, known, strict=True))
-
-    async def rebuild(self, registry: Any, statements: Any) -> Any:
-        if self.while_written is not None:
-            await self.while_written()
-        self.down = self.away
-        try:
-            done = await super().rebuild(registry, statements)
-        finally:
-            self.down = False
-        if done.status is OutcomeStatus.COMPLETE:
-            self.published = registry
-        return done
+        return answers
 
 
 def allow(person: str, action: Action, place: ResourceAddress,
@@ -217,7 +196,6 @@ class Desk:
     async def give(self, *statements: Statement) -> None:
         out = await self.services.statements.change(add=statements, operation_id=str(uuid4()))
         assert out.status is OutcomeStatus.COMPLETE
-        assert (await self.services.authority.publish()).status is OutcomeStatus.COMPLETE
 
     async def journaled(self) -> int:
         async with self.engine.connect() as conn:
@@ -281,7 +259,7 @@ async def open_desk(
         assert await import_registry(
             SqlRegistryRecord(engine), file, OBSERVED, directory(), apply=True)
         held = LivePolicy(replace(file, _channels=directory(), _discovery=discovery()))
-        grants, identities = Grants(), FakeIdentityRegistry()
+        grants, identities = Grants(SqlStatementRecord(engine)), FakeIdentityRegistry()
         services = process(engine, held, grants, identities, lists, by_rows=by_rows)
         for person in (*PEOPLE, *KEEPERS):
             await _person(services, sessions, person)
@@ -291,7 +269,7 @@ async def open_desk(
             routes=public_routes(
                 bindings=services.bindings, sessions=sessions, topology=services.topology,
                 authority=services.authority, statement_reads=SqlStatementReads(engine),
-                statements=services.statements, registry=RegistryReads(
+                registry=RegistryReads(
                     services.topology, services.bindings, services.statements, tools)),
             operations=public_operations(
                 bindings=services.bindings, sessions=sessions, statements=services.statements,
@@ -300,9 +278,7 @@ async def open_desk(
         desk = Desk(engine, await serve(door), services, record, operations, sessions,
                     identities, lists, grants, held, held.current)
         await services.statements.change(add=file.statements, operation_id="from-the-file")
-        if not by_rows:
-            await services.authority.publish()
-        else:
+        if by_rows:
             await desk.give(*(allow(person, action, place)
                               for person, (place, actions) in KEEPERS.items()
                               for action in actions))

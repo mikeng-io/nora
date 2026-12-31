@@ -789,7 +789,7 @@ enabled = false                       # opt-in: also requires `--export-langfuse
 host = "http://127.0.0.1:3100"
 headers_env = ""                      # env var NAME holding auth headers; reuses the obs.tracing.headers_env credential, never the value
 
-# [identity] — file is the default; managed selects Kratos, Keto and PostgreSQL.
+# [identity] — file is the default; managed selects Kratos and PostgreSQL.
 # A backend change requires a restart because it builds a different object graph.
 # backend = "file"
 
@@ -801,15 +801,10 @@ headers_env = ""                      # env var NAME holding auth headers; reuse
 # kratos_admin_url = "http://kratos:4434"
 # kratos_public_url = "http://kratos:4433"   # recorded for session-facing flows
 
-# The bridges' publisher reads this one too, and NORA_ACCESS_DATABASE_URL from its environment.
-# keto_read_url = "http://keto:4466"
-# keto_write_url = "http://keto:4467"
-
 # kratos_admin_key_env = ""      # env var NAME holding a bearer key, never the value
-# keto_key_env = ""
 
 # region = ""   # e.g. "ap-southeast-1" when the addresses here are an AWS API Gateway's of that region:
-# each call is signed as this machine's role, and neither key above may be set beside it.
+# each call is signed as this machine's role, and the key above may not be set beside it.
 
 # timeout_seconds = 5.0
 

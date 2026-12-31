@@ -422,7 +422,7 @@ class FileAdmission:
         if record is None:
             if (facts.persons or facts.accounts or facts.identifiers
                     or facts.aliases or facts.memberships or facts.supports
-                    or facts.statements or facts.holds or facts.blocks
+                    or facts.statements or facts.holds
                     or facts.link_rows or facts.scoped_names):
                 return denied("foreign-target-state")
             return "fresh"
@@ -476,7 +476,7 @@ class FileAdmission:
         if any(operation_id != prepared.import_id or pid not in people
                for pid, operation_id in facts.holds):
             return denied("foreign-target-state:hold")
-        if facts.blocks or facts.link_rows or facts.scoped_names:
+        if facts.link_rows or facts.scoped_names:
             # An import never writes scoped names — a row present on
             # resume is foreign state, not this import's own effect.
             return denied("foreign-target-state")
@@ -584,14 +584,8 @@ class FileAdmission:
         return complete()
 
     async def _authority_step(self, prepared: PreparedImport) -> Outcome:
-        """Write authored statements to the record, then rebuild the grant store."""
-        recorded = await self.statements.change(
-            add=prepared.statements,
-            operation_id=prepared.import_id,
-        )
-        if recorded.status is not OutcomeStatus.COMPLETE:
-            return recorded
-        return await self.grants.rebuild(prepared.policy.registry, prepared.statements)
+        return await self.statements.change(
+            add=prepared.statements, operation_id=prepared.import_id)
 
     async def _readback_step(self, prepared: PreparedImport) -> Outcome:
         """Fail-closed agreement: bindings, Kratos, memberships, statements, grants."""

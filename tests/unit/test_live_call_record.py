@@ -20,6 +20,7 @@ class _Lines:
         self.disk = asyncio.Event()
         self.broken = False
         self.kept: list[tuple[Any, ...]] = []
+        self.cameras: list[bool | None] = []
 
     async def _write(self, *what: Any) -> None:
         await self.disk.wait()
@@ -28,7 +29,8 @@ class _Lines:
         self.kept.append(what)
 
     async def write_line(self, _person: str, _unit: str, _pass: str, ordinal: int, by: str,
-                         text: str) -> int:
+                         text: str, camera: bool | None) -> int:
+        self.cameras.append(camera)
         await self._write("begins", 100 + ordinal, by, text)
         return 100 + ordinal
 
@@ -36,7 +38,8 @@ class _Lines:
         await self._write("heard", row_id, text)
 
     async def close_line(self, row_id: int, *, text: str | None, cut_off: bool,
-                         heard: bool) -> None:
+                         heard: bool, camera: bool | None) -> None:
+        self.cameras.append(camera)
         await self._write("ends", row_id, text)
 
 
@@ -94,3 +97,17 @@ async def test_nothing_is_said_or_kept_once_the_call_has_ended():
     assert call.begin_line("nora", "One more thing")[1] == "closed"
     await call.recorded()
     assert lines.kept == []
+
+
+@pytest.mark.parametrize(("told", "kept"), [
+    ((False, True), (False, True)), ((True, False), (True, True)), ((False, False), (False, False)),
+    ((None, None), (None, None)), ((None, True), (None, True))])
+async def test_a_line_was_said_with_the_camera_on_if_it_was_on_at_any_moment_of_it(told, kept):
+    lines = _Lines()
+    lines.disk.set()
+    call = _call(lines)
+    line, _ = call.begin_line("person", "And", camera=told[0])
+    call.hear(line, "And this?", camera=told[1])
+    call.settle_line(line, said=None, cut_off=False)
+    await call.recorded()
+    assert tuple(lines.cameras) == kept

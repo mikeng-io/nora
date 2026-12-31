@@ -305,7 +305,6 @@ async def _may(world: World, who: Iterable[str]) -> None:
     await world.statements.change(operation_id=str(uuid4()), add=[Statement(
         Identity(one), Action.DIRECT, unit_address(UNIT), Effect.ALLOW, authored())
         for one in who])
-    await world.authority.publish()
 
 
 async def _put(shown: Shown, room: tuple[str, str], *who: str) -> None:
@@ -425,7 +424,6 @@ async def test_a_room_where_anyone_may_look_shows_its_files_to_everybody_and_no_
         Statement(ANYONE, Action.VIEW, view, Effect.ALLOW, authored()),
         *([Statement(Identity(CAROL), Action.VIEW, view, Effect.DENY, authored())]
           if shut_out else ())])
-    await shown.world.authority.publish()
     room = {"room": PLAZA[1], "origin_room": ":".join(PLAZA)}
     for ending in _KINDS:
         await shown.sent(f"sent-in-plaza.{ending}", room)

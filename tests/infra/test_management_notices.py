@@ -170,7 +170,6 @@ async def test_a_statement_is_told_of_to_whoever_may_read_it_there_and_to_nobody
     async def change(**kinds: Any) -> None:
         out = await world.statements.change(operation_id=uuid4().hex, **kinds)
         assert out.status is OutcomeStatus.COMPLETE
-        assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
     def manages(action: Action) -> Statement:
         return Statement(Identity(VIEWER), action, room_address("signal", FLAT), Effect.ALLOW,

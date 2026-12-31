@@ -1,5 +1,6 @@
 """A direct wake reads its own conversation, and only a direct wake does."""
 
+import json
 import re
 from dataclasses import replace
 from datetime import timedelta
@@ -7,6 +8,7 @@ from uuid import NAMESPACE_DNS, uuid5
 
 import sqlalchemy as sa
 
+from nora.domain.spoken import spoken_envelope
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import WakeClaim, WakeClosed, WakeGroup
 from nora.memory.app.act_scope import pass_shown
@@ -54,6 +56,29 @@ async def test_a_direct_wake_shows_its_exchange_with_citable_handles(scenario):
     assert "Generated room message." not in transcript
     assert answered in shown
     assert "The transcript has 1 new message" in _block(model.prompt(), "changes")
+
+
+async def test_a_wake_is_told_that_a_line_was_said_in_a_call_and_what_is_known_of_its_camera(
+    scenario,
+):
+    lines = {"on": True, "off": False, "unknown": None}
+    for n, (name, camera) in enumerate(lines.items()):
+        await _stored_message(
+            scenario, f"{n + 1:x}" + "0" * 63, f"Generated words, camera {name}.", room=DM, dm=True,
+            person=OTHER, at=AT + timedelta(seconds=n),
+            raw_json=json.dumps(spoken_envelope("generated", n, camera=camera)))
+    await _stored_message(scenario, "f" + "0" * 63, "Generated written words.", room=DM, dm=True,
+                          person=OTHER, at=AT + timedelta(seconds=9))
+    model = WakeModel([])
+    batch = WakeClaim(WakeGroup(UNIT, f"signal:{DM}"), (
+        replace(observation("f" + "0" * 63), room=DM, identity=OTHER),), NOW, "settled")
+    assert await runner(scenario, model).run(batch) == WakeClosed()
+    transcript = _block(model.prompt(), "transcript")
+    assert re.findall(r"<m [^>]*>([^<]+)</m>", transcript) == [
+        "[live call, camera on] Generated words, camera on.",
+        "[live call, camera off] Generated words, camera off.",
+        "[live call] Generated words, camera unknown.",
+        "Generated written words."]
 
 
 async def test_a_shared_room_wake_never_shows_direct_lines(scenario):

@@ -1,7 +1,7 @@
 """Real PostgreSQL proves the consolidation is atomic, durable and
 restart-resumable — the same executor the unit suite drives on fakes runs
-here against `SqlBindingStore`/`SqlLinkRequests` with live Keto/Kratos
-fakes only where no real service exists in this checkout.
+here against `SqlBindingStore`/`SqlLinkRequests`, with a fake only for the
+sign-in service, which does not exist in this checkout.
 """
 
 from dataclasses import replace
@@ -21,6 +21,7 @@ from nora.domain.managed import (
     ManagedMembership,
     ManagedPerson,
     MembershipState,
+    OperationJournalState,
     OutcomeStatus,
     PersonLifecycle,
     Verdict,
@@ -37,6 +38,7 @@ from nora.domain.management import (
     Target,
     TargetKind,
 )
+from nora.domain.resource_registry import room_address
 from nora.infra.sql.account_links import SqlLinkRequests
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
@@ -136,13 +138,13 @@ async def _approved(svc, links):
 async def _world(store_tuple):
     store, links, engine = store_tuple
     statements = SqlStatementRecord(engine)
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)}, units={UNIT.id},
     )
     authority = AuthorityService(store, statements, grants, topology)
     registry = FakeIdentityRegistry()
-    svc = LinkPublicationService(store, statements, authority, registry, links)
+    svc = LinkPublicationService(store, statements, registry, links)
     await _person(store, registry, PERSON_A, ACCT_I)
     await _person(store, registry, PERSON_B, ACCT_R)
     return store, statements, grants, authority, topology, registry, links, svc, engine
@@ -162,7 +164,6 @@ async def test_sql_consolidation_is_atomic_alias_and_support_merging(store):
         ),
         operation_id="seed-person-b",
     )
-    await authority.publish()
     await _approved(svc, links)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.COMPLETE
@@ -214,7 +215,7 @@ async def test_a_place_that_waits_for_the_former_person_waits_for_the_survivor(s
 
 
 async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store):
-    store, _statements, grants, _authority, topology, registry, links, svc, engine = (
+    store, _statements, _grants, _authority, _topology, registry, links, svc, engine = (
         await _world(store)
     )
     await _approved(svc, links)
@@ -237,9 +238,8 @@ async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store
         new_store = SqlBindingStore(new_engine)
         new_statements = SqlStatementRecord(new_engine)
         new_links = SqlLinkRequests(new_engine)
-        new_authority = AuthorityService(new_store, new_statements, grants, topology)
         recovered = LinkPublicationService(
-            new_store, new_statements, new_authority, registry, new_links
+            new_store, new_statements, registry, new_links
         )
         finished = await recovered.reconcile()
         assert [r.operation_id for r in finished] == [_journal_id("synthetic-request")]
@@ -319,3 +319,46 @@ async def test_publication_invalidates_sessions_without_refreshing_login_replays
         assert result.principal.binding.person_id == PERSON_A
     finally:
         await other.dispose()
+
+
+@pytest.mark.parametrize("half", ["first", "last"])
+async def test_each_half_of_a_link_is_on_record_as_a_whole_or_not_at_all(store, monkeypatch, half):
+    """Its last write fails: the statements of the first half, the journal's end of the second."""
+    store, statements, _g, _a, _topology, _registry, links, svc, _engine = await _world(store)
+    await statements.change(add=(Statement(
+        Identity(PERSON_B), Action.VIEW, room_address("signal", "generated"), Effect.ALLOW,
+        authored()),), operation_id="held-by-the-other")
+    await _approved(svc, links)
+    before = await statements.all_statements()
+
+    async def lost(*_args, **_kw):
+        raise ConnectionError("the last write of the change")
+
+    with monkeypatch.context() as broken:
+        if half == "first":
+            broken.setattr(statements, "change", lost)
+        else:
+            whole = store.update_operation
+
+            async def ends(record):
+                if record.state is OperationJournalState.COMPLETE:
+                    raise ConnectionError("the last write of the change")
+                return await whole(record)
+
+            broken.setattr(store, "update_operation", ends)
+        failed = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
+    assert failed.status is not OutcomeStatus.COMPLETE
+    held = [await store.identity_held(who) for who in (PERSON_A, PERSON_B)]
+    state = (await links.get("synthetic-request")).state
+    owner = await store.canonical_person(PERSON_B)
+    if half == "first":
+        assert (held, state, owner) == ([False, False], LinkState.PENDING, PERSON_B)
+        assert await statements.all_statements() == before
+        assert await store.operation(_journal_id("synthetic-request")) is None
+    else:
+        assert (held, state, owner) == ([True, True], LinkState.COMMITTING, PERSON_A)
+
+    done = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=4))
+    assert done.status is OutcomeStatus.COMPLETE
+    assert {one.subject for one in await statements.all_statements()} == {Identity(PERSON_A)}
+    assert not await store.identity_held(PERSON_A)

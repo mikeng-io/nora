@@ -14,7 +14,6 @@ from typing import TypeVar
 from urllib.parse import unquote
 
 from nora.domain.access_contract import (
-    ANYONE,
     MANAGEMENT_ACTIONS,
     Action,
     Effect,
@@ -40,12 +39,11 @@ from nora.domain.managed import (
     unavailable,
 )
 from nora.domain.managed_ports import (
-    BindingStore,
     HeldStatement,
     StatementReads,
     TopologySource,
 )
-from nora.domain.management import OperationError, Scope, ScopeKind
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.observation_render import object_handle
 from nora.domain.resource_registry import (
     INSTANCE,
@@ -58,7 +56,6 @@ from nora.domain.resource_registry import (
 )
 from nora.domain.rollup import room_key
 from nora.people.app.managed_authority import AuthorityService
-from nora.people.domain.statement_record import StatementRecord
 
 log = logging.getLogger("nora.people.management_reach")
 
@@ -71,7 +68,6 @@ _KIND_NAMES = MappingProxyType({
     ResourceKind.INSTANCE: "instance", ResourceKind.UNIT: "unit",
     ResourceKind.SPACE: "space", ResourceKind.GROUP_ROOM: "room",
 })
-_SUBJECT_OPS = frozenset({"grant_access", "revoke_access", "delegate", "revoke_delegation"})
 
 
 @dataclass(frozen=True)
@@ -431,49 +427,13 @@ def shown_source(
     return ShownSource("member_list", reach.id_of(places[0]) if len(places) == 1 else None)
 
 
-async def pending_on(
-    record: StatementRecord, bindings: BindingStore, topology: TopologySource,
-    places: frozenset[ResourceAddress],
-) -> Mapping[ResourceAddress, frozenset[Subject]] | None:
-    """Subjects unpublished on each place (any block, an open operation there); None is
-    unknown. An operation on another place is never read beyond where it stands."""
-    blocked = frozenset(await record.blocked_subjects())
-    pending: dict[ResourceAddress, set[Subject]] = {place: set(blocked) for place in places}
-    for operation in await bindings.incomplete_operations():
-        if operation.kind not in _SUBJECT_OPS:
-            continue
-        snapshot = operation.snapshot
-        target = snapshot.get("target_scope")
-        if not isinstance(target, Mapping):
-            return None
-        try:
-            scope = Scope(ScopeKind(target.get("kind")), str(target.get("id", "")))
-        except (ValueError, OperationError):
-            return None
-        place = await topology.address_of(scope)
-        if place not in pending:
-            continue
-        if "subject" not in snapshot:
-            return None
-        subject = snapshot["subject"]
-        if subject is None:
-            if operation.kind == "revoke_access":
-                return None
-            pending[place].add(ANYONE)
-        elif isinstance(subject, str) and subject.strip() == subject and subject:
-            pending[place].add(Identity(subject))
-        else:
-            return None
-    return MappingProxyType({place: frozenset(held) for place, held in pending.items()})
-
-
 def _source_order(source: ShownSource) -> tuple[str, bool, str]:
     return source.kind, source.resource is None, source.resource or ""
 
 
 def shown_on(
     asked: ReachedResource, rows: tuple[HeldStatement, ...], reach: Reach,
-    services: Mapping[str, frozenset[str]], pending: frozenset[Subject],
+    services: Mapping[str, frozenset[str]],
 ) -> list[ShownStatement]:
     """The rows standing on `asked` that the caller may read, each statement once under its
     holder with all of its sources."""
@@ -493,8 +453,7 @@ def shown_on(
             holder=holder, name=held[0].name, action=action, effect=effect,
             sources=tuple(sorted(sources, key=_source_order)),
             since=min(row.since for row in held),
-            in_force=not asked.retired and not any(
-                {row.statement.subject, row.holder} & pending for row in held),
+            in_force=not asked.retired,
             revision=revisions[holder],
         ))
     return shown
@@ -508,8 +467,7 @@ def statement_key(item: ShownStatement) -> tuple[str, str, str]:
 
 async def list_statements(
     caller: Caller, resource: str, *, topology: TopologySource, authority: AuthorityService,
-    reads: StatementReads, record: StatementRecord, bindings: BindingStore,
-    services: Mapping[str, frozenset[str]],
+    reads: StatementReads, services: Mapping[str, frozenset[str]],
 ) -> tuple[Outcome, tuple[ShownStatement, ...] | None]:
     """The statements standing on one resource within reach that the caller may read, each
     once under its holder with all of its sources. Complete with None is nothing found."""
@@ -520,10 +478,7 @@ async def list_statements(
     if asked is None or not readable_actions(asked, reach):
         return complete(), None
     rows = await reads.statements_on(asked.address)
-    pending = await pending_on(record, bindings, topology, frozenset({asked.address}))
-    if pending is None:
-        return unavailable("publication-unknown"), None
-    shown = shown_on(asked, rows, reach, services, pending[asked.address])
+    shown = shown_on(asked, rows, reach, services)
     if not await still_held(reach, authority=authority):
         return unavailable("reach-changed"), None
     return complete(), tuple(sorted(shown, key=statement_key))

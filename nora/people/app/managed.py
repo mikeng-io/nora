@@ -1,7 +1,6 @@
-"""Journal intent, revalidate live delegation, binding and containment at commitment, then apply and
-verify before completion. Operation construction checks shape and actor kind only. Failed
-revocation blocks stale grants by person and scope. Idempotent pending steps replay from
-committed intent without a fresh actor."""
+"""Revalidate live delegation, binding and containment at commitment, then journal and apply an
+operation in one transaction. What the sign-in service has to do for it is owed from then on, and
+replayed from the journal without a fresh actor."""
 
 
 from __future__ import annotations
@@ -9,6 +8,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import cast
 from uuid import uuid4
 
@@ -54,14 +54,15 @@ from nora.people.app.managed_ops import (
     _fail,
     _finish,
     _journal_after_failure,
+    _journaled,
     _op_snapshot,
     _pending,
     _publication_refusal,
-    _record,
     _recorded_replay,
     _revisions_fresh,
     _step_done,
     end_every_sign_in,
+    in_one_change,
 )
 from nora.people.app.managed_profile import ScopedProfileService
 from nora.people.app.presence_identity import ManagedPresenceAccounts
@@ -117,7 +118,7 @@ class ManagedServices:
             bindings, statements, topology, self.authority, member_lists, tool_servers or {})
         self.signs_from_inside = SignsFromInside(self.registry_changes)
         self.publication = LinkPublicationService(
-            bindings, statements, self.authority, registry, links, unlinked,
+            bindings, statements, registry, links, unlinked,
         )
         self.scoped_profile = ScopedProfileService(bindings, self.authority)
         # Consumer reads use these same authorities; managed reads never fall back to files.
@@ -130,7 +131,6 @@ class ManagedServices:
     async def reconcile(self) -> tuple[OperationRecord, ...]:
         """Resume each journal owner independently; an outage leaves its holds intact."""
         finished: list[OperationRecord] = []
-        # The authority publishes, which brings in force every change of the registry as well.
         for service in (self.publication, self.authority, self.scoped_profile,
                         self.signs_from_inside,
                         *((self._client_sign_ins,) if self._client_sign_ins else ())):
@@ -283,11 +283,13 @@ class RegistrationService:
             state=MembershipState.MEMBER,
             source="registration",
         )
-        return await self._run_registration(
-            recorded, person=person, membership=membership,
-            binding=lambda: self._bindings.register(
-                person=person, account=account, membership=membership),
-        )
+        record = replace(recorded)
+        outcome = await in_one_change(self._bindings, lambda: self._registered(
+            record, membership, lambda: self._bindings.register(
+                person=person, account=account, membership=membership)))
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return await _fail(self._bindings, recorded, outcome)
+        return await self._known_to_sign_in(record, person)
 
     async def _observe(self, op: Operation) -> Outcome:
         payload = cast(AccountObservation, op.payload)
@@ -397,20 +399,22 @@ class RegistrationService:
         membership: ManagedMembership | None,
         binding: StepEffect,
     ) -> Outcome:
-        record = await _record(self._bindings, op, steps)
-        if isinstance(record, Outcome):
-            return record
-        return await self._run_registration(
-            record, person=person, binding=binding, membership=membership)
+        record = _journaled(op, steps)
 
-    async def _run_registration(
-        self,
-        record: OperationRecord,
-        *,
-        person: ManagedPerson,
-        binding: StepEffect,
-        membership: ManagedMembership | None,
+        async def registered() -> Outcome:
+            recorded = await self._bindings.record_operation(record)
+            return recorded if recorded.status is not OutcomeStatus.COMPLETE else (
+                await self._registered(record, membership, binding))
+
+        outcome = await in_one_change(self._bindings, registered)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
+        return await self._known_to_sign_in(record, person)
+
+    async def _registered(
+        self, record: OperationRecord, membership: ManagedMembership | None, binding: StepEffect,
     ) -> Outcome:
+        """All of a registration that Nora's own record holds."""
         outcome = await self._run_binding(record, "binding", binding)
         if outcome.status is OutcomeStatus.COMPLETE and membership is not None:
             outcome = await self._run_binding(
@@ -420,16 +424,17 @@ class RegistrationService:
                     member=True, source=membership.source,
                 ),
             )
-        if outcome.status is OutcomeStatus.COMPLETE and "kratos" in record.steps:
-            outcome, kratos_identity_id = await self._registry.ensure_identity(
-                external_id=person.person_id)
-            if outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id:
-                await self._mark(record, "kratos")
-                outcome = await self._run_binding(
-                    record, "correlation", lambda: self._bindings.correlate_kratos(
-                        person_id=person.person_id, kratos_identity_id=kratos_identity_id,
-                    )
-                )
+        return outcome
+
+    async def _known_to_sign_in(self, record: OperationRecord, person: ManagedPerson) -> Outcome:
+        """What a registration still owes: an identity at the sign-in service."""
+        outcome, kratos_identity_id = await self._registry.ensure_identity(
+            external_id=person.person_id)
+        if outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id:
+            await _step_done(self._bindings, record, "kratos")
+            outcome = await self._run_binding(
+                record, "correlation", lambda: self._bindings.correlate_kratos(
+                    person_id=person.person_id, kratos_identity_id=kratos_identity_id))
         if outcome.status is not OutcomeStatus.COMPLETE:
             return await _fail(self._bindings, record, outcome)
         await _finish(self._bindings, record, OperationJournalState.COMPLETE,
@@ -444,11 +449,8 @@ class RegistrationService:
             return complete()
         outcome = await effect()
         if outcome.status is OutcomeStatus.COMPLETE:
-            await self._mark(record, step)
+            await _step_done(self._bindings, record, step)
         return outcome
-
-    async def _mark(self, record: OperationRecord, step: str) -> None:
-        await _step_done(self._bindings, record, step)
 
     async def _suspend(self, op: Operation) -> Outcome:
         """One write: every door asks the record, whatever the sign-in service still calls valid."""
@@ -484,18 +486,21 @@ class RegistrationService:
         if (bound is None or bound.person_id != payload.expected_person
                 or bound.person_id != op.actor.person_id):
             return denied("binding-mismatch")
-        record = await _record(self._bindings, op, UNLINK_STEPS)
-        if isinstance(record, Outcome):
-            return record
+        record = _journaled(op, UNLINK_STEPS)
+
+        async def unlinked() -> Outcome:
+            recorded = await self._bindings.record_operation(record)
+            return recorded if recorded.status is not OutcomeStatus.COMPLETE else (
+                await self._run_binding(record, "binding", lambda: (
+                    self._bindings.revoke_binding(account=account))))
+
+        outcome = await in_one_change(self._bindings, unlinked)
+        if outcome.status is not OutcomeStatus.COMPLETE:
+            return outcome
         outcome = await self._run_binding(
-            record, "binding",
-            lambda: self._bindings.revoke_binding(account=account),
+            record, "sessions",
+            lambda: end_every_sign_in(self._bindings, self._registry, bound.person_id),
         )
-        if outcome.status is OutcomeStatus.COMPLETE:
-            outcome = await self._run_binding(
-                record, "sessions",
-                lambda: end_every_sign_in(self._bindings, self._registry, bound.person_id),
-            )
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._run_binding(
                 record, "readback",

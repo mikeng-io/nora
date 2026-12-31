@@ -300,7 +300,7 @@ class GraphReadTools:
             who = "nora" if row.content.get("is_nora") else author or "unknown"
             body = row.content.get("body")
             if isinstance(body, str):
-                hits.append({"who": who, "line": body})
+                hits.append({"who": who, "line": " ".join((*filter(None, row.call_marks), body))})
         payload: dict[str, object] = {
             "status": result.status,
             "coverage": result.coverage,

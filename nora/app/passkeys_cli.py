@@ -95,7 +95,6 @@ def _of_the_stack(cfg: Config, args: argparse.Namespace) -> tuple[Config, str]:
         managed = sign_in_settings(args)
     except ValidationError as exc:  # its own words hold no address
         raise PasskeysCliError("; ".join(error["msg"] for error in exc.errors())) from None
-    # Not validated again: these commands call Kratos alone, so no Keto address is asked for.
     identity = cfg.identity.model_copy(update={"backend": "managed", "managed": managed})
     return cfg.model_copy(update={"identity": identity}), url
 

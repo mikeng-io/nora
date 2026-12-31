@@ -1,6 +1,6 @@
-"""Nora behind a gateway that lets in only signed calls, in front of the real pinned Kratos and
-Keto: the public door on its settings alone, signing in at Discord, every page of a long answer,
-and each start without a role. The gateway is a stand-in; nothing here speaks to AWS."""
+"""Nora behind a gateway that lets in only signed calls, in front of the real pinned Kratos: the
+public door on its settings alone, signing in at Discord, what Kratos refuses, and each start
+without a role. The gateway is a stand-in; nothing here speaks to AWS."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ import aiohttp
 import aiohttp.connector
 import pytest
 
-import nora.infra.ory.keto as keto
 from nora.analytics.composition import AnalyticsStartupError, open_rollup
 from nora.app.composition_notifications import device_loops
 from nora.app.composition_stores import managed_identity
@@ -25,7 +24,7 @@ from nora.app.startup import StartupError
 from nora.config.identity import ManagedOryConfig
 from nora.conversation import SqlNotifiedDevices
 from nora.domain.managed import OutcomeStatus
-from nora.infra.ory import KetoClient, KratosClient, KratosProviderClient, RelationTuple
+from nora.infra.ory import KratosClient, KratosProviderClient
 from nora.infra.push_keys import new_key_pair
 from nora.infra.sql.engine import create_sql_engine
 from nora.obs.metrics import Metrics
@@ -65,8 +64,7 @@ __all__ = [
 HOST = f"made0up.execute-api.{REGION}.amazonaws.com"
 SETTINGS = ManagedOryConfig(
     region=REGION, kratos_admin_url=f"https://{HOST}/kratos-admin",
-    kratos_public_url=f"https://{HOST}/kratos-public", keto_read_url=f"https://{HOST}/keto-read",
-    keto_write_url=f"https://{HOST}/keto-write")
+    kratos_public_url=f"https://{HOST}/kratos-public")
 
 
 @pytest.fixture
@@ -94,8 +92,7 @@ async def region_gateway(monkeypatch, tmp_path, ory: Any) -> AsyncIterator[Gatew
                         ssl.create_default_context(cafile=str(certificate)))
     async with aiohttp.ClientSession() as http:
         gateway = Gateway(passed_on(http, {
-            "kratos-public": ory.kratos_public, "kratos-admin": ory.kratos_admin,
-            "keto-read": ory.keto_read, "keto-write": ory.keto_write}))
+            "kratos-public": ory.kratos_public, "kratos-admin": ory.kratos_admin}))
         async with listening(gateway, tls) as port:
             asked = socket.getaddrinfo
 
@@ -123,7 +120,7 @@ async def test_the_public_door_serves_a_person_on_its_settings_alone(
         assert status == 401
         assert await world.process.parts.providers.provide()  # the accounts that sign people in
     assert region_gateway.refused == []
-    assert region_gateway.doors() == {"kratos-public", "kratos-admin", "keto-read", "keto-write"}
+    assert region_gateway.doors() == {"kratos-public", "kratos-admin"}
 
 
 async def test_client_sign_ins_and_the_sweep_of_devices_are_asked_through_the_gateway(
@@ -147,25 +144,6 @@ async def test_client_sign_ins_and_the_sweep_of_devices_are_asked_through_the_ga
             await managed.session.close()
             await engine.dispose()
     assert region_gateway.refused == []
-
-
-async def test_every_page_of_rights_is_read_through_the_gateway(
-    ory: Any, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
-) -> None:
-    monkeypatch.setattr(keto, "_ALL_TUPLES_PAGE_SIZE", "2")
-    rows = {RelationTuple("Unit", f"generated+/ {uuid.uuid4()}", "grant_view", subject_id="a b+é")
-            for _ in range(5)}
-    async with aiohttp.ClientSession() as http, signed_calls(
-            monkeypatch, tmp_path, http, passed_on(http, {
-                "keto-read": ory.keto_read, "keto-write": ory.keto_write})) as signed:
-        rights = KetoClient(
-            signed.calls, f"{signed.base}/keto-read", f"{signed.base}/keto-write")
-        assert (await rights.patch_tuples(inserts=tuple(rows))).status is OutcomeStatus.COMPLETE
-        held = await rights.all_tuples()
-        assert isinstance(held, frozenset) and rows <= held
-        reads = [call for call in signed.gateway.let_in if call.method == "GET"]
-        assert len(reads) >= 3 and all("/keto-read/" in call.target for call in reads)
-        assert signed.gateway.refused == []
 
 
 async def test_what_kratos_refuses_is_still_kratoss_word(
@@ -220,7 +198,7 @@ async def test_a_start_without_a_role_names_the_setting(
     monkeypatch: pytest.MonkeyPatch, clean_pg_url: str,
 ) -> None:
     nowhere = SimpleNamespace(**dict.fromkeys(
-        ("kratos_admin", "kratos_public", "keto_read", "keto_write"), "http://127.0.0.1:1"))
+        ("kratos_admin", "kratos_public"), "http://127.0.0.1:1"))
     made_up_role(monkeypatch, tmp_path)
     monkeypatch.delenv("AWS_CONTAINER_CREDENTIALS_RELATIVE_URI")
     with pytest.raises(refusal, match=r"\[identity.managed\] region .* give it a role"):

@@ -1,4 +1,4 @@
-"""Integration tests: real Postgres `SqlSubjectClaims` and pinned Ory Keto v26.2.0
+"""Integration tests: real Postgres `SqlSubjectClaims` and Nora's record of access
 serving `graph` `claims` reads on Nora's public v1 API door."""
 
 from __future__ import annotations
@@ -48,7 +48,6 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.cognitive_graph_schema import CLAIM, DISPUTE, EDGE, REGISTRY
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
@@ -58,11 +57,11 @@ from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, KetoGrantStore
+from nora.people import AuthorityService
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.fakes import nobody_is_linked
-from tests.integration.managed_ory import _docker, ory_stack
+from tests.integration.record_access import WatchedRecord
 
 pytestmark = pytest.mark.integration
 
@@ -88,8 +87,8 @@ ADDR_GROUP = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-group")
 ADDR_OPEN = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-open")
 ADDR_OTHER = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-other")
 
-TOKEN_A = "synthetic-keto-claims-token-a"  # noqa: S105 — synthetic test fixture
-TOKEN_B = "synthetic-keto-claims-token-b"  # noqa: S105 — synthetic test fixture
+TOKEN_A = "synthetic-claims-token-a"  # noqa: S105 — synthetic test fixture
+TOKEN_B = "synthetic-claims-token-b"  # noqa: S105 — synthetic test fixture
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 HEADERS_B = {"Authorization": f"Bearer {TOKEN_B}"}
 
@@ -230,36 +229,6 @@ async def _seed_edge(
             dst_id=dst,
             type=edge_type,
         ))
-
-
-class _RevokeOnSecondAskKeto(KetoGrantStore):
-    """Revokes Alice's group room in real Keto on the second ask of one request."""
-
-    def __init__(self, client: KetoClient, statements: SqlStatementRecord) -> None:
-        super().__init__(client)
-        self._statements = statements
-        self._authority: AuthorityService | None = None
-        self.arm = False
-        self.calls = 0
-
-    def bind(self, authority: AuthorityService) -> None:
-        self._authority = authority
-
-    async def ask(self, questions: Any, registry: Any) -> Any:
-        if self.arm:
-            self.calls += 1
-            if self.calls == 2 and self._authority is not None:
-                self.arm = False
-                out = await self._statements.change(
-                    release=(
-                        Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
-                                  authored()),
-                    ),
-                    operation_id=f"op-revoke-{uuid4().hex[:8]}",
-                )
-                assert out.status is OutcomeStatus.COMPLETE
-                assert (await self._authority.publish()).status is OutcomeStatus.COMPLETE
-        return await super().ask(questions, registry)
 
 
 class _FailingDirectHolderAccess(IdentityAccess):
@@ -472,9 +441,9 @@ async def _assert_unit_parity_and_failures(
     base: str,
     *,
     engine: AsyncEngine,
-    grants: _RevokeOnSecondAskKeto,
+    grants: WatchedRecord,
+    statements: SqlStatementRecord,
     access: _FailingDirectHolderAccess,
-    keto_container: str,
 ) -> None:
     # Unreadable unit vs unknown unit -> identical nothing_found.
     async with http.get(f"{base}/v1/graph/claims?unit=other-unit", headers=HEADERS_A) as r_forbid:
@@ -488,11 +457,17 @@ async def _assert_unit_parity_and_failures(
     )
 
     # Losing access between check 1 and release -> 503 unavailable, never the old answer.
-    grants.calls = 0
-    grants.arm = True
+    async def _taken_back() -> None:
+        out = await statements.change(release=(
+            Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW, authored()),
+        ), operation_id="op-taken-back-meanwhile")
+        assert out.status is OutcomeStatus.COMPLETE
+
+    grants.count_anew()
+    grants.meanwhile[2] = _taken_back
     async with http.get(f"{base}/v1/graph/claims?unit=family", headers=HEADERS_A) as r_mid:
         b_mid = await r_mid.json()
-        assert grants.calls == 2
+        assert not grants.meanwhile
         assert r_mid.status == 503
         assert b_mid["outcome"] == "unavailable"
         assert b_mid["payload"] is None
@@ -517,108 +492,103 @@ async def _assert_unit_parity_and_failures(
         assert b_missing["outcome"] == "unavailable"
         assert b_missing["payload"] is None
 
-    # Keto stopped -> 503 unavailable, never empty.
-    _docker("stop", keto_container)
-    async with http.get(f"{base}/v1/graph/claims?unit=family", headers=HEADERS_A) as r_keto:
-        b_keto = await r_keto.json()
-        assert r_keto.status == 503
-        assert b_keto["outcome"] == "unavailable"
-        assert b_keto["payload"] is None
+    # The record cannot be read -> 503 unavailable, never empty.
+    grants.cut_off()
+    async with http.get(f"{base}/v1/graph/claims?unit=family", headers=HEADERS_A) as r_cut:
+        b_cut = await r_cut.json()
+        assert r_cut.status == 503
+        assert b_cut["outcome"] == "unavailable"
+        assert b_cut["payload"] is None
 
 
-async def test_graph_claims_isolation_masking_and_fail_closed_with_real_ory(
+async def test_graph_claims_isolation_masking_and_fail_closed(
     clean_pg_url: str,
 ) -> None:
     engine = create_sql_engine(clean_pg_url)
     try:
-        with ory_stack() as stack:
-            bindings = SqlBindingStore(engine)
-            statements = SqlStatementRecord(engine)
-            sessions = FakeSessionAuthority()
-            topology = FakeTopologySource(
-                rooms={
-                    SCOPE_GROUP.id: (UNIT_FAMILY.id, False),
-                    SCOPE_OPEN.id: (UNIT_FAMILY.id, False),
-                    SCOPE_OTHER.id: (UNIT_OTHER.id, False),
-                },
-                units={UNIT_FAMILY.id, UNIT_OTHER.id},
-                primary_unit=UNIT_FAMILY.id,
-            )
-            await _register(
-                bindings, sessions, person_id="alice", display_name="Alice",
-                signal_uuid=DM_ALICE, token=TOKEN_A,
-            )
-            await _register(
-                bindings, sessions, person_id="bob", display_name="Bob",
-                signal_uuid=DM_BOB, token=TOKEN_B,
-            )
-            await _register(
-                bindings, None, person_id="carol", display_name="Carol",
-                signal_uuid=str(uuid5(NAMESPACE_DNS, "claims.api.direct.carol")),
-                lifecycle=PersonLifecycle.SUSPENDED,
-            )
+        bindings = SqlBindingStore(engine)
+        statements = SqlStatementRecord(engine)
+        sessions = FakeSessionAuthority()
+        topology = FakeTopologySource(
+            rooms={
+                SCOPE_GROUP.id: (UNIT_FAMILY.id, False),
+                SCOPE_OPEN.id: (UNIT_FAMILY.id, False),
+                SCOPE_OTHER.id: (UNIT_OTHER.id, False),
+            },
+            units={UNIT_FAMILY.id, UNIT_OTHER.id},
+            primary_unit=UNIT_FAMILY.id,
+        )
+        await _register(
+            bindings, sessions, person_id="alice", display_name="Alice",
+            signal_uuid=DM_ALICE, token=TOKEN_A,
+        )
+        await _register(
+            bindings, sessions, person_id="bob", display_name="Bob",
+            signal_uuid=DM_BOB, token=TOKEN_B,
+        )
+        await _register(
+            bindings, None, person_id="carol", display_name="Carol",
+            signal_uuid=str(uuid5(NAMESPACE_DNS, "claims.api.direct.carol")),
+            lifecycle=PersonLifecycle.SUSPENDED,
+        )
 
-            async with aiohttp.ClientSession() as http:
-                keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
-                grants = _RevokeOnSecondAskKeto(keto, statements)
-                authority = AuthorityService(bindings, statements, grants, topology)
-                grants.bind(authority)
-                out = await statements.change(
-                    add=(
-                        Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
-                                  authored()),
-                        Statement(Identity("bob"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
-                                  authored()),
-                        Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
-                        Statement(Identity("alice"), Action.DIRECT, ADDR_FAMILY, Effect.ALLOW,
-                                  authored()),
-                        Statement(Identity("bob"), Action.VIEW, ADDR_OTHER, Effect.ALLOW,
-                                  authored()),
-                    ),
-                    operation_id="op-seed-claims-ory",
-                )
-                assert out.status is OutcomeStatus.COMPLETE
-                assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+        async with aiohttp.ClientSession() as http:
+            grants = WatchedRecord(engine)
+            authority = AuthorityService(bindings, statements, grants, topology)
+            out = await statements.change(
+                add=(
+                    Statement(Identity("alice"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
+                              authored()),
+                    Statement(Identity("bob"), Action.VIEW, ADDR_GROUP, Effect.ALLOW,
+                              authored()),
+                    Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
+                    Statement(Identity("alice"), Action.DIRECT, ADDR_FAMILY, Effect.ALLOW,
+                              authored()),
+                    Statement(Identity("bob"), Action.VIEW, ADDR_OTHER, Effect.ALLOW,
+                              authored()),
+                ),
+                operation_id="op-seed-claims",
+            )
+            assert out.status is OutcomeStatus.COMPLETE
 
-                await _seed_graph_fixture(engine)
-                access = _FailingDirectHolderAccess(
-                    bindings=bindings,
-                    authority=authority,
-                    topology=topology,
-                )
-                access.acquaintance_links = nobody_is_linked
-                lineage = LineagePolicy(
-                    rooms=tuple(RoomFacts("signal", frozenset({key}), unit, None, primary_id=key)
-                                for key, unit in ((ROOM_GROUP[1], UNIT_FAMILY.id),
-                                                  (ROOM_OPEN[1], UNIT_FAMILY.id),
-                                                  (ROOM_OTHER[1], UNIT_OTHER.id))),
-                    _access=access, _portal=lambda person: RoomFacts(
-                        PORTAL, frozenset({person}), UNIT_FAMILY.id, frozenset({person}),
-                        primary_id=person))
-                labels = {ROOM_GROUP: "Group", ROOM_OPEN: "Public"}
-                door = build_public_door(
-                    routes=public_routes(
-                        bindings=bindings,
-                        sessions=sessions,
-                        topology=topology,
-                        authority=authority,
-                        room_label=lambda p, c: labels.get((p, c), ""),
-                        subject_claims=memory_wire.subject_claims(engine, access, lineage).read,
-                        screen=_screen(),
-                    ),
-                    metrics=Metrics(),
+            await _seed_graph_fixture(engine)
+            access = _FailingDirectHolderAccess(
+                bindings=bindings,
+                authority=authority,
+                topology=topology,
+            )
+            access.acquaintance_links = nobody_is_linked
+            lineage = LineagePolicy(
+                rooms=tuple(RoomFacts("signal", frozenset({key}), unit, None, primary_id=key)
+                            for key, unit in ((ROOM_GROUP[1], UNIT_FAMILY.id),
+                                              (ROOM_OPEN[1], UNIT_FAMILY.id),
+                                              (ROOM_OTHER[1], UNIT_OTHER.id))),
+                _access=access, _portal=lambda person: RoomFacts(
+                    PORTAL, frozenset({person}), UNIT_FAMILY.id, frozenset({person}),
+                    primary_id=person))
+            labels = {ROOM_GROUP: "Group", ROOM_OPEN: "Public"}
+            door = build_public_door(
+                routes=public_routes(
                     bindings=bindings,
                     sessions=sessions,
+                    topology=topology,
+                    authority=authority,
+                    room_label=lambda p, c: labels.get((p, c), ""),
+                    subject_claims=memory_wire.subject_claims(engine, access, lineage).read,
+                    screen=_screen(),
+                ),
+                metrics=Metrics(),
+                bindings=bindings,
+                sessions=sessions,
+            )
+            runner = await serve(door, 0, host="127.0.0.1")
+            try:
+                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                await _assert_claims_visibility_and_shaping(http, base)
+                await _assert_unit_parity_and_failures(
+                    http, base, engine=engine, grants=grants, statements=statements, access=access,
                 )
-                runner = await serve(door, 0, host="127.0.0.1")
-                try:
-                    base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                    await _assert_claims_visibility_and_shaping(http, base)
-                    await _assert_unit_parity_and_failures(
-                        http, base, engine=engine, grants=grants, access=access,
-                        keto_container=stack.containers[0],
-                    )
-                finally:
-                    await runner.cleanup()
+            finally:
+                await runner.cleanup()
     finally:
         await engine.dispose()

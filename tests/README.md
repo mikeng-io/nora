@@ -98,7 +98,7 @@ Test PostgreSQL:
   unmigrated database for bootstrap properties. `pg_module_url` is one migrated
   copy per module; its users reset their own tables and dispose their engines, and
   `DATABASE_URL` is not exported.
-- A test's Kratos, Keto and Hydra (`tests/integration/managed_ory.py`) each have a new
+- A test's Kratos and Hydra (`tests/integration/managed_ory.py`) each have a new
   database on this server, as in production. They reach it from container to container.
   On SQLite one writes at a time, and of two people at once Kratos refused one.
 - Other runs are on the server too, so a statement that could see or touch them

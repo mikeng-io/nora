@@ -26,6 +26,7 @@ from nora.domain.managed import (
     denied,
 )
 from nora.infra.sql.managed_social import first_social_choice
+from nora.infra.sql.one_change import Joining
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
@@ -204,7 +205,7 @@ async def _bind_account(
 
 
 async def bind_identifiers(
-    engine: AsyncEngine, *, account_id: str, identifiers: frozenset[Identifier]
+    engine: AsyncEngine | Joining, *, account_id: str, identifiers: frozenset[Identifier]
 ) -> Outcome:
     """Add identifiers to one bound account only. Repeating an existing binding is harmless and
     competing ownership fails at the unique key.

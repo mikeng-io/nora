@@ -70,7 +70,7 @@ class World:
 def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     store = FakeBindingStore()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={ROOM.id: (UNIT.id, False)},
         units={UNIT.id},

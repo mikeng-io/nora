@@ -20,7 +20,6 @@ from nora.domain.managed import (
     AccountState,
     ManagedAccount,
     ManagedPerson,
-    OutcomeStatus,
     PersonLifecycle,
     room_scope_id,
 )
@@ -298,8 +297,9 @@ FRIENDS_AT = Scope(ScopeKind.ROOM, room_scope_id("signal", FRIENDS))
 async def managed(world) -> ManagedServices:
     """All three may view Friends, and all but Ben may talk with Nora in private."""
     engine = world.scenario.engine
+    statements = SqlStatementRecord(engine)
     services = ManagedServices(
-        SqlBindingStore(engine), SqlStatementRecord(engine), FakeGrantStore(),
+        SqlBindingStore(engine), statements, FakeGrantStore(statements),
         FakeTopologySource(rooms={FRIENDS_AT.id: (UNIT, False)}, units={UNIT}, primary_unit=UNIT),
         FakeIdentityRegistry(), FakeLinkRequests())
     for who in PEOPLE:
@@ -311,7 +311,6 @@ async def managed(world) -> ManagedServices:
     await services.statements.change(operation_id="fixture-access", add=[
         *(allow(who, Action.VIEW, room) for who in PEOPLE),
         *(allow(who, Action.DIRECT, unit_address(UNIT)) for who in (ANNA, CARL))])
-    assert (await services.authority.publish()).status is OutcomeStatus.COMPLETE
 
     async def nobody(_: str) -> tuple[AcquaintanceLink, ...]:
         return ()

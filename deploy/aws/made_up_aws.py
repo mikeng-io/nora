@@ -237,7 +237,7 @@ class Account:
         given = {each["ParameterKey"]: each["ParameterValue"] for each in stack["Parameters"]}
         sign_in = "[identity.managed]\n" + "".join(
             f'{name}_url = "{API}/{name.replace("_", "-")}"\n'
-            for name in ("kratos_admin", "kratos_public", "keto_read", "keto_write"))
+            for name in ("kratos_admin", "kratos_public"))
         stack["Outputs"] = [{"OutputKey": key, "OutputValue": value} for key, value in {
             "PublicDoorAddress": f"https://{given.get('Domain') or host}", "CloudFrontHost": host,
             "SignInToml": sign_in,

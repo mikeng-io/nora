@@ -142,10 +142,10 @@ class _FakeRefresher:
         return self._ok
 
 
-async def _record(store, *, person, ts, address=None):
+async def _record(store, *, person, ts, address=None, is_driving=None):
     await store.record_fix(fix=PresenceFix(
         circle_id=CIRCLE_ID, person_id=person, ts=ts, lat=22.44, lng=114.02,
-        wire_state=WireState.LIVE, recorded_at=ts, address=address,
+        wire_state=WireState.LIVE, recorded_at=ts, address=address, is_driving=is_driving,
     ))
 
 
@@ -194,17 +194,17 @@ async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
     assert "address" not in out
 
 
-async def test_whereis_falls_back_to_the_stored_fix_when_the_refresh_fails(persons, store):
-    """Never load-bearing: a refresh that times out / cannot reach the collector
-    returns False and writes nothing, and `location_read` still answers from the last
-    stored fix rather than «unavailable»."""
-    await _record(store, person="miles_novak", ts=NOW - 20 * 60_000, address="Yoho Mall")
-    refresher = _FakeRefresher(ok=False)                 # refresh failed, no fresh write
+@pytest.mark.parametrize(("age_ms", "driving", "asks"), [
+    (120_000, False, False), (240_000, False, True), (120_000, True, True), (120_000, None, True)])
+async def test_the_phone_is_asked_unless_somebody_still_was_seen_minutes_ago(
+    persons, store, age_ms, driving, asks):
+    """An unanswered ping costs the whole wait. The stored fix answers then, with no address."""
+    await _record(store, person="miles_novak", ts=NOW - age_ms, address="Yoho", is_driving=driving)
+    refresher = _FakeRefresher(ok=False)
     w = _whereis(persons, store, members=(MILES, GRANT, NORA), refresher=refresher)
     out = await w.locate("Miles", now_ms=NOW)
-    assert refresher.calls == ["miles_novak"]
-    assert out["status"] == "ok"
-    assert "address" not in out                          # no address at all (DEC-156)
+    assert refresher.calls == (["miles_novak"] if asks else []) and "address" not in out
+    assert (out["status"], out["age_seconds"]) == ("ok", age_ms // 1000)
 
 
 # ── on-demand reverse-geocode ────────────────────────────────────────────────

@@ -102,7 +102,6 @@ async def test_a_sign_counts_only_while_whoever_added_it_may_still_add_it(desk, 
     held = allow("clubber", Action.MANAGE_ROOMS, CLUBS)
     if lost == "the action":
         await desk.services.statements.change(release=[held], operation_id="taken-back")
-        await desk.services.authority.publish()
     else:
         await desk.services.bindings.set_lifecycle(
             person_id="clubber", lifecycle=PersonLifecycle.SUSPENDED)
@@ -125,7 +124,6 @@ async def test_a_server_is_confirmed_only_for_whoever_may_add_servers(desk):
     held = allow("top", Action.MANAGE_ROOMS, HOME)
     await desk.services.statements.change(
         release=[held], add=[replace(held, resource=CLUBS)], operation_id="only-the-group")
-    await desk.services.authority.publish()
     assert await desk.services.signs_from_inside.reconcile() == ()
     assert (await row_on(desk, space_address("discord", SERVER))).state == "waiting"
     await desk.give(held)

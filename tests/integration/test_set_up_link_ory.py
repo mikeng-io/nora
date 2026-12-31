@@ -1,5 +1,5 @@
 """Integration: from a Nora whom nobody looks after to a person who does, by the link that
-`nora setup` prints, through the real public door on real Postgres, Kratos and Keto."""
+`nora setup` prints, through the real public door on real Postgres and Kratos."""
 
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.first_account import PrivateChat
 from nora.domain.identity import Identifier
-from nora.domain.managed import OperationJournalState, OutcomeStatus, unavailable
+from nora.domain.managed import OutcomeStatus, unavailable
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
@@ -406,26 +406,15 @@ async def test_the_link_opens_nothing_once_the_host_named_somebody_nor_after_the
     assert await world.people() == []
 
 
-async def test_with_the_grant_store_away_the_right_is_in_force_and_published_later(
+async def test_the_right_is_in_force_with_the_link_and_nothing_is_left_to_be_finished(
     world: World,
 ) -> None:
     ada = await world.someone()
     await ada.begins("Ada")
-    grants = world.managed.grants
-
-    async def _away(*_: Any, **__: Any) -> Any:
-        return unavailable("transport:TimeoutError")
-
-    with world.monkeypatch.context() as broken:
-        broken.setattr(grants, "rebuild", _away)
-        assert (await ada.finishes())[0] == 200
-        _, reach = await ada.browser.ask("GET", "/v1/management/resources")
-        assert reach["payload"]["items"]  # answered from the record it was written into
-        [owed] = await world.managed.bindings.incomplete_operations()
-        assert owed.steps == {"record": "done", "publish": "pending"}
-    await world.managed.reconcile()  # what the running Nora does by herself
-    done = await world.managed.bindings.operation(owed.operation_id)
-    assert done.state is OperationJournalState.COMPLETE
+    assert (await ada.finishes())[0] == 200
+    _, reach = await ada.browser.ask("GET", "/v1/management/resources")
+    assert reach["payload"]["items"]  # answered from the record it was written into
+    assert not await world.managed.bindings.incomplete_operations()
 
 
 async def test_with_the_record_or_the_identity_service_away_nothing_is_answered(

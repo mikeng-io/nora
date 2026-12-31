@@ -72,14 +72,13 @@ async def _background_identity_case():
     )
     from nora.domain.management import Scope, ScopeKind
     from nora.people.app.managed import ManagedServices
-    from nora.testing.grant_store import FakeGrantStore
+    from nora.testing.grant_store import fake_access
     from nora.testing.managed import (
         FakeBindingStore,
         FakeIdentityRegistry,
         FakeLinkRequests,
         FakeTopologySource,
     )
-    from nora.testing.statement_record import FakeStatementRecord
 
     bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
     other_unit = Scope(ScopeKind.UNIT, "generated-profile-other")
@@ -102,7 +101,7 @@ async def _background_identity_case():
         rooms={_M_ROOM.id: (_M_UNIT.id, False), _M_SIBLING.id: (_M_UNIT.id, False),
                other_room.id: (other_unit.id, False)},
         units={_M_UNIT.id, other_unit.id})
-    access = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
+    access = ManagedServices(bindings, *fake_access(), topology,
                              registry, FakeLinkRequests()).access
     return SimpleNamespace(bindings=bindings, registry=registry, access=access,
                            people=people, topology=topology)
@@ -147,14 +146,13 @@ async def test_lineage_snapshot_answers_while_a_writer_holds_the_mutation_lock(c
     await registry.ensure_identity(external_id=_M_PERSON)
     statements = FakeStatementRecord()
     services = ManagedServices(
-        bindings, statements, FakeGrantStore(),
+        bindings, statements, FakeGrantStore(statements),
         Topology(rooms={_M_ROOM.id: (_M_UNIT.id, False)}, units={_M_UNIT.id}),
         registry, FakeLinkRequests(), circle_observations=_Circles() if circle_source else None)
     room = await services.topology.address_of(_M_ROOM)
     await statements.change(add=(Statement(
         Identity(_M_PERSON), Action.VIEW, room, Effect.ALLOW, authored()),),
         operation_id="generated-view")
-    await services.authority.publish()
 
     async with bindings.mutation():
         snapshot = await asyncio.wait_for(

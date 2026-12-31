@@ -40,7 +40,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.managed import OutcomeStatus
-from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
+from nora.domain.managed_ports import StatementReads, TopologySource
 from nora.domain.resource_registry import readable_key
 from nora.domain.values import now_utc
 from nora.people.adapters.registry_api import (
@@ -68,7 +68,6 @@ from nora.people.app.management_subjects import (
     list_subjects,
 )
 from nora.people.app.registry_reads import Managed, RegistryReads
-from nora.people.domain.statement_record import StatementRecord
 from nora.web.v1 import CollectionRoute, PersonRef
 
 log = logging.getLogger("nora.people.management_reach")
@@ -171,7 +170,7 @@ class SourceItem(BaseModel):
 
 class StatementItem(BaseModel):
     """One statement standing on the asked resource, never a verdict; `in_force` is false
-    while its publishing waits or its resource is retired."""
+    where its resource is retired."""
 
     subject: PersonRef | Literal["anyone"]
     action: _ActionName
@@ -432,7 +431,6 @@ def resources_route(
 
 def statements_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
-    record: StatementRecord, bindings: BindingStore,
     services: Mapping[str, frozenset[str]] | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[StatementItem]:
@@ -446,7 +444,7 @@ def statements_route(
         try:
             outcome, found = await list_statements(
                 request.caller, resource, topology=topology, authority=authority,
-                reads=reads, record=record, bindings=bindings, services=platforms,
+                reads=reads, services=platforms,
             )
         except Exception as exc:  # noqa: BLE001 — fail closed without logging subjects or keys
             log.error("statements read unavailable: %s", type(exc).__name__)
@@ -470,7 +468,6 @@ def statements_route(
 
 def subjects_route(
     *, topology: TopologySource, authority: AuthorityService, reads: StatementReads,
-    record: StatementRecord, bindings: BindingStore,
     services: Mapping[str, frozenset[str]] | None = None,
     clock: Callable[[], datetime] = now_utc, bound: int = STATEMENT_BOUND,
 ) -> CollectionRoute[HoldingsItem]:
@@ -486,8 +483,8 @@ def subjects_route(
         try:
             outcome, page = await list_subjects(
                 request.caller, asked, after=after, limit=request.limit or DEFAULT_PAGE_LIMIT,
-                topology=topology, authority=authority, reads=reads, record=record,
-                bindings=bindings, services=platforms, bound=bound,
+                topology=topology, authority=authority, reads=reads,
+                services=platforms, bound=bound,
             )
         except InvalidCursorError:
             raise

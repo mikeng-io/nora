@@ -5166,6 +5166,19 @@
       "title": "Author",
       "type": "string"
      },
+     "camera": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whether the camera was on while a line of a live call was said; null where that is not known, and on every other line.",
+      "title": "Camera"
+     },
      "card": {
       "anyOf": [
        {
@@ -12330,7 +12343,7 @@
     "type": "object"
    },
    "StatementItem": {
-    "description": "One statement standing on the asked resource, never a verdict; `in_force` is false\nwhile its publishing waits or its resource is retired.",
+    "description": "One statement standing on the asked resource, never a verdict; `in_force` is false\nwhere its resource is retired.",
     "properties": {
      "action": {
       "enum": [
@@ -14111,6 +14124,7 @@
        }
       ],
       "default": null,
+      "description": "Its words. Those said in a live call begin with that in brackets, and with whether the camera was on where it is known.",
       "title": "Text"
      },
      "title": {

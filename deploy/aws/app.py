@@ -90,7 +90,7 @@ CfnOutput(stack, "WritePolicy", value=write.managed_policy_arn,
 CfnOutput(stack, "DoorPolicy", value=door_files.managed_policy_arn,
           description="Attach it to the role of the public door, if it has its own.")
 
-# --- Sign-in: Ory Kratos and Keto, in one task that only signed calls reach.
+# --- Sign-in: Ory Kratos, in one task that only signed calls reach.
 
 ORY = Path(__file__).resolve().parents[1] / "ory"
 # The first step needs psql and the public certificate authorities; this image has both.
@@ -112,13 +112,8 @@ def ory_settings(service: str) -> dict:
 
 
 def short(path: str) -> str:
-    """A file of `deploy/ory/` without its comments and the spaces it can do without."""
-    text = (ORY / path).read_text()
-    if path.endswith(".json"):
-        return json.dumps(json.loads(text), separators=(",", ":"))
-    # Every comment goes first: one that stayed would take in the line that is joined to it.
-    code = "\n".join(line.strip() for line in re.sub(r"//.*", "", text).splitlines())
-    return re.sub(r"\s*([:=>&{},()])\s*", r"\1", code)
+    """A JSON file of `deploy/ory/` without the spaces it can do without."""
+    return json.dumps(json.loads((ORY / path).read_text()), separators=(",", ":"))
 
 
 LABEL = "[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?"  # one part of a domain, between two dots
@@ -150,34 +145,30 @@ kratos_settings = ory_settings("kratos")
 kratos_settings["identity"]["schemas"][0]["url"] = HELD
 kratos_settings["selfservice"]["methods"]["passkey"]["config"]["rp"] |= {
     "id": portal_host, "origins": [portal]}
-keto_settings = ory_settings("keto")
-keto_settings["namespaces"]["location"] = HELD
 
-# Each role owns its own database and may open no other of the installer's. A password is set only
+# Its role owns its own database and may open no other of the installer's. An earlier stack may have
+# left the role `keto`, which may open none either. A password is set only
 # when it does not work already, and in plain text over TLS, because Neon takes no hashed one.
 PREPARE = """\
 set -eu
 verified='sslmode=verify-full&sslrootcert=system'
 owner="${ADDRESS%%\\?*}?$verified"
 psql -X -w -q -v ON_ERROR_STOP=1 "$owner" <<'SQL'
-SELECT format('CREATE ROLE %I LOGIN', name) FROM (VALUES ('kratos'), ('keto')) AS service(name)
- WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = name)
+SELECT 'CREATE ROLE kratos LOGIN' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kratos')
 \\gexec
-GRANT kratos, keto TO CURRENT_USER;
-SELECT format('CREATE DATABASE %I OWNER %I', name, name)
-  FROM (VALUES ('kratos'), ('keto')) AS service(name)
- WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = name)
+GRANT kratos TO CURRENT_USER;
+SELECT 'CREATE DATABASE kratos OWNER kratos'
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'kratos')
 \\gexec
 BEGIN;
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), rolname) FROM pg_roles
  WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto')
    AND has_database_privilege(rolname, current_database(), 'CONNECT')
 \\gexec
-REVOKE CONNECT ON DATABASE :"DBNAME", kratos, keto FROM PUBLIC;
+REVOKE CONNECT ON DATABASE :"DBNAME", kratos FROM PUBLIC;
 COMMIT;
 DO $$ BEGIN
-  ASSERT NOT (SELECT bool_or(has_database_privilege(name, current_database(), 'CONNECT'))
-                FROM (VALUES ('kratos'), ('keto')) AS service(name)),
+  ASSERT NOT has_database_privilege('kratos', current_database(), 'CONNECT'),
     'the role in the address does not own the database in it';
 END $$;
 \\t
@@ -199,7 +190,6 @@ set_password() {
   login "$1" "$2"
 }
 set_password kratos "$KRATOS_PASSWORD"
-set_password keto "$KETO_PASSWORD"
 """
 
 # Migrations run before the service in its own container, so one that fails stops the task.
@@ -215,7 +205,7 @@ exec {service} serve -c /tmp/settings.json
 
 # A load balancer costs more than all the rest, and ECS registers only one port of a task
 # without one. The gateway names the door in a header that a caller cannot set.
-DOORS = {"kratos-public": 4433, "kratos-admin": 4434, "keto-read": 4466, "keto-write": 4467}
+DOORS = {"kratos-public": 4433, "kratos-admin": 4434}
 DOOR_HEADER = "x-nora-door"
 ROUTER = """\
 events {{}}
@@ -259,7 +249,6 @@ def generated(name: str) -> secrets.Secret:
 database_address = secrets.Secret(
     stack, "DatabaseAddressSecret", secret_string_value=SecretValue.cfn_parameter(address))
 kratos_password = generated("KratosPassword")
-keto_password = generated("KetoPassword")
 kratos_secret = generated("KratosSecret")
 
 task = ecs.FargateTaskDefinition(
@@ -287,8 +276,7 @@ def container(
 
 
 prepare = container("prepare", POSTGRES, PREPARE, essential=False, needs={
-    "ADDRESS": database_address, "KRATOS_PASSWORD": kratos_password,
-    "KETO_PASSWORD": keto_password})
+    "ADDRESS": database_address, "KRATOS_PASSWORD": kratos_password})
 prepare.add_mount_points(
     ecs.MountPoint(source_volume="database", container_path="/database", read_only=False))
 
@@ -311,8 +299,6 @@ def ory(service: str, migrate: str, settings: dict, held: str, needs: dict, port
 
 ory("kratos", "sql -e", kratos_settings, "kratos/identity.schema.json",
     {"PASSWORD": kratos_password, "SECRETS_DEFAULT": kratos_secret}, DOORS["kratos-admin"])
-ory("keto", "up", keto_settings, "keto/namespaces.ts", {"PASSWORD": keto_password},
-    DOORS["keto-read"])
 router = container(
     "router", NGINX, 'printf %s "$SETTINGS" > /tmp/nginx.conf\n'
     "exec nginx -c /tmp/nginx.conf -g 'daemon off;'", environment={"SETTINGS": ROUTER})
@@ -359,9 +345,9 @@ for door in DOORS:
                 DOOR_HEADER, gateway.MappingValue.custom(door))))
 
 
-# What Nora sends to the doors that change nobody's rights. Each method is named, because a `*`
-# in front of a door also matches the path of another door.
-ORDINARY = {"kratos-public": ("GET", "POST", "DELETE"), "keto-read": ("GET", "POST")}
+# What Nora sends to the door that people use. Each method is named, because a `*` in front of a
+# door also matches the path of another door.
+ORDINARY = ("GET", "POST", "DELETE")
 
 
 def making(*calls: str) -> iam.PolicyStatement:
@@ -382,18 +368,15 @@ CfnOutput(stack, "SignInToml", value=f"""\
 region = "{stack.region}"
 kratos_admin_url = "{api.api_endpoint}/kratos-admin"
 kratos_public_url = "{api.api_endpoint}/kratos-public"
-keto_read_url = "{api.api_endpoint}/keto-read"
-keto_write_url = "{api.api_endpoint}/keto-write"
 """, description="What goes into config.toml, in [identity.managed], in place of these keys there.")
 CfnOutput(stack, "SignInPolicy",
           value=callers("SignInCall", *(
-              f"{method}/{door}/*" for door, methods in ORDINARY.items() for method in methods
-          )).managed_policy_arn,
-          description="Lets a role check sessions and rights.")
+              f"{method}/kratos-public/*" for method in ORDINARY)).managed_policy_arn,
+          description="Lets a role check sessions.")
 sign_in_admin = callers("SignInAdmin", "*")
 CfnOutput(stack, "SignInAdminPolicy",
           value=sign_in_admin.managed_policy_arn,
-          description="Lets a role also make and change people and rights.")
+          description="Lets a role also make and change people.")
 
 # --- What starts Nora's work: one queue, whose messages say only where recorded work waits.
 
@@ -670,10 +653,7 @@ functions.CfnEventSourceMapping(
 
 # Telegram calls it with each message. It loads what records one and nothing else of Nora, and
 # nothing of a call is read before Telegram's secret is.
-record = iam.ManagedPolicy(stack, "RecordMessage", statements=[
-    # It reads what somebody may do.
-    making("GET/keto-read/*", "POST/keto-read/*"),
-    send])
+record = iam.ManagedPolicy(stack, "RecordMessage", statements=[send])
 _, events = started(
     "Events", "nora.app.telegram_receiver", seconds=60, memory=512, rights=(record,),
     environment={"PORTAL": portal, "AWS_LWA_PORT": "9113"})

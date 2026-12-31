@@ -1,4 +1,4 @@
-"""Integration tests: real Postgres `SqlDocumentStore` and pinned Ory Keto v26.2.0
+"""Integration tests: real Postgres `SqlDocumentStore` and Nora's record of access
 serving `documents` reads on Nora's public v1 API door."""
 
 from __future__ import annotations
@@ -41,18 +41,17 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.infra.ory.keto import KetoClient
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, KetoGrantStore
+from nora.people import AuthorityService
 from nora.testing import FakeBlobStore
 from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.integration.managed_ory import _docker, ory_stack
+from tests.integration.record_access import WatchedRecord
 from tests.web.document_readers import managed_readers
 
 pytestmark = pytest.mark.integration
@@ -72,8 +71,8 @@ ADDR_A = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-a")
 ADDR_B = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-b")
 ADDR_OPEN = ResourceAddress(ResourceKind.GROUP_ROOM, "signal/room-open")
 
-TOKEN_A = "synthetic-keto-doc-token-a"  # noqa: S105 — synthetic test fixture
-TOKEN_B = "synthetic-keto-doc-token-b"  # noqa: S105 — synthetic test fixture
+TOKEN_A = "synthetic-doc-token-a"  # noqa: S105 — synthetic test fixture
+TOKEN_B = "synthetic-doc-token-b"  # noqa: S105 — synthetic test fixture
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 HEADERS_B = {"Authorization": f"Bearer {TOKEN_B}"}
 
@@ -205,13 +204,13 @@ async def _assert_isolation_and_open_room(
         assert open_body["payload"]["room"] is None
 
 
-async def _assert_literal_query_and_keto_outage(
+async def _assert_literal_query_with_the_record_out_of_reach(
     http: aiohttp.ClientSession,
     base: str,
     *,
     doc_a: UUID,
     planted: str,
-    keto_container: str,
+    grants: WatchedRecord,
     caplog: pytest.LogCaptureFixture,
     metrics: Metrics,
     exporter: InMemorySpanExporter,
@@ -233,8 +232,8 @@ async def _assert_literal_query_and_keto_outage(
         for k, v in (sp.attributes or {}).items():
             assert planted not in str(k) and planted not in str(v)
 
-    # Keto stopped: 503 for every documents route, never an empty list.
-    _docker("stop", keto_container)
+    # The record cannot be read: 503 for every documents route, never an empty list.
+    grants.cut_off()
     for method, path, payload in (
         ("GET", "/v1/files/documents", None),
         ("GET", "/v1/files/documents?state=archived", None),
@@ -251,7 +250,7 @@ async def _assert_literal_query_and_keto_outage(
             assert body_503["payload"] is None
 
 
-async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage(
+async def test_documents_reads_isolation_open_room_literal_query_with_the_record_out_of_reach(
     clean_pg_url: str,
     caplog: pytest.LogCaptureFixture,
     monkeypatch: pytest.MonkeyPatch,
@@ -263,107 +262,105 @@ async def test_documents_reads_isolation_open_room_literal_query_and_keto_outage
     monkeypatch.setattr(trace, "_TRACER_PROVIDER", provider)
 
     try:
-        with ory_stack() as stack:
-            bindings = SqlBindingStore(engine)
-            statements = SqlStatementRecord(engine)
-            store = SqlDocumentStore(engine)
-            sessions = FakeSessionAuthority()
-            topology = FakeTopologySource(
-                rooms={
-                    SCOPE_A.id: (UNIT.id, False),
-                    SCOPE_B.id: (UNIT.id, False),
-                    SCOPE_OPEN.id: (UNIT.id, False),
-                },
-                units={UNIT.id},
+        bindings = SqlBindingStore(engine)
+        statements = SqlStatementRecord(engine)
+        store = SqlDocumentStore(engine)
+        sessions = FakeSessionAuthority()
+        topology = FakeTopologySource(
+            rooms={
+                SCOPE_A.id: (UNIT.id, False),
+                SCOPE_B.id: (UNIT.id, False),
+                SCOPE_OPEN.id: (UNIT.id, False),
+            },
+            units={UNIT.id},
+        )
+        await _register(
+            bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A,
+        )
+        await _register(
+            bindings, sessions, person_id="bob", display_name="Bob", token=TOKEN_B,
+        )
+        await bindings.set_membership(
+            person_id="alice", scope=SCOPE_A, member=True, source="authored",
+        )
+        await bindings.set_membership(
+            person_id="bob", scope=SCOPE_B, member=True, source="authored",
+        )
+        await bindings.set_membership(
+            person_id="bob", scope=SCOPE_OPEN, member=True, source="authored",
+        )
+
+        async with aiohttp.ClientSession() as http:
+            grants = WatchedRecord(engine)
+            authority = AuthorityService(bindings, statements, grants, topology)
+            out = await statements.change(
+                add=(
+                    Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
+                    Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
+                    Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
+                ),
+                operation_id="op-seed-rooms",
             )
-            await _register(
-                bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A,
+            assert out.status is OutcomeStatus.COMPLETE
+
+            planted = "cedar_velvet_8821"
+            doc_a, doc_a_decoy, doc_b, doc_open = uuid4(), uuid4(), uuid4(), uuid4()
+            await store.create(
+                document_id=doc_a, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                created_by="alice", revision=_rev("Room A Doc", text=f"50% {planted} alpha"),
             )
-            await _register(
-                bindings, sessions, person_id="bob", display_name="Bob", token=TOKEN_B,
+            await store.create(
+                document_id=doc_a_decoy, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                created_by="alice", revision=_rev("Room A Decoy", text="50X cedarXvelvetX8821"),
             )
-            await bindings.set_membership(
-                person_id="alice", scope=SCOPE_A, member=True, source="authored",
+            await store.create(
+                document_id=doc_b, platform=ROOM_B[0], conversation_id=ROOM_B[1],
+                created_by="bob", revision=_rev("Room B Doc", text=f"50% {planted} beta"),
             )
-            await bindings.set_membership(
-                person_id="bob", scope=SCOPE_B, member=True, source="authored",
-            )
-            await bindings.set_membership(
-                person_id="bob", scope=SCOPE_OPEN, member=True, source="authored",
+            await store.create(
+                document_id=doc_open, platform=ROOM_OPEN[0], conversation_id=ROOM_OPEN[1],
+                created_by="alice", revision=_rev("Open Room Doc"),
             )
 
-            async with aiohttp.ClientSession() as http:
-                keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
-                authority = AuthorityService(bindings, statements, KetoGrantStore(keto), topology)
-                out = await statements.change(
-                    add=(
-                        Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
-                        Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
-                        Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
-                    ),
-                    operation_id="op-seed-rooms",
-                )
-                assert out.status is OutcomeStatus.COMPLETE
-                assert (await authority.publish()).status is OutcomeStatus.COMPLETE
-
-                planted = "cedar_velvet_8821"
-                doc_a, doc_a_decoy, doc_b, doc_open = uuid4(), uuid4(), uuid4(), uuid4()
-                await store.create(
-                    document_id=doc_a, platform=ROOM_A[0], conversation_id=ROOM_A[1],
-                    created_by="alice", revision=_rev("Room A Doc", text=f"50% {planted} alpha"),
-                )
-                await store.create(
-                    document_id=doc_a_decoy, platform=ROOM_A[0], conversation_id=ROOM_A[1],
-                    created_by="alice", revision=_rev("Room A Decoy", text="50X cedarXvelvetX8821"),
-                )
-                await store.create(
-                    document_id=doc_b, platform=ROOM_B[0], conversation_id=ROOM_B[1],
-                    created_by="bob", revision=_rev("Room B Doc", text=f"50% {planted} beta"),
-                )
-                await store.create(
-                    document_id=doc_open, platform=ROOM_OPEN[0], conversation_id=ROOM_OPEN[1],
-                    created_by="alice", revision=_rev("Open Room Doc"),
-                )
-
-                metrics = Metrics()
-                labels = {ROOM_A: "North", ROOM_B: "South", ROOM_OPEN: "Public"}
-                readers = managed_readers(
-                    (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
-                    authority=authority, unit=UNIT.id)
-                door = build_public_door(
-                    routes=public_routes(
-                        bindings=bindings,
-                        sessions=sessions,
-                        documents=store,
-                        document_readers=readers,
-                        topology=topology,
-                        authority=authority,
-                        room_label=lambda p, c: labels.get((p, c), ""),
-                    ),
-                    metrics=metrics,
+            metrics = Metrics()
+            labels = {ROOM_A: "North", ROOM_B: "South", ROOM_OPEN: "Public"}
+            readers = managed_readers(
+                (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
+                authority=authority, unit=UNIT.id)
+            door = build_public_door(
+                routes=public_routes(
                     bindings=bindings,
                     sessions=sessions,
+                    documents=store,
+                    document_readers=readers,
+                    topology=topology,
+                    authority=authority,
+                    room_label=lambda p, c: labels.get((p, c), ""),
+                ),
+                metrics=metrics,
+                bindings=bindings,
+                sessions=sessions,
+            )
+            runner = await serve(door, 0, host="127.0.0.1")
+            try:
+                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                await _assert_isolation_and_open_room(
+                    http, base, doc_a=doc_a, doc_a_decoy=doc_a_decoy,
+                    doc_b=doc_b, doc_open=doc_open, planted=planted,
                 )
-                runner = await serve(door, 0, host="127.0.0.1")
-                try:
-                    base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                    await _assert_isolation_and_open_room(
-                        http, base, doc_a=doc_a, doc_a_decoy=doc_a_decoy,
-                        doc_b=doc_b, doc_open=doc_open, planted=planted,
-                    )
-                    await _assert_literal_query_and_keto_outage(
-                        http, base, doc_a=doc_a, planted=planted,
-                        keto_container=stack.containers[0], caplog=caplog,
-                        metrics=metrics, exporter=exporter,
-                    )
-                finally:
-                    await runner.cleanup()
+                await _assert_literal_query_with_the_record_out_of_reach(
+                    http, base, doc_a=doc_a, planted=planted,
+                    grants=grants, caplog=caplog,
+                    metrics=metrics, exporter=exporter,
+                )
+            finally:
+                await runner.cleanup()
     finally:
         provider.shutdown()
         await engine.dispose()
 
 
-async def _assert_blob_reads_and_keto_outage(
+async def _assert_blob_reads_with_the_record_out_of_reach(
     http: aiohttp.ClientSession,
     base: str,
     *,
@@ -377,7 +374,7 @@ async def _assert_blob_reads_and_keto_outage(
     jpeg: bytes,
     statements: SqlStatementRecord,
     authority: AuthorityService,
-    keto_container: str,
+    grants: WatchedRecord,
 ) -> None:
     # Minted keys come from 4a detail payloads (current and earlier revision).
     async with http.get(f"{base}/v1/files/documents/{doc_a}", headers=HEADERS_A) as r_doc:
@@ -431,7 +428,7 @@ async def _assert_blob_reads_and_keto_outage(
             baselines.append(json.dumps(_strip_volatile(body), sort_keys=True))
     assert len(set(baselines)) == 1
 
-    # Live Keto revocation hides a room-shared picture on the next read.
+    # What is taken back hides a room-shared picture on the next read.
     key_shared = encode_blob_key(doc_shared, sha_v1)
     async with http.get(f"{base}/v1/files/blobs/{key_shared}", headers=HEADERS_A) as r_pre:
         assert r_pre.status == 200 and await r_pre.read() == png
@@ -440,12 +437,11 @@ async def _assert_blob_reads_and_keto_outage(
         operation_id="op-revoke-alice-blob-room",
     )
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
     async with http.get(f"{base}/v1/files/blobs/{key_shared}", headers=HEADERS_A) as r_post:
         assert r_post.status == 404 and (await r_post.json())["outcome"] == "nothing_found"
 
-    # Keto stopped: 503 unavailable, never 404.
-    _docker("stop", keto_container)
+    # The record cannot be read: 503 unavailable, never 404.
+    grants.cut_off()
     async with http.get(f"{base}/v1/files/blobs/{key_v1}", headers=HEADERS_A) as r503:
         assert r503.status == 503
         assert r503.headers["Cache-Control"] == "no-store"
@@ -453,7 +449,7 @@ async def _assert_blob_reads_and_keto_outage(
         assert body_503["outcome"] == "unavailable" and body_503["payload"] is None
 
 
-async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
+async def test_documents_blobs_isolation_earlier_revision_etag_with_the_record_out_of_reach(
     clean_pg_url: str,
 ) -> None:
     engine = create_sql_engine(clean_pg_url)
@@ -461,96 +457,94 @@ async def test_documents_blobs_isolation_earlier_revision_etag_and_keto_outage(
     jpeg = b"\xff\xd8\xff\xe0" + b"\x00" * 16
     webp = b"RIFF\x10\x00\x00\x00WEBP" + b"\x00" * 16
     try:
-        with ory_stack() as stack:
-            bindings = SqlBindingStore(engine)
-            statements = SqlStatementRecord(engine)
-            store = SqlDocumentStore(engine)
-            blobs = FakeBlobStore()
-            sessions = FakeSessionAuthority()
-            topology = FakeTopologySource(
-                rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
-                units={UNIT.id},
+        bindings = SqlBindingStore(engine)
+        statements = SqlStatementRecord(engine)
+        store = SqlDocumentStore(engine)
+        blobs = FakeBlobStore()
+        sessions = FakeSessionAuthority()
+        topology = FakeTopologySource(
+            rooms={SCOPE_A.id: (UNIT.id, False), SCOPE_B.id: (UNIT.id, False)},
+            units={UNIT.id},
+        )
+        await _register(
+            bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A,
+        )
+        await _register(
+            bindings, sessions, person_id="bob", display_name="Bob", token=TOKEN_B,
+        )
+        await bindings.set_membership(
+            person_id="alice", scope=SCOPE_A, member=True, source="authored",
+        )
+        await bindings.set_membership(
+            person_id="bob", scope=SCOPE_B, member=True, source="authored",
+        )
+        async with aiohttp.ClientSession() as http:
+            grants = WatchedRecord(engine)
+            authority = AuthorityService(bindings, statements, grants, topology)
+            out = await statements.change(
+                add=(
+                    Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
+                    Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
+                ),
+                operation_id="op-seed-blob",
             )
-            await _register(
-                bindings, sessions, person_id="alice", display_name="Alice", token=TOKEN_A,
-            )
-            await _register(
-                bindings, sessions, person_id="bob", display_name="Bob", token=TOKEN_B,
-            )
-            await bindings.set_membership(
-                person_id="alice", scope=SCOPE_A, member=True, source="authored",
-            )
-            await bindings.set_membership(
-                person_id="bob", scope=SCOPE_B, member=True, source="authored",
-            )
-            async with aiohttp.ClientSession() as http:
-                keto = KetoClient(http, read_url=stack.keto_read, write_url=stack.keto_write)
-                authority = AuthorityService(bindings, statements, KetoGrantStore(keto), topology)
-                out = await statements.change(
-                    add=(
-                        Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
-                        Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
-                    ),
-                    operation_id="op-seed-blob-keto",
-                )
-                assert out.status is OutcomeStatus.COMPLETE
-                assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+            assert out.status is OutcomeStatus.COMPLETE
 
-                sha_v1 = await blobs.put(data=png)
-                sha_v2 = await blobs.put(data=jpeg)
-                sha_b = await blobs.put(data=webp)
-                doc_a, doc_b, doc_shared = uuid4(), uuid4(), uuid4()
-                await store.create(
-                    document_id=doc_a, platform=ROOM_A[0], conversation_id=ROOM_A[1],
-                    created_by="alice", revision=_rev("A v1", sha="1" * 64, media=(sha_v1,)),
-                )
-                await store.add_revision(
-                    document_id=doc_a, base_revision=1,
-                    revision=_rev("A v2", sha="2" * 64, media=(sha_v2,)),
-                )
-                await store.create(
-                    document_id=doc_b, platform=ROOM_B[0], conversation_id=ROOM_B[1],
-                    created_by="bob", revision=_rev("B v1", sha="3" * 64, media=(sha_b,)),
-                )
-                await store.create(
-                    document_id=doc_shared, platform=ROOM_A[0], conversation_id=ROOM_A[1],
-                    created_by="bob", revision=_rev("Shared A", sha="4" * 64, media=(sha_v1,)),
-                )
+            sha_v1 = await blobs.put(data=png)
+            sha_v2 = await blobs.put(data=jpeg)
+            sha_b = await blobs.put(data=webp)
+            doc_a, doc_b, doc_shared = uuid4(), uuid4(), uuid4()
+            await store.create(
+                document_id=doc_a, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                created_by="alice", revision=_rev("A v1", sha="1" * 64, media=(sha_v1,)),
+            )
+            await store.add_revision(
+                document_id=doc_a, base_revision=1,
+                revision=_rev("A v2", sha="2" * 64, media=(sha_v2,)),
+            )
+            await store.create(
+                document_id=doc_b, platform=ROOM_B[0], conversation_id=ROOM_B[1],
+                created_by="bob", revision=_rev("B v1", sha="3" * 64, media=(sha_b,)),
+            )
+            await store.create(
+                document_id=doc_shared, platform=ROOM_A[0], conversation_id=ROOM_A[1],
+                created_by="bob", revision=_rev("Shared A", sha="4" * 64, media=(sha_v1,)),
+            )
 
-                readers = managed_readers(
-                    (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
-                    authority=authority, unit=UNIT.id)
-                door = build_public_door(
-                    routes=public_routes(
-                        bindings=bindings,
-                        sessions=sessions,
-                        documents=store,
-                        document_readers=readers,
-                        topology=topology,
-                        authority=authority,
-                    ),
-                    blobs=public_blobs(
-                        bindings=bindings,
-                        documents=store,
-                        document_readers=readers,
-                        topology=topology,
-                        authority=authority,
-                        blobs=blobs,
-                    ),
-                    metrics=Metrics(),
+            readers = managed_readers(
+                (ROOM_A, ROOM_B, ROOM_OPEN), bindings=bindings, topology=topology,
+                authority=authority, unit=UNIT.id)
+            door = build_public_door(
+                routes=public_routes(
                     bindings=bindings,
                     sessions=sessions,
+                    documents=store,
+                    document_readers=readers,
+                    topology=topology,
+                    authority=authority,
+                ),
+                blobs=public_blobs(
+                    bindings=bindings,
+                    documents=store,
+                    document_readers=readers,
+                    topology=topology,
+                    authority=authority,
+                    blobs=blobs,
+                ),
+                metrics=Metrics(),
+                bindings=bindings,
+                sessions=sessions,
+            )
+            runner = await serve(door, 0, host="127.0.0.1")
+            try:
+                base = f"http://127.0.0.1:{runner.addresses[0][1]}"
+                await _assert_blob_reads_with_the_record_out_of_reach(
+                    http, base, doc_a=doc_a, doc_b=doc_b, doc_shared=doc_shared,
+                    sha_v1=sha_v1, sha_v2=sha_v2, sha_b=sha_b, png=png, jpeg=jpeg,
+                    statements=statements, authority=authority,
+                    grants=grants,
                 )
-                runner = await serve(door, 0, host="127.0.0.1")
-                try:
-                    base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                    await _assert_blob_reads_and_keto_outage(
-                        http, base, doc_a=doc_a, doc_b=doc_b, doc_shared=doc_shared,
-                        sha_v1=sha_v1, sha_v2=sha_v2, sha_b=sha_b, png=png, jpeg=jpeg,
-                        statements=statements, authority=authority,
-                        keto_container=stack.containers[0],
-                    )
-                finally:
-                    await runner.cleanup()
+            finally:
+                await runner.cleanup()
     finally:
         await engine.dispose()

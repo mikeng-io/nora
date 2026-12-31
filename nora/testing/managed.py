@@ -58,12 +58,13 @@ from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
 from nora.testing.managed_social import FakeSocialChoices
+from nora.testing.one_change import OneChange
 
 #: When every operation here was recorded.
 RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
-class FakeBindingStore(FakeFirstAccounts, FakeSocialChoices, BindingStore):
+class FakeBindingStore(OneChange, FakeFirstAccounts, FakeSocialChoices, BindingStore):
     """In-memory bindings with switchable outages."""
 
     def __init__(self) -> None:

@@ -1,7 +1,7 @@
 """Integration test: taking back what *anyone* may do, at a public door that knows a Discord
 server's rooms from what a running Nora stored, leaves no moment in which nobody is answered: it is
 in force with the answer, and without a fresh listing nothing is begun. Over real Postgres and
-Keto."""
+Kratos."""
 
 from __future__ import annotations
 
@@ -49,7 +49,6 @@ async def test_taking_back_what_anyone_may_do_never_leaves_nobody_answered(
         opened = Statement(ANYONE, Action.SPEAK, place, Effect.ALLOW, authored())
         changed = await nora.managed.statements.change(add=(opened,), operation_id="seed-anyone")
         assert changed.status is OutcomeStatus.COMPLETE
-        assert (await nora.managed.authority.publish()).status is OutcomeStatus.COMPLETE
         await nora.look()
         if not fresh:
             await nora.age(LISTING_FRESH_SECONDS)
@@ -75,7 +74,6 @@ async def test_taking_back_what_anyone_may_do_never_leaves_nobody_answered(
 
         # Whoever holds something of their own is answered as before, by either process.
         assert await may(nora.managed, world.person, Action.VIEW) is Verdict.ALLOWED
-        assert not await door.statements.blocked_subjects()
         if fresh:
             assert answer.outcome is OperationOutcome.COMPLETE
             assert await may(door, world.person, Action.VIEW) is Verdict.ALLOWED

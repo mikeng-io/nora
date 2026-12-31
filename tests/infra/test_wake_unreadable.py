@@ -38,14 +38,13 @@ from nora.obs.metrics import Metrics
 from nora.people.app.managed import ManagedServices
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_pass_anchors import SCOPE, pointers, reader
 from tests.infra.test_proactive_claims import DUE, claim_rows
 from tests.infra.test_retrieval_scope import (
@@ -352,7 +351,7 @@ async def test_a_row_the_replay_clock_withholds_is_not_refused(scenario):
 async def _managed(scenario):
     """The scenario's people and rooms held by the identity service; `OTHER` is allowed `direct`."""
     services = ManagedServices(
-        FakeBindingStore(), FakeStatementRecord(), FakeGrantStore(),
+        FakeBindingStore(), *fake_access(),
         FakeTopologySource(
             rooms={room_scope_id(r.platform, r.primary_id): (UNIT, False)
                    for r in scenario.policy.rooms()},

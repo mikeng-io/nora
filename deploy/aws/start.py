@@ -75,9 +75,7 @@ def settings() -> dict:
         "identity": {"backend": "managed", "managed": {
             "region": os.environ["AWS_REGION"],
             "kratos_admin_url": f"{sign_in}/kratos-admin",
-            "kratos_public_url": f"{sign_in}/kratos-public",
-            "keto_read_url": f"{sign_in}/keto-read",
-            "keto_write_url": f"{sign_in}/keto-write"}},
+            "kratos_public_url": f"{sign_in}/kratos-public"}},
         "api": {"public": {
             "enabled": True, "host": "127.0.0.1", "port": DOOR_PORT,
             "portal_origin": portal_origin(),

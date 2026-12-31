@@ -27,11 +27,10 @@ from nora.people.app.registry_policy import policy_from_rows
 from nora.people.wire import file_services as file_services
 from nora.persons import Persons
 from nora.policy import Policy, load_policy
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import FakeBindingStore
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.scripted_agent import ScriptedTurn
-from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_pass_anchors import NOW
 from tests.infra.test_pass_leftovers import opening
@@ -91,7 +90,7 @@ async def alone(request, scenario, tmp_path) -> World:
         bindings.people[PERSON] = ManagedPerson(
             PERSON, PersonLifecycle.ACTIVE, display_name="Generated person")
         services = ManagedServices(
-            bindings, FakeStatementRecord(), FakeGrantStore(),
+            bindings, *fake_access(),
             FileTopologySource(policy, keeps_rooms=True), FakeIdentityRegistry(),
             FakeLinkRequests())
         await grant(services, allow(PERSON, Action.DIRECT, unit_address(ALONE)))

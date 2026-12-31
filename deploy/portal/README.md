@@ -92,7 +92,7 @@ That network needs Docker Engine 28 or later.
   on all addresses. On both it leads to the internet.
 - **The relay is on an ordinary network as well,** because nothing on `portal` can publish a port. So all
   of that is open to the relay.
-- **The door is on Nora's own networks as well,** since it reads her database, her files, Kratos and Keto.
+- **The door is on Nora's own networks as well,** since it reads her database, her files and Kratos.
   It is given only the credentials it reads.
 - **What joins `portal` is within the file server's reach.** Put nothing there but the door and, with an
   issuer, the relay to it.

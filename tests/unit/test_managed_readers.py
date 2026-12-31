@@ -28,14 +28,13 @@ from nora.people.app.managed import ManagedServices
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing import FakeRecordStore, FakeRosterSource
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import fake_access
 from nora.testing.managed import (
     FakeBindingStore,
     FakeIdentityRegistry,
     FakeLinkRequests,
     FakeTopologySource,
 )
-from nora.testing.statement_record import FakeStatementRecord
 
 HELD, OTHER, FILED = "generated-held", "generated-other", "generated-filed"
 UNIT, ROOM, OPEN, PRIVATE = "generated-unit", "generated-room", "generated-open", "100000150"
@@ -47,7 +46,7 @@ POLICY = Policy(ROOMS, _by_id={(r.platform, r.primary_id): r for r in ROOMS})
 
 async def _world() -> SimpleNamespace:
     """`HELD` may view one room and holds the private chat; anyone may view the open room."""
-    bindings, statements, grants = FakeBindingStore(), FakeStatementRecord(), FakeGrantStore()
+    bindings, statements, grants = FakeBindingStore(), *fake_access()
     topology = FakeTopologySource(
         rooms={room_scope_id(r.platform, r.primary_id): (UNIT, False) for r in ROOMS},
         units={UNIT})
@@ -66,7 +65,6 @@ async def _world() -> SimpleNamespace:
         await statements.change(
             add=(Statement(subject, Action.VIEW, room, Effect.ALLOW, authored()),),
             operation_id=f"view-{cid}")
-    await services.authority.publish()
     await services.access.refresh_aliases(ttl_seconds=0)
     return SimpleNamespace(access=services.access, grants=grants)
 

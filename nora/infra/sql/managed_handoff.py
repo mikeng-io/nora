@@ -24,7 +24,6 @@ from nora.infra.sql.schema_managed import (
     ACCESS_STATEMENT,
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
-    MANAGED_AUTHORITY_BLOCK,
     MANAGED_IDENTIFIER,
     MANAGED_IDENTITY_HOLD,
     MANAGED_LINK_DECISION,
@@ -49,7 +48,6 @@ class AdmissionRows(TypedDict):
     statements: frozenset[tuple[str, str, str, str, str, str]]
     operations: frozenset[tuple[str, str, str]]
     holds: frozenset[tuple[str, str]]
-    blocks: int
     link_rows: int
     scoped_names: int
 
@@ -142,9 +140,6 @@ async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
             "holds": frozenset(
                 (row.person_id, row.operation_id) for row in holds
             ),
-            "blocks": int(await conn.scalar(
-                sa.select(sa.func.count()).select_from(MANAGED_AUTHORITY_BLOCK)
-            ) or 0),
             "link_rows": link_rows,
             "scoped_names": int(await conn.scalar(
                 sa.select(sa.func.count()).select_from(MANAGED_SCOPED_NAME)

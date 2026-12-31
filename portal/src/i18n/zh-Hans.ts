@@ -295,6 +295,7 @@ export const hans: Catalogue = {
   "talk.ended": "没有回复",
   "talk.aloud": "通话中说的",
   "talk.aloudCut": "通话中说的，中途停了",
+  "talk.camera": "镜头开着",
   "talk.askAgain": "再问一次",
   "talk.againAlone": "取消回复，直接发送",
   "talk.drop": "移除",

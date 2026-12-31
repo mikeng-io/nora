@@ -1,7 +1,7 @@
 """Select the file or managed identity backend at startup.
 
 The file backend reloads identity and policy. The managed backend uses
-Kratos, Keto and PostgreSQL through the same ports.
+Kratos and PostgreSQL through the same ports.
 """
 
 from __future__ import annotations
@@ -26,13 +26,10 @@ class ManagedOryConfig(BaseModel):
     kratos_public_url: str = ""
     # Hydra's private admin listener, the issuer of client sign-ins; empty: there are none.
     hydra_admin_url: str = ""
-    keto_read_url: str = ""
-    keto_write_url: str = ""
-    # Env-var names for optional bearer keys on the Ory listeners — never
-    # values. Empty means the listeners authenticate by network position
-    # alone, which is the dev setup's shape.
+    # Env-var name for an optional bearer key on the private listener — never
+    # the value. Empty means it authenticates by network position alone,
+    # which is the dev setup's shape.
     kratos_admin_key_env: str = ""
-    keto_key_env: str = ""
     # Set when the addresses are an AWS API Gateway's: each call is signed as this process's role.
     region: str = Field(default="", pattern=r"^[a-z0-9-]*$")
     timeout_seconds: float = Field(default=5.0, gt=0, le=60)
@@ -50,13 +47,11 @@ class ManagedOryConfig(BaseModel):
         """A signed call carries people's session tokens, so it goes to that gateway alone."""
         if not self.region:
             return self
-        for name in ("kratos_admin_key_env", "keto_key_env"):
-            if getattr(self, name):
-                raise ValueError(
-                    f"[identity.managed] region and {name} are two ways to be let in: set one")
+        if self.kratos_admin_key_env:
+            raise ValueError("[identity.managed] region and kratos_admin_key_env are two ways to "
+                             "be let in: set one")
         host = rf"[a-z0-9]+\.execute-api\.{self.region}\.amazonaws\.com"
-        for name in ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url",
-                     "hydra_admin_url"):
+        for name in ("kratos_admin_url", "kratos_public_url", "hydra_admin_url"):
             address = getattr(self, name)
             if address and not address.startswith("https://"):
                 raise ValueError(f"[identity.managed] {name} must be https when region is set")
@@ -157,8 +152,8 @@ class OnboardingConfig(BaseModel):
 
 
 class IdentityBackendConfig(BaseModel):
-    """File identity reloads local data every three seconds. Managed identity requires all service
-    URLs. Switching graphs requires a restart."""
+    """File identity reloads local data every three seconds. Managed identity requires the sign-in
+    service. Switching graphs requires a restart."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
@@ -203,20 +198,14 @@ class IdentityBackendConfig(BaseModel):
                 )
         if self.backend != "managed":
             return self
-        required = {
-            "kratos_admin_url": self.managed.kratos_admin_url,
-            "keto_read_url": self.managed.keto_read_url,
-            "keto_write_url": self.managed.keto_write_url,
-        }
-        missing = [name for name, url in required.items() if not url.strip()]
-        if missing:
+        if not self.managed.kratos_admin_url.strip():
             raise ValueError(
-                f"[identity.managed] {missing} must name the private Ory "
-                "listeners when backend = \"managed\""
+                "[identity.managed] kratos_admin_url must name the private Ory "
+                "listener when backend = \"managed\""
             )
-        given = required | ({"hydra_admin_url": self.managed.hydra_admin_url}
-                            if self.managed.hydra_admin_url else {})
-        for name, url in given.items():
+        for name in ("kratos_admin_url", "hydra_admin_url"):
+            if not (url := getattr(self.managed, name)):
+                continue
             parsed = urlsplit(url)
             if parsed.scheme not in ("http", "https") or not parsed.hostname:
                 raise ValueError(

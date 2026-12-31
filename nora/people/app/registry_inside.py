@@ -91,9 +91,9 @@ class SignsFromInside:
                 before = await bindings.operation(key)
                 done = (await self._said(held, authentication, said, key) if before is None
                         else InsideAnswer(_state(before)))
-            if done.outcome is not OperationOutcome.INCOMPLETE:
-                return done
-            return replace(done, outcome=_state(await self._changes.in_force(key)))
+            if before is None and done.outcome is OperationOutcome.COMPLETE:
+                await self._changes.followed(key)
+            return done
         except Exception as exc:  # noqa: BLE001 — nobody is let in by a failure
             log.error("a room was not registered from inside: error=%s", type(exc).__name__)
             return InsideAnswer(OperationOutcome.UNAVAILABLE)
@@ -194,7 +194,7 @@ class SignsFromInside:
                 return None
             await self._changes.store(held, read[0], Edited(
                 let_in(read[0].rows, place, name=None), place), "room_seen_inside", key, person, {})
-        return await self._changes.in_force(key)
+        return await self._changes.followed(key)
 
 
 def _state(record: OperationRecord | None) -> OperationOutcome:

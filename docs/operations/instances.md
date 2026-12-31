@@ -117,7 +117,7 @@ change the first agent's, then run `nora instance up <name>`. What the web app c
 
 - **Its containers** are the first agent's own definitions with other names, networks and files: `nora-tim-nora` and so on.
   Look at one with `docker logs nora-tim-nora`.
-- **On the servers** it has the databases `nora_tim`, `nora_tim_kratos`, `nora_tim_keto` and `nora_tim_hydra` and the bucket
+- **On the servers** it has the databases `nora_tim`, `nora_tim_kratos` and `nora_tim_hydra` and the bucket
   `nora-tim-media`, each with users that open nothing else.
 - **It has none of** voice, calls, the computer, presence, analytics or social accounts, and no Telegram bridge.
 - **The model that [checks what she learns](configuration.md)** is `[judge] model` in its `config.toml`, `nora-judge` until you change it.

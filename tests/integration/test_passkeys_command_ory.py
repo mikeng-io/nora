@@ -1,4 +1,4 @@
-"""Integration: `nora passkeys` as the host runs it, on real Postgres, Kratos, Keto and Hydra."""
+"""Integration: `nora passkeys` as the host runs it, on real Postgres, Kratos and Hydra."""
 
 from __future__ import annotations
 

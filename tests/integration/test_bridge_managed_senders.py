@@ -37,7 +37,6 @@ from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
 from nora.people import ManagedSenders, managed_services
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
-from tests.integration.managed_ory import keto as keto
 from tests.integration.test_bridge_projection_publisher import ACCOUNT_KEY, _launch, _wait_for
 
 GUILD, CHANNEL = "100000000000000777", "100000000000000888"
@@ -113,22 +112,18 @@ class World:
         done = await self.services.statements.change(
             add=add, release=release, operation_id=f"generated-{self._changes}")
         assert done.status is OutcomeStatus.COMPLETE, done
-        published = await self.services.authority.publish()
-        assert published.status is OutcomeStatus.COMPLETE, published
 
     async def read(self, platform: str = "signal") -> AdmittedSenders:
         return await self.senders.read(self.policy, platform)
 
 
 @asynccontextmanager
-async def _world(url: str, keto_urls: tuple[str, str], tmp_path: Path):
+async def _world(url: str, tmp_path: Path):
     path = tmp_path / "policy.toml"
     path.write_text(POLICY)
     policy = load_policy(
         path, channels=StaticChannelDirectory({GUILD: {CHANNEL: "general"}}, threads={}))
-    read_url, write_url = keto_urls
-    writes = ManagedOryConfig(kratos_admin_url="http://127.0.0.1:1", keto_read_url=read_url,
-                              keto_write_url=write_url, timeout_seconds=10.0)
+    writes = ManagedOryConfig(kratos_admin_url="http://127.0.0.1:1", timeout_seconds=10.0)
     engine = create_sql_engine(url)
     look_only = await _look_only(url)
     reader = ManagedSenders(create_readonly_sql_engine(look_only))
@@ -146,8 +141,8 @@ async def _world(url: str, keto_urls: tuple[str, str], tmp_path: Path):
 
 
 async def test_the_list_follows_the_managed_grants_and_not_the_files(
-        clean_pg_url, keto, tmp_path):
-    async with _world(clean_pg_url, keto, tmp_path) as world:
+        clean_pg_url, tmp_path):
+    async with _world(clean_pg_url, tmp_path) as world:
         await world.person("ada", "signal", "discord")
         await world.person("ben", "signal", "discord")
         await world.person("file_only", "signal", "discord")
@@ -176,8 +171,8 @@ async def test_the_list_follows_the_managed_grants_and_not_the_files(
 
 
 async def test_a_suspended_person_is_left_out_and_a_former_id_counts_as_its_survivor(
-        clean_pg_url, keto, tmp_path):
-    async with _world(clean_pg_url, keto, tmp_path) as world:
+        clean_pg_url, tmp_path):
+    async with _world(clean_pg_url, tmp_path) as world:
         await world.person("ada", "signal")
         await world.person("old", "signal")
         await world.person("cy", "signal")
@@ -197,8 +192,8 @@ async def test_a_suspended_person_is_left_out_and_a_former_id_counts_as_its_surv
 
 
 async def test_one_person_whose_access_is_changing_does_not_shut_out_the_others(
-        clean_pg_url, keto, tmp_path):
-    async with _world(clean_pg_url, keto, tmp_path) as world:
+        clean_pg_url, tmp_path):
+    async with _world(clean_pg_url, tmp_path) as world:
         await world.person("ada", "signal")
         await world.person("ben", "signal")
         await world.grant(*(_say(Identity(who), Action.SPEAK, room_address("signal", CLOSED))
@@ -210,8 +205,8 @@ async def test_one_person_whose_access_is_changing_does_not_shut_out_the_others(
 
 
 async def test_grants_that_cannot_be_read_raise_and_the_publishers_role_cannot_write(
-        clean_pg_url, keto, tmp_path):
-    async with _world(clean_pg_url, keto, tmp_path) as world:
+        clean_pg_url, tmp_path):
+    async with _world(clean_pg_url, tmp_path) as world:
         await world.person("ada", "signal")
         await world.read()
         role = make_url(world.look_only).username
@@ -234,8 +229,8 @@ async def test_grants_that_cannot_be_read_raise_and_the_publishers_role_cannot_w
 
 
 async def test_the_publishers_own_process_writes_the_managed_list(
-        clean_pg_url, keto, tmp_path, example_config_path, monkeypatch):
-    async with _world(clean_pg_url, keto, tmp_path) as world:
+        clean_pg_url, tmp_path, example_config_path, monkeypatch):
+    async with _world(clean_pg_url, tmp_path) as world:
         await world.person("ada", "signal")
         await world.grant(
             _say(Identity("ada"), Action.SPEAK, room_address("signal", CLOSED)),
@@ -250,8 +245,6 @@ backend = "managed"
 
 [identity.managed]
 kratos_admin_url = "http://127.0.0.1:1"
-keto_read_url = "http://127.0.0.1:1"
-keto_write_url = "http://127.0.0.1:1"
 """)
         monkeypatch.setenv("NORA_ACCESS_DATABASE_URL", world.look_only)
         process, target = _launch(tmp_path)
@@ -269,8 +262,8 @@ keto_write_url = "http://127.0.0.1:1"
 
 
 async def test_the_publishers_role_learns_who_waits_and_who_claimed_and_no_more(
-        clean_pg_url, keto, tmp_path):
-    async with _world(clean_pg_url, keto, tmp_path) as world:
+        clean_pg_url, tmp_path):
+    async with _world(clean_pg_url, tmp_path) as world:
         await world.person("ada", "signal", "telegram")
         await world.person("ben", "signal")
         await world.grant(_say(Identity("ben"), Action.DIRECT, unit_address("family")))

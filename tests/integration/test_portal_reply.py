@@ -29,6 +29,7 @@ from nora.domain.lineage import PORTAL
 from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.domain.prompt import escape
+from nora.domain.spoken import spoken_envelope
 from nora.engagement.context import TranscriptInjection
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.sql.item_registration import (
@@ -317,6 +318,17 @@ async def test_a_message_answering_her_line_quotes_it_with_author_and_time_and_r
     mine, = [m for m in await door.lines() if m["author"] == "person"]
     assert mine["reply_to"] == {"message_id": str(hers), "part": None}
     assert all(m["reply_to"] is None for m in await door.lines() if m["author"] == "nora")
+
+
+async def test_a_quoted_line_of_a_call_says_how_it_was_said(world, door):
+    hers = await her_line(world)
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == hers).values(
+            raw_json=json.dumps(spoken_envelope("generated", 1, camera=True))))
+
+    await door.send(message_id=str(hers))
+
+    assert f"[live call, camera on] {SAID}" in _quoted(await turn(world))
 
 
 # --- done when 2 -------------------------------------------------------------

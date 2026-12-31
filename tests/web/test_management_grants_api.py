@@ -49,7 +49,7 @@ from tests.web.management_desk import (
     OPERATIONS,
     Desk,
     Gate,
-    Grants,
+    Record,
     proved,
     said,
 )
@@ -143,15 +143,10 @@ async def test_still_is_told_once_and_only_of_an_allow_that_was_taken_back(desk:
     assert (await read.json())["payload"] == {**body["payload"], "still": None, "revision": None}
 
 
-async def test_closing_what_was_never_open_to_anyone_blocks_nobody(desk: Desk) -> None:
-    grants = desk.world.grants
-    assert isinstance(grants, Grants)
-    grants.writes_down = True  # so a block, once written, would stay
-    for person, kind, effect, subject, action in (
-            ("unitadmin", "retract", "allow", "anyone", "view"),
-            ("unitadmin", "retract", "allow", "bob", "speak")):
-        await desk.ask(person, kind, effect, subject, action, NORTH)
-    assert await desk.world.statements.blocked_subjects() == frozenset()
+async def test_closing_what_was_never_open_to_anyone_holds_nobody_up(desk: Desk) -> None:
+    for subject, action in (("anyone", "view"), ("bob", "speak")):
+        assert said(await desk.ask(
+            "unitadmin", "retract", "allow", subject, action, NORTH)) == ("complete", None)
     assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.ALLOWED
 
 
@@ -206,11 +201,10 @@ async def test_a_change_is_told_only_to_whoever_may_read_such_a_statement_there(
         desk.world.statements.told.clear()
         assert said(await desk.ask(person, "grant", "allow", subject, action, place)) == (
             "complete", None)
-        # Once when it is written and once when it is in force.
-        first, second = desk.world.statements.told
-        assert first == second and subject not in encode_change(first)
-        assert decode_change(encode_change(first)) == first
-        return {who for who, view in views.items() if view is not None and view.sees(first)}
+        notice, = desk.world.statements.told
+        assert subject not in encode_change(notice)
+        assert decode_change(encode_change(notice)) == notice
+        return {who for who, view in views.items() if view is not None and view.sees(notice)}
 
     readers = {"wsadmin", "unitadmin", "unitdelegate"}
     assert await told("unitadmin", "bob", "speak", NORTH) == readers
@@ -487,9 +481,7 @@ async def test_an_unfinished_removal_is_done_before_anybody_counts_who_is_left(
     desk: Desk,
 ) -> None:
     await desk.world.add(_allow("second", Action.DELEGATE, INSTANCE))
-    desk.loses(1)
-    assert said(await desk.ask("second", "retract", "allow", "wsadmin", "delegate", INSTANCE)) == (
-        "incomplete", None)
+    await desk.left_open("second", "revoke_delegation", "wsadmin", Action.DELEGATE, INSTANCE)
     assert desk.stands("wsadmin", Action.DELEGATE, INSTANCE)
     leave = functools.partial(
         desk.ask, "second", "retract", "allow", "second", "delegate", INSTANCE, confirmed=True)
@@ -542,10 +534,8 @@ async def test_two_administrators_at_once_do_not_overwrite_each_other_unseen(des
 async def test_an_unfinished_removal_is_not_undone_by_somebody_who_never_saw_it(
     desk: Desk,
 ) -> None:
-    seen, op = await desk.revision("unitadmin", "bob", NORTH), str(uuid4())
-    desk.loses(1)
-    assert said(await desk.ask("unitadmin", "retract", "allow", "bob", "view", NORTH, op=op)) == (
-        "incomplete", None)
+    seen = await desk.revision("unitadmin", "bob", NORTH)
+    op = await desk.left_open("unitadmin", "revoke_access", "bob", Action.VIEW, NORTH)
     again = functools.partial(
         desk.ask, "wsadmin", "grant", "allow", "bob", "view", NORTH, revision=seen)
     assert said(await again()) == ("rejected", "stale_revision")
@@ -595,7 +585,7 @@ async def test_a_change_nora_refuses_is_closed_and_holds_up_nobody_elses(desk: D
     assert await reads_back() == ("denied", "not_allowed")
     assert await world.bindings.incomplete_operations() == ()
     world.directory.failing.add(GUILD)
-    assert said(await ask(SOUTH)) == ("incomplete", None)
+    assert said(await ask(SOUTH)) == ("complete", None)  # which needs no other room
 
 
 async def test_a_journal_entry_that_can_never_be_applied_holds_up_nobodys_change(
@@ -637,20 +627,20 @@ async def test_a_revision_tells_nothing_of_statements_the_reader_may_not_read(
 
 
 async def test_an_action_lost_between_asking_and_effect_changes_nothing(desk: Desk) -> None:
-    gate, grants = desk.world.bindings, desk.world.grants
-    assert isinstance(gate, Gate) and isinstance(grants, Grants)
+    gate, record = desk.world.bindings, desk.world.statements
+    assert isinstance(gate, Gate) and isinstance(record, Record)
     await desk.world.add(_allow("unitadmin", Action.MANAGE_MEMBERS, FAMILY))
     seen = await desk.revision("unitadmin", "bob", SOUTH)
     while not gate.asked.empty():
         gate.asked.get_nowait()
-    grants.let_through.clear()
+    record.let_through.clear()
     losing = asyncio.create_task(desk.ask(
         "unitdelegate", "retract", "allow", "unitadmin", "manage_grants", FAMILY))
-    await asyncio.wait_for(gate.asked.get(), 10)  # it holds the gate, its publish waiting
+    await asyncio.wait_for(gate.asked.get(), 10)  # it holds the gate, its write waiting
     asking = asyncio.create_task(desk.ask(
         "unitadmin", "grant", "allow", "bob", "view", SOUTH, revision=seen))
     await asyncio.wait_for(gate.asked.get(), 10)
-    grants.let_through.set()
+    record.let_through.set()
     assert said(await losing) == ("complete", None)
     assert said(await asking) == ("denied", "not_allowed")
     assert not desk.stands("bob", Action.VIEW, SOUTH)
@@ -735,24 +725,34 @@ async def test_a_refusal_is_final_for_its_id(desk: Desk) -> None:
 # --- when a store fails -------------------------------------------------------
 
 
-async def test_a_publish_that_fails_half_way_is_incomplete_and_finished_by_nora(
+async def test_a_change_that_is_lost_on_its_way_was_not_begun_and_can_be_sent_again(
     desk: Desk,
 ) -> None:
-    grants = desk.world.grants
-    assert isinstance(grants, Grants)
-    grants.writes_down, op = True, str(uuid4())
+    op, seen = str(uuid4()), await desk.revision("unitadmin", "bob", NORTH)
+    ask = functools.partial(desk.ask, "unitadmin", "retract", "allow", "bob", "view", NORTH,
+                            op=op, revision=seen)
+    desk.loses(1)
+    assert said(await ask()) == ("unavailable", None)
+    assert desk.stands("bob", Action.VIEW, NORTH)
+    assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.ALLOWED
+    assert not await desk.world.bindings.incomplete_operations()
+    assert said(await ask()) == ("complete", None)
+    assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.DENIED
+
+
+async def test_what_was_taken_is_refused_at_once_while_the_member_list_waits_for_nora(
+    desk: Desk,
+) -> None:
+    op = str(uuid4())
+    desk.world.directory.failing.add(GUILD)  # so nobody can be taken off a list
     body = await desk.ask("unitadmin", "retract", "allow", "bob", "view", NORTH, op=op)
     assert said(body) == ("incomplete", None) and body["payload"]["still"] is None
-    read = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
-    assert (await read.json())["payload"]["outcome"] == "incomplete"
-    # Taken from Nora's record and blocked until the grant store says the same: never allowed.
-    assert not desk.stands("bob", Action.VIEW, NORTH)
-    assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.UNAVAILABLE
-    grants.writes_down = False
-    await desk.world.authority.reconcile()
     assert await desk.may("bob", Action.VIEW, NORTH) is Verdict.DENIED
-    read = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
-    assert (await read.json())["payload"]["outcome"] == "complete"
+    desk.world.directory.failing.clear()
+    for outcome in ("incomplete", "complete"):
+        read = await desk.client.get(f"{OPERATIONS}/{op}", headers=_h("unitadmin"))
+        assert (await read.json())["payload"]["outcome"] == outcome
+        await desk.world.authority.reconcile()
 
 
 async def test_what_cannot_be_checked_is_unavailable_and_what_may_have_begun_uncertain(

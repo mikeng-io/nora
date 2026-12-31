@@ -93,7 +93,7 @@ async def test_the_accounts_of_several_people_are_one_read(world):
     await world.bindings.bind_identifiers(
         account_id=world.ben_account, identifiers=frozenset({phone}))
     asked: list[str] = []
-    event.listen(world.bindings._engine.sync_engine, "before_cursor_execute",
+    event.listen(world.bindings._engine.engine.sync_engine, "before_cursor_execute",
                  lambda _c, _cur, statement, *_: asked.append(statement))
     held = await world.bindings.bound_accounts({"ada", "ben", "nobody"})
     assert len(asked) == 1

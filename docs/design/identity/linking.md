@@ -155,11 +155,11 @@ records which exact account, which identifier and which authenticated surface
 carried it. A platform with neither a provider login nor private delivery to the
 exact account cannot link; it is unavailable, never approximated.
 
-## One request, one published result
+## One request, one result
 
 The link service owns the pending request. At commitment it revalidates account
 control, current ownership, identity state, both approvals and the caller's
-authority, then publishes the binding, alias and grants together.
+authority, then records the binding, alias, statements and member lists as one change.
 
 - Conflicting requests cannot move one account between identities.
 - Repeating a completed request returns its recorded result. Reusing a request

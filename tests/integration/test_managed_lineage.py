@@ -38,7 +38,6 @@ async def boundary(case, location, tmp_path):
         ),
         operation_id="seed-lineage",
     )
-    await location.services.authority.publish()
     await case.bindings.set_membership(person_id=PERSON, scope=source,
         member=True, source="generated-lineage")
     path = tmp_path / "generated-policy.toml"
@@ -87,10 +86,8 @@ async def test_cross_room_lineage_uses_current_sql_members_and_permission(case, 
         Statement(Identity(PERSON), Action.VIEW, src_addr, Effect.ALLOW, authored()),
     )
     await location.services.statements.change(release=src_grants, operation_id="revoke-src")
-    await location.services.authority.publish()
     assert not entry_permits(entry, await _target(boundary), origin=None)
     await location.services.statements.change(add=src_grants, operation_id="regrant-src")
-    await location.services.authority.publish()
     assert entry_permits(entry, await _target(boundary), origin=None)
 
 
@@ -107,7 +104,6 @@ async def test_an_audience_counts_everyone_allowed_to_view_and_an_open_room_has_
     room = await location.services.topology.address_of(location.room_scope)
     wider = Statement(Identity(admin), Action.VIEW, room, Effect.ALLOW, authored())
     await location.services.statements.change(add=(wider,), operation_id="grant-wider")
-    await location.services.authority.publish()
     target = await _target(boundary)
     assert target.room.persons == frozenset({PERSON, admin})
     assert not entry_permits(entry, target, origin=None)
@@ -116,7 +112,6 @@ async def test_an_audience_counts_everyone_allowed_to_view_and_an_open_room_has_
     assert not entry_permits(LineageEntry(kind="play", subject=admin), target, origin=None)
     await location.services.statements.change(release=(wider,), add=(
         Statement(ANYONE, Action.VIEW, room, Effect.ALLOW, authored()),), operation_id="open")
-    await location.services.authority.publish()
     target = await _target(boundary)
     assert target.room.persons is None
     assert not entry_permits(entry, target, origin=None)

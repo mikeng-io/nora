@@ -55,7 +55,7 @@ from nora.platform.registry import AdapterRegistry
 from nora.policy import Policy
 from nora.testing import FakeDocumentStore, FakePresenceStore, FakeRecordStore
 from nora.testing.documents import FakeDocumentReaders
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access, taken_back
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -181,7 +181,7 @@ async def _build_world(
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={
             SCOPE_LOC.id: (UNIT_A.id, False),
@@ -215,7 +215,6 @@ async def _build_world(
         operation_id="op-seed-pos",
     )
     assert out.status is OutcomeStatus.COMPLETE
-    assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
     circles = circles_fn if circles_fn is not None else _default_circles
     pages = own_pages(bindings, authority, topology, circles=circles, rooms=lambda: [
@@ -342,7 +341,7 @@ async def test_public_routes_partial_dependencies_and_location_unit() -> None:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
     topology = FakeTopologySource(rooms={}, units=())
-    authority = AuthorityService(bindings, FakeStatementRecord(), FakeGrantStore(), topology)
+    authority = AuthorityService(bindings, *fake_access(), topology)
     presence = FakePresenceStore()
 
     async def _circles() -> Mapping[str, frozenset[str]]:
@@ -552,9 +551,7 @@ async def test_access_drift_between_first_check_and_release(
 
     async def _apply_drift() -> None:
         if drift == "retract_view":
-            grants._statements = frozenset(
-                st for st in grants._statements if st.resource != ADDR_LOC
-            )
+            taken_back(grants, ADDR_LOC)
         elif drift == "leave_circle":
             world["circles"]["c1"] = frozenset({"alice"})
         elif drift == "leave_roster":
@@ -736,7 +733,7 @@ async def test_authority_binding_failure_does_not_log_planted_person_id(
     bindings = _FailingAuthorityBindings()
     sessions = FakeSessionAuthority()
     statements = FakeStatementRecord()
-    grants = FakeGrantStore()
+    grants = FakeGrantStore(statements)
     topology = FakeTopologySource(
         rooms={SCOPE_LOC.id: (UNIT_A.id, False)},
         units={UNIT_A.id},

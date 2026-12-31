@@ -44,7 +44,7 @@ from nora.domain.management import Scope, ScopeKind
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeDocumentStore
-from nora.testing.grant_store import FakeGrantStore
+from nora.testing.grant_store import FakeGrantStore, fake_access, taken_back
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -133,15 +133,12 @@ async def _register(
     )
 
 
-async def _publish(
+async def _give(
     statements: FakeStatementRecord,
-    authority: AuthorityService,
     *add: Statement,
 ) -> None:
     out = await statements.change(add=add, operation_id=f"op-{uuid4().hex[:8]}")
     assert out.status is OutcomeStatus.COMPLETE
-    pub = await authority.publish()
-    assert pub.status is OutcomeStatus.COMPLETE
 
 
 async def _setup_world(
@@ -151,8 +148,9 @@ async def _setup_world(
 ) -> tuple[Any, ...]:
     bindings = FakeBindingStore()
     sessions = FakeSessionAuthority()
-    statements = FakeStatementRecord()
-    grants = grant_store if grant_store is not None else FakeGrantStore()
+    grants = grant_store or fake_access()[1]
+    statements = grants.statements
+    assert isinstance(statements, FakeStatementRecord)
     topology = FakeTopologySource(
         rooms={
             SCOPE_A.id: (UNIT.id, False),
@@ -168,9 +166,8 @@ async def _setup_world(
     await _register(bindings, sessions, person_id="bob", display_name="Bob", token=TOKEN_B)
     await bindings.set_membership(person_id="alice", scope=SCOPE_A, member=True, source="authored")
     await bindings.set_membership(person_id="bob", scope=SCOPE_B, member=True, source="authored")
-    await _publish(
+    await _give(
         statements,
-        authority,
         Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
         Statement(Identity("bob"), Action.VIEW, ADDR_B, Effect.ALLOW, authored()),
         Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
@@ -288,7 +285,7 @@ async def test_contract_document_matches_router_and_rejects_malformed_inputs(
 async def test_room_visibility_creator_visibility_and_not_found_parity(
     aiohttp_client: Any,
 ) -> None:
-    app, store, bindings, statements, _grants, authority, _metrics = await _setup_world()
+    app, store, bindings, statements, _grants, _authority, _metrics = await _setup_world()
     client = await aiohttp_client(app)
 
     # A third person NOT in Room A authors a doc in Room A.
@@ -347,9 +344,8 @@ async def test_room_visibility_creator_visibility_and_not_found_parity(
         assert detail["media"] == [SHA_MEDIA]
 
     # Losing Room A closes what Alice asked for there too.
-    await _publish(
+    await _give(
         statements,
-        authority,
         Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.DENY, authored()),
     )
     own_after_leave = await client.get(f"/v1/files/documents/{doc_own}", headers=HEADERS_A)
@@ -442,7 +438,7 @@ class _RevokeOnSecondAskGrantStore(FakeGrantStore):
     """Revokes ROOM_A when a request asks its first question again (between check and release)."""
 
     def __init__(self, *, fail_second: bool = False) -> None:
-        super().__init__()
+        super().__init__(FakeStatementRecord())
         self.calls = 0
         self.first: tuple[Any, ...] = ()
         self.arm = False
@@ -458,9 +454,7 @@ class _RevokeOnSecondAskGrantStore(FakeGrantStore):
                 if self.fail_second:
                     self.down = True
                 else:
-                    self._statements = frozenset(
-                        st for st in self._statements if st.resource != ADDR_A
-                    )
+                    taken_back(self, ADDR_A)
         return await super().ask(questions, registry)
 
 
@@ -469,7 +463,7 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
     aiohttp_client: Any, fail_second: bool,
 ) -> None:
     grants = _RevokeOnSecondAskGrantStore(fail_second=fail_second)
-    app, store, _bindings, _statements, _, authority, _metrics = await _setup_world(
+    app, store, _bindings, _statements, _, _authority, _metrics = await _setup_world(
         grant_store=grants,
     )
     client = await aiohttp_client(app)
@@ -493,12 +487,13 @@ async def test_losing_access_between_first_question_and_release_never_leaks(
         ("GET", f"/v1/files/documents/{doc_id}/revisions/1", None),
     )
 
+    held = grants.statements.statements
     for method, path, payload in routes_to_check:
         # Restore Alice's Room A access cleanly before each route probe.
+        grants.statements.statements = held
         grants.arm = False
         grants.down = False
         grants.calls = 0
-        await authority.publish()
 
         # Positive control: Alice sees it while access holds.
         pos = await client.request(method, path, json=payload, headers=HEADERS_A)
@@ -563,7 +558,7 @@ async def test_losing_access_while_creators_are_looked_up_never_leaks(
     real = bindings.memberships_for
 
     async def revoke_then_read(person_id: str) -> Any:
-        grants._statements = frozenset(st for st in grants._statements if st.resource != ADDR_A)
+        taken_back(grants, ADDR_A)
         return await real(person_id)
 
     monkeypatch.setattr(bindings, "memberships_for", revoke_then_read)

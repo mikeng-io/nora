@@ -125,7 +125,7 @@ class World:
     engine: AsyncEngine
     bindings: SqlBindingStore
     statements: FakeStatementRecord = field(default_factory=FakeStatementRecord)
-    grants: _Grants = field(default_factory=_Grants)
+    grants: _Grants = field(init=False)
     labels: dict[str, str] = field(default_factory=dict)
     topology: FakeTopologySource = field(default_factory=lambda: _Topology(
         rooms={_room(HIKERS).id: ("near", False), _room(FLAT).id: ("near", False),
@@ -135,6 +135,7 @@ class World:
     client: Any = None
 
     def __post_init__(self) -> None:
+        self.grants = _Grants(self.statements)
         self.authority = AuthorityService(
             self.bindings, self.statements, self.grants, self.topology)
         self.reads = _Reads(self.engine)
@@ -174,7 +175,6 @@ class World:
     async def access(self, *, add: Any = (), release: Any = ()) -> None:
         out = await self.statements.change(add=add, release=release, operation_id=uuid4().hex)
         assert out.status is OutcomeStatus.COMPLETE
-        assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
 
     async def get(self, path: str) -> tuple[int, dict[str, Any]]:
         resp = await self.client.get(path, headers=HEADERS)

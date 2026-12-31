@@ -137,7 +137,7 @@ async def test_a_sign_in_service_down_at_start_is_not_ready_until_it_answers(
     example_config: Any, tmp_path: Path, ory: Any, clean_pg_url: str,
 ) -> None:
     cfg = door_config(example_config, tmp_path, ory, ory_seconds=2.0)
-    _, kratos = ory.containers
+    kratos = ory.container
     with paused(kratos):
         async with started(cfg) as process:
             assert await _ready_answer(process) == (503, {"ready": False})
@@ -156,10 +156,7 @@ async def test_a_dependency_down_later_is_unavailable_and_served_again_when_it_r
             status, body = await world.get("/v1/files/documents", headers=world.headers)
             return status == 200 and [d["title"] for d in body["payload"]["items"]] == ["Plans"]
 
-        keto, kratos = ory.containers
-        with paused(keto):  # who may see what is answered from Nora's record
-            assert await world.process.readiness.check() and await served()
-        with paused(kratos):
+        with paused(ory.container):
             assert not await world.process.readiness.check()
             status, _ = await world.get("/v1/files/documents", headers=world.headers)
             assert status == 503
@@ -432,7 +429,7 @@ async def test_run_brings_readiness_back_and_a_policy_change_in(
     process = PublicDoorProcess(cfg, readiness_seconds=0.2, reload_seconds=0.2)
     running: asyncio.Task[None] | None = None
     try:
-        with paused(ory.containers[1]):  # Kratos
+        with paused(ory.container):
             running = asyncio.ensure_future(process.run())
 
             async def _listening() -> bool:
@@ -465,7 +462,7 @@ async def test_no_log_line_names_a_key_a_credentialed_url_a_person_or_a_session(
     caplog.set_level(logging.DEBUG)
     cfg = door_config(example_config, tmp_path, ory, ory_seconds=2.0)
     async with door_world(cfg, clean_pg_url) as world:
-        with paused(ory.containers[1]):
+        with paused(ory.container):
             assert not await world.process.readiness.check()
             await world.get("/v1/files/documents", headers=world.headers)
         await until_ready(world.process)

@@ -43,8 +43,6 @@ SETTINGS = '''
 backend = "managed"
 [identity.managed]
 kratos_admin_url = "http://127.0.0.1:4434"
-keto_read_url = "http://127.0.0.1:4466"
-keto_write_url = "http://127.0.0.1:4467"
 [identity.provisioning.synthetic_bridge]
 token_env = "NORA_TEST_MANAGED_PROVISIONING_TOKEN"
 sources = ["discord"]
@@ -69,14 +67,14 @@ def configuration(example_config_path, monkeypatch):
 
 def services(*, known=True, bindings=None):
     statements = (
-        SqlStatementRecord(bindings._engine)
+        SqlStatementRecord(bindings._engine.engine)
         if isinstance(bindings, SqlBindingStore)
         else FakeStatementRecord()
     )
     return ManagedServices(
         bindings if bindings is not None else FakeBindingStore(),
         statements,
-        FakeGrantStore(),
+        FakeGrantStore(statements),
         FakeTopologySource(
             rooms={ROOM.id: ("generated-unit", False)} if known else {},
             units={"generated-unit"},
@@ -120,7 +118,6 @@ async def test_persisted_publication_hold_blocks_resolution_retry_and_permission
         add=(Statement(Identity("generated-person"), Action.VIEW, addr, Effect.ALLOW, authored()),),
         operation_id="seed-person-view",
     )
-    await managed.authority.publish()
     assert (await managed.authority.check(scope=ROOM, person_id="generated-person",
                                          permit="view")).verdict is Verdict.ALLOWED
     held = await managed.bindings.hold_identity(
@@ -285,18 +282,18 @@ scopes = [{kind = "room", id = "discord/generated-guild/generated-channel"}]
 
 
 async def test_a_declared_ory_secret_cannot_silently_be_omitted(configuration, monkeypatch):
-    monkeypatch.delenv("NORA_TEST_KETO_ADMIN_KEY", raising=False)
+    monkeypatch.delenv("NORA_TEST_KRATOS_ADMIN_KEY", raising=False)
     settings = SETTINGS.replace(
-        "[identity.managed]", '[identity.managed]\nketo_key_env = "NORA_TEST_KETO_ADMIN_KEY"',
+        "[identity.managed]",
+        '[identity.managed]\nkratos_admin_key_env = "NORA_TEST_KRATOS_ADMIN_KEY"',
     )
     with pytest.raises(StartupError, match="credentials"):
         await managed_identity(configuration(settings), None, None, None)
 
 
-async def test_both_ory_services_receive_resolved_private_credentials(
+async def test_the_sign_in_service_receives_its_resolved_private_credential(
     configuration, example_config_path, monkeypatch, aiohttp_server, clean_pg_url,
 ):
-    monkeypatch.delenv("NORA_TEST_KETO_ADMIN_KEY", raising=False)
     monkeypatch.delenv("NORA_TEST_KRATOS_ADMIN_KEY", raising=False)
     calls = []
 
@@ -306,35 +303,23 @@ async def test_both_ory_services_receive_resolved_private_credentials(
         calls.append("kratos")
         return web.json_response({"error": "absent"}, status=404)
 
-    async def keto(request):
-        if request.headers.get("Authorization") != "Bearer generated-keto-key":
-            return web.json_response({"error": "unauthorized"}, status=401)
-        calls.append(f"keto {request.method}")
-        return web.json_response({"results": [{"allowed": False}], "relation_tuples": []})
-
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/readiness-probe", kratos)
-    app.router.add_post("/relation-tuples/batch/check", keto)
-    app.router.add_get("/relation-tuples", keto)
     server = await aiohttp_server(app)
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url).replace(
         "[identity.managed]", '[identity.managed]\n'
-        'keto_key_env = "NORA_TEST_KETO_ADMIN_KEY"\n'
         'kratos_admin_key_env = "NORA_TEST_KRATOS_ADMIN_KEY"',
     )
     cfg = configuration(settings)
     private = example_config_path.parent / "secret.toml"
     private.write_text(private.read_text() + '\n'
-                       'NORA_TEST_KETO_ADMIN_KEY = "generated-keto-key"\n'
                        'NORA_TEST_KRATOS_ADMIN_KEY = "generated-kratos-key"\n')
     engine = create_sql_engine(clean_pg_url)
     wiring = None
     try:
         wiring = await managed_identity(cfg, None, Policy(conversations=()), engine)
         assert calls == ["kratos"]
-        published = await wiring.services.authority.publish()
-        assert published.status is OutcomeStatus.COMPLETE and calls == ["kratos", "keto GET"]
     finally:
         if wiring is not None:
             await wiring.services.aclose()
@@ -361,7 +346,6 @@ def test_malformed_source_scope_or_secret_reference_is_not_a_valid_configuration
 async def test_selected_backend_refuses_unavailable_kratos_instead_of_borrowing_file_authority(
     configuration, aiohttp_server, clean_pg_url, status,
 ):
-    """Keto is away the whole time: nothing at a start waits for it or asks it."""
     failed = False
     calls = []
 
@@ -369,14 +353,8 @@ async def test_selected_backend_refuses_unavailable_kratos_instead_of_borrowing_
         calls.append("kratos")
         return web.json_response({"error": "absent"}, status=status if failed else 404)
 
-    async def keto(request):
-        calls.append(f"keto {request.method}")
-        return web.json_response({"error": "unavailable"}, status=status)
-
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/readiness-probe", kratos)
-    app.router.add_post("/relation-tuples/batch/check", keto)
-    app.router.add_get("/relation-tuples", keto)
     server = await aiohttp_server(app)
     url = str(server.make_url("")).rstrip("/")
     settings = _point_ory_at(SETTINGS, url)
@@ -452,12 +430,8 @@ async def test_file_selection_reads_and_refuses_mutation_without_ory_or_a_databa
                 await wiring.session.close()
 
 
-@pytest.mark.parametrize("name,url", [
-    ("kratos_admin_url", "http://127.0.0.1:4434"),
-    ("keto_read_url", "http://127.0.0.1:4466"),
-    ("keto_write_url", "http://127.0.0.1:4467"),
-])
-def test_managed_selection_requires_every_configured_listener(configuration, name, url):
+def test_managed_selection_requires_the_sign_in_services_listener(configuration):
     assert configuration().identity.backend == "managed"
     with pytest.raises(ConfigError, match="must name the private Ory"):
-        configuration(SETTINGS.replace(f'{name} = "{url}"', f'{name} = ""'))
+        configuration(SETTINGS.replace(
+            'kratos_admin_url = "http://127.0.0.1:4434"', 'kratos_admin_url = ""'))
