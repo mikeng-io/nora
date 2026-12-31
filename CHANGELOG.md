@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.0.116](https://github.com/mikeng-io/nora/compare/v8.0.115...v8.0.116) (2026-12-31)
+
+
+### Features
+
+* **cli:** change things through Nora's API with `nora do` ([06414bb](https://github.com/mikeng-io/nora/commit/06414bbf1f39bdb06d1e5ffd9499aa87d7a3f679))
+
+
+### Bug Fixes
+
+* **cli:** send the operator credential only to a private door ([3d27010](https://github.com/mikeng-io/nora/commit/3d27010af4e9296695e3756f9d65bec2a09d5758))
+
 ## [8.0.115](https://github.com/mikeng-io/nora/compare/v8.0.114...v8.0.115) (2026-12-31)
 
 
