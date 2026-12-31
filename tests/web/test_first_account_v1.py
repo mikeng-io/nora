@@ -358,10 +358,6 @@ async def _suspended(world: FirstWorld, stranger: str) -> None:
         person_id=stranger, lifecycle=PersonLifecycle.SUSPENDED)
 
 
-async def _inactive_in_kratos(world: FirstWorld, stranger: str) -> None:
-    await world.registry.set_state(external_id=stranger, active=False)
-
-
 async def _denied(world: FirstWorld, stranger: str) -> None:
     await world.say(stranger, Action.SPEAK, Effect.DENY)
 
@@ -380,7 +376,7 @@ async def _said_no(world: FirstWorld, stranger: str) -> None:
     world.said_no.add(stranger)
 
 
-@pytest.mark.parametrize("became", [_suspended, _inactive_in_kratos, _denied, _said_no])
+@pytest.mark.parametrize("became", [_suspended, _denied, _said_no])
 async def test_an_account_with_a_restriction_is_never_claimed_out_of_it(world, became):
     stranger = await world.noticed(NEW)
     ada = await world.newcomer("ada")
@@ -420,7 +416,7 @@ async def _listed(world: FirstWorld, *members: set[Identifier]) -> OutcomeStatus
     """A room's whole member list, read anew."""
     of = world.services
     return (await RosterProvisioning(
-        of.bindings, of.registry, of.topology, of.registration, of.authority).apply(
+        of.bindings, of.topology, of.registration, of.authority).apply(
             operation_id=str(uuid4()), actor=Actor(
                 ActorKind.SERVICE, service_id="synthetic", sources=frozenset({"signal"})),
             scope=UNIT, collection="a-group",

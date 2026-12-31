@@ -146,7 +146,7 @@ async def _make_world(
     sign_in = CodeSignIn(
         codes=stub_codes,
         opener=opener,
-        account_sessions=AccountSessions(store, registry),
+        account_sessions=AccountSessions(store),
         platforms=CODE_PLATFORMS, well=every_platform_well,
         max_in_flight=max_in_flight,
     )
@@ -219,7 +219,6 @@ async def test_origin_enforcement_refuses_bad_origins_before_anything_happens(
 
 def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
     bindings = FakeBindingStore()
-    registry = FakeIdentityRegistry()
     authority = FakeSessionAuthority()
     opener = FakeSessionOpener(authority)
 
@@ -228,14 +227,14 @@ def test_the_public_door_needs_an_exact_origin_and_managed_identity() -> None:
         CodeSignIn(
             codes=_StubSignInCodes(managed=False),
             opener=opener,
-            account_sessions=AccountSessions(bindings, registry),
+            account_sessions=AccountSessions(bindings),
             platforms=CODE_PLATFORMS, well=every_platform_well,
         )
 
     sign_in = CodeSignIn(
         codes=_StubSignInCodes(managed=True),
         opener=opener,
-        account_sessions=AccountSessions(bindings, registry),
+        account_sessions=AccountSessions(bindings),
         platforms=CODE_PLATFORMS, well=every_platform_well,
     )
 
@@ -266,7 +265,7 @@ async def test_many_who_ask_at_once_where_a_code_can_go_cost_one_look() -> None:
     authority = FakeSessionAuthority()
     sign_in = CodeSignIn(
         codes=_StubSignInCodes(), opener=FakeSessionOpener(authority),
-        account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+        account_sessions=AccountSessions(FakeBindingStore()),
         platforms=CODE_PLATFORMS, well=_well, well_for_seconds=60)
     assert set(await asyncio.gather(*(sign_in.sendable() for _ in range(50)))) == {("signal",)}
     assert len(looks) == 1
@@ -287,7 +286,7 @@ async def test_a_look_that_takes_longer_than_it_is_kept_still_serves_the_next(mo
     def _sign_in(well, kept: float) -> CodeSignIn:
         return CodeSignIn(
             codes=_StubSignInCodes(), opener=FakeSessionOpener(FakeSessionAuthority()),
-            account_sessions=AccountSessions(FakeBindingStore(), FakeIdentityRegistry()),
+            account_sessions=AccountSessions(FakeBindingStore()),
             platforms=CODE_PLATFORMS, well=well, well_for_seconds=kept)
 
     slow = _sign_in(_slow, 0.04)

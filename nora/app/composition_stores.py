@@ -291,13 +291,13 @@ def _otp_secret(cfg: Any) -> bytes:
 
 def code_service(
     cfg: Any, engine: Any, *, secret: bytes, persons: Any, doctrine_store: Any, metrics: Any,
-    adapters: Mapping[str, Any], records: Any, bindings: Any = None, registry: Any = None,
+    adapters: Mapping[str, Any], records: Any, bindings: Any = None,
 ) -> OtpService:
     """The code service under the installation's key and caps, the same in every process that
-    records a request or sends its code. `bindings` and `registry` are managed identity's."""
+    records a request or sends its code. `bindings` are managed identity's."""
     return OtpService(
         store=SqlOtpStore(engine),
-        bindings=bindings, registry=registry,
+        bindings=bindings,
         persons=persons, adapters=adapters, records=records,
         doctrine_store=doctrine_store, canary=cfg.doctrine.canary, metrics=metrics,
         secret=secret, ttl=timedelta(seconds=cfg.otp.ttl_seconds),
@@ -318,7 +318,6 @@ def build_otp(
         cfg, engine, secret=_otp_secret(cfg), persons=persons, doctrine_store=doctrine_store,
         metrics=metrics, adapters=dict(registry.adapters), records=record_store,
         bindings=None if managed is None else managed.bindings,
-        registry=None if managed is None else managed.registry,
     )
 
 
@@ -403,7 +402,7 @@ async def managed_identity(
         )
     import aiohttp
 
-    from nora.domain.managed import ObservationFreshness, OutcomeStatus, Verdict
+    from nora.domain.managed import ObservationFreshness, OutcomeStatus
 
     session = aiohttp.ClientSession()
     if owner is not None:
@@ -427,11 +426,8 @@ async def managed_identity(
     except OrySignInError as exc:
         await session.close()
         raise StartupError(str(exc)) from None
-    # Probe through the ports themselves: Kratos answers `unknown_scope`
-    # for an absent probe id when it is up; Keto answers a batch check
-    # (denied for the probe id) when it is up. `unavailable` either side is refused.
-    kratos = await services.registry.identity_state(external_id="boot-probe")
-    if kratos.verdict is Verdict.UNAVAILABLE:
+    # Probe through the ports themselves: either side that does not answer is refused.
+    if not await services.registry.reachable():
         await session.close()
         raise StartupError(
             "managed identity: Kratos admin listener unreachable — refusing "

@@ -103,10 +103,8 @@ async def test_resolution_returns_only_the_active_canonical_person(surface):
 
 @pytest.mark.parametrize("failure,status,result", [
     ("unknown", 404, "nothing_found"), ("revoked", 404, "nothing_found"),
-    ("suspended", 403, "denied"), ("inactive", 403, "denied"),
-    ("bindings-down", 503, "unavailable"), ("registry-down", 503, "unavailable"),
-    ("registry-missing", 503, "unavailable"), ("topology-down", 503, "unavailable"),
-    ("scope-removed", 403, "denied"),
+    ("suspended", 403, "denied"), ("scope-removed", 403, "denied"),
+    ("bindings-down", 503, "unavailable"), ("topology-down", 503, "unavailable"),
 ])
 async def test_resolution_distinguishes_absence_refusal_and_failure(
     surface, failure, status, result,
@@ -125,10 +123,6 @@ async def test_resolution_distinguishes_absence_refusal_and_failure(
         services.bindings.people[person.person_id] = replace(
             person, lifecycle=PersonLifecycle.SUSPENDED,
         )
-    elif failure == "inactive":
-        await services.registry.set_state(external_id="generated-person", active=False)
-    elif failure == "registry-missing":
-        services.registry.identities.clear()
     elif failure == "scope-removed":
         services.topology.rooms.clear()
     else:

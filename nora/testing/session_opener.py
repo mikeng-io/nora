@@ -36,8 +36,6 @@ class FakeSessionOpener:
             return denied("invalid-external-id"), None
         if external_id not in self.authority.admitted:
             return denied("absent"), None
-        if external_id in self.authority.suspended:
-            return denied("inactive"), None
         now = self._clock()
         token = f"ory_st_{uuid.uuid4().hex}"
         session = PersonSession(

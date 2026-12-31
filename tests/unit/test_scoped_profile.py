@@ -127,7 +127,7 @@ def _operation(store_person_revision="0", *, op_id="generated-op-1",
 async def _apply(services, store, op, *, person_id=OPERATOR):
     authentication = await _authentication(store, person_id=person_id)
     human = HumanManagement(
-        services.bindings, services.registry, services.registration,
+        services.bindings, services.registration,
         services.authority, services.scoped_profile)
     return await human.apply(op, authentication)
 
@@ -212,7 +212,7 @@ async def test_a_sender_who_changes_while_waiting_for_the_write_gate_writes_noth
         issuer="discord", message_key="generated-message", account=session.account,
         authenticated_at=session.authenticated_at)
     human = HumanManagement(
-        services.bindings, services.registry, services.registration,
+        services.bindings, services.registration,
         services.authority, services.scoped_profile)
     async with store.mutation():
         waiting = asyncio.create_task(human.apply(_operation(), proof))

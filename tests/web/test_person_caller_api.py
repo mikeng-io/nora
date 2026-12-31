@@ -39,7 +39,6 @@ from nora.people import AccountSessions, sessions_route
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
 from nora.testing.managed import FakeBindingStore
-from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
@@ -130,31 +129,20 @@ async def test_unheld_held_and_retired_identities_are_never_served_as_a_person(
     assert ok_body["scope"] == {"kind": "self"}
     assert [item["id"] for item in ok_body["payload"]["items"]] == ["sess-active"]
 
-    # Held, and retired (merged into another): who is asking cannot be relied on.
-    for key in ("held", "retired"):
-        resp = await client.get(
-            "/v1/management/sessions",
-            headers={"Authorization": f"Bearer {tokens[key][0]}"},
-        )
-        assert resp.status == 503, key
-        assert await resp.json() == {"error": "unavailable"}
+    # Held while a link is carried out: who is asking cannot be told yet.
+    held = await client.get(
+        "/v1/management/sessions", headers={"Authorization": f"Bearer {tokens['held'][0]}"})
+    assert (held.status, await held.json()) == (503, {"error": "unavailable"})
 
-    # An identity Kratos holds and Nora does not: she answered, and it is nobody she knows.
-    for key in ("missing-ext", "unknown"):
+    # Nora's record answers for whoever it does not know, was merged into another or is
+    # suspended, though the sign-in service calls each of these sessions valid.
+    for key in ("missing-ext", "unknown", "retired", "suspended"):
         resp = await client.get(
             "/v1/management/sessions",
             headers={"Authorization": f"Bearer {tokens[key][0]}"},
         )
         assert resp.status == 401, key
         assert await resp.json() == {"error": "unauthorized"}
-
-    # Suspended person is refused (401).
-    susp = await client.get(
-        "/v1/management/sessions",
-        headers={"Authorization": "Bearer tok-suspended"},
-    )
-    assert susp.status == 401
-    assert await susp.json() == {"error": "unauthorized"}
 
 
 class _MergesMidCheck(FakeBindingStore):
@@ -220,18 +208,16 @@ async def test_a_merge_between_the_checks_never_answers_as_the_survivor(
     bindings.merge = ("person-former", "person-survivor")
     response = await client.get(
         "/v1/management/sessions", headers={"Authorization": "Bearer tok-former"})
-    assert response.status == 503
+    assert response.status == 401
     assert bindings.merge is None
     assert "sess-survivor" not in await response.text()
 
 
 async def test_the_portal_check_survives_a_merge_and_an_account_bound_to_nobody() -> None:
-    bindings, registry = _MergesMidCheck(), FakeIdentityRegistry()
+    bindings = _MergesMidCheck()
     await _register(bindings, "person-survivor", "disc-survivor")
     await _register(bindings, "person-former", "disc-former")
-    for person in ("person-survivor", "person-former"):
-        await registry.ensure_identity(external_id=person, traits={})
-    portal = AccountSessions(bindings, registry)
+    portal = AccountSessions(bindings)
 
     def asks(value: str) -> RoomAuthentication:
         return RoomAuthentication("room", "message-1", Identifier("discord", "user_id", value), NOW)
@@ -240,7 +226,7 @@ async def test_the_portal_check_survives_a_merge_and_an_account_bound_to_nobody(
     assert allowed.principal is not None
     assert allowed.principal.binding.person_id == "person-former"
     bindings.merge = ("person-former", "person-survivor")
-    assert (await portal.check(asks("disc-former"))).verdict is Verdict.UNAVAILABLE
+    assert (await portal.check(asks("disc-former"))).verdict is Verdict.DENIED
     del bindings.people["person-survivor"]
     assert (await portal.check(asks("disc-survivor"))).verdict is Verdict.UNAVAILABLE
 

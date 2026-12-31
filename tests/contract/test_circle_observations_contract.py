@@ -13,7 +13,7 @@ from nora.obs.metrics import Metrics
 from nora.people import ManagedPresenceAccounts
 from nora.presence.__main__ import _metrics_app
 from nora.presence.collector import CircleSpec, PresenceCollector
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.managed import FakeBindingStore
 from tests.unit.test_presence_collector_synthetic import FakeLife360, FakeStore, member
 
 pytestmark = pytest.mark.asyncio
@@ -28,7 +28,7 @@ async def directory():
                            [PlacesRead(ReadStatus.OK)])
     collector = PresenceCollector(client=provider, store=FakeStore(),
         circles=(CircleSpec(CIRCLE, {}),), cadence_seconds=90,
-        managed_accounts=ManagedPresenceAccounts(FakeBindingStore(), FakeIdentityRegistry()))
+        managed_accounts=ManagedPresenceAccounts(FakeBindingStore()))
     async with TestServer(_metrics_app(Metrics(), collector, directory_key=KEY)) as server:
         http = HttpCircleObservations(base_url=str(server.make_url("/")), key=KEY,
                                       circles=(CIRCLE,), ttl_ms=180_000)

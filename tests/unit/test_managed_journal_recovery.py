@@ -54,7 +54,7 @@ async def test_exception_recovery_attributes_only_the_exact_recorded_effect(
     store.operations[original.operation_id] = replace(
         recorded, outcome=recorded_outcome.value,
         state=OperationJournalState.INCOMPLETE if partial else OperationJournalState.COMPLETE)
-    human = HumanManagement(store, registry, registration, services.authority,
+    human = HumanManagement(store, registration, services.authority,
                             services.scoped_profile)
     authentication = RoomAuthentication(
         issuer="signal", message_key=original.operation_id, account=ACCT,

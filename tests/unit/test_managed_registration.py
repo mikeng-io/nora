@@ -273,9 +273,12 @@ async def test_a_stale_identity_revision_denies_a_lifecycle_change():
     assert person is not None and person.lifecycle is PersonLifecycle.ACTIVE
 
 
-async def test_suspension_suspends_the_kratos_identity_and_sessions():
+@pytest.mark.parametrize("kratos_away", [False, True])
+async def test_a_suspension_is_noras_record_alone_and_kratos_is_told_nothing(kratos_away):
     store, registry, svc = _service()
     await _register(svc, "op-1")
+    registry.sessions[PERSON] = 2
+    registry.down = kratos_away
     person = await store.person(PERSON)
     assert person is not None
     op = Operation(
@@ -290,8 +293,9 @@ async def test_suspension_suspends_the_kratos_identity_and_sessions():
     )
     outcome = await svc.apply(op)
     assert outcome.status is OutcomeStatus.COMPLETE
-    assert registry.identities[PERSON]["state"] == "inactive"
-    assert registry.sessions.get(PERSON, 0) == 0
+    assert await store.person_lifecycle(PERSON) is PersonLifecycle.SUSPENDED
+    assert registry.identities[PERSON]["state"] == "active" and registry.sessions[PERSON] == 2
+    assert await store.operation("op-2") is None  # nothing is owed, so nothing is written down
 
 
 async def test_a_completed_replay_still_revalidates_the_observed_revision():

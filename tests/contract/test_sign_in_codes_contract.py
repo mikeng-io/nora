@@ -39,11 +39,11 @@ def codes_world(request) -> _World:
             {("signal", PHONE.value): (PHONE, SessionBinding(PERSON, "0", ACCOUNT, "0"))})
         return _World(fake, lambda: [code for _, code in fake.sent],
                       lambda: setattr(fake, "down", True), _sent_as_recorded)
-    service, _, _, adapter, _, registry = request.getfixturevalue("world")
+    service, _, _, adapter, bindings, _ = request.getfixturevalue("world")
     return _World(
         service,
         lambda: [re.search(r"\b(\d{6})\b", text).group(1) for _, text, *_ in adapter.sent],
-        lambda: setattr(registry, "down", True),
+        lambda: setattr(bindings, "down", True),
         service.send_waiting,
     )
 

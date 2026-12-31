@@ -345,7 +345,7 @@ def _now_ms() -> int:
 
 async def _roster(services: ManagedServices, scope: Scope, account: frozenset[Identifier]) -> Any:
     return await RosterProvisioning(
-        services.bindings, services.registry, services.topology, services.registration,
+        services.bindings, services.topology, services.registration,
         services.authority,
     ).apply(
         operation_id=str(uuid4()), scope=scope, collection="members", complete_roster=True,
@@ -464,7 +464,7 @@ async def _member_of_a_unit(services: ManagedServices, _: LivePolicy) -> bool:
 async def _asking_service(services: ManagedServices, _: LivePolicy) -> bool:
     bo, = await services.bindings.bound_accounts(("bo",))
     account, = bo.identifiers
-    found = await IdentityResolver(services.bindings, services.registry, services.topology).resolve(
+    found = await IdentityResolver(services.bindings, services.topology).resolve(
         account, scope=HELP_SCOPE)
     return found.status is not ResolutionStatus.DENIED
 

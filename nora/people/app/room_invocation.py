@@ -192,7 +192,7 @@ class RoomManagement:
         self._rosters = rosters or {}
         self._human = (
             HumanManagement(
-                services.bindings, services.registry,
+                services.bindings,
                 services.registration, services.authority,
                 services.scoped_profile,
             )

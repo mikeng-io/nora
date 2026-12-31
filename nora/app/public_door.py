@@ -380,7 +380,7 @@ def _sign_in(
         return code_service(
             cfg, engine, secret=secret.encode(), persons=EmptyPersons(),
             doctrine_store=shared.doctrine, metrics=shared.metrics, adapters={}, records=None,
-            bindings=bindings, registry=managed.registry)
+            bindings=bindings)
 
     # Recording takes longer for a registered account, so it takes nothing a request waits for.
     # Requests past a full queue are dropped: one connection loses real ones in a flood.
@@ -389,7 +389,7 @@ def _sign_in(
                       platforms=[name for name, on in cfg.platforms if on.enabled],
                       well=health.platforms_well,
                       requests=_codes(beside, SqlBindingStore(beside)),
-                      account_sessions=AccountSessions(managed.bindings, managed.registry))
+                      account_sessions=AccountSessions(managed.bindings))
 
 
 def _blob_store(cfg: Config, owned: list[Close]) -> CheckedBlobs | None:

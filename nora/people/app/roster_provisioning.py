@@ -18,13 +18,12 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
-    Verdict,
     complete,
     denied,
     incomplete,
     unavailable,
 )
-from nora.domain.managed_ports import BindingStore, IdentityRegistry, TopologySource
+from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.management import (
     AccountObservation,
     Actor,
@@ -45,7 +44,6 @@ log = logging.getLogger("nora.people.managed")
 @dataclass(frozen=True)
 class RosterProvisioning:
     bindings: BindingStore
-    registry: IdentityRegistry
     topology: TopologySource
     registration: RegistrationService
     authority: AuthorityService
@@ -183,7 +181,4 @@ class RosterProvisioning:
         person_id = next(iter(owners.values()))
         if await self.bindings.person_lifecycle(person_id) is not PersonLifecycle.ACTIVE:
             return denied("person-inactive")
-        state = await self.registry.identity_state(external_id=person_id)
-        if state.verdict is Verdict.ALLOWED:
-            return complete()
-        return unavailable("identity-unconfirmed")
+        return complete()

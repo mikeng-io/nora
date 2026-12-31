@@ -19,7 +19,6 @@ from nora.config import Config
 from nora.config.reload import FileReload, LivePersons
 from nora.domain.graph_stimuli import EmissionPolicy
 from nora.domain.live import LiveSequence
-from nora.domain.managed import Verdict
 from nora.domain.presence_circles import CircleObservation, CircleUnavailableError
 from nora.infra.life360 import Life360Client
 from nora.infra.ory import OrySignInError
@@ -276,11 +275,8 @@ async def open_collector(cfg: Config) -> AsyncIterator[PresenceDependencies]:
                     session=await ory_session(cfg.identity.managed, session),
                     policy=policy, engine=engine, credentials=cfg.credentials,
                     circle_observations=circles)
-                state = await services.registry.identity_state(external_id="boot-probe")
-                if state.verdict is Verdict.UNAVAILABLE:
-                    raise PresenceStartupError("managed identity source is unavailable")
                 deps = build_collector(cfg, engine=engine, access=services.access, policy=policy,
-                    managed_accounts=ManagedPresenceAccounts(services.bindings, services.registry))
+                    managed_accounts=ManagedPresenceAccounts(services.bindings))
                 circles.collector = deps.collector
             except OrySignInError as exc:
                 raise PresenceStartupError(str(exc)) from None

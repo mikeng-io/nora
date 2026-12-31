@@ -311,13 +311,7 @@ async def test_person_reads_own_sessions_suspension_refuses_and_stopped_kratos_i
                     assert other_body["outcome"] == "nothing_found"
                     assert other_body["payload"] is None
 
-                # After suspension, the next request is refused (401).
-                assert (
-                    await admin_client.set_state(kratos_identity_id=kratos_id_a, active=False)
-                ).status is OutcomeStatus.COMPLETE
-                assert (
-                    await admin_client.drop_sessions(kratos_identity_id=kratos_id_a)
-                ).status is OutcomeStatus.COMPLETE
+                # Suspended in Nora's record alone, while Kratos still calls the session valid.
                 await bindings.set_lifecycle(
                     person_id="person_alpha", lifecycle=PersonLifecycle.SUSPENDED,
                 )

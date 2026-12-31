@@ -266,12 +266,6 @@ async def test_who_nora_does_not_let_in_is_refused_and_who_cannot_be_told_is_una
         await lives(PersonLifecycle.SUSPENDED)
         assert await world.ask() == REFUSED
         await lives(PersonLifecycle.ACTIVE)
-        world.registry.identities["person_alpha"]["state"] = "inactive"
-        assert await world.ask() == REFUSED
-        world.registry.identities["person_alpha"]["state"] = "active"
-        world.registry.down = True
-        assert await world.ask() == UNAVAILABLE
-        world.registry.down = False
         world.bindings.down = True
         assert await world.ask() == UNAVAILABLE
         world.bindings.down = False
@@ -339,9 +333,9 @@ async def test_what_could_not_be_told_is_logged_by_the_app_and_a_refused_person_
     caplog: pytest.LogCaptureFixture,
 ) -> None:
     async with _world() as world:
-        world.registry.down = True
+        world.bindings.down = True
         assert await world.ask() == UNAVAILABLE
-        world.registry.down = False
+        world.bindings.down = False
         world.topology.down = True
         assert await world.ask() == UNAVAILABLE
         world.topology.down = False
@@ -412,7 +406,7 @@ async def test_nothing_of_a_sign_in_is_logged(caplog: pytest.LogCaptureFixture) 
     async with _world() as world:
         given = note()
         assert (await world.ask(**given))[0] == 200
-        world.registry.down = True
+        world.bindings.down = True
         assert await world.ask(**given) == UNAVAILABLE
     said = "\n".join(record.getMessage() for record in caplog.records)
     assert not [secret for secret in (

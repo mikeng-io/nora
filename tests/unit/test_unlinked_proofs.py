@@ -149,8 +149,9 @@ async def test_an_older_proof_from_elsewhere_stays_before_a_newer_one_of_the_unl
 
 
 async def test_a_suspended_persons_proofs_go_as_well(world: _World) -> None:
-    world.hold("lost", LOST, usable=False)
-    world.hold("kept", KEPT, usable=False)
+    world.hold("lost", LOST)
+    world.hold("kept", KEPT)
+    await world.bindings.set_lifecycle(person_id=ADA, lifecycle=PersonLifecycle.SUSPENDED)
     assert (await world.unlink()).status is OutcomeStatus.COMPLETE
     assert await world.held() == {"kept": KEPT}
 
@@ -168,7 +169,7 @@ async def test_an_administrator_with_one_through_another_account_loses_this_one(
 async def test_what_only_a_former_identity_holds_does_not_count_as_another(world: _World) -> None:
     await world.manage()
     world.bindings.aliases["ada-before"] = ADA
-    world.hold("former", None, holder="ada-before", usable=False)
+    world.hold("former", None, holder="ada-before")
     world.hold("only", LOST)
     assert (await world.unlink()).detail == "last_proof_stays:only"
     assert await world.held("ada-before") == {"former": None}

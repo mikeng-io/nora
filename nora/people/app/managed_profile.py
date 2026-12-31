@@ -68,7 +68,7 @@ class ProfileService:
     ) -> None:
         self._bindings = bindings
         self._registry = registry
-        self._sessions = AccountSessions(bindings, registry)
+        self._sessions = AccountSessions(bindings)
         self._publication = publication
 
     async def update_display_name(

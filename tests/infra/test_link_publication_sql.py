@@ -224,7 +224,7 @@ async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store
             self._inner = inner
         def __getattr__(self, name):
             return getattr(self._inner, name)
-        async def set_state(self, **kw):
+        async def drop_sessions(self, **kw):
             from nora.domain.managed import unavailable
             return unavailable("kratos-down")
     svc._registry = _DeadRegistry(registry)
@@ -245,7 +245,6 @@ async def test_sql_restart_resumes_the_incomplete_commit_under_new_engines(store
         assert [r.operation_id for r in finished] == [_journal_id("synthetic-request")]
         assert not await new_store.identity_held(PERSON_A)
         assert (await new_links.get("synthetic-request")).state is LinkState.COMMITTED
-        assert (await registry.identity_state(external_id=PERSON_B)).verdict.value == "denied"
         assert await new_store.canonical_person(PERSON_B) == PERSON_A
     finally:
         await new_engine.dispose()
@@ -293,9 +292,9 @@ async def test_sql_supports_survive_consolidation_for_both_people(store):
 
 
 async def test_publication_invalidates_sessions_without_refreshing_login_replays(store):
-    bindings, _, _, _, _, registry, links, publication, engine = await _world(store)
+    bindings, _, _, _, _, _, links, publication, engine = await _world(store)
     await _approved(publication, links)
-    sessions = AccountSessions(bindings, registry)
+    sessions = AccountSessions(bindings)
     signed_in = []
     retained = []
     for account, method in ((ACCT_I, "discord_oauth"), (ACCT_R, "signal_code")):
@@ -310,7 +309,7 @@ async def test_publication_invalidates_sessions_without_refreshing_login_replays
     # Independent SQL reader and session service see the committed revisions.
     other = create_sql_engine(engine.url.render_as_string(hide_password=False))
     try:
-        recovered = AccountSessions(SqlBindingStore(other), registry)
+        recovered = AccountSessions(SqlBindingStore(other))
         for old_session, replay in zip(retained, signed_in, strict=True):
             assert (await recovered.check(old_session)).verdict is Verdict.DENIED
             assert (await recovered.check(replay)).verdict is Verdict.DENIED

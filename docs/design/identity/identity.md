@@ -169,7 +169,9 @@ separate authorised operation enforced at every entry point, including existing
 web sessions. It is held in Nora's identity record alone, because a sign-in service cannot stop messages that
 arrive on a platform, and stands in front
 of every [access](access.md#evaluation) check. A session or client sign-in is nobody's from that moment, whatever its
-own service still says, and is then ended there too. It refuses and takes nothing away: what
+own service still says. Somebody is let in again only once every session they had is ended at the sign-in service,
+so none from before comes back with them; while that service is away they stay suspended. An id that was linked into
+another identity signs nobody in. Suspension refuses and takes nothing away: what
 the identity was given stands, and is in force again when the suspension ends. A member
 list that no longer names it takes back its own, as from anybody; one that names it
 gives it nothing new meanwhile.

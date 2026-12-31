@@ -121,7 +121,7 @@ class ManagedServices:
         )
         self.registry_changes = RegistryChanges(
             bindings, statements, topology, self.authority, member_lists, tool_servers or {})
-        self.signs_from_inside = SignsFromInside(self.registry_changes, registry)
+        self.signs_from_inside = SignsFromInside(self.registry_changes)
         self.publication = LinkPublicationService(
             bindings, statements, self.authority, registry, links, unlinked,
         )
@@ -131,7 +131,7 @@ class ManagedServices:
         self.access = access or IdentityAccess(
             bindings=bindings, authority=self.authority, topology=topology,
             presence_accounts=ManagedPresenceAccounts(
-                bindings, registry, circle_observations, record_circles),
+                bindings, circle_observations, record_circles),
         )
 
     async def grants_reachable(self) -> bool:
@@ -468,48 +468,23 @@ class RegistrationService:
         await _step_done(self._bindings, record, step)
 
     async def _suspend(self, op: Operation) -> Outcome:
-        return await self._lifecycle(op, PersonLifecycle.SUSPENDED)
+        """One write: every door asks the record, whatever the sign-in service still calls valid."""
+        person = await self._bindings.canonical_person(op.target.person_id or "")
+        return denied("unknown-person") if person is None else (
+            await self._bindings.set_lifecycle(
+                person_id=person, lifecycle=PersonLifecycle.SUSPENDED))
 
     async def _reinstate(self, op: Operation) -> Outcome:
-        return await self._lifecycle(op, PersonLifecycle.ACTIVE)
-
-    async def _lifecycle(self, op: Operation, to: PersonLifecycle) -> Outcome:
-        person = await self._bindings.person(op.target.person_id or "")
+        """Not before the sessions from then are ended, for they would be valid again."""
+        person = await self._bindings.canonical_person(op.target.person_id or "")
         if person is None:
             return denied("unknown-person")
-        record = await _record(
-            self._bindings, op, ("binding", "kratos", "sessions")
-        )
-        if isinstance(record, Outcome):
-            return record
-        outcome = await self._run_binding(
-            record, "binding",
-            lambda: self._bindings.set_lifecycle(
-                person_id=person.person_id, lifecycle=to
-            ),
-        )
-        if outcome.status is OutcomeStatus.COMPLETE and person.kratos_identity_id:
-            # The Kratos identity mirrors the hold: suspension gates real
-            # session checks (state=inactive) and ends derived sessions;
-            # reinstatement only flips state back.
-            outcome = await self._run_binding(
-                record, "kratos",
-                lambda: self._set_state(person.person_id, to is PersonLifecycle.ACTIVE),
-            )
-            if outcome.status is OutcomeStatus.COMPLETE and to is PersonLifecycle.SUSPENDED:
-                outcome = await self._run_binding(
-                    record, "sessions",
-                    lambda: self._registry.drop_sessions(external_id=person.person_id),
-                )
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return await _fail(self._bindings, record, outcome)
-        await _finish(self._bindings, record, OperationJournalState.COMPLETE,
-                      "complete")
-        return complete()
-
-    async def _set_state(self, person_id: str, active: bool) -> Outcome:
-        async with self._bindings.person_lock(person_id):  # Kratos writes an identity whole
-            return await self._registry.set_state(external_id=person_id, active=active)
+        async with self._bindings.person_lock(person):  # Kratos writes an identity whole
+            ready = await self._registry.let_in_again(external_id=person)
+            if ready.status is not OutcomeStatus.COMPLETE:
+                return ready
+            return await self._bindings.set_lifecycle(
+                person_id=person, lifecycle=PersonLifecycle.ACTIVE)
 
     async def _unlink(self, op: Operation) -> Outcome:
         """Everything of an unlink but its last step, which `apply` takes outside the lock."""

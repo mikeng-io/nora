@@ -143,14 +143,8 @@ async def test_what_a_retired_identity_set_up_counts_neither_for_nor_against() -
     # Never known to the sign-in service, as an id from a file is: it set up nothing.
     assert await check.missing_step(caller) is None
     sessions.admitted.add("ada-before")
-    sessions.suspended.add("ada-before")
-    assert await check.missing_step(caller) is None
     sessions.strong["ada-before"] = frozenset({"passkey"})
     assert await check.missing_step(caller) is None
-    sessions.suspended.clear()  # not retired yet, so it still signs them in
-    assert await check.needed("ada") == MissingProof(
-        FreshProofStep.SECOND_FACTOR, (ProofWay.PASSKEY,))
-    sessions.suspended.add("ada-before")
     sessions.strong["ada"] = frozenset({"second_factor"})
     assert await check.needed("ada") == BY_SECOND_FACTOR
 

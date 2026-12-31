@@ -162,10 +162,7 @@ class LinkPublicationService:
             return check_denied("already-linked")
         if proposed is not None and proposed not in owners.values():
             return check_denied("survivor-not-owner")
-        people = await self._people(
-            frozenset(owners.values()),
-            require_identity=frozenset(owners.values()),
-        )
+        people = await self._people(frozenset(owners.values()))
         if isinstance(people, CheckResult):
             return people
         survivor = await self.first_survivor(frozenset(owners.values()))
@@ -204,10 +201,8 @@ class LinkPublicationService:
             out[side] = record
         return out
 
-    async def _people(
-        self, persons: frozenset[str], *, require_identity: frozenset[str]
-    ) -> dict[str, Any] | CheckResult:
-        """Live person records: present, ACTIVE, unheld and Kratos-verified."""
+    async def _people(self, persons: frozenset[str]) -> dict[str, Any] | CheckResult:
+        """Live person records: present, ACTIVE and unheld."""
         out: dict[str, Any] = {}
         for person_id in persons:
             person = await self._bindings.person(person_id)
@@ -217,13 +212,6 @@ class LinkPublicationService:
                 return check_denied("person-suspended")
             if await self._bindings.identity_held(person_id) is not False:
                 return check_unavailable("identity-publication-pending")
-            state = await self._registry.identity_state(external_id=person_id)
-            if state.verdict is Verdict.DENIED:
-                return check_denied("identity-inactive")
-            if state.verdict is Verdict.UNAVAILABLE:
-                return check_unavailable("identity-unavailable")
-            if person_id in require_identity and state.verdict is not Verdict.ALLOWED:
-                return check_unavailable("identity-unconfirmed")
             out[person_id] = person
         return out
 
@@ -394,9 +382,7 @@ class LinkPublicationService:
         person_ids = frozenset(owners.values())
         if len(person_ids) != 2 or link.surviving_person not in person_ids:
             return denied("survivor-not-owner")
-        people = await self._people(
-            person_ids, require_identity=person_ids,
-        )
+        people = await self._people(person_ids)
         if isinstance(people, CheckResult):
             if people.verdict is Verdict.UNAVAILABLE:
                 return unavailable(people.detail)
@@ -464,7 +450,7 @@ class LinkPublicationService:
         )
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
-                record, "kratos", lambda: self._retire_kratos(snapshot))
+                record, "kratos", lambda: self._sign_out(snapshot["loser"]))
         if outcome.status is OutcomeStatus.COMPLETE:
             outcome = await self._step(
                 record, "publish", self._authority._publish)
@@ -497,16 +483,14 @@ class LinkPublicationService:
             await _step_done(self._bindings, record, step)
         return outcome
 
-    async def _retire_kratos(self, snapshot: Mapping[str, Any]) -> Outcome:
-        """Deactivate the retired person's identity and end its sessions."""
-        loser = snapshot["loser"]
-        outcome = await self._registry.set_state(external_id=loser, active=False)
-        if outcome.status is not OutcomeStatus.COMPLETE:
-            return outcome
-        return await self._registry.drop_sessions(external_id=loser)
+    async def _sign_out(self, former: str) -> Outcome:
+        """End what a former id is signed in with. One Kratos never knew has nothing to end."""
+        ended = await self._registry.drop_sessions(external_id=former)
+        absent = (ended.status, ended.detail) == (OutcomeStatus.DENIED, "absent")
+        return complete() if absent else ended
 
     async def _readback(self, snapshot: Mapping[str, Any]) -> Outcome:
-        """Fail-closed agreement across bindings, statement record, supports and Kratos."""
+        """Fail-closed agreement across bindings, statement record and supports."""
         survivor = snapshot["survivor"]
         loser = snapshot["loser"]
         canonical = await self._bindings.canonical_person(loser)
@@ -529,11 +513,6 @@ class LinkPublicationService:
             scope = Scope(kind=ScopeKind(kind), id=scope_id)
             if not set(sources) <= set(survivor_members.get(scope, ())):
                 return unavailable("read-back-mismatch")
-        state = await self._registry.identity_state(external_id=loser)
-        if state.verdict in {Verdict.UNAVAILABLE, Verdict.UNKNOWN_SCOPE}:
-            return unavailable("identity-unavailable")
-        if state.verdict is Verdict.ALLOWED:
-            return unavailable("kratos-not-retired")
         return complete()
 
     async def _tail(

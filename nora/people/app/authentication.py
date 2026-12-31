@@ -32,7 +32,7 @@ from nora.domain.managed import (
     complete,
     unavailable,
 )
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed_ports import BindingStore
 from nora.people.domain.proofs import ALONE
 from nora.people.domain.sessions import Issuer, SessionAuthority
 
@@ -51,15 +51,16 @@ class PersonAuthenticationError(RuntimeError):
 async def active_canonical_person(
     bindings: BindingStore, person_id: str
 ) -> tuple[Verdict, ManagedPerson | None]:
-    """Verify `person_id` is canonical, unheld and active in the binding store. A person the store
-    does not hold is `unknown_scope`, apart from one whose state cannot be relied on."""
+    """Whether `person_id` is somebody who may be served now. A person the store does not hold is
+    `unknown_scope`, and one whose link is being carried out is unavailable."""
     standing = (await bindings.standings_of((person_id,))).get(person_id)
     if standing is None:
         return Verdict.UNKNOWN_SCOPE, None
-    # A former id answers as the survivor of its merge.
-    if standing.person.person_id != person_id or standing.held:
+    if standing.held:
         return Verdict.UNAVAILABLE, None
-    if standing.person.lifecycle is not PersonLifecycle.ACTIVE:
+    # A former id answers as the survivor of its merge, and is nobody itself.
+    if (standing.person.person_id != person_id
+            or standing.person.lifecycle is not PersonLifecycle.ACTIVE):
         return Verdict.DENIED, None
     return Verdict.ALLOWED, standing.person
 
@@ -118,7 +119,8 @@ async def person_caller(
     approval: Approval | None = None,
 ) -> Caller | None:
     """The person caller a live credential proves, within `approval` for a client sign-in's:
-    `None` for nobody Nora holds or someone suspended; raises when that cannot be checked."""
+    `None` for nobody Nora holds, someone suspended or a former id; raises when that cannot be
+    checked."""
     if not external_id or not external_id.strip():
         return None
     verdict, person = await active_canonical_person(bindings, external_id)
@@ -244,9 +246,8 @@ async def session_account(
 
 
 class AccountSessions:
-    def __init__(self, bindings: BindingStore, registry: IdentityRegistry) -> None:
+    def __init__(self, bindings: BindingStore) -> None:
         self._bindings = bindings
-        self._registry = registry
 
     async def check(
         self, authentication: AccountAuthentication | RoomAuthentication
@@ -281,13 +282,8 @@ class AccountSessions:
             return Verdict.UNAVAILABLE, None, ""
         if verdict is not Verdict.ALLOWED or person is None:
             return verdict, None, ""
-        canonical = person.person_id
-        identity = await self._registry.identity_state(external_id=canonical)
-        if identity.verdict is not Verdict.ALLOWED:
-            return (Verdict.DENIED if identity.verdict is Verdict.DENIED
-                    else Verdict.UNAVAILABLE), None, ""
         return Verdict.ALLOWED, SessionBinding(
-            canonical, str(person.revision), account.account_id,
+            person.person_id, str(person.revision), account.account_id,
             str(account.revision)), person.display_name
 
     async def _check(

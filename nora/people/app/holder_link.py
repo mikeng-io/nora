@@ -34,7 +34,6 @@ from nora.domain.managed import (
 )
 from nora.domain.managed_ports import (
     BindingStore,
-    IdentityRegistry,
     LinkChallengeDelivery,
     LinkRequestStore,
 )
@@ -130,7 +129,6 @@ class HolderLinkService:
     def __init__(
         self,
         bindings: BindingStore,
-        registry: IdentityRegistry,
         links: LinkRequestStore,
         publication: LinkPublicationService,
         registration: RegistrationService,
@@ -142,7 +140,7 @@ class HolderLinkService:
         first_accounts: FirstAccountChecks | None = None,
     ) -> None:
         self._bindings = bindings
-        self._sessions = AccountSessions(bindings, registry)
+        self._sessions = AccountSessions(bindings)
         self._links = links
         self._publication = publication
         self._registration = registration
@@ -153,7 +151,7 @@ class HolderLinkService:
         self._codes = LinkCodes(
             bindings, key=code_key, lifetime=lifetime, clock=clock) if code_key else None
         self._first = FirstAccounts(
-            bindings, registry, publication, first_accounts, key=code_key, lifetime=lifetime,
+            bindings, publication, first_accounts, key=code_key, lifetime=lifetime,
             clock=clock) if code_key and first_accounts is not None else None
 
     async def request_link(

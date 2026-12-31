@@ -31,7 +31,6 @@ from nora.domain.managed import (
     ManagedAccount,
     ManagedPerson,
     Outcome,
-    OutcomeStatus,
     PersonLifecycle,
 )
 from nora.domain.management import Actor, ActorKind, Operation, Target, TargetKind, Unlink
@@ -126,8 +125,8 @@ class World:
             account=self._account(name, name))
         return name, await self.by_code(name)
 
-    async def through(self, name: str, account: str = "") -> Browser:
-        """The person's browser, signed in at the door with a code sent to one of their accounts."""
+    async def code_for(self, name: str, account: str = "") -> str:
+        """The challenge of a code, 123456, sent to one of the person's accounts."""
         wanted = Identifier("signal", "uuid", account or name)
         held = await self.bindings.record_for(account=wanted)
         assert held is not None
@@ -136,7 +135,11 @@ class World:
         asked = str(uuid.uuid4())
         self.codes.seed(asked, "123456", wanted, SessionBinding(
             person.person_id, str(person.revision), held.account_id, str(held.revision)))
-        browser = self.stranger()
+        return asked
+
+    async def through(self, name: str, account: str = "") -> Browser:
+        """The person's browser, signed in at the door with a code sent to one of their accounts."""
+        browser, asked = self.stranger(), await self.code_for(name, account)
         status, _ = await browser.step("session", challenge_id=asked, code="123456")
         assert status == 200
         return browser
@@ -170,8 +173,6 @@ class World:
     async def lifecycle(self, name: str, *, active: bool) -> None:
         await self.bindings.set_lifecycle(person_id=name, lifecycle=(
             PersonLifecycle.ACTIVE if active else PersonLifecycle.SUSPENDED))
-        done = await self.services.registry.set_state(external_id=name, active=active)
-        assert done.status is OutcomeStatus.COMPLETE
 
     async def by_code(self, name: str) -> Browser:
         _, opened = await self.opener.open_session(external_id=name)
@@ -223,7 +224,7 @@ async def served(
                                          statements=statements, fresh_proof_seconds=300),
             metrics=Metrics(), bindings=bindings, sessions=authority, proofs=proofs,
             portal_origin=ORIGIN, sign_in=CodeSignIn(
-                codes=codes, opener=opener, account_sessions=AccountSessions(bindings, registry),
+                codes=codes, opener=opener, account_sessions=AccountSessions(bindings),
                 platforms=("signal",), well=every_platform_well),
         )
         runner = await serve(door, 0, host="127.0.0.1")

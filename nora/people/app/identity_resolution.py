@@ -1,11 +1,11 @@
-"""Resolve an active identity under current Nora and Kratos state."""
+"""Resolve an active identity under Nora's current record."""
 
 import logging
 
 from nora.domain.identity import Identifier
 from nora.domain.identity_resolution import IdentityResolution, ResolutionStatus
-from nora.domain.managed import PersonLifecycle, Verdict
-from nora.domain.managed_ports import IdentityRegistry, PersonDirectory, TopologySource
+from nora.domain.managed import PersonLifecycle
+from nora.domain.managed_ports import PersonDirectory, TopologySource
 from nora.domain.management import Scope
 
 log = logging.getLogger("nora.people.identity_resolution")
@@ -13,10 +13,9 @@ log = logging.getLogger("nora.people.identity_resolution")
 
 class IdentityResolver:
     def __init__(
-        self, bindings: PersonDirectory, registry: IdentityRegistry, topology: TopologySource,
+        self, bindings: PersonDirectory, topology: TopologySource,
     ) -> None:
         self._bindings = bindings
-        self._registry = registry
         self._topology = topology
 
     async def resolve(self, account: Identifier, *, scope: Scope) -> IdentityResolution:
@@ -43,11 +42,6 @@ class IdentityResolver:
             if lifecycle is PersonLifecycle.SUSPENDED:
                 return IdentityResolution(ResolutionStatus.DENIED)
             if lifecycle is not PersonLifecycle.ACTIVE:
-                return IdentityResolution(ResolutionStatus.UNAVAILABLE)
-            identity = await self._registry.identity_state(external_id=canonical)
-            if identity.verdict is Verdict.DENIED:
-                return IdentityResolution(ResolutionStatus.DENIED)
-            if identity.verdict is not Verdict.ALLOWED:
                 return IdentityResolution(ResolutionStatus.UNAVAILABLE)
             return IdentityResolution(ResolutionStatus.OK, canonical)
         except Exception as error:  # noqa: BLE001 — private boundary preserves unavailable

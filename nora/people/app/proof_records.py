@@ -17,7 +17,6 @@ from nora.domain.managed import (
     OperationRecord,
     Outcome,
     OutcomeStatus,
-    complete,
     unavailable,
 )
 from nora.domain.managed_ports import BindingStore
@@ -71,19 +70,12 @@ async def holds_management(
 async def held_by(
     bindings: BindingStore, proofs: ProofAuthority, person_id: str,
 ) -> tuple[Outcome, tuple[HeldProof, ...] | None]:
-    """A person's strong proofs, oldest first. What a retired former id still holds opens
-    nothing and does not count; a suspended person's own proofs do."""
-    ids = await bindings.identity_ids(person_id)
-    if not ids:
+    """A person's strong proofs, oldest first, a suspended person's too. What a former id still
+    holds opens nothing and does not count."""
+    canonical = await bindings.canonical_person(person_id)
+    if canonical is None:
         return unavailable("person-unread"), None
-    found: list[HeldProof] = []
-    for external_id in ids:
-        outcome, held = await proofs.held(external_id)
-        if held is not None:
-            found.extend(p for p in held if p.usable or external_id == ids[0])
-        elif external_id == ids[0] or outcome.status is not OutcomeStatus.DENIED:
-            return outcome, None  # only a former id may be one the service never had
-    return complete(), tuple(sorted(found, key=lambda proof: (proof.added_at, proof.id)))
+    return await proofs.held(canonical)
 
 
 async def record_passkey_session(

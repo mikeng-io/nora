@@ -56,9 +56,7 @@ async def engine(database):
 
 
 class _EnsuresDown(FakeIdentityRegistry):
-    """`ensure_identity` answers unavailable while `identity_state` still
-    works — a Kratos write outage that does not block the sender's own
-    session check (the registry's full `down` would fail that first)."""
+    """`ensure_identity` answers unavailable and everything else is answered."""
 
     def __init__(self) -> None:
         super().__init__()

@@ -78,7 +78,7 @@ async def case(clean_pg_url):
             places_url=base + "/circles/{circle_id}/places",
             request_url=base + "/circles/{circle_id}/members/{member_id}/request")
         env.store = PresenceStore(engine)
-        env.accounts = ManagedPresenceAccounts(bindings, registry)
+        env.accounts = ManagedPresenceAccounts(bindings)
         env.circle = CircleSpec(CIRCLE, {"generated-unknown-member": "generated-forged-owner"})
         env.collector = PresenceCollector(client=env.client, store=env.store,
             circles=(env.circle,), cadence_seconds=90, managed_accounts=env.accounts)
@@ -102,7 +102,7 @@ async def test_provider_collection_records_only_selected_verified_accounts(case)
     assert await case.bindings.memberships_for(PERSON) == ()
 
 
-@pytest.mark.parametrize("change", ["revoked", "held", "suspended", "remote-inactive", "outage"])
+@pytest.mark.parametrize("change", ["revoked", "held", "suspended"])
 async def test_later_collection_rechecks_binding_hold_and_identity_before_writing(case, change):
     await case.collector.collect_once(case.circle, now_ms=NOW)
     assert len(await _fixes(case)) == 1
@@ -110,15 +110,11 @@ async def test_later_collection_rechecks_binding_hold_and_identity_before_writin
         await case.bindings.revoke_binding(account=case.ident)
     elif change == "held":
         await case.bindings.hold_identity(person_id=PERSON, operation_id="generated-publication")
-    elif change == "suspended":
-        await case.bindings.set_lifecycle(person_id=PERSON, lifecycle=PersonLifecycle.SUSPENDED)
-    elif change == "remote-inactive":
-        await case.registry.set_state(external_id=PERSON, active=False)
     else:
-        case.registry.down = True
+        await case.bindings.set_lifecycle(person_id=PERSON, lifecycle=PersonLifecycle.SUSPENDED)
     case.body = {"members": [_row(ts=NOW + 1000)]}
     result = await case.collector.collect_once(case.circle, now_ms=NOW + 1000)
-    assert result.status is (ReadStatus.UNAVAILABLE if change == "outage" else ReadStatus.OK)
+    assert result.status is ReadStatus.OK
     assert len(await _fixes(case)) == 1
 
 
@@ -131,8 +127,7 @@ async def test_fresh_sql_store_records_the_canonical_survivor_without_rewriting_
             AccountState.BOUND))
     await case.registry.ensure_identity(external_id=survivor, traits={})
     await case.bindings.consolidate(survivor=survivor, former=PERSON)
-    await case.registry.set_state(external_id=PERSON, active=False)
-    fresh = ManagedPresenceAccounts(SqlBindingStore(case.engine), case.registry)
+    fresh = ManagedPresenceAccounts(SqlBindingStore(case.engine))
     collector = PresenceCollector(client=case.client, store=case.store,
         circles=(CircleSpec(CIRCLE, {}),), cadence_seconds=90, managed_accounts=fresh)
     case.body = {"members": [_row(ts=NOW + 1000)]}
@@ -151,7 +146,7 @@ async def test_who_shares_a_circle_is_read_together_however_many_do(case):
             asked.append(args[2])
 
         accounts = ManagedPresenceAccounts(
-            case.bindings, case.registry, SimpleNamespace(read=read))
+            case.bindings, SimpleNamespace(read=read))
         sa.event.listen(case.engine.sync_engine, "before_cursor_execute", count)
         found = await accounts.current_memberships()
         sa.event.remove(case.engine.sync_engine, "before_cursor_execute", count)
@@ -361,7 +356,8 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
                 h.at_ms >= now).order_by(h.at_ms))).all()
         assert [tuple(row) for row in read] == [
             (True, ["generated-unit"]), (False, ["generated-unit"]), (False, ["generated-unit"])]
-        await services.registry.set_state(external_id=PERSON, active=False)
+        await case.bindings.set_lifecycle(
+            person_id=PERSON, lifecycle=PersonLifecycle.SUSPENDED)
         async with open_collector(cfg) as restarted:
             assert not await restarted.collector._record(CircleSpec(CIRCLE, {}),
                 Member(MEMBER, WireState.LIVE, ts_ms=NOW + 1000, lat=22.3, lng=114.1),
@@ -637,7 +633,6 @@ async def test_current_circle_reads_fold_old_fixes_without_rewriting_history(cas
     await case.registry.ensure_identity(external_id=survivor,
         traits={"display_name": "Generated Surviving Presence"})
     await case.bindings.consolidate(survivor=survivor, former=PERSON)
-    await case.registry.set_state(external_id=PERSON, active=False)
     await _may_view(location.services, location.room_scope, survivor)
     out = await location.tools["location_read"]("Generated Surviving Presence")
     assert out["status"] == "ok" and out["lat"] == 22.3, out
@@ -735,7 +730,8 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
         members = await access.life360_memberships()
         assert [(m.person_id, m.member_id, m.circle_id) for m in members] == [
             (PERSON, MEMBER, CIRCLE)]
-        await wired.services.registry.set_state(external_id=PERSON, active=False)
+        await case.bindings.set_lifecycle(
+            person_id=PERSON, lifecycle=PersonLifecycle.SUSPENDED)
         assert (await tool("Generated Global Presence"))["status"] == "unavailable"
         assert not cfg.identity_file.exists()
     finally:

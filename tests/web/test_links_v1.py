@@ -13,7 +13,7 @@ import pytest
 from nora.domain.account_linking import ConsentSurface
 from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import Identifier
-from nora.domain.managed import OperationJournalState, OutcomeStatus, unavailable
+from nora.domain.managed import OperationJournalState, OutcomeStatus, PersonLifecycle, unavailable
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.holder_link import HolderProof
 from tests.web.link_door_helpers import ACCOUNTS, LINKS, OPERATIONS, LinkWorld
@@ -95,7 +95,8 @@ async def test_a_dead_code_is_answered_exactly_as_one_never_made(world, dead):
     elif dead == "changed hands":
         await world.bindings.revoke_binding(account=BEN)
     else:
-        await world.registry.set_state(external_id="ben", active=False)
+        await world.bindings.set_lifecycle(
+            person_id="ben", lifecycle=PersonLifecycle.SUSPENDED)
     answers = []
     for tried in (code, "0000-0000-0000", "nonsense"):
         answer = await world.do(world.ada, "link", world.ada_account, code=tried)

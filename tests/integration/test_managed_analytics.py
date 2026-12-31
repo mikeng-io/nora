@@ -113,7 +113,6 @@ async def test_selected_analytics_folds_recorded_circles_without_file_authority(
     await _fixes(engine, case.people, accuracy)
     assert (await case.bindings.consolidate(survivor=survivor, former=original)).status is (
         OutcomeStatus.COMPLETE)
-    await case.registry.set_state(external_id=original, active=False)
     deps = build_rollup(env.cfg, access=case.access, policy=env.policy, engine=engine)
     assert deps.persons is None and not env.cfg.identity_file.exists()
     with pytest.raises(RuntimeError, match="projection is unavailable"):

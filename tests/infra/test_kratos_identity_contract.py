@@ -170,13 +170,14 @@ async def test_get_by_id_cannot_return_another_identity(api):
     assert outcome.status is OutcomeStatus.UNAVAILABLE and identity is None
 
 
-async def test_state_update_requires_the_returned_identity_and_state_to_agree(api):
+async def test_letting_sign_in_again_requires_the_returned_identity_and_state_to_agree(api):
     client, state = api
-    good = await client.set_state(kratos_identity_id=state["identity"], active=False)
-    assert good.status is OutcomeStatus.COMPLETE
     state["body"] = {"id": state["identity"], "external_id": state["external"],
                      "state": "active", "traits": {}}
-    refused = await client.set_state(kratos_identity_id=state["identity"], active=False)
+    good = await client.activate(kratos_identity_id=state["identity"])
+    assert good.status is OutcomeStatus.COMPLETE
+    state["body"] = {**state["body"], "state": "inactive"}
+    refused = await client.activate(kratos_identity_id=state["identity"])
     assert refused.status is OutcomeStatus.UNAVAILABLE
 
 
@@ -301,13 +302,9 @@ async def test_public_whoami_maps_statuses_and_omits_devices_and_token(aiohttp_s
         out, s = await client.whoami(expected_token)
         assert out.status is OutcomeStatus.UNAVAILABLE and s is None
 
-        # Inactive session or identity in a 200 response is still denied.
+        # An inactive session in a 200 response is still denied.
         state["status"] = 200
         state["body"] = _session_payload(active=False)
-        out, s = await client.whoami(expected_token)
-        assert out.status is OutcomeStatus.DENIED and s is None
-
-        state["body"] = _session_payload(state="inactive")
         out, s = await client.whoami(expected_token)
         assert out.status is OutcomeStatus.DENIED and s is None
 

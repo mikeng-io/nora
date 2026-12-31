@@ -146,7 +146,7 @@ async def test_ory_admin_keys_ride_only_their_private_calls(tmp_path):
                   room_address("signal", "generated-room-a")),),
         registry,
     )
-    await services.registry.identity_state(external_id="generated-person")
+    await services.registry.identity_traits(external_id="generated-person")
     assert len(session.seen) == 2
     for _method, url, headers in session.seen:
         expected = KRATOS_KEY if ":4434" in url else KETO_KEY
@@ -172,7 +172,7 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
                 registry,
             ),
             await services.grants.rebuild(registry, ()),
-            await services.registry.identity_state(external_id="generated-person"),
+            await services.registry.identity_traits(external_id="generated-person"),
         ]
         for result in results:
             for sentinel in SENTINELS:
@@ -181,7 +181,7 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
 
 async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client):
     """Every reply carries only its declared fields: the operations route a fixed outage label,
-    resolve a status alone."""
+    resolve a status and an id."""
     client, _, _ = await _surface(
         aiohttp_client, _OrySession(error=OSError("generated-outage")), tmp_path)
     sync = {
@@ -201,7 +201,6 @@ async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client)
     body = await response.json()
     assert response.status == 409
     assert body["detail"] == "transport:OSError"
-    # Resolve emits a status shape alone.
     resolve = await client.post(
         "/app/v1/management/accounts/resolve",
         headers={"Authorization": f"Bearer {PROVISION}"},
@@ -210,8 +209,8 @@ async def test_ory_admin_keys_never_reach_a_reply_body(tmp_path, aiohttp_client)
                         "value": "generated-account"},
             "scope": {"kind": ROOM.kind.value, "id": ROOM.id},
         })
-    assert resolve.status == 503
-    assert await resolve.json() == {"status": "unavailable"}
+    assert resolve.status == 200  # who holds an account is Nora's record alone
+    assert set(await resolve.json()) == {"status", "person_id"}
     for emitted in (response, resolve):
         text = await emitted.text()
         headers = str(emitted.headers)

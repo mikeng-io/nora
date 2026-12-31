@@ -37,11 +37,10 @@ class KratosPasskey:
 
 @dataclass(frozen=True)
 class KratosProofs:
-    """The passkeys and the second factor one identity has set up, whether it is active, and
+    """The passkeys and the second factor one identity has set up, and
     its admin metadata, which keeps what Nora knows of them."""
 
     kratos_identity_id: str
-    active: bool
     passkeys: tuple[KratosPasskey, ...]
     totp_added_at: datetime | None
     metadata_admin: Mapping[str, Any] = field(default_factory=dict, repr=False)
@@ -105,8 +104,7 @@ def _parse_proofs(body: Any, external_id: str) -> KratosProofs | None:
     metadata = body.get("metadata_admin")
     if metadata is not None and not isinstance(metadata, dict):
         return None
-    return KratosProofs(identity, body.get("state") == "active", tuple(passkeys), totp_added,
-                        metadata or {})
+    return KratosProofs(identity, tuple(passkeys), totp_added, metadata or {})
 
 
 def _public_key(attributes: Mapping[str, Any]) -> dict[str, Any] | None:

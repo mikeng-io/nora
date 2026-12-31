@@ -41,10 +41,10 @@ class _ForeignOnCreate(FakeAdmissionKratos):
             "traits": {"display_name": "Generated", "social": True},
         }
 
-    async def create(self, *, external_id, traits, owner, active=True):
+    async def create(self, *, external_id, traits, owner):
         self.identities.setdefault(external_id, dict(self.foreign))
         return await super().create(
-            external_id=external_id, traits=traits, owner=owner, active=active)
+            external_id=external_id, traits=traits, owner=owner)
 
 
 class _DropFirstCorrelate(FakeBindingStore):
@@ -204,16 +204,15 @@ async def test_resume_refuses_a_collision_without_this_imports_marker(
 
 @pytest.mark.parametrize("target,mutate", [
     ("ada", lambda record: record.update({"id": "kratos-foreign"})),
-    ("ada", lambda record: record.update({"state": "inactive"})),
     ("ada", lambda record: record.pop("metadata_admin", None)),
     ("ada", lambda record: record["traits"].update(
         {"display_name": "Generated Other"})),
-], ids=["id-mismatch", "state-inactive", "marker-dropped", "name-drift"])
+], ids=["id-mismatch", "marker-dropped", "name-drift"])
 async def test_readback_fails_closed_when_the_owned_record_drifted(
     tmp_path, target, mutate,
 ):
     """Between correlate and read-back the record can drift — a different
-    id, an inactive state, lost evidence or edited initial traits all fail
+    id, lost evidence or edited initial traits all fail
     closed instead of releasing the holds."""
     kratos = FakeAdmissionKratos()
     store = _Tamper(kratos, target, mutate)
@@ -241,9 +240,9 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
     fails closed instead of correlating a record it cannot later prove."""
 
     class _DropMarkerEcho(FakeAdmissionKratos):
-        async def create(self, *, external_id, traits, owner, active=True):
+        async def create(self, *, external_id, traits, owner):
             outcome, view = await super().create(
-                external_id=external_id, traits=traits, owner=owner, active=active)
+                external_id=external_id, traits=traits, owner=owner)
             if view is not None:
                 view = AdmissionIdentity(
                     kratos_identity_id=view.kratos_identity_id, external_id=view.external_id,

@@ -94,8 +94,7 @@ CALLS: dict[str, Callable[[Any, str], Awaitable[Any]]] = {
     "an identity made": lambda s, at: KratosClient(s, at).create_identity(
         external_id=ODD, traits={"display_name": "é"}),
     "an identity read": lambda s, at: KratosClient(s, at).get_by_external_id(ODD),
-    "an identity changed": lambda s, at: KratosClient(s, at).set_state(
-        kratos_identity_id=ODD, active=False),
+    "an identity changed": lambda s, at: KratosClient(s, at).activate(kratos_identity_id=ODD),
     "sessions listed": lambda s, at: KratosClient(s, at).list_sessions(
         kratos_identity_id="id", active=True),
     "sessions ended": lambda s, at: KratosClient(s, at).drop_sessions(kratos_identity_id="id"),
@@ -273,21 +272,21 @@ async def test_a_refusal_of_the_gateway_is_not_kratoss_word_on_a_person(signed):
     kratos = KratosPublicClient(signed.calls, f"{signed.base}/door")
     admin = KratosClient(signed.calls, f"{signed.base}/door")
 
-    async def _answers(status: int, body: dict[str, Any]) -> tuple[OutcomeStatus, Verdict]:
+    async def _answers(status: int, body: dict[str, Any]) -> tuple[OutcomeStatus, OutcomeStatus]:
         async def _behind(_door: str, _rest: str, _call: Call) -> web.Response:
             return web.json_response(body, status=status)
 
         signed.gateway.behind = _behind
         outcome, _ = await kratos.whoami(SESSION)
-        return outcome.status, (await admin.state_of("somebody")).verdict
+        return outcome.status, (await admin.get_by_external_id("somebody"))[0].status
 
     assert await _answers(403, {"error": {"code": 403}}) == (
-        OutcomeStatus.DENIED, Verdict.UNAVAILABLE)
+        OutcomeStatus.DENIED, OutcomeStatus.UNAVAILABLE)
     assert await _answers(404, {"error": {"code": 404}}) == (
-        OutcomeStatus.UNAVAILABLE, Verdict.UNKNOWN_SCOPE)
+        OutcomeStatus.UNAVAILABLE, OutcomeStatus.DENIED)
     for status, words in ((403, "Forbidden"), (404, "Not Found")):
         assert await _answers(status, {"message": words}) == (
-            OutcomeStatus.UNAVAILABLE, Verdict.UNAVAILABLE)
+            OutcomeStatus.UNAVAILABLE, OutcomeStatus.UNAVAILABLE)
 
 
 @pytest.mark.parametrize("status", [301, 302, 303, 307, 308])

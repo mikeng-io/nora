@@ -46,32 +46,19 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
                 by_id.status is OutcomeStatus.COMPLETE and found == identity,
                 "read identity",
             )
-            require(
-                (await kratos.state_of(external)).verdict is Verdict.ALLOWED,
-                "read identity state",
+            at = f"{kratos_url}/admin/identities/{identity.kratos_identity_id}"
+            ended = await request(
+                session, "PATCH", at, expected={200: HttpStatus.OK},
+                json_body=[{"op": "replace", "path": "/state", "value": "inactive"}],
             )
+            require(ended.status is HttpStatus.OK, "end sign-in as an earlier release did")
             require(
-                (
-                    await kratos.set_state(
-                        kratos_identity_id=identity.kratos_identity_id,
-                        active=False,
-                    )
-                ).status is OutcomeStatus.COMPLETE,
-                "set identity state",
+                (await kratos.activate(kratos_identity_id=identity.kratos_identity_id)).status
+                is OutcomeStatus.COMPLETE,
+                "let sign in again",
             )
-            require(
-                (await kratos.state_of(external)).verdict is Verdict.DENIED,
-                "read identity state",
-            )
-            require(
-                (
-                    await kratos.set_state(
-                        kratos_identity_id=identity.kratos_identity_id,
-                        active=True,
-                    )
-                ).status is OutcomeStatus.COMPLETE,
-                "set identity state",
-            )
+            _, again = await kratos.get_identity(identity.kratos_identity_id)
+            require(again is not None and again.state == "active", "read identity state")
             require(
                 (await kratos.drop_sessions(kratos_identity_id=identity.kratos_identity_id)).status
                 is OutcomeStatus.COMPLETE,
