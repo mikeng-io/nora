@@ -61,8 +61,11 @@ PERCEPTION = "perception"
 #: The row tells something of the person `subject`, whom Nora knew of before they joined. It limits
 #: who is shown the row and says nothing of where it is from, so it is no source by itself.
 ACQUAINTANCE = "acquaintance"
+#: The row was made with a document of the room `origin` in view. As `message`, but for a unit that
+#: tells across its rooms: a document stays with its room there too.
+DOCUMENT = "document"
 KINDS: frozenset[str] = frozenset({
-    MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION, ACQUAINTANCE,
+    MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION, ACQUAINTANCE, DOCUMENT,
 })
 
 #: A citation code could not resolve. Deliberately NOT in `KINDS`: it is an
@@ -242,6 +245,11 @@ def message(room: str) -> LineageEntry:
     return LineageEntry(kind=MESSAGE, subject=None, origin=room)
 
 
+def document(room: str) -> LineageEntry:
+    """`document:<room>`: the row rests on a document of `room`, a room key."""
+    return LineageEntry(kind=DOCUMENT, origin=room)
+
+
 def unresolved(origin: str | None) -> LineageEntry:
     """A citation that could not be resolved; shown only in `origin`."""
     return LineageEntry(kind=UNRESOLVED, origin=origin)
@@ -276,6 +284,8 @@ class RoomFacts:
     #: Where anyone may look, every identity Nora knows who may; None in any other room, and where
     #: that could not be read.
     anyone: frozenset[str] | None = None
+    #: Whether its unit has what is said in its group rooms open to all of it.
+    tells_across_rooms: bool = False
 
     @property
     def in_room(self) -> frozenset[str]:

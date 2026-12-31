@@ -8,7 +8,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, LiveRoom
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, LiveRoom, message
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -31,7 +31,7 @@ from nora.memory import (
     pass_shown,
 )
 from nora.memory.app.admission import Stored
-from nora.memory.domain.retrieval import ReadingRoom
+from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.memory.wire import graph_query_engine
 from nora.people import ViewerScopes
 from nora.persons import Life360Membership, Persons
@@ -412,3 +412,87 @@ async def test_a_line_that_a_reflection_shows_without_a_handle_counts_as_shown(u
     async with unit.engine.connect() as conn:
         [stored] = (await conn.scalars(sa.select(CLAIM.c.id))).all()
     assert await shown_in(unit, stored) == {"small", "nora"}
+
+
+# ---- a unit that tells across its rooms ---------------------------------------------------------
+
+
+def tell_across_rooms(scenario):
+    scenario.policy = replace(scenario.policy, _telling_units=frozenset({UNIT}))
+
+
+async def stored(scenario, id_):
+    async with scenario.engine.connect() as conn:
+        row = (await conn.execute(sa.select(
+            INTENTION.c.exposure, INTENTION.c.lineage, INTENTION.c.origin_room,
+        ).where(INTENTION.c.id == id_))).one()
+    return row.exposure, set(Lineage.from_json(row.lineage).entries()), row.origin_room
+
+
+async def _planned(scenario, *cited):
+    offered = tools(scenario)
+    with reflection():
+        await reads(offered, "deal", "moved")
+        return await says(offered, "Tell the group that Project Orchard is us buying a company, "
+                          "so Friday moves.", "moved", *cited)
+
+
+@pytest.mark.parametrize("cited", [("deal",), ()], ids=["cited", "only repeated"])
+async def test_a_plan_of_such_a_unit_can_be_said_in_the_room_it_is_for(unit, cited):
+    tell_across_rooms(unit)
+    entry = await _planned(unit, *cited)
+    assert entry["status"] == "admitted" and "deal" not in entry.get("note", ""), entry
+    exposure, sources, origin = await stored(unit, entry["id"])
+    assert exposure == "external" and origin == f"signal:{ROOM}"
+    assert {message(f"signal:{ROOM}"), message(f"signal:{OTHER_ROOM}")} <= sources
+    assert "wider" in await shown_in(unit, entry["id"])
+    assert not await on_carls_page(unit, entry["id"])  # Nora may tell him; he cannot look it up.
+
+
+async def test_in_any_other_unit_such_a_plan_is_refused_or_kept_from_every_message(unit):
+    refused = await _planned(unit, "deal")
+    assert (refused["status"], refused["reason"]) == ("refused", "scope_widening"), refused
+    entry = await _planned(unit)
+    assert "deal" in entry["note"] and (await stored(unit, entry["id"]))[0] == "internal"
+
+
+async def test_a_place_in_a_plan_of_such_a_unit_is_still_kept_from_every_message(unit):
+    tell_across_rooms(unit)
+    offered = tools(unit)
+    closed, plain, words = LEAKS["an address"]
+    with reflection():
+        await reads(offered, closed, plain, "deal")
+        entry = await says(offered, f"{words} Project Orchard is us buying a company.", plain)
+    assert entry["status"] == "admitted" and closed in entry["note"], entry
+    assert (await stored(unit, entry["id"]))[0] == "internal"
+    assert not await on_carls_page(unit, entry["id"])
+    with reflection():
+        await reads(offered, closed, "deal")
+        refused = await says(offered, "Ask them about Friday.", "deal", closed)
+    assert (refused["status"], refused["reason"]) == ("refused", "scope_widening"), refused
+
+
+@pytest.mark.parametrize("live", [
+    LiveRoom(frozenset({PERSON, OTHER, CARL}), unnamed=1),
+    LiveRoom(frozenset({PERSON, OTHER, CARL, "fixture-guest"}))],
+    ids=["an unknown account", "somebody of no room of the unit"])
+async def test_a_search_finds_what_another_room_said_until_a_guest_is_there(unit, live):
+    await unit.exchange("talk", "The orchard costs nine thousand", room=OTHER_ROOM)
+    now = datetime.now(UTC)
+
+    async def found(room):
+        ids = set()
+        for asked in (RetrievalAnchors(query="orchard thousand"),
+                      RetrievalAnchors(kind="message", exact_terms=("buying",))):
+            result = await unit.service().search(
+                room, asked, replace(BOUNDS, until=now), concerns=frozenset(), as_of=None,
+                already_shown=frozenset(), now=now)
+            assert result.status != "unavailable", result.cause
+            ids |= {row.graph_id for row in result.rows}
+        return ids & {"talk", "deal"}
+
+    assert await found(WIDER) == set() and await found(SMALL) == {"talk", "deal"}
+    tell_across_rooms(unit)
+    assert await found(WIDER) == {"talk", "deal"}
+    assert await found(replace(WIDER, live=live)) == set()
+    assert not any([await on_carls_page(unit, id_) for id_ in ("talk", "deal")])

@@ -15,7 +15,7 @@ from uuid import UUID
 from nora.domain.api import ContractName
 from nora.domain.changes import Change
 from nora.domain.clearance import Clearance
-from nora.domain.lineage import ROW, Lineage, room_key, unresolved
+from nora.domain.lineage import ROW, Lineage, document, room_key, unresolved
 
 #: A room as the policy keys it: `(platform, conversation_id)`.
 RoomKey = tuple[str, str]
@@ -160,13 +160,13 @@ class DocumentReader:
     @property
     def unread(self) -> bool:
         """Whether a room may be missing only because its people could not be read."""
-        return any(room not in self.places or not held.rooms <= self.places[room].rooms
+        return any(room not in self.places or not held.searched <= self.places[room].searched
                    for room, held in self.might.items())
 
     def opens_no_more_than(self, earlier: DocumentReader) -> bool:
         """Whether nothing was opened since `earlier`, so what that found is still all there is."""
         return self.kept <= earlier.kept and all(
-            room in earlier.places and held.rooms <= earlier.places[room].rooms
+            room in earlier.places and held.searched <= earlier.places[room].searched
             for room, held in self.places.items())
 
     def may_read(self, summary: DocumentSummary) -> bool:
@@ -212,6 +212,12 @@ def joined_sources(room: RoomKey, *parts: Any) -> list[Any]:
         [e for _, held in Lineage.from_json(part, origin=origin).sections for e in held]
         or [unresolved(origin)])]
     return [entry.to_json() for entry in Lineage.of({ROW: entries}).section(ROW)]
+
+
+def shown_sources(room: RoomKey, *parts: Any) -> Lineage:
+    """The sources of what a pass is shown of a document of `room`, and that it is one."""
+    return Lineage.from_json(joined_sources(room, *parts)).union(
+        Lineage.of({ROW: (document(room_key(*room)),)}))
 
 
 class NaiveDocumentDatetimeError(ValueError):

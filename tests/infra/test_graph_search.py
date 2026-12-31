@@ -529,7 +529,7 @@ async def test_a_forgotten_intention_is_no_longer_found_by_what_it_says(scenario
 
 async def test_a_document_is_found_only_where_everything_it_was_made_from_is_known(scenario):
     from nora.app.documents_service import DocumentService
-    from nora.domain.lineage import Lineage, message
+    from nora.domain.lineage import Lineage, document, message
     from nora.infra.sql.documents import SqlDocumentStore
     from nora.memory import ActEnvelope, EffectRecorder, gathering, note_sources
     from tests.infra.test_graph_read_tools import specs
@@ -577,6 +577,8 @@ async def test_a_document_is_found_only_where_everything_it_was_made_from_is_kno
     found = await scenario.service().retrieve(READ, references(*records.values()), BOUNDS)
     assert [row.graph_id for row in found.rows] == [
         key for text, key in records.items() if "Skytrain" in text]
+    # What is made from it can be told apart from what was made from the talk of its room.
+    assert document(f"signal:{ROOM}") in set(found.rows[0].made_from.entries())
 
     # A revision made from more closes the whole document, the earlier text too.
     await publish("Skytrain timetable", OTHER_ROOM, document_id=own, base_revision=1)

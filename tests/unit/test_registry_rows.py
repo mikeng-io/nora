@@ -173,6 +173,7 @@ def test_the_comparison_of_a_file_with_its_own_rows_finds_nothing(file, rows):
      f"space {CLUB_KEY} parent: only in the file"),
     ("units", "club", {"name": "Klub"}, "unit club name: differs"),
     ("units", "friends", {"is_primary": False}, "primary unit: differs"),
+    ("units", "club", {"tells_across_rooms": True}, "unit club tells across rooms: differs"),
     ("addresses", f"{CLUB}/{BOTS}", {"use": "music"}, f"id discord {CLUB}/{BOTS} room: differs"),
 ])
 def test_the_comparison_finds_what_is_planted(file, rows, table, key, changes, answer):

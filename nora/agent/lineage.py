@@ -17,6 +17,7 @@ from ..domain.acquaintances import (
 from ..domain.clearance import before_in
 from ..domain.lineage import (
     ACQUAINTANCE,
+    DOCUMENT,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -118,6 +119,7 @@ def _acquaintance(entry: LineageEntry, target: RenderRoom) -> bool:
 #: keeps it in the rooms named by the row and the entry.
 PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
     MESSAGE: _message,
+    DOCUMENT: _message,
     PRESENCE: _presence,
     FACE: _face,
     SOCIAL: _listed,
@@ -209,7 +211,7 @@ class LineagePolicy:
                 platform=c.platform, ids=c.ids, unit=c.unit,
                 persons=None if access is not None and not access.is_file_backend else c.persons,
                 location=c.location, label=c.label,
-                primary_id=c.primary_id,
+                primary_id=c.primary_id, tells_across_rooms=policy.tells_across_rooms(c.unit),
                 anyone=None if listed is None or c.persons is not None else frozenset(
                     person for person in listed.by_person if not listed.is_suspended(person)),
             )

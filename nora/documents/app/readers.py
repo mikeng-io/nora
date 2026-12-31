@@ -133,9 +133,10 @@ class ClearedReaders:
         if person is None:  # Suspended, or nobody Nora knows.
             return DocumentReader()
         own, chat = cleared.here, self._people.lineage.portal_room(person)
+        # A document of their own chat may rest on what Nora may tell them there.
         places: dict[RoomKey, Clearance] = {
-            (platform, address): cleared for platform, address in map(split_room, own)
-            if platform is not None}
+            (platform, address): for_oneself(target, person, own)
+            for platform, address in map(split_room, own) if platform is not None}
         kept, might, read = set[RoomKey](), dict[RoomKey, Clearance](), _had_it_been_read(
             target, person)
         # Whether they may use their private chat could not be asked.

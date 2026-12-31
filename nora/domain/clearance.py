@@ -11,6 +11,7 @@ from typing import Any
 from nora.domain.acquaintances import Before, closed_to
 from nora.domain.lineage import (
     ACQUAINTANCE,
+    DOCUMENT,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -30,6 +31,12 @@ __all__ = ["Clearance", "before_in", "for_nobody", "for_oneself", "for_room"]
 #: What somebody gave to the whole unit, in rows that name no room.
 _GIVEN_TO_THE_UNIT = frozenset({
     "social_item", "social_item_count", "social_item_state", "social_poll", "presence_places",
+})
+#: Records that are words: what was said, and what Nora concluded. A document, a file, a job or what
+#: somebody did in a room is none, and stays with the people of the room it is in.
+_WORDS = frozenset({
+    "messages", "message_edit", "message_reaction", "message_delete", "graph_exchange",
+    "claim", "entity", "intention", "edge",
 })
 
 
@@ -66,6 +73,18 @@ class Clearance:
     #: Those of `rooms` that are open because anyone may look there: their own words are, and
     #: neither what is the unit's nor where somebody is.
     open_to_anyone: frozenset[str] = frozenset()
+    #: References of the unit's groups whose words Nora may tell here, not everybody here being
+    #: among their people: the unit is set so. It lets nobody look there: `rooms` is without them.
+    told: frozenset[str] = frozenset()
+
+    @property
+    def searched(self) -> frozenset[str]:
+        """References of every room Nora may search for these readers."""
+        return self.rooms | self.told
+
+    def looking(self) -> Clearance:
+        """What the same readers may look at for themselves: not what Nora may only tell them."""
+        return replace(self, told=frozenset())
 
     @property
     def location_unread(self) -> bool:
@@ -116,7 +135,10 @@ class Clearance:
         if pointer and not entries:  # It says only whom or what it names.
             return self.names(origin)
         rooms = {room for room in (origin, *(e.origin for e in entries)) if room is not None}
-        if not rooms <= self.rooms:
+        # Only words are told across rooms: a source of another kind needs its room itself open.
+        kept = {e.origin for e in entries if e.kind != MESSAGE}
+        kept |= set() if source in _WORDS else {origin}
+        if not rooms <= self.searched or not kept - {None} <= self.rooms:
             return False
         located = [e.subject or "" for e in entries if e.kind == PRESENCE]
         if not all(located) or not self.locates(located):
@@ -138,7 +160,7 @@ class Clearance:
                 or (self.unit and (self.players is None or entry.subject in self.players)))
         if entry.kind == SOCIAL:
             return self.unit and entry.subject is not None
-        if entry.kind in (MESSAGE, FACE) and entry.origin is not None:
+        if entry.kind in (MESSAGE, FACE, DOCUMENT) and entry.origin is not None:
             return True
         if entry.kind in (FACE, PERCEPTION) and entry.reads:
             return True  # what it reads is asked in its place
@@ -171,6 +193,12 @@ def _open_to(target: RenderRoom, unit: str, readers: frozenset[str]) -> frozense
 
 def _references(rooms: Iterable[RoomFacts]) -> frozenset[str]:
     return frozenset(reference for room in rooms for reference in room.references)
+
+
+def _across(target: RenderRoom, unit: str, opened: bool) -> frozenset[str]:
+    """The groups whose words these readers may be told: each of them is known and in the unit."""
+    return _references(room for room in _groups(target, unit)
+                       if room.tells_across_rooms) if opened else frozenset()
 
 
 def _told(
@@ -240,7 +268,7 @@ def for_room(target: RenderRoom) -> Clearance:
         located[0] & _known(room, target) for room in groups)
     return Clearance(
         here.references, _references(open_) | anyone, unit=unit, groups=_references(groups),
-        open_to_anyone=anyone,
+        open_to_anyone=anyone, told=_across(target, here.unit, unit),
         located=located, told_here=told_here, aliases=target.aliases, before=before_in(target),
         could_tell=_could_tell(target, tells),
         unread=target.unknown_members or live is None or not live.available or live.degraded
@@ -255,6 +283,7 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
     mine = tuple(room for room in groups if identity in _known(room, target))
     return Clearance(own, own | _references(mine) | anyone, unit=bool(mine),
                      located=_told(target, mine), open_to_anyone=anyone,
+                     told=_across(target, unit, bool(mine)),
                      groups=_references(groups if mine else ()), oneself=identity,
                      unread=target.unknown_members, could_tell=_could_tell(target, mine),
                      aliases=target.aliases,

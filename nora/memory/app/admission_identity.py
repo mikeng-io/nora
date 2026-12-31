@@ -215,12 +215,20 @@ class AdmissionIdentity:
             if not all(
                 entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections
-            ):
+            ) and not (target.room is not None and target.room.tells_across_rooms
+                       and await self._told_there(row, destination)):
                 return False
             subjects = social_subjects(row.lineage)
             return not subjects or not await self._access.social_off_ids(subjects)
         except Exception as exc:
             raise AdmissionUnavailableError(commit_uncertain=False) from exc
+
+    async def _told_there(self, row: RowFacts, destination: RoomReference) -> bool:
+        """Whether the row may go there, asked of Clearance where a unit tells across its rooms."""
+        return bool(row.lineage.sections) and any(
+            one.permits(row.lineage.to_json(), origin=row.origin_room, source=row.kind,
+                        record=row.id)
+            for one in await self.clearances(row.unit, (destination.id,)))
 
     async def social_off(self, person: str) -> bool:
         """Whether this person switched off social reading: their posts are no longer recorded."""

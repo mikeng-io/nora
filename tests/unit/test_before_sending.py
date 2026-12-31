@@ -22,6 +22,7 @@ from nora.app.compute_poller import ComputeJobPoller
 from nora.app.fire import FAILED_ERROR, SENT, WAITS
 from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.compute import ComputeJobState, job_sources
+from nora.domain.documents import shown_sources
 from nora.domain.lineage import (
     ACQUAINTANCE,
     PLAY,
@@ -93,12 +94,14 @@ class _Counted:
 class World:
     """Who may look at each room by its policy, and who is on its member list, which can change."""
 
-    def __init__(self, people: dict[str, set[str]] = PEOPLE, links: Any = ()) -> None:
+    def __init__(self, people: dict[str, set[str]] = PEOPLE, links: Any = (),
+                 telling: frozenset[str] = frozenset()) -> None:
         rooms = tuple(Conversation(
             "signal", frozenset({key}), frozenset(names), primary_id=key, unit="unit", label=key)
             for key, names in people.items())
         self.policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms},
-                             _primary="unit", dm_persons=frozenset({ANNA, CARL}))
+                             _primary="unit", dm_persons=frozenset({ANNA, CARL}),
+                             _telling_units=telling)
         everybody = (ANNA, BEN, CARL, DORA, EMMA)
         self.persons = Persons({who: PersonRef(who, who.title()) for who in everybody},
                                {("signal", who): who for who in everybody})
@@ -441,6 +444,19 @@ async def test_a_place_that_is_no_listed_room_gets_nothing():
     world.roster.groups["unlisted"] = (frozenset({ANNA}),)
     for sources in (_from(F), _from("signal:unlisted")):
         assert await world.sending.there("signal", "unlisted", sources) == "closed"
+
+
+async def test_a_unit_that_tells_across_its_rooms_sends_words_there_and_no_document():
+    world, read = World(telling=frozenset({"unit"})), shown_sources(("signal", GAMES), None)
+    spoken = [message(G).to_json()]
+    assert await World().sending.there("signal", FRIENDS, _from(G)) == "closed"
+    assert await world.sending.there("signal", FRIENDS, _from(G)) == "open"
+    for sources in (read, shown_sources(("signal", GAMES), spoken)):
+        assert await world.sending.there("signal", FRIENDS, sources) == "closed"
+    assert await world.sending.there("signal", GAMES, shown_sources(("signal", GAMES), spoken)) == (
+        "open")
+    world.joins("a stranger", FRIENDS)
+    assert await world.sending.there("signal", FRIENDS, _from(G)) == "closed"
 
 
 @pytest.mark.parametrize(("change", "outcome", "said"), [

@@ -15,7 +15,7 @@ from nora.agent.social_read import location_shown
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column, source_lineage
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.lineage import ROW, Lineage, document, message
 from nora.domain.prompt import clip, evidence_time
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -386,7 +386,8 @@ async def _document_entries(
         document_id, _, description = row.text.partition(" ")
         told[row.graph_id] = {
             "result": f"Your document {handle_of(UUID(document_id))} {description}",
-            "lineage": row.lineage,
+            "lineage": Lineage.from_json(row.lineage, origin=row.origin_room).union(
+                Lineage.of({ROW: (document(row.origin_room),)})).to_json(),
         } if clearance is not None and clearance.permits(
             row.lineage, origin=row.origin_room, source="document_revision") else None
     return told

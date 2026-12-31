@@ -95,6 +95,9 @@ search. It works inside the search all the same: it hands over conditions, and t
 - All of it stays inside one unit.
 - A group where [anyone may look](../principles.md#who-is-what) is open to every reader Nora knows who is not shut out of it, and opens
   its own words alone: whom it lets in is not in the unit for that, and hears nothing there of where somebody is.
+- In a unit that [tells across its rooms](../principles.md#who-may-know-what), a room without a guest and a private chat
+  with Nora also have the words of the unit's other groups. They are apart from the rooms the readers may look at, so that
+  only a search for Nora uses them; one's own pages have none.
 - What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
   no clearance that has them among its readers. Which acquaintance is whom, and which messages
   the closed notes cite, is read where the lists of people are read, once for every caller: code reads those ids alone, before

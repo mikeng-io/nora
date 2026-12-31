@@ -46,7 +46,8 @@ code can enforce.
   person in two circles is known separately in each.
 - **Within a circle she keeps no secrets from its members.** What was said in one
   room may come up in another room of the circle only where the same people were
-  party to it. Something that must be kept from a member of a circle does not
+  party to it. The operator can set a circle, such as a workplace, so that she may tell
+  all of its members what was said in any of its rooms. Something that must be kept from a member of a circle does not
   belong with her there.
 
 ## Private conversations

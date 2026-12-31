@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 
 from nora.domain.lineage import (
     ACQUAINTANCE,
+    DOCUMENT,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -142,6 +143,8 @@ def _rooms(entries: frozenset[LineageEntry], room: str | None) -> frozenset[Line
     for entry in Lineage.of({ROW: entries}).entries():
         if entry.kind in _OF_A_PERSON or (entry.kind in (FACE, PERCEPTION) and entry.reads):
             found |= {message(entry.origin)} if entry.origin is not None else set()
+        elif entry.kind == DOCUMENT:
+            found.add(entry)
         elif entry.kind in (MESSAGE, FACE) and entry.origin is not None:
             found.add(message(entry.origin))
         elif entry.kind != ACQUAINTANCE:  # That one says of whom, and never from where.

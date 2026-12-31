@@ -194,7 +194,7 @@ def _visible(reader: DocumentReader) -> sa.ColumnElement[bool]:
     alike: dict[tuple[frozenset[str], bool], list[RoomKey]] = {}
     # Also where only a list that was not read keeps them out, so that what may be missing is known.
     for key, held in reader.reach.items():
-        alike.setdefault((held.rooms, key in reader.kept), []).append(key)
+        alike.setdefault((held.searched, key in reader.kept), []).append(key)
     return sa.or_(sa.false(), *(
         sa.and_(
             room.in_(sorted(keys)), _made_within(rooms),
