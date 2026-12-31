@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Literal
 
+from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.pass_inputs import (
     CalledInput,
     PassInput,
@@ -36,12 +37,19 @@ class PassDeclaration:
         depth, fan_out, rows, age = self.window
         at = clock if clock is not None else at
         since = at - age
+        call_bytes = MAX_EXCHANGE_TEXT_BYTES
+        if isinstance(data, WakeInput):  # A search in the same pass has no input, and stays short.
+            call_bytes = _REFLECTED_CALL_BYTES
         if isinstance(data, WakeInput) and data.stimuli:
             rows += sum(1 + len(s.item_refs) for s in data.stimuli)
             if clock is not None:
                 since = min(since, min(stimulus.eligible_at for stimulus in data.stimuli))
-        return RetrievalBounds(depth, fan_out, rows, since, at, ceiling=clock)
+        return RetrievalBounds(depth, fan_out, rows, since, at, ceiling=clock,
+                               call_bytes=call_bytes)
 
+
+#: What reflection is handed of an earlier answer; the longest kept so far had 18.7 kB.
+_REFLECTED_CALL_BYTES = 32 * 1024
 
 # Provisional bounds.
 _ENGAGEMENT = (2, 8, 40, timedelta(days=180))

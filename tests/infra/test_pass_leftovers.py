@@ -313,7 +313,7 @@ async def _pass(scenario, *, extra):
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
     if extra:
-        await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {
+        await envelope.record_tool(AUTHORITY, 0, tool_use("web_search"), "ok", {
             "content": [{"text": "Generated finding"}, {"reasoningContent": "hidden-token"}],
         })
     await send(store)

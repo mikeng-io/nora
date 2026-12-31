@@ -47,6 +47,7 @@ from nora.memory.adapters.retrieval_load import (
 from nora.memory.adapters.retrieval_scope import read_cause
 from nora.memory.domain.clock_projection import clock_projection
 from nora.memory.domain.events import PartOfDay, places_from_json
+from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.graph import ClaimPart, PointerKind
 from nora.memory.domain.matters import stored_day
 from nora.memory.domain.presentations import SETTLED_LIMIT
@@ -76,7 +77,7 @@ async def load_selected(
     distances: Mapping[str, int],
     shown: frozenset[str],
     *,
-    fan_out: int,
+    fan_out: int, call_bytes: int = MAX_EXCHANGE_TEXT_BYTES,
 ) -> tuple[RetrievedRow, ...]:
     if not distances:
         return ()
@@ -84,7 +85,7 @@ async def load_selected(
     deadline = asyncio.timeout_at(read._deadline)
     try:
         async with deadline:
-            return await _load_rows(read, distances, shown, fan_out)
+            return await _load_rows(read, distances, shown, fan_out, call_bytes)
     except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
         cause = statement_failure("load_rows", exc, started, expired=deadline.expired())
         raise RetrievalUnavailableError(cause) from exc
@@ -120,6 +121,7 @@ def _located(scope: RetrievalScope) -> Callable[[str], bool] | None:
 
 async def _load_rows(
     read: SqlGraphRead, distances: Mapping[str, int], shown: frozenset[str], fan_out: int,
+    call_bytes: int,
 ) -> tuple[RetrievedRow, ...]:
     if (audience := read._audience) is None:
         raise RetrievalUnavailableError("reading_room_unavailable")
@@ -148,8 +150,7 @@ async def _load_rows(
     published, publication_partial = {}, False
     if scheduled:
         published, publication_partial = await occurrence_counts(
-            read._conn, read.unit, scheduled, ceiling,
-        )
+            read._conn, read.unit, scheduled, ceiling)
     deliveries = await _occurrence_deliveries(read, base, scheduled)
     documents = await _document_entries(read, base)
     speakers = await _speakers(read, base)
@@ -202,7 +203,7 @@ async def _load_rows(
                 cast(str | None, image.get("origin_room")),
                 str(image.get("exposure", "internal")),
                 await _people(read, row) if unavailable is None else (),
-                _marked(_content(row.source, image, located), marks.get(graph_id))
+                _marked(_content(row.source, image, located, call_bytes), marks.get(graph_id))
                 if unavailable is None else None,
                 relations,
                 evidence,
