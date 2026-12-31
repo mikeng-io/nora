@@ -25,7 +25,7 @@ from nora.conversation import LineFileReads
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.api import ReadOutcome
 from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message
-from nora.domain.managed import SourceObservation, room_scope_id
+from nora.domain.managed import SourceObservation, check_unavailable, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.presence import WireState
 from nora.domain.resource_registry import unit_address
@@ -125,6 +125,7 @@ class Shown:
 
     world: World
     circles_down: bool = False
+    circles_read_since: bool = False
 
     async def sent(self, name: str, planes: dict[str, Any]) -> None:
         """A message of Alice's that carries one file of this name."""
@@ -139,6 +140,10 @@ class Shown:
         if self.circles_down:
             raise RuntimeError("nobody can say who shares")
         return dict(self.world.circles)
+
+    async def current_circles(self) -> dict[str, frozenset[str]]:
+        """What the pages ask for themselves, after their clearance."""
+        return dict(self.world.circles) if self.circles_read_since else await self.circles()
 
     @property
     def lineage(self) -> LineagePolicy:
@@ -157,7 +162,7 @@ class Shown:
                        kept=timedelta(days=30), poll_gap_ms=900_000, together_radius_m=150.0,
                        together_min_ms=600_000),
             store=self.world.presence, bindings=self.world.bindings, clearances=self.pages,
-            current_circles=self.circles, clock=lambda: NOW)
+            current_circles=self.current_circles, clock=lambda: NOW)
 
     def _files_of(self) -> dict[str, Any]:
         access = self.lineage._access
@@ -200,7 +205,7 @@ class Shown:
         return location_wire.door_places(
             self.world.engine, positions=self.world.presence, bindings=self.world.bindings,
             member_units=self.lineage._access.member_units, clearances=self.pages,
-            current_circles=self.circles,
+            current_circles=self.current_circles,
             location_unit=lambda *room: self.world.loc_units.get(room)).reads
 
     def reach(self) -> PeopleInReach:
@@ -392,17 +397,19 @@ async def test_where_nobody_can_say_who_is_in_a_room_every_page_is_unavailable(
 ) -> None:
     assert set((await _read(shown, ALICE)).values()) == {ReadOutcome.OK}
 
-    async def down(_questions: Any) -> Any:
-        raise RuntimeError("the access store is down")
+    async def down(questions: Any) -> Any:
+        return tuple(check_unavailable("store-down") for _ in questions)
 
     shown.world.authority.check_many = down  # type: ignore[method-assign]
     assert set((await _read(shown, ALICE)).values()) == {ReadOutcome.UNAVAILABLE}
 
 
+@pytest.mark.parametrize("read_since", [False, True])
 async def test_where_nobody_can_say_who_shares_only_what_tells_of_places_is_unavailable(
-    shown: Shown,
+    shown: Shown, read_since: bool,
 ) -> None:
-    shown.circles_down = True
+    """Also where the circles could be read again right after access could not say."""
+    shown.circles_down, shown.circles_read_since = True, read_since
     answers = await _read(shown, ALICE)
     assert {page for page, answer in answers.items() if answer is ReadOutcome.UNAVAILABLE} == {
         "map", "days", "places"}

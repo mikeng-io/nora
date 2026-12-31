@@ -166,6 +166,24 @@ async def _outsider(world: World) -> None:
     await world.stay("dora", hour(1), hour(9))
 
 
+async def test_nobody_is_called_unknown_there_while_nobody_can_say_who_shares(
+    world: World,
+) -> None:
+    """The circles were read, and could not be when who may be told of them was asked."""
+    asked = 0
+
+    async def fails_the_second_time() -> Any:
+        nonlocal asked
+        asked += 1
+        if asked == 2:
+            raise RuntimeError("no answer")
+        return dict(world.circles)
+
+    told = await _tools(world, circles=fails_the_second_time)["location_read"](person="Bob")
+    assert told["status"] == "unavailable"
+    assert asked == 2
+
+
 @pytest.mark.parametrize("ask", [
     ("location_read", {"person": "Dora"}),
     ("location_query", {"what": "day", "name": "Dora", "date": "2026-12-18"}),
