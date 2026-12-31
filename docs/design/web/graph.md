@@ -5,6 +5,7 @@ owns:
   - graph place: "the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads"
   - graph moment: "the one moment the graph place shows, from the first day it holds to now; what came later is not drawn"
   - telling: "one matter shown row by row in the order it came about, from the words somebody said to what Nora will do next"
+  - replay: "the few matters Nora came to understand something about lately, played in one go on the cloth seen from close by"
 area: web
 links:
   - {to: docs/design/cognition/graph.md, rel: uses}
@@ -88,7 +89,31 @@ name leads to that person's or that room's own page.
   held. It begins once all of its words are there, and can be stopped, stepped and left at any
   point.
 
-Every row, every telling and every person or room looked at alone has an address, so other pages lead
+- **The replay** answers "what did I miss?". It is the cloth from close by, at night, and one thread runs
+  through it: Nora's own, in her colour. It goes back to what people said, picks up a few of their messages in
+  their own words, ties a knot, and her belief is sewn into the cloth beside it in her words. What she means to do next
+  leaves the knot in copper and hangs in an open ring over its day. In the morning all of it is seen from
+  above, and what still hangs leads to its matter.
+
+The replay is drawn from the same rows, and what it shows keeps its meaning:
+
+| in the replay | is |
+|---|---|
+| a person's thread | that person's days, in their colour, up to now |
+| threads that become one cord | a conversation, for as long as it went on, of those who spoke in it |
+| cloth that ends in loose threads | now: what has not come is not woven |
+| a knot | a belief, tied loosely where she guesses |
+| copper | what has not landed yet |
+
+- **Code chooses what is played**: at most three matters she came to understand something about in the last days,
+  those that concern the most people, in the order she came to them; of each what began it, what was said last and
+  somebody else's word between them. No model is asked, and the same rows are always played the same way.
+- **Who sees what holds here too.** Words that stay in a direct room are not played, and a matter with no words that
+  may be shown is left out. Without anything new the replay is not offered.
+- **The place does not know when Nora wrote a belief, nor what it replaced**, since neither is in the read. So the
+  replay goes by when a belief is about, and shows none that gave way to another.
+
+Every row, every telling, the replay and every person or room looked at alone has an address, so other pages lead
 here and one comes back to what was chosen. No way through it needs a wheel or a gesture: coming nearer and
 going back have buttons and keys as well.
 
@@ -170,7 +195,7 @@ sentences and the words that were read, and says that this is not all of it. Whe
 drawn, the list is the place. The keyboard walks the picture along its threads, among what is there
 at the moment shown, and hears each row in words; what is closed gives the keyboard back to where it
 was opened from. With reduced motion the picture is still, the moment changes in one step, and a
-telling waits to be stepped.
+telling and the replay wait to be stepped.
 
 If the rows cannot be read, the place says so and draws nothing.
 

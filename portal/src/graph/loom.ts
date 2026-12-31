@@ -136,9 +136,10 @@ void main() {
   if (shade > 0.) { colour = vec4(tint.rgb, 1.) * tint.w * max(0., 1. - across * across / (core * core + .01)); return; }
   // A line thinner than a dot is drawn fainter instead. A thick one shows how it is twisted.
   float a = tint.w * clamp((core - abs(across)) * px + .5, 0., 1.) * min(1., core * px * 2.);
-  float side = across / max(core, .01), thick = smoothstep(.9, 1.8, core);
-  float ply = sin(along / core * 1.5 + side * 1.9);
-  vec3 c = tint.rgb * (1. + thick * (.2 * ply - .22 * side * side + .06));
+  float side = clamp(across / max(core, .01), -1., 1.), thick = smoothstep(.8, 1.5, core);
+  float ply = abs(sin(along / core * .62 + asin(side) * .8)), hair = sin(along * 5. + side * 7.) * smoothstep(2.2, 3.6, core);
+  float groove = .5 + .62 * smoothstep(0., .55, ply), round_ = 1. - .42 * side * side + .16 * (1. - side) * (1. - side * side);
+  vec3 c = tint.rgb * mix(1., groove * round_ * (1. - .07 * hair), thick);
   colour = vec4(c * a, a);
 }`;
 

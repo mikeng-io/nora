@@ -92,7 +92,7 @@ export function airOf(people: People, going: Knot[]): Cloth {
   const lines = sheet(), marks = sheet();
   for (const k of going) {
     if (!open(k)) continue;
-    lines.put(reachOf(people, k, 0.5 * clear(k), 2.3));
+    lines.put(reachOf(people, k, 0.62 * clear(k), 3.4));
     marks.put(markOf(people, k, 1, [0, 0, 0, clear(k)]));
     if (k.end !== null) marks.put([k.end, 0.03, k.z, k.t, SHAPE.bead, INK.copper, 2.6, 1, -1e6, 0, 0, 0, clear(k)]);
   }
