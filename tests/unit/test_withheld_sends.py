@@ -10,10 +10,12 @@ import pytest
 from nora.agent.guards import Deliverer
 from nora.domain.models import DeliveryStatus
 from nora.domain.ports import OutboundQuote, SendResult
-from nora.memory import STOPPED, ActRefused
+from nora.memory import STOPPED, ActAuthority, ActRefused, act_event, remember_internal
 from nora.testing import FakeRecordStore
-from tests.unit.test_poll_tools import _Bridge, _call, _deliverer, _tools
+from tests.unit.test_poll_tools import PHONE, _Bridge, _call, _deliverer, _tools
 from tests.unit.test_poll_tools import doctrine as doctrine
+
+KEPT = "The other room settled on four hours, because the spare parts wait at the border."
 
 
 class _Acts:
@@ -89,6 +91,19 @@ async def test_words_a_guard_stopped_are_still_said_to_be_the_reason(doctrine):
     tools = _tools(_deliverer(doctrine, _Answers()))
     answer = await _call(tools, "message_send", text="CANARY-1")
     assert answer["status"] == "refused" and "guard blocked" in answer["note"]
+
+
+async def test_what_may_not_be_told_is_refused_in_the_same_words_whatever_was_hit(doctrine):
+    async def refused(text: str) -> dict:
+        return await _call(_tools(_deliverer(doctrine, _Answers())), "message_send", text=text)
+
+    number = await refused(f"Call {PHONE}")
+    with act_event("pass-1", ActAuthority("unit")):
+        remember_internal(KEPT, "claim:kept")
+        kept = await refused(f"By the way: {KEPT}")
+
+    assert kept == number and kept["status"] == "refused"
+    assert "without the reason" in kept["note"]
 
 
 class _ActsDown:
