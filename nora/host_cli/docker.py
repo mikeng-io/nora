@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 import urllib.error
 import urllib.request
@@ -119,11 +120,27 @@ def _dotted(version: tuple[int, ...]) -> str:
     return ".".join(map(str, version))
 
 
+OLD_ENGINE = ("Docker Engine is older than 28: another machine on your network could reach her two "
+              "ports. Update it where you share the network with others.")
+UNSAFE_FIRECRAWL = ("firecrawl runs strangers' pages, and only Docker Engine 28 or later keeps "
+                    "them away from this computer. Update Docker, or take firecrawl out of "
+                    "COMPOSE_PROFILES in .env.")
+
+
 def need_docker(host: Host) -> Versions:
     versions = Versions.ask(host)
     if versions.wrong:
         raise HostError("\n".join(versions.wrong))
     return versions
+
+
+def need_safe_docker(host: Host, profiles: Sequence[str]) -> None:
+    """Before anything is started: refuse what this Docker cannot keep apart."""
+    if (need_docker(host).engine or ()) >= SAFE_ENGINE:
+        return
+    if "firecrawl" in profiles:
+        raise HostError(UNSAFE_FIRECRAWL)
+    print(f"warning: {OLD_ENGINE}", file=sys.stderr, flush=True)
 
 
 class Compose:
@@ -178,6 +195,32 @@ class Compose:
     def made(self) -> bool:
         """Whether she has a container at all, which keeps the settings files it began with."""
         return self._there("--all")
+
+    def clear(self, profiles: Sequence[str]) -> None:
+        """Remove the containers of what is not chosen any more. Their volumes stay."""
+        found = self.ask("--profile", "*", "ps", "--all", "--services")
+        if found.code:
+            raise HostError(f"Docker does not say what runs: {found.why}")
+        gone = sorted((set(found.out.split()) & set(self.services)) - set(self.of(profiles)))
+        if gone:
+            self.do(f"Stopping what is not chosen any more ({', '.join(gone)})",
+                    "--profile", "*", "rm", "--stop", "--force", *gone)
+
+    @property
+    def image(self) -> Mapping[str, Any] | None:
+        """Which image her container was made from, by its digests too, for a tag such as `latest`
+        moves; None where she has no container or Docker does not say."""
+        words = self.ask("ps", "--all", "-q", "nora").out.split()
+        if not words:
+            return None
+        told = self._host.run(["docker", "inspect", "--format", "{{.Config.Image}} {{.Image}}",
+                               words[0]], keep=True)
+        name, _, identity = told.out.strip().partition(" ")
+        if told.code or not identity:
+            return None
+        digests = self._host.run(["docker", "image", "inspect", "--format",
+                                  '{{join .RepoDigests " "}}', identity], keep=True)
+        return {"image": name, "image_id": identity, "digests": digests.out.split()}
 
     def _there(self, *which: str) -> bool:
         found = self.ask("ps", *which, "-q", "nora")

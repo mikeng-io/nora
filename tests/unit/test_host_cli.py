@@ -23,7 +23,7 @@ from nora.domain.api import SERVICE_CREDENTIAL_PREFIX, ContractName, ServiceRegi
 from nora.host_cli import credentials, lifecycle, main, settings
 from nora.host_cli.docker import Compose, Ended, Host
 from nora.host_cli.files import EnvFile, Instance, compose_template
-from nora.host_cli.init import Wishes, choose
+from nora.host_cli.init import Present, Wishes, choose
 from nora.host_cli.names import CAPABILITIES, PLATFORMS, HostError, Origin
 from nora.infra.credentials.key_file import FileMasterKey, make_master_key
 from nora.persons import load_persons
@@ -53,13 +53,14 @@ class FakeHost(Host):
     """A computer with Docker as far as the commands ask it: which services run, one volume with a
     master key, and what she answers. A step that begins with one of `fails` does not work."""
 
-    def __init__(self, *, programs=("docker",), engine="29.1.0", compose="2.40.0", volumes=False,
+    def __init__(self, *, programs=("docker",), engine="29.1.0", compose="2.40.0", volumes="none",
                  running=(), health=200, config_code=0, fails=(), key=False,
-                 link=(0, "http://localhost:3401/set-up#generated", ""), restarting=False) -> None:
+                 link=(0, "http://localhost:3401/set-up#generated", ""), restarting=False,
+                 interrupted=()) -> None:
         self.programs, self.engine, self.compose = programs, engine, compose
         self.volumes, self.running, self.health = volumes, set(running), health
         self.config_code, self.fails, self.key = config_code, fails, key
-        self.link, self.restarting = link, restarting
+        self.link, self.restarting, self.interrupted = link, restarting, interrupted
         self.did: list[str] = []
         self.waited = 0.0
         self.env: dict[str, str] = {}
@@ -82,7 +83,12 @@ class FakeHost(Host):
         if command[1:3] == ["compose", "version"]:
             return Ended(0, self.compose) if self.compose else Ended(1, "", "no such command")
         if command[1:3] == ["volume", "inspect"]:
-            return Ended(0 if self.volumes else 1)
+            return {"there": Ended(0), "none": Ended(1, "[]", "Error: get x: no such volume"),
+                    "unknown": Ended(1, "[]", "failed to connect to the docker API")}[self.volumes]
+        if command[1] == "inspect":
+            return Ended(0, "ghcr.io/mikeng-io/nora-nora:latest sha256:image")
+        if command[1:3] == ["image", "inspect"]:
+            return Ended(0, "ghcr.io/mikeng-io/nora-nora@sha256:published")
         assert command[1:3] == ["compose", "--project-directory"]
         assert command[command.index("--env-file") + 1] == f"{command[3]}/.env"
         words = command[len(command) - command[::-1].index("-f") + 1:]
@@ -93,19 +99,23 @@ class FakeHost(Host):
         said = " ".join(words)
         if words[0] == "config":
             return Ended(self.config_code, "", "invalid" if self.config_code else "")
-        if words[0] == "ps":
+        if "ps" in words:
             if "--services" in words:
                 return Ended(0, "\n".join(self.running))
             there = self.restarting if words[1:3] == ["--status", "restarting"] else (
                 "nora" in self.running or self.restarting)
             return Ended(0, "id" if there else "")
         self.did.append(said)
+        if any(said.startswith(step) for step in self.interrupted):
+            raise KeyboardInterrupt
         if any(said.startswith(step) for step in self.fails):
             return Ended(1, "", "it broke")
         if words[0] == "up":
             self.running |= {"db"} if words[-1] == "db" else self._chosen(folder)
         elif words[:2] == ["--profile", "*"] and words[2] == "down":
             self.running = set()
+        elif words[:5] == ["--profile", "*", "rm", "--stop", "--force"]:
+            self.running -= set(words[5:])
         elif words[0] == "exec" and "pg_dumpall" in words:
             into.write(b"-- everything she knows\n")
         elif words[0] == "exec":
@@ -253,37 +263,134 @@ def test_a_wrong_wish_is_refused_and_writes_nothing(tmp_path, words, capsys):
     assert capsys.readouterr().err.startswith("error: ") and not folder.exists()
 
 
-def test_a_second_init_changes_nothing_and_a_forced_one_keeps_what_opens_the_database(
-        tmp_path, capsys):
+def test_a_second_init_changes_nothing_without_force(tmp_path, capsys):
     instance = made(tmp_path / "nora", "--platforms", "discord")
-    instance.config.write_text(instance.config.read_text().replace(
-        "# base_url", "base_url") + '\n[custody]\ninstance = "n"\n'
-        'public_key = "k"\nmaster_key_file = "/app/state/master-key"\n')
-    (instance.folder / "policy.toml").write_text('default = "deny"  # mine\n')
     before = {path: path.read_bytes() for path in instance.folder.iterdir()}
     assert main(["init", "--non-interactive", "--dir", str(instance.folder)], FakeHost()) == 1
     assert "--force" in capsys.readouterr().err
     assert {path: path.read_bytes() for path in instance.folder.iterdir()} == before
 
-    old = EnvFile(before[instance.env_file].decode()).values
-    made(instance.folder, "--platforms", "telegram", "--force")
-    new = instance.env().values
-    assert {name: new[name] for name in credentials.REQUIRED} == {
-        name: old[name] for name in credentials.REQUIRED}
-    assert new["COMPOSE_PROJECT_NAME"] == old["COMPOSE_PROJECT_NAME"]
-    cfg = tomllib.loads(instance.config.read_text())
-    assert cfg["custody"]["instance"] == "n" and "base_url" in cfg["llm"]
-    assert (instance.folder / "policy.toml").read_bytes() == before[
-        instance.folder / "policy.toml"]
-    [kept] = (instance.folder / "replaced").iterdir()
-    assert (kept / "config.toml").read_bytes() == before[instance.config]
+
+# ── going over an instance again ────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def lived_in(tmp_path):
+    """An instance that somebody has used and changed by hand."""
+    instance = made(tmp_path / "nora", "--platforms", "discord,telegram", "--capabilities",
+                    "rustfs,firecrawl", "--origin", "https://nora.example", "--tag", "v9.0.1",
+                    "--registry", "ghcr.io/example/nora-")
+    document = instance.config.read_text().replace(
+        'text = "nora"', 'text = "nori"  # what we call her').replace(
+        "temperature = 0.7", "temperature = 0.2").replace(
+        'url = "http://firecrawl-relay:3002"', 'url = "http://my-own:3002"')
+    instance.config.write_text(document + """
+[search.exa]
+api_key_env = "MY_EXA_KEY"  # mine
+
+[custody]
+instance = "n"
+public_key = "k"
+master_key_file = "/app/state/master-key"
+""")
+    settings_now = settings.Settings.read(instance.config)
+    settings_now.take_out(settings_now.for_the_database)  # as a first start does
+    settings_now.write(instance.config)
+    edit(instance.env_file, r"^NORA_PORTAL_PORT=.*", "NORA_PORTAL_PORT=8088  # my proxy's")
+    edit(instance.env_file, r"^COMPOSE_PROFILES=(.*)", r"COMPOSE_PROFILES=\1,of-my-own")
+    (instance.folder / "policy.toml").write_text('default = "deny"  # mine\n')
+    return instance
 
 
-def test_a_database_whose_password_is_lost_is_not_given_a_new_one(tmp_path, capsys):
-    host = FakeHost(volumes=True)
+def test_going_over_an_instance_without_a_choice_changes_no_setting(lived_in):
+    before = {path.name: path.read_bytes() for path in lived_in.folder.iterdir()}
+    made_again = ["init", "--non-interactive", "--force", "--dir", str(lived_in.folder)]
+    assert main(made_again, FakeHost()) == 0
+    for name in ("config.toml", ".env", "policy.toml", "identity.toml", "compose.yaml"):
+        assert (lived_in.folder / name).read_bytes() == before[name], name
+    [kept] = (lived_in.folder / "replaced").iterdir()
+    assert (kept / "config.toml").read_bytes() == before["config.toml"]
+
+
+def test_the_questions_offer_what_is_there(lived_in):
+    asked: list[str] = []
+    env, there = lived_in.env(), settings.Settings.read(lived_in.config)
+    choice = choose(Wishes(), lambda question: asked.append(question) or "", Present.of(env, there))
+    assert (choice.profiles, choice.moved, choice.new_timezone) == (
+        "discord,telegram,portal,rustfs,firecrawl,of-my-own", False, False)
+    said = "\n".join(asked)
+    for default in ("[discord,telegram]", "[y]", "[https://nora.example]", "[rustfs,firecrawl]",
+                    "[Europe/Paris]"):
+        assert default in said
+    answers = iter(["none", "n", "none", ""])
+    assert choose(Wishes(), lambda _: next(answers), Present.of(env, there)
+                  ).profiles == "of-my-own"
+
+
+def test_the_web_app_is_added_to_an_instance_that_has_discord(tmp_path):
+    instance = made(tmp_path / "nora", "--platforms", "discord")
+    old = instance.env().values
+    made(instance.folder, "--force", "--portal")
+    new, cfg = instance.env().values, tomllib.loads(instance.config.read_text())
+    assert new["COMPOSE_PROFILES"] == "discord,portal"
+    assert {name: new[name] for name in old if name != "COMPOSE_PROFILES"} == {
+        name: value for name, value in old.items() if name != "COMPOSE_PROFILES"}
+    assert cfg["platforms"]["discord"]["enabled"] is True
+    assert cfg["api"]["public"]["portal_origin"] == "http://localhost:3401"
+    load(instance.config, require_secrets=False, reads_settings=False)
+
+
+def test_only_what_a_flag_says_is_changed(lived_in):
+    made(lived_in.folder, "--force", "--platforms", "telegram", "--no-portal", "--capabilities",
+         "rustfs", "--tag", "v9.0.2")
+    cfg, env = tomllib.loads(lived_in.config.read_text()), lived_in.env()
+    assert env.get("COMPOSE_PROFILES") == "telegram,rustfs,of-my-own"
+    assert (env.get("NORA_TAG"), env.get("NORA_PORTAL_PORT")) == ("v9.0.2", "8088")
+    assert [name for name, one in cfg["platforms"].items() if one["enabled"]] == ["telegram"]
+    assert (cfg["api"]["public"]["enabled"], cfg["identity"]["backend"]) == (False, "file")
+    assert cfg["search"]["firecrawl"]["url"] == "" and cfg["llm"]["temperature"] == 0.2
+    load(lived_in.config, require_secrets=False, reads_settings=False)
+
+
+def test_the_address_moves_only_when_it_is_given(lived_in):
+    made(lived_in.folder, "--force", "--origin", "https://other.example")
+    cfg, env = tomllib.loads(lived_in.config.read_text()), lived_in.env()
+    assert cfg["api"]["public"]["portal_origin"] == "https://other.example"
+    assert (env.get("NORA_PORTAL_HOST"), env.get("NORA_PORTAL_PORT")) == ("other.example", "3401")
+
+
+def test_an_instance_whose_config_is_lost_is_made_from_its_env(lived_in):
+    lived_in.config.unlink()
+    assert main(["init", "--non-interactive", "--force", "--dir", str(lived_in.folder)],
+                FakeHost()) == 0
+    cfg = tomllib.loads(lived_in.config.read_text())
+    assert cfg["api"]["public"]["portal_origin"] == "https://nora.example"
+    assert cfg["cognition"]["timezone"] == "Europe/Paris"
+    assert lived_in.env().get("NORA_PORTAL_PORT") == "8088"
+
+
+def test_an_override_of_somebodys_own_is_never_replaced(tmp_path, capsys):
+    folder = tmp_path / "nora"
+    folder.mkdir()
+    mine = folder / "compose.override.yaml"
+    mine.write_text("services: {nora: {mem_limit: 5g}}\n")
+    here = ["init", "--non-interactive", "--dir", str(folder)]
+    assert main(here, FakeHost()) == 1 and "--force" in capsys.readouterr().err
+    assert main([*here, "--force", "--portal"], FakeHost()) == 1
+    assert "is yours" in capsys.readouterr().err and [*folder.iterdir()] == [mine]
+    assert main([*here, "--force"], FakeHost()) == 0
+    assert main([*here, "--force", "--origin", "https://nora.example"], FakeHost()) == 0
+    assert mine.read_text() == "services: {nora: {mem_limit: 5g}}\n"
+
+
+@pytest.mark.parametrize(("volumes", "says"), [
+    ("there", "docker volume rm"), ("unknown", "failed to connect to the docker API")])
+def test_a_database_whose_password_may_be_lost_is_not_given_a_new_one(
+        tmp_path, capsys, volumes, says):
+    host = FakeHost(volumes=volumes)
     folder = tmp_path / "nora"
     assert main(["init", "--non-interactive", "--dir", str(folder)], host) == 1
-    assert "docker volume rm" in capsys.readouterr().err and not folder.exists()
+    assert says in capsys.readouterr().err and not folder.exists()
+    assert main(["init", "--non-interactive", "--dir", str(folder)], FakeHost(programs=())) == 0
 
 
 def test_two_folders_and_two_names_never_share_a_database(tmp_path, monkeypatch):
@@ -381,7 +488,7 @@ def test_doctor_finds_nothing_wrong_with_what_init_made(tmp_path, capsys):
 def test_doctor_names_what_is_wrong(tmp_path, capsys, file, pattern, to, code, says):
     instance = made(tmp_path / "nora", "--platforms", "discord")
     edit(instance.env_file, r"^DISCORD_BOT_TOKEN=.*", "DISCORD_BOT_TOKEN=generated")
-    assert examined(instance, capsys)[0] == 0
+    assert examined(instance, capsys)[0] == 0, "nothing is wrong before"
     edit(instance.folder / file, pattern, to)
     found, said = examined(instance, capsys)
     assert found == code and says in said
@@ -400,7 +507,7 @@ def test_doctor_misses_a_file_that_is_gone(tmp_path, capsys, name):
     (FakeHost(engine=None), 2, "Docker does not answer"),
     (FakeHost(engine="23.0.6"), 2, "too old"),
     (FakeHost(compose="2.20.0"), 2, "Compose 2.20.0 is too old"),
-    (FakeHost(engine="27.5.1"), 1, "Do not run it on an older one"),
+    (FakeHost(engine="27.5.1"), 2, "only Docker Engine 28 or later"),
     (FakeHost(config_code=1), 2, "refuses the files"),
     (FakeHost(running={"db", "nora"}), 1, "not running, or starting again and again"),
     (FakeHost(running=FIRECRAWL, health=503), 1, "her health answers 503"),
@@ -417,6 +524,18 @@ def test_doctor_warns_of_an_env_file_that_others_can_read(tmp_path, capsys):
     instance.env_file.chmod(0o644)
     code, said = examined(instance, capsys)
     assert code == 1 and "chmod 600" in said
+
+
+def test_a_folder_that_was_there_keeps_its_rights_and_doctor_tells_who_can_open_it(
+        tmp_path, capsys):
+    folder = tmp_path / "shared"
+    folder.mkdir()
+    folder.chmod(0o755)
+    instance = made(folder)
+    assert "chmod 700" in capsys.readouterr().out
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o755
+    code, said = examined(instance, capsys)
+    assert code == 1 and "chmod 700" in said
 
 
 def test_doctor_where_nothing_is_set_up_ends_with_two(tmp_path, capsys):

@@ -335,9 +335,9 @@ def _config(args: argparse.Namespace, *, reads_settings: bool = True) -> Config:
         raise CliError(str(exc)) from exc
 
 
-def _policy(cfg: Config) -> Policy:
+def _policy(cfg: Config, channels: ChannelDirectory | None = None) -> Policy:
     try:
-        return load_policy(cfg.policy_file)
+        return load_policy(cfg.policy_file, channels=channels)
     except PolicyError as exc:
         raise CliError(f"policy error: {exc}") from exc
 
@@ -451,9 +451,7 @@ async def cmd_groups(args: argparse.Namespace) -> int:
 async def _print_signal_groups(cfg: Config, policy: Policy) -> None:
     signal = cfg.platforms.signal
     try:
-        groups = await directory.list_groups(
-            base_url=signal.base_url, account=signal.account,
-        )
+        groups = await directory.list_groups(base_url=signal.base_url, account=signal.account)
     except directory.DirectoryError as exc:
         raise CliError(
             f"{exc}\n"
@@ -485,10 +483,8 @@ async def _print_discord_guilds(cfg: Config, policy: Policy) -> None:
             try:
                 guilds = await discord_directory.list_guilds(token=token)
                 for entry in guild_entries:
-                    raw = await discord_directory.list_channels(
-                        token=token, guild_id=entry.guild,
-                    )
-                    by_guild[entry.guild] = raw
+                    by_guild[entry.guild] = await discord_directory.list_channels(
+                        token=token, guild_id=entry.guild)
             except discord_directory.DirectoryError as exc:
                 error = str(exc)
             channels_dir = StaticChannelDirectory(
@@ -505,18 +501,11 @@ async def _print_discord_guilds(cfg: Config, policy: Policy) -> None:
                     if ch.parent_id
                 },
             )
-            policy = _policy_with(cfg, channels_dir)
+            policy = _policy(cfg, channels_dir)
         for line in report.render_discord_guilds(
             guilds=guilds, channels=by_guild, policy=policy, error=error,
         ):
             print(line)
-
-
-def _policy_with(cfg: Config, channels: ChannelDirectory) -> Policy:
-    try:
-        return load_policy(cfg.policy_file, channels=channels)
-    except PolicyError as exc:
-        raise CliError(f"policy error: {exc}") from exc
 
 
 async def cmd_presence_members(args: argparse.Namespace) -> int:
@@ -644,9 +633,8 @@ async def cmd_pending(args: argparse.Namespace) -> int:
     persons = _persons(cfg)
     limit = int(args.limit)
     if limit <= 0:
-        # `RecordStore.unattributed` returns `[]` for a non-positive limit, and
-        # the report would then say "no unattributed rows at all" — a false
-        # statement about the database produced by a typo in a flag.
+        # The store answers a non-positive limit with no rows, and the report would then say
+        # that there are none.
         raise CliError(f"--limit must be positive; got {limit}")
     url = _database_url(cfg)
     contacts, groups, note = await _directory(base_url=signal.base_url,

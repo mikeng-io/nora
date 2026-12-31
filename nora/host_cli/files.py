@@ -77,6 +77,11 @@ class EnvFile:
         if f"# {text}" not in self._lines:
             self._lines += ["", f"# {text}"]
 
+    def fill(self, name: str, value: str) -> None:
+        """Set what is missing or empty."""
+        if not self.get(name):
+            self.set(name, value)
+
     def set(self, name: str, value: str) -> None:
         if not _PLAIN.fullmatch(value):
             raise HostError(f"the value for {name} holds a sign that .env cannot carry")
@@ -136,7 +141,13 @@ class Instance:
 
     @property
     def begun(self) -> bool:
-        return any(path.exists() for path in (self.env_file, self.config, self.compose))
+        return any(path.exists() for path in (
+            self.env_file, self.config, self.compose, self.override))
+
+    @property
+    def open_to_others(self) -> bool:
+        """Whether another user of this computer can get at the settings, which are readable."""
+        return self.folder.is_dir() and bool(self.folder.stat().st_mode & 0o077)
 
     def opened(self) -> Instance:
         """Itself, where it was set up; else a refusal that says how."""

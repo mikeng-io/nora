@@ -8,7 +8,15 @@ import tomllib
 from dataclasses import dataclass, field
 
 from .credentials import GIVEN, REQUIRED, pairs, recogniser_of
-from .docker import SAFE_ENGINE, Compose, Host, Versions, health_url
+from .docker import (
+    OLD_ENGINE,
+    SAFE_ENGINE,
+    UNSAFE_FIRECRAWL,
+    Compose,
+    Host,
+    Versions,
+    health_url,
+)
 from .files import SETTINGS_FILES, EnvFile, Instance
 from .lifecycle import profiles_of, say
 from .names import PLATFORMS, PORTAL, HostError
@@ -71,11 +79,9 @@ def _docker(versions: Versions, profiles: tuple[str, ...], report: Report) -> No
     if versions.wrong or versions.engine is None:
         return
     if versions.engine < SAFE_ENGINE:
-        report.warn("Docker Engine is older than 28: another machine on your network could reach "
-                    "her two ports. Update it where you share the network with others.")
+        report.warn(OLD_ENGINE)
         if "firecrawl" in profiles:
-            report.warn("firecrawl runs strangers' pages, and only Docker Engine 28 keeps them "
-                        "away from this computer. Do not run it on an older one.")
+            report.fail(UNSAFE_FIRECRAWL)
     else:
         report.fine("Docker and Docker Compose are there and new enough")
 
@@ -84,6 +90,9 @@ def _files(instance: Instance, report: Report) -> EnvFile | None:
     for path in (instance.compose, *(instance.folder / name for name in SETTINGS_FILES)):
         if not path.is_file():
             report.fail(f"{path} is missing")
+    if instance.open_to_others:
+        report.warn(f"others on this computer can open {instance.folder} and read her settings: "
+                    f"chmod 700 {instance.folder}")
     try:
         env = instance.env()
     except HostError as exc:

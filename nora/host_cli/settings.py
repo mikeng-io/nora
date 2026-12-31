@@ -13,7 +13,7 @@ import tomlkit
 from tomlkit.exceptions import TOMLKitError
 
 from .files import write_settings
-from .names import HostError, Origin
+from .names import PLATFORMS, HostError, Origin
 
 #: The settings that the database holds once Nora runs. `up` brings them there from the file and
 #: takes them out of it, because she does not start where the two say different things.
@@ -156,7 +156,14 @@ class Settings:
             found = found[part]
         return found.unwrap() if hasattr(found, "unwrap") else found
 
+    def fill(self, name: str, value: Any) -> None:
+        """Set what is not there."""
+        if self.get(name) is None:
+            self.set(name, value)
+
     def set(self, name: str, value: Any) -> None:
+        if self.get(name) == value and type(self.get(name)) is type(value):
+            return
         *way, last = name.split(".")
         table: Any = self._document
         for at, part in enumerate(way):
@@ -195,47 +202,60 @@ class Settings:
         self.set(f"{here}.mode", "bridge")
         self.set(f"{here}.account_key", account_key)
         if name == "signal":  # both have to be written down where it is on
-            for key, value in (("base_url", "http://signal-bridge:18090"), ("account", "")):
-                if self.get(f"{here}.{key}") is None:
-                    self.set(f"{here}.{key}", value)
+            self.fill(f"{here}.base_url", "http://signal-bridge:18090")
+            self.fill(f"{here}.account", "")
         if name == "telegram":
             asks = "api.services.telegram-bridge"
-            self.set(f"{asks}.contracts", ["system"])
-            self.set(f"{asks}.collections", ["system.own-credentials"])
-            self.set(f"{asks}.connection", "telegram")
-            self.set(f"{asks}.recogniser_env", "NORA_SERVICE_TELEGRAM_BRIDGE")
+            self.fill(f"{asks}.contracts", ["system"])
+            self.fill(f"{asks}.collections", ["system.own-credentials"])
+            self.fill(f"{asks}.connection", "telegram")
+            self.fill(f"{asks}.recogniser_env", "NORA_SERVICE_TELEGRAM_BRIDGE")
         # Where the bridges reach her. The port is never published.
         self.set("api.private_host", "0.0.0.0")  # noqa: S104 -- inside her container
 
     def remove_platform(self, name: str) -> None:
         if self.get(f"platforms.{name}") is not None:
             self.set(f"platforms.{name}.enabled", False)
+        if not any(self.platform_on(other) for other in PLATFORMS):
+            self.set("api.private_host", "127.0.0.1")
 
-    def add_portal(self, origin: Origin) -> None:
+    def add_portal(self, origin: Origin | None) -> None:
+        """Switch the web app on. Without `origin` it stays at the address that is there."""
         self.set("api.public.enabled", True)
-        self.set("api.public.portal_origin", origin.text)
-        self.set("api.public.url", origin.text)
+        if origin:
+            self.set("api.public.portal_origin", origin.text)
+            self.set("api.public.url", origin.text)
         self.set("identity.backend", "managed")
-        self.set("identity.managed.kratos_admin_url", "http://kratos:4434")
-        self.set("identity.managed.kratos_public_url", "http://kratos:4433")
-        self.set("identity.managed.hydra_admin_url", "http://hydra:4445")
+        self.fill("identity.managed.kratos_admin_url", "http://kratos:4434")
+        self.fill("identity.managed.kratos_public_url", "http://kratos:4433")
+        self.fill("identity.managed.hydra_admin_url", "http://hydra:4445")
 
-    def add_capability(self, name: str) -> None:
+    def remove_portal(self) -> None:
+        """Switch the web app off, and what Nora takes only with it. Its address stays."""
+        self.set("api.public.enabled", False)
+        self.set("identity.backend", "file")
+        for name in ("api.notifications.enabled", "cards.enabled"):
+            if self.get(name) is True:
+                self.set(name, False)
+
+    def add_capability(self, name: str, *, new: bool = True) -> None:
+        """What its containers need here. Of one that was on, only what is missing, and nothing
+        that the database holds."""
         for key, value in _CAPABILITY[name].items():
-            self.set(key, value)
+            if new:
+                self.set(key, value)
+            elif key not in DECLARED:
+                self.fill(key, value)
+
+    def remove_capability(self, name: str) -> None:
+        for key, value in _CAPABILITY[name].items():
+            if value is True:
+                self.set(key, False)
+        if name == "firecrawl":  # it has no switch: she asks it where it has an address
+            self.set("search.firecrawl.url", "")
 
     def add_custody(self, instance: str, public_key: str) -> None:
         """Where what is given to Nora while she runs is sealed. `instance` never changes."""
         self.set("custody.instance", instance)
         self.set("custody.public_key", public_key)
         self.set("custody.master_key_file", MASTER_KEY)
-
-    def carry(self, earlier: Settings) -> None:
-        """Take over what a new file must not lose: her keys' place, her model and its address."""
-        for name in ("custody", "providers", "model_routes"):
-            if (kept := earlier._document.get(name)) is not None:
-                self._document[name] = kept
-        for name in ("llm.base_url", "llm.model", "llm.provider", "llm.api_key_env", "judge.model",
-                     "doctrine.canary"):
-            if (value := earlier.get(name)) is not None:
-                self.set(name, value)

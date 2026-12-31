@@ -3,8 +3,14 @@ deleted, and what fails leaves the files as they were or says what is changed.""
 
 from __future__ import annotations
 
+import json
+import os
+import signal
 import stat
+import sys
+import threading
 import tomllib
+from argparse import Namespace
 from pathlib import Path
 
 import pytest
@@ -13,6 +19,7 @@ from nora.__main__ import build_parser
 from nora.app import cli
 from nora.host_cli import main
 from nora.host_cli.files import compose_template
+from nora.host_cli.main import run_beside_a_loop
 from nora.platform.discord import directory as discord_directory
 from nora.platform.signal import directory as signal_directory
 from tests.builders import copy_example_config
@@ -179,7 +186,7 @@ def test_a_platform_that_is_removed_can_come_back_as_it_was(tmp_path, host):
     before = instance.env().values
     host.did.clear()
     assert do(instance, host, "platform", "remove", "telegram") == 0
-    assert host.did[0] == "--profile telegram rm --stop --force telegram-bridge"
+    assert host.did[0] == "--profile * rm --stop --force telegram-bridge"
     assert not any("-v" in step.split() for step in host.did)
     assert instance.env().values == {**before, "COMPOSE_PROFILES": "discord"}
     assert settings_of(instance)["api"]["private_host"] == "0.0.0.0"
@@ -194,6 +201,47 @@ def test_discord_stays_while_voice_needs_it(tmp_path, host, capsys):
     before = instance.env_file.read_bytes()
     assert do(instance, host, "platform", "remove", "discord") == 1
     assert "voice" in capsys.readouterr().err and instance.env_file.read_bytes() == before
+
+
+def test_what_is_dropped_by_init_is_stopped_by_the_next_start(tmp_path, host):
+    instance = made(tmp_path / "nora", "--platforms", "discord", "--portal")
+    assert do(instance, host, "up") == 0
+    made(instance.folder, "--force", "--no-portal", "--platforms", "none")
+    host.did.clear()
+    assert do(instance, host, "up") == 0
+    [gone] = [step for step in host.did if " rm " in step]
+    assert {"portal", "public-door", "kratos", "discord-bridge", "bridge-projection"} <= set(
+        gone.split())
+    assert host.did.index(gone) < host.did.index("up -d") and host.running == {"db", "nora"}
+
+
+def test_a_removed_platform_is_stopped_also_where_nora_does_not_run(tmp_path, host):
+    instance = made(tmp_path / "nora", "--platforms", "discord,telegram")
+    assert do(instance, host, "up") == 0
+    host.running.remove("nora")
+    host.did.clear()
+    assert do(instance, host, "platform", "remove", "telegram") == 0
+    assert host.did == ["--profile * rm --stop --force telegram-bridge"]
+    assert "telegram-bridge" not in host.running
+
+
+# ── an older Docker ─────────────────────────────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("words", [("up",), ("upgrade",)])
+def test_strangers_pages_are_not_run_on_a_docker_that_cannot_keep_them_away(
+        tmp_path, home, words, capsys):
+    instance = made(tmp_path / "nora", "--capabilities", "firecrawl")
+    old = FakeHost(engine="27.5.1")
+    assert do(instance, old, *words) == 1
+    assert "firecrawl" in capsys.readouterr().err and old.did == []
+
+
+def test_an_older_docker_starts_the_rest_with_a_warning(tmp_path, capsys):
+    instance = made(tmp_path / "nora")
+    assert do(instance, FakeHost(engine="27.5.1"), "up") == 0
+    assert "another machine on your network" in capsys.readouterr().err
+    assert do(instance, FakeHost(), "up") == 0
+    assert "another machine" not in capsys.readouterr().err
 
 
 # ── upgrade ─────────────────────────────────────────────────────────────────────────────────────
@@ -212,6 +260,9 @@ def test_an_upgrade_saves_everything_before_it_changes_anything(tmp_path, home, 
     assert (folder / "nora.sql").read_text() == "-- everything she knows\n"
     assert (folder / "compose.yaml").read_text().startswith("# an older one")
     assert "NORA_TAG=latest" in (folder / ".env").read_text()
+    assert json.loads((folder / "release.json").read_text()) == {"tag": "latest", "nora": {
+        "image": "ghcr.io/mikeng-io/nora-nora:latest", "image_id": "sha256:image",
+        "digests": ["ghcr.io/mikeng-io/nora-nora@sha256:published"]}}
     rights = {stat.S_IMODE(path.stat().st_mode) for path in folder.iterdir()}
     assert rights == {0o600} and stat.S_IMODE(folder.stat().st_mode) == 0o700
 
@@ -226,6 +277,16 @@ def test_an_upgrade_that_cannot_be_saved_or_fetched_changes_nothing(
     host.fails = (fails,)
     assert do(instance, host, "upgrade", "--tag", "v9.1.0") == 1
     assert host.did[-1].startswith(then)
+    assert {path: path.read_bytes() for path in instance.folder.iterdir()} == before
+
+
+def test_an_upgrade_that_is_interrupted_while_it_fetches_changes_nothing(tmp_path, home, host):
+    instance = made(tmp_path / "nora")
+    assert do(instance, host, "up") == 0
+    instance.compose.write_text("# an older one\n" + compose_template())
+    before = {path: path.read_bytes() for path in instance.folder.iterdir()}
+    host.interrupted = ("pull",)
+    assert do(instance, host, "upgrade", "--tag", "v9.1.0") == 130
     assert {path: path.read_bytes() for path in instance.folder.iterdir()} == before
 
 
@@ -246,6 +307,37 @@ def test_the_nora_command_has_them_too(tmp_path):
     folder = tmp_path / "nora"
     args = build_parser().parse_args(["init", "--non-interactive", "--dir", str(folder)])
     assert cli.run(args) == 0 and (folder / "compose.yaml").exists()
+
+
+def test_ctrl_c_reaches_a_command_of_nora_so_that_it_can_put_things_back(capsys):
+    put_back = []
+
+    def command(_args, _host):
+        try:
+            os.kill(os.getpid(), signal.SIGINT)
+            ends.wait(10)
+        except BaseException:
+            put_back.append(True)
+            raise
+
+    ends = threading.Event()
+    before = signal.getsignal(signal.SIGINT)
+    try:
+        assert cli.run(Namespace(
+            func=run_beside_a_loop, host_command=command, command="up")) == 130
+    finally:
+        signal.signal(signal.SIGINT, before)
+    assert put_back == [True]
+
+
+@pytest.mark.parametrize(("argv", "refused"), [
+    (["--config", "other.toml", "down"], True), (["--config=config.toml", "down"], True),
+    (["down"], False)])
+def test_config_is_refused_where_it_would_be_ignored(tmp_path, monkeypatch, capsys, argv, refused):
+    argv = [*argv, "--dir", str(tmp_path)]
+    monkeypatch.setattr(sys, "argv", ["nora", *argv])
+    assert cli.run(build_parser().parse_args(argv)) == (2 if refused else 1)
+    assert ("--config" in capsys.readouterr().err) is refused
 
 
 @pytest.mark.parametrize("signal_on", [False, True])

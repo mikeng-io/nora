@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import signal
 import sys
 from collections.abc import Callable, Sequence
@@ -15,7 +14,7 @@ from .files import Instance
 from .names import CAPABILITIES, DEFAULT_ORIGIN, PLATFORMS, HostError
 
 Command = Callable[[argparse.Namespace, Host], int]
-FAILED, INTERRUPTED = 1, 130
+FAILED, WRONG_USE, INTERRUPTED = 1, 2, 130
 
 
 def add_host_subcommands(
@@ -75,9 +74,9 @@ def _add_init(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--tag", help="the release, such as v8.0.119 (default: latest)")
     parser.add_argument("--registry", metavar="PREFIX", help="the beginning of the images' names")
     parser.add_argument("--non-interactive", action="store_true",
-                        help="ask nothing; what no flag says is its default")
+                        help="ask nothing; what no flag says is as it was, or its default")
     parser.add_argument("--force", action="store_true",
-                        help="write the settings of an instance anew; its passwords stay")
+                        help="go over an instance again: what no flag says stays as it is")
 
 
 def _count(text: str) -> str:
@@ -129,9 +128,21 @@ def run(args: argparse.Namespace, host: Host | None = None) -> int:
 
 
 async def run_beside_a_loop(args: argparse.Namespace) -> int:
-    """`run` for the `nora` command, which awaits what it calls. Ctrl-C ends it at once."""
-    signal.signal(signal.SIGINT, signal.SIG_DFL)
-    return await asyncio.to_thread(run, args)
+    """`run` for the `nora` command, which awaits what it calls. It holds the loop, where nothing
+    else runs, so that Ctrl-C reaches the command and it can put back what it began."""
+    if _names_a_config(args):
+        print("error: --config is for the commands that read one file. This one goes by a folder: "
+              "leave --config out, and say --dir FOLDER or --instance NAME", file=sys.stderr)
+        return WRONG_USE
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    return run(args)
+
+
+def _names_a_config(args: argparse.Namespace) -> bool:
+    """Whether --config was given. Its default is told from the same word given by looking."""
+    given = sys.argv[1:sys.argv.index(args.command)] if args.command in sys.argv else []
+    return getattr(args, "config", "config.toml") != "config.toml" or any(
+        word.partition("=")[0] == "--config" for word in given)
 
 
 def main(argv: Sequence[str] | None = None, host: Host | None = None) -> int:

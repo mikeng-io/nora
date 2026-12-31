@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import os
 import shutil
 from collections.abc import Callable
@@ -10,7 +11,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from .credentials import REQUIRED
-from .docker import Compose, Host, health_url, need_docker
+from .docker import Compose, Host, health_url, need_docker, need_safe_docker
 from .files import SETTINGS_FILES, EnvFile, Instance, backups_home, compose_template, write
 from .names import PORTAL, PORTAL_PORT, HostError, checked_tag
 from .settings import MASTER_KEY, Settings
@@ -41,7 +42,7 @@ def up(instance: Instance, host: Host, *, pull: bool = False, migrate: bool = Tr
     if empty := [name for name in REQUIRED if not env.get(name)]:
         raise HostError(f".env has no value for {', '.join(empty)}. "
                         f"Run: nora doctor{instance.named}")
-    need_docker(host)
+    need_safe_docker(host, profiles_of(env))
     compose = Compose(host, instance)
     if pull:
         compose.do("Fetching the images", "pull")
@@ -90,9 +91,10 @@ def _master_key(compose: Compose) -> str:
 
 
 def take_up(instance: Instance, host: Host, compose: Compose, *, made: bool) -> None:
-    """Start what is chosen, and wait. A container sees a changed settings file only once it is
-    made anew, so where one was `made` with others each reader of them is."""
+    """Start what is chosen and nothing else, and wait. A container sees a changed settings file
+    only once it is made anew, so where one was `made` with others each reader of them is."""
     env = instance.env()
+    compose.clear(profiles_of(env))
     say("Starting Nora and what runs beside her …")
     applied, now = instance.folder / ".applied", _digest(instance)
     if made and (not applied.is_file() or applied.read_text(encoding="utf-8").strip() != now):
@@ -205,23 +207,23 @@ def upgrade(instance: Instance, host: Host, *, tag: str | None) -> int:
     env = instance.opened().env()
     before = env.get("NORA_TAG") or "latest"
     after = checked_tag(tag or before)
-    need_docker(host)
+    need_safe_docker(host, profiles_of(env))
     compose = Compose(host, instance)
     compose.do("Starting the database", "up", "-d", "--wait", "db")
     saved = back_up(instance, compose, env)
     say(f"Saved the database and the settings in {saved}")
     earlier, written = instance.compose.read_text(encoding="utf-8"), compose_template()
-    env.set("NORA_TAG", after)
-    env.write(instance.env_file)
-    if written != earlier:
-        write(instance.compose, written, mode=0o644)
-        say("compose.yaml is the one of this `nora` now; the one before is saved too.")
-    compose = Compose(host, instance)
+    variables = env.text
     try:
-        compose.do(f"Fetching {after}", "pull")
-    except HostError:  # nothing runs differently yet, so the files go back too
-        env.set("NORA_TAG", before)
+        env.set("NORA_TAG", after)
         env.write(instance.env_file)
+        if written != earlier:
+            write(instance.compose, written, mode=0o644)
+            say("compose.yaml is the one of this `nora` now; the one before is saved too.")
+        compose = Compose(host, instance)
+        compose.do(f"Fetching {after}", "pull")
+    except BaseException:  # Ctrl-C too: nothing runs differently yet, so the files go back
+        write(instance.env_file, variables, mode=0o600)
         write(instance.compose, earlier, mode=0o644)
         raise
     try:
@@ -229,7 +231,8 @@ def upgrade(instance: Instance, host: Host, *, tag: str | None) -> int:
         take_up(instance, host, compose, made=compose.made)
     except HostError as exc:
         raise HostError(f"{exc}\n{before} was the release before. It may not start on a database "
-                        f"that {after} has changed; the one saved is in {saved}.") from None
+                        f"that {after} has changed; the one saved is in {saved}, with the image "
+                        "that ran in release.json.") from None
     say(f"Nora runs {after}.")
     return 0
 
@@ -251,6 +254,10 @@ def back_up(instance: Instance, compose: Compose, env: EnvFile) -> Path:
         for name in (*SETTINGS_FILES, ".env", "compose.yaml", "compose.override.yaml"):
             if (source := instance.folder / name).is_file():
                 shutil.copyfile(source, folder / name)
+        # `latest` names another image after a pull, so what ran is written down by its digest.
+        (folder / "release.json").write_text(json.dumps(
+            {"tag": env.get("NORA_TAG") or "latest", "nora": compose.image}, indent=2) + "\n",
+            encoding="utf-8")
     except OSError as exc:
         raise HostError(f"nothing was changed: {folder} cannot be written ({exc.strerror})"
                         ) from None

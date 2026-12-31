@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .credentials import GIVEN, account_key, fill_platform
-from .docker import Compose, Host, need_docker
+from .docker import Compose, Host, need_docker, need_safe_docker
 from .files import EnvFile, Instance
 from .lifecycle import profiles_of, say, take_up
 from .names import CAPABILITIES, PLATFORMS, PORTAL, HostError
@@ -39,12 +39,17 @@ def next_step(platform: str, instance: Instance, env: EnvFile) -> str:
             "docs/operations/platforms.md of the repository says")
 
 
-def add(instance: Instance, host: Host, name: str) -> int:
-    _known(name)
-    env, settings = instance.opened().env(), Settings.read(instance.config)
+def switch_on(env: EnvFile, settings: Settings, name: str) -> None:
+    """Both halves of a platform, under the account key that is there already."""
     kept = settings.get(f"platforms.{name}.account_key")
     key = fill_platform(env, name, str(kept) if kept not in (None, "", "default") else "")
     settings.add_platform(name, key)
+
+
+def add(instance: Instance, host: Host, name: str) -> int:
+    _known(name)
+    env, settings = instance.opened().env(), Settings.read(instance.config)
+    switch_on(env, settings, name)
     env.set("COMPOSE_PROFILES", ordered({*profiles_of(env), name}))
     env.write(instance.env_file)
     settings.write(instance.config)
@@ -65,19 +70,11 @@ def remove(instance: Instance, host: Host, name: str) -> int:
     if name == "discord" and "voice" in before:
         raise HostError("voice is on, and she hears and speaks in Discord's channels alone: take "
                         f"`voice` out of COMPOSE_PROFILES in {instance.env_file} first")
-    after = {*before} - {name}
     settings.remove_platform(name)
-    if not after & set(PLATFORMS):
-        settings.set("api.private_host", "127.0.0.1")
-    env.set("COMPOSE_PROFILES", ordered(after))
-    compose = Compose(host, instance)
-    alone = set(compose.of((name,))) - set(compose.of(tuple(after)))
+    env.set("COMPOSE_PROFILES", ordered({*before} - {name}))
     env.write(instance.env_file)
     settings.write(instance.config)
     say(f"{name} is off. What its bridge kept stays in Docker's volumes.")
-    if alone and _runs(host, compose):
-        compose.do(f"Stopping {name}", "--profile", name, "rm", "--stop", "--force",
-                   *sorted(alone))
     return _reconcile(instance, host)
 
 
@@ -86,16 +83,15 @@ def _known(name: str) -> None:
         raise HostError(f"no such platform: {name}. There are {', '.join(PLATFORMS)}.")
 
 
-def _runs(host: Host, compose: Compose) -> bool:
-    need_docker(host)
-    return compose.running
-
-
 def _reconcile(instance: Instance, host: Host) -> int:
-    """Take the change up where she runs; else the next start does."""
-    compose = Compose(host, instance)
+    """Stop what is not chosen, also where she does not run. Take up the rest where she does."""
+    compose, profiles = Compose(host, instance), profiles_of(instance.env())
     try:
-        runs = _runs(host, compose)
+        need_docker(host)
+        compose.clear(profiles)
+        runs = compose.running
+        if runs:
+            need_safe_docker(host, profiles)
     except HostError as exc:
         raise HostError(f"the files are changed, and nothing else yet: {exc}\n"
                         f"Then run: nora up{instance.named}") from None
