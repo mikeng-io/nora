@@ -667,6 +667,7 @@ def public_door(parts: DoorParts) -> web.Application:
     blobs = public_blobs(bindings=managed.bindings, documents=parts.documents,
                          document_readers=parts.document_readers, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
+                         own_clearances=parts.own,
                          music=parts.music, uploads=parts.uploads, gallery=gallery,
                          card_pictures=CardPictureReads(
                              access=access, primary_unit=unit, rows=parts.transcript,

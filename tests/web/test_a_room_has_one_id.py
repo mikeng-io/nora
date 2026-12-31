@@ -20,7 +20,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
-from tests.web.document_readers import managed_readers
+from tests.web.document_readers import managed_pages, managed_readers
 from tests.web.test_computer_exports_api_v1 import PDF, _Files
 from tests.web.test_documents_api_v1 import _rev
 from tests.web.test_graph_claims_api_v1 import _FakeSubjectReader, _make_screen, _raw_claim
@@ -62,6 +62,8 @@ async def test_what_was_stored_under_a_former_id_says_the_listed_room(
         routes=public_routes(
             bindings=bindings, sessions=sessions, documents=documents, exports=files.store,
             document_readers=managed_readers(
+                bindings=bindings, topology=topology, authority=authority, policy=policy),
+            own_clearances=managed_pages(
                 bindings=bindings, topology=topology, authority=authority, policy=policy),
             topology=topology, authority=authority, screen=_make_screen(),
             subject_claims=_FakeSubjectReader({("family", "alice"): claims}),

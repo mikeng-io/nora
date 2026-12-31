@@ -21,14 +21,18 @@ from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.agent.own_pages import OwnPages
 from nora.agent.whereis import resolvable_places
+from nora.computer.app.export_reads import ExportReads
 from nora.conversation import LineFileReads
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.api import ReadOutcome
+from nora.domain.computer_exports import ComputerExport
+from nora.domain.computer_rooms import open_work, work_rooms
 from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message
 from nora.domain.managed import SourceObservation, check_unavailable, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.presence import WireState
 from nora.domain.resource_registry import unit_address
+from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import serve_every_unit
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -82,6 +86,10 @@ FILES: dict[str, dict[str, Any]] = {
     }.items()}
 
 
+#: The files of Nora's computer, by title: the room she sent each in.
+MADE = {"made-in-friends": ROOM, "made-in-games": GAMES, "made-in-alices-chat": (PORTAL, ALICE)}
+
+
 def _item(name: str) -> str:
     """What a message is registered under."""
     return f"item:{sha256(name.encode()).hexdigest()}"
@@ -104,6 +112,7 @@ AS_IT_IS: dict[str, frozenset[str]] = {
     **_where(alice=ALL, bob=ALL, carol=ALL),
     "place of the unit": ALL, "place of the circle": ALL, "song": ALL,
     "people of friends": ALL, "people of games": OF_GAMES,
+    "made-in-friends": ALL, "made-in-games": OF_GAMES, "made-in-alices-chat": frozenset({ALICE}),
 }
 
 
@@ -208,6 +217,10 @@ class Shown:
             current_circles=self.current_circles,
             location_unit=lambda *room: self.world.loc_units.get(room)).reads
 
+    def made(self) -> ExportReads:
+        return ExportReads(store=SqlComputerExportStore(self.world.engine), clearances=self.pages,
+                           primary_room=lambda _platform, room: room)
+
     def reach(self) -> PeopleInReach:
         return PeopleInReach(
             topology=self.world.topology, authority=self.world.authority,
@@ -226,6 +239,7 @@ class Shown:
         shown |= {f"where {one.person_id} is" for one in _whole(here) if one.position}
         shown |= {f"where {one.person.person_id} was" for one in _whole(await reads.stays(
             who, since=hour(0), until=hour(24), person=None, cursor=None, limit=50))}
+        shown |= {one.export.title for one in _whole(await self.made().list_exports(who))}
         shown |= {one.name for one in _whole(await self.saved().list(who, cursor=None, limit=50))}
         async with self.world.engine.connect() as conn:
             song = str(await conn.scalar(sa.text("SELECT id FROM music_songs")))
@@ -263,6 +277,9 @@ class Shown:
             clearance=clearance, circles=circles, presence=self.world.presence, unit=UNIT) or ()}
         if clearance.permits(None, origin=None, source="presence_places"):
             told |= {"place of the unit"}
+        work = open_work(clearance, own="", unit="")
+        told |= {title for title, (platform, room) in MADE.items() if work is not None
+                 and work.permits(work_rooms(platform, room, "tag"), source="computer_exports")}
         told |= {"song"} if UNIT in await access.member_units(who) else set()
         return told | {f"people of {name}" for name, room in (("friends", F), ("games", G))
                        if room in clearance.rooms}
@@ -307,6 +324,12 @@ async def shown(clean_pg_url: str) -> AsyncIterator[Shown]:
         await SqlPlaceStore(engine).save(ALICE, PlaceAsk(
             id=str(uuid4()), kind="save_place", unit=UNIT, name="place of the unit",
             lat=1.0, lng=2.0))
+        for title, (platform, room) in MADE.items():
+            await SqlComputerExportStore(engine).record(ComputerExport(
+                id=uuid4(), created_at=A_MOMENT_AGO, platform=platform, conversation_id=room,
+                scope="fixture", path="out/f", destination="chat", sha256="0" * 64, size_bytes=9,
+                media_type="application/pdf", title=title, tag_id="fixture", operation_id=uuid4(),
+                blob_key="0" * 64))
         await world.place(ALICE, label="place of the circle", saved_in="c1", saved_id="p1")
         await music_wire.SqlMusicStore(engine).remember(
             UNIT, [FoundTrack("fixture-at", "Fixture song", None, 200)])
@@ -328,14 +351,16 @@ async def test_each_page_and_the_private_chat_give_one_answer(shown: Shown) -> N
 
 async def _joins(shown: Shown) -> dict[str, frozenset[str]]:
     await _put(shown, GAMES, *PEOPLE)
-    return {**_files("sent-in-games", ALL), **_files("sent-in-friends-from-games", ALL),
+    return {"made-in-games": ALL, **_files("sent-in-games", ALL),
+            **_files("sent-in-friends-from-games", ALL),
             "people of games": ALL}
 
 
 async def _leaves(shown: Shown) -> dict[str, frozenset[str]]:
     await _put(shown, ROOM, ALICE, BOB)
     return {
-        **_files("sent-in-friends", OF_GAMES), "people of friends": OF_GAMES,
+        **_files("sent-in-friends", OF_GAMES), "made-in-friends": OF_GAMES,
+        "people of friends": OF_GAMES,
         **_where(alice=OF_GAMES, bob=OF_GAMES, carol={CAROL}),
         "place of the unit": OF_GAMES, "song": OF_GAMES}
 
@@ -388,6 +413,7 @@ async def _read(shown: Shown, who: str) -> dict[str, str]:
         "days": (await pages.days.stays(who, since=hour(0), until=hour(24), person=None,
                                         cursor=None, limit=50)).outcome,
         "places": (await shown.saved().list(who, cursor=None, limit=50)).outcome,
+        "exports": (await shown.made().list_exports(who)).outcome,
         "music": (await shown.music().list(who, UNIT)).outcome,
         "people": ReadOutcome.UNAVAILABLE if seen is None else ReadOutcome.OK}
 

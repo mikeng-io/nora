@@ -406,12 +406,11 @@ def public_routes(
             store=documents, bindings=bindings, readers=document_readers,
             room_label=room_label, primary_room=primary_room))
     if exports is not None:
-        if topology is None or authority is None:
-            raise ValueError("exports, topology and authority must be provided together")
+        if own_clearances is None:
+            raise ValueError("exports and own_clearances must be provided together")
         routes.append(computer_exports_route(
             store=exports, room_label=room_label, primary_room=primary_room,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority)))
+            clearances=own_clearances))
     if presence is not None or presence_circles is not None:
         if presence is None or presence_circles is None or own_clearances is None:
             raise ValueError(

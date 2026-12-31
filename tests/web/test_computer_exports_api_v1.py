@@ -258,6 +258,21 @@ async def test_bytes_are_typed_again_and_only_media_displays(
     assert response.headers["Cache-Control"] == "private, no-store"
 
 
+async def test_a_room_lost_while_the_list_is_read_has_no_file_on_it(aiohttp_client: Any) -> None:
+    files, grants = _Files(), FakeGrantStore()
+    await files.add(PDF, title="ours")
+    client, read = await _world(aiohttp_client, files, grant_store=grants), files.store.page_shared
+    assert [e["title"] for e in (await _payload(client, LIST))["items"]] == ["ours"]
+
+    async def then_lost(**asked: Any) -> Any:
+        rows = await read(**asked)
+        grants._statements = frozenset(s for s in grants._statements if s.resource != ADDR_A)
+        return rows
+
+    files.store.page_shared = then_lost  # type: ignore[method-assign]
+    assert (await _payload(client, LIST))["items"] == []
+
+
 async def test_wrong_hashes_pages_and_keeps_are_never_served(aiohttp_client: Any) -> None:
     files = _Files()
     sent = await files.add(PDF)

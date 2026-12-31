@@ -1,19 +1,21 @@
 """Read use cases for what the computer made: the `documents` `exports` collection and its bytes.
 
-A private keep is in no room's list, so no read here can name one. Access is asked before a
-read and again before anything is released."""
+A file is somebody's to see where their own clearance opens the room it was sent in, which is all
+its record keeps of where it is from. A private keep is in no room's list, so no read here can name
+one. The clearance is asked for before a read and again before anything is released."""
 
 from __future__ import annotations
 
 import asyncio
 import logging
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TypeVar
 from uuid import UUID
 
+from nora.agent.own_pages import OwnClearances
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
     InvalidCursorError,
@@ -27,6 +29,7 @@ from nora.domain.api import (
     encode_cursor,
 )
 from nora.domain.blobs import PIECE_BYTES, CheckedBlob, CheckedBlobs
+from nora.domain.clearance import Clearance
 from nora.domain.computer_exports import (
     ComputerExport,
     ComputerExportStore,
@@ -37,7 +40,7 @@ from nora.domain.computer_exports import (
     sniff_export_type,
 )
 from nora.domain.documents import RoomKey
-from nora.domain.managed import CheckResult
+from nora.domain.lineage import PORTAL, room_ref, split_room
 from nora.domain.values import now_utc
 
 log = logging.getLogger("nora.computer.exports")
@@ -56,7 +59,7 @@ LONGEST_TYPE_WAIT = 10.0
 
 RoomLabel = Callable[[str, str], str]
 PrimaryRoom = Callable[[str, str], str]
-NamedRooms = Callable[[str], Awaitable[frozenset[RoomKey] | CheckResult]]
+_SOURCE = "computer_exports"
 
 
 @dataclass(frozen=True)
@@ -163,21 +166,36 @@ class _Unsettled(Exception):  # noqa: N818 — becomes the `unavailable` answer
     """Access or the bytes could not be checked, or changed so that this read is incomplete."""
 
 
+@dataclass(frozen=True)
+class _Open:
+    """What the viewer's clearance opens: the rooms a store searches within, or one of them."""
+
+    clearances: Mapping[str, Clearance]
+    rooms: frozenset[RoomKey]
+
+    def permits(self, export: ComputerExport) -> bool:
+        """The guard on a file that was found."""
+        room = _room_of(export)
+        return room in self.rooms and any(clearance.permits(
+            (), origin=room_ref(*room), source=_SOURCE, record=str(export.id))
+            for clearance in self.clearances.values())
+
+
 class ExportReads:
-    """Read the export store for the rooms that name the viewer on this request."""
+    """Read the export store within the viewer's own clearance on this request."""
 
     def __init__(
         self,
         *,
         store: ComputerExportStore,
-        named_rooms: NamedRooms,
+        clearances: OwnClearances,
         blobs: CheckedBlobs | None = None,
         room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
         clock: Callable[[], datetime] = now_utc,
     ) -> None:
         self._store = store
-        self._named_rooms = named_rooms
+        self._clearances = clearances
         self._blobs = blobs
         self._room_label = room_label
         self._primary_room = primary_room
@@ -185,20 +203,21 @@ class ExportReads:
         self._types: OrderedDict[tuple[str, str], str | None] = OrderedDict()
         self._typing = asyncio.Lock()
 
-    async def _rooms(self, viewer: str, room: str | None = None) -> frozenset[RoomKey]:
-        """The rooms that name the viewer now, or those of them whose opaque id is `room`."""
-        result = await self._named_rooms(viewer)
-        if isinstance(result, CheckResult):
-            raise _Unsettled
+    async def _open(self, viewer: str, room: str | None = None) -> _Open:
+        """What is open to the viewer now, or of it the group whose opaque id is `room`."""
+        clearances = await self._clearances(viewer)
+        rooms = frozenset((platform, address) for held in clearances.values()
+                          for platform, address in map(split_room, held.rooms)
+                          if platform is not None)
         if room is None:
-            return result
+            return _Open(clearances, rooms)
         if self._primary_room is None:
             raise _Unsettled
-        chosen = frozenset(
-            key for key in result if NamedRoom.of(key, None, self._primary_room).id == room)
+        chosen = frozenset(key for key in rooms if key[0] != PORTAL
+                           and NamedRoom.of(key, None, self._primary_room).id == room)
         if not chosen:
             raise _NotVisible
-        return chosen
+        return _Open(clearances, chosen)
 
     async def _answer(self, source: str, work: Callable[[], Awaitable[T]]) -> Read[T]:
         """Run one read and answer it: anything that could not be settled is `unavailable`."""
@@ -232,21 +251,21 @@ class ExportReads:
 
     async def _opened(
         self, viewer: str, ref: str, load: Callable[[ComputerExport], Awaitable[T | None]],
-    ) -> tuple[T, ComputerExport, frozenset[RoomKey]]:
+    ) -> tuple[T, ComputerExport]:
         """Load from one export the viewer may read, asking for access again before release."""
-        before = await self._rooms(viewer)
-        found = await self._find(ref, before)
-        loaded = await load(found) if found is not None else None
-        after = await self._rooms(viewer)
-        if found is None and not after <= before:
+        before = await self._open(viewer)
+        found = await self._find(ref, before.rooms)
+        loaded = await load(found) if found is not None and before.permits(found) else None
+        after = await self._open(viewer)
+        if found is None and not after.rooms <= before.rooms:
             raise _Unsettled
-        if found is None or loaded is None or _room_of(found) not in after:
+        if found is None or loaded is None or not after.permits(found):
             raise _NotVisible
-        return loaded, found, after
+        return loaded, found
 
-    def _view(self, export: ComputerExport, rooms: frozenset[RoomKey]) -> ExportView:
+    def _view(self, export: ComputerExport) -> ExportView:
         room = _room_of(export)
-        if room not in rooms:
+        if room[0] == PORTAL:  # Their own chat, which is no room in any list.
             return ExportView(export, None)
         return ExportView(export, NamedRoom.of(room, self._room_label, self._primary_room))
 
@@ -257,23 +276,23 @@ class ExportReads:
         place = _decode_place(cursor) if cursor is not None else None
 
         async def _work() -> Page[ExportView]:
-            before = await self._rooms(viewer, room)
+            before = await self._open(viewer, room)
             as_of = place.as_of if place else self._clock()
             rows = await self._store.page_shared(
-                rooms=before, limit=limit + 1, as_of=as_of,
+                rooms=before.rooms, limit=limit + 1, as_of=as_of,
                 after=(place.created_at, place.export_id) if place else None,
             )
             page, has_more = rows[:limit], len(rows) > limit
-            rooms = await self._rooms(viewer, room)
-            kept = tuple(e for e in page if _room_of(e) in rooms)
+            now = await self._open(viewer, room)
+            kept = tuple(e for e in page if now.permits(e))
             # The cursor names the page's last row; it may only name a row this answer releases.
-            if not rooms <= before or (has_more and (not kept or kept[-1] != page[-1])):
+            if not now.rooms <= before.rooms or (has_more and (not kept or kept[-1] != page[-1])):
                 raise _Unsettled
             next_cursor = None
             if has_more:
                 next_cursor = _encode_place(_Cursor(as_of, page[-1].created_at, page[-1].id))
             return Page(
-                items=tuple(self._view(e, rooms) for e in kept),
+                items=tuple(self._view(e) for e in kept),
                 order="created_at desc,id",
                 next_cursor=next_cursor,
             )
@@ -285,8 +304,7 @@ class ExportReads:
             return found
 
         async def _work() -> ExportView:
-            _, found, rooms = await self._opened(viewer, ref, _whole)
-            return self._view(found, rooms)
+            return self._view((await self._opened(viewer, ref, _whole))[1])
 
         return await self._answer(_EXPORTS_SOURCE, _work)
 

@@ -2422,7 +2422,7 @@
     "type": "object"
    },
    "ExportItem": {
-    "description": "One file Nora sent in a room. Never the room's chat id or the workspace path.",
+    "description": "One file Nora sent in a room, or in the caller's own chat, where `room` is null. Never the\nroom's chat id or the workspace path.",
     "properties": {
      "created_at": {
       "format": "date-time",
