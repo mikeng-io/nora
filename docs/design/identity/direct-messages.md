@@ -115,7 +115,10 @@ one path to speak.
 - **`direct` is asked again when it is due and just before the words go.** A no ends that delivery
   unsaid, with the reason recorded, and one that repeats goes on with its next time. An answer that
   cannot be read is tried again like any planned delivery that failed.
-- **Nora is told, as she plans it, that it comes in this room alone**, so she promises no other.
+- **A plan made here that names another room is refused.** It would arrive here and nowhere else, so
+  Nora learns it before she promises it and offers what can be done at once. The room counts by its
+  reference, never by the words about it. What waits until it comes up, and a matter of another room
+  that is changed from here, may name one.
 - **What the holder takes back does not come.**
 - What she says is a line of the room, sealed like every other.
 

@@ -71,6 +71,7 @@ from nora.memory.domain.asked_change import (
     changed_row,
     from_elsewhere,
     keeps_scope,
+    names_another_chat,
     unasked_in_private,
 )
 from nora.memory.domain.conditions import (
@@ -407,7 +408,7 @@ class AdmissionService:
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
-                unknown_people=unknown, repeats=repeats, room=choice.row.origin_room)
+                unknown_people=unknown, repeats=repeats)
             related = tuple(Stored(t.row.id, t.base.id if t.base else None) for t in choice.topics)
             if not write:
                 if isinstance(data, CreateClaim) and data.part == "grade":
@@ -540,6 +541,8 @@ class AdmissionService:
                     return Refusal("unresolved_room", "trigger.value.room")
                 trigger = {**trigger, "value": event}
                 data = replace(data, trigger=trigger)
+            if elsewhere := names_another_chat(data, rows.get(changed_row(proposal)), context):
+                return elsewhere
             proposal = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:
             choice = decide_admission(

@@ -11,7 +11,6 @@ from zoneinfo import ZoneInfo
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
-from nora.domain.lineage import PORTAL, split_room
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
@@ -59,9 +58,8 @@ _ENTRY_NOTES = {
     "commit_uncertain": "Read back the intention before retrying.",
 }
 
-#: What is planned in a private chat, told as it is planned, so that no other room is promised.
-_ONLY_HERE = (" It arrives in this private chat and nowhere else: if they asked for another chat, "
-              "tell them now that from here you cannot write there later.")
+#: What Nora can do at once for another chat, where this turn has the tool.
+_DRAFT_NOW = " draft_create prepares words for that chat now, and they go out once approved."
 
 _REFUSALS = {
     "same_matter": "An open matter that looks like this one is held already. Revise it, or say "
@@ -74,6 +72,10 @@ _REFUSALS = {
         "change it.",
     "not_asked_here": "You write first in a private chat only for what its person asked you in "
         "that chat. Keep it for when it comes up.",
+    "names_another_chat": "What you plan here arrives in this private chat only, and this names "
+        "another chat. If it is to be written there, do not plan it: tell the person now that you "
+        "cannot, and offer what you can do now. If it is a reminder for this person themselves, "
+        "state it again without the room.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
@@ -224,6 +226,9 @@ def _make_graph_commit(deps):
     events = takes_events(admission)
     commits = operation_list(_EventOperationInput if events else _OperationInput)
     parse = partial(_parse_commit, events=events)
+    relay = getattr(deps, "relay", None)
+    drafts = (relay is not None and relay.drafts is not None and not deps.relay_turn
+              and (deps.grant is None or "draft_create" in deps.grant))
 
     async def graph_commit(
         operations: commits,
@@ -252,7 +257,8 @@ def _make_graph_commit(deps):
 
         Args:
             operations: Intention operations in order. Content says what you intend and
-                why. A person's awaited answer is the closing_evidence. Asked on portal to
+                why. A person's awaited answer is the closing_evidence. A message planned on
+                portal arrives there only: never plan one for another chat. Asked on portal to
                 change a group's matter, cite that message and state the matter as it now
                 stands, without why or what else was said. owner is who does it, owed_to who
                 it is for: nora, an identity ID or a shown person's entity handle or full ID.
@@ -301,6 +307,9 @@ def _make_graph_commit(deps):
             operations, admission, metrics, "graph_commit", parse,
             now=getattr(deps, "now_fn", None), weekday=True,
         )
+        for entry in result["operations"] if drafts else ():
+            if entry.get("reason") == "names_another_chat":
+                entry["note"] += _DRAFT_NOW
         if note_text is not None and any(
             isinstance(op, dict) and op.get("op") in ("revise", "close", "drop")
             and entry.get("status") == "admitted"
@@ -461,8 +470,6 @@ async def submit_operations(
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
             result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
-            if _said_in_private(entry, outcome.room):
-                result["note"] += _ONLY_HERE
             result["note"] += repeats_note(outcome.repeats)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
@@ -498,12 +505,6 @@ async def submit_operations(
             "note": ("Use the operation results to repair what is left." if asks
                      else "Nothing is left to repair." if "unneeded" in statuses
                      else "All operations were admitted.")}
-
-
-def _said_in_private(entry: Proposal, room: str | None) -> bool:
-    data = fields(entry)
-    return (isinstance(data, CreateIntention) and data.delivery_mode == "choose_moment"
-            and room is not None and split_room(room)[0] == PORTAL)
 
 
 def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:

@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -48,6 +49,7 @@ from nora.testing.query_embedder import FakeQueryEmbedder
 from tests.fakes import SinkSender
 from tests.integration.portal_world import GROUP, PERSON, UNIT, Echo, portal_lines
 from tests.integration.test_portal_turn_writes import (
+    HALL,
     MINE,
     SOON,
     Acts,
@@ -123,7 +125,7 @@ class Fire:
 async def asked(web: Web, **fields: Any) -> str:
     """Ada asks for the reminder in the web app; the plan's id."""
     _, (answer,) = await web.say("Fixture remind me to call the dentist", Acts(_commit(
-        "open", PLAN, **{"delivery": "choose_moment", "trigger": AT, **fields})))
+        "open", **{"content": PLAN, "delivery": "choose_moment", "trigger": AT, **fields})))
     assert answer["status"] == "ok", answer
     return answer["operations"][0]["id"]
 
@@ -135,7 +137,6 @@ async def direct(web: Web, effect: Effect | None) -> None:
     authority = web.access._authority
     changed = {"add": (denied,)} if effect is Effect.DENY else {"release": (denied,)}
     await authority._statements.change(operation_id=f"op-direct-{effect}", **changed)
-    await authority.publish()
 
 
 async def test_it_arrives_there_when_it_is_due_once_and_no_group_is_told(web):
@@ -302,16 +303,6 @@ async def test_a_second_try_after_it_was_said_says_nothing(web):
     assert fire.model.invocations == 1
 
 
-async def test_a_group_asked_for_from_a_private_chat_is_refused(web):
-    group = room_handle(f"signal:{GROUP}")
-    _, (answer,) = await web.say("Fixture tell the group tomorrow", Acts(_commit(
-        "open", PLAN, rooms=[group], delivery="choose_moment", trigger=AT)))
-
-    assert _refusal(answer)[0] == "scope_widening"
-    assert await web.matters() == {}
-    assert await Fire(web, Speaks()).look() == []
-
-
 async def test_it_follows_its_person_when_two_identities_became_one(web):
     await asked(web)
     bindings, now = web.access._bindings, "fixture-person-linked"
@@ -321,7 +312,6 @@ async def test_it_follows_its_person_when_two_identities_became_one(web):
     authority = web.access._authority
     await authority._statements.change(operation_id="op-linked", add=(Statement(
         Identity(now), Action.DIRECT, unit_address(UNIT), Effect.ALLOW, authored()),))
-    await authority.publish()
     web.world.access = lambda: web.access  # her line's owner, by the same people
 
     await Fire(web, Speaks()).look()
@@ -343,30 +333,74 @@ async def test_what_a_picture_in_the_chat_showed_is_told_to_the_pass(web):
     assert "call the dentist [a fixture letter]" in fire.model.shown[0]["prompt"]
 
 
-ONLY_HERE = "arrives in this private chat and nowhere else"
+THERE, HERE = room_handle(f"signal:{GROUP}"), room_handle(MINE)
+ANSWERED = {"form": "identity_event", "value": {
+    "identity_id": PERSON, "platform": "signal", "room": THERE}}
 
 
-async def test_nora_reads_as_she_plans_it_that_it_comes_in_this_chat_alone(web):
-    """Asked for a group, it knows before it answers that it cannot write there later."""
-    _, (opened,) = await web.say("Fixture tell the dinner group at six", Acts(_commit(
-        "open", "Tell the fixture group", delivery="choose_moment", trigger=AT)))
-    plan = opened["operations"][0]
-    _, (_, moved) = await web.say("Fixture make it later", Acts(
-        ("graph_read", {"id": plan["id"]}), _commit(
-            "revise", "Tell the group", base=plan["id"], delivery="choose_moment", trigger=AT)))
-    _, (unsent,) = await web.say("Fixture I may move house", Acts(
-        _commit("open", "Ask how it went")))
+@pytest.mark.parametrize("named", [
+    {"content": f"Tell the dinner group ({THERE}) about the table"},
+    {"drop_when": {"form": "untyped", "value": f"Somebody said it in {THERE}"}},
+    {"condition": {"form": "untyped", "value": f"It is said in {THERE}"}},
+    {"condition": ANSWERED},
+    {"rooms": [THERE]},
+])
+@pytest.mark.parametrize("drafts", [True, False])
+async def test_a_plan_from_here_that_names_another_chat_is_refused(web, named, drafts):
+    """What is planned here never comes there, so Nora learns it before she promises it."""
+    if drafts:
+        web.tools["relay"] = SimpleNamespace(drafts=object())
+    fields = {"content": PLAN, "delivery": "choose_moment", "trigger": AT, **named}
+    _, (answer,) = await web.say(
+        "Fixture tell the dinner group at six", Acts(_commit("open", **fields)))
 
-    assert ONLY_HERE in plan["note"] and "cannot write there later" in plan["note"]
-    assert ONLY_HERE in moved["operations"][0]["note"]
-    assert ONLY_HERE not in unsent["operations"][0]["note"]
+    reason, note = _refusal(answer)
+    assert reason == "names_another_chat"
+    assert "arrives in this private chat only" in note
+    assert "do not plan it" in note and "without the room" in note
+    assert ("draft_create" in note) is drafts
+    assert await web.matters() == {}
 
 
-async def test_a_groups_own_reminder_moved_from_here_is_not_said_to_come_here(web):
-    key = await _matter(web, GROUP, delivery_mode="choose_moment", trigger=PARSED)
+async def test_a_reminder_of_what_a_group_said_is_planned_without_naming_its_chat(web):
+    await asked(web, content="Remind them what the dinner group agreed")
+    assert await Fire(web, Speaks()).look() == [REMINDER]
 
+
+async def test_a_plan_from_here_may_name_this_chat(web):
+    await asked(web, content=f"Remind them in {HERE} to call the fixture dentist")
+    assert await Fire(web, Speaks()).look() == [REMINDER]
+
+
+async def test_a_plan_changed_to_name_another_chat_is_refused(web):
+    plan = await asked(web)
+    _, (_, answer) = await web.say("Fixture tell the group instead", Acts(
+        ("graph_read", {"id": plan}), _commit(
+            "revise", f"Tell {THERE} to call", base=plan, delivery="choose_moment",
+            trigger=AT)))
+
+    assert _refusal(answer)[0] == "names_another_chat"
+    assert (await web.matters())[plan]["state"] == "open"
+
+
+async def test_what_waits_until_it_comes_up_here_may_name_another_chat(web):
+    """It promises no message."""
+    _, (answer,) = await web.say("Fixture I asked the group", Acts(_commit(
+        "open", f"Ask what {THERE} answered")))
+    assert answer["status"] == "ok", answer
+
+
+async def test_a_groups_own_plan_may_name_another_chat(web):
+    """Moved from here it stays the group's, and one the group asks for is as before."""
+    other = room_handle(f"signal:{HALL}")
+    words = f"Tell them what {other} decided"
+    key = await _matter(web, GROUP, delivery_mode="choose_moment", trigger=PARSED, content=words)
     _, (_, moved) = await web.say("Fixture move it", Acts(("graph_read", {"id": key}), _commit(
-        "revise", base=key, delivery="choose_moment", trigger=AT)))
-
+        "revise", words, base=key, delivery="choose_moment", trigger=AT)))
     assert moved["status"] == "ok", moved
-    assert ONLY_HERE not in moved["operations"][0]["note"]
+
+    context, line = _pass("called", f"signal:{GROUP}"), f"line:{GROUP}"
+    own = parse_intention_operation(_operation(
+        "open", words, delivery="choose_moment", trigger=PARSED, citations=[line]), context)
+    (outcome,) = (await web.admission().admit((own,), context, {line})).outcomes
+    assert not isinstance(outcome, Refusal), outcome

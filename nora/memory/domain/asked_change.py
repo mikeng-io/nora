@@ -4,14 +4,18 @@ at a later time (docs/design/identity/direct-messages.md «When Nora writes firs
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+import re
+from collections.abc import Iterator, Mapping
 from dataclasses import replace
 
 from nora.domain.graph_registration import source_lineage
+from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, ROW, Lineage, message, split_room
+from nora.domain.rollup import room_key
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     AddEdge,
+    Condition,
     MergeEntities,
     PassContext,
     Proposal,
@@ -64,6 +68,37 @@ def keeps_scope(row: RowFacts, base: RowFacts) -> bool:
     ).union(Lineage.of({ROW: (message(base.origin_room),)}))
     return (row.origin_room == base.origin_room and row.exposure == base.exposure
             and held.union(row.lineage) == held)
+
+
+def _rooms_in(value: object) -> Iterator[str]:
+    """The handle of every room `value` names, by its handle or as a condition holds it."""
+    if isinstance(value, str):
+        yield from re.findall(r"\broom:[0-9a-f]{12}\b", value)
+    elif isinstance(value, Condition):
+        yield from _rooms_in(value.value)
+    elif isinstance(value, Mapping):
+        if isinstance(value.get("platform"), str) and isinstance(value.get("room"), str):
+            yield room_handle(room_key(value["platform"], value["room"]))
+        else:
+            yield from _rooms_in(tuple(value.values()))
+    elif isinstance(value, (tuple, list)):
+        for inner in value:
+            yield from _rooms_in(inner)
+
+
+def names_another_chat(
+    data: ProposalFields, base: RowFacts | None, context: PassContext,
+) -> Refusal | None:
+    """A message planned in a portal room comes there alone, so a plan that names another chat
+    would promise what never happens. A matter of another room, changed from here, stays there."""
+    here = context.portal_room
+    if (here is None or context.occasion != "called" or from_elsewhere(base, context)
+            or getattr(data, "delivery_mode", None) != "choose_moment"):
+        return None
+    for field in ("rooms", "content", "condition", "drop_when"):
+        if any(room != room_handle(here) for room in _rooms_in(getattr(data, field))):
+            return Refusal("names_another_chat", field)
+    return None
 
 
 def unasked_in_private(

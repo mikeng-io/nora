@@ -45,8 +45,6 @@ class Stored:
     trigger: object = field(default=None, compare=False)
     #: What code changed in the proposal, by the ID or field it changed, and what it did with it.
     put_right: tuple[tuple[str, str], ...] = field(default=(), compare=False)
-    #: Where it belongs, and what is planned to be said is said.
-    room: str | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, slots=True)
