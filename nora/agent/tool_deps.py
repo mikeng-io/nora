@@ -33,7 +33,7 @@ from nora.agent.toolkit.files import (
 )
 from nora.agent.toolkit.results import _record_media
 from nora.agent.toolkit.rooms import _known_names
-from nora.domain.clearance import Clearance
+from nora.domain.clearance import Clearance, people_of
 from nora.domain.computer_events import COGNITION_ADAPTOR, DREAMER_ACTOR_PREFIX
 from nora.domain.external_files import (
     NOT_ACCEPTED,
@@ -298,13 +298,10 @@ class ToolDeps:
             return None
         target, clearance = found
         unit = target.room.unit if target.room is not None else ""
-        # Whom its rooms name, and never whoever an open room lets in.
-        known = {
-            target.canonical(person) for room in target.rooms if room.unit == unit
-            for person in (room.present if room.persons is None and room.unnamed
-                           else room.persons) or ()
-        }
-        open_ = {person for person in known if clearance.permits(
+        # Who asks for themselves alone may be in none of its groups.
+        asked = people_of(target, unit) | {
+            person for person in (clearance.oneself,) if person is not None}
+        open_ = {person for person in asked if clearance.permits(
             [LineageEntry(kind, person).to_json()], origin=None, source="")}
         access = self._identities
         if access is None:

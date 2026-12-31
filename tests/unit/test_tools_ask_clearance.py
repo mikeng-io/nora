@@ -256,6 +256,12 @@ async def test_a_room_that_is_closed_reads_as_one_that_is_not_there() -> None:
         assert await world.ask(place, "transcript_read", room=GAMES) == nowhere
 
 
+async def test_the_busiest_room_is_said_to_be_so_only_of_those_that_are_open() -> None:
+    world, uncounted = Tools(), "A room listed without its activity is not counted"
+    assert uncounted in (await world.ask(FRIENDS, "room_list"))["note"]
+    assert uncounted not in (await world.ask(GAMES, "room_list"))["note"]
+
+
 async def test_a_line_about_somebody_from_before_they_joined_is_closed_to_them(
     monkeypatch,
 ) -> None:

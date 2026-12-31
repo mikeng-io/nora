@@ -154,6 +154,11 @@ def _groups(target: RenderRoom, unit: str) -> tuple[RoomFacts, ...]:
     return tuple(room for room in target.rooms if room.unit == unit and room.platform != PORTAL)
 
 
+def people_of(target: RenderRoom, unit: str) -> frozenset[str]:
+    """The people of a unit: whom its groups name, and never whoever an open one lets in."""
+    return frozenset[str]().union(*(_known(room, target) for room in _groups(target, unit)))
+
+
 def _references(rooms: Iterable[RoomFacts]) -> frozenset[str]:
     return frozenset(reference for room in rooms for reference in room.references)
 
@@ -215,10 +220,9 @@ def for_room(target: RenderRoom) -> Clearance:
     open_: tuple[RoomFacts, ...] = (here,)
     if here.persons is not None and live is not None and live.everybody_known:
         readers |= frozenset(map(target.canonical, live.person_ids))
-        held = [(room, _known(room, target)) for room in groups]
-        open_ += tuple(room for room, people in held
-                       if readers <= people and not room.references & here.references)
-        unit = readers <= frozenset[str]().union(*(people for _, people in held))
+        open_ += tuple(room for room in groups if readers <= _known(room, target)
+                       and not room.references & here.references)
+        unit = readers <= people_of(target, here.unit)
     tells = open_ if here.location and _counted(target, here) else ()
     located = _told(target, tells)
     told_here = bool(located) and any(

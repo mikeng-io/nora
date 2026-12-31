@@ -144,10 +144,11 @@ def _busiest_sentence(listed: Sequence[Mapping[str, object]]) -> str:
 
 
 _AMBIGUOUS_PERSON = (
-    "More than one person here goes by that. Ask which one, or call again with one of could_be."
+    "More than one person known here goes by that. Ask which one, or call again with one of "
+    "could_be."
 )
 
-_AMBIGUOUS_ASK = "More than one person here goes by that. Ask which one."
+_AMBIGUOUS_ASK = "More than one person known here goes by that. Ask which one."
 
 
 def _ambiguous_person(

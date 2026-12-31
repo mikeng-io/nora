@@ -122,7 +122,7 @@ def _activity_tools(deps):
             return result
 
         unavailable = {"status": "unavailable", "note": "Activity could not be checked."}
-        missing = {"status": "nothing_found", "note": "No matching member here."}
+        missing = {"status": "nothing_found", "note": "No matching person is known here."}
         note_beside()  # Until somebody is found, it tells nothing of anybody.
         try:
             open_ = await deps.whose_is_open(PLAY)
