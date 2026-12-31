@@ -292,5 +292,6 @@ authorises. An unreachable authority is unavailable, never an implicit grant.
 What Nora holds changes in one transaction: people, accounts, member lists, statements, the tree and suspension together,
 or none of them. The sign-in service and the issuer are not in it. What they have to do, such as ending a session
 that an unlinked account opened, is written down in that transaction as owed, and tried until it is read back. Nothing
-waits for it: every door already goes by Nora's record, which refuses. Only [letting somebody in
-again](identity.md#lifecycle) waits, because from then on that record refuses no more.
+waits for it: every door already goes by Nora's record, which refuses. Two things wait until the sign-in service
+answers. [Letting somebody in again](identity.md#lifecycle) does, because from then on that record refuses no more. An
+approved [link](linking.md) does, because both people are on hold from its first step to its last.
