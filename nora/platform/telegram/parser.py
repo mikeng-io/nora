@@ -164,7 +164,9 @@ def _typed(message: dict[str, Any]) -> bool:
     return (bool(str(message.get("text") or "").strip())
             and isinstance(user, dict) and user.get("is_bot") is False
             and not any(key in message for key in (
-                "forward_origin", "is_automatic_forward", "sender_chat", "via_bot")))
+                "forward_origin", "is_automatic_forward", "sender_chat", "via_bot"))
+            # Words that carry a link do not show its address, which may be a file's.
+            and all(part.get("type") != "text_link" for part in message.get("entities") or ()))
 
 
 def _refusal(message: dict[str, Any]) -> PassReason | None:

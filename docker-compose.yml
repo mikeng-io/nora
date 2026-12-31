@@ -784,8 +784,9 @@ services:
   #   (.env; default ./models/embedder), never downloaded by the container.
   #   The two file names are the ones `config.toml [memory.index]
   #   embedder_model` describes; a different file is a different model.
-  # - Threads capped at 4 and memory at 4g with no swap (`stt`'s reason: the
-  #   weights stay resident), so a backfill leaves the turn path its CPU.
+  # - Threads capped at 4 and no swap (`stt`'s reason: the weights stay
+  #   resident). It has the least claim to the CPU, so a backfill leaves the
+  #   turn path its share.
   # - nora reaches it on the `embedder` network, which is internal. The eval
   #   suite runs on the host, where neither `embedder` nor the container's
   #   address on an internal network answers, and docker publishes no port
@@ -841,7 +842,8 @@ services:
       - "0.0.0.0"
       - "--port"
       - "8080"
-    cpus: 1.5  # it works through a backlog for hours, and people wait for the rest of the machine
+    cpus: 4  # one for each of its threads: every question waits for its vector
+    cpu_shares: 256  # a backlog runs for hours, so it takes only what nobody else asks for
     mem_limit: 5500m  # it holds 4.5 GB while it works, 4.8 at most
     memswap_limit: 5501m
     volumes:
