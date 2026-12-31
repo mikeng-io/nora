@@ -1,7 +1,7 @@
-"""Bind bilateral approval to observed ownership and revisions. Under the gate revalidate, journal,
-hold, begin commit, consolidate bindings and statements, retire the old identity and sessions,
-publish and verify. Release only owned holds before marking committed. Incomplete steps keep
-access unavailable until replay proves agreement."""
+"""Bind bilateral approval to observed ownership and revisions. Under the gate revalidate; then
+journal, hold both, begin the request and join bindings, member lists and statements in one change.
+Ending the old identity's sessions is owed from then on. Verified, only the own holds are released
+and the request is marked committed, in one change; until then neither identity acts."""
 
 from __future__ import annotations
 
@@ -545,7 +545,7 @@ class LinkPublicationService:
         return await in_one_change(self._bindings, ended)
 
     async def reconcile(self) -> tuple[OperationRecord, ...]:
-        """Resume only recorded publish and unlink steps. Session and authority journals have
+        """Resume only recorded link and unlink steps. Session and authority journals have
         separate owners. The last step of an unlink is taken outside the lock."""
         async with self._bindings.mutation():
             finished = await self._reconcile()
@@ -609,7 +609,7 @@ class LinkPublicationService:
     ) -> Outcome:
         # PENDING with a journal: the commit attempt died before the
         # transition — rebuild the plan; drift in the recorded effect
-        # refuses instead of silently publishing a different one.
+        # refuses instead of silently making a different one.
         plan = await self._plan(link)
         if isinstance(plan, Outcome):
             if plan.status is OutcomeStatus.DENIED:

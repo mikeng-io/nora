@@ -27,7 +27,7 @@ def _file(path, lines=1):
         ([_file("nora/access.py")], {"security"}),
         ([_file("tests/unit/test_author_names.py"), _file("docs/design/auth.md")], set()),
         ([_file("nora/memory/domain/authored_output.py")], set()),
-        ([_file("nora/infra/ory/keto.py")], {"security"}),
+        ([_file("nora/infra/ory/kratos.py")], {"security"}),
         ([_file("nora/agent/security.py")], {"security"}),
         ([_file("nora/people/app/portal_access.py")], {"security"}),
         ([_file("nora/app/oauth_client.py")], {"security"}),

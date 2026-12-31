@@ -21,10 +21,12 @@ _open: ContextVar[tuple[asyncio.Task[Any] | None, AsyncEngine, AsyncConnection] 
 
 
 def _held(engine: AsyncEngine) -> AsyncConnection | None:
-    """The connection of the change that this task has open on `engine`'s database."""
+    """The connection of the change this task has open; never another engine's beside it."""
     found = _open.get()
-    if found is None or found[0] is not asyncio.current_task() or found[1] is not engine:
+    if found is None or found[0] is not asyncio.current_task():
         return None
+    if found[1] is not engine:
+        raise RuntimeError("a store of another engine cannot join the change that is open")
     return found[2]
 
 

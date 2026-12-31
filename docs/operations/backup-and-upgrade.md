@@ -22,7 +22,7 @@ the keys in the settings. Take it together, prove it, and restore it together.
 | item | where | lost without it |
 |---|---|---|
 | database `nora` | `db` (volume `db-data`) | messages, memory, people and access |
-| databases `kratos`, `keto`, `hydra` ([Ory](ory.md), when installed) | the same `db` | sign-in, permissions, connected apps |
+| databases `kratos`, `hydra` ([Ory](ory.md), when installed) | the same `db` | sign-in, connected apps |
 | databases `nora_<name>…` of [each added agent](instances.md) | the same `db` | all that agent knows, its people and their sign-in |
 | roles of the database server | the same `db`, as "globals" | a new server refuses the dumps: they name owners it does not have |
 | object store | `rustfs:/data` | every picture and file |
@@ -93,7 +93,7 @@ With scoped computers, archive each as [its guide](../../deploy/computer/README.
 
 ```bash
 databases=$(docker exec nora-db-1 psql -U nora -d postgres -XAtc \
-  "SELECT datname FROM pg_database WHERE datname IN ('nora', 'kratos', 'keto', 'hydra')
+  "SELECT datname FROM pg_database WHERE datname IN ('nora', 'kratos', 'hydra')
      OR shobj_description(oid, 'pg_database') LIKE 'nora instance %'")
 for d in $databases; do
   docker exec nora-db-1 pg_dump -U nora -d "$d" -Fc > "$BACKUP/$d.dump"
@@ -235,7 +235,7 @@ Go on only after `RESTORED`. If it refused or stopped, read [what the script doe
 
 ```bash
 stamp=$(date +%Y%m%d%H%M%S)
-for d in kratos keto hydra; do
+for d in kratos hydra; do
   if [ ! -f "$BACKUP/$d.dump" ]; then continue; fi
   there=$(docker exec nora-db-1 psql -U nora -d postgres -XAtc "SELECT count(*) FROM pg_database WHERE datname = '$d'")
   if [ "$there" = 1 ]; then
@@ -334,14 +334,14 @@ BACKUP="$HOME/backups/nora-20260101T000000Z"
 ASIDE="$HOME/backups/$NAME-$(date -u +%Y%m%dT%H%M%SZ)"
 mkdir -p "$ASIDE"
 nora instance stop "$NAME"
-for d in "$D" "${D}_kratos" "${D}_keto" "${D}_hydra"; do docker exec nora-db-1 pg_dump -U nora -d "$d" -Fc > "$ASIDE/$d.dump"; done
+for d in "$D" "${D}_kratos" "${D}_hydra"; do docker exec nora-db-1 pg_dump -U nora -d "$d" -Fc > "$ASIDE/$d.dump"; done
 cp -Rp "$RUNTIME/instances/$NAME" "$ASIDE/folder"
 ```
 
 **Its databases.** Each is emptied and filled, so it keeps its owner, its limit and who may open it.
 
 ```bash
-for d in "$D" "${D}_kratos" "${D}_keto" "${D}_hydra"; do
+for d in "$D" "${D}_kratos" "${D}_hydra"; do
   docker exec nora-db-1 psql -U nora -d "$d" -XqAtc \
     "DROP SCHEMA public CASCADE; CREATE SCHEMA public AUTHORIZATION pg_database_owner"
   docker exec -i nora-db-1 pg_restore -U nora -d "$d" --exit-on-error < "$BACKUP/$d.dump"
@@ -406,7 +406,20 @@ run `DeployStack`.
 From a release whose bridges kept everything, the bridges wait after the upgrade until you [allow their first
 clearing](bridge-operations.md#what-a-bridge-keeps-and-its-first-clearing).
 
-Six upgrades need extra care before deploying:
+Seven upgrades need extra care before deploying:
+
+- **From a release that still had Ory Keto, where a wrapper deploys:** first put this version's `komodo_deploy.py`,
+  `secret_delivery.py`, `verify-deploy.py`, `nora_host.py` and `instance/` beside each other in the wrapper's folder,
+  under the [deploy lock](../../deploy/komodo/README.md#incremental-artifacts-and-native-recreation). They take a release
+  with Keto and one without. The older ones refuse this release at `pull`, before anything is replaced, and she goes on
+  as she was. Keto's settings and secrets may stay: what is left of them is named in one line and ignored. Keep them, and
+  its database, while you may want to go back, which is to the release just before this one and no further; an agent added
+  since then cannot go back with it. Once nobody wants that, this drops the database and its login, and for an added
+  agent the same with `nora_NAME_keto`:
+
+  ```bash
+  docker exec nora-db-1 psql -U nora -d postgres -c "DROP DATABASE IF EXISTS keto" -c "DROP ROLE IF EXISTS keto"
+  ```
 
 - **With a PostgreSQL of your own that is older than 18:** upgrade the server first. The least version is **18**. On an
   older one the new release looks before it changes anything, says what it needs and does not start, and the release before
@@ -431,9 +444,8 @@ Six upgrades need extra care before deploying:
   ```
 
   With no row, deploy. Otherwise give the same on the units first, then take it back on the workspace, and count again.
-  Where you did not look, the upgrade stops before the database changed and says how many stand on which. Keto already
-  has the newer model by then, which knows no deny on a workspace. So stop Nora and the public door, and let the whole
-  release go [back](#rollback), Keto's model with it, before anybody is let in again.
+  Where you did not look, the upgrade stops before the database changed and says how many stand on which. Then stop
+  Nora and the public door, and let the whole release go [back](#rollback) before anybody is let in again.
 
   The `workspace` keys of `policy.toml` do nothing and can be taken out. A `scope` of kind `workspace` in `config.toml`
   stops Nora: write `kind = "unit"` with the key of each unit it held, or `{ kind = "instance", id = "instance" }` for

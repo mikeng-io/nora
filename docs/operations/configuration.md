@@ -172,13 +172,13 @@ not an identity-file hot reload. See the
 
 Set `[identity.managed] deploy_ory = true` to enable the installed Ory services.
 It defaults to false and can be enabled while the backend is still `file`.
-The installed URLs are `http://kratos:4434` (admin), `http://kratos:4433`
-(public), `http://keto:4466` (read) and `http://keto:4467` (write). The
+The installed URLs are `http://kratos:4434` (admin) and `http://kratos:4433`
+(public). The
 [issuer](ory.md#the-issuer) is installed with them only where `hydra_admin_url` names the host
 `hydra` exactly: `http://hydra:4445`. Which
 services can reach those listeners, the trust that rests on, and the
-authenticated-gateway path (`kratos_admin_key_env`, `keto_key_env`) are in
-[Ory](ory.md#installed-release-services). Store the two database passwords and four Kratos secrets
+authenticated-gateway path (`kratos_admin_key_env`) are in
+[Ory](ory.md#installed-release-services). Store the database password and four Kratos secrets
 in private `secret.toml` as shown in the example. Before selecting `managed`, add
 `NORA_ACCESS_READER_DB_PASSWORD`: without it the bridges'
 [access list](ory.md#the-bridges-access-list) could admit nobody, so the wrapper refuses to start

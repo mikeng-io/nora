@@ -175,8 +175,6 @@ def _services(engine, session, policy) -> ManagedServices:
     return managed_services(
         managed=ManagedOryConfig(
             kratos_admin_url="http://127.0.0.1:1",
-            keto_read_url="http://127.0.0.1:1",
-            keto_write_url="http://127.0.0.1:1",
             timeout_seconds=10.0,
         ),
         session=session,

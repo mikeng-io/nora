@@ -1,4 +1,4 @@
-"""The managed identity journey over real SQL and pinned Kratos and Keto, in one test because
+"""The managed identity journey over real SQL and pinned Kratos, in one test because
 the containers live for one: accounts register through the roster route, consent binds four of
 them, and sessions, scoped management and readable rooms then hold for the right people.
 Generated `AccountAuthentication` values stand in for provider callbacks and the recording
@@ -251,8 +251,6 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
                 managed=ManagedOryConfig(
                     kratos_admin_url=ory.kratos_admin,
                     kratos_public_url=ory.kratos_public,
-                    keto_read_url=ory.keto_read,
-                    keto_write_url=ory.keto_write,
                     timeout_seconds=15.0),
                 session=session, policy=policy, engine=engine, credentials={})
             sender = _Sender()
@@ -458,7 +456,7 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     assert decided.outcome.status is DONE, decided
     assert decided.state is LinkState.COMMITTED
 
-    # Bindings, canonical redirect, and live Keto agree.
+    # Bindings, canonical redirect and access agree.
     assert (await services.bindings.record_for(account=DISC)).person_id == survivor
     assert await services.bindings.canonical_person(loser) == survivor
     recorded = await services.statements.all_statements()
@@ -482,7 +480,7 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     # The link touched only its pair: the same-platform sibling is untouched.
     assert (await services.bindings.record_for(account=SIG_A2)).person_id == a2
     world.note("link", request_id=request_id, survivor=survivor,
-               loser=loser, readback="bindings+keto+kratos agree")
+               loser=loser, readback="bindings+access+kratos agree")
 
 
 

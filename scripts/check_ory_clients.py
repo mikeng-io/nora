@@ -9,10 +9,8 @@ from uuid import uuid4
 
 import aiohttp
 
-from nora.domain.managed import OutcomeStatus, Verdict
-from nora.domain.management import Scope, ScopeKind
+from nora.domain.managed import OutcomeStatus
 from nora.infra.ory.http import HttpStatus, request
-from nora.infra.ory.keto import KetoClient, RelationTuple
 from nora.infra.ory.kratos import KratosClient
 
 
@@ -21,19 +19,13 @@ def require(condition: bool, detail: str) -> None:
         raise AssertionError(detail)
 
 
-async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> None:
-    for url in (kratos_url, keto_read, keto_write):
-        parsed = urlsplit(url)
-        if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
-            raise ValueError("client contracts require a disposable loopback Ory stack")
+async def check_clients(kratos_url: str) -> None:
+    parsed = urlsplit(kratos_url)
+    if parsed.scheme != "http" or parsed.hostname not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("client contracts require a disposable loopback Ory stack")
     external = "generated-contract-" + uuid4().hex
-    scope = Scope(ScopeKind.ROOM, external)
-    query = RelationTuple("Room", scope.id, "view", subject_id=external)
-    grant = RelationTuple("Room", scope.id, "grant_view", subject_id=external)
-    restriction = RelationTuple("Room", scope.id, "deny_view", subject_id=external)
     async with aiohttp.ClientSession() as session:
         kratos = KratosClient(session, kratos_url)
-        keto = KetoClient(session, keto_read, keto_write)
         created, identity = await kratos.create_identity(
             external_id=external,
         )
@@ -63,38 +55,7 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
                 is OutcomeStatus.COMPLETE,
                 "revoke sessions",
             )
-            require(
-                (await keto.batch_check([query]))[0].verdict is Verdict.DENIED,
-                "check deny",
-            )
-            require(
-                (await keto.patch_tuples(inserts=[grant])).status is OutcomeStatus.COMPLETE,
-                "write tuple",
-            )
-            require(
-                (await keto.batch_check([query]))[0].verdict is Verdict.ALLOWED,
-                "check allow",
-            )
-            require(
-                (await keto.patch_tuples(inserts=[restriction])).status
-                is OutcomeStatus.COMPLETE,
-                "write tuple",
-            )
-            require(
-                (await keto.batch_check([query]))[0].verdict is Verdict.DENIED,
-                "check deny",
-            )
-            rows = await keto.all_tuples()
-            require(
-                isinstance(rows, frozenset) and {grant, restriction} <= rows,
-                "read relationships",
-            )
         finally:
-            require(
-                (await keto.patch_tuples(deletes=[restriction, grant])).status
-                is OutcomeStatus.COMPLETE,
-                "remove tuples",
-            )
             deleted = await request(
                 session,
                 "DELETE",
@@ -110,18 +71,11 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
             absent.status is OutcomeStatus.DENIED and found is None,
             "read absence",
         )
-        after = await keto.all_tuples()
-        require(
-            isinstance(after, frozenset) and grant not in after and restriction not in after,
-            "read absence",
-        )
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--kratos-url", required=True)
-    parser.add_argument("--keto-read-url", required=True)
-    parser.add_argument("--keto-write-url", required=True)
     args = parser.parse_args()
-    asyncio.run(check_clients(args.kratos_url, args.keto_read_url, args.keto_write_url))
-    print("Ory client contracts passed: identity lifecycle, strict policy and cleanup")
+    asyncio.run(check_clients(args.kratos_url))
+    print("Ory client contracts passed: identity lifecycle and cleanup")

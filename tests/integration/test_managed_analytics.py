@@ -79,8 +79,7 @@ async def _case(engine, config, tmp_path, database_url):
     config = config.model_copy(deep=True, update={
         "analytics": config.analytics.model_copy(update={"enabled": True}),
         "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
-            kratos_admin_url="http://127.0.0.1:4434", kratos_public_url="http://127.0.0.1:4433",
-            keto_read_url="http://127.0.0.1:4466", keto_write_url="http://127.0.0.1:4467")),
+            kratos_admin_url="http://127.0.0.1:4434", kratos_public_url="http://127.0.0.1:4433")),
         "identity_file": tmp_path / "absent-identity.toml",
         "policy_file": tmp_path / "policy.toml",
     })
@@ -259,8 +258,7 @@ async def test_managed_daemon_factory_uses_real_private_ory_and_a_fresh_engine(
     env = await _case(engine, example_config, tmp_path, clean_pg_url)
     await _fixes(engine, env.case.people)
     managed = ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
-        kratos_public_url=ory.kratos_public, keto_read_url=ory.keto_read,
-        keto_write_url=ory.keto_write, timeout_seconds=15)
+        kratos_public_url=ory.kratos_public, timeout_seconds=15)
     cfg = env.cfg.model_copy(update={"identity": env.cfg.identity.model_copy(
         update={"managed": managed})})
     await _forget_choice(engine, env.case.people[0])
@@ -374,31 +372,3 @@ async def test_analytics_rechecks_consent_after_the_sql_social_read(
         message_id=0, reaction_id=0, edit_id=0))
     assert source.read_count == 1
     assert not result.items and not result.observed_from
-
-
-async def test_analytics_start_while_keto_is_away_and_never_ask_it(
-    social, example_config, clean_pg_url, tmp_path, ory, aiohttp_server,
-):
-    from aiohttp import web
-
-    from nora.analytics.composition import open_rollup
-
-    _, engine = social
-    env = await _case(engine, example_config, tmp_path, clean_pg_url)
-    requests = []
-
-    async def unavailable(request):
-        requests.append(request.path)
-        return web.json_response({"error": "generated-unavailable"}, status=503)
-
-    app = web.Application()
-    app.router.add_route("*", "/{tail:.*}", unavailable)
-    server = await aiohttp_server(app)
-    managed = ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
-        kratos_public_url=ory.kratos_public, keto_read_url=str(server.make_url("/")),
-        keto_write_url=str(server.make_url("/")), timeout_seconds=15)
-    cfg = env.cfg.model_copy(update={"identity": env.cfg.identity.model_copy(
-        update={"managed": managed})})
-    async with open_rollup(cfg) as opened:
-        assert opened is not None
-    assert not requests

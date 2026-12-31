@@ -52,8 +52,7 @@ async def test_each_pass_is_made_once_and_a_failure_is_counted_without_its_text(
     app.router.add_get("/admin/identities", identities)
     kratos = str((await aiohttp_server(app)).make_url("")).rstrip("/")
     ory = ManagedOryConfig(
-        kratos_public_url=kratos, kratos_admin_url=kratos, keto_read_url=kratos,
-        keto_write_url=kratos, sign_in_providers=("discord",))
+        kratos_public_url=kratos, kratos_admin_url=kratos, sign_in_providers=("discord",))
     cfg = override_config(example_config, {
         "store.prune_enabled": True, "identity.backend": "managed", "identity.managed": ory})
     monkeypatch.setattr(work_upkeep, "notice_sender", lambda *_: SimpleNamespace(

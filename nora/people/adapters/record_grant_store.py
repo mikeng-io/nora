@@ -1,5 +1,5 @@
 """`GrantStore` over Nora's own record: the access contract, asked over the statements and
-suspensions of one moment. It keeps no answer. What is published to another store is that one's."""
+suspensions of one moment. It keeps no answer."""
 
 from __future__ import annotations
 
@@ -48,8 +48,8 @@ _UNREAD: tuple[type[Exception], ...] = (
 
 def _what_stands(asked: Collection[EffectiveQuestion]) -> sa.CompoundSelect[tuple[str | None, ...]]:
     """Under each id asked about: its statements, and a row without an action if it is suspended."""
-    # One statement of SQL, so all of it is of one moment, who somebody is now included. A link
-    # retires an id first and moves its statements after that: until then they are the survivor's.
+    # One statement of SQL, so all of it is of one moment, who somebody is now included. What an
+    # unfinished link of an earlier release left under a retired id is the survivor's.
     people = sa.func.unnest(sa.bindparam(
         "people", sorted({q.sender.id for q in asked if q.sender is not None}),
         type_=pg.ARRAY(sa.Text))).table_valued(

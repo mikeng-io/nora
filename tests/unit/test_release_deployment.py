@@ -967,7 +967,8 @@ def test_snapshot_wrapper_retains_validation_failure_and_final_stamp_boundary(
         (tmp_path / 'release-attempt.json').unlink()  # explicit operator recovery in the fake
     fault.clear()
     wrapper.apply_release(['docker', 'compose'], manifest, tmp_path, 'nora')
-    assert calls[-3:] == ['recreate', 'readback', 'stamp-readback']
+    # After it nothing but a look for what an earlier release ran of Ory.
+    assert calls[-5:] == ['recreate', 'readback', 'stamp-readback', *['ory-discovery'] * 2]
     assert json.loads((tmp_path / 'release-deploy.json').read_text()) == manifest
     assert not (tmp_path / 'release-attempt.json').exists()
 

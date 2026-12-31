@@ -1,4 +1,4 @@
-"""The installation-only admission command against real PostgreSQL, Kratos and Keto."""
+"""The installation-only admission command against real PostgreSQL and Kratos."""
 
 import aiohttp
 
@@ -69,7 +69,6 @@ def _arguments(command, identity, policy, database, endpoints):
     return [
         command, "--identity", str(identity), "--policy", str(policy),
         "--database-url", database, "--kratos-admin-url", endpoints.kratos_admin,
-        "--keto-read-url", endpoints.keto_read, "--keto-write-url", endpoints.keto_write,
     ]
 
 
@@ -122,8 +121,7 @@ async def test_initial_admission_uses_real_ory_and_retains_the_exact_source(
         async with aiohttp.ClientSession() as session:
             services = managed_services(
                 managed=ManagedOryConfig(
-                    kratos_admin_url=ory.kratos_admin, keto_read_url=ory.keto_read,
-                    keto_write_url=ory.keto_write,
+                    kratos_admin_url=ory.kratos_admin,
                 ),
                 session=session, policy=load_policy(policy), engine=engine, credentials={},
             )
@@ -202,8 +200,6 @@ async def test_admission_of_server_open_room_dm_and_admin_matches_file_answers(
             services = managed_services(
                 managed=ManagedOryConfig(
                     kratos_admin_url=ory.kratos_admin,
-                    keto_read_url=ory.keto_read,
-                    keto_write_url=ory.keto_write,
                 ),
                 session=session,
                 policy=loaded,
@@ -212,7 +208,7 @@ async def test_admission_of_server_open_room_dm_and_admin_matches_file_answers(
             )
             try:
                 # Publish once more with the discovered Discord channel present so
-                # the space grant reaches the discovered room in Keto too.
+                # the space grant reaches the discovered room too.
                 registry = await services.topology.registry()
                 questions = []
                 expected = []
@@ -276,8 +272,7 @@ async def test_a_policy_with_only_private_chats_is_imported_and_shows_each_their
         async with aiohttp.ClientSession() as session:
             services = managed_services(
                 managed=ManagedOryConfig(
-                    kratos_admin_url=ory.kratos_admin, keto_read_url=ory.keto_read,
-                    keto_write_url=ory.keto_write,
+                    kratos_admin_url=ory.kratos_admin,
                 ),
                 session=session, policy=load_policy(policy), engine=engine, credentials={},
             )

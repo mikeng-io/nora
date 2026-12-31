@@ -37,7 +37,6 @@ from nora.domain.management import (
 )
 from nora.infra.ory import KratosClient
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
-from tests.integration.managed_ory import _docker
 from tests.integration.managed_ory import ory as ory
 from tests.test_main import env as env
 
@@ -50,8 +49,7 @@ async def test_a_restarted_process_finishes_an_unlink_without_roster_collections
     values = tomllib.loads(env.read_text())
     values['identity'] = {
         'backend': 'managed',
-        'managed': {'kratos_admin_url': ory.kratos_admin,
-                    'keto_read_url': ory.keto_read, 'keto_write_url': ory.keto_write},
+        'managed': {'kratos_admin_url': ory.kratos_admin},
     }
     env.write_text(tomli_w.dumps(values))
     connection = await asyncpg.connect(clean_pg_url.replace('postgresql+asyncpg:', 'postgresql:'))
@@ -124,8 +122,7 @@ async def test_file_backend_starts_reloads_and_refuses_writes_with_ory_down(env)
     # Configured but unreachable managed listeners: file selection ignores them.
     values["identity"] = {
         "backend": "file",
-        "managed": {"kratos_admin_url": _DEAD, "keto_read_url": _DEAD,
-                    "keto_write_url": _DEAD},
+        "managed": {"kratos_admin_url": _DEAD},
     }
     env.write_text(tomli_w.dumps(values))
     policy_path = env.parent / "policy.toml"
@@ -160,42 +157,22 @@ async def test_managed_backend_refuses_to_start_when_kratos_cannot_answer(env):
     values = tomllib.loads(env.read_text())
     values["identity"] = {
         "backend": "managed",
-        "managed": {"kratos_admin_url": _DEAD, "keto_read_url": _DEAD,
-                    "keto_write_url": _DEAD},
+        "managed": {"kratos_admin_url": _DEAD},
     }
     env.write_text(tomli_w.dumps(values))
     with pytest.raises(StartupError, match="Kratos admin listener unreachable"):
         await build_app(env)
 
 
-async def test_managed_backend_starts_while_keto_cannot_answer(env, ory):
-    """Kratos answers but Keto is down: who may do what is Nora's own record."""
-    values = tomllib.loads(env.read_text())
-    values["identity"] = {
-        "backend": "managed",
-        "managed": {"kratos_admin_url": ory.kratos_admin,
-                    "keto_read_url": _DEAD, "keto_write_url": _DEAD},
-    }
-    env.write_text(tomli_w.dumps(values))
-    app = await build_app(env)
-    try:
-        assert not app.deps.managed_services.access.is_file_backend
-    finally:
-        await app.shutdown()
-
-
 async def test_a_running_managed_backend_answers_unavailable_when_its_record_is_unread(
     env, ory,
 ):
-    """Keto dropping changes no answer. When the statements themselves cannot be read, the
-    composed access facade answers `unavailable` — the permissive `persons = "*"`
-    TOML room is never consulted as a fallback."""
+    """When the statements cannot be read, the composed access facade answers
+    `unavailable` — the permissive `persons = "*"` TOML room is never consulted as a fallback."""
     values = tomllib.loads(env.read_text())
     values["identity"] = {
         "backend": "managed",
-        "managed": {"kratos_admin_url": ory.kratos_admin,
-                    "keto_read_url": ory.keto_read,
-                    "keto_write_url": ory.keto_write},
+        "managed": {"kratos_admin_url": ory.kratos_admin},
     }
     env.write_text(tomli_w.dumps(values))
     room = Scope(ScopeKind.ROOM, room_scope_id("signal", "Z3JvdXA="))
@@ -233,11 +210,7 @@ async def test_a_running_managed_backend_answers_unavailable_when_its_record_is_
         assert (await services.access.check(
             scope=room, person_id="generated-stranger",
             permit="view")).verdict is Verdict.DENIED
-        _docker("stop", ory.containers[0])
-        assert (await services.access.check(
-            scope=room, person_id="generated-miles",
-            permit="view")).verdict is Verdict.ALLOWED
-        # The real outage: the next check must not consult TOML.
+        # The next check must not consult TOML.
         async with services.bindings._engine.begin() as conn:
             await conn.execute(sa.text(
                 "ALTER TABLE access_statement RENAME TO access_statement_away"))

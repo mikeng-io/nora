@@ -1,5 +1,5 @@
 """Shared contract for `StatementRecord` (`FakeStatementRecord` and `SqlStatementRecord`)
-plus direct PostgreSQL constraint checks on `access_statement` and `managed_authority_block`.
+plus direct PostgreSQL constraint checks on `access_statement`.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from nora.domain.access_contract import (
 from nora.domain.managed import OutcomeStatus
 from nora.domain.resource_registry import INSTANCE
 from nora.infra.sql.engine import create_sql_engine
-from nora.infra.sql.schema_managed import ACCESS_STATEMENT, MANAGED_AUTHORITY_BLOCK
+from nora.infra.sql.schema_managed import ACCESS_STATEMENT
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.domain.statement_record import StatementRecord
 from nora.testing.statement_record import FakeStatementRecord
@@ -252,17 +252,6 @@ async def test_postgres_unique_nulls_not_distinct_blocks_duplicate_anyone_rows(
             async with engine.begin() as conn:
                 await conn.execute(
                     sa.insert(ACCESS_STATEMENT).values(**{**row, "operation_id": "op-2"})
-                )
-
-        # Same NULLS NOT DISTINCT protection on managed_authority_block for *anyone*.
-        async with engine.begin() as conn:
-            await conn.execute(
-                sa.insert(MANAGED_AUTHORITY_BLOCK).values(subject_id=None, operation_id="op-1")
-            )
-        with pytest.raises(IntegrityError):
-            async with engine.begin() as conn:
-                await conn.execute(
-                    sa.insert(MANAGED_AUTHORITY_BLOCK).values(subject_id=None, operation_id="op-2")
                 )
     finally:
         await engine.dispose()

@@ -45,7 +45,7 @@ ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
 PERMITS = {"manage_members", "manage_grants", "delegate"}
 COMMAND = "scripts.managed_operator_bootstrap"
 NOBODY = "http://127.0.0.1:1"  # no service is asked: the record is Nora's own
-DRIVER = "tests.integration.test_managed_operator_bootstrap_ory"
+DRIVER = "tests.integration.test_managed_operator_bootstrap"
 
 
 @dataclass
@@ -68,8 +68,6 @@ class BootstrapTarget:
             "--scope-kind", UNIT.kind.value, "--scope-id", UNIT.id,
             "--delegatee", delegatee or self.person, "--database-url", self.database,
             "--kratos-admin-url", self.ory.kratos_admin_url,
-            "--keto-read-url", self.ory.keto_read_url,
-            "--keto-write-url", self.ory.keto_write_url,
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, env=env,
         )
         try:
@@ -93,7 +91,7 @@ class BootstrapTarget:
 @pytest.fixture
 async def target(clean_pg_url, tmp_path):
     ory = ManagedOryConfig(
-        keto_read_url=NOBODY, keto_write_url=NOBODY, kratos_admin_url=NOBODY,
+        kratos_admin_url=NOBODY,
     )
     person_id = f"generated-person-{uuid4()}"
     policy = tmp_path / "policy.toml"

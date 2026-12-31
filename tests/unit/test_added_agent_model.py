@@ -29,11 +29,12 @@ from scripts.instance.record import (
     check_name,
     write_private,
 )
+from tests.unit.earlier_release import give_keto
 from tests.unit.test_installed_ory import DOCKER_CLI
 
 ROOT = Path(__file__).resolve().parents[2]
 #: Every network an agent can have, as if each shared part ran.
-ALL = {*model.OWN, *model.SHARED}
+ALL = {*model.OWN, *model.SHARED, model.EARLIER_NETWORK}
 
 
 @pytest.fixture
@@ -86,11 +87,17 @@ def test_shared_networks_keep_their_original_subnets_after_queue_removal(home, m
     monkeypatch.setattr(model, "docker", fake_docker)
     monkeypatch.setattr(model, "_join", lambda *_a, **_k: None)
 
-    model.make_networks(_agent(home))
+    model.make_networks(_agent(home), earlier=False)
     # Slot 8 belonged to the retired `queue` network (`10.213.0.128/28`); `files` must keep slot 9.
     assert "nora-tim-queue" not in created
+    # Slot 2 is an earlier release's, and only that one has it.
+    assert "nora-tim-keto-read" not in created
+    assert created["nora-tim-ory-issuer"] == "10.213.0.48/28"
     assert created["nora-tim-db-ory"] == "10.213.0.112/28"
     assert created["nora-tim-files"] == "10.213.0.144/28"
+    before = dict(created)
+    model.make_networks(_agent(home), earlier=True)
+    assert created == {**before, "nora-tim-keto-read": "10.213.0.32/28"}
 
 
 @pytest.mark.parametrize("platforms", [[], ["signal", "discord", "whatsapp", "instagram"]])
@@ -139,11 +146,10 @@ def test_a_part_meets_only_whom_it_calls(release, home):
     assert on["portal"] == {"portal"}
     assert on["portal-relay"] == {"portal", "portal-front"}
     assert on["kratos"] == {"ory", "db-ory"} and on["hydra"] == {"ory-issuer", "db-ory"}
-    assert on["keto"] == {"ory", "keto-read", "db-ory"}
     for platform in agent.platforms:
         assert on[f"{platform}-bridge"] == {"nora", "db"}
-    assert on["bridge-projection"] == {"nora", "keto-read", "db"}
-    assert on["kratos-migrate"] == on["keto-migrate"] == {"db-ory"}
+    assert on["bridge-projection"] == {"nora", "db"}
+    assert on["kratos-migrate"] == {"db-ory"}
     # A shared part that does not run has no network, and nobody waits for it.
     fewer = model.render(release, agent, networks=ALL - {"speech", "reader"}, named={})
     assert not {"speech", "reader"} & set(fewer["services"]["nora"]["networks"])
@@ -165,13 +171,13 @@ def test_an_agent_on_this_machine_alone_has_no_issuer(release, home):
     assert "ory-issuer" not in made["networks"]
 
 
-def test_its_keto_is_made_anew_when_a_release_brings_other_permissions(release, home):
+def test_its_sign_in_is_made_anew_when_a_release_brings_other_settings_for_it(release, home):
     changed = copy.deepcopy(release)
-    changed["x-nora-ory"]["configs"]["ory-namespaces"]["content"] += "// one rule more"
+    changed["x-nora-ory"]["configs"]["ory-kratos"]["content"] += "# one setting more"
     told = [{name: one["labels"].get("io.nora.files")
              for name, one in _render(given, _agent(home))["services"].items()}
             for given in (release, changed)]
-    assert {name for name in told[0] if told[0][name] != told[1][name]} == {"keto", "keto-migrate"}
+    assert {name for name in told[0] if told[0][name] != told[1][name]} == {"kratos"}
 
 
 def test_every_line_span_and_count_says_whose_it_is_and_the_first_agent_says_nothing(release, home):
@@ -181,12 +187,44 @@ def test_every_line_span_and_count_says_whose_it_is_and_the_first_agent_says_not
     assert "OTEL_RESOURCE_ATTRIBUTES" not in json.dumps(release)
 
 
+def test_a_release_with_keto_gives_it_one_and_a_release_without_it_nothing_of_it(release, home):
+    agent = _agent(home, platforms=["signal"])
+    without = json.dumps(_render(release, agent)).replace(str(home.root), "")
+    assert "keto" not in without.lower()
+    services = _render(give_keto(copy.deepcopy(release)), agent)["services"]
+    assert services["keto"]["container_name"] == "nora-tim-keto"
+    assert services["keto-migrate"]["profiles"] == ["once"]
+    assert services["keto"]["networks"] == {
+        "ory": {"aliases": ["keto-write"]}, "keto-read": {}, "db-ory": {}}
+    assert set(services["bridge-projection"]["networks"]) == {"nora", "keto-read", "db"}
+
+
 # --- its files ---
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_only_a_release_with_keto_has_secrets_logins_and_settings_made_for_it(
+    home, monkeypatch, earlier,
+):
+    agent = _agent(home)
+    monkeypatch.setattr(files, "in_image",
+                        lambda *_, **__: json.dumps({"pairs": [], "media": "generated"}))
+    monkeypatch.setattr(files, "server", lambda _project, _service: None)
+    kept = files.make_secrets(agent, "image", earlier=earlier)
+    logins = files.login_passwords(kept, agent, earlier=earlier)
+    settings = files.settings(agent, "A" * 43 + "=", "Tim", earlier=earlier)
+    assert {name for name in kept if "KETO" in name} == (
+        {"ORY_KETO_DB_PASSWORD", "ORY_KETO_DSN"} if earlier else set())
+    assert set(logins) == {"nora_tim_owner", "nora_tim_access", "nora_tim_kratos",
+                           "nora_tim_hydra", *(["nora_tim_keto"] if earlier else [])}
+    assert ("keto_write_url" in settings) is earlier
+    # Its files say the same after a release without it, and serve the way back.
+    assert files.make_secrets(agent, "image", earlier=False) == kept
 
 
 def _settings(agent: Agent, monkeypatch: pytest.MonkeyPatch, *, helpers: bool = True) -> str:
     monkeypatch.setattr(files, "server", lambda _project, _service: "it runs" if helpers else None)
-    return files.settings(agent, "A" * 43 + "=", "Tim")
+    return files.settings(agent, "A" * 43 + "=", "Tim", earlier=False)
 
 
 @pytest.mark.parametrize("helpers", [True, False])

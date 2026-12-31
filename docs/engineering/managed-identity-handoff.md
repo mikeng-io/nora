@@ -38,7 +38,7 @@ metadata and unit declarations.
 1. **Claims the target** — a direct read of every managed table, not the
    active-only `persons()` view. Anything managed already present —
    suspended people, revoked accounts, aliases, memberships, access
-   statements, holds, authority blocks, link rows, or any foreign journal —
+   statements, holds, link rows, or any foreign journal —
    refuses the claim, as does an existing Kratos identity already correlated
    to an imported person.
 2. **Journals the effect** before any write (`file_admission` operation
@@ -82,17 +82,15 @@ uv run python scripts/managed_identity_handoff.py plan \
 uv run python scripts/managed_identity_handoff.py apply \
     --identity identity.toml --policy policy.toml \
     --database-url postgresql+asyncpg://… \
-    --kratos-admin-url http://127.0.0.1:4434 \
-    --keto-read-url http://127.0.0.1:4466 \
-    --keto-write-url http://127.0.0.1:4467
+    --kratos-admin-url http://127.0.0.1:4434
 ```
 
 `--database-url` also accepts `DATABASE_URL`. Optional:
-`--kratos-admin-key-env`, `--keto-key-env`, `--timeout-seconds`, and `--region`
+`--kratos-admin-key-env`, `--timeout-seconds`, and `--region`
 when the addresses are the ones an [AWS stack](../operations/ory.md#on-aws) gives:
 each call is then signed as the role of the machine the command runs on. Without a
 role the command says so and changes nothing.
-With all four target flags, `plan` additionally runs the same non-mutating
+With both target flags, `plan` additionally runs the same non-mutating
 preflight apply runs — the durable attribution, the empty-or-owned reads
 and the Kratos absence/collision check — and prints `target: fresh`,
 `target: resume`, the completed import's recorded receipt or the refusal —
@@ -114,15 +112,13 @@ and the instance or unit that person will administer.
 uv run python -m scripts.managed_operator_bootstrap plan \
     --policy policy.toml --scope-kind unit --scope-id "$BOOTSTRAP_SCOPE" \
     --delegatee "$BOOTSTRAP_PERSON" \
-    --kratos-admin-url http://127.0.0.1:4434 \
-    --keto-read-url http://127.0.0.1:4466 \
-    --keto-write-url http://127.0.0.1:4467
+    --kratos-admin-url http://127.0.0.1:4434
 ```
 
 Set `BOOTSTRAP_SCOPE` and `BOOTSTRAP_PERSON` to the approved IDs. Set
 `DATABASE_URL` through the installation's private environment or supply
-`--database-url`. For protected Ory listeners, pass the key variable names
-using `--kratos-admin-key-env` and `--keto-key-env`. On AWS, pass `--region`
+`--database-url`. For protected Ory listeners, pass the key variable's name
+with `--kratos-admin-key-env`. On AWS, pass `--region`
 instead, as for the handoff.
 
 Review the read-only plan, then repeat the invocation with `apply` in place of
@@ -145,7 +141,7 @@ curl -fsSL -o /tmp/bootstrap.py \
     "https://raw.githubusercontent.com/mikeng-io/nora/$VERSION/scripts/managed_operator_bootstrap.py"
 bootstrap() { docker exec -i nora /app/.venv/bin/python - "$1" --policy /app/policy.toml \
     --scope-kind instance --delegatee "$PERSON" --kratos-admin-url http://kratos:4434 \
-    --keto-read-url http://keto:4466 --keto-write-url http://keto:4467 < /tmp/bootstrap.py; }
+    < /tmp/bootstrap.py; }
 bootstrap plan     # changes nothing
 bootstrap apply
 docker exec nora-db-1 psql -U nora -d nora -c "SELECT subject_id, action, effect
@@ -159,7 +155,7 @@ command keeps one record for each person and place, so where a right was taken b
 
 With a Discord server in the policy, `apply` answers `incomplete: rooms-unknown`: this
 command cannot list the server's channels, so it records the delegation and the running
-Nora publishes it, at her start or within `retry_seconds`.
+Nora completes it, at her start or within `retry_seconds`.
 
 ## What is preserved — and what is refused
 

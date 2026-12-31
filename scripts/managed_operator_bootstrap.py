@@ -77,10 +77,8 @@ def _parser() -> argparse.ArgumentParser:
     parser.add_argument("--delegatee", required=True)
     parser.add_argument("--policy", type=Path, required=True)
     parser.add_argument("--database-url", default=os.environ.get("DATABASE_URL", ""))
-    add_address_flags(
-        parser, "kratos_admin_url", "keto_read_url", "keto_write_url", required=True)
+    add_address_flags(parser, "kratos_admin_url", required=True)
     parser.add_argument("--kratos-admin-key-env", default="")
-    parser.add_argument("--keto-key-env", default="")
     add_region_flag(parser)
     parser.add_argument("--timeout-seconds", type=float, default=5.0)
     return parser

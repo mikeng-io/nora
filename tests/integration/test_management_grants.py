@@ -46,7 +46,7 @@ from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing.managed_registry import FakeIdentityRegistry, FakeLinkRequests
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.integration.test_management_reach_ory import _register
+from tests.integration.test_management_reach import _register
 from tests.web.test_management_reach_api import (
     CHANNEL,
     FAMILY,

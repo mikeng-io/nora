@@ -1,5 +1,5 @@
 """Integration: from a Nora whom nobody looks after to a person who does, by the link that
-`nora setup` prints, through the real public door on real Postgres, Kratos and Keto."""
+`nora setup` prints, through the real public door on real Postgres and Kratos."""
 
 from __future__ import annotations
 

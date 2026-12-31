@@ -191,8 +191,7 @@ async def _keep_registration(
 
 
 #: The key column whose NULL is itself a key: an unscoped placement, or anyone at all.
-_NULL_KEYS = {"presence_places": "unit", "access_statement": "subject_id",
-              "managed_authority_block": "subject_id"}
+_NULL_KEYS = {"presence_places": "unit", "access_statement": "subject_id"}
 
 
 def _key_match(table: str) -> str:

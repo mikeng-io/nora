@@ -26,7 +26,7 @@ from scripts import komodo_deploy
 
 ROOT = Path(__file__).resolve().parents[2]
 ORY = {f"{name}_url": "http://127.0.0.1:9"
-       for name in ("kratos_admin", "kratos_public", "keto_read", "keto_write")}
+       for name in ("kratos_admin", "kratos_public")}
 #: What leans on a declared setting, or a check asks for, all switched on.
 HOST: dict[str, Any] = {
     "providers": {"second": {"base_url": "http://generated.invalid/v1", "api_key_env": "MAIN_KEY"},
@@ -161,6 +161,25 @@ def test_each_setting_and_all_of_them_may_be_gone_from_the_file(host, reader):
         host.write_text(whole, "utf-8")
         _keep_in_database(host, *gone)
         READERS[reader](host)
+
+
+@pytest.mark.parametrize("reader", READERS)
+def test_a_host_whose_file_still_names_keto_goes_on_and_is_told_in_one_line(
+    host, monkeypatch, caplog, reader,
+):
+    """An installation updates by itself, with the lines its file has had since Keto was there."""
+    data = tomllib.loads(host.read_text("utf-8"))
+    data["identity"]["managed"] |= {
+        "keto_read_url": "http://keto:4466", "keto_write_url": "http://keto:4467",
+        "keto_key_env": "KETO_KEY"}
+    host.write_text(tomlkit.dumps(data), "utf-8")
+    monkeypatch.delenv("KETO_KEY", raising=False)
+    with caplog.at_level("WARNING", logger="nora.config"):
+        READERS[reader](host)
+    told = {record.getMessage().partition("ignored: ")[2] for record in caplog.records
+            if "ignored: " in record.getMessage()}
+    assert told == {"identity.managed.keto_key_env, identity.managed.keto_read_url, "
+                    "identity.managed.keto_write_url"}
 
 
 def test_the_main_models_key_is_demanded_only_where_the_file_names_its_provider(

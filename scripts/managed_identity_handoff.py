@@ -1,51 +1,8 @@
-"""Admit one established `identity.toml`/`policy.toml` mapping into an empty
-managed target — the installation authority's initial file-to-managed
-handoff (`docs/design/people/identity.md` «Backend selection
-and lifecycle», `docs/engineering/managed-identity-handoff.md`).
+"""Admit one established `identity.toml`/`policy.toml` mapping into an empty managed target.
 
-INSTALLATION-ONLY: a local command an operator runs against a prepared
-managed target. It is not reachable from HTTP, a model or a room; it never
-edits backend selection, production configuration or credentials, and a
-successful import does not activate managed mode — that is a separate
-configuration change.
-
-    plan  --identity PATH --policy PATH
-          validates the mapping and prints the durable import id and counts.
-          With the managed target flags it also assesses the target:
-          fresh / resume / already-imported / refused.
-    apply --identity PATH --policy PATH
-          --database-url URL --kratos-admin-url URL
-          --keto-read-url URL --keto-write-url URL
-          claims the target and runs the journaled import. An interrupted
-          run is finished by re-running the SAME command — the import id is
-          derived from the file contents, so changed files are a different
-          import and are refused.
-
-One invocation reads the files ONCE into a validated immutable effect:
-the printed plan, the target composition and the applied import all bind
-that single capture, so a file changed during setup cannot swap the
-effect behind the plan it reported — the next run simply names a
-different import. An exact completed retry returns the recorded
-historical receipt; it asserts prior completion, never that current
-state still equals the original file.
-
-A target-connected plan runs the SAME non-mutating preflight apply runs:
-the durable attribution, the empty-or-owned reads and the Kratos
-absence/collision check. Fresh is reported only on an explicit absence
-answer — a collision refuses and a target that cannot answer is
-unavailable, never fresh.
-
-Every printed line is bounded: fixed statuses and reason codes,
-the plan's own counts and the digest-derived import id. An
-outcome detail outside that vocabulary prints as `detail-withheld` —
-source paths, file text, room labels and ids, person/account names,
-endpoints and provider answers never reach stdout, stderr or the log.
-
-Exit codes: 0 complete/ok · 2 refused (invalid arguments, invalid or
-unsupported source, foreign or occupied target) · 3 unavailable —
-unreadable source, a target/credential that cannot be wired, answered or
-closed, an incomplete journal (retryable).
-"""
+A local command of whoever installs Nora, described in docs/engineering/managed-identity-handoff.md.
+A printed line is a fixed word, a count or a digest; any other detail prints as `detail-withheld`,
+so no path, name, id, endpoint or provider's answer reaches the terminal or a log."""
 
 from __future__ import annotations
 
@@ -166,9 +123,8 @@ def _parser() -> argparse.ArgumentParser:
             "--database-url", default=os.environ.get("DATABASE_URL", ""),
             help="postgresql+asyncpg URL of the managed target (DATABASE_URL)",
         )
-        add_address_flags(target, "kratos_admin_url", "keto_read_url", "keto_write_url")
+        add_address_flags(target, "kratos_admin_url")
         target.add_argument("--kratos-admin-key-env", default="")
-        target.add_argument("--keto-key-env", default="")
         add_region_flag(target)
         target.add_argument("--timeout-seconds", type=float, default=5.0)
     return parser
@@ -226,10 +182,7 @@ async def _target_services(
 RuntimeFactory = Callable[[], AbstractAsyncContextManager[FileAdmission]]
 
 
-_TARGET_FLAGS = (
-    "database_url", "kratos_admin_url", "keto_read_url", "keto_write_url",
-    "kratos_admin_key_env", "keto_key_env", "region",
-)
+_TARGET_FLAGS = ("database_url", "kratos_admin_url", "kratos_admin_key_env", "region")
 
 
 async def run(
@@ -258,7 +211,7 @@ async def run(
     ):
         return COMPLETE
     missing = [
-        name for name in _TARGET_FLAGS[:4] if not getattr(args, name)
+        name for name in _TARGET_FLAGS[:2] if not getattr(args, name)
     ]
     if missing:
         print(f"refused: the managed target needs {', '.join(missing)}")

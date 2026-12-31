@@ -443,7 +443,7 @@
  },
  "tests/integration/test_managed_circle_cost.py": {
   "functions": {
-   "test_current_reads_measure_real_requests_and_recheck_remote_lifecycle": 130
+   "test_current_reads_measure_real_requests_and_recheck_remote_lifecycle": 128
   }
  },
  "tests/integration/test_managed_identity_journey.py": {
@@ -961,7 +961,7 @@
  },
  "tests/unit/test_release_deployment.py": {
   "comment_blocks": 1,
-  "file_lines": 1393
+  "file_lines": 1394
  },
  "tests/unit/test_rollup_determinism.py": {
   "comment_blocks": 1,

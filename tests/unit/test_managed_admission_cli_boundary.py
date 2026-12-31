@@ -67,7 +67,6 @@ persons = ["{_SENTINEL}"]
 
 _TARGET = (
     "--database-url", "generated", "--kratos-admin-url", "generated",
-    "--keto-read-url", "generated", "--keto-write-url", "generated",
 )
 
 
@@ -283,8 +282,6 @@ async def test_a_missing_configured_credential_is_unavailable(
         "plan", identity_path, policy_path,
         "--database-url", "postgresql+asyncpg://127.0.0.1:1/generated",
         "--kratos-admin-url", "http://127.0.0.1:1",
-        "--keto-read-url", "http://127.0.0.1:1",
-        "--keto-write-url", "http://127.0.0.1:1",
         "--kratos-admin-key-env", "GENERATED_ORY_KEY",
     ))   # no services= — the real `_target_services` boundary
     captured = _clean(_SENTINEL, capsys)
@@ -301,8 +298,6 @@ async def test_a_credential_value_never_leaks_through_setup(sources, capsys, mon
         "plan", identity_path, policy_path,
         "--database-url", "postgresql+asyncpg://127.0.0.1:1/generated",
         "--kratos-admin-url", f"http://{_SENTINEL}.invalid",
-        "--keto-read-url", "http://127.0.0.1:1",
-        "--keto-write-url", "http://127.0.0.1:1",
         "--kratos-admin-key-env", "GENERATED_ORY_KEY",
     ))
     captured = _clean(_SENTINEL, capsys)   # neither key value nor endpoint

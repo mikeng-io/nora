@@ -43,8 +43,6 @@ SETTINGS = '''
 backend = "managed"
 [identity.managed]
 kratos_admin_url = "http://127.0.0.1:4434"
-keto_read_url = "http://127.0.0.1:4466"
-keto_write_url = "http://127.0.0.1:4467"
 [identity.provisioning.synthetic_bridge]
 token_env = "NORA_TEST_MANAGED_PROVISIONING_TOKEN"
 sources = ["discord"]
@@ -348,17 +346,12 @@ def test_malformed_source_scope_or_secret_reference_is_not_a_valid_configuration
 async def test_selected_backend_refuses_unavailable_kratos_instead_of_borrowing_file_authority(
     configuration, aiohttp_server, clean_pg_url, status,
 ):
-    """Keto is away the whole time: nothing at a start waits for it or asks it."""
     failed = False
     calls = []
 
     async def kratos(_request):
         calls.append("kratos")
         return web.json_response({"error": "absent"}, status=status if failed else 404)
-
-    async def keto(request):
-        calls.append(f"keto {request.method}")
-        return web.json_response({"error": "unavailable"}, status=status)
 
     app = web.Application()
     app.router.add_get("/admin/identities/by/external/readiness-probe", kratos)
@@ -437,12 +430,8 @@ async def test_file_selection_reads_and_refuses_mutation_without_ory_or_a_databa
                 await wiring.session.close()
 
 
-@pytest.mark.parametrize("name,url", [
-    ("kratos_admin_url", "http://127.0.0.1:4434"),
-    ("keto_read_url", "http://127.0.0.1:4466"),
-    ("keto_write_url", "http://127.0.0.1:4467"),
-])
-def test_managed_selection_requires_every_configured_listener(configuration, name, url):
+def test_managed_selection_requires_the_sign_in_services_listener(configuration):
     assert configuration().identity.backend == "managed"
     with pytest.raises(ConfigError, match="must name the private Ory"):
-        configuration(SETTINGS.replace(f'{name} = "{url}"', f'{name} = ""'))
+        configuration(SETTINGS.replace(
+            'kratos_admin_url = "http://127.0.0.1:4434"', 'kratos_admin_url = ""'))

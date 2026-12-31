@@ -1,6 +1,6 @@
 ---
 class: operations
-subject: the pinned Ory Kratos, Keto and Hydra surfaces that managed identity and the issuer run against
+subject: the pinned Ory Kratos and Hydra surfaces that managed identity and the issuer run against
 owns: [Ory pinned surface]
 links:
   - {to: docs/design/identity/identity.md, rel: uses}
@@ -9,8 +9,8 @@ links:
 
 # Ory pinned surface
 
-The managed identity backend runs against self-hosted Ory Kratos and Ory Keto. What
-each owns, and why, is in the identity design; this file holds the pinned versions and
+The managed identity backend runs against self-hosted Ory Kratos. What
+it owns, and why, is in the identity design; this file holds the pinned versions and
 the API surface the integration uses.
 
 ## Installed release services
@@ -18,20 +18,19 @@ the API surface the integration uses.
 `[identity.managed] deploy_ory` defaults to false. With it enabled, the
 installed wrapper adds the release's embedded Ory Compose definitions, checks
 private credentials before pulling, and attaches the running Postgres container
-to the Ory network under the `db` alias. It provisions the stores, applies both
-migrations, requires healthy Kratos and Keto, then reconciles Nora. Postgres
+to the Ory network under the `db` alias. It provisions the store, applies its
+migrations, requires a healthy Kratos, then reconciles Nora. Postgres
 keeps its normal network and continues serving throughout the network attach.
 
 The internal `ory` network contains the provisioning and migration containers,
-Kratos, Keto, `db`, `nora`, `presence`, `analytics` and, while it runs, the
+Kratos, `db`, `nora`, `presence`, `analytics` and, while it runs, the
 [public API door](configuration.md#the-public-api-door). The Ory containers
 join only that network, except a Kratos that
-[signs people in with Discord](#signing-in-with-discord) and Keto, whose read listener is also on
-the network `keto-read`, and publish no ports.
+[signs people in with Discord](#signing-in-with-discord), and publish no ports.
 Both portals and the other base services
-stay outside it. Access to Kratos admin and Keto write is granted by network
-membership. `kratos_admin_key_env` and `keto_key_env` remain the upgrade path
-for authenticated gateways.
+stay outside it. Access to Kratos admin is granted by network
+membership. `kratos_admin_key_env` remains the upgrade path
+for an authenticated gateway.
 
 ### The bridges' access list
 
@@ -54,22 +53,22 @@ Postgres. It asks neither Nora nor an Ory service.
 
 ### Databases and activation
 
-The `kratos` and `keto` Postgres login roles each own their namesake database
-and can only connect to their own application database. Provisioning keeps
+The `kratos` Postgres login role owns its namesake database
+and can connect to no other of Nora's. Provisioning keeps
 `CONNECT` on `nora` for existing non-superuser login roles and leaves Nora's
-superuser intact. This contains the Ory roles and makes the data portable.
-Supply independent URL-safe passwords. Generate independent URL-safe Kratos
+superuser intact. This contains the Ory role and makes the data portable.
+Supply a URL-safe password of its own. Generate independent URL-safe Kratos
 default, cookie and pagination secrets of at least 16 characters and a cipher
 secret of exactly 32 characters.
 
-[The backup guide](backup-and-upgrade.md) takes `nora`, `kratos`, `keto` and `hydra` together with the server's
-roles. That file of roles contains password verifiers, so restrict who can read it. To move Kratos and Keto out, restore
-their roles from the globals dump and their database dumps on the destination,
-then set `ORY_KRATOS_DSN` and `ORY_KETO_DSN` in private credentials. Use
-`postgres://` URLs with an explicit `sslmode` and a destination reachable
+[The backup guide](backup-and-upgrade.md) takes `nora`, `kratos` and `hydra` together with the server's
+roles. That file of roles contains password verifiers, so restrict who can read it. To move Kratos out, restore
+its role from the globals dump and its database dump on the destination,
+then set `ORY_KRATOS_DSN` in private credentials. Use a
+`postgres://` URL with an explicit `sslmode` and a destination reachable
 from the Ory network. The installed wrapper still provisions the local
-stores. Validate both Ory surfaces against the destination before switching
-the readers. The source databases remain available for recovery until the
+store. Validate Kratos against the destination before switching
+the readers. The source database remains available for recovery until the
 operator retires them.
 
 For first activation, enable `deploy_ory` while the identity backend is still
@@ -83,7 +82,7 @@ For rollback to a release that predates the key, switch identity authority back
 through the approved recovery procedure first. Set `deploy_ory = false` and
 apply with the current wrapper. Check that the Ory network and services are gone,
 then remove the key and roll back. Older releases reject the unknown key even
-when it is false. Teardown preserves all three databases.
+when it is false. Teardown preserves every database.
 
 If the installed wrapper predates Ory, manually remove only the containers labelled
 for the Ory release. Then detach `db`, `nora`, `presence` and `analytics` from
@@ -108,9 +107,6 @@ if [ -n "$ory_network" ]; then
   docker network rm "$ory_network"
 fi
 ```
-
-Teardown leaves `keto-read` behind, empty and unused; remove it with `docker network rm` after
-the base release has recreated `bridge-projection`.
 
 NOR-143 owns installation of the updated wrapper, a read-only census of
 existing non-superuser login roles before provisioning, and adding Ory services
@@ -192,7 +188,7 @@ issuer_url = "https://auth.example"
 | `auth.example` | the issuer alone: five addresses, and a 404 for all others | `127.0.0.1:3401` |
 
 - **Both go to the same port**, and the tunnel passes on the host as the browser asked for it: the file
-  server tells the two apart by nothing else. Kratos, Keto and Hydra's admin port get no name.
+  server tells the two apart by nothing else. Kratos and Hydra's admin port get no name.
 - **The wrapper writes the rest**: Hydra's own address, and the portal's pages that it sends people to.
   It refuses an `issuer_url` that is not `https`, has a path, or is on the host of either other address.
 - **Update the installed wrapper before you set it.** One that knows one address alone sends people to
@@ -298,7 +294,7 @@ own, as one JSON object. All fields are text, all are needed, and one that is no
   | `issuer-slow` | the whole way took over 10 seconds |
   | `issuer-led-astray:…` | the client at the issuer: it is not registered, or not with this redirect address or scope; or the portal's pages that Hydra is told |
   | `redirect:…`, `malformed-body`, `no-location` | what answers at the issuer's address: something else than Hydra does |
-  | `holder-unread` and any other | Kratos, Keto, or Nora's database |
+  | `holder-unread` and any other | Kratos, or Nora's database |
 - **The door reaches the issuer at its public address**, as the app's server does. So the door's machine must
   be able to open the issuer's address; if it cannot, nobody comes in and the answer is 503.
 - **Before going back to a release that does not know this**, take the `discord` table out of the entry: that release
@@ -306,7 +302,7 @@ own, as one JSON object. All fields are text, all are needed, and one that is no
 
 ## On AWS
 
-The [AWS stack](../../deploy/aws/README.md) runs the same Kratos and Keto, with the settings of
+The [AWS stack](../../deploy/aws/README.md) runs the same Kratos, with the settings of
 `deploy/ory/`, on the installer's own PostgreSQL, behind an API Gateway that lets in only calls
 signed by an AWS role with the right to make them. Its output `SignInToml` holds the settings:
 
@@ -315,16 +311,14 @@ signed by an AWS role with the right to make them. Its output `SignInToml` holds
 region = "ap-southeast-1"
 kratos_admin_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/kratos-admin"
 kratos_public_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/kratos-public"
-keto_read_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-read"
-keto_write_url = "https://ID.execute-api.ap-southeast-1.amazonaws.com/keto-write"
 ```
 
-With `region`, every call Nora, her public door, `presence` and `analytics` make to Kratos, Keto
+With `region`, every call Nora, her public door, `presence` and `analytics` make to Kratos
 and Hydra carries the AWS signature of the role the process runs as, over its method, path, query,
 body and the headers Nora sets. She finds that role as she does
 [for files in S3](configuration.md#files-in-amazon-s3), and renews its keys before they end.
 
-- **What is refused.** `region` beside `kratos_admin_key_env` or `keto_key_env`, and an address
+- **What is refused.** `region` beside `kratos_admin_key_env`, and an address
   that is not HTTPS or not an API Gateway of that region. A process that finds no role does not
   start, and says that `region` cannot be used.
 - **When the role's keys cannot be renewed later,** or the gateway itself refuses a call, the
@@ -453,19 +447,13 @@ Neither service discovers accounts, proves ownership or decides that two identit
 same. Identity state, ownership and permission decisions remain distinct inputs
 to admission.
 
-The managed backend is pinned to self-hosted Ory Kratos v26.2.0 and Ory Keto
-v26.2.0 — OSS builds, with no OEL or Ory Network capabilities assumed. The
-versioned API specifications are the contract reference:
-[Kratos](https://raw.githubusercontent.com/ory/kratos/v26.2.0/spec/api.json),
-[Keto](https://raw.githubusercontent.com/ory/keto/v26.2.0/spec/api.json).
-Compose pins each image by digest. Development instances run the OSS servers' own
-development modes — Kratos `serve --dev` with a sqlite DSN and a mounted
-identity schema; Keto `serve` with a sqlite DSN and the OPL namespace file at
-`namespaces.location` — each reachable only from Nora's service, with the Admin
-API kept off any public listener. The pinned development configs live at
-`deploy/ory/kratos/kratos.dev.yaml` and `deploy/ory/keto/keto.dev.yaml`;
-`kratos migrate sql` and `keto migrate up` are the one-time prerequisites
-before the first `serve`.
+The managed backend is pinned to self-hosted Ory Kratos v26.2.0 — the OSS build,
+with no OEL or Ory Network capabilities assumed. Its
+[versioned API specification](https://raw.githubusercontent.com/ory/kratos/v26.2.0/spec/api.json) is
+the contract reference. Compose pins the image by digest. A development instance runs `serve --dev`
+with a sqlite DSN and a mounted identity schema, reachable only from Nora's service, with the Admin
+API kept off any public listener. Its pinned config is `deploy/ory/kratos/kratos.dev.yaml`;
+`kratos migrate sql` is the one-time prerequisite before the first `serve`.
 
 
 ### The first person
@@ -605,20 +593,8 @@ The two credentials also switch on the older portal's own Telegram sign-in (`app
 The older portal comes back to `/api/auth/callback/telegram` on its own address. Until that is under
 **Allowed URLs** too, its button leads nowhere.
 
-## Keto
-
-Nora decides from [her own record](../design/identity/access.md#one-record-one-answer). She asks Keto nothing and
-writes nothing to it, so while Keto is away everything is answered and every change is complete. The service is still
-installed, and `[identity.managed]` still names its addresses, for whoever goes back to a release that decides from
-Keto: that release fills Keto from the record at its first reconcile, and until then answers from what Keto last held.
-
-The declared OPL namespaces (`deploy/ory/keto/namespaces.ts`) hold only containment (`instance`, `unit`, `space`) and
-the per-action grant/deny relations (`grant_*`, `deny_*`). `keto migrate up` is the one-time prerequisite. The write and
-read APIs stay on private listeners; the installed network membership above controls which services can reach them.
-
 ## Sources
 
 - [Ory identity model](https://www.ory.com/docs/kratos/manage-identities/overview)
 - [Administrative identity creation](https://www.ory.com/docs/kratos/manage-identities/create-users-identities)
-- [Keto permission model](https://www.ory.com/docs/keto/modeling/create-permission-model)
 

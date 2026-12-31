@@ -121,8 +121,6 @@ def _values(table: sa.Table, parents: dict[str, dict], serial: int, at: datetime
             if match and match[1] in values:
                 values[match[1]] = re.findall(r"'([^']+)'", match[2])[0]
     values.update(_VALUES.get(table.name, {}))
-    if table.name == "managed_authority_block":
-        values["subject_id"] = str(serial)
     if table.name == "resource":
         values["slug"] = str(serial)
     for fk in table.foreign_key_constraints:

@@ -19,7 +19,7 @@ import tempfile
 import tomllib
 from pathlib import Path
 from typing import NamedTuple
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 REGISTRY = 'ghcr.io/mikeng-io/nora-'
 COHORT = {
@@ -39,6 +39,9 @@ ORY_CONSUMERS = ('nora', 'presence', 'analytics')
 ORY_MIGRATIONS = ('kratos-migrate', 'keto-migrate')
 ORY_SERVERS = ('kratos', 'keto')
 ORY_SERVICES = ('ory-provision', *ORY_MIGRATIONS, *ORY_SERVERS)
+# What only an earlier release has of Ory: run where the release carries it, for the way back, and
+# taken away by one that does not.
+ORY_RETIRED = ('keto',)
 ISSUER_EXTENSION = 'x-nora-issuer'
 ISSUER_LABEL = 'io.nora.release.issuer=true'
 ISSUER_SERVICES = ('hydra-provision', 'hydra-migrate', 'hydra')
@@ -71,7 +74,6 @@ CANDIDATE_CHECKS = (
      'FILE_ALONE), '
      'host="127.0.0.1", port=0)', 'call-host-validation'),
 )
-PG_SSL_MODES = {'disable', 'allow', 'prefer', 'require', 'verify-ca', 'verify-full'}
 
 
 class CommandError(RuntimeError):
@@ -239,69 +241,6 @@ def installed_issuer(config: dict) -> Issuer | None:
     return Issuer(url, portal, host)
 
 
-def validate_issuer_secrets(values: dict[str, str]) -> None:
-    require_secrets(values, (
-        ('ORY_HYDRA_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
-        ('ORY_HYDRA_SECRET_SYSTEM', r'[A-Za-z0-9_-]{32,}'),
-        ('ORY_HYDRA_SECRET_COOKIE', r'[A-Za-z0-9_-]{32,}'),
-        ('ORY_HYDRA_PAIRWISE_SALT', r'[A-Za-z0-9_-]{32,}'),
-    ))
-    if dsn := values.get('ORY_HYDRA_DSN', ''):
-        validate_ory_dsn(dsn, 'hydra')
-
-
-def require_secrets(values: dict[str, str], shapes: tuple[tuple[str, str], ...]) -> None:
-    if any(not re.fullmatch(pattern, values.get(name, '')) for name, pattern in shapes):
-        raise ValueError('missing or malformed Ory credential')
-
-
-def validate_ory_secrets(values: dict[str, str]) -> None:
-    require_secrets(values, (
-        ('ORY_KRATOS_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
-        ('ORY_KETO_DB_PASSWORD', r'[A-Za-z0-9_-]+'),
-        ('ORY_KRATOS_SECRET_DEFAULT', r'[A-Za-z0-9_-]{16,}'),
-        ('ORY_KRATOS_SECRET_COOKIE', r'[A-Za-z0-9_-]{16,}'),
-        ('ORY_KRATOS_SECRET_PAGINATION', r'[A-Za-z0-9_-]{16,}'),
-        ('ORY_KRATOS_SECRET_CIPHER', r'[A-Za-z0-9_-]{32}'),
-    ))
-    for role in ORY_SERVERS:
-        dsn = values.get(f'ORY_{role.upper()}_DSN', '')
-        if dsn:
-            validate_ory_dsn(dsn, role)
-
-
-def validate_access_reader(values: dict[str, str], config: dict) -> None:
-    """The bridges' access list reads the account bindings with it, under managed identity only.
-    Its address is built from it in file mode too, so a malformed one is always refused."""
-    password = values.get('NORA_ACCESS_READER_DB_PASSWORD', '')
-    managed = config.get('identity', {}).get('backend') == 'managed'
-    if (password or managed) and not re.fullmatch(r'[A-Za-z0-9_-]+', password):
-        raise ValueError('missing or malformed NORA_ACCESS_READER_DB_PASSWORD')
-
-
-def validate_ory_credentials(values: dict[str, str], config: dict,
-                             issuer: Issuer | None) -> None:
-    """All that an installation with Ory needs, and the issuer's where there is one."""
-    validate_ory_secrets(values)
-    validate_access_reader(values, config)
-    if issuer:
-        validate_issuer_secrets(values)
-
-
-def validate_ory_dsn(dsn: str, role: str) -> None:
-    try:
-        parsed = urlsplit(dsn)
-        port = parsed.port
-    except ValueError:
-        raise ValueError('malformed Ory DSN') from None
-    sslmode = parse_qs(parsed.query, keep_blank_values=True).get('sslmode', [])
-    if (parsed.scheme != 'postgres' or not parsed.hostname or port == 0
-            or parsed.username != role or not parsed.password or parsed.path != f'/{role}'
-            or parsed.fragment or any(ch.isspace() for ch in dsn)
-            or len(sslmode) != 1 or sslmode[0] not in PG_SSL_MODES):
-        raise ValueError('malformed Ory DSN')
-
-
 def release_model(prefix: list[str], stage: str) -> dict:
     # Keep interpolation tokens intact until an overlay is added as a Compose file.
     return json.loads(run([*prefix, 'config', '--no-interpolate', '--no-env-resolution',
@@ -315,17 +254,20 @@ def overlay_file(overlay: dict, name: str, directory: Path) -> list[str]:
     return ['-f', private.name]
 
 
-def ory_overlay(prefix: list[str], directory: Path, issuer: Issuer | None = None) -> list[str]:
-    """Ory's part of the release as Compose files, with the issuer's where there is one."""
+def ory_overlay(prefix: list[str], directory: Path,
+                issuer: Issuer | None = None) -> tuple[tuple[str, ...], list[str]]:
+    """The services of Ory that this release carries, in the order they start, and Compose files
+    with them, with the issuer's where there is one."""
     model = release_model(prefix, 'ory-release-config')
     options = overlay_file(model[ORY_EXTENSION], 'ory', directory)
+    carried = tuple(name for name in ORY_SERVICES if name in model[ORY_EXTENSION]['services'])
     if issuer is None:
-        return options
+        return carried, options
     if ISSUER_EXTENSION not in model:
         raise ValueError('this release carries no issuer')
     overlay = model[ISSUER_EXTENSION]
     overlay['services']['hydra']['environment'].update(issuer.environment())
-    return [*options, *overlay_file(overlay, 'issuer', directory)]
+    return carried, [*options, *overlay_file(overlay, 'issuer', directory)]
 
 
 def portal_settings(config: dict) -> dict:
@@ -402,10 +344,11 @@ def portal_parts(release: dict, manifest: dict, origin: str, credentials: dict[s
         *options, *overlay_file(way, 'portal-issuer', directory)]
 
 
-def remove_labelled(project: str, part: str, label: str) -> None:
+def remove_labelled(project: str, part: str, *labels: str) -> None:
     containers = run([
         'docker', 'ps', '-aq', '--filter', f'label=com.docker.compose.project={project}',
-        '--filter', f'label={label}'], stage=f'{part}-find-containers', output=True).splitlines()
+        *itertools.chain(*(('--filter', f'label={label}') for label in labels))],
+        stage=f'{part}-find-containers', output=True).splitlines()
     if containers:
         run(['docker', 'rm', '-f', *containers], stage=f'{part}-remove-containers')
 
@@ -453,14 +396,14 @@ def attach_ory_db(prefix: list[str], project: str, part: str = 'ory', name: str 
         stage=f'{part}-db-attach')
 
 
-def activate_ory(prefix: list[str], project: str) -> None:
+def activate_ory(prefix: list[str], project: str, carried: tuple[str, ...]) -> None:
     attach_ory_db(prefix, project)
     options = ['--no-deps', '--pull', 'never']
     run([*prefix, 'run', *options, '--rm', '-T', 'ory-provision'], stage='ory-provision')
-    for service in ORY_MIGRATIONS:
+    for service in (name for name in ORY_MIGRATIONS if name in carried):
         run([*prefix, 'run', *options, '--rm', '-T', service], stage=f'ory-{service}')
     run([*prefix, 'up', *options, '--no-build', '-d', '--wait', '--wait-timeout', '90',
-         *ORY_SERVERS], stage='ory-ready')
+         *(name for name in ORY_SERVERS if name in carried)], stage='ory-ready')
 
 
 def activate_issuer(prefix: list[str], project: str) -> None:
@@ -494,6 +437,17 @@ def teardown_ory(project: str, part: str = 'ory', label: str = ORY_LABEL, name: 
         for container in attached:
             run(['docker', 'network', 'disconnect', network, container], stage=f'{part}-detach')
     run(['docker', 'network', 'rm', network], stage=f'{part}-remove-network')
+
+
+def teardown_retired_ory(project: str, carried: tuple[str, ...]) -> None:
+    """Take away what an earlier release ran of Ory. Only once the new one runs: until it is
+    replaced, a Nora of that release still asks it. Its database and its login stay."""
+    for role in ORY_RETIRED:
+        if role in carried:
+            continue
+        remove_labelled(project, role, ORY_LABEL, f'com.docker.compose.service={role}')
+        if network := ory_network(project, role, f'{role}-read'):
+            run(['docker', 'network', 'rm', network], stage=f'{role}-remove-network')
 
 
 def social_settings(config: dict, section: str) -> dict:
@@ -642,11 +596,15 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     ory, door = deploy_ory_enabled(settings), portal_settings(settings)
     issuer = installed_issuer(settings) if ory else None
     if ory:
-        validate_ory_credentials(delivery.source(runtime), settings, issuer)
+        delivery.validate_ory_credentials(delivery.source(runtime), settings,
+                                          issuer=issuer is not None)
     prefix = [*prefix, *delivery.prepare(
         runtime, output_directory=Path(__file__).parent / '.secret-delivery')]
+    carried: tuple[str, ...] = ()
     if ory:
-        prefix = [*prefix, *ory_overlay(prefix, private, issuer)]
+        carried, options = ory_overlay(prefix, private, issuer)
+        delivery.validate_retired_ory(delivery.source(runtime), carried)
+        prefix = [*prefix, *options]
     release = release_model(prefix, 'portal-release-config') if door else {}
     portal = release.get(PORTAL_EXTENSION)
     if portal:
@@ -684,7 +642,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
         raise ValueError('release instructions must come from the image')
     # Pull every candidate before stopping any running service. Infrastructure is excluded.
     print('PULL: fetch every owned image before recreation', flush=True)
-    run([*prefix, 'pull', *images, *(ORY_SERVICES if ory else ()),
+    run([*prefix, 'pull', *images, *carried,
          *(ISSUER_SERVICES if issuer else ())], stage='pull')
     prefix = [*prefix, *validate_candidate(resolved['services'], images, config_bytes, social)]
     resolved = json.loads(run([*prefix, 'config', '--format', 'json'],
@@ -706,7 +664,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     teardown_switched_off(project, portal=portal, issuer=issuer, social=social, ory=ory,
                           live_call=live_call)
     if ory:
-        activate_ory(prefix, project)
+        activate_ory(prefix, project, carried)
         if issuer:
             activate_issuer(prefix, project)
     # Only recreation can change the running cohort. Write BEFORE it so process
@@ -733,6 +691,7 @@ def _apply_release(prefix: list[str], manifest: dict, runtime: Path, project: st
     if reload:
         request.unlink()  # consumed only after the whole cohort and stamp are verified
     marker.unlink()  # only a fully verified transaction clears the outstanding attempt
+    teardown_retired_ory(project, carried)
     print(f'VERIFIED: deployed {manifest["version"]}; receipt recorded on host')
 
 

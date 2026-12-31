@@ -6,8 +6,8 @@ from tests.unit.test_release_deployment import images, load, source
 
 
 def test_a_service_is_made_anew_when_the_words_of_a_file_the_release_writes_into_it_change():
-    # Compose compares services, not the content of their inline configs. Seen on 5.8.1: Keto went
-    # on with the permissions of the release before and Nora refused to start.
+    # Compose compares services, not the content of their inline configs. Seen on 5.8.1: a
+    # service went on with the words of the release before and Nora refused to start.
     bundle = load('release_bundle')
 
     def labels(compose):
@@ -16,9 +16,9 @@ def test_a_service_is_made_anew_when_the_words_of_a_file_the_release_writes_into
                 for name, svc in made[f'x-nora-{part}']['services'].items() if svc.get('configs')}
 
     before, changed = labels(source()), source()
-    changed['x-nora-ory']['configs']['ory-namespaces']['content'] += '// one rule more'
+    changed['x-nora-ory']['configs']['ory-kratos']['content'] += '# one setting more'
     after = labels(changed)
 
     assert all(before.values())
-    assert {'keto', 'kratos', 'hydra'} <= set(before)
-    assert {name for name in before if before[name] != after[name]} == {'keto', 'keto-migrate'}
+    assert {'kratos', 'hydra'} <= set(before)
+    assert {name for name in before if before[name] != after[name]} == {'kratos'}

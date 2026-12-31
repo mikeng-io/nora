@@ -213,9 +213,9 @@ async def test_every_refusal_answers_the_same_bytes(aiohttp_client: Any) -> None
         resp.close()
 
 
-@pytest.mark.parametrize("keto", ["failing", "slow"])
+@pytest.mark.parametrize("access", ["failing", "slow"])
 async def test_an_unanswered_baseline_answers_the_same_bytes_as_every_refusal(
-    aiohttp_client: Any, keto: str,
+    aiohttp_client: Any, access: str,
 ) -> None:
     world = await _world()
     client = await aiohttp_client(world["app"])
@@ -224,10 +224,10 @@ async def test_an_unanswered_baseline_answers_the_same_bytes_as_every_refusal(
     world["hub"].listening(True)
     held = await client.get("/v1/changes", headers=HEADERS)  # one of the person's two slots
     assert held.status == 200
-    world["grants"].down = keto == "failing"
-    world["grants"].delay = TIMINGS.check_timeout + 1 if keto == "slow" else 0.0
+    world["grants"].down = access == "failing"
+    world["grants"].delay = TIMINGS.check_timeout + 1 if access == "slow" else 0.0
     answer = asyncio.ensure_future(_refusal(client, HEADERS))
-    if keto == "slow":
+    if access == "slow":
         for _ in range(500):  # the request crosses a real socket before its slot is claimed
             if world["hub"]._total == 2:
                 break

@@ -51,7 +51,6 @@ persons = ["{PERSON}"]
             action, "--scope-kind", kind, "--scope-id", scope_id, "--delegatee", PERSON,
             "--policy", str(policy), "--database-url", "postgresql+asyncpg://localhost/generated",
             "--kratos-admin-url", "http://127.0.0.1:1",
-            "--keto-read-url", "http://127.0.0.1:2", "--keto-write-url", "http://127.0.0.1:3",
         ]
 
     return arguments, submit, grants

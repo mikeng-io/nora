@@ -62,7 +62,6 @@
  "lesson_tally": ["PRIMARY KEY", "unit", "origin_room", "pass"],
  "managed_account": ["PRIMARY KEY", "person_id"],
  "managed_alias": ["PRIMARY KEY", "person_id"],
- "managed_authority_block": ["PRIMARY KEY", "operation_id"],
  "managed_identifier": ["PRIMARY KEY", "account_id"],
  "managed_identity_hold": ["PRIMARY KEY", "person_id", "operation_id"],
  "managed_link_decision": ["PRIMARY KEY"],

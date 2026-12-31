@@ -1,14 +1,13 @@
-"""Live change notices on the real public door, with real Postgres, Kratos sessions and Keto.
+"""Live change notices on the real public door, with real Postgres and Kratos sessions.
 
 A person is told only of changes in rooms that name them, even for a document they made in another.
-A read after a notice has the change; an ended session or Keto stopping closes the stream at the
-next fixed check; closing the door leaves no stream task and no listening connection.
+A read after a notice has the change; an ended session, or access that cannot be read, closes the
+stream at the next fixed check; closing the door leaves no stream task and no listening connection.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -43,7 +42,7 @@ from nora.people import KratosSessionAuthority, KratosSessionOpener, managed_ser
 from nora.policy import Policy
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.test_live_changes_pg import OftenChecked
-from tests.integration.managed_ory import _docker, ory_stack
+from tests.integration.managed_ory import ory_stack
 from tests.integration.test_presence_positions_ory import _register_person
 from tests.web.document_readers import managed_readers
 
@@ -123,7 +122,7 @@ async def _seed(services: Any, http: aiohttp.ClientSession, stack: Any
     return tokens
 
 
-async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) -> None:
+async def test_live_changes_against_kratos_and_postgres(clean_pg_url: str) -> None:
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     policy = Policy(conversations=tuple(
@@ -136,8 +135,7 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
             async with aiohttp.ClientSession() as http:
                 services = managed_services(
                     managed=ManagedOryConfig(
-                        kratos_admin_url=stack.kratos_admin, kratos_public_url=stack.kratos_public,
-                        keto_read_url=stack.keto_read, keto_write_url=stack.keto_write),
+                        kratos_admin_url=stack.kratos_admin, kratos_public_url=stack.kratos_public),
                     session=http, policy=policy, engine=engine, credentials={},
                 )
                 tokens = await _seed(services, http, stack)
@@ -158,8 +156,7 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
                 runner = await serve(door, 0, host="127.0.0.1")
                 try:
                     base = f"http://127.0.0.1:{runner.addresses[0][1]}"
-                    await _journey(http, base, store, sessions, tokens, stop_keto=lambda: _docker(
-                        "stop", stack.containers[0]), engine=engine)
+                    await _journey(http, base, store, sessions, tokens, engine=engine)
                 finally:
                     await runner.cleanup()
                 assert not [t for t in asyncio.all_tasks() if "ChangeStream" in repr(t.get_coro())
@@ -178,7 +175,7 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
 
 async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentStore,
                    sessions: KratosSessionAuthority, tokens: dict[str, tuple[str, str]], *,
-                   stop_keto: Callable[[], Any], engine: AsyncEngine) -> None:
+                   engine: AsyncEngine) -> None:
     def auth(person: str) -> dict[str, str]:
         return {"Authorization": f"Bearer {tokens[person][0]}"}
 
@@ -220,9 +217,6 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     await create(ROOM_A, "alice", "after the session ended")
     assert b"data:" not in await alice.ends()  # one interval closes it, and nothing is sent
 
-    stop_keto()  # nobody asks it
-    await store.change_state(document_id=b_doc, state="active", set_by="bob")
-    assert await bob.next_data() == {"documents"}
     async with engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE access_statement RENAME TO access_statement_away"))
     assert b"data:" not in await bob.ends()  # access unread closes it at the next fixed check

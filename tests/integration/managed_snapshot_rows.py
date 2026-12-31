@@ -52,9 +52,6 @@ ROWS = {
     "managed_operation": lambda i: {
         "id": _id("operation", i), "operation_id": f"generated-operation-{i}", "kind": "profile",
         "state": "pending", "detail": f"Generated pending {i}"},
-    "managed_authority_block": lambda i: {
-        "subject_id": f"generated-person-{i}" if i else None,
-        "operation_id": "generated-operation-0"},
     "access_statement": lambda i: {
         "subject_id": f"generated-person-{i}" if i else None, "action": "view",
         "resource_kind": "group_room", "resource_key": "generated-room", "effect": "allow",
@@ -92,7 +89,6 @@ REVISE = {
     "managed_membership": ("state", lambda i: "left"),
     "managed_membership_support": ("created_at", lambda i: _AT + timedelta(seconds=i)),
     "managed_operation": ("detail", lambda i: f"Generated interrupted {i}"),
-    "managed_authority_block": ("operation_id", lambda i: f"generated-operation-{i}-later"),
     "access_statement": ("operation_id", lambda i: f"generated-operation-{i}-later"),
     "managed_identity_hold": ("created_at", lambda i: _AT + timedelta(seconds=i)),
     "managed_link_request": ("snapshot", lambda i: {"generated": i, "revised": True}),

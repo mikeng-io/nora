@@ -291,7 +291,7 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     policy_file: Path
     settings: SettingsConfig = SettingsConfig()
     # `[identity]` — backend selection: `file` (default, unchanged
-    # identity.toml/policy.toml) or `managed` (Kratos+Keto+PostgreSQL).
+    # identity.toml/policy.toml) or `managed` (Kratos+PostgreSQL).
     identity: IdentityBackendConfig = IdentityBackendConfig()
     api: ApiConfig = ApiConfig()
     obs: ObsConfig

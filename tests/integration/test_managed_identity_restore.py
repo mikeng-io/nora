@@ -21,7 +21,6 @@ from nora.people import AccountSessions, ViewerScopes, viewer_scopes, wire
 from nora.policy import load_policy
 from tests.conftest import _pg_database
 from tests.integration.managed_ory import (
-    KETO_IMAGE,
     KRATOS_IMAGE,
     ory_stack,
     pg_tool,
@@ -81,9 +80,8 @@ async def _durable_rows(engine):
 def _manifest(directory):
     root = Path(__file__).resolve().parents[2]
     files = [root / "deploy/ory/kratos/kratos.dev.yaml",
-             root / "deploy/ory/kratos/identity.schema.json",
-             root / "deploy/ory/keto/keto.dev.yaml", root / "deploy/ory/keto/namespaces.ts"]
-    value = {"images": [KRATOS_IMAGE, KETO_IMAGE],
+             root / "deploy/ory/kratos/identity.schema.json"]
+    value = {"images": [KRATOS_IMAGE],
              "configuration": {str(p.relative_to(root)): hashlib.sha256(p.read_bytes()).hexdigest()
                                for p in files},
              "files": {str(p.relative_to(directory)): hashlib.sha256(p.read_bytes()).hexdigest()
@@ -153,8 +151,8 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
     policy_path.write_text(POLICY_TOML)
     with _pg_database(pg_admin, None) as target_url, ory_stack(archive) as restored:
         assert target_url != source_url
-        assert restored.containers != ory.containers
-        assert not set(restored.databases) & set(ory.databases)
+        assert restored.container != ory.container
+        assert restored.database != ory.database
         assert restored.kratos_admin != ory.kratos_admin
         pg_tool("restore", target_url, dump)
         engine = create_sql_engine(target_url)
@@ -164,7 +162,6 @@ async def test_coordinated_backup_restores_linked_identity_and_revocation(
                 services = wire.managed_services(
                     managed=ManagedOryConfig(kratos_admin_url=restored.kratos_admin,
                         kratos_public_url=restored.kratos_public,
-                        keto_read_url=restored.keto_read, keto_write_url=restored.keto_write,
                         timeout_seconds=15.0),
                     session=session, policy=load_policy(policy_path), engine=engine,
                     credentials={})

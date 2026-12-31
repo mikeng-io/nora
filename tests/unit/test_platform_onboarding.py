@@ -571,9 +571,7 @@ class TestOnboardingConfig:
         return IdentityBackendConfig(
             backend="managed",
             managed=ManagedOryConfig(
-                kratos_admin_url="http://127.0.0.1:4434",
-                keto_read_url="http://127.0.0.1:4466",
-                keto_write_url="http://127.0.0.1:4467"),
+                kratos_admin_url="http://127.0.0.1:4434"),
             provisioning={"generated-svc": self._service(**service_changes)},
             onboarding=OnboardingConfig(collections=rules))
 
@@ -609,8 +607,6 @@ class TestOnboardingConfig:
                 backend="managed",
                 managed={
                     "kratos_admin_url": "http://127.0.0.1:4434",
-                    "keto_read_url": "http://127.0.0.1:4466",
-                    "keto_write_url": "http://127.0.0.1:4467",
                 },
                 provisioning={"generated-svc": service},
                 onboarding={"collections": [self._rule(

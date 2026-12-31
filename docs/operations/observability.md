@@ -682,7 +682,7 @@ package; `internal/observability` in `deploy/instagram-bridge`; `obs.js` in
 `deploy/whatsapp-bridge`; `service.mjs` in `deploy/voice-sidecar`.
 
 Products that are not ours are set in `docker-compose.yml` and `deploy/portal/Caddyfile`:
-Kratos, Keto, Hydra and the embedder write JSON from warnings on, Caddy JSON with the same
+Kratos, Hydra and the embedder write JSON from warnings on, Caddy JSON with the same
 time and names. Postgres has no JSON on standard output and keeps its text.
 signal-cli keeps its text too, with `--scrub-log` and `--no-receive-stdout`: without the
 second it prints each message it receives.

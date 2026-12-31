@@ -77,8 +77,7 @@ async def test_the_composed_agent_records_the_circles_it_reads(
         url = str(server.make_url("")).rstrip("/")
         cfg = override_config(example_config, {
             "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
-                kratos_admin_url=url, kratos_public_url=url,
-                keto_read_url=url, keto_write_url=url)),
+                kratos_admin_url=url, kratos_public_url=url)),
             "presence.enabled": True, "presence.refresh_url": url,
             "presence.managed_circle_ids": (CIRCLE,),
         })
