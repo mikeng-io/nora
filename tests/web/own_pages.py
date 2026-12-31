@@ -5,13 +5,25 @@ from __future__ import annotations
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.own_pages import OwnPages
+from nora.agent.room import Room
+from nora.agent.tool_deps import (
+    LocationDeps,
+    MemoryDeps,
+    RuntimeDeps,
+    ToolCollaborators,
+    ToolDeps,
+    TurnDeps,
+)
+from nora.agent.tools import build_tool_specs
 from nora.domain.lineage import PORTAL, RoomFacts
 from nora.domain.live import LiveSequence
+from nora.obs.metrics import Metrics
 from nora.persons import Life360Membership
 from nora.testing.managed_registry import FakeIdentityRegistry
 
@@ -61,3 +73,23 @@ def own_lineage(
 def own_pages(bindings: Any, authority: Any, topology: Any, **world: Any) -> OwnPages:
     lineage = own_lineage(bindings, authority, topology, **world)
     return OwnPages(lineage._access, lineage)
+
+
+def own_chat_tools(
+    lineage: LineagePolicy, asker: str, *, presence: Any, map_reads: Any, circles: Any,
+    clock: Any, refresher: Any = None,
+) -> dict[str, Callable[..., Any]]:
+    """Nora's own tools as they are bound in the web chat of `asker`."""
+    access = lineage._access
+    specs = build_tool_specs(deps=ToolDeps(
+        turn=TurnDeps(
+            store=None, conversation_id=asker, conversation_type="dm",
+            persons=access.persons_view(), deliverer=None, metrics=Metrics(),
+            room=Room(platform=PORTAL, conversation_id=asker, roster_source=None, access=access)),
+        collaborators=ToolCollaborators(
+            location=LocationDeps(
+                presence_source=presence, presence_circles=circles, map_reads=map_reads,
+                refresher=refresher, mobility=SimpleNamespace()),
+            memory=MemoryDeps(lineage=lineage),
+            runtime=RuntimeDeps(content_checks=False, clock=clock))))
+    return {spec.name: spec.call for spec in specs}

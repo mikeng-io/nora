@@ -14,22 +14,11 @@ import pytest
 
 from nora.agent.lineage import LineagePolicy
 from nora.agent.own_pages import OwnPages
-from nora.agent.room import Room
-from nora.agent.tool_deps import (
-    LocationDeps,
-    MemoryDeps,
-    RuntimeDeps,
-    ToolCollaborators,
-    ToolDeps,
-    TurnDeps,
-)
-from nora.agent.tools import build_tool_specs
 from nora.agent.whereis import Circle
 from nora.domain.api import Page, Read, ReadOutcome
 from nora.domain.api import Scope as ReadScope
 from nora.domain.api import ScopeKind as ReadScopeKind
 from nora.domain.clearance import Clearance
-from nora.domain.lineage import PORTAL
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
@@ -55,7 +44,7 @@ from tests.integration.portal_world import GROUP, OTHER, PERSON
 from tests.integration.portal_world import UNIT as PORTAL_UNIT
 from tests.integration.test_portal_turn_writes import Acts, Web, _wake
 from tests.integration.test_portal_turn_writes import web as web
-from tests.web.own_pages import Accounts, own_lineage
+from tests.web.own_pages import Accounts, own_chat_tools, own_lineage
 from tests.web.past_days_world import NOW, ROOM, UNIT, World, build_world, hour
 
 pytestmark = pytest.mark.integration
@@ -123,32 +112,9 @@ def _tools(
     )
     if made is not None:
         made.append(reads)
-    room = Room(platform=PORTAL, conversation_id=asker, roster_source=None, access=access)
-    specs = build_tool_specs(
-        deps=ToolDeps(
-            turn=TurnDeps(
-                store=None,
-                conversation_id=asker,
-                conversation_type="dm",
-                persons=access.persons_view(),
-                deliverer=None,
-                metrics=Metrics(),
-                room=room,
-            ),
-            collaborators=ToolCollaborators(
-                location=LocationDeps(
-                    presence_source=world.presence,
-                    presence_circles=(EVERYBODY,),
-                    map_reads=reads if mapped else None,
-                    refresher=refresher,
-                    mobility=SimpleNamespace(),
-                ),
-                memory=MemoryDeps(lineage=lineage),
-                runtime=RuntimeDeps(content_checks=False, clock=lambda: NOW),
-            ),
-        ),
-    )
-    return {spec.name: spec.call for spec in specs}
+    return own_chat_tools(
+        lineage, asker, presence=world.presence, map_reads=reads if mapped else None,
+        circles=(EVERYBODY,), refresher=refresher, clock=lambda: NOW)
 
 
 @pytest.mark.parametrize("name", ["Alice", "Bob"])
