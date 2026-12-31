@@ -73,9 +73,9 @@ _REFUSALS = {
     "not_asked_here": "You write first in a private chat only for what its person asked you in "
         "that chat. Keep it for when it comes up.",
     "names_another_chat": "What you plan here arrives in this private chat only, and this names "
-        "another chat. If it is to be written there, do not plan it: tell the person now that you "
-        "cannot, and offer what you can do now. If it is a reminder for this person themselves, "
-        "state it again without the room.",
+        "another chat. If it is to be written there, do not plan it: tell the person now that "
+        "from here you cannot write there later, and offer what you can do now. If it is a "
+        "reminder for this person themselves, state it again without the room.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
@@ -257,8 +257,8 @@ def _make_graph_commit(deps):
 
         Args:
             operations: Intention operations in order. Content says what you intend and
-                why. A person's awaited answer is the closing_evidence. A message planned on
-                portal arrives there only: never plan one for another chat. Asked on portal to
+                why. A person's awaited answer is the closing_evidence. A new message planned
+                on portal arrives there only: never plan one for another chat. Asked on portal to
                 change a group's matter, cite that message and state the matter as it now
                 stands, without why or what else was said. owner is who does it, owed_to who
                 it is for: nora, an identity ID or a shown person's entity handle or full ID.
