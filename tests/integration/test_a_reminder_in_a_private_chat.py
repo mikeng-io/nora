@@ -7,6 +7,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import replace
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -40,6 +41,7 @@ from nora.infra.sql.item_registration import (
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.memory import wire as memory_wire
 from nora.memory.adapters.graph_clock import SqlDueSchedules
+from nora.memory.adapters.tools.draft_offer import may_draft
 from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.intention_operations import parse_intention_operation
@@ -396,6 +398,16 @@ async def test_a_draft_is_offered_only_for_a_chat_they_may_speak_in(web, room, o
     assert reason == "names_another_chat"
     assert ("draft_create" in note, "offer" in note) == (offered, offered)
     assert ("nor prepare a message" in note) is not offered
+
+
+@pytest.mark.parametrize(("turn", "offered"), [
+    ({}, True), ({"relay_turn": True}, False), ({"grant": frozenset({"graph_commit"})}, False),
+    ({"grant": frozenset({"draft_create"})}, True)])
+async def test_a_turn_without_the_tool_offers_no_draft(web, turn, offered):
+    deps = SimpleNamespace(**{
+        "relay": drafting(web), "relay_turn": False, "grant": None, "relay_platform": PORTAL,
+        "conversation_id": PERSON, "relay_requester": SimpleNamespace(person_id=PERSON), **turn})
+    assert await may_draft(deps, {"content": f"Tell {THERE}"}) is offered
 
 
 def _said_there(room: str, **more: Any) -> dict[str, Any]:
