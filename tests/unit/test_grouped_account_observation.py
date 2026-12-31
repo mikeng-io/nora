@@ -123,7 +123,7 @@ def _roster() -> tuple[ManagedServices, RosterProvisioning]:
         FakeTopologySource(units={UNIT.id}),
         FakeIdentityRegistry(), FakeLinkRequests())
     return services, RosterProvisioning(
-        bindings=services.bindings, registry=services.registry,
+        bindings=services.bindings,
         topology=services.topology, registration=services.registration,
         authority=services.authority)
 

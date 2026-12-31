@@ -438,9 +438,12 @@ claims the value "has currently no effect", but the v26.2.0 source enforces it:
 `Identity.IsActive` checks state, `Session.IsActive` requires the identity to
 be active, `ManagerHTTP.FetchFromRequest` refuses an inactive session, and
 `ActivateSession` refuses to mint a session for an inactive identity. Nora
-therefore suspends an identity by setting `state=inactive` plus invalidating their
-sessions — and still enforces the suspension on its own derived access rather
-than trusting the login surface alone.
+makes every identity active and never sets one inactive: she holds a suspension in
+`managed_person.lifecycle`, and refuses the person at each of her own doors while
+Kratos may still sign them in and call their session valid. Only an earlier release made
+identities inactive. Letting such a person in again ends their sessions here, sets
+`state=active` and then writes her own record. While Kratos is away nothing changes,
+and the same request is made again later.
 
 Nora's service controls the identity binding and verified account associations.
 They are not user-editable profile traits. Kratos metadata is not a replacement

@@ -105,7 +105,7 @@ def _graph(*, freshness=None) -> tuple[ManagedServices, RosterProvisioning]:
             units={UNIT.id, UNIT_TWO.id}),
         FakeIdentityRegistry(), FakeLinkRequests(), freshness=freshness)
     return services, RosterProvisioning(
-        bindings=services.bindings, registry=services.registry,
+        bindings=services.bindings,
         topology=services.topology, registration=services.registration,
         authority=services.authority)
 

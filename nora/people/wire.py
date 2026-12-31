@@ -214,7 +214,7 @@ def app_sign_in(
 
     return AppSignIn(
         apps=apps, read_note=read_discord_note, issuer=issuer, bindings=services.bindings,
-        accounts=AccountSessions(services.bindings, services.registry),
+        accounts=AccountSessions(services.bindings),
         open_walk=functools.partial(
             hydra_walk, issuer_url=issuer_url, portal_origin=portal_origin),
         in_a_unit=services.access.in_a_unit)
@@ -448,7 +448,6 @@ def holder_links(
 
     return HolderLinkService(
         services.bindings,
-        services.registry,
         services.links,
         services.publication,
         services.registration,
@@ -556,7 +555,7 @@ def provider_sign_in(
     from nora.people.domain.provider_sign_in import CALLBACK_PATH, PROVIDER_METHODS
 
     ory, offered = cfg.identity.managed, offered_providers(cfg)
-    accounts = AccountSessions(services.bindings, services.registry)
+    accounts = AccountSessions(services.bindings)
     asked: dict[str, AccountSignIn] = {}
     if telegram is not None and "telegram" in offered:
         client_id, secret = _telegram_client(cfg)

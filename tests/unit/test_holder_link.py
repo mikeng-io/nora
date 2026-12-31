@@ -80,7 +80,7 @@ def _world(*, signal_delivery=None, clock=lambda: NOW, links=None):
     services = ManagedServices(store, statements, grants, topology, registry, links,
                                proofs=FakeProofAuthority())
     holder = HolderLinkService(
-        store, registry, links, services.publication, services.registration,
+        store, links, services.publication, services.registration,
         signal_delivery=signal_delivery, clock=clock)
     return World(store, registry, links, services, holder)
 
@@ -186,7 +186,7 @@ async def test_challenge_survives_a_service_restart_through_the_store():
     view = await _requested(w.holder)
 
     restarted = HolderLinkService(
-        w.store, w.registry, w.links, w.services.publication, w.services.registration)
+        w.store, w.links, w.services.publication, w.services.registration)
     again = await restarted.view_link(_discord_auth(), request_id=view.request_id)
     assert isinstance(again, HolderLinkView) and again.nonce == view.nonce
 

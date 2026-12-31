@@ -621,7 +621,7 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                 )
                 now_ms = await _seed_presence_rows(engine, store)
                 presence_accounts = ManagedPresenceAccounts(
-                    services.bindings, services.registry, observations,
+                    services.bindings, observations,
                 )
                 access = IdentityAccess(
                     bindings=services.bindings, authority=services.authority,
@@ -650,10 +650,8 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                     await _assert_initial_read_and_leaks(
                         http, base, caplog=caplog, metrics=metrics, exporter=exporter,
                     )
-                    states = [url for url in asked if url.startswith(stack.kratos_admin)]
-                    assert len(states) == 4, (
-                        "everybody at once, for their access and for who shares, before the read "
-                        "and after it")
+                    # Who may be served is Nora's own record, for the caller and everybody shown.
+                    assert not [url for url in asked if url.startswith(stack.kratos_admin)]
                     await _assert_drift_and_outages(
                         http, base,
                         bindings=services.bindings, statements=services.statements,

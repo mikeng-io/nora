@@ -76,8 +76,7 @@ def _arguments(command, identity, policy, database, endpoints):
 async def _assert_imported_mapping(services, persons):
     for person_id in persons.by_person:
         assert await services.bindings.person(person_id) is not None
-        state = await services.registry.identity_state(external_id=person_id)
-        assert state.verdict is Verdict.ALLOWED
+        assert (await services.registry.identity_traits(external_id=person_id))[1] is not None
         for account in persons.accounts_for(person_id):
             observed_ids = set()
             for identifier in account.identifiers:

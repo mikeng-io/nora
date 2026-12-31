@@ -202,7 +202,7 @@ class SetUpSteps:
         outcome, own = await self.proofs.own(caller)
         if own is None:
             raise LookupError(outcome.detail or "proofs-unread")
-        return any(held.proof.kind == "passkey" and held.proof.usable for held in own)
+        return any(held.proof.kind == "passkey" for held in own)
 
     async def _runs_a_model(self) -> bool:
         """By her last start, else by this process: a model no start took up answers nobody."""

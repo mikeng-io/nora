@@ -46,7 +46,6 @@ from nora.people import (
     KratosSessionAuthority,
     KratosSessionOpener,
 )
-from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.persons import load_persons
 from nora.testing.fakes import FakeAdapter
 from nora.testing.records import FakeRecordStore
@@ -115,7 +114,6 @@ def _build_otp_service(
     tmp_path: Path,
     engine: Any,
     bindings: SqlBindingStore,
-    registry: KratosIdentityRegistry,
     adapter: _EventFakeAdapter,
     metrics: Metrics,
     max_per_hour: int = 10,
@@ -132,7 +130,6 @@ def _build_otp_service(
         store=SqlOtpStore(engine),
         persons=load_persons(identity_file),
         bindings=bindings,
-        registry=registry,
         adapters={"signal": adapter, "whatsapp": adapter},
         records=records,
         doctrine_store=DoctrineStore(
@@ -223,7 +220,6 @@ async def live_world(
         admin = KratosClient(http, admin_url)
         public = KratosPublicClient(http, public_url)
         bindings = _RecordingFailBindingStore(engine)
-        registry = KratosIdentityRegistry(admin)
         authority = KratosSessionAuthority(public=public, admin=admin)
         opener = _SpySessionOpener(public=public, admin=admin)
         adapter = _EventFakeAdapter()
@@ -232,7 +228,6 @@ async def live_world(
             tmp_path=tmp_path,
             engine=engine,
             bindings=bindings,
-            registry=registry,
             adapter=adapter,
             metrics=metrics,
             max_per_hour=2,
@@ -240,7 +235,7 @@ async def live_world(
         sign_in = CodeSignIn(
             codes=otp,
             opener=opener,
-            account_sessions=AccountSessions(bindings, registry),
+            account_sessions=AccountSessions(bindings),
             platforms=CODE_PLATFORMS, well=every_platform_well,
         )
         door = build_public_door(
@@ -404,7 +399,7 @@ async def test_refusals_open_no_session_and_failed_recording_ends_real_kratos_se
     p_a = f"person_{uuid.uuid4().hex[:10]}"
     phone_a = Identifier("signal", "phone", "+15550102201")
     aci_a = Identifier("signal", "uuid", "b2000001-0000-4000-8000-000000000001")
-    kratos_a = await _admit_person(
+    await _admit_person(
         admin=admin, bindings=bindings, person_id=p_a,
         platform="signal", identifiers=frozenset({phone_a, aci_a}),
     )
@@ -444,7 +439,6 @@ async def test_refusals_open_no_session_and_failed_recording_ends_real_kratos_se
     chal_susp, code_susp = await _request_and_read_code(
         http, base, adapter, platform="signal", account=phone_a.value,
     )
-    await admin.set_state(kratos_identity_id=kratos_a, active=False)
     await bindings.set_lifecycle(person_id=p_a, lifecycle=PersonLifecycle.SUSPENDED)
     async with http.post(
         f"{base}/v1/sign-in/session",
@@ -574,7 +568,6 @@ async def test_stopped_kratos_answers_503_and_no_secret_leaks_to_logs_metrics_or
             admin = KratosClient(http, kratos.admin_url)
             public = KratosPublicClient(http, kratos.public_url)
             bindings = SqlBindingStore(engine)
-            registry = KratosIdentityRegistry(admin)
             authority = KratosSessionAuthority(public=public, admin=admin)
             opener = KratosSessionOpener(public=public, admin=admin)
             adapter = _EventFakeAdapter()
@@ -583,7 +576,6 @@ async def test_stopped_kratos_answers_503_and_no_secret_leaks_to_logs_metrics_or
                 tmp_path=tmp_path,
                 engine=engine,
                 bindings=bindings,
-                registry=registry,
                 adapter=adapter,
                 metrics=metrics,
             )
@@ -596,7 +588,7 @@ async def test_stopped_kratos_answers_503_and_no_secret_leaks_to_logs_metrics_or
             sign_in = CodeSignIn(
                 codes=otp,
                 opener=opener,
-                account_sessions=AccountSessions(bindings, registry),
+                account_sessions=AccountSessions(bindings),
                 platforms=CODE_PLATFORMS, well=every_platform_well,
             )
             door = build_public_door(

@@ -89,19 +89,15 @@ class FreshProof:
                 FreshProofStep.SECOND_FACTOR, (ProofWay.HOST_CODE,), "set_up_at_host")
         return MissingProof(FreshProofStep.SECOND_FACTOR, steps)
 
-    async def _strong(self, person_id: str) -> set[str]:
-        """The kinds set up under every id of theirs, but for what a retired one still holds."""
-        ids = await self._bindings.identity_ids(person_id)
-        if not ids:
+    async def _strong(self, person_id: str) -> frozenset[str]:
+        """The kinds they have set up. What a former id still holds signs nobody in."""
+        canonical = await self._bindings.canonical_person(person_id)
+        if canonical is None:
             raise FreshProofUnavailableError("person-unread")
-        held: set[str] = set()
-        for external_id in ids:
-            outcome, strong = await self._sessions.strong_proofs(external_id=external_id)
-            if strong is not None:
-                held |= strong.kinds if strong.active or external_id == ids[0] else set()
-            elif external_id == ids[0] or outcome.status is not OutcomeStatus.DENIED:
-                raise FreshProofUnavailableError(outcome.detail or "strong-proofs-unread")
-        return held
+        outcome, strong = await self._sessions.strong_proofs(external_id=canonical)
+        if strong is None:
+            raise FreshProofUnavailableError(outcome.detail or "strong-proofs-unread")
+        return strong
 
     async def renew(self, caller: Caller, *, strong: bool, proved_at: datetime) -> datetime:
         """Record that the caller proved themselves again in this very session, and answer until

@@ -155,7 +155,7 @@ class RegistryOperations:
         outcome, strong = await self._sessions.strong_proofs(external_id=person)
         if outcome.status is OutcomeStatus.DENIED:
             return False
-        return None if strong is None else bool(strong.kinds)
+        return None if strong is None else bool(strong)
 
     def _replayed(self, record: OperationRecord, asked: RegistryAsked) -> ManagementOperation:
         same = record.kind == asked.kind and record.snapshot.get("asked") == asked.snapshot()

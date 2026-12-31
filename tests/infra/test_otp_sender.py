@@ -42,7 +42,7 @@ from nora.people import AccountSessions, CodeSignIn
 from nora.persons import Persons
 from nora.platform.bridge.actions import validate_owner
 from nora.testing.fakes import FakeAdapter
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.managed import FakeBindingStore
 from nora.testing.records import FakeRecordStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
@@ -111,7 +111,6 @@ class _World:
         self.metrics = Metrics()
         self.records = FakeRecordStore()
         self.bindings = _Gated()
-        self.registry = FakeIdentityRegistry()
         self.engines: list[Any] = []
         doctrine = tmp_path / "doctrine"
         doctrine.mkdir()
@@ -128,7 +127,7 @@ class _World:
         return OtpService(
             store=SqlOtpStore(engine, lock_timeout_ms=lock_timeout_ms),
             persons=Persons(by_person={}, index={}),
-            bindings=self.bindings, registry=self.registry, adapters=adapters or {},
+            bindings=self.bindings, adapters=adapters or {},
             records=self.records, doctrine_store=self.doctrine, canary="CANARY-1",
             metrics=self.metrics, secret=b"generated-otp-storage-key",
             ttl=timedelta(minutes=5), max_attempts=3, max_per_hour=2, max_per_day=3,
@@ -140,7 +139,6 @@ class _World:
             person=ManagedPerson(person, PersonLifecycle.ACTIVE),
             account=ManagedAccount(account, person, identifiers[0].platform,
                                    frozenset(identifiers), AccountState.BOUND))
-        await self.registry.ensure_identity(external_id=person, traits={})
 
     async def every_row(self) -> str:
         return await every_row(self.engines[0])
@@ -196,7 +194,7 @@ def _sign_in(world: _World, codes: OtpService) -> tuple[CodeSignIn, FakeSessionA
     authority = FakeSessionAuthority()
     authority.admitted.add(PERSON)
     return CodeSignIn(codes=codes, opener=FakeSessionOpener(authority),
-                      account_sessions=AccountSessions(world.bindings, world.registry),
+                      account_sessions=AccountSessions(world.bindings),
                       platforms=CODE_PLATFORMS, well=every_platform_well), authority
 
 
@@ -307,7 +305,7 @@ async def test_with_no_sender_nothing_is_sent_and_the_request_metric_says_so_nam
         assert name not in rendered
 
 
-@pytest.mark.parametrize("change", ["revoked", "suspended", "revision", "registry"])
+@pytest.mark.parametrize("change", ["revoked", "suspended", "revision"])
 async def test_an_account_that_changed_after_the_request_is_sent_nothing(world, change):
     door, adapter = world.process(), FakeAdapter()
     await _record(door)
@@ -316,11 +314,9 @@ async def test_an_account_that_changed_after_the_request_is_sent_nothing(world, 
     elif change == "suspended":
         await world.bindings.set_lifecycle(person_id=PERSON,
                                            lifecycle=PersonLifecycle.SUSPENDED)
-    elif change == "revision":
+    else:
         account = world.bindings.accounts[ACCOUNT]
         world.bindings.accounts[ACCOUNT] = replace(account, revision=account.revision + 1)
-    else:
-        await world.registry.set_state(external_id=PERSON, active=False)
     sender = world.process({"signal": adapter})
     await sender.send_waiting()
     await sender.send_waiting()
@@ -421,12 +417,12 @@ async def test_an_account_check_that_cannot_be_made_claims_nothing_and_the_reque
     door, adapter = world.process(), FakeAdapter()
     sender = world.process({"signal": adapter})
     await _record(door)
-    world.registry.down = True
+    world.bindings.down = True
     with caplog.at_level(logging.INFO, logger="nora.app.otp"):
         for _ in range(3):
             await sender.send_waiting()
         assert adapter.sent == [] and await _claims(world) == []
-        world.registry.down = False
+        world.bindings.down = False
         await sender.send_waiting()
     assert len(adapter.sent) == 1
     assert world.metrics.get("nora_otp_sends_total", platform="signal",

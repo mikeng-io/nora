@@ -17,7 +17,7 @@ from nora.domain.managed import (
     denied,
     unavailable,
 )
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed_ports import BindingStore
 from nora.domain.management import (
     AccessChange,
     AccountRegistration,
@@ -48,11 +48,11 @@ class ResolvedTarget:
 
 
 class HumanManagement:
-    def __init__(self, bindings: BindingStore, registry: IdentityRegistry,
+    def __init__(self, bindings: BindingStore,
                  registration: RegistrationService, authority: AuthorityService,
                  scoped_profile: ScopedProfileService) -> None:
         self._bindings = bindings
-        self._sessions = AccountSessions(bindings, registry)
+        self._sessions = AccountSessions(bindings)
         self._registration = registration
         self._authority = authority
         self._scoped_profile = scoped_profile

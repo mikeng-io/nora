@@ -104,7 +104,7 @@ async def world(aiohttp_client: Any) -> _World:
                                      fresh_proof_seconds=300),
         metrics=Metrics(), bindings=made.bindings, sessions=made.sessions,
         sign_in=CodeSignIn(codes=made.codes, opener=FakeSessionOpener(made.sessions),
-                           account_sessions=AccountSessions(made.bindings, made.registry),
+                           account_sessions=AccountSessions(made.bindings),
                            platforms=CODE_PLATFORMS, well=every_platform_well),
         proofs=OwnProofs(
             bindings=made.bindings, proofs=nobody_asks, statements=made.statements,

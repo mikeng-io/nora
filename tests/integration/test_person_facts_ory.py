@@ -16,11 +16,20 @@ from nora.domain.managed import (
     OutcomeStatus,
     PersonLifecycle,
 )
+from nora.domain.management import (
+    Actor,
+    ActorKind,
+    LifecycleAction,
+    Operation,
+    Target,
+    TargetKind,
+)
 from nora.infra.ory import KratosClient
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema_recognition import PERSON_CONSENT
 from nora.people.wire import managed_services, take_facts_from_sign_in
 from nora.policy import Policy
+from tests.integration.managed_ory import made_inactive
 from tests.integration.managed_ory import ory as ory
 
 HELD = {
@@ -28,6 +37,7 @@ HELD = {
     "bea": ({"display_name": "Bea", "social": False}, True),
     "cy": ({"display_name": "Cy", "social": True}, False),
     "dee": ({"display_name": "Dee"}, True),
+    "eve": ({"display_name": "Eve"}, False),
 }
 
 
@@ -48,8 +58,10 @@ async def test_the_facts_come_over_once_and_kratos_keeps_every_identity_as_it_wa
         try:
             for person, (traits, active) in HELD.items():
                 made, _ = await kratos.create_identity(
-                    external_id=person, traits=traits, active=active)
+                    external_id=person, traits=traits)
                 assert made.status is OutcomeStatus.COMPLETE
+                if not active:
+                    await made_inactive(http, ory.kratos_admin, person)
                 await services.bindings.register(
                     person=ManagedPerson(person, PersonLifecycle.ACTIVE),
                     account=ManagedAccount(
@@ -75,7 +87,21 @@ async def test_the_facts_come_over_once_and_kratos_keeps_every_identity_as_it_wa
                     "ada": True, "bea": False, "cy": True}
                 people = [await services.bindings.person(person) for person in HELD]
                 assert [(p.display_name, p.lifecycle.value) for p in people if p] == [
-                    ("Ada", "active"), ("Bea", "active"), ("Cy", "suspended"), ("Dee", "active")]
+                    ("Ada", "active"), ("Bea", "active"), ("Cy", "suspended"), ("Dee", "active"),
+                    ("Eve", "suspended")]
             assert await held() == before
+
+            # Nobody knows Eve's choice, so each start reads her identity again.
+            eve = await services.bindings.person("eve")
+            assert eve is not None
+            let_in = await services.registration.apply(Operation(
+                "eve-again", "reinstate_identity", Actor(ActorKind.INSTALLATION, person_id="host"),
+                Target(TargetKind.PERSON, person_id="eve"), LifecycleAction(reason="again"),
+                {"identity": str(eve.revision), "authority": "0"}))
+            assert let_in.status is OutcomeStatus.COMPLETE
+            taken = await take_facts_from_sign_in(services, **reaching(managed))
+            assert taken.status is OutcomeStatus.COMPLETE
+            assert "eve" not in await services.bindings.social_choices(HELD)
+            assert await services.bindings.person_lifecycle("eve") is PersonLifecycle.ACTIVE
         finally:
             await services.aclose()

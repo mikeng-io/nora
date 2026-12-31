@@ -164,7 +164,7 @@ async def _ready(people: tuple[KnownPerson, ...], sessions: SessionAuthority) ->
             if outcome.status is not OutcomeStatus.COMPLETE or strong is None:
                 failed = True
                 return None
-            return bool(strong.kinds)
+            return bool(strong)
 
     return list(await asyncio.gather(*(one(person) for person in people)))
 

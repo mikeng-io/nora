@@ -19,7 +19,7 @@ from nora.app.loop_nudges import LoopNudges
 from nora.app.otp_identity import OtpIdentities
 from nora.domain.actions import ActionOwner
 from nora.domain.audience import ONE_TIME_CODE
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed_ports import BindingStore
 from nora.domain.otp import PURPOSES, OtpUnavailableError
 from nora.domain.otp_account import VerifiedAccountCode, WaitingCode
 from nora.domain.work_nudges import WorkKind
@@ -56,13 +56,13 @@ class OtpService:
         records: Any, doctrine_store: Any, canary: str, metrics: Any, secret: bytes,
         ttl: timedelta, max_attempts: int, max_per_hour: int, max_per_day: int,
         clock: Callable[[], datetime],
-        bindings: BindingStore | None = None, registry: IdentityRegistry | None = None,
+        bindings: BindingStore | None = None,
         nudges: LoopNudges | None = None,
     ) -> None:
         self._pause = (nudges or LoopNudges(clock)).pause(WorkKind.SIGN_IN_CODE)
         self._store = store
         self._persons = persons
-        self._identities = OtpIdentities(persons, bindings, registry)
+        self._identities = OtpIdentities(persons, bindings)
         self._adapters = adapters
         self._records = records
         self._doctrine_store = doctrine_store

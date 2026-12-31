@@ -52,7 +52,6 @@ from nora.people.app.managed_admission_identity import (
     admission_marker,
     ensure_owned,
     identity_owned,
-    identity_state,
 )
 from nora.people.app.managed_admission_probe import (
     AdmissionFacts,
@@ -557,7 +556,6 @@ class FileAdmission:
                 self.kratos,
                 external_id=person_id,
                 traits={"display_name": plan.display_name},
-                active=not plan.suspended,
                 marker=marker,
             )
             if kratos_identity_id is None:
@@ -619,7 +617,6 @@ class FileAdmission:
                 return unavailable(outcome.detail)
             if (view.external_id != person_id
                     or view.kratos_identity_id != person.kratos_identity_id
-                    or view.state != identity_state(not plan.suspended)
                     or not identity_owned(view, marker)
                     or view.traits.get("display_name") != plan.display_name):
                 return unavailable("read-back-mismatch")

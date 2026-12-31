@@ -68,7 +68,7 @@ def onboarding(
     return OnboardingWiring(onboarding=PlatformOnboarding(
         rules=tuple(rules),
         provisioning=RosterProvisioning(
-            services.bindings, services.registry, services.topology,
+            services.bindings, services.topology,
             services.registration, services.authority),
         registration=services.registration,
         bindings=services.bindings,

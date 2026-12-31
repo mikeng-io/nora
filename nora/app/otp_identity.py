@@ -5,8 +5,8 @@ from dataclasses import dataclass
 
 from nora.domain.authentication import SessionBinding
 from nora.domain.identity import BoundAccount
-from nora.domain.managed import PersonLifecycle, Verdict
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed import PersonLifecycle
+from nora.domain.managed_ports import BindingStore
 from nora.domain.otp import OtpUnavailableError
 from nora.domain.otp_account import CodeAccount, CodeAttempt
 from nora.persons import Persons
@@ -21,13 +21,9 @@ class OtpRecipient:
 
 
 class OtpIdentities:
-    def __init__(self, persons: Persons, bindings: BindingStore | None = None,
-                 registry: IdentityRegistry | None = None) -> None:
-        if (bindings is None) != (registry is None):
-            raise ValueError("managed OTP requires both identity authorities")
+    def __init__(self, persons: Persons, bindings: BindingStore | None = None) -> None:
         self._persons = persons
         self._bindings = bindings
-        self._registry = registry
 
     @property
     def managed(self) -> bool:
@@ -48,7 +44,7 @@ class OtpIdentities:
         return None
 
     async def _binding(self, proof: CodeAccount, person_id: str) -> SessionBinding | None:
-        if self._bindings is None or self._registry is None:
+        if self._bindings is None:
             return None
         bound = await self._bindings.record_for(account=proof.account)
         if bound is None or bound.person_id != person_id:
@@ -62,11 +58,6 @@ class OtpIdentities:
             raise OtpUnavailableError("person state unavailable")
         if person.lifecycle is not PersonLifecycle.ACTIVE:
             return None
-        state = await self._registry.identity_state(external_id=person_id)
-        if state.verdict is Verdict.DENIED:
-            return None
-        if state.verdict is not Verdict.ALLOWED:
-            raise OtpUnavailableError("identity registry unavailable")
         return SessionBinding(person_id, str(person.revision),
                               bound.account_id, str(bound.revision))
 

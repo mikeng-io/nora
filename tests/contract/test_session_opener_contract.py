@@ -29,7 +29,6 @@ class _World:
     authority: SessionAuthority
     unreachable: SessionOpener
     admit: Callable[[str], Awaitable[None]]
-    suspend: Callable[[str], Awaitable[None]]
 
 
 @pytest.fixture(scope="module")
@@ -47,10 +46,7 @@ def _fake_world() -> _World:
     async def admit(person: str) -> None:
         authority.admitted.add(person)
 
-    async def suspend(person: str) -> None:
-        authority.suspended.add(person)
-
-    return _World(opener, authority, down, admit, suspend)
+    return _World(opener, authority, down, admit)
 
 
 @pytest.fixture(params=["fake", "kratos", "kratos behind a gateway"])
@@ -69,14 +65,6 @@ async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
             )
             assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
 
-        async def suspend(person: str) -> None:
-            _, identity = await admin.get_by_external_id(person)
-            assert identity is not None
-            changed = await admin.set_state(
-                kratos_identity_id=identity.kratos_identity_id, active=False,
-            )
-            assert changed.status is OutcomeStatus.COMPLETE
-
         yield _World(
             KratosSessionOpener(public=public, admin=admin),
             KratosSessionAuthority(public=public, admin=admin),
@@ -85,7 +73,6 @@ async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
                 admin=KratosClient(http, nowhere),
             ),
             admit,
-            suspend,
         )
 
 
@@ -143,14 +130,10 @@ async def test_end_session_invalidates_only_that_token_and_unknown_token_is_deni
     assert who2.status is OutcomeStatus.COMPLETE and s2 is not None
 
 
-async def test_absent_and_suspended_people_cannot_open_a_session(world: _World) -> None:
+async def test_somebody_the_sign_in_service_does_not_know_cannot_open_a_session(
+    world: _World,
+) -> None:
     outcome, opened = await world.opener.open_session(external_id=_person())
-    assert outcome.status is OutcomeStatus.DENIED and opened is None
-
-    ada = _person()
-    await world.admit(ada)
-    await world.suspend(ada)
-    outcome, opened = await world.opener.open_session(external_id=ada)
     assert outcome.status is OutcomeStatus.DENIED and opened is None
 
 

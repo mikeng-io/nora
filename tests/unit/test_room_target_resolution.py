@@ -17,7 +17,7 @@ from contextlib import AbstractAsyncContextManager
 
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
 from nora.domain.identity import BoundAccount, Identifier
-from nora.domain.managed import ManagedMembership, OutcomeStatus
+from nora.domain.managed import ManagedMembership, OutcomeStatus, PersonLifecycle
 from nora.domain.management import Scope
 from nora.people import Clarify, RoomManagement, RoomRequest
 from nora.testing.managed import FakeBindingStore
@@ -143,18 +143,15 @@ async def test_an_unauthorized_sender_gets_one_refusal_and_no_target_read():
 
 
 async def test_an_unverifiable_identity_gets_one_refusal_and_no_target_read():
-    """Full authentication, not just a live grant: a sender whose Kratos
-    identity is inactive — or whose registry cannot answer — meets the
-    SAME refusal whether the named target is bound, unbound or unknown,
-    and resolution never runs. Revert the `authenticate` call and every
-    one of these probes reaches a target read the grant still allows."""
+    """Not a live grant alone: a sender who is suspended or on hold meets the same refusal whether
+    the named target is bound, unbound or unknown, and no target is read."""
     probing = _ProbingStore()
     bindings, statements, _, registry, services = _services(probing)
     await _operator(bindings, statements, registry, services)
     await _person(bindings, registry, TARGET_PERSON, TARGET_ID)
     management = RoomManagement(services)
     # The scoped grant stands — only the identity fails to authenticate.
-    registry.identities[OP_PERSON]["state"] = "inactive"
+    await bindings.set_lifecycle(person_id=OP_PERSON, lifecycle=PersonLifecycle.SUSPENDED)
     cases = (
         (_message("!!!member add", mentions=frozenset({TARGET_ID})),
          RoomRequest(kind="add")),
@@ -176,15 +173,15 @@ async def test_an_unverifiable_identity_gets_one_refusal_and_no_target_read():
         text = management.render(outcome)
         refusal = text if refusal is None else refusal
         assert text == refusal
-    # And a registry that cannot answer is unavailable, never a guess.
-    registry.identities[OP_PERSON]["state"] = "active"
-    registry.down = True
+    # And somebody on hold cannot be told yet, never a guess.
+    await bindings.set_lifecycle(person_id=OP_PERSON, lifecycle=PersonLifecycle.ACTIVE)
+    await bindings.hold_identity(person_id=OP_PERSON, operation_id="generated-hold")
     probing.target_reads.clear()
     outcome = await management.invoke(cases[0][0], cases[0][1])
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     assert outcome.detail == "authentication-unavailable"
     assert probing.target_reads == []
-    registry.down = False
+    await bindings.release_identity_hold(person_id=OP_PERSON, operation_id="generated-hold")
     # Positive control: the SAME sender, authenticated and authorized,
     # reaches the effect — the refusal was authentication, not the room.
     outcome = await management.invoke(cases[0][0], cases[0][1])

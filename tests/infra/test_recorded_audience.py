@@ -363,7 +363,7 @@ async def _managed(
     record = RecordingCircles(
         store or SqlRevisionStore(engine), metrics=metrics,
         **({} if at is None else {"clock": lambda: at[0]}))
-    accounts = ManagedPresenceAccounts(bindings, registry, source, record)
+    accounts = ManagedPresenceAccounts(bindings, source, record)
     return accounts, bindings, registry, metrics
 
 
@@ -426,15 +426,12 @@ async def test_the_file_backend_ignores_a_recorded_circle(engine: Any) -> None:
     assert (got.status, got.circles) == ("ok", (frozenset({"miles"}),))
 
 
-@pytest.mark.parametrize("outage", ["circle source", "identity"])
-async def test_unreadable_circles_are_recorded_once_and_read_as_unavailable(
-    engine: Any, outage: str,
-) -> None:
+async def test_unreadable_circles_are_recorded_once_and_read_as_unavailable(engine: Any) -> None:
     await _record(engine, at=T0, location=True, members=(MILES,), backend="managed")
     source = _Circles(MILES_MEMBER)
-    accounts, _, registry, _ = await _managed(engine, source)
+    accounts, _, _, _ = await _managed(engine, source)
     await accounts.current_circles()
-    source.fail, registry.down = outage == "circle source", outage == "identity"
+    source.fail = True
     for read in (accounts.current_circles, accounts.current_memberships):
         with pytest.raises(RuntimeError, match="unavailable"):
             await read()
@@ -442,7 +439,7 @@ async def test_unreadable_circles_are_recorded_once_and_read_as_unavailable(
     got = await audience_at(engine, platform="signal", conversation_id=ROOM,
                             at=datetime.now(UTC))
     assert (got.status, got.missing) == ("unavailable", ("circles",))
-    source.fail = registry.down = False
+    source.fail = False
     await accounts.current_circles()
     assert (await _circle_rows(engine))[2:] == [{CIRCLE: ["p-miles"]}]
 

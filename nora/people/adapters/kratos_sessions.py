@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from nora.domain.authentication import OpenedSession, PersonSession, StrongProofs
+from nora.domain.authentication import OpenedSession, PersonSession
 from nora.domain.managed import Outcome, OutcomeStatus, complete, denied, unavailable
 from nora.infra.ory import KratosClient, KratosPublicClient, KratosSession
 from nora.people.domain.sessions import SessionAuthority, SessionOpener, SessionsEnded
@@ -74,13 +74,11 @@ class KratosSessionAuthority(SessionAuthority):
 
     async def strong_proofs(
         self, *, external_id: str,
-    ) -> tuple[Outcome, StrongProofs | None]:
+    ) -> tuple[Outcome, frozenset[str] | None]:
         outcome, identity = await self._admin.get_by_external_id(external_id)
         if outcome.status is not OutcomeStatus.COMPLETE or identity is None:
             return outcome, None
-        return complete(), StrongProofs(
-            frozenset(_PROOF_KINDS.get(kind, kind) for kind in identity.strong),
-            active=identity.state == "active")
+        return complete(), frozenset(_PROOF_KINDS.get(kind, kind) for kind in identity.strong)
 
 
 class KratosSessionOpener(SessionOpener):
@@ -104,8 +102,6 @@ class KratosSessionOpener(SessionOpener):
         id_outcome, identity = await self._admin.get_by_external_id(external_id)
         if id_outcome.status is not OutcomeStatus.COMPLETE or identity is None:
             return id_outcome, None
-        if identity.state != "active":
-            return denied("inactive"), None
         code_outcome, recovery = await self._admin.create_recovery_code(
             kratos_identity_id=identity.kratos_identity_id,
         )

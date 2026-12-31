@@ -13,7 +13,7 @@ import pytest
 from nora.domain.account_linking import ConsentSurface
 from nora.domain.api import Caller, CallerKind
 from nora.domain.identity import Identifier
-from nora.domain.managed import OperationJournalState, OutcomeStatus, unavailable
+from nora.domain.managed import OperationJournalState, OutcomeStatus, PersonLifecycle, unavailable
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.holder_link import HolderProof
 from tests.web.link_door_helpers import ACCOUNTS, LINKS, OPERATIONS, LinkWorld
@@ -95,7 +95,8 @@ async def test_a_dead_code_is_answered_exactly_as_one_never_made(world, dead):
     elif dead == "changed hands":
         await world.bindings.revoke_binding(account=BEN)
     else:
-        await world.registry.set_state(external_id="ben", active=False)
+        await world.bindings.set_lifecycle(
+            person_id="ben", lifecycle=PersonLifecycle.SUSPENDED)
     answers = []
     for tried in (code, "0000-0000-0000", "nonsense"):
         answer = await world.do(world.ada, "link", world.ada_account, code=tried)
@@ -349,18 +350,26 @@ async def test_what_cannot_be_read_is_unavailable_and_never_empty(world):
     assert (await world.read(world.ada, LINKS))["outcome"] == "unavailable"
 
 
-async def test_approvals_given_while_kratos_is_away_are_carried_out_once_it_is_back(world):
+async def test_approvals_given_while_kratos_is_away_link_and_the_old_sign_in_ends_once_it_is_back(
+    world,
+):
     await _requested(world)
     await world.approve(world.ada)
     link = await world.open_link(world.ben)
+
+    def unfinished() -> list[Any]:
+        return [r for r in world.bindings.operations.values()
+                if r.state is not OperationJournalState.COMPLETE]
+
     world.registry.down = True
     answer = await world.do(world.ben, "approve_link", link["id"], revision=link["revision"])
-    assert answer["outcome"] == "incomplete" and await world.holder_of(BEN) == "ben"
+    assert answer["outcome"] == "incomplete" and await world.holder_of(BEN) == "ada"
     await world.services.reconcile()
-    assert await world.holder_of(BEN) == "ben"
+    assert unfinished() and "error" in await world.read(world.ben, ACCOUNTS)
     world.registry.down = False
     await world.services.reconcile()
-    assert await world.holder_of(BEN) == "ada"
+    assert not unfinished() and await world.holder_of(BEN) == "ada"
+    assert (await world.read(world.ben, ACCOUNTS)) == {"error": "unauthorized"}
 
 
 async def test_an_unlink_cut_off_half_way_is_incomplete_and_finished_later(world):

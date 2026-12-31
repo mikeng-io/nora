@@ -32,7 +32,7 @@ from nora.app.public_door import (
 from nora.app.stopping import run_until_stopped
 from nora.config import ConfigError, load
 from nora.config.reload import POLL_SECONDS, ReloadFiles
-from nora.domain.managed import OutcomeStatus, Verdict
+from nora.domain.managed import OutcomeStatus
 from nora.domain.resource_registry import DiscoveredRooms
 from nora.infra.sql.engine import DatabaseRefusedError, create_sql_engine, database_address
 from nora.infra.sql.migrations_runner import head_revision, refuse_schema_behind
@@ -238,15 +238,11 @@ def _probes(parts: DoorParts, probe_engine: AsyncEngine, head: str) -> dict[str,
             usable = tips
         return True
 
-    async def _kratos_admin() -> bool:
-        state = await managed.registry.identity_state(external_id="readiness-probe")
-        return state.verdict is not Verdict.UNAVAILABLE
-
     async def _kratos_public() -> bool:
         outcome, _session = await parts.kratos_public.whoami("readiness-probe")
         return outcome.status is not OutcomeStatus.UNAVAILABLE
 
-    return {"database": _schema, "kratos admin": _kratos_admin,
+    return {"database": _schema, "kratos admin": managed.registry.reachable,
             "kratos public": _kratos_public, "keto": managed.grants_reachable}
 
 

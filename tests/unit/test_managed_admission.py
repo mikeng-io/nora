@@ -205,15 +205,13 @@ async def test_admission_imports_guild_open_room_dm_and_admin_with_matching_answ
 
 
 async def test_a_suspended_person_stays_suspended_through_the_import(tmp_path, graph):
-    store, statements, _grants, registry, admission = graph
+    store, statements, _grants, _registry, admission = graph
     identity_path, policy_path = _sources(
         tmp_path, identity=IDENTITY.replace('name = "Ada"', 'name = "Ada"\nsuspended = true'))
     outcome = await admission.apply(identity_path, policy_path)
     assert outcome.status is OutcomeStatus.COMPLETE, outcome.detail
     assert await store.person_lifecycle("ada") is PersonLifecycle.SUSPENDED
     assert await store.person_lifecycle("miles") is PersonLifecycle.ACTIVE
-    assert registry.identities["ada"]["state"] == "inactive"
-    assert registry.identities["miles"]["state"] == "active"
     assert Identity("ada") in {s.subject for s in await statements.all_statements()}
 
 

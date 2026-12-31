@@ -1,12 +1,7 @@
-"""The `IdentityRegistry` trait-read contract, shared by the Kratos
-adapter and the fake — the read that carries managed social preferences.
+"""The `IdentityRegistry` contract, shared by the Kratos adapter and the fake.
 
-`identity_traits` is the port's descriptive-trait read: `complete` with
-the traits dict, `denied` when the identity is absent, `unavailable` when
-the service cannot answer. A retired (inactive) identity's traits read
-the same — linking retires the record, never its retained preference —
-and an `ensure_identity` retry answers by read-back, so it can never
-overwrite a preference the record already holds.
+`identity_traits` is `complete` with the traits, `denied` when the identity is absent and
+`unavailable` when the service cannot answer. `ensure_identity` again answers by read-back.
 """
 
 from urllib.parse import unquote
@@ -15,7 +10,7 @@ import aiohttp
 import pytest
 from aiohttp import web
 
-from nora.domain.managed import OutcomeStatus, Verdict
+from nora.domain.managed import OutcomeStatus
 from nora.infra.ory.kratos import KratosClient
 from nora.people.adapters.kratos_registry import KratosIdentityRegistry
 from nora.testing.managed import FakeIdentityRegistry
@@ -100,42 +95,20 @@ async def test_identity_traits_for_an_absent_identity_is_denied(registry):
     assert outcome.status is OutcomeStatus.DENIED and traits is None
 
 
-async def test_a_retired_identity_still_answers_its_recorded_traits(registry):
-    """Linking retires the former's Kratos identity — its retained opt-out
-    must still read, with no reactivation."""
-    reg, _ = registry
-    outcome, _ = await reg.ensure_identity(
-        external_id="generated-former", traits={"social": False}
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert (await reg.set_state(
-        external_id="generated-former", active=False
-    )).status is OutcomeStatus.COMPLETE
-    outcome, traits = await reg.identity_traits(external_id="generated-former")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits is not None and traits["social"] is False
-
-
-async def test_the_states_of_many_are_what_each_answers_alone(registry):
+async def test_it_is_reachable_while_it_answers_whoever_it_does_not_know(registry):
     reg, down = registry
-    asked: dict[str, str | None] = {"generated-absent": "no-such-id", "generated-unknown": None}
-    for person in ("generated-a", "generated-b", "generated-retired", "generated-moved"):
-        _, asked[person] = await reg.ensure_identity(external_id=person, traits={"social": True})
-    await reg.set_state(external_id="generated-retired", active=False)
-    asked["generated-moved"] = asked["generated-a"]  # an id that is another person's now
-
-    async def alone() -> dict[str, Verdict]:
-        return {p: (await reg.identity_state(external_id=p)).verdict for p in asked}
-
-    async def together() -> dict[str, Verdict]:
-        return {p: found.verdict for p, found in (await reg.identity_states(asked)).items()}
-
-    assert await together() == await alone() == {
-        "generated-absent": Verdict.UNKNOWN_SCOPE, "generated-unknown": Verdict.UNKNOWN_SCOPE,
-        "generated-a": Verdict.ALLOWED, "generated-b": Verdict.ALLOWED,
-        "generated-retired": Verdict.DENIED, "generated-moved": Verdict.ALLOWED}
+    assert await reg.reachable()
     down(True)
-    assert await together() == await alone() == dict.fromkeys(asked, Verdict.UNAVAILABLE)
+    assert not await reg.reachable()
+
+
+async def test_letting_somebody_in_again_who_never_signed_in_is_complete(registry):
+    reg, down = registry
+    assert (await reg.let_in_again(external_id="generated-absent")).status is (
+        OutcomeStatus.COMPLETE)
+    down(True)
+    assert (await reg.let_in_again(external_id="generated-absent")).status is (
+        OutcomeStatus.UNAVAILABLE)
 
 
 async def test_identity_traits_is_unavailable_when_the_service_cannot_answer(registry):

@@ -107,7 +107,7 @@ class _World:
         platform = "discord" if collection == "guild" else "signal"
         of = self.services
         return (await RosterProvisioning(
-            of.bindings, of.registry, of.topology, of.registration, of.authority).apply(
+            of.bindings, of.topology, of.registration, of.authority).apply(
                 operation_id=f"read-{next(_READ)}", scope=scope or _scope(FRIENDS),
                 actor=Actor(ActorKind.SERVICE, service_id="bridge", sources=frozenset({platform})),
                 collection=collection, complete_roster=whole,
@@ -330,14 +330,11 @@ async def test_an_entry_naming_a_suspended_and_an_active_account_still_stops_the
     assert not await world.known()
 
 
-@pytest.mark.parametrize("stopped", [True, False], ids=["registry down", "publication failed"])
-async def test_a_suspended_member_closes_the_room_before_the_list_is_in_force(world, stopped):
+async def test_a_suspended_member_closes_the_room_before_the_list_is_in_force(world):
     await world.bindings.set_lifecycle(
         person_id=await world.id("carl"), lifecycle=PersonLifecycle.SUSPENDED)
-    world.services.registry.down = stopped
-    world.grants.down = not stopped
+    world.grants.down = True
     assert await world.listed("anna", "carl") is OutcomeStatus.INCOMPLETE
-    world.services.registry.down = False
     world.grants.down = False
     await world.services.authority.publish()
     assert not await world.known()
