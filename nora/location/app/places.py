@@ -177,7 +177,8 @@ class PlaceReads:
         rooms = await self._rooms(reach) if provided else {}
         # Asked once more, last: only what is still allowed is told.
         now = await self.view(viewer)
-        if not (now.units <= units and now.circles.keys() <= told.keys()):
+        if not (now.units <= units and now.circles.keys() <= told.keys() and all(
+                people <= told[scope] for scope, people in now.circles.items())):
             raise _AccessMovedError
         shown = [shown_to(viewer, row, savers[row.saved_by])
                  for row in saved if row.unit in now.units]

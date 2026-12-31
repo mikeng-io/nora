@@ -605,6 +605,21 @@ async def test_a_home_names_only_who_lives_there_and_shares_with_the_viewer_now(
     assert before is not None and after is not None and after.lost_since(before)
 
 
+async def test_somebody_who_comes_into_a_circle_while_it_is_read_is_not_left_out_silently(
+    world: World,
+) -> None:
+    await world.provider_lists(provided("Home", "p-home"))
+    await _learn_home(world, "ben", "p-home")
+    await _shares(world, "ben", "live", 1)
+    world.circles[CIRCLE].discard("ben")
+    world.between = lambda: world.circles[CIRCLE].add("ben")
+    status, body = await world.get("ada", "/v1/presence/places")
+    assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None)
+    _, body = await world.get("ada", "/v1/presence/places")
+    (item,) = body["payload"]["items"]
+    assert (item["kind"], [person["id"] for person in item["people"]]) == ("home", ["ben"])
+
+
 async def test_whose_home_a_place_is_is_asked_once_for_everybody(world: World) -> None:
     await world.provider_lists(provided("Home", "p-home"), provided("Flat", "p-flat"))
     for person, place in (("ada", "p-flat"), ("ben", "p-home")):
