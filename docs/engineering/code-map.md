@@ -44,7 +44,7 @@ another only through its root. New code goes to its area.
 
 `platform/`, `ingest/`, `engagement/`, `agent/` (Strands, tool registry, context assembly),
 `app/` (dispatch, lifecycle, composition root), `config/` (frozen config tree, settings and hot reload), `language/`, `doctrine/`, `instructions/`,
-`skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `obs/`, `infra/`, `presence/`,
+`skills/`, `prompts/` (reflection instructions), `subagent/`, `web/` (portal API and `web/v1/` API transport), `clients/` (standalone API clients, stdlib only), `host_cli/` (the commands that run her with Docker, without her code), `obs/`, `infra/`, `presence/`,
 `analytics/`, `subject/`, `testing/`, and `domain/`, the shared kernel. The top-level modules
 are `secret.py`,
 `access.py` (the identity and access facade), `tag.py`, `persons.py`, `persons_file.py`

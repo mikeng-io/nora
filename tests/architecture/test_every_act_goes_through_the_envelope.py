@@ -378,6 +378,8 @@ KNOWN_CALLS = {
                              'Life360Client._post_request request': 1},
  # The person's own answer from their browser, to the `nora mcp login` waiting in this process.
  'clients/mcp_login.py': {'_Callback.do_GET self.server.answers.put said': 1},
+ # `nora up` and the like: a person at the computer starts and stops Nora with Docker, no act of hers.
+ 'host_cli/docker.py': {'Host.run subprocess.run': 1},
  'infra/life360/http.py': {'_blocking_request urllib.request.urlopen req': 1},
  'infra/presence_refresh.py': {'HttpLocationRefresher.refresh session.post self._url': 1},
  'infra/routes/http.py': {'post_json session.post url': 1},

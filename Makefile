@@ -39,7 +39,7 @@ lint:
 	uv run ruff check nora/ evals/ tests/
 
 typecheck:
-	uv run mypy nora/domain nora/config nora/clients nora/calls nora/music nora/app nora/infra nora/presence nora/engagement nora/language nora/ingest nora/analytics nora/doctrine nora/skills nora/instructions nora/web
+	uv run mypy nora/domain nora/config nora/clients nora/host_cli nora/calls nora/music nora/app nora/infra nora/presence nora/engagement nora/language nora/ingest nora/analytics nora/doctrine nora/skills nora/instructions nora/web
 
 imports:
 	uv run lint-imports

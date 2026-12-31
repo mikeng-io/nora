@@ -26,7 +26,7 @@ rule. What separates daily use, host operations and outside models is the
 | client | door and caller | built from | for |
 |---|---|---|---|
 | **portal** (`portal/`) | public door, browser session and [fresh proof](../web/sign-in.md#fresh-proof) | generated from `/v1/contract` | daily human use, [live changes](conventions.md#live-changes), the [control panel](../web/control-panel.md) and every act that needs fresh proof |
-| **command line** (`nora`) | private door (operator credential) or public door (person's [client sign-in](callers.md#client-sign-in)); plus offline host commands (`app/`) | [client engine](#the-client-engine) (`clients/`) | host operations, maintenance, scripting and host bootstrap when Nora is stopped |
+| **command line** (`nora`) | private door (operator credential) or public door (person's [client sign-in](callers.md#client-sign-in)); plus offline host commands (`host_cli/`, `app/`) | [client engine](#the-client-engine) (`clients/`) | host operations, maintenance, scripting and host bootstrap when Nora is stopped |
 | **MCP server** | public door (person's [MCP grant](#mcp)) | [client engine](#the-client-engine) (`clients/`) | outside models and agents: application usage, data reads and writes, and granted control |
 
 ## The client engine
@@ -68,13 +68,18 @@ small set of host commands for when she is stopped or must not be needed.
 | `nora do {contract}.{kind}` | an operation; it waits for the outcome and exits by it |
 | `nora login {server}`, `nora logout` | the person's [client sign-in](callers.md#client-sign-in) at one Nora, for this device |
 | `nora mcp`, `nora mcp login {server}`, `nora mcp logout` | the [MCP server](#mcp) on standard input and output, and the person's [MCP grant](#mcp) for it on this device |
-| `nora instance`, `setup`, `up`, `down`, `doctor`, `config`, `auth`, `db` | offline host commands for when Nora is not running or must not be needed: adding an [instance](../system/README.md#instances), its set-up link, her host facts, her own logins at providers, her [services' credentials](callers.md#her-services) and her database migrations; written by hand at the host (`app/`) |
+| `nora init`, `up`, `down`, `status`, `logs`, `platform`, `upgrade`, `doctor` | offline host commands that run her with Docker Compose: making an installation with its inside secrets, starting and stopping it, choosing its chat platforms, taking up a release and finding what is wrong (`host_cli/`) |
+| `nora instance`, `setup`, `config`, `auth`, `db` | offline host commands on what she holds at the host: adding an [instance](../system/README.md#instances), her set-up link, her host facts, her own logins at providers, her [services' credentials](callers.md#her-services) and her database migrations (`app/`) |
 
 - **Names are part of the contract.** Each collection and each operation kind has one stable
   name in `/v1/contract`. Renaming one is a breaking change.
 - **Only a caller while Nora runs.** Generated commands reach Nora through a door and hold none
   of her code. Work on what Nora holds while she runs is an API operation through the private or
   public door, never a command that opens her database directly.
+- **What runs her does not need her.** `host_cli/` imports nothing of Nora's, so it can be
+  installed where there is Docker and none of her code. What needs that code or her database, such as a
+  migration or the set-up link, it asks of her own command in her container. It deletes nothing
+  she knows.
 - **Two doors, stated plainly.** At the host it uses the operator credential on the private door
   for operations and maintenance (`system`, `management` at instance level, `graph` lessons,
   `intake` corrections and naming, `unplaced-events`); elsewhere it uses a person's client
