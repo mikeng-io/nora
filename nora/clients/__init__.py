@@ -19,3 +19,6 @@ from .login import add_sign_in_subcommands as add_sign_in_subcommands
 from .login import run_login as run_login
 from .login import run_logout as run_logout
 from .login import signed_in_token as signed_in_token
+from .mcp_server import McpServer as McpServer
+from .mcp_server import add_mcp_subcommand as add_mcp_subcommand
+from .mcp_server import run_mcp as run_mcp

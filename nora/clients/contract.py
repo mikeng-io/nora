@@ -13,6 +13,8 @@ _REF = "#/components/schemas/"
 _OWN_REF = "#/$defs/"
 _NON_TEXT = {"integer", "number", "boolean", "array", "object"}
 Schema = dict[str, Any]
+#: The kind of caller an MCP grant is, by the contract's own word.
+MCP_CALLER = "mcp"
 
 
 @dataclass
@@ -96,19 +98,27 @@ def _parts(value: Any) -> list[Schema]:
 
 
 class Contract:
-    """A contract document as `caller` (`operator` or `person`) may use it."""
+    """A contract document as `caller` (`operator`, `person` or `mcp`) may use it."""
 
     def __init__(self, document: Mapping[str, Any], *, caller: str) -> None:
         self._caller = caller
         self._schemas = _mapping(_mapping(document.get("components")).get("schemas"))
         self.collections: dict[str, Collection] = {}
         self.operations: dict[str, OperationKind] = {}
-        routes = [
-            (path, route) for path, methods in _mapping(document.get("paths")).items()
-            for route in _mapping(methods).values()
-            if isinstance(route, dict)
-            and ("x-nora-callers" not in route or caller in _words(route["x-nora-callers"]))
-        ]
+        routes: list[tuple[str, Schema]] = []
+        #: Whether the document has a route that says who may call it and leaves this caller out.
+        self.tells_of_others = False
+        for path, methods in _mapping(document.get("paths")).items():
+            for route in _mapping(methods).values():
+                if not isinstance(route, dict):
+                    continue
+                if "x-nora-callers" not in route:  # open to all but an outside model
+                    opened = caller != MCP_CALLER
+                else:
+                    opened = caller in _words(route["x-nora-callers"])
+                    self.tells_of_others |= not opened
+                if opened:
+                    routes.append((path, route))
         records = {str(route.get("x-nora-contract")): path for path, route in routes
                    if route.get("x-nora-kind") == "operation_record"}
         for path, route in routes:
@@ -238,6 +248,19 @@ class Contract:
         """Whether a value of this schema is a credential, which Nora takes and never shows."""
         return any(shape.get("writeOnly") or shape.get("format") == "password"
                    for shape in self._shapes(schema))
+
+    def asks_secret(self, schema: Schema) -> bool:
+        """Whether a value of this schema has room for a credential anywhere inside it."""
+        waiting: list[Any] = [self.self_contained(schema)]
+        while waiting:
+            part = waiting.pop()
+            if isinstance(part, dict):
+                if part.get("writeOnly") is True or part.get("format") == "password":
+                    return True
+                waiting.extend(part.values())
+            elif isinstance(part, list):
+                waiting.extend(part)
+        return False
 
     def holds_secret(self, schema: Schema, value: Any) -> bool:
         """Whether `value` gives a credential anywhere inside it."""
