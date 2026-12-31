@@ -16,6 +16,7 @@ from nora.agent.toolkit.results import HELD, NOBODY_WAITS, _send_status, unsent_
 from nora.agent.toolkit.transcript import _strip_media_markers
 from nora.domain.media import (
     HANDLE_CHARS,
+    LIBRARY_SOURCES,
     MediaObject,
     Sighting,
     label_from_media_type,
@@ -35,6 +36,7 @@ log = logging.getLogger("nora.tools")
 def _make_media_search(deps):
     media_store = deps.media_store
     _in_library = deps._in_library
+    clearance_now = deps.clearance
     _media_search_room = _make__media_search_room(deps)
     _now_ms = deps._now_ms
 
@@ -72,27 +74,33 @@ def _make_media_search(deps):
                 query,
                 span or _MEDIA_SEARCH_MAX_DAYS,
             )
+        unreadable = {
+            "status": "unavailable",
+            "note": "I can't look up my media right now. Say so plainly, "
+            "and do not say there is nothing.",
+        }
         try:
+            clearance = await clearance_now()
+            if clearance is None or not clearance.rooms:
+                return unreadable
             # Search only media Nora generated or fetched. Member uploads stay scoped to their room.
             found = await media_store.lookup_search(
                 query=query,
-                limit=40,
-                sources=("generated", "fetched"),
+                rooms=clearance.rooms,
+                limit=10,
+                sources=LIBRARY_SOURCES,
                 since_ms=_now_ms() - span * _MS_PER_DAY if span else 0,
             )
         except Exception:
-            log.exception("media_search: store search failed")
-            return {
-                "status": "unavailable",
-                "note": "I can't look up my media right now. Say so plainly.",
-            }
+            log.exception("media_search: library read failed")
+            return unreadable
         if not found.available:
-            # An index that could not be read is not an empty library.
-            return {
-                "status": "unavailable",
-                "note": "I can't look up my media right now. Say so plainly, "
-                "and do not say there is nothing.",
-            }
+            return unreadable
+        shown = [o for o in found.objects.values() if _in_library(o, clearance)]
+        _report_kept_back(found.objects, shown)
+        # What the search could not look at, or the guard kept back, is not «none».
+        if not shown and (clearance.unread or found.objects):
+            return unreadable
         results = [
             {
                 "handle": obj.handle,
@@ -100,21 +108,29 @@ def _make_media_search(deps):
                 "prompt": obj.prompt,
                 "created_at_ms": obj.created_at_ms,
             }
-            for obj in [o for o in found.objects.values() if _in_library(o)][:10]
+            for obj in shown
         ]
         # Adapt reporting guidance to whether anything matched.
-        return {
-            "status": "ok",
-            "results": results,
-            "note": (
-                "Say plainly what each result is, and never claim an image the list does not hold."
-                if results
-                else "Nothing in the library matched. Say so, and never claim an "
-                "image exists that the search did not return."
-            ),
-        }
+        note = (
+            "Say plainly what each result is, and never claim an image the list does not hold."
+            if results
+            else "Nothing in the library matched. Say so, and never claim an "
+            "image exists that the search did not return."
+        )
+        if clearance.unread or len(shown) < len(found.objects):
+            note += (
+                " I could not look at everything, so there may be more than these. "
+                "Do not say these are all."
+            )
+        return {"status": "ok", "results": results, "note": note}
 
     return media_search
+
+
+def _report_kept_back(found, shown) -> None:
+    """The store searched within the clearance, so a row the guard keeps back is a fault."""
+    if len(shown) < len(found):
+        log.error("media library: the guard kept back %d rows", len(found) - len(shown))
 
 
 def _make__media_search_room(deps):
@@ -278,6 +294,7 @@ def _make_send_media(deps):
     deliverer = deps.deliverer
     media_store = deps.media_store
     _in_library = deps._in_library
+    clearance_now = deps.clearance
 
     gif_candidates = deps.gif_candidates
     giphy_source = deps.giphy_source
@@ -301,26 +318,36 @@ def _make_send_media(deps):
                 "note": "That doesn't look like a media handle I have. Say "
                 "you can't find it rather than guessing.",
             }
+        unreadable = {
+            "status": "unavailable",
+            "note": "I can't look up my media right now. Say so plainly.",
+        }
         try:
-            rows = await media_store.by_prefix(handle=hex_handle)
-            ours = [o for o in rows if _in_library(o)]
-            meta = next(iter(ours), None)
-            if len(ours) > 1:
-                # Collision — NEVER pick the first silently (the case `media_fetch`'s
-                # `ambiguous` already guards against).
-                return {
-                    "status": "ambiguous",
-                    "code": hex_handle,
-                    "could_be": sorted(o.sha256[:HANDLE_CHARS] for o in ours),
-                    "note": "More than one media object has that code. Ask which one they mean.",
-                }
+            clearance = await clearance_now()
+            if clearance is None or not clearance.rooms:
+                return unreadable
+            found = await media_store.lookup_prefix(
+                handle=hex_handle, rooms=clearance.rooms, sources=LIBRARY_SOURCES)
         except Exception:
-            log.exception("message_send: store by_prefix failed")
+            log.exception("message_send: library read failed")
+            return unreadable
+        if not found.available:
+            return unreadable
+        ours = [o for o in found.objects.values() if _in_library(o, clearance)]
+        _report_kept_back(found.objects, ours)
+        if len(ours) > 1:
+            # Collision: NEVER pick the first silently (the case `media_fetch`'s
+            # `ambiguous` already guards against).
             return {
-                "status": "unavailable",
-                "note": "I can't look up my media right now. Say so plainly.",
+                "status": "ambiguous",
+                "code": hex_handle,
+                "could_be": sorted(o.sha256[:HANDLE_CHARS] for o in ours),
+                "note": "More than one media object has that code. Ask which one they mean.",
             }
+        meta = next(iter(ours), None)
         if meta is None:
+            if clearance.unread or found.objects:
+                return unreadable
             return {
                 "status": "nothing_found",
                 "note": "I don't have an image with that handle. Say you "

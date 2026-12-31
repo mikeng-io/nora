@@ -114,9 +114,11 @@ nobody else.
 
 ## Scope
 
-Custody stays with the source room. A held item resolves only in the room it
-was born in; a room cannot reach another room's media by guessing a handle. One
-narrow exception, Nora's canonical self image, is in [generation](generation.md).
+Custody stays with the source room. What somebody sent resolves only in the room it was sent
+to. What Nora made or fetched is found and sent also where [Clearance](../system/read-path.md) opens the room it
+was made in: everybody who will see it is among that room's people now. A room cannot reach another room's
+media by guessing a handle: one that is closed reads as unknown. One narrow exception, Nora's canonical self
+image, is in [generation](generation.md).
 
 ## Files people sent
 
