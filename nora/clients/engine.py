@@ -63,7 +63,8 @@ def new_operation_id() -> str:
 
 
 class Engine:
-    """Calls one server as one caller: `operator` with the operator credential, or `person`."""
+    """Calls one server as one caller: `operator` with the operator credential, `person` with a
+    sign-in, or `mcp` with an MCP grant."""
 
     def __init__(
         self, *, base_url: str, token: str, caller: str,
@@ -84,9 +85,9 @@ class Engine:
         return exchange(method, url + (f"?{query}" if query else ""), json_body=json_body,
                         token=self._token, timeout_seconds=self._timeout)
 
-    def contract(self) -> Contract:
-        """What the server offers this caller, read once."""
-        if self._contract is None:
+    def contract(self, *, again: bool = False) -> Contract:
+        """What the server offers this caller, read once, or anew when asked `again`."""
+        if self._contract is None or again:
             reply = self._call("GET", CONTRACT_PATH)
             if reply.status != 200 or not isinstance(reply.body, dict):
                 # Any other answer comes from something that is no Nora.
