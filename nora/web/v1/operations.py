@@ -637,9 +637,13 @@ def _register_schema(
 
 
 def _said_beforehand(owners: Sequence[OperationRoute]) -> dict[str, Any]:
-    """What a caller knows from the document alone: several owners, and the kinds not offered."""
+    """What the document alone tells: several owners, whose each kind is, and those not offered."""
     unsupported = sorted(kind for owner in owners for kind in owner.unsupported)
+    of_kinds = {kind: sorted(c.value for c in callers)
+                for kind, callers in _kind_callers(owners).items()}
+    apart = len({tuple(callers) for callers in of_kinds.values()}) > 1
     return {**({"description": _SHARED_PATH} if len(owners) > 1 else {}),
+            **({"x-nora-kind-callers": of_kinds} if apart else {}),
             **({"x-nora-unsupported": unsupported} if unsupported else {})}
 
 

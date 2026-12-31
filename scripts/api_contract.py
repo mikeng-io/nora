@@ -47,7 +47,8 @@ TWO_SHAPES: dict[str, tuple[str, str]] = dict.fromkeys(
 #: What several servers may each serve a share of, by contract; the whole holds all of it.
 _SHARED = frozenset({"operation", "operation_record", "query"})
 #: What says who serves or may ask, never what a route means.
-_ABOUT_CALLERS = frozenset({"x-nora-callers", "x-nora-servers", "security"})
+_ABOUT_CALLERS = frozenset(
+    {"x-nora-callers", "x-nora-kind-callers", "x-nora-servers", "security"})
 _REF = "#/components/schemas/"
 
 Json = dict[str, Any]
@@ -157,6 +158,17 @@ def _joined(where: str, schemas: Json, held: Json, new: Json) -> Json:
     return both
 
 
+def _kind_callers(held: Json, new: Json) -> dict[str, list[str]]:
+    """Whom each kind is for by both; nothing where all are for the same callers."""
+    both: dict[str, set[str]] = {}
+    for entry in (held, new):
+        for kind in entry.get("x-nora-operation-kinds", ()):
+            both.setdefault(kind, set()).update(
+                entry.get("x-nora-kind-callers", {}).get(kind, entry["x-nora-callers"]))
+    apart = len({frozenset(callers) for callers in both.values()}) > 1
+    return {kind: sorted(callers) for kind, callers in both.items()} if apart else {}
+
+
 def _meaning(entry: Json) -> Json:
     return {key: value for key, value in entry.items() if key not in _ABOUT_CALLERS}
 
@@ -173,6 +185,9 @@ def _route(where: str, path: str, schemas: Json, held: Json, new: Json) -> Json:
     else:
         both = dict(held)
     both["x-nora-callers"] = sorted({*held["x-nora-callers"], *new["x-nora-callers"]})
+    both.pop("x-nora-kind-callers", None)
+    if apart := _kind_callers(held, new):
+        both["x-nora-kind-callers"] = apart
     if "security" in held or "security" in new:
         both["security"] = _together(held.get("security", []), new.get("security", []))
     return both

@@ -7701,6 +7701,17 @@
     "x-nora-contract": "intake",
     "x-nora-fresh-proof": [],
     "x-nora-kind": "operation",
+    "x-nora-kind-callers": {
+     "correction": [
+      "operator"
+     ],
+     "event": [
+      "service"
+     ],
+     "woken_utterance": [
+      "service"
+     ]
+    },
     "x-nora-name": "intake_operations",
     "x-nora-operation-kinds": [
      "event",

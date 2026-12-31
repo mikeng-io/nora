@@ -91,6 +91,24 @@ def test_one_contract_served_by_both_doors_holds_the_kinds_of_each() -> None:
     assert len(body["oneOf"]) == len(submit["x-nora-operation-kinds"])
 
 
+def test_a_kind_is_said_to_be_only_for_whom_some_server_takes_it_from() -> None:
+    parts = read_parts()
+    doors = {name: parts[name] for name in ("public-door", "private-door")}
+    for order in itertools.permutations(doors):
+        paths = put_together({name: doors[name] for name in order})["paths"]
+        intake = paths["/v1/intake/operations"]["post"]
+        assert intake["x-nora-callers"] == ["operator", "person", "service"]
+        callers = intake["x-nora-kind-callers"]
+        assert set(callers) == set(intake["x-nora-operation-kinds"])
+        assert (callers["message"], callers["event"], callers["correction"]) == (
+            ["person"], ["service"], ["operator"])
+        managed = paths["/v1/management/operations"]["post"]["x-nora-kind-callers"]
+        assert (managed["set_setting"], managed["grant"]) == (["operator", "person"], ["person"])
+    # Where every kind is for the same callers, the route alone says it.
+    bridges = put_together(parts)["paths"]["/v1/platform/operations"]["post"]
+    assert "x-nora-kind-callers" not in bridges
+
+
 def test_the_bridges_are_one_entry_that_says_what_each_lacks() -> None:
     submit = put_together(read_parts())["paths"]["/v1/platform/operations"]["post"]
 
