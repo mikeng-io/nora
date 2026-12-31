@@ -40,8 +40,8 @@ BridgeOnly = Annotated[Literal["bridge"], BeforeValidator(_no_direct)]
 class SignalPlatformConfig(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    base_url: str
-    account: str
+    base_url: str = "http://signal-bridge:18090"
+    account: str = ""
     # "direct" (default): base_url is signal-cli's JSON-RPC/HTTP daemon.
     # "bridge": base_url is the standalone signal-bridge's action API —
     # inbound then arrives over Nora's private door `intake`, not SSE (docs/design/platform/).
@@ -52,7 +52,20 @@ class SignalPlatformConfig(BaseModel):
     credential_env: str = "SIGNAL_BRIDGE_CREDENTIAL"  # what the bridge knows Nora by
     intake_recogniser_env: str = "SIGNAL_BRIDGE_INTAKE_RECOGNISER"
     # Resolve Nora's ID per platform: no single configured ID identifies her across networks.
-    enabled: bool
+    enabled: bool = False
+
+    # Switched off, all of it may be left out. Switched on, where Signal is and as whom are
+    # written down, so the default address is never one she connects to unasked.
+    @model_validator(mode="after")
+    def _switched_on_says_where(self) -> SignalPlatformConfig:
+        missing = [name for name in ("base_url", "account") if name not in self.model_fields_set]
+        if not self.base_url.strip():
+            missing.append("base_url")
+        if self.enabled and missing:
+            raise ValueError(
+                f"[platforms.signal] enabled = true needs {', '.join(missing)} "
+                '(account = "" asks the signal-cli daemon)')
+        return self
 
 
 class DiscordPlatformConfig(BaseModel):
@@ -113,7 +126,7 @@ class PlatformsConfig(BaseModel):
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
-    signal: SignalPlatformConfig
+    signal: SignalPlatformConfig = Field(default_factory=SignalPlatformConfig)
     discord: DiscordPlatformConfig = Field(default_factory=DiscordPlatformConfig)
     whatsapp: WhatsAppPlatformConfig = Field(default_factory=WhatsAppPlatformConfig)
     instagram: InstagramPlatformConfig = Field(default_factory=InstagramPlatformConfig)
