@@ -407,3 +407,41 @@ async def test_two_arms_and_their_repeats_go_on_from_one_kept_state(
     with pytest.raises(EvidenceError, match="was lived without a model"):
         async with checkpoint_start(clean_pg_url, tried_case, live=True):
             pass
+
+
+_OPEN_STAYS = sa.text(
+    "SELECT f.open_stay->>'person_id', (f.open_stay->>'ended_ts')::bigint "
+    "FROM rollup_fold_state f JOIN rollup_build b ON f.build_id = b.id "
+    "WHERE b.status = 'current' AND f.open_stay IS NOT NULL")
+
+
+async def test_a_stay_is_there_at_once_after_its_fold_though_nobody_writes(
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
+):
+    def the_room_goes_quiet(events):
+        events["m2"]["at"] = "2026-11-20T11:29:00+08:00"
+        return [events[key] for key in ("p1", "m1", "d1", "p2", "p3", "m2", "m3", "m4", "m5")]
+
+    story, (lived, _) = _cases(tmp_path, events=the_room_goes_quiet)
+    due = int(datetime.fromisoformat("2026-11-20T11:35:00+08:00").timestamp() * 1000)
+    fold, seen = story_play.StoryPlayer._fold, []
+
+    async def stays(player):
+        async with player._engine.connect() as conn:
+            return {tuple(row) for row in await conn.execute(_OPEN_STAYS)}
+
+    async def looked_at(player, at_ms):
+        before = await stays(player) if at_ms == due else None
+        await fold(player, at_ms)
+        if at_ms == due:
+            seen.append((before, await stays(player)))
+
+    monkeypatch.setattr(story_play.StoryPlayer, "_fold", looked_at)
+    with evidence_run(tmp_path):
+        trial = await _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
+                              example_config_path).run(lived)
+
+    assert trial.verdict == PASS, trial.error
+    [(before, after)] = seen
+    assert ("kai", due) not in before
+    assert ("kai", due) in after
