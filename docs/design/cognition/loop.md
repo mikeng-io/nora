@@ -190,11 +190,11 @@ through the graph, and each kind of write has one writer:
 
 - **Code carries the leftovers.** Ingest records every item of the pass —
   what Nora expressed (drafts and conclusions she wrote, never hidden
-  reasoning), tool calls and results, sends and the recorded outcome. Code
-  cannot tell a finding from noise, so it judges by form: a pass whose items
-  hold anything besides the message it answered and its reply left something.
-  Code folds that pass into a deed, and stimulate emits one stimulus to the
-  unit carrying the deed and, through it, the items it cites.
+  reasoning), tool calls and results without the graph rows they read, sends and
+  the recorded outcome. Code cannot tell a finding from noise, so it judges by
+  form: a pass whose items hold anything besides the message it answered and its
+  reply left something. Code folds that pass into a deed, and stimulate emits one
+  stimulus to the unit carrying the deed and, through it, the items it cites.
 - **Nora says what code cannot see.** A choice she made and did not mention, or
   a matter she means to return to, exists nowhere but in her. The call that ends
   a pass carries an optional handoff note: a `message_send`, or a silent

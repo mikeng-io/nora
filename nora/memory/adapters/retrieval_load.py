@@ -6,6 +6,7 @@ from typing import Any
 
 from nora.agent.social_read import location_shown
 from nora.domain.lineage import Lineage, RenderRoom
+from nora.memory.domain.authored_output import shown_tool_call
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
 from nora.memory.domain.told_of import acquaintances_in
@@ -38,7 +39,9 @@ def _instant(value: str | None) -> datetime | None:
     return datetime.fromisoformat(value) if value is not None else None
 
 
-def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -> object:
+def _content(
+    source: str, image: Mapping[str, Any], target: RenderRoom | None, call_bytes: int,
+) -> object:
     if source in ROLLUP_CONTENT_FIELDS:
         kind = _ROLLUP_KINDS.get(source, source.removeprefix("rollup_"))
         return {
@@ -82,9 +85,12 @@ def _content(source: str, image: Mapping[str, Any], target: RenderRoom | None) -
     if source == "social_item":
         return _social_content(image, target)
     if source == "nora_pass_output":
-        return {key: image[key] for key in (
+        output = {key: image[key] for key in (
             "output_kind", "content", "silence_reason", "recheck_reason", "authority_intention",
         ) if image.get(key) is not None}
+        if output.get("output_kind") == "tool_call":
+            output["content"] = shown_tool_call(output.get("content"), call_bytes)
+        return output
     if source == "nora_act":
         return {key: image.get(key) for key in ("act_kind", "executor", "fulfils")}
     if source == "nora_act_outcome":
