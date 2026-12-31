@@ -10,22 +10,32 @@
 # deploy/bridge-projection/Dockerfile): the pinned uv binary installs the
 # project from the FROZEN uv.lock into a .venv built inside THIS image — no
 # cross-distro package copies, no unpinned installs.
+#
+# linux/amd64 only: signal-cli 0.14.7 carries libsignal-client 0.99.1, whose one library for
+# Linux is libsignal_jni_amd64.so. An arm64 image would build and then fail as it starts.
 
 FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb AS verified
 
 ARG SIGNAL_CLI_VERSION=0.14.7
+ARG SIGNAL_CLI_SHA256=0e1eefdf4a2109edf7c899c9d1667167c54ac12c3ec824f27db7c1dac4fa7506
 ARG SIGNAL_CLI_KEY=FA10826A74907F9EC6BBB7FC2BA2CD21B5B09570
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends gnupg \
+ && apt-get install -y --no-install-recommends ca-certificates curl gnupg \
  && rm -rf /var/lib/apt/lists/*
 
-COPY deploy/signal-cli/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz     /tmp/
-COPY deploy/signal-cli/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz.asc /tmp/
-RUN gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "${SIGNAL_CLI_KEY}" \
- && gpg --batch --verify /tmp/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz.asc \
-                         /tmp/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz \
- && tar xzf /tmp/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz -C /opt
+# The signature is in the repository and the 115 MB archive is not: the `*` takes the archive too
+# where deploy/signal-cli/fetch.sh has put it, and a clean checkout downloads it here. Either way
+# it has to be the pinned bytes and to carry the maintainer's signature.
+COPY deploy/signal-cli/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz* /tmp/
+RUN archive="/tmp/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz" \
+ && if [ ! -f "$archive" ]; then \
+      curl -fsSL --retry 3 -o "$archive" "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz"; \
+    fi \
+ && echo "${SIGNAL_CLI_SHA256}  $archive" | sha256sum -c - \
+ && gpg --batch --keyserver hkps://keys.openpgp.org --recv-keys "${SIGNAL_CLI_KEY}" \
+ && gpg --batch --verify "$archive.asc" "$archive" \
+ && tar xzf "$archive" -C /opt
 
 # Only the verified distribution crosses into runtime: no archive or build GPG.
 FROM eclipse-temurin:25-jre-noble@sha256:e1f573688f5faf6da5726c0edc3a52bfd8b160f512532ba3aa5a37a79d5c9ffb

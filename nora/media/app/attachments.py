@@ -93,6 +93,11 @@ class AttachmentReads:
         self._blobs = blobs
         self._clock = clock
 
+    def for_outside(self) -> AttachmentReads:
+        """The same for an MCP client: what was sent in group rooms, and the bytes of none."""
+        return AttachmentReads(store=self._store, authority=self._authority.for_outside(),
+                               screen=self._screen, clock=self._clock)
+
     async def _answer(self, source: str, work: Callable[[], Awaitable[tuple[T, bool]]]) -> Read[T]:
         """Run one read: its payload, and whether nothing is missing from it."""
         at, scope = self._clock(), Scope(kind=ScopeKind.SELF)

@@ -17,6 +17,7 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.egress import mask_coordinates
 from nora.app.api import build_public_door, public_routes
 from nora.app.status_api import RecordedHealth, recorded_parts
 from nora.config import OnlineConfig, PresenceConfig
@@ -245,17 +246,15 @@ async def test_the_answer_for_everyone_takes_one_statement_and_no_history(door: 
         assert len(said) == statements, path
 
 
-async def test_a_caller_who_is_no_person_as_mcp_is_has_no_such_route(
+async def test_a_caller_who_is_nobodys_has_no_such_route(
     door: Door, aiohttp_client: Any,
 ) -> None:
     service = ServiceRegistration(
         name="client", contracts=frozenset({ContractName.SYSTEM}), kinds=frozenset(),
         sources=frozenset(), platform_account=None)
     others = {CallerKind.OPERATOR: Caller(CallerKind.OPERATOR),
-              CallerKind.SERVICE: Caller(CallerKind.SERVICE, service=service),
-              CallerKind.MCP: Caller(CallerKind.MCP, person_id="viewer", client_sign_in_id="one",
-                                     kinds=frozenset())}
-    assert set(others) == set(CallerKind) - {CallerKind.PERSON}
+              CallerKind.SERVICE: Caller(CallerKind.SERVICE, service=service)}
+    assert set(others) == set(CallerKind) - {CallerKind.PERSON, CallerKind.MCP}
     for caller in others.values():
         client = await aiohttp_client(build_door(
             routes=door.routes, identify=lambda _token, caller=caller: caller,
@@ -263,6 +262,33 @@ async def test_a_caller_who_is_no_person_as_mcp_is_has_no_such_route(
         for path in (HEALTH, f"{HEALTH}/platform.signal", PAST):
             response = await client.get(path, headers=_h("anyone"))
             assert (response.status, await response.json()) == (404, {"error": "not_found"})
+
+
+async def test_an_mcp_client_of_whoever_manages_is_told_as_everyone_is_and_not_of_people(
+    door: Door, aiohttp_client: Any,
+) -> None:
+    await _recorded(door)
+    assert "last_event_at" in (await door.get(HEALTH, "spaceadmin"))[1]
+    caller = Caller(CallerKind.MCP, person_id="spaceadmin", client_sign_in_id="one",
+                    kinds=frozenset())
+
+    async def identify(_token: str) -> Caller:
+        return caller
+
+    client = await aiohttp_client(build_door(
+        routes=door.routes, identify=identify, record=lambda *_: None, trace_id=lambda: None,
+        mask=mask_coordinates))
+    response = await client.get(HEALTH, headers=_h("anyone"))
+    told = (await response.json())["payload"]["items"]
+    everyone = json.loads((await door.get(HEALTH, "viewer"))[1])["payload"]["items"]
+    assert told == [
+        {field: part[field] for field in ("id", "state", "reason", "since")}
+        for part in everyone if part["id"] not in ("activity", "positions")]
+    assert "model" in {part["id"] for part in told}
+    for part in ("activity", "positions"):
+        body = await (await client.get(f"{HEALTH}/{part}", headers=_h("anyone"))).json()
+        assert (body["outcome"], body["payload"]) == ("nothing_found", None)
+    assert (await client.get(PAST, headers=_h("anyone"))).status == 404
 
 
 @pytest.mark.parametrize("path", [HEALTH, f"{HEALTH}/platform.signal", PAST])

@@ -98,8 +98,10 @@ class Drafts(Protocol):
 
     async def page(
         self, askers: frozenset[str], *, before: tuple[datetime, UUID] | None, limit: int,
+        within: frozenset[tuple[str, str]] | None = None,
     ) -> tuple[Draft, ...]:
-        """At most `limit` drafts of `askers`, newest first, after the place `before`."""
+        """At most `limit` drafts of `askers`, newest first, after the place `before`; with
+        `within`, only those asked for in one of these rooms and to be said in one."""
         ...
 
     async def find(self, askers: frozenset[str], draft_id: UUID) -> Draft | None:

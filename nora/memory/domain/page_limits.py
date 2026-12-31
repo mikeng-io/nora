@@ -30,6 +30,13 @@ def on_a_page(
         part not in _PERSONAL_PARTS or set(image.get("identities") or ()) <= viewer_ids)
 
 
+def may_leave(source: str, image: Mapping[str, Any]) -> bool:
+    """Whether a row that a page holds may also be told to a model somebody else runs: no row of
+    where somebody was, and no intention that has ended (docs/design/api/clients.md «MCP»)."""
+    return image.get("exposure") == "external" and (
+        source != "intention" or image.get("state") in ("open", "superseded"))
+
+
 def told_as_account(source: str, image: Mapping[str, Any]) -> bool:
     """Whether a deed or a learned skill may be told of: its row keeps the internal exposure of
     what it was made from and stays inside. A deed of no room is of thinking over the unit, which

@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from nora.agent.own_pages import OwnClearances
+from nora.agent.own_pages import OwnClearances, for_outside
 from nora.computer.app.export_reads import (
     ExportReads,
     ExportView,
@@ -18,8 +18,9 @@ from nora.computer.app.export_reads import (
 )
 from nora.domain.api import (
     DEFAULT_PAGE_LIMIT,
+    PEOPLE_AND_MCP,
+    ByCaller,
     Caller,
-    CallerKind,
     ContractName,
     Page,
     Read,
@@ -28,21 +29,24 @@ from nora.domain.api import (
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.computer_exports import EXPORT_MEDIA_TYPES, ComputerExportStore, export_ref
 from nora.domain.values import now_utc
-from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, RoomRef
+from nora.web.v1 import BlobPayload, BlobRoute, CollectionRoute, RoomRef, open_to_mcp
 
 T = TypeVar("T")
 ItemT = TypeVar("ItemT")
 
 
+@open_to_mcp("room")
 class ExportListParams(BaseModel):
     """Typed query parameters for `GET /v1/files/exports`."""
 
     model_config = ConfigDict(extra="forbid")
 
     room: Annotated[str, Field(min_length=1, max_length=128)] | None = Field(None, description=(
-        "Only this room's, by its id as `GET /v1/management/rooms` gives it."))
+        "Only this room's, by its id as the list of rooms gives it."))
 
 
+@open_to_mcp(
+    "id", "kind", "title", "media_type", "size", "platform", "room", "created_at", "revised")
 class ExportItem(BaseModel):
     """One file Nora sent in a room, or in the caller's own chat, where `room` is null. Never the
     room's chat id or the workspace path."""
@@ -58,6 +62,7 @@ class ExportItem(BaseModel):
     revised: bool
 
 
+@open_to_mcp("key", "hash")
 class ExportBlobRef(BaseModel):
     """Opaque blob key and content hash of an export's current content."""
 
@@ -65,6 +70,7 @@ class ExportBlobRef(BaseModel):
     hash: str
 
 
+@open_to_mcp("blob")
 class ExportDetail(ExportItem):
     """One export with the key its bytes are read under."""
 
@@ -109,14 +115,14 @@ def computer_exports_route(
     clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[ExportItem]:
     """Declare the `documents` `exports` collection."""
-    reads = ExportReads(
-        store=store, clearances=clearances, room_label=room_label,
+    reads = ByCaller(*(ExportReads(
+        store=store, clearances=held, room_label=room_label,
         primary_room=primary_room, clock=clock,
-    )
+    ) for held in (clearances, for_outside(clearances))))
 
     async def _list(request: ReadRequest) -> Read[Page[ExportItem]]:
         params = request.params
-        result = await reads.list_exports(
+        result = await reads(request.caller).list_exports(
             request.caller.require_person_id("computer exports"),
             room=params.room if isinstance(params, ExportListParams) else None,
             cursor=request.cursor,
@@ -127,7 +133,7 @@ def computer_exports_route(
     async def _get(request: ReadRequest) -> Read[ExportDetail]:
         if request.item_id is None:
             raise ValueError("get_export requires item_id")
-        result = await reads.get_export(
+        result = await reads(request.caller).get_export(
             request.caller.require_person_id("computer exports"), ref=request.item_id,
         )
         return result.map(_to_detail)
@@ -139,7 +145,7 @@ def computer_exports_route(
         summary="List the files from Nora's computer that she sent in rooms the caller may view.",
         item_type=ExportItem,
         detail_type=ExportDetail,
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         list_handler=_list,
         item_handler=_get,
         query_type=ExportListParams,
@@ -156,10 +162,11 @@ def computer_exports_blob_route(
 ) -> BlobRoute:
     """Declare how an export's bytes are read. It shares the `documents` blob path, so the
     composition root gathers it with that contract's other owner."""
-    reads = ExportReads(store=store, clearances=clearances, blobs=blobs, clock=clock)
+    reads = ByCaller(*(ExportReads(store=store, clearances=held, blobs=blobs, clock=clock)
+                       for held in (clearances, for_outside(clearances))))
 
     async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
-        result = await reads.get_blob(caller.require_person_id("computer exports"), key)
+        result = await reads(caller).get_blob(caller.require_person_id("computer exports"), key)
         return result.map(
             lambda file: BlobPayload(
                 media_type=file.media_type, content=file.blob,
@@ -170,7 +177,7 @@ def computer_exports_blob_route(
     return BlobRoute(
         contract=ContractName.FILES,
         stable_name="computer_export_blobs",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE_AND_MCP,
         media_types=EXPORT_MEDIA_TYPES,
         handler=_get_blob,
     )

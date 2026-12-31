@@ -33,6 +33,7 @@ from nora.memory.domain.events import Event, event_in_span
 from nora.memory.domain.exchanges import clip_exchange_text
 from nora.memory.domain.matters import overdue
 from nora.memory.domain.presentations import OpenIntention
+from nora.memory.domain.query_engine import NEWER_ITEMS
 from nora.memory.domain.registration import EPISODE_SOURCES
 from nora.memory.domain.retrieval import RetrievedRow, edge_cause
 from nora.memory.domain.row_header import (
@@ -187,7 +188,9 @@ def _claim(row: RetrievedRow, now: datetime) -> str:
     if row.part == "situation" or (not row.support and row.part not in ("lesson", "skill")):
         parts.append(f"Recorded at {when(row.asserted_at, now)}")
     if row.part == "situation":
-        parts.append(f"{row.items_since} newer records" if row.items_since is not None
+        more = row.items_since is not None and row.items_since > NEWER_ITEMS
+        parts.append(f"More than {NEWER_ITEMS} newer records" if more
+                     else f"{row.items_since} newer records" if row.items_since is not None
                      else "Number of newer records unknown")
     if row.grade and (row.part == "grade" or row.grade in ("confirmed", "refuted", "expired")):
         parts.append(f"Graded {row.grade}")

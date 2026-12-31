@@ -80,9 +80,9 @@ class ClaimActing(Protocol):
 
     async def can_act(
         self, *, kind: ClaimOperationKind, actor: str, unit: str, claim_id: str,
-        viewer_rooms: Collection[tuple[str, str]],
+        viewer_rooms: Collection[tuple[str, str]], outside: bool = False,
     ) -> bool:
-        """Yes or no, never the claim's content."""
+        """Yes or no, never the claim's content; `outside`, of one an MCP client is told of."""
         ...
 
 

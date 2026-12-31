@@ -104,6 +104,7 @@ CANNOT_PAGE: dict[Key, str] = {
     ("system", "skills"): "answers in one page, false when a unit holds more than one read opens",
     ("management", "notified-devices"): "answers the whole list in one page",
     ("music", "lists"): "a unit has one list",
+    ("graph", "rooms"): "answers the whole list in one page",
     ("graph", "claims"): "cut at its limit with no cursor to go on, so false past the limit",
     ("presence", "positions"): "cut at its limit with no cursor to go on, so false past the limit",
 }
@@ -375,7 +376,9 @@ class _Made:
                          made_at=ago(hours=n), open_until=NOW, state="waiting")
                    for n in (1, 2, 3))
 
-    async def page(self, _askers: Any, *, before: Any, limit: int) -> tuple[Draft, ...]:
+    async def page(
+        self, _askers: Any, *, before: Any, limit: int, within: Any = None,
+    ) -> tuple[Draft, ...]:
         left = [d for d in self.drafts if before is None or (d.made_at, d.id) < before]
         return tuple(left[:limit])
 

@@ -27,8 +27,8 @@ from nora.memory.adapters.query_engine_clock import (
 )
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_edges import advance_revisions, read_edges, successor_keys
-from nora.memory.adapters.query_engine_evidence import later_evidence
-from nora.memory.adapters.query_engine_ranges import room_item_ids, standing_candidates
+from nora.memory.adapters.query_engine_evidence import later_evidence, newer_items
+from nora.memory.adapters.query_engine_ranges import standing_candidates
 from nora.memory.adapters.query_engine_refusals import hides_somebody
 from nora.memory.adapters.query_engine_replay import ready_page, unavailable_inputs
 from nora.memory.adapters.query_engine_reuse import Admitted as _Admitted
@@ -209,39 +209,10 @@ class SqlGraphRead:
             result.status, tuple(row for _, row in result.values), result.stop, result.cause,
         )
 
-    async def room_item_count(
-        self,
-        room: str,
-        since: datetime,
-        until: datetime,
-    ) -> GraphReadResult[int]:
-        if self._closed or self._audience is None:
-            return GraphReadResult("unavailable", cause="reading_room_unavailable")
-        scope = self._audience.scope
-        canonical = scope.room_keys.get(room, room)
-        aliases = tuple(alias for alias, key in scope.room_keys.items() if key == canonical)
-        if not aliases or not self.shows_origin(room):
-            return GraphReadResult("unavailable", cause="reading_room_unavailable")
-        cap = self._budget.candidates
-        try:
-            async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
-                ids = await room_item_ids(
-                    self._conn,
-                    self._unit,
-                    aliases,
-                    since,
-                    min(until, self._time.event_ceiling or until),
-                    cap,
-                )
-                admitted = await self._open(ids[:cap], "structure")
-        except GraphReadError as exc:
-            return GraphReadResult("unavailable", cause=str(exc))
-        except (sa.exc.SQLAlchemyError, TimeoutError):
-            return GraphReadResult("unavailable", cause="statement_failed")
-        total = (sum(not row.deleted_source for row, _ in admitted),)
-        if len(ids) > cap:
-            return GraphReadResult("partial", total, GraphStop("range", "candidates"))
-        return GraphReadResult("ok", total)
+    async def newer_items(
+        self, room: str, since: tuple[datetime, ...], until: datetime,
+    ) -> GraphReadResult[int | None]:
+        return await newer_items(self, room, since, until)
 
     async def open_rows(
         self,

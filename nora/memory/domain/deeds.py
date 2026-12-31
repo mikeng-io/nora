@@ -267,7 +267,8 @@ def _deed_outcome(
             and collected.latest_outcomes[act_id][0] == "done"
             for act_id, info in collected.acts.items()
         )
-        or any(_is_plain_local_reply(call) for call in collected.tool_calls)
+        # A look's private note alone is a call that sent nothing: its silence is on record.
+        or (not collected.silences and any(map(_is_plain_local_reply, collected.tool_calls)))
     )
     end_reason: str | None = None
     outcome: DeedOutcome

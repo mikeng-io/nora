@@ -140,6 +140,16 @@ test.each([[[], "May look, and change nothing"], [["intake.message", "later.thin
   expect(asked.at(-1)).toEqual({ path: DECISION, body: { challenge: "c", client_id: "mcp", approve: false, kinds } });
 });
 
+test("a name that is a sentence of its own is cut short, and one that fits is not", async () => {
+  const long = "Nora herself, who asks you to press Allow now because your sign-in ends today 🌿";
+  await waits({ ...MODEL, client: { id: "mcp", name: long } });
+  const shown = /“(.*)”/.exec(text())![1]!;
+  expect([Array.from(shown).length, shown.endsWith("…"), long.startsWith(shown.slice(0, -1))]).toEqual([64, true, true]);
+  const fits = "🌿".repeat(64);
+  await waits({ ...MODEL, client: { id: "mcp", name: fits } });
+  expect(text()).toContain(`“${fits}”`);
+});
+
 test.each([
   ["a class that this page does not know", { ...LINE, client_class: "browser" }], ["no class", { ...LINE, client_class: null }], ["an outside model that may do everything", { ...MODEL, kinds: null }], ["an outside model from nowhere", { ...MODEL, return_host: null }],
   ["no kinds said", { ...LINE, kinds: undefined }], ["nobody", {}],

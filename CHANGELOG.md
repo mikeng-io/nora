@@ -1,5 +1,80 @@
 # Changelog
 
+## [8.0.124](https://github.com/mikeng-io/nora/compare/v8.0.123...v8.0.124) (2026-12-31)
+
+
+### Bug Fixes
+
+* **security:** bridges can no longer write settings or feature switches ([3ff8f82](https://github.com/mikeng-io/nora/commit/3ff8f827bd9ffb824a3bb62ab4a0b5c45e9d267d))
+* **security:** the public door cannot forge what became of a request ([a945568](https://github.com/mikeng-io/nora/commit/a945568a6cdb24c0914d878b2d4ff458512e0f03))
+
+## [8.0.123](https://github.com/mikeng-io/nora/compare/v8.0.122...v8.0.123) (2026-12-31)
+
+
+### Features
+
+* **deploy:** a Compose file that runs Nora from her published images with the parts one chooses ([3d4d76f](https://github.com/mikeng-io/nora/commit/3d4d76f123cdbf6fe3dd830dcec3e75fb8269083))
+* **release:** publish public tags, arm64 images and Telegram's bridge, and let a fork publish its own ([c11bbe4](https://github.com/mikeng-io/nora/commit/c11bbe4e942e9819c4c446e9e3f3d07deec2bf36))
+
+
+### Bug Fixes
+
+* **deploy:** a release host keeps its clock and its services, and only a finished release moves a public tag ([5e1fd8d](https://github.com/mikeng-io/nora/commit/5e1fd8d9eb4f2bfb5bb2ea06260646a0f984c458))
+
+
+### Changes
+
+* **deploy:** the clock of Nora's containers is the host's TZ, and UTC where none is set ([7b44df2](https://github.com/mikeng-io/nora/commit/7b44df2a28badfcec1392496b08a64a969bb788c))
+
+## [8.0.122](https://github.com/mikeng-io/nora/compare/v8.0.121...v8.0.122) (2026-12-31)
+
+
+### Features
+
+* **api:** open Nora's API to MCP clients with views that may leave her ([1c18dd4](https://github.com/mikeng-io/nora/commit/1c18dd420454f57ae5d2fdad7479fb078f8ec4b0))
+
+
+### Bug Fixes
+
+* **api:** neither name of a file sent to an MCP client holds a coordinate ([8e11624](https://github.com/mikeng-io/nora/commit/8e116246c10187900273b64cab216a7280005197))
+* **api:** no page, name or picture tells an MCP client of what is withheld ([03b9fb5](https://github.com/mikeng-io/nora/commit/03b9fb5b41f5e8a2485f4e95768d693dcf2b1328))
+
+## [8.0.121](https://github.com/mikeng-io/nora/compare/v8.0.120...v8.0.121) (2026-12-31)
+
+
+### Features
+
+* **config:** an installation may leave out [platforms.signal] ([06ac7be](https://github.com/mikeng-io/nora/commit/06ac7beb23956fc5d963f24242836a30517300b1))
+
+## [8.0.120](https://github.com/mikeng-io/nora/compare/v8.0.119...v8.0.120) (2026-12-31)
+
+
+### Features
+
+* **engagement:** look once at a room that went quiet ([11877d3](https://github.com/mikeng-io/nora/commit/11877d3ddd495e35cf7ca977c9039588ca968c17))
+
+
+### Bug Fixes
+
+* **engagement:** a quiet look asks both permissions and stays inside ([5edab49](https://github.com/mikeng-io/nora/commit/5edab49c024b166ebbae08f50d57f719cec9c530))
+* **engagement:** a quiet look has no asker and sees a call made by an edit ([f3a33ee](https://github.com/mikeng-io/nora/commit/f3a33ee12e78e1102e74572d2393ed7339bf2531))
+* **engagement:** declare the hold's question on the room hold's protocol ([575dba1](https://github.com/mikeng-io/nora/commit/575dba112e2a1e9c598bf375476f85dd505cbec5))
+* **evals:** a story misses no look at a quiet room ([6875252](https://github.com/mikeng-io/nora/commit/687525284d7f80e8b798d21739d9920208ee98f3))
+* **memory:** a silence on record outweighs a call that sent nothing ([876a12f](https://github.com/mikeng-io/nora/commit/876a12f28c8c2bb691a5a989560e57c06cf21839))
+* **memory:** words nobody was sent are why a pass was silent ([208a595](https://github.com/mikeng-io/nora/commit/208a5955e0189c0b8cf74dd2e142dd049a0d7fd4))
+
+
+### Performance
+
+* **engagement:** a quiet look reads a fixed stretch of the queue ([6d012c6](https://github.com/mikeng-io/nora/commit/6d012c6128de43c7037189b914c5db62d1445564))
+
+## [8.0.119](https://github.com/mikeng-io/nora/compare/v8.0.118...v8.0.119) (2026-12-31)
+
+
+### Bug Fixes
+
+* **memory:** newer items of a room are counted once and as far as it matters ([d199d90](https://github.com/mikeng-io/nora/commit/d199d9065c2ac69b45a93325bebe1ff0dbc40b09))
+
 ## [8.0.118](https://github.com/mikeng-io/nora/compare/v8.0.117...v8.0.118) (2026-12-31)
 
 

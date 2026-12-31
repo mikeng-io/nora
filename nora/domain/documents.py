@@ -5,6 +5,7 @@ exactly like an unknown id, never a distinct "forbidden", so an id never confirm
 
 from __future__ import annotations
 
+import copy
 import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
@@ -185,8 +186,9 @@ class DocumentReader:
 class DocumentReaders(Protocol):
     """Every read of documents asks one of these first."""
 
-    async def oneself(self, person_id: str) -> DocumentReader:
-        """For one person on their own pages, over every unit."""
+    async def oneself(self, person_id: str, *, outside: bool = False) -> DocumentReader:
+        """For one person on their own pages, over every unit; `outside`, for an MCP client of
+        theirs: no document of a private chat, or made from what may not leave Nora."""
         ...
 
     async def in_room(
@@ -212,6 +214,25 @@ def joined_sources(room: RoomKey, *parts: Any) -> list[Any]:
         [e for _, held in Lineage.from_json(part, origin=origin).sections for e in held]
         or [unresolved(origin)])]
     return [entry.to_json() for entry in Lineage.of({ROW: entries}).section(ROW)]
+
+
+def without_map_coordinates(spec: dict[str, Any]) -> dict[str, Any]:
+    """`spec` with every Map's `lat`, `lng` and `route` removed."""
+    out = copy.deepcopy(spec)
+    stack = [out.get("root")]
+    while stack:
+        node = stack.pop()
+        if not isinstance(node, dict):
+            continue
+        if node.get("type") == "Map":
+            props = node.get("props") or {}
+            props.pop("route", None)
+            for place in props.get("places") or []:
+                if isinstance(place, dict):
+                    place.pop("lat", None)
+                    place.pop("lng", None)
+        stack.extend(node.get("children") or [])
+    return out
 
 
 class NaiveDocumentDatetimeError(ValueError):

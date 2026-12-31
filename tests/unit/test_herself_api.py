@@ -29,7 +29,16 @@ from nora.app.herself_api import (
     tools_switched_on,
 )
 from nora.config import Config
-from nora.domain.api import Caller, CallerKind, Page, Read, ReadOutcome, ReadRequest, Scope
+from nora.domain.api import (
+    ByCaller,
+    Caller,
+    CallerKind,
+    Page,
+    Read,
+    ReadOutcome,
+    ReadRequest,
+    Scope,
+)
 from nora.domain.api import ScopeKind as Kind
 from nora.memory import ShownSkill
 from nora.skills.loader import SkillStore
@@ -318,6 +327,10 @@ def _read(*skills: ShownSkill, complete: bool = True) -> Read[Page[ShownSkill]]:
                 scope=Scope(kind=Kind.SELF))
 
 
+async def _never(viewer: str, where: str) -> Any:
+    raise AssertionError("a person's own session was read as an MCP client's")
+
+
 async def _skills(herself: Herself, unit: str | None = None, found: Any = None) -> Read[Any]:
     asked = []
 
@@ -327,7 +340,8 @@ async def _skills(herself: Herself, unit: str | None = None, found: Any = None) 
             raise found
         return found
 
-    route = system_skills_route(herself=herself, learned=_learned, clock=lambda: AT)
+    route = system_skills_route(
+        herself=herself, learned=ByCaller(_learned, _never), clock=lambda: AT)
     read = await route.list_handler(ReadRequest(caller=PERSON, params=SkillsQuery(unit=unit)))
     assert asked == ([(PERSON.person_id, unit)] if unit else [])
     return read

@@ -169,11 +169,12 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
     scopes = _strings(body.get("requested_scope"))
     audience = _strings(body.get("requested_access_token_audience"))
     grants, redirects = _strings(client.get("grant_types")), _strings(client.get("redirect_uris"))
-    responses = _strings(client.get("response_types"))
+    responses, registered = _strings(client.get("response_types")), _strings(
+        client.get("audience"))
     if not isinstance(subject, str) or not isinstance(client_id, str) or not client_id:
         return None
     if not isinstance(name, str) or None in (
-            scopes, audience, grants, redirects, responses):
+            scopes, audience, grants, redirects, responses, registered):
         return None
     token_lifetime = _parse_lifetime(client.get(_CODE_TOKEN))
     own_lifespans = any(key.endswith("_lifespan") and value is not None
@@ -192,7 +193,7 @@ def _parse_consent(body: Any) -> ConsentRequest | None:
         pairwise=client.get("subject_type") == "pairwise"
         and not client.get("sector_identifier_uri"),
         sent_back_to=sent_back_to, proof_key=proof_key, begun_by=begun_by,
-        names_return=names_return, resources=resources)
+        names_return=names_return, resources=resources, registered_for=registered or ())
 
 
 @dataclass(frozen=True)
@@ -276,6 +277,20 @@ class HydraClient:
         if parsed is None:
             return unavailable("malformed-body"), None
         return complete(), parsed
+
+    async def register_for(self, *, client_id: str, audience: tuple[str, ...]) -> Outcome:
+        """`PATCH` the audiences in the client's registration, and nothing else of it."""
+        result = await request(
+            self.session, "PATCH", _path(self.admin_url, "admin", "clients", client_id),
+            json_body=[{"op": "add", "path": "/audience", "value": list(audience)}],
+            timeout_seconds=self.timeout_seconds, expected=_REFUSED,
+        )
+        if result.status is HttpStatus.DENIED:
+            return denied("refused")
+        if result.status is not HttpStatus.OK or not isinstance(result.body, dict):
+            return unavailable(result.detail or "malformed-body")
+        held = _strings(result.body.get("audience")) or ()
+        return complete() if set(audience) <= set(held) else unavailable("not-registered")
 
     async def accept_consent(
         self, *, challenge: str, scopes: tuple[str, ...], audience: tuple[str, ...],

@@ -3,6 +3,7 @@ what their small copies are. It takes no lock."""
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Collection
 from datetime import datetime
 from typing import Any
@@ -16,6 +17,7 @@ from nora.infra.sql.schema_gallery import SMALL_COPY
 from nora.infra.sql.sent_media import is_a_picture
 from nora.media.adapters.attachment_store import (
     OWN_PLAN,
+    ToldPage,
     admitted,
     after_place,
     of_these,
@@ -75,20 +77,19 @@ class SqlSentMedia:
         self, scope: FileScope, *, after: FilePlace | None, limit: int,
         since: datetime | None = None, until: datetime | None = None, texts: bool = False,
     ) -> SentMediaPage:
-        which = [*(after_place(after) if after is not None else ())]
+        which = []
         if since is not None:
             which.append(_M.ts >= ms_from(since))
         if until is not None:
             which.append(_M.ts < ms_from(until))
+        page = ToldPage(functools.partial(_medium, scope), after=after, limit=limit)
         async with self._engine.connect() as conn:
             await conn.execute(OWN_PLAN)
-            rows = (await conn.execute(_with_copy(
-                admitted(scope, is_a_picture(), limit + 1, *which), texts=texts))).all()
-        told = [_medium(scope, row) for row in rows[:limit]]
-        return SentMediaPage(
-            tuple(medium for medium, _ in told if medium is not None),
-            place_of(rows[limit - 1]) if len(rows) > limit else None,
-            all(settled for _, settled in told))
+            while page.goes_on:
+                page.take((await conn.execute(_with_copy(admitted(
+                    scope, is_a_picture(), limit + 1, *which,
+                    *(after_place(page.at) if page.at else ())), texts=texts))).all())
+        return SentMediaPage(*page.told)
 
     async def of_messages(
         self, scope: FileScope, messages: Collection[str], limit: int,

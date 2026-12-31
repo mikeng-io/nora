@@ -23,6 +23,7 @@ from nora.agent.telemetry import protect_strands_telemetry
 from nora.app.audit_log import AuditLogRecord, start_audit_log
 from nora.app.runtime import BackgroundTasks
 from nora.app.usage import start_usage
+from nora.domain.api import Caller, CallerKind, OperationOutcome
 from nora.domain.audit_log import AuditKind, Ending, Entry, Place, begin, happened, new_id
 from nora.domain.usage import measured, usage_of_unit
 from nora.engagement.pipeline import _settle_turn_pass
@@ -35,6 +36,7 @@ from nora.memory.app.act_scope import act_pass
 from nora.memory.domain.acts import ActAuthority
 from nora.memory.domain.admission_proposals import PassContext
 from nora.obs.metrics import Metrics
+from nora.people.app.client_sign_in import client_used
 from nora.people.domain.audit_kinds import CLIENT_APPROVED
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import SkippedTime
@@ -759,3 +761,34 @@ async def test_nothing_is_part_of_a_private_rooms_call(logged):
     [[parent]] = await logged.run(f"{E_}, unit_id, parent_id) VALUES ('tool.use', 'nora', "
                                   f"'{run.id}', '{OURS}', '{private}') RETURNING parent_id")
     assert parent is None
+
+
+@pytest.mark.parametrize("sign_in", [str(UUID(int=0x7000_8000_0000_0000_0009)), "model-1"])
+async def test_what_an_mcp_client_did_names_the_sign_in_it_came_through(
+    logged: Logged, sign_in: str,
+) -> None:
+    """So a grant somebody was tricked into tells each thing that was done by it."""
+    caller = Caller(CallerKind.MCP, person_id="made-up-person", client_sign_in_id=sign_in,
+                    kinds=frozenset({"intake.stop"}))
+    await logged.run("INSERT INTO managed_person (person_id) VALUES ('made-up-person')")
+    for outcome in OperationOutcome:
+        client_used(caller, "intake.stop", outcome)
+    told = await logged.seen(Viewer(person="made-up-person"))
+    assert {entry.targets for entry in told} == {("intake.stop", sign_in)}
+    assert len(told) == len(OperationOutcome)
+    everything = Viewer(frozenset({"ours", "theirs"}), instance=True, person="bob")
+    for other in (everything, OPERATOR, Viewer(person="nobody")):
+        assert await logged.seen(other) == []
+    rows = await logged.run("""
+        SELECT l.kind, l.status, l.status_code, t.position, t.role, t.type,
+               coalesce(t.name, t.object_id::text) AS named
+        FROM audit_log l JOIN audit_log_target t ON t.entry_id = l.id
+        ORDER BY l.id, t.position""")
+    assert {row.kind for row in rows} == {"sign_in.client_used"}
+    assert {tuple(row)[3:] for row in rows} == {
+        (1, "target", "operation", "intake.stop"), (2, "related", "client_sign_in", sign_in)}
+    assert len(rows) == 2 * len(OperationOutcome)
+    assert [(row.status, row.status_code) for row in rows if row.position == 1] == [
+        ("success", None), ("success", None), ("failure", "denied"), ("failure", "refused"),
+        ("failure", "refused"), ("unknown", "unfinished"), ("unknown", "unconfirmed"),
+        ("failure", "unavailable")]

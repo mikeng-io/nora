@@ -18,12 +18,14 @@ A service appearing in that manifest does not make Komodo its lifecycle owner.
 | The web app and its API door | `x-nora-portal` in the root Compose file, in every release; the installed wrapper runs it while `[api.public]` is enabled | Its [guide](portal/README.md) |
 | Another agent beside the first | [`scripts/instance/`](../scripts/instance), which renders the root Compose file once more for it | `nora instance` ([guide](../docs/operations/instances.md)) |
 | Nora's files, sign-in and web API on AWS | [`aws/`](aws/README.md), a CDK app the installer deploys to an account of their own | Its [guide](aws/README.md); nothing in this repository runs it |
+| Nora on a computer of one's own | [`public/compose.yaml`](public/compose.yaml), a Compose file of its own with the published images | Its [guide](public/README.md); no release host uses it |
 | OTel queue fixture | [`otel-queue-fixture/docker-compose.yml`](otel-queue-fixture/docker-compose.yml) | Disposable test fixture; not a production deployment entry point |
 
 The application cohort is `nora`, `presence`, `analytics`, `http-egress`,
 `stt`, `voice-sidecar`, `voice-wake`, the Signal, Discord, WhatsApp and Instagram
-bridges and `bridge-projection`. The Telegram bridge is a Compose overlay a release
-does not carry yet ([runbook](../docs/operations/runbook.md)). `face-recogniser` is released with them but opt-in: its
+bridges and `bridge-projection`. The Telegram bridge's image is built and
+published with every release, but no host's Compose model carries the service
+([runbook](../docs/operations/runbook.md#4b-2-telegram-telegram-bridge)). `face-recogniser` is released with them but opt-in: its
 Compose profile starts it, and the release deploy never does. The projection publisher is a running admission service,
 not a bootstrap job: bridges use its shared projection volume while Nora is
 restarting. Signal's `signal-cli` executable runs **inside `signal-bridge`**;
@@ -111,7 +113,8 @@ they do not read `secret.toml`. Host exec uses the
 
 ## First installation and checkout use
 
-What exists today and every gap blocking a clean-host first install live in
+To run Nora from the published images, with the platforms you choose, follow
+[`public/`](public/README.md). What exists today and every gap blocking a clean-host first install live in
 [install.md](../docs/operations/install.md) ([issue #368](https://github.com/mikeng-io/nora/issues/368)).
 The installed Komodo procedure assumes an existing runtime; it is not a
 first-install recipe. What each process is for is in the

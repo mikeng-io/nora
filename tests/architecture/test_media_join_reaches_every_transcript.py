@@ -111,6 +111,12 @@ _NOT_A_BUILDER = {
     "nora/engagement/portal_records.py": (
         "hands rows to `transcript_read`, which joins them through the injected MediaJoin"
     ),
+    # A quiet look reads the room's rows to decide whether it is still quiet. What it keeps of them
+    # is the text the graph is searched for, bare handles as in a called turn's own message and in
+    # the graph's index. The model is shown the talk by `nora/engagement/context.py`, which joins.
+    "nora/app/quiet_look.py": (
+        "decides whether a room is quiet and words the graph search; no line is shown to a model"
+    ),
     # The guard compares a draft with what she has said in the room; no line leaves it.
     "nora/agent/guards.py": "compares Nora's own sent lines with a draft, hands none to a model",
     "nora/subject/effect_capture.py": (

@@ -548,5 +548,7 @@ class TagContext:
     quoted: TranscriptRow | None = None
     # What a portal message was asked about, read as the turn runs, or why nothing of it is shown.
     asked_about: AskedAbout | None = None
+    # What the graph is searched for, where that is more than the message.
+    words: str = ""
 
 

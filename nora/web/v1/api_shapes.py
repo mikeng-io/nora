@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pydantic import BaseModel
 
+from .outside import open_to_mcp
 
+
+@open_to_mcp("id", "name")
 class PersonRef(BaseModel):
     """A person by Nora's id and the name they go by; null when the name cannot be told."""
 
@@ -12,6 +15,7 @@ class PersonRef(BaseModel):
     name: str | None
 
 
+@open_to_mcp("id", "name")
 class RoomRef(BaseModel):
     """A shared room the reader may view, under the id `management` `rooms` gives it; the name is
     null when it cannot be told."""

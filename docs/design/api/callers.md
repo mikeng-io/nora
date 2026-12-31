@@ -151,7 +151,8 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   explicitly opened to MCP may be granted, and naming none permits reads alone.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
   other Nora accepts it. The client names her as OAuth's audience, or an MCP client as the
-  resource its token is for. The door asks the issuer about it on every request, so a token
+  resource its token is for. Approving a client registers it for her at the issuer, which renews a
+  token only for what its client is registered for. The door asks the issuer about it on every request, so a token
   that was ended is refused on the next one.
 - **A token grants nothing.** It says who is asking, through which client. What they may
   see or do is asked of [access](../identity/access.md) on every request, as for a session.

@@ -127,9 +127,11 @@ class DraftReads:
         self, *, drafts: Drafts, access: DirectAccess, viewer_access: ViewerAccess,
         screen: TextScreen, room_label: RoomLabel | None = None,
         primary_room: PrimaryRoom | None = None,
-        clock: Callable[[], datetime] = now_utc,
+        clock: Callable[[], datetime] = now_utc, outside: bool = False,
     ) -> None:
         self._drafts = drafts
+        # For an MCP client: only what was asked for in a shared room, and is for one.
+        self._outside = outside
         self._access = access
         self._viewer_access = viewer_access
         self._screen = screen
@@ -137,24 +139,37 @@ class DraftReads:
         self._primary_room = primary_room
         self._clock = clock
 
+    async def _rooms(self, viewer: str) -> frozenset[tuple[str, str]]:
+        """The shared rooms the viewer may view now."""
+        reach = await self._viewer_access(viewer)
+        if isinstance(reach, CheckResult):
+            raise LookupError("room access unavailable")
+        rooms: frozenset[tuple[str, str]] = reach.rooms
+        return rooms
+
     async def _shown(self, viewer: str, drafts: tuple[Draft, ...]) -> tuple[ShownDraft, ...]:
         """Shape rows for release, asking after they were read which rooms may be named."""
         if not drafts:
             return ()
-        reach = await self._viewer_access(viewer)
-        if isinstance(reach, CheckResult):
-            raise LookupError("room access unavailable")
-        now = self._clock()
+        rooms, now = await self._rooms(viewer), self._clock()
         shown = []
         for draft in drafts:
+            if self._outside and not self._may_leave(draft, rooms):
+                continue
             state, reason = _standing(draft, now, self._screen)
             at = (draft.room.platform, draft.room.conversation_id)
             shown.append(ShownDraft(
                 draft, state, reason, None if self._screen(draft.text) else draft.text,
                 NamedRoom.of(at, self._room_label, self._primary_room)
-                if at in reach.rooms else None,
+                if at in rooms else None,
                 draft.message if draft.source.platform == PORTAL else None))
         return tuple(shown)
+
+    @staticmethod
+    def _may_leave(draft: Draft, rooms: frozenset[tuple[str, str]]) -> bool:
+        """Whether both where it was asked for and where it is to be said are shared `rooms`."""
+        return all((room.platform, room.conversation_id) in rooms
+                   for room in (draft.source, draft.room))
 
     async def _askers(self, viewer: str) -> frozenset[str]:
         return frozenset({viewer, *await self._access.former_persons(viewer)})
@@ -172,9 +187,13 @@ class DraftReads:
         before = decode_draft_cursor(cursor) if cursor is not None else None
         observed_at = self._clock()
         try:
+            # What is withheld is never read, so neither the page's end nor its cursor tells of it.
+            within = await self._rooms(viewer) if self._outside else None
             rows = await self._drafts.page(
-                await self._askers(viewer), before=before, limit=limit + 1)
+                await self._askers(viewer), before=before, limit=limit + 1, within=within)
             items = await self._shown(viewer, rows[:limit])
+            if self._outside and len(items) != len(rows[:limit]):
+                raise LookupError("a room was lost meanwhile")
         except Exception as exc:  # noqa: BLE001 — fail closed; never log a person or the words
             return self._unavailable(observed_at, exc)
         more = encode_draft_cursor(rows[limit - 1]) if len(rows) > limit else None

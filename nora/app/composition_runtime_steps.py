@@ -368,7 +368,7 @@ def compose_agent_surface(
         room_commands=platforms.room_commands, rosters=platforms.rosters, runner=platforms.runner,
         slots=capabilities.slots, tag_trace_store=core.tag_trace_store, tier=platforms.tier,
         tool_call_log_store=core.tool_call_log_store, tool_registry=tool_registry,
-        engine=core.engine, sending=capabilities.sending,
+        engine=core.engine, sending=capabilities.sending, look_runner=platforms.look_runner,
     ).engagement
     return AgentSurfaceWiring(
         tool_registry=tool_registry, subagent_backend=subagent_backend, engagement=engagement,

@@ -12,7 +12,9 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from nora.domain.api import (
     MAX_CURSOR_LENGTH,
-    CallerKind,
+    PEOPLE,
+    PEOPLE_AND_MCP,
+    ByCaller,
     ContractName,
     OperationAnswer,
     OperationRequest,
@@ -22,7 +24,7 @@ from nora.domain.api import (
 from nora.domain.managed_ports import BindingStore
 from nora.memory.adapters.api import UNIT_MAX_LENGTH, ClaimListParams
 from nora.memory.app.intake import ClaimOperations
-from nora.memory.app.member_reads import MemberGraph
+from nora.memory.app.member_reads import MemberGraph, OutsideGraph
 from nora.memory.app.stops import ThreadStops
 from nora.memory.app.subject_claims import DEFAULT_READ_TIMEOUT_SECONDS, ViewerAccess
 from nora.memory.domain.operations import (
@@ -34,7 +36,7 @@ from nora.memory.domain.operations import (
     PersonRejectionReason,
     ThreadStopping,
 )
-from nora.web.v1 import FreshProofCheck, OperationKindSpec, OperationRoute
+from nora.web.v1 import FreshProofCheck, OperationKindSpec, OperationRoute, open_to_mcp
 
 SUBJECT_MAX_LENGTH = 128
 
@@ -87,6 +89,7 @@ class StopThreadOperation(BaseModel):
     subject: Annotated[str, Field(min_length=1, max_length=MAX_CURSOR_LENGTH)]
 
 
+@open_to_mcp("id", "kind", "unit", "subject", "outcome", "reason", "recorded_at")
 class IntakeOperationItem(BaseModel):
     """One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing."""
 
@@ -126,25 +129,26 @@ def intake_operations_route(
     read_timeout: float = DEFAULT_READ_TIMEOUT_SECONDS,
 ) -> OperationRoute:
     """Declare `POST /v1/intake/operations` and `GET /v1/intake/operations/{id}`. A `forget`
-    needs a fresh proof (`fresh_proof`, people's check); a `dispute` and a `stop` do not."""
-    ops = ClaimOperations(
+    needs a fresh proof (`fresh_proof`, people's check); a `dispute` and a `stop` do not. An MCP
+    client disputes and stops only what it is told of."""
+    claim_ops = ByCaller(*(ClaimOperations(
         store=store, claims=claims, viewer_access=viewer_access, clock=clock,
-        read_timeout=read_timeout,
-    )
-    stops = ThreadStops(
-        store=store, stopping=stopping, graph=graph, bindings=bindings,
+        read_timeout=read_timeout, outside=outside,
+    ) for outside in (False, True)))
+    stops = ByCaller(*(ThreadStops(
+        store=store, stopping=stopping, graph=held, bindings=bindings,
         viewer_access=viewer_access, clock=clock, read_timeout=read_timeout,
-    )
+    ) for held in (graph, OutsideGraph(graph))))
 
     async def _submit(request: OperationRequest) -> OperationAnswer[IntakeOperationItem]:
         body = request.payload
         actor = _person(request.caller)
         if isinstance(body, StopThreadOperation):
-            answer = await stops.stop(
+            answer = await stops(request.caller).stop(
                 actor=actor, operation_id=body.id, unit=body.unit, thread=body.subject,
             )
         elif isinstance(body, (DisputeClaimOperation, ForgetClaimOperation)):
-            answer = await ops.apply(
+            answer = await claim_ops(request.caller).apply(
                 actor=actor, operation_id=body.id, kind=body.kind, unit=body.unit,
                 subject=body.subject,
             )
@@ -157,7 +161,8 @@ def intake_operations_route(
     async def _get(request: ReadRequest) -> Read[IntakeOperationItem]:
         if request.item_id is None:
             raise ValueError("get_operation requires item_id")
-        read = await ops.get_operation(_person(request.caller), operation_id=request.item_id)
+        read = await claim_ops(request.caller).get_operation(
+            _person(request.caller), operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         mapped: Read[IntakeOperationItem] = replace(cast("Any", read), payload=payload)
         return mapped
@@ -165,11 +170,11 @@ def intake_operations_route(
     return OperationRoute(
         contract=ContractName.INTAKE,
         stable_name="intake_operations",
-        callers=frozenset({CallerKind.PERSON}),
+        callers=PEOPLE,
         kinds=(
-            OperationKindSpec("dispute", DisputeClaimOperation),
+            OperationKindSpec("dispute", DisputeClaimOperation, callers=PEOPLE_AND_MCP),
             OperationKindSpec("forget", ForgetClaimOperation, fresh_proof=True),
-            OperationKindSpec("stop", StopThreadOperation),
+            OperationKindSpec("stop", StopThreadOperation, callers=PEOPLE_AND_MCP),
         ),
         result_type=IntakeOperationItem,
         submit_handler=_submit,

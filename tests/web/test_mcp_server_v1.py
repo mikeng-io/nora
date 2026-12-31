@@ -30,7 +30,6 @@ from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from nora.web.v1 import CollectionRoute, OperationRoute
-from nora.web.v1.contract import build_contract_document
 from tests.hang_guard import ends
 from tests.web.test_client_sign_ins_v1 import HydraAnswers
 from tests.web.test_command_line_v1 import NORA, Desk
@@ -49,17 +48,9 @@ class OpenedDesk(Desk):
                      for route in super().routes())
 
     def operations(self) -> tuple[OperationRoute, ...]:
-        return tuple(replace(route, callers=route.callers | {CallerKind.MCP})
-                     for route in super().operations())
-
-    def contract_of_the_grant(self) -> dict[str, Any]:
-        """What the door tells an MCP client: the opened reads and the kinds it was granted."""
-        granted = tuple(
-            replace(route, kinds=tuple(
-                spec for spec in route.kinds if f"{route.contract.value}.{spec.kind}" == GRANTED),
-                unsupported=frozenset())
-            for route in self.operations())
-        return build_contract_document(self.routes(), operations=granted)
+        return tuple(replace(route, kinds=tuple(
+            replace(spec, callers=(spec.callers or route.callers) | {CallerKind.MCP})
+            for spec in route.kinds)) for route in super().operations())
 
 
 @pytest.fixture
@@ -76,13 +67,6 @@ async def door(desk: OpenedDesk, aiohttp_server: Any) -> AsyncIterator[SimpleNam
     issuer.router.add_route("*", "/{tail:.*}", hydra.answer)
     server = await aiohttp_server(issuer)
 
-    @web.middleware
-    async def contract(request: web.Request, handler: Any) -> Any:
-        answer = await handler(request)
-        if request.path == "/v1/contract" and answer.status != 401:
-            return web.json_response(desk.contract_of_the_grant())
-        return answer
-
     async with aiohttp.ClientSession() as http:
         app = build_public_door(
             routes=desk.routes(), operations=desk.operations(), metrics=Metrics(),
@@ -90,7 +74,6 @@ async def door(desk: OpenedDesk, aiohttp_server: Any) -> AsyncIterator[SimpleNam
             portal_origin="https://portal.example",
             issuer=HydraClient(http, str(server.make_url("")).rstrip("/")), issuer_url=NORA,
             resource_url=NORA, fresh_proof_seconds=300, statements=FakeStatementRecord())
-        app.middlewares.insert(0, contract)
         app.middlewares.insert(0, desk.network)
         runner = await serve(app, 0, host="127.0.0.1")
         yield SimpleNamespace(

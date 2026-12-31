@@ -74,12 +74,17 @@ class ReactionsConfig(BaseModel):
 
 
 class QueueConfig(BaseModel):
-    """Bound the per-conversation FIFO for tags that arrive during an active turn."""
+    """Bound the per-conversation FIFO for tags that arrive during an active turn, and say when a
+    room that went quiet is looked at."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     # No staleness rule: queued tags keep their place; only the arrival past max_depth is shed.
     max_depth: int = Field(default=16, ge=1)
+    # One look at what people said, in a room with `ambient` and `proactive` where nobody called
+    # her, once it has been quiet this long.
+    look_when_quiet: bool = False
+    quiet_seconds: float = Field(default=120, ge=10)
 
 
 class EngagementConfig(BaseModel):

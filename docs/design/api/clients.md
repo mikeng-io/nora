@@ -13,6 +13,8 @@ links:
   - {to: docs/design/api/conventions.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/obs/audit-log.md, rel: uses}
+  - {to: docs/design/principles.md, rel: uses}
 ---
 
 # Derived clients
@@ -108,17 +110,24 @@ offline host command.
   (list control alone, never device playback or audio bytes) and read-only `system` status
   (`health`, `installations`, `tools`, `skills` at the non-administrative view). It never reaches
   `presence`, `management`, process-changing `system` operations or [live
-  changes](conventions.md#live-changes).
+  changes](conventions.md#live-changes). A path or kind that is closed to it, or that its grant does not
+  name, reads as one that does not exist.
 - **What it returns leaves Nora**, to a model someone else runs. So it is
   [egress](../cognition/boundaries.md#egress): it receives no internal or location row, nothing
   from a direct room, no deed or ended intention ([threads](../web/threads.md#who-sees-a-thread)),
   no coordinate, no personal face reference or picture mark, no original video or unstripped file
   metadata, and no management, setup, queue or credential data, whatever the person themselves
-  could see.
+  could see. The [clearance](../principles.md#who-may-know-what) of the person is narrowed before
+  anything is read, so what is left out is neither counted nor hinted at, not by where a page ends
+  either, and what it may not read of the graph it cannot change. A file goes out only where Nora has
+  looked through it and nothing in it tells where it is from; one she cannot look through stays.
 - **Closed unless opened.** Every route, every part of an answer and every operation kind states
   whether an MCP client may use it; anything that says nothing is withheld, so an addition never
   leaks or becomes callable by accident. The public door serves an MCP client a filtered
-  `/v1/contract` containing only what is opened to it.
+  `/v1/contract` containing only what is opened to it and named by its grant.
+- **What it does leaves a trace.** Each operation it submits of a kind that is opened to it and
+  granted is in the [audit log](../obs/audit-log.md) as its person's own, with the client sign-in it
+  came through, so a grant somebody was tricked into tells what was done by it.
 - **Nora enforces every limit**, on every answer and file, from the authenticated caller and
   client class behind the token. The MCP server is not trusted to filter answers or enforce scope.
 

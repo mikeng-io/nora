@@ -119,6 +119,7 @@ def build_runner(
 @dataclass(frozen=True)
 class RunnersWiring:
     limits: Any
+    look_runner: Any
     proactive_runner: Any
     summons_runner: Any
 
@@ -154,6 +155,9 @@ def runners(
         "[proactive] reasoning_effort",
         max_tokens=cfg.proactive.max_tokens,
     )
+    # The answering turn's own model and effort, which may end without a call.
+    look_runner = (_auto_runner(tier.reasoning_effort, "[tag]")
+                   if cfg.engagement.queue.look_when_quiet else None)
     # Allow silence on public summons because required tool choice would force a call.
     summons_runner: LiveAgentRunner | None = None
     if summons_wired:
@@ -182,7 +186,7 @@ def runners(
         total_tokens=tier.limits.total_tokens,
     )
     return RunnersWiring(
-        limits=limits,
+        limits=limits, look_runner=look_runner,
         proactive_runner=proactive_runner,
         summons_runner=summons_runner,
     )

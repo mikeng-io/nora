@@ -201,6 +201,10 @@ class GalleryReads:
         self._blobs = blobs
         self._clock = clock
 
+    def for_outside(self) -> None:
+        """An MCP client is shown pictures of group rooms alone, and of a post none."""
+        return None
+
     async def sent_with(
         self, viewer: str, asked: Collection[tuple[str, str]],
     ) -> dict[tuple[str, str], SentPicture]:

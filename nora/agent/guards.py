@@ -347,7 +347,7 @@ class Deliverer(PollActs):
         try:
             await self._on_delivered.prepare_reaction()
             async def react():
-                if self._hold_lapsed():
+                if await self._hold_lapsed():
                     return SendResult(ok=False, never_left=True)
                 return await self._adapter.react(
                     target=self._target, emoji=emoji, to_author=quote.author_id,
@@ -653,7 +653,7 @@ class Deliverer(PollActs):
         try:
             async def send() -> SendResult:
                 nonlocal told
-                if self._hold_lapsed():
+                if await self._hold_lapsed():
                     # A line's act stays open under its handle: the turn run again writes it.
                     return SendResult(ok=False, uncertain=line is not None,
                                       never_left=line is None)

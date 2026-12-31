@@ -52,6 +52,13 @@ def call_request_tools() -> frozenset[str]:
         and name != "web_browse"}
 
 
+def quiet_look_tools() -> frozenset[str]:
+    """What a look at a quiet room may use. Nobody asked for anything, so no word of the room goes
+    to a service outside, nor to her computer, whose programs and browser reach the web."""
+    return frozenset(name for name, spec in NATIVE_TOOLS.items()
+                     if not spec.outside and name not in COMPUTER_TOOLS)
+
+
 def turn_reach(message: NormalizedMessage, room: Any) -> tuple[
     frozenset[str], frozenset[str] | None, str | None,
 ]:

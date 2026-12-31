@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Generic, Literal, Protocol, TypeVar
 
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.sent import SentKind
+from nora.memory.domain.exchanges import MAX_EXCHANGE_MESSAGES
 from nora.memory.domain.graph import EdgeType, Kind, PointerKind
 from nora.memory.domain.member_scope import MemberScope
 from nora.memory.domain.retrieval import ReadingRoom
@@ -28,6 +29,9 @@ OutsideSeedWindow = Literal["none", "witness", "unproved"]
 
 EXACT_VECTOR_SCOPE_ROWS = 9100
 LEXICAL_SCOPE_ROWS = 13_000
+#: Up to how many newer items of its room a situation says a number: as many as one whole talk
+#: holds. The number tells how stale it may be, and past a talk one more changes nothing in that.
+NEWER_ITEMS = MAX_EXCHANGE_MESSAGES
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,9 +243,9 @@ class GraphReadSession(Protocol):
 
     async def later_items(self, claim: str, until: datetime) -> GraphReadResult[GraphRow]: ...
 
-    async def room_item_count(
-        self, room: str, since: datetime, until: datetime,
-    ) -> GraphReadResult[int]: ...
+    async def newer_items(
+        self, room: str, since: tuple[datetime, ...], until: datetime,
+    ) -> GraphReadResult[int | None]: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -375,5 +379,6 @@ class GraphQueryEngine(Protocol):
     ) -> AbstractAsyncContextManager[GraphReadSession]: ...
 
     def open_member(
-        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget,
+        self, unit: str, viewer: str, time: GraphReadTime, budget: GraphReadBudget, *,
+        outside: bool = False,
     ) -> AbstractAsyncContextManager[MemberGraphRead]: ...
