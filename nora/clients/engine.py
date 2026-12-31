@@ -205,7 +205,7 @@ class Engine:
 
     def _refuse(self, reply: Reply, what: str) -> NoReturn:
         """Raise what an answer outside the contract's own shape means."""
-        said = reply.body.get("error") if isinstance(reply.body, dict) else None
+        said = _error_word(reply)
         if reply.status == 401:
             raise CallError("not_signed_in", "the credential was refused", reply.body)
         if said is not None and reply.status == 400:
@@ -231,6 +231,11 @@ def _named(offered: Mapping[str, _Offered], name: str, what: str) -> _Offered:
         raise CallError("wrong_use", f"unknown {what} {name!r}; "
                                      f"available: {', '.join(sorted(offered)) or 'none'}")
     return offered[name]
+
+
+def _error_word(reply: Reply) -> Any:
+    """The word by which Nora names a refusal outside the contract's own shape, or None."""
+    return reply.body.get("error") if isinstance(reply.body, dict) else None
 
 
 def _is_lost(reply: Reply) -> bool:
