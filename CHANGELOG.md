@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.0.123](https://github.com/mikeng-io/nora/compare/v8.0.122...v8.0.123) (2026-12-31)
+
+
+### Features
+
+* **deploy:** a Compose file that runs Nora from her published images with the parts one chooses ([3d4d76f](https://github.com/mikeng-io/nora/commit/3d4d76f123cdbf6fe3dd830dcec3e75fb8269083))
+* **release:** publish public tags, arm64 images and Telegram's bridge, and let a fork publish its own ([c11bbe4](https://github.com/mikeng-io/nora/commit/c11bbe4e942e9819c4c446e9e3f3d07deec2bf36))
+
+
+### Bug Fixes
+
+* **deploy:** a release host keeps its clock and its services, and only a finished release moves a public tag ([5e1fd8d](https://github.com/mikeng-io/nora/commit/5e1fd8d9eb4f2bfb5bb2ea06260646a0f984c458))
+
+
+### Changes
+
+* **deploy:** the clock of Nora's containers is the host's TZ, and UTC where none is set ([7b44df2](https://github.com/mikeng-io/nora/commit/7b44df2a28badfcec1392496b08a64a969bb788c))
+
 ## [8.0.122](https://github.com/mikeng-io/nora/compare/v8.0.121...v8.0.122) (2026-12-31)
 
 
