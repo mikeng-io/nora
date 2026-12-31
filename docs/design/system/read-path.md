@@ -88,11 +88,13 @@ search. It works inside the search all the same: it hands over conditions, and t
 | for | readers | rooms | the unit's things | location and play |
 |---|---|---|---|---|
 | **a room**: a group, or a voice channel | everybody in it now | this one, and the unit's groups whose people include every reader; never a private chat | while no guest is there | where location is on here: location of those in one of these rooms who share it and have it on there; play as the unit's things |
-| **oneself**: a private chat on any platform, a call, one's own pages | one identity | its private chats, and the groups it is in | when it is in the unit | its own; location of those in one of these groups who share it, where it is on; play as the unit's things. A guest in the group closes neither |
+| **oneself**: a private chat on any platform, a call, one's own pages | one identity | its private chats, and the groups it is among the people of | when it is in the unit | its own; location of those in one of these groups that names it who share it, where it is on; play as the unit's things. A guest in the group closes neither |
 | **thinking alone** | nobody | the unit's groups; or one private chat with the groups its identity is in | yes | yes |
 | **sending** | whoever is where it arrives | as for that place | as there | as there |
 
 - All of it stays inside one unit.
+- A group where [anyone may look](../principles.md#who-is-what) is open to every reader Nora knows who is not shut out of it, and opens
+  its own words alone: whom it lets in is not in the unit for that, and hears nothing there of where somebody is.
 - What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
   no clearance that has them among its readers. Which acquaintance is whom, and which messages
   the closed notes cite, is read where the lists of people are read, once for every caller: code reads those ids alone, before

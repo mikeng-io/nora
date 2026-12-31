@@ -143,7 +143,8 @@ class PlaceReads:
             ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, address)):
             ((platform, address), unit)
             for unit, clearance in reach.clearances.items()
-            for platform, address in map(split_room, sorted(clearance.rooms - clearance.here))
+            for platform, address in map(split_room, sorted(
+                clearance.rooms - clearance.here - clearance.open_to_anyone))
             if platform is not None and self._location_unit(platform, address) == unit}
         found: dict[str, dict[RoomKey, frozenset[str]]] = {}
         listed = await self._bindings.rosters_of(located) if located else {}

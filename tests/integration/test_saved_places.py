@@ -365,6 +365,20 @@ async def test_a_room_with_several_ids_is_told_under_the_one_it_is_listed_by(
     assert [item["room"]["id"] for item in listed["payload"]["items"]] == [handle(ROOM)]
 
 
+async def test_a_room_open_to_anybody_never_stands_for_a_circle(world: World) -> None:
+    """Whom it lets in may know its words, and hears nothing there of where somebody is."""
+    world.rooms[SECOND] = {None, "ada", "ben", "cleo"}  # type: ignore[arg-type]
+    for person, room, member in (("ada", SECOND, True), ("ben", SECOND, True),
+                                 ("ben", ROOM, False)):
+        await world.bindings.set_membership(
+            person_id=person, scope=Scope(ScopeKind.ROOM, scope_id(*room)), member=member,
+            source="authored")
+    await world.provider_lists(provided("Library", "p-1"))
+    assert "signal:room-2" in (await world.pages("ada", UNIT))[UNIT].rooms
+    _, listed = await world.get("ada", "/v1/presence/places")
+    assert [item["room"]["id"] for item in listed["payload"]["items"]] == [handle(ROOM)]
+
+
 async def test_a_provider_place_is_of_the_unit_and_nobodys_to_change(world: World) -> None:
     await world.provider_lists(provided("Library", "p-1"))
     assert [await world.names(p) for p in PEOPLE] == [["Library"]] * 3 + [[]]

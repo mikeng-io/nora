@@ -706,8 +706,7 @@ class IdentityAccess:
         a managed source it is unavailable."""
         if self._presence_accounts is None:
             raise NoCircleSourceError("current provider circle source is unavailable")
-        circles: dict[str, frozenset[str]] = await self._presence_accounts.current_circles()
-        return circles
+        return dict(await self._presence_accounts.current_circles())
 
     async def life360_refs(
         self, *, scope: Scope | None = None,
@@ -777,8 +776,8 @@ class IdentityAccess:
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
-        active = {identity.person_id for identity in identities}
-        unknown = False
+        anyone: dict[str, frozenset[str] | None] = {}
+        active, unknown = {identity.person_id for identity in identities}, False
         for scope in scopes:
             if scope not in asked:
                 person = split_room_scope_id(scope.id)[1]
@@ -788,13 +787,14 @@ class IdentityAccess:
             unresolved, *known = next(views)
             unread = any(v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known))
             unknown = unknown or unread
-            members[scope.id] = None if unresolved.allowed or unread else frozenset(
+            may_look = None if unread else frozenset(
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
+            anyone[scope.id] = may_look if unresolved.allowed else None
+            members[scope.id] = None if unresolved.allowed else may_look
             present[scope.id] = (members[scope.id] or frozenset()) & {
-                aliases.get(row.person_id, row.person_id)
-                for row in rosters[scope]}
+                aliases.get(row.person_id, row.person_id) for row in rosters[scope]}
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,
             tuple(p for p in (circles or {}).values() if p), aliases, unknown, unnamed,
-            circles_unread=circles is None)
+            circles_unread=circles is None, anyone=anyone)
