@@ -191,6 +191,10 @@ class LineagePolicy:
     unsettled: Callable[[str], frozenset[str]] = field(
         default=lambda _: frozenset(), repr=False, compare=False,
     )
+    #: The units some of whose rooms cannot be listed now, so `rooms` is short of them.
+    unlisted_units: Callable[[], frozenset[str]] = field(
+        default=frozenset, repr=False, compare=False,
+    )
 
     @classmethod
     def from_policy(
@@ -217,6 +221,7 @@ class LineagePolicy:
             content_checks=content_checks, _access=access,
             _by_id=LiveMapping(lambda: {(r.platform, cid): r for r in rooms for cid in r.ids}),
             _portal=portal, unsettled=lambda unit: policy.registry.unsettled(unit),
+            unlisted_units=lambda: policy.registry.unlisted_units(),
         )
 
     def portal_room(self, person: str) -> RoomFacts | None:

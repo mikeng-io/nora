@@ -32,6 +32,8 @@ class OwnPages:
         chat = self._readers.lineage.portal_room(person)
         units = {room.unit for room in self._readers.lineage.rooms} | (
             {chat.unit} if chat is not None else set())
+        # A unit all of whose rooms are missing is in no list of units.
+        self._raise_unlisted(unit)
         found: dict[str, Clearance] = {}
         for one in sorted(units if unit is None else units & {unit}):
             _, clearance = await self._readers.clearance_of(person, one)
@@ -39,7 +41,13 @@ class OwnPages:
                 raise AccessUnreadError("who is in a room could not be read")
             if clearance.rooms:
                 found[one] = clearance
+        self._raise_unlisted(unit)  # A listing may have run out meanwhile.
         return found
+
+    def _raise_unlisted(self, unit: str | None) -> None:
+        missing = self._readers.lineage.unlisted_units()
+        if missing if unit is None else unit in missing:
+            raise AccessUnreadError("some rooms could not be listed")
 
     async def of_the_chat(
         self, person: str, unit: str | None = None,

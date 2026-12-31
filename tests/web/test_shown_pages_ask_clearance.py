@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from hashlib import sha256
 from types import SimpleNamespace
@@ -140,6 +140,7 @@ class Shown:
     circles_down: bool = False
     circles_read_since: bool = False
     pages_circles_fail: CircleUnavailableError | None = None
+    unlisted: frozenset[str] = frozenset()
 
     async def sent(self, name: str, planes: dict[str, Any]) -> None:
         """A message of Alice's that carries one file of this name."""
@@ -164,9 +165,10 @@ class Shown:
     @property
     def lineage(self) -> LineagePolicy:
         w = self.world
-        return own_lineage(
+        return replace(own_lineage(
             w.bindings, w.authority, w.topology, circles=self.circles, chats_in=UNIT,
-            rooms=lambda: [(room, UNIT, room in w.loc_units) for room in (ROOM, *w.other_rooms)])
+            rooms=lambda: [(room, UNIT, room in w.loc_units) for room in (ROOM, *w.other_rooms)]),
+            unlisted_units=lambda: self.unlisted)
 
     @property
     def pages(self) -> OwnPages:
@@ -437,6 +439,19 @@ async def test_where_nobody_can_say_who_is_in_a_room_every_page_is_unavailable(
     assert set((await _read(shown, ALICE)).values()) == {ReadOutcome.UNAVAILABLE}
 
 
+async def test_while_some_rooms_cannot_be_listed_no_page_is_told_as_if_it_were_whole(
+    shown: Shown,
+) -> None:
+    """Also those of a unit that is in no list, since all its rooms are missing."""
+    shown.unlisted = frozenset({UNIT})
+    answers = await _read(shown, ALICE)
+    assert {page for page, answer in answers.items() if answer is ReadOutcome.OK} == {"people"}
+    shown.unlisted = frozenset({"unit-of-missing-rooms"})
+    answers = await _read(shown, ALICE)
+    assert answers["exports"] is ReadOutcome.UNAVAILABLE
+    assert answers["music"] is ReadOutcome.OK  # It is asked of one unit, whose rooms are known.
+
+
 @pytest.mark.parametrize("read_since", [False, True])
 async def test_where_nobody_can_say_who_shares_only_what_tells_of_places_is_unavailable(
     shown: Shown, read_since: bool,
@@ -467,7 +482,8 @@ async def test_ones_own_places_are_never_missing_from_a_page_because_circles_wer
 async def test_where_no_circle_can_be_read_at_all_the_places_of_the_unit_are_still_shown(
     shown: Shown,
 ) -> None:
-    """An installation that asks nobody where people are has nothing that was not read."""
+    """An installation that asks nobody where people are has nothing that was not read. One where
+    a room tells locations all the same is not wired, and never says that nobody is anywhere."""
     w, registry = shown.world, FakeIdentityRegistry()
     access = IdentityAccess(
         bindings=w.bindings, authority=w.authority, topology=w.topology, registry=registry)
@@ -476,6 +492,9 @@ async def test_where_no_circle_can_be_read_at_all_the_places_of_the_unit_are_sti
         with pytest.raises(NoCircleSourceError) as none:
             await ask()
     shown.pages_circles_fail = none.value
+    answers = await _read(shown, ALICE)
+    assert {answers[page] for page in ("map", "days", "places")} == {ReadOutcome.UNAVAILABLE}
+    await _location_off(shown)
     answers = await _read(shown, ALICE)
     assert {answers[page] for page in ("map", "days", "places")} == {ReadOutcome.OK}
     assert "place of the unit" in await shown.page(ALICE)

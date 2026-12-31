@@ -101,7 +101,11 @@ class PositionReads:
         viewer = next((c.oneself for c in held if c.oneself is not None), viewer)
         try:
             return Reach(viewer, clearances, await self._current_circles())
-        except NoCircleSourceError:  # One that was not read is raised: one's own would be missing.
+        except NoCircleSourceError:
+            # One that was not read is raised: one's own would be missing. So is having no source
+            # where a room of theirs tells locations, for that room is not wired.
+            if any(clearance.located for clearance in held):
+                raise
             return Reach(viewer, clearances, {})
 
     async def position_targets(

@@ -403,9 +403,10 @@ def test_a_channel_is_unsettled_only_while_a_blank_name_or_its_server_keeps_it_o
 
     assert registry.unsettled("unit") == {f"{guild}/a", f"{guild}/b", f"{other}/"}
     assert registry.unsettled("another") == frozenset()
+    assert registry.unlisted_units() == {"unit"}
 
     channels[other] = {}
     channels[guild]["a"] = "Lounge"
     del channels[guild]["b"]
-    assert registry.unsettled("unit") == frozenset()
+    assert registry.unsettled("unit") == frozenset() == registry.unlisted_units()
     assert registry.conversation("discord", f"{guild}/a") is not None
