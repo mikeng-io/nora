@@ -24,6 +24,7 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.agent.tools import build_tool_specs
+from nora.conversation.adapters.tools import rooms
 from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.compute import ComputeJob, ComputeJobState
 from nora.domain.identity import room_handle
@@ -255,7 +256,9 @@ async def test_a_room_that_is_closed_reads_as_one_that_is_not_there() -> None:
         assert await world.ask(place, "transcript_read", room=GAMES) == nowhere
 
 
-async def test_a_line_about_somebody_from_before_they_joined_is_closed_to_them() -> None:
+async def test_a_line_about_somebody_from_before_they_joined_is_closed_to_them(
+    monkeypatch,
+) -> None:
     world = Tools()
     line = await world.said(FRIENDS, "Carl is moving")
     await world.said(FRIENDS, "see you there")
@@ -265,6 +268,12 @@ async def test_a_line_about_somebody_from_before_they_joined_is_closed_to_them()
     read = await told.ask(CARL, "transcript_read", room=FRIENDS)
     assert "see you there" in str(read) and "moving" not in str(read)
     assert "moving" in str(await told.ask(ANNA, "transcript_read", room=FRIENDS))
+    # Each line found is asked about again, so a search that let it through reads nothing.
+    window = rooms._read_window
+    monkeypatch.setattr(rooms, "_read_window", lambda *a, **asked: window(
+        *a, **{**asked, "closed": frozenset()}))
+    read = await told.ask(CARL, "transcript_read", room=FRIENDS)
+    assert read["status"] == "unavailable" and "moving" not in str(read)
 
 
 # ---- which rooms are named ------------------------------------------------------------------
