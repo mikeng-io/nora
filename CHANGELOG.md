@@ -1,5 +1,16 @@
 # Changelog
 
+## [8.0.105](https://github.com/mikeng-io/nora/compare/v8.0.104...v8.0.105) (2026-12-31)
+
+
+### Bug Fixes
+
+* **bridge:** deduplicate same-id retries in register_event and fix remaining Affected test assertions ([23fe2e5](https://github.com/mikeng-io/nora/commit/23fe2e57065a6854c44cd5776b1b8bf08c951700))
+* **people:** an approved link waits untouched while Kratos is away ([6fcb6c7](https://github.com/mikeng-io/nora/commit/6fcb6c7e35c87fa69a29d2214462728d2551cb59))
+* **platform:** address Round 1 review findings on intake, clearing, and computer admission ([3e9574e](https://github.com/mikeng-io/nora/commit/3e9574e800620a3506bb8f6eecfac890b6a13bf4))
+* **tests:** keep SqlBridgeStore.register_event contract and check canonical id on intake replay ([78d13d5](https://github.com/mikeng-io/nora/commit/78d13d5d6d784db1ddc40b7fe5fc6c97fc7ee812))
+* **whatsapp:** eliminate CodeQL TOCTOU race in IntakeSpool.setAside and test clearing guard ([b0e5c59](https://github.com/mikeng-io/nora/commit/b0e5c59a5e787360bbe1653af1de947a695f6b6f))
+
 ## [8.0.104](https://github.com/mikeng-io/nora/compare/v8.0.103...v8.0.104) (2026-12-31)
 
 
