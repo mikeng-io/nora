@@ -46,7 +46,7 @@ from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_what_a_note_repeats import tell_across_rooms
 
 HERE, ELSEWHERE = f"signal:{ROOM}", f"signal:{OTHER_ROOM}"
-SAID = "the violin"
+SAID = "the violin and trombone"
 
 
 def _from(*entries: LineageEntry) -> list:
@@ -172,8 +172,9 @@ async def _found(scenario, query: str) -> list[str]:
     return [key for _, key in result.get("keys", ()) if "closed" not in key]
 
 
-async def _shown(scenario) -> tuple[list[str], list[str], str]:
-    """The order, what counts as found, and whether more is said to lie outside the time."""
+async def _shown(scenario) -> tuple[list[str], list[str], list[str], str]:
+    # The order, what counts as found beside a word that was said and beside one that nobody said,
+    # and whether more is said to lie outside the time.
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
     engine = wire.graph_query_engine(
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
@@ -184,7 +185,7 @@ async def _shown(scenario) -> tuple[list[str], list[str], str]:
         near = await read.lexical("violin harmonica")
     assert near.status == "ok", near
     return (await _found(scenario, "violin guitar"), await _found(scenario, "violin harmonica"),
-            near.outside_seed_window)
+            await _found(scenario, "friday trombone"), near.outside_seed_window)
 
 
 @pytest.mark.parametrize("closed", [
@@ -196,20 +197,22 @@ async def _shown(scenario) -> tuple[list[str], list[str], str]:
     _talk_for_the_operator, _told_talk,
 ])
 async def test_only_what_may_be_told_changes_what_a_search_shows(scenario, closed):
-    for turn in range(30):
+    for turn in range(24):  # With twelve more, still fewer than one search shows.
         await scenario.exchange(f"talk:day-{turn}", f"Ben and May: game on Friday {turn}")
     await scenario.exchange("talk:old", "a violin, a guitar", at=AT - timedelta(days=3))
+    await scenario.exchange("talk:harmonica", "a harmonica")
     await _claim(scenario, "claim:a", "Tom sold the violin")
     await _claim(scenario, "claim:b", "Tom sold the guitar")
     before = await _shown(scenario)
     assert before == (
-        ["talk:old", "claim:a", "claim:b"], before[1], "witness")
-    assert set(before[1]) == {"claim:a", "talk:old"}
+        ["talk:old", "claim:a", "claim:b"], before[1], before[2], "witness")
+    assert set(before[1]) == {"claim:a", "talk:old", "talk:harmonica"}
+    assert before[2] and all(key.startswith("talk:day-") for key in before[2])
     for turn in range(12):
         await closed(scenario, f"closed-{turn}")
     after = await _shown(scenario)
-    if closed is _told_talk:  # As many rows that may be told do change all three.
-        assert after == (["talk:old", "claim:b"], [], "none")
+    if closed is _told_talk:  # As many rows that may be told do change all four.
+        assert after == (["talk:old", "claim:b"], ["talk:harmonica"], [], "none")
     else:
         assert after == before
 

@@ -150,6 +150,31 @@ async def test_a_question_whose_other_words_nobody_said_still_finds_by_common_on
     assert "claim:cake" in await _tool(scenario, "mia brought cake xylophone")
 
 
+@pytest.mark.parametrize("searched", [_tool, _gathered])
+@pytest.mark.parametrize(("query", "said"), [
+    ("約行山", "星期日行山"), ("今晚食飯", "今晚加班"),
+    ("violin harmonica", "Tom sold the violin")])
+async def test_a_word_that_nobody_said_hides_no_row_with_one_that_was(
+        scenario, searched, query, said):
+    """Cutting a text without spaces makes words of its own, 約行 and 晚食, which nobody said."""
+    await _everyday(scenario, 30)
+    for turn in range(10):
+        await scenario.exchange(f"talk:said-{turn}", f"{said} {turn}")
+    await _claim(scenario, "claim:said", said)
+    assert set(await searched(scenario, query)) >= {
+        "claim:said", *(f"talk:said-{turn}" for turn in range(10))}
+
+
+async def test_everyday_words_alone_are_not_enough_beside_a_rarer_one_that_was_said(scenario):
+    await _everyday(scenario, 30)
+    for turn in range(10):
+        await scenario.exchange(f"talk:cake-{turn}", f"Mia brought cake {turn}")
+    await scenario.exchange("talk:rare", "a harmonica")
+    await _claim(scenario, "claim:everyday", "Ben game Friday")
+    await _claim(scenario, "claim:often", "a cake")
+    assert await _tool(scenario, "friday cake harmonica") == ["talk:rare"]
+
+
 async def test_a_rare_word_after_hundreds_of_common_ones_is_still_asked_for(scenario):
     said = " ".join(f"word{number}" for number in range(300))
     for turn in range(2):

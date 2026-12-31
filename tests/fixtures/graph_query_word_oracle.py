@@ -38,13 +38,13 @@ async def word_oracle(conn, query, scope, *, unit, at, slots, every_room=False):
     every = max(len(talks), 1)
     weights = {word: log(1 + (every - max(said[word], 1) + 0.5) / (max(said[word], 1) + 0.5))
                for word in _words(query)}
-    common = 0.25 * max((weight for word, weight in weights.items() if said[word]), default=0)
-    weights = {word: weight for word, weight in weights.items() if weight >= common}
+    rarest = max((weight for word, weight in weights.items() if said[word]), default=0)
+    weights = {word: weight for word, weight in weights.items() if weight >= 0.25 * rarest}
     usual = mean(len(talk.encode()) for talk in talks) if talks else None
     found = []
     for graph_id, text in rows:
         held = sum(weights.get(word, 0) for word in _words(text or ""))
-        if weights and held >= 0.5 * max(weights.values()):
+        if held and held >= 0.5 * rarest:
             length = len(text.encode()) / usual if usual else 1
             score = held * 2.2 / (1 + 1.2 * (0.25 + 0.75 * length))
             found.append((-round(score, 9), graph_id))

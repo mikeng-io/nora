@@ -195,6 +195,8 @@ the read partial.
   whole talk find the earlier talk about the same thing. How rare a word is, is counted in
   talks alone, those the readers are told whatever else is known: a row that is kept back shifts no
   order, no weight and nothing of what is found. Where nobody said anything yet, all words weigh alike.
+  What a row must hold to be found is measured by the rarest word that was said in those talks. One that nobody said, such as a
+  pair of characters that only the cutting of a text without spaces made, adds to a score and hides nothing.
 - **Words and meaning find different things, and both are always asked.** What prefetch starts from
   is joined by rank, so neither takes every place; a search names what meaning alone found as near.
 - **In an answer what is found leaves places for what links lead to**, and each step of a walk leaves some for the next; what
