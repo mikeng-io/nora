@@ -1,5 +1,39 @@
 # Changelog
 
+## [8.0.99](https://github.com/mikeng-io/nora/compare/v8.0.98...v8.0.99) (2026-12-31)
+
+
+### Features
+
+* **evals:** a story's own small internet answers Nora's real tools ([54fa7df](https://github.com/mikeng-io/nora/commit/54fa7df2c27b6efad33a124b6ab2bc77dcd97dd5))
+* **evals:** keep a story's state through plan and run ([b2f5560](https://github.com/mikeng-io/nora/commit/b2f5560b80d69388379b7de22a4438e9b1013feb))
+* **evals:** play an invented story through Nora's own entrances ([e3a17b2](https://github.com/mikeng-io/nora/commit/e3a17b20db9c982713ff7e403297d9bdd16ee6e3))
+
+
+### Bug Fixes
+
+* **evals:** Nora may speak unasked in a story's group rooms ([7ae1b7e](https://github.com/mikeng-io/nora/commit/7ae1b7ec662ab06a378a6c8810e1ae5d80e5cfb3))
+* **evals:** a quiet room holds no stay back in a story, and the gates know it ([5c90535](https://github.com/mikeng-io/nora/commit/5c9053577c1302e2cb3efc3e4da5761a9970ad9c))
+* **evals:** a story goes on after a reflection put something back ([96f802e](https://github.com/mikeng-io/nora/commit/96f802ed00baa8245796eb9c5c858ac6c1dd84a0))
+* **evals:** a story with a private room alone is embedded while it is lived ([73cb710](https://github.com/mikeng-io/nora/commit/73cb710e3aeadbeef1a2a444f1f76f64319b8f98))
+* **evals:** a story's part folds to its end, reads up to its cut, and is past ([0ed6591](https://github.com/mikeng-io/nora/commit/0ed65914bb854c4593a50dfcd99bf6fc79801731))
+* **evals:** a story's part that was not lived whole is an error ([6287f97](https://github.com/mikeng-io/nora/commit/6287f97ae476cbdb61ddd5c9b01925c4532e9d99))
+* **evals:** a story's picture file is readied for the model that reads it ([c08b9f5](https://github.com/mikeng-io/nora/commit/c08b9f5e75a50d1c8cfa5308f3a4c8ef251c8a5e))
+* **media:** a list the guard shortened says that there may be more ([ef0fdd3](https://github.com/mikeng-io/nora/commit/ef0fdd3f3c71788de24d5db759646974bbc2022e))
+* **media:** a stored picture's room is given as text ([61d3b9e](https://github.com/mikeng-io/nora/commit/61d3b9e6ff6b41326039d289cdf0496c3dfaa867))
+* **media:** made and fetched pictures keep their room ([e6b8781](https://github.com/mikeng-io/nora/commit/e6b8781ecb86d2f35980bfdc0ed9600903cd7c8f))
+* **memory:** a wake that is held up at first still asks its questions ([5789ecd](https://github.com/mikeng-io/nora/commit/5789ecd7b1460797e7c5571465f4f7a63f8fe930))
+* **memory:** hand reflection an outside answer whole and give every search an upper length ([1fada90](https://github.com/mikeng-io/nora/commit/1fada90069f22ee5adae7c248db96e5ce07a1a36))
+* **memory:** keep no graph rows with a tool call and show each call at a bounded length ([7a6658f](https://github.com/mikeng-io/nora/commit/7a6658fcd84681e43d512d2d24f9131939421cef))
+* **memory:** let a unit with only a private chat be reflected on ([f7eab4e](https://github.com/mikeng-io/nora/commit/f7eab4e664cf1ec2c92733ba245de9d76ab4c720))
+* **people:** import a policy that has only private chats ([2b08356](https://github.com/mikeng-io/nora/commit/2b08356cf2987d5b41b03892d5d57b8213dac576))
+* **social:** the age of an Instagram post follows the subject's clock ([e8834c8](https://github.com/mikeng-io/nora/commit/e8834c8fc1793d0737d4cba32bfdb7d57c9284df))
+
+
+### Performance
+
+* **evals:** a story's database gathers statistics as a running Nora's does ([97f175c](https://github.com/mikeng-io/nora/commit/97f175c0da8f0db2bebe5a5fa03ed187d57b61a4))
+
 ## [8.0.98](https://github.com/mikeng-io/nora/compare/v8.0.97...v8.0.98) (2026-12-31)
 
 
