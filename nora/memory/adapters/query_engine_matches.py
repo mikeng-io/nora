@@ -137,6 +137,10 @@ def _exchange_citations(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Sel
         e.unit == read.unit, e.type == "cites", e.state == "live", graph_visible(EDGE),
         x.state == "live",
     )
+    scope = read._audience.scope if read._audience is not None else None
+    if scope is not None and scope.clearance is not None and scope.clearance.told:
+        statement = statement.where(sa.or_(
+            x.origin_room.in_(scope.clearance.rooms), may_be_told(scope, x.lineage)))
     ceiling = read._time.event_ceiling
     if ceiling is not None:
         statement = statement.where(sa.func.coalesce(e.occurred_at, e.asserted_at) <= ceiling)
