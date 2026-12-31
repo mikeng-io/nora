@@ -21,9 +21,10 @@ import sqlalchemy as sa
 from nora.access import IdentityAccess
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.app.bridge_obligations import enqueue_portal_turn
-from nora.conversation import SqlPortalLines
+from nora.conversation import SqlPortalLines, message_operations_route
+from nora.conversation.adapters.portal_message import SendMessageOperation
 from nora.conversation.app.portal_message import PortalMessages
-from nora.domain.api import OperationOutcome
+from nora.domain.api import Caller, CallerKind, OperationOutcome, OperationRequest
 from nora.domain.lineage import PORTAL
 from nora.domain.models import PersonRef
 from nora.infra.sql.bridge_store import SqlBridgeStore
@@ -254,6 +255,23 @@ async def test_the_same_id_twice_and_at_once_is_one_line_and_another_text_is_rej
         (200, "complete", json.dumps(first[1]["payload"], sort_keys=True))}
     assert other[0] == 200 and other[1]["outcome"] == "rejected" and other[1]["payload"] is None
     assert await recorded(world) == (1, 1, 1)
+
+
+@pytest.mark.parametrize("client", [None, "generated-sign-in"])
+async def test_a_line_and_its_turn_say_which_client_sign_in_sent_it(
+    world: World, client: str | None,
+) -> None:
+    route = message_operations_route(
+        lines=world.lines, access=world.access, primary_unit=lambda: UNIT, answered=True)
+    answer = await route.submit_handler(OperationRequest(
+        Caller(CallerKind.PERSON, person_id=PERSON, client_sign_in_id=client),
+        SendMessageOperation(id=uuid4(), kind="message", text=TEXT)))
+    assert answer.outcome is OperationOutcome.COMPLETE
+    async with world.engine.connect() as conn:
+        kept = json.loads(await conn.scalar(sa.select(MESSAGES.c.raw_json)))
+        turn = await conn.scalar(sa.select(BRIDGE_WORK.c.payload))
+    assert kept.get("client_sign_in") == client
+    assert message_from_dict(turn["message"]).raw.get("client_sign_in") == client
 
 
 async def test_a_race_past_the_door_hits_the_index_and_answers_the_first_record(

@@ -132,6 +132,9 @@ from nora.people.app.room_invocation import (
     is_room_command as is_room_command,
 )
 from nora.people.app.room_invocation import (
+    marked_in_the_portal as marked_in_the_portal,
+)
+from nora.people.app.room_invocation import (
     parse_room_command as parse_room_command,
 )
 from nora.people.app.roster_provisioning import RosterProvisioning as RosterProvisioning
