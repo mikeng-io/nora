@@ -316,8 +316,7 @@ class Whereis:
         note_whereabouts(ref.person_id)
         age_seconds = max(0, (now - fix.ts) // 1000)
         # The household's own name for the spot, when the fix sits inside a saved
-        # place's geofence: «喺屋企» is the answer a person wants, and carrying
-        # place AND address together means the model never guesses between them.
+        # place's geofence: «喺屋企» is the answer a person wants.
         place_name: str | None = None
         movement: dict[str, Any] = {}
         try:

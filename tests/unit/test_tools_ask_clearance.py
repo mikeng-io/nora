@@ -150,7 +150,8 @@ class Tools(World):
                 conversation=ConversationDeps(rooms=reader, music=self.music),
                 location=self.whereabouts,
                 social_web=SocialWebDeps(social_items=self.posts, social_source=self.live),
-                runtime=RuntimeDeps(clock=lambda: NOW, subagent=desk, unit_for=lambda *_: self.unit)),
+                runtime=RuntimeDeps(
+                    clock=lambda: NOW, subagent=desk, unit_for=lambda *_: self.unit)),
         ))}
 
     async def ask(self, place: str, tool: str, **asked: Any) -> dict[str, Any]:

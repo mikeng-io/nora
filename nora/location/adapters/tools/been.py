@@ -9,7 +9,6 @@ from zoneinfo import ZoneInfo
 
 from nora.agent.whereis import (
     STALE_AFTER_MS,
-    note_whereabouts,
 )
 from nora.domain.mobility_habits import trip_patterns
 from nora.domain.mobility_place_forecast import detect_stay_anomalies
@@ -338,7 +337,6 @@ async def _location_query__been_through(c):
         )
         if refusal is not None:
             return refusal
-        note_whereabouts(*(ref.person_id for ref in refs))
         window_end_ms = c.now_ms if c.day_end_ms is None else min(c.now_ms, c.day_end_ms)
         try:
             people: list[dict] = []

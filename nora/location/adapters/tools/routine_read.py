@@ -6,7 +6,6 @@ from types import SimpleNamespace
 from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
-from nora.agent.whereis import note_whereabouts
 from nora.domain.mobility_habits import time_forecast
 from nora.domain.mobility_place_forecast import forecast_window
 from nora.location.adapters.tools.routine import (
@@ -390,7 +389,6 @@ async def _routine_read__gather(c):
     if c.refusal is not None:
         c.results.append(c.refusal)
         return (False, "continue", None)
-    note_whereabouts(*(ref.person_id for ref in c.refs))
     try:
         c.people: list[dict] = []
         c.unavailable_windows = []

@@ -12,6 +12,7 @@ from nora.agent.whereis import (
     asked_about,
     count_refusal,
     names_places,
+    note_whereabouts,
     presence_refusal,
 )
 from nora.location.app.circles import reader_for
@@ -214,6 +215,7 @@ def _make__presence_audience(deps):
             if not refs or not await _eligible(deps, refs):
                 return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
+            note_whereabouts(*(ref.person_id for ref in refs))
             return refs, None
         matches = asked_about(asked, circle.people, view.people, clearance)
         if not matches:
@@ -231,6 +233,7 @@ def _make__presence_audience(deps):
         if not clearance.locates((matches[0].person_id,)) or not await _eligible(deps, matches):
             return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
+        note_whereabouts(matches[0].person_id)
         return (matches[0],), None
 
     return _presence_audience
