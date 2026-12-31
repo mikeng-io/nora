@@ -57,7 +57,7 @@ def _allow(subject: Subject, room: tuple[str, str]) -> Statement:
 
 async def _give(world: World, *, add: tuple[Statement, ...] = (),
                    release: tuple[Statement, ...] = ()) -> None:
-    """Change who may view a room; the write reaches Keto even while its reads are failing."""
+    """Change who may view a room; the write is taken even while reads are failing."""
     down, world.grants.down = world.grants.down, False
     try:
         assert (await world.statements.change(add=add, release=release,
@@ -98,12 +98,12 @@ def _change(room: tuple[str, str]) -> Event:
     return publish
 
 
-async def _run(keto: str, events: list[tuple[float, Event]]) -> World:
+async def _run(access: str, events: list[tuple[float, Event]]) -> World:
     """One stream from 0 to past its life, with `events` at their times."""
     world = await _world()
     task = await _open(world)
-    world.grants.delay = 2.0 if keto == "slow" else 0.0
-    world.grants.down = keto == "failing"
+    world.grants.delay = 2.0 if access == "slow" else 0.0
+    world.grants.down = access == "failing"
     for at, event in sorted(events, key=lambda pair: pair[0]):
         await world.clock.advance_to(at)
         await event(world)
@@ -132,35 +132,35 @@ async def test_a_lost_room_is_access_changed_and_a_new_one_content_changed_at_th
     assert len(_data(world)) == 2 and not task.done()
 
 
-@pytest.mark.parametrize("keto", ["ok", "slow", "failing"])
+@pytest.mark.parametrize("access", ["ok", "slow", "failing"])
 @pytest.mark.parametrize("other", [_bob_loses_b, _bob_gains_a, _b_opened_to_anyone])
 async def test_another_persons_access_change_leaves_the_frames_of_a_run_without_it(
-    keto: str, other: Event,
+    access: str, other: Event,
 ) -> None:
-    control = await _run(keto, [])
-    changed = await _run(keto, [(12.0, other), (45.0, other)])
+    control = await _run(access, [])
+    changed = await _run(access, [(12.0, other), (45.0, other)])
     assert changed.frames == control.frames and changed.closed_at == control.closed_at
-    own = await _run(keto, [(12.0, _alice_loses_a)])  # the positive control
-    if keto != "failing":
+    own = await _run(access, [(12.0, _alice_loses_a)])  # the positive control
+    if access != "failing":
         assert own.frames != control.frames
 
 
-@pytest.mark.parametrize("keto", ["ok", "slow"])
+@pytest.mark.parametrize("access", ["ok", "slow"])
 async def test_a_hidden_change_just_after_the_callers_loss_does_not_bring_the_notice_forward(
-    keto: str,
+    access: str,
 ) -> None:
-    loss_only = await _run(keto, [(12.0, _alice_loses_a)])
+    loss_only = await _run(access, [(12.0, _alice_loses_a)])
     hidden = [(at, _change(room)) for at in (12.5, 29.5) for room in (ROOM_A, ROOM_B)]
-    mixed = await _run(keto, [(12.0, _alice_loses_a), *hidden])
+    mixed = await _run(access, [(12.0, _alice_loses_a), *hidden])
     assert mixed.frames == loss_only.frames and mixed.closed_at == loss_only.closed_at
-    assert (CHECK + (2.0 if keto == "slow" else 0.0), ACCESS) in mixed.frames
+    assert (CHECK + (2.0 if access == "slow" else 0.0), ACCESS) in mixed.frames
 
 
-@pytest.mark.parametrize("keto", ["ok", "slow"])
-async def test_a_room_lost_and_regained_between_two_checks_sends_nothing(keto: str) -> None:
+@pytest.mark.parametrize("access", ["ok", "slow"])
+async def test_a_room_lost_and_regained_between_two_checks_sends_nothing(access: str) -> None:
     hidden = (13.0, _change(ROOM_B))  # asked about while the room is gone, and moves nothing
-    control = await _run(keto, [hidden])
-    flapped = await _run(keto, [(12.0, _alice_loses_a), hidden, (15.0, _alice_regains_a)])
+    control = await _run(access, [hidden])
+    flapped = await _run(access, [(12.0, _alice_loses_a), hidden, (15.0, _alice_regains_a)])
     assert flapped.frames == control.frames and _data(flapped) == []
     assert flapped.closed_at == control.closed_at == [TIMINGS.life]  # open until its life ends
 
@@ -188,19 +188,19 @@ async def _caller(world: World) -> Caller:
     return caller
 
 
-@pytest.mark.parametrize("keto", ["failing", "slow"])
+@pytest.mark.parametrize("access", ["failing", "slow"])
 async def test_an_unanswered_baseline_frees_the_slot_and_a_slow_one_holds_the_limit(
-    keto: str,
+    access: str,
 ) -> None:
     world = await _world()
     held = await _open(world)
     caller = await _caller(world)
-    world.grants.down = keto == "failing"
-    world.grants.delay = TIMINGS.check_timeout + 1 if keto == "slow" else 0.0
+    world.grants.down = access == "failing"
+    world.grants.delay = TIMINGS.check_timeout + 1 if access == "slow" else 0.0
     before = asyncio.all_tasks()
     opening = asyncio.get_running_loop().create_task(world.hub.open(caller, _reidentify(world)))
     await settle()
-    if keto == "slow":
+    if access == "slow":
         assert not opening.done() and world.hub._total == 2  # the slot is claimed first
         assert world.hub.claim(caller, _reidentify(world)) is None  # so the limit holds
         await world.clock.advance_to(TIMINGS.check_timeout - 0.01)

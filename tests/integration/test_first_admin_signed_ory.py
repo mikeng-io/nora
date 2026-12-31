@@ -56,8 +56,7 @@ def commands(tmp_path: Path, clean_pg_url: str) -> dict[str, Command]:
 
     def _target(at: ManagedOryConfig) -> list[str]:
         return ["--policy", str(policy), "--database-url", clean_pg_url,
-                "--kratos-admin-url", at.kratos_admin_url, "--keto-read-url", at.keto_read_url,
-                "--keto-write-url", at.keto_write_url,
+                "--kratos-admin-url", at.kratos_admin_url,
                 *(("--region", at.region) if at.region else ())]
 
     async def _hand_over(action: str, at: ManagedOryConfig = SETTINGS) -> int:
@@ -101,8 +100,7 @@ async def _manages(ory: Any, store: SqlBindingStore, policy: Path) -> set[bool]:
     """Whether Nora's record lets the person manage the unit."""
     async with aiohttp.ClientSession() as http:
         services = managed_services(
-            managed=ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
-                                     keto_read_url=ory.keto_read, keto_write_url=ory.keto_write),
+            managed=ManagedOryConfig(kratos_admin_url=ory.kratos_admin),
             session=http, policy=load_policy(policy), engine=store._engine.engine, credentials={})
         return {(await services.authority.check(
             scope=Scope(ScopeKind.UNIT, UNIT), person_id=ADMIN, permit=permit)).allowed
@@ -172,8 +170,7 @@ async def test_without_the_setting_each_byte_is_as_it_was(
     async with await asyncio.start_server(
             lambda r, w: _raw(seen, r, w), "127.0.0.1", 0) as server:
         at = f"127.0.0.1:{server.sockets[0].getsockname()[1]}"
-        unsigned = ManagedOryConfig(**dict.fromkeys(
-            ("kratos_admin_url", "keto_read_url", "keto_write_url"), f"http://{at}"))
+        unsigned = ManagedOryConfig(kratos_admin_url=f"http://{at}")
         assert await commands["hand over"]("plan", unsigned) == 3
         await _somebody(store)
         assert await commands["first admin"]("plan", unsigned) == 0

@@ -244,8 +244,7 @@ async def test_managed_factory_requires_explicit_selection_and_never_loads_ident
         "presence": PresenceConfig(enabled=True, managed_circle_ids=(CIRCLE,)),
         "identity_file": tmp_path / "generated-absent-identity.toml",
         "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
-            kratos_admin_url="http://127.0.0.1:4434", kratos_public_url="http://127.0.0.1:4433",
-            keto_read_url="http://127.0.0.1:4466", keto_write_url="http://127.0.0.1:4467")),
+            kratos_admin_url="http://127.0.0.1:4434", kratos_public_url="http://127.0.0.1:4433")),
     })
     cfg._credentials = {cfg.store.database_url_env: "unused-owned-engine",
                         cfg.presence.auth_token_env: "generated-local-token"}
@@ -306,8 +305,7 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
     from nora.presence.composition import open_collector
 
     managed = ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
-        kratos_public_url=ory.kratos_public, keto_read_url=ory.keto_read,
-        keto_write_url=ory.keto_write)
+        kratos_public_url=ory.kratos_public)
     policy_path = tmp_path / "generated-presence-policy.toml"
     policy_path.write_text('[[conversations]]\nplatform="signal"\nid="generated-room"\n'
                           'label="Generated Presence Room"\nunit="generated-unit"\npersons="*"\n')
@@ -691,8 +689,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
     from nora.testing import FakeRosterSource
 
     managed = ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
-        kratos_public_url=ory.kratos_public, keto_read_url=ory.keto_read,
-        keto_write_url=ory.keto_write)
+        kratos_public_url=ory.kratos_public)
     policy_path = tmp_path / "generated-current-circle-policy.toml"
     policy_path.write_text('[[conversations]]\nplatform="signal"\nid="generated-location-room"\n'
         'label="Generated Location Room"\nunit="generated-location-unit"\npersons="*"\n')
@@ -740,8 +737,7 @@ async def test_managed_refresh_wiring_authenticates_before_a_provider_ping(
 
     cfg = example_config.model_copy(update={
         "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
-            kratos_admin_url="http://127.0.0.1:4434", kratos_public_url="http://127.0.0.1:4433",
-            keto_read_url="http://127.0.0.1:4466", keto_write_url="http://127.0.0.1:4467")),
+            kratos_admin_url="http://127.0.0.1:4434", kratos_public_url="http://127.0.0.1:4433")),
         "presence": PresenceConfig(enabled=True, refresh_url=str(location.server.make_url("/"))),
     })
     cfg._credentials = {cfg.presence.directory_key_env: "generated-directory-key"}

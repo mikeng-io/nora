@@ -2,7 +2,7 @@
 
 The request row serializes decisions from both holders. Operation keys are
 serialized separately so a retry cannot become a different request or effect.
-This store never transfers accounts or treats an approval as published access.
+This store never transfers accounts or treats an approval as access.
 """
 
 from __future__ import annotations
@@ -219,7 +219,7 @@ class SqlLinkRequests:
     ) -> PendingLink:
         """The approval-to-COMMITTING transition under the request's lock —
         live owners/lifecycle/revisions are supplied by the caller, who holds
-        the store mutation lock so the reads cannot drift before publish."""
+        the store mutation lock so the reads cannot drift."""
         async with self._engine.begin() as connection:
             await _operation_lock(connection, request_id)
             value = await connection.scalar(sa.select(MANAGED_LINK_REQUEST.c.snapshot)

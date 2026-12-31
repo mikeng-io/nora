@@ -11,6 +11,7 @@ import shutil
 import tempfile
 import tomllib
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 NATIVE_CREDENTIALS = {
     "NORA_BRIDGE_TOKEN", "NORA_BRIDGE_API_TOKEN", "NORA_OPERATOR_TOKEN", "POSTGRES_PASSWORD",
@@ -258,6 +259,75 @@ def validate_voice_credentials(model: dict, settings: dict) -> None:
     if missing:
         print(f'VOICE: not set, so nothing was replaced: {", ".join(missing)}', flush=True)
         raise ValueError('voice is in use and lacks a credential')
+
+
+_URL_SAFE = r"[A-Za-z0-9_-]+"
+_ORY = (
+    ("ORY_KRATOS_DB_PASSWORD", _URL_SAFE),
+    ("ORY_KRATOS_SECRET_DEFAULT", r"[A-Za-z0-9_-]{16,}"),
+    ("ORY_KRATOS_SECRET_COOKIE", r"[A-Za-z0-9_-]{16,}"),
+    ("ORY_KRATOS_SECRET_PAGINATION", r"[A-Za-z0-9_-]{16,}"),
+    ("ORY_KRATOS_SECRET_CIPHER", r"[A-Za-z0-9_-]{32}"),
+)
+_ISSUER = (
+    ("ORY_HYDRA_DB_PASSWORD", _URL_SAFE),
+    ("ORY_HYDRA_SECRET_SYSTEM", r"[A-Za-z0-9_-]{32,}"),
+    ("ORY_HYDRA_SECRET_COOKIE", r"[A-Za-z0-9_-]{32,}"),
+    ("ORY_HYDRA_PAIRWISE_SALT", r"[A-Za-z0-9_-]{32,}"),
+)
+#: The password and the address of each part of Ory that only an earlier release carries.
+_RETIRED_ORY = {"keto": ("ORY_KETO_DB_PASSWORD", "ORY_KETO_DSN")}
+_PG_SSL_MODES = {"disable", "allow", "prefer", "require", "verify-ca", "verify-full"}
+
+
+def _require(values: dict[str, str], shapes: tuple[tuple[str, str], ...]) -> None:
+    if any(not re.fullmatch(pattern, values.get(name, "")) for name, pattern in shapes):
+        raise ValueError("missing or malformed Ory credential")
+
+
+def _check_dsn(dsn: str, role: str) -> None:
+    if not dsn:
+        return
+    try:
+        parsed = urlsplit(dsn)
+        port = parsed.port
+    except ValueError:
+        raise ValueError("malformed Ory DSN") from None
+    sslmode = parse_qs(parsed.query, keep_blank_values=True).get("sslmode", [])
+    if (parsed.scheme != "postgres" or not parsed.hostname or port == 0
+            or parsed.username != role or not parsed.password or parsed.path != f"/{role}"
+            or parsed.fragment or any(ch.isspace() for ch in dsn)
+            or len(sslmode) != 1 or sslmode[0] not in _PG_SSL_MODES):
+        raise ValueError("malformed Ory DSN")
+
+
+def validate_ory_credentials(values: dict[str, str], config: dict, *, issuer: bool) -> None:
+    """All that an installation with Ory needs, and the issuer's where there is one."""
+    _require(values, _ORY)
+    _check_dsn(values.get("ORY_KRATOS_DSN", ""), "kratos")
+    # The bridges' access list reads the account bindings with it, under managed identity only.
+    # Its address is built from it in file mode too, so a malformed one is always refused.
+    password = values.get("NORA_ACCESS_READER_DB_PASSWORD", "")
+    managed = config.get("identity", {}).get("backend") == "managed"
+    if (password or managed) and not re.fullmatch(_URL_SAFE, password):
+        raise ValueError("missing or malformed NORA_ACCESS_READER_DB_PASSWORD")
+    if issuer:
+        _require(values, _ISSUER)
+        _check_dsn(values.get("ORY_HYDRA_DSN", ""), "hydra")
+
+
+def validate_retired_ory(values: dict[str, str], carried: tuple[str, ...]) -> None:
+    """Ask for what an earlier release needs, where this one is such a release: its services of Ory
+    are `carried`. Else name in one line what is left of it here, and read none of it."""
+    left = []
+    for role, (password, dsn) in _RETIRED_ORY.items():
+        if role in carried:
+            _require(values, ((password, _URL_SAFE),))
+            _check_dsn(values.get(dsn, ""), role)
+        else:
+            left += [name for name in (password, dsn) if name in values]
+    if left:
+        print(f"SECRETS: nothing reads {', '.join(left)} any more; ignored", flush=True)
 
 
 def projection(config: dict, values: dict[str, str]) -> dict:

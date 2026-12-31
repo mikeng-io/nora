@@ -18,7 +18,7 @@ import pytest
 SERVER = (Path(__file__).resolve().parents[1] / "postgres/image").read_text().strip()
 AUTHORITIES = "/etc/ssl/certs/ca-certificates.crt"
 OWNER = "postgresql://nora_owner:made-up-owner@{host}:5432/nora?sslmode=require&channel_binding=require"
-SECRETS = {"KratosPassword": "k" * 16 + "Kp3" * 5, "KetoPassword": "t" * 16 + "Tp4" * 5,
+SECRETS = {"KratosPassword": "k" * 16 + "Kp3" * 5,
            "KratosSecret": "s" * 16 + "Sd5" * 5}
 
 
@@ -67,13 +67,11 @@ class Task:
         return docker("logs", f"{self.name}-{which}")
 
     def serve(self) -> None:
-        """Start as ECS does: the first step to its good end, then both services to alive."""
+        """Start as ECS does: the first step to its good end, then Kratos to alive."""
         self.start("prepare")
         assert self.ended("prepare") == 0, self.log("prepare")
-        for service in ("kratos", "keto"):
-            self.start(service)
-        for service in ("kratos", "keto"):
-            self.wait_alive(service)
+        self.start("kratos")
+        self.wait_alive("kratos")
 
     def wait_alive(self, service: str) -> None:
         check = self.containers[service]["HealthCheck"]["Command"][1:]
@@ -178,6 +176,8 @@ def _who_gets_in(database) -> set[str]:
     for role in ("kratos", "keto", "nora_owner", "nora_reader"):
         said = docker("exec", database["network"], "psql", "-X", "-h", "127.0.0.1", "-U", role,
                       "-At", "-c", "SELECT 'inside'", "nora", check=False)
+        if role == "keto" and "does not exist" in said:
+            continue  # an earlier stack's
         assert ("inside" in said) != ("permission denied for database" in said), said
         inside |= {role} if "inside" in said else set()
     return inside
@@ -188,7 +188,7 @@ def _everything(database) -> str:
     return re.sub(r"(?m)^\\(un)?restrict .*$", "", dump)
 
 
-def test_both_services_come_up_and_a_second_start_changes_nothing(start, database):
+def test_it_comes_up_and_a_second_start_changes_nothing(start, database):
     task = start()
     task.serve()
     status, person = task.call("POST", "/kratos-admin/admin/identities", {
@@ -197,15 +197,6 @@ def test_both_services_come_up_and_a_second_start_changes_nothing(start, databas
     read = task.call("GET", f"/kratos-admin/admin/identities/{person['id']}")
     assert read[0] == 200 and read[1]["traits"] == person["traits"]
     assert task.call("GET", "/kratos-public/sessions/whoami")[0] == 401
-
-    right = {"namespace": "Instance", "object": "instance", "relation": "grant_speak",
-             "subject_set": {"namespace": "Identity", "object": person["id"], "relation": ""}}
-    assert task.call("PATCH", "/keto-write/admin/relation-tuples",
-                     [{"action": "insert", "relation_tuple": right}])[0] == 204
-    ask = [{**right, "relation": "speak"}, {**right, "relation": "view"}]
-    status, answer = task.call(
-        "POST", "/keto-read/relation-tuples/batch/check", {"tuples": ask})
-    assert status == 200 and [r["allowed"] for r in answer["results"]] == [True, False]
 
     assert _who_gets_in(database) == {"nora_owner", "nora_reader"}
     before = _everything(database)
@@ -220,6 +211,18 @@ def test_both_services_come_up_and_a_second_start_changes_nothing(start, databas
     assert not [value for value in (*SECRETS.values(), "made-up-owner") if value in logged]
 
 
+def test_what_an_earlier_stack_left_of_keto_stays_and_opens_nothing_of_noras(start, database):
+    database["sql"]("CREATE ROLE keto LOGIN; CREATE DATABASE keto OWNER keto; "
+                    "GRANT CONNECT ON DATABASE nora TO PUBLIC")
+    try:
+        start().serve()
+        assert _who_gets_in(database) == {"nora_owner", "nora_reader"}
+        assert database["sql"]("SELECT count(*) FROM pg_database WHERE datname = 'keto'") == "1"
+    finally:
+        database["sql"]("DROP DATABASE keto; ")
+        database["sql"]("DROP ROLE keto")
+
+
 def test_a_start_lets_nobody_back_into_noras_database(start, database):
     start().serve()
     database["sql"]("REVOKE CONNECT ON DATABASE nora FROM nora_reader")
@@ -230,7 +233,7 @@ def test_a_start_lets_nobody_back_into_noras_database(start, database):
         database["sql"]("GRANT CONNECT ON DATABASE nora TO nora_reader")
 
 
-def test_an_ordinary_door_never_opens_the_admin_or_write_side(start):
+def test_the_ordinary_door_never_opens_the_admin_side(start):
     task = start()
     task.serve()
     for door, inside in (("kratos-public", "/admin/identities"),
@@ -238,7 +241,6 @@ def test_an_ordinary_door_never_opens_the_admin_or_write_side(start):
                          ("kratos-public", "/%2e%2e/kratos-admin/admin/identities")):
         assert task.call("GET", f"/{door}{inside}")[0] != 200
         assert task.call("GET", f"/kratos-admin{inside}", door=door)[0] != 200
-    assert task.call("PATCH", "/keto-write/admin/relation-tuples", [], door="keto-read")[0] == 404
     assert task.call("GET", "/kratos-admin/admin/identities")[0] == 200  # the door it is on
 
 
@@ -249,11 +251,10 @@ def test_the_health_check_leaves_the_database_alone(start, database):
 
     def used() -> str:
         return database["sql"]("SELECT max(query_start) FROM pg_stat_activity "
-                               "WHERE datname IN ('kratos', 'keto')")
+                               "WHERE datname = 'kratos'")
 
     before = used()
-    for service in ("kratos", "keto"):
-        task.wait_alive(service)
+    task.wait_alive("kratos")
     assert used() == before
     docker("exec", f"{task.name}-kratos", "wget", "-q", "-O", "/dev/null",
            "http://127.0.0.1:4434/health/ready")
@@ -262,15 +263,15 @@ def test_the_health_check_leaves_the_database_alone(start, database):
 
 def test_the_first_step_fails_when_a_login_does_not_work(start, database):
     start().serve()
-    database["sql"]("ALTER ROLE keto NOLOGIN")
+    database["sql"]("ALTER ROLE kratos NOLOGIN")
     try:
         task = start()
         task.start("prepare")
         assert task.ended("prepare") != 0
         assert "not permitted to log in" in task.log("prepare")
-        assert SECRETS["KetoPassword"] not in task.log("prepare")
+        assert SECRETS["KratosPassword"] not in task.log("prepare")
     finally:
-        database["sql"]("ALTER ROLE keto LOGIN")
+        database["sql"]("ALTER ROLE kratos LOGIN")
 
 
 def test_the_first_step_fails_when_the_role_cannot_close_its_database(start, database):
@@ -293,14 +294,13 @@ def test_a_wrong_certificate_is_refused(start, wrong):
     assert task.ended("prepare") != 0
     assert "certificate" in task.log("prepare")
     host = wrong.get("host", "db.test")
-    for service in ("kratos", "keto"):
-        docker("run", "--rm", "-v", f"{task.name}:/database", "--entrypoint", "/bin/sh",
-               task.containers["prepare"]["Image"], "-c", f"echo {host}:5432 > /database/server")
-        task.start(service)
-        until = time.monotonic() + 60
-        while "x509" not in task.log(service):
-            assert time.monotonic() < until, task.log(service)[-3000:]
-            time.sleep(1)
+    docker("run", "--rm", "-v", f"{task.name}:/database", "--entrypoint", "/bin/sh",
+           task.containers["prepare"]["Image"], "-c", f"echo {host}:5432 > /database/server")
+    task.start("kratos")
+    until = time.monotonic() + 60
+    while "x509" not in task.log("kratos"):
+        assert time.monotonic() < until, task.log("kratos")[-3000:]
+        time.sleep(1)
 
 
 # --- The functions, through AWS's own emulator of Lambda.
@@ -416,7 +416,7 @@ def _files(**changed: str) -> dict[str, str]:
         "config.toml": (root / "config.example.toml").read_text(),
         "identity.toml": "", "policy.toml": 'default = "deny"\n[units.home]\n'
         'primary = true\n[[conversations]]\nplatform = "telegram"\n'
-        'id = "1"\nunit = "home"\nlabel = "Home"\npersons = []\n',
+        'id = "-1009000000001"\nunit = "home"\nlabel = "Home"\npersons = []\n',
         "secret.toml": f'[credentials]\nMEDIA_ENCRYPTION_KEY = "{MEDIA_KEY}"\n', **changed}
 
 
@@ -702,9 +702,7 @@ def _hand_over(files: dict, database: dict, image: str) -> None:
         "sys.argv = sys.argv[1:]; runpy.run_path(sys.argv[0], run_name='__main__')",
         "/app/scripts/managed_identity_handoff.py", "apply", "--identity", "/tmp/identity.toml",
         "--policy", "/tmp/policy.toml", "--region", "ap-southeast-1",
-        "--kratos-admin-url", f"https://{GATEWAY}/kratos-admin",
-        "--keto-read-url", f"https://{GATEWAY}/keto-read",
-        "--keto-write-url", f"https://{GATEWAY}/keto-write", input=json.dumps(files))
+        "--kratos-admin-url", f"https://{GATEWAY}/kratos-admin", input=json.dumps(files))
     assert "import: complete" in said, said
 
 
@@ -766,11 +764,11 @@ NORA_BRIDGE_CORRELATION_KEY = "{'ab' * 32}"
     assert calls("/work", **secret) == calls("/v1/platform/operations", **secret) == 404
     assert json.loads(events.told("queue")) == []
     assert calls("/telegram", **secret) == 200, events.log()
-    # All that it asked of AWS and the sign-in service since its start, which its role allows.
-    assert "/keto-read/" in (asked := docker("logs", f"{events.name}-gateway")[before:])
-    assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked) if not re.match(
-        r"(GET|POST) /keto-read/|POST /$|"
-        r"POST /bot|POST /v1/traces", call)], asked
+    # All that it asked of AWS since its start, which its role allows, and nothing of the sign-in
+    # service.
+    asked = docker("logs", f"{events.name}-gateway")[before:]
+    assert not [call for call in re.findall(r'"([A-Z]+ /\S*) HTTP', asked)
+                if not re.match(r"POST /$|POST /bot|POST /v1/traces", call)], asked
     [nudge] = [json.loads(sent["MessageBody"]) for sent in json.loads(events.told("queue"))]
     assert nudge == {"kind": "room", "key": f"telegram:{ROOM}"}
     received = events.started()

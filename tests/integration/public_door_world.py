@@ -78,7 +78,7 @@ def door_config(
     (tmp_path / "identity.toml").write_text("", encoding="utf-8")
     managed = ManagedOryConfig(
         kratos_admin_url=ory.kratos_admin, kratos_public_url=ory.kratos_public,
-        keto_read_url=ory.keto_read, keto_write_url=ory.keto_write, timeout_seconds=ory_seconds,
+        timeout_seconds=ory_seconds,
     )
     settings = {"enabled": True, "port": 0, "portal_origin": PORTAL_ORIGIN, "pool_size": 2,
                 "statement_timeout_seconds": 30.0, **door}

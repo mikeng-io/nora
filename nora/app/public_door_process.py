@@ -66,7 +66,7 @@ LOOP_CLOSE_SECONDS = 2.0
 #: How many new objects Python lets come before it looks for those nobody holds any more. A page of
 #: rows makes hundreds of thousands: at its own 700 the door spent a fifth of its time on looking.
 FREES_AFTER = 50_000
-_MANAGED_URLS = ("kratos_admin_url", "kratos_public_url", "keto_read_url", "keto_write_url")
+_MANAGED_URLS = ("kratos_admin_url", "kratos_public_url")
 
 Probe = Callable[[], Awaitable[bool]]
 

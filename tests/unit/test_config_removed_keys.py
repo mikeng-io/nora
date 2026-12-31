@@ -24,6 +24,7 @@ _OLD_LINES = {
     "doctrine": ["display_name"],
     "dreamer": ["max_unit_hold_seconds", "store_timeout_seconds"],
     "identity.authentication": ["portal"],
+    "identity.managed": ["keto_key_env", "keto_read_url", "keto_write_url"],
     "image_gen.openai_codex": ["responses_model"],
     "lessons": [
         "batch_limit", "correction_quiet_seconds", "horizon_seconds", "stale_seconds"],

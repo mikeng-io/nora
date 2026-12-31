@@ -77,8 +77,7 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
 ):
     sql, requests, directory = Counter(), Counter(), Counter()
     unavailable = False
-    ports = {urlsplit(ory.kratos_admin).port: "kratos", urlsplit(ory.keto_read).port: "keto",
-             urlsplit(ory.keto_write).port: "keto"}
+    ports = {urlsplit(ory.kratos_admin).port: "kratos"}
 
     async def on_request(_session, _context, params):
         requests[f"{ports[params.url.port]}:{params.method}"] += 1
@@ -102,8 +101,7 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
         observations = HttpCircleObservations(base_url=str(server.make_url("/")),
             key="generated-cost-directory-key", circles=(CIRCLE,), ttl_ms=180_000)
         managed = ManagedOryConfig(kratos_admin_url=ory.kratos_admin,
-            kratos_public_url=ory.kratos_public, keto_read_url=ory.keto_read,
-            keto_write_url=ory.keto_write)
+            kratos_public_url=ory.kratos_public)
         services = managed_services(managed=managed, session=session, policy=load_policy(path),
             engine=case.engine, credentials={}, circle_observations=observations)
         ids = await _seed(case, location, services, population)

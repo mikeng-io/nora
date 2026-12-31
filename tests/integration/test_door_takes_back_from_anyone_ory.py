@@ -1,7 +1,7 @@
 """Integration test: taking back what *anyone* may do, at a public door that knows a Discord
 server's rooms from what a running Nora stored, leaves no moment in which nobody is answered: it is
 in force with the answer, and without a fresh listing nothing is begun. Over real Postgres and
-Keto."""
+Kratos."""
 
 from __future__ import annotations
 

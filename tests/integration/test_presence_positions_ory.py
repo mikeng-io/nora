@@ -1,5 +1,5 @@
 """Integration tests: real Postgres `PresenceStore`, `HttpCircleObservations`, and pinned
-Ory Keto/Kratos serving `presence` `positions` on Nora's public v1 API door."""
+Ory Kratos serving `presence` `positions` on Nora's public v1 API door."""
 
 from __future__ import annotations
 
@@ -66,7 +66,7 @@ from nora.people import (
 )
 from nora.policy import Policy
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.integration.managed_ory import _docker, ory_stack
+from tests.integration.managed_ory import ory_stack
 
 pytestmark = pytest.mark.integration
 
@@ -373,7 +373,6 @@ async def _assert_drift_and_outages(
     authority: AuthorityService,
     store: _HookedPresenceStore,
     dir_state: dict[str, Any],
-    keto_container: str,
     now_ms: int,
 ) -> None:
     # 1. Read waits for no writer: hold bindings.mutation() while GET completes.
@@ -467,12 +466,7 @@ async def _assert_drift_and_outages(
         assert (await r_db_fail.json())["outcome"] == "unavailable"
     store.fail = False
 
-    # 5d. Keto stopped: nobody asks it
-    _docker("stop", keto_container)
-    async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_keto_down:
-        assert r_keto_down.status == 200
-
-    # 5e. The access statements unread
+    # 5d. The access statements unread
     async with bindings._engine.begin() as conn:
         await conn.execute(sa.text("ALTER TABLE access_statement RENAME TO access_statement_away"))
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_unread:
@@ -607,8 +601,6 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                 managed = ManagedOryConfig(
                     kratos_admin_url=stack.kratos_admin,
                     kratos_public_url=stack.kratos_public,
-                    keto_read_url=stack.keto_read,
-                    keto_write_url=stack.keto_write,
                 )
                 services = managed_services(
                     managed=managed,
@@ -659,7 +651,7 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                         http, base,
                         bindings=services.bindings, statements=services.statements,
                         authority=services.authority, store=store, dir_state=dir_state,
-                        keto_container=stack.containers[0], now_ms=now_ms,
+                        now_ms=now_ms,
                     )
                 finally:
                     await runner.cleanup()

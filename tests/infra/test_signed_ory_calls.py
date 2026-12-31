@@ -16,16 +16,14 @@ from aiohttp import web
 from botocore.exceptions import EndpointConnectionError
 from botocore.utils import ContainerMetadataFetcher
 
-from nora.domain.managed import OutcomeStatus, Verdict
+from nora.domain.managed import OutcomeStatus
 from nora.infra.aws import AwsSignInError, role_signer
 from nora.infra.ory import (
     HydraClient,
-    KetoClient,
     KratosClient,
     KratosProofClient,
     KratosProviderClient,
     KratosPublicClient,
-    RelationTuple,
 )
 from tests.infra.signed_gateway import (
     Call,
@@ -42,7 +40,6 @@ __all__ = ["logged"]
 
 SESSION = "made-up-session+/="
 ODD = "a/b c+d:e&f=g%2F~é"
-ROW = RelationTuple("Room", ODD, "view", subject_id="é")
 
 
 async def _nothing(_door: str, _rest: str, _call: Call) -> web.Response:
@@ -112,9 +109,6 @@ CALLS: dict[str, Callable[[Any, str], Awaitable[Any]]] = {
     "a second factor removed": lambda s, at: KratosProofClient(s, at, at).remove_totp("id"),
     "a passkey asked for": lambda s, at: KratosProofClient(s, at, at).begin_sign_in(),
     "a passkey added": lambda s, at: KratosProofClient(s, at, at).add_passkey(SESSION, ODD, ODD),
-    "rights checked": lambda s, at: KetoClient(s, at, at).batch_check([ROW]),
-    "rights changed": lambda s, at: KetoClient(s, at, at).patch_tuples(inserts=[ROW]),
-    "rights read": lambda s, at: KetoClient(s, at, at).all_tuples(),
     "a token read": lambda s, at: HydraClient(s, at).introspect(SESSION),
     "a person's client sign-ins": lambda s, at: HydraClient(s, at).client_sign_ins(subject=ODD),
     "a client sign-in ended": lambda s, at: HydraClient(s, at).end_client_sign_in(sign_in_id=ODD),
@@ -249,19 +243,19 @@ async def test_a_role_that_does_not_answer_in_time_is_unavailable_and_nothing_is
 
 async def test_a_role_taken_away_is_unavailable_until_it_is_back(ending):
     role = ending.aws._role
-    keto = KetoClient(ending.calls, f"{ending.base}/door", f"{ending.base}/door")
+    kratos = KratosPublicClient(ending.calls, f"{ending.base}/door")
 
     def _away(request: Any) -> Any:
         raise EndpointConnectionError(endpoint_url=request.url)
 
     ending.aws._role = _away
-    [checked] = await keto.batch_check([ROW])
-    assert (checked.verdict, checked.detail) == (
-        Verdict.UNAVAILABLE, "transport:OryTransportError")
+    outcome, _ = await kratos.whoami(SESSION)
+    assert (outcome.status, outcome.detail) == (
+        OutcomeStatus.UNAVAILABLE, "transport:OryTransportError")
     assert ending.gateway.let_in == []
 
     ending.aws._role = role
-    await keto.batch_check([ROW])
+    await kratos.whoami(SESSION)
     assert len(ending.gateway.let_in) == 1
 
 

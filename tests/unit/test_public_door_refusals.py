@@ -22,8 +22,6 @@ backend = "managed"
 [identity.managed]
 kratos_admin_url = "http://127.0.0.1:9"
 kratos_public_url = "http://127.0.0.1:9"
-keto_read_url = "http://127.0.0.1:9"
-keto_write_url = "http://127.0.0.1:9"
 """
 
 

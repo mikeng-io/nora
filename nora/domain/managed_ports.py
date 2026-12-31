@@ -365,7 +365,7 @@ class TopologySource(Protocol):
         return None
 
     async def registry(self) -> ResourceRegistry:
-        """The current resource registry snapshot for evaluation and publishing."""
+        """The current resource registry snapshot, for deciding."""
         ...
 
     async def address_of(self, scope: Scope) -> ResourceAddress | None:
@@ -382,9 +382,7 @@ class TopologySource(Protocol):
         ...
 
     async def scopes(self) -> tuple[Scope, ...]:
-        """Enumerate canonical scopes from Nora's topology because a Keto object alone cannot
-        establish a scope.
-        """
+        """Every scope of Nora's topology; nothing else establishes one."""
         ...
 
     async def rooms_known(self) -> bool:

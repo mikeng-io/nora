@@ -98,8 +98,7 @@ def test_the_candidate_is_checked_with_what_the_call_host_is_given(
     config = tomllib.loads(example_config_path.read_text()) | tomllib.loads(CALLS)
     config["platforms"]["signal"]["mode"] = "direct"
     config["identity"]["managed"] = {
-        "kratos_admin_url": "http://kratos:4434", "kratos_public_url": "http://kratos:4433",
-        "keto_read_url": "http://keto:4466", "keto_write_url": "http://keto:4467"}
+        "kratos_admin_url": "http://kratos:4434", "kratos_public_url": "http://kratos:4433"}
     given: dict[str, str] = {}
     run = calls.run
 

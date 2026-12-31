@@ -128,7 +128,7 @@ any refused reload. To allow nothing there, switch the platform off.
 ## Deployed shape
 
 Compose service `bridge-projection` (see root `docker-compose.yml`): private
-`nora` network, and `keto-read` where Ory is installed, no published ports, `/app/config.toml` +
+`nora` network, no published ports, `/app/config.toml` +
 `/app/policy.toml` + `/app/identity.toml` read-only, named volume
 `bridge-projection` read-write here and `:ro` in all four bridge services.
 No `depends_on` — it must outlive the app and publish while the app is

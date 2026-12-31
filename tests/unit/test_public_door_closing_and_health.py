@@ -228,7 +228,7 @@ class _Counting(Readiness):
     """Says when as many requests wait for an answer as are expected."""
 
     def __init__(self, dependency: _Dependency, boot: Any) -> None:
-        super().__init__({"keto": dependency}, boot=boot, timeout=60.0)
+        super().__init__({"kratos": dependency}, boot=boot, timeout=60.0)
         self.waiting, self.expected, self.all_wait = 0, 0, asyncio.Event()
 
     async def recheck(self) -> bool:

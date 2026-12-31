@@ -14,7 +14,7 @@ HALVES = {"ory": "gate", "ory-journey": "journey"}
 
 
 @pytest.mark.parametrize("path", [
-    "deploy/ory/keto/namespaces.ts", "deploy/ory/kratos/identity.schema.json",
+    "deploy/ory/compose.yaml", "deploy/ory/kratos/identity.schema.json",
     "nora/infra/ory/kratos.py", "nora/people/app/identity_resolution.py",
     "nora/domain/management.py", "scripts/check_ory_clients.py", "uv.lock",
     "scripts/ci_ory.py",

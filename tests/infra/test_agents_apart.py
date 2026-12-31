@@ -21,6 +21,7 @@ from scripts.instance import model
 from scripts.instance.docker import StepError
 from scripts.instance.objects import Objects
 from scripts.instance.postgres import (
+    _READABLE,
     NORA_CONNECTIONS,
     PROCESSES,
     Postgres,
@@ -88,9 +89,9 @@ def _until(ready: Any) -> None:
 # --- PostgreSQL ---
 
 
-def _databases(home: Installation, agent: Agent) -> dict[str, str]:
-    names = [owner(agent), reader(agent), *(f"{agent.database}_{ory}" for ory in
-                                            ("kratos", "keto", "hydra"))]
+def _databases(home: Installation, agent: Agent, *earlier: str) -> dict[str, str]:
+    ory = [f"{agent.database}_{one}" for one in ("kratos", *earlier, "hydra")]
+    names = [owner(agent), reader(agent), *ory]
     passwords = {name: new_password() for name in names}
     Postgres(home).make(agent, passwords)
     return passwords
@@ -103,7 +104,9 @@ def pair(home: Installation) -> dict[str, tuple[Agent, dict[str, str]]]:
         'of-monitor'; CREATE ROLE nora_process; CREATE ROLE nora_main LOGIN IN ROLE nora_process;
     """)
     agents = [_agent(home, "tim", 0), _agent(home, "tim-two", 1)]
-    return {agent.name: (agent, _databases(home, agent)) for agent in agents}
+    # One is from a release that still had Keto, whose database and login stay after it.
+    return {agent.name: (agent, _databases(home, agent, *earlier))
+            for agent, earlier in zip(agents, (("keto",), ()), strict=True)}
 
 
 def test_an_agents_logins_open_its_own_databases_and_no_other(home, pair):
@@ -116,6 +119,31 @@ def test_an_agents_logins_open_its_own_databases_and_no_other(home, pair):
         assert opened == {
             (owner(agent), agent.database), (reader(agent), agent.database),
             *((name, name) for name in passwords if not name.endswith(("_owner", "_access")))}
+
+
+def test_only_an_agent_of_a_release_with_keto_has_a_database_and_a_login_of_it(home, pair):
+    postgres = Postgres(home)
+    for listed in ("SELECT datname FROM pg_database WHERE datname LIKE '%keto'",
+                   "SELECT rolname FROM pg_roles WHERE rolname LIKE '%keto'"):
+        assert postgres.run(listed).split() == ["nora_tim_keto"]
+
+
+@pytest.mark.parametrize("earlier", [True, False])
+def test_the_bridges_list_reads_what_the_release_has_of_what_it_may(home, pair, earlier):
+    agent, _ = pair["tim"]
+    postgres = Postgres(home)
+    tables = [one for one in _READABLE if earlier or one != "managed_authority_block"]
+    everything = [*tables, "messages"]
+    postgres.run("".join(f"CREATE TABLE {one} (id int);" for one in everything),
+                 database=agent.database)
+    try:
+        postgres.let_the_reader_read(agent)
+        asked = "".join(f"SELECT has_table_privilege('{reader(agent)}', '{one}', 'SELECT');"
+                        for one in everything)
+        assert postgres.run(asked, database=agent.database).split() == [
+            *["t"] * len(tables), "f"]
+    finally:
+        postgres.run("".join(f"DROP TABLE {one};" for one in everything), database=agent.database)
 
 
 def test_a_login_that_was_there_before_keeps_what_it_had_and_gets_nothing_of_an_agent(home, pair):
@@ -271,7 +299,7 @@ def test_wherever_adding_one_stops_no_login_ever_opens_what_is_not_its_own(home,
 def test_two_names_of_which_one_begins_the_other_are_two_agents_in_either_order(home, pair):
     postgres, agents = Postgres(home), [_agent(home, "ann-lee", 4), _agent(home, "ann", 5)]
     for agent in agents:
-        _databases(home, agent)
+        _databases(home, agent, "keto")
     assert _guests(home) == set()
     postgres.drop(agents[1])
     assert postgres.sizes(agents[0]).keys() == set(homes_of("nora_ann_lee").values())

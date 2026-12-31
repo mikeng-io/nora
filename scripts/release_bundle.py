@@ -157,7 +157,7 @@ def validate_builds(compose: dict) -> None:
 
 def tell_written_files(compose: dict) -> None:
     """Label each service with a digest of the files the release writes into it: Compose keeps a
-    running container when only their words changed, and Keto would go on with the old rules."""
+    running container when only their words changed, so Kratos would keep the old settings."""
     laid_over = (part for name, part in compose.items() if name.startswith('x-'))
     for part in (compose, *(part for part in laid_over if isinstance(part, dict))):
         for svc in part.get('services', {}).values():

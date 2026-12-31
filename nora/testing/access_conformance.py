@@ -2,7 +2,7 @@
 
 Verdict cases pair statements or role listings over a described registry with a
 question and its expected verdict; refusal cases pair a statement with the
-validator's reason. The design's set and the Keto proof's contract verdicts.
+validator's reason. The design's set, with its verdicts.
 """
 
 from __future__ import annotations

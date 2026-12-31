@@ -1568,7 +1568,6 @@ x-nora-ory:
         PGSSLMODE: disable
         PGCONNECT_TIMEOUT: "5"
         ORY_KRATOS_DB_PASSWORD: ${ORY_KRATOS_DB_PASSWORD:-}
-        ORY_KETO_DB_PASSWORD: ${ORY_KETO_DB_PASSWORD:-}
         NORA_ACCESS_READER_DB_PASSWORD: ${NORA_ACCESS_READER_DB_PASSWORD:-}
       configs:
         - source: ory-provision
@@ -1583,22 +1582,9 @@ x-nora-ory:
         DSN: &kratos-dsn ${ORY_KRATOS_DSN:-postgres://kratos:${ORY_KRATOS_DB_PASSWORD:-}@db:5432/kratos?sslmode=disable}
       entrypoint: ["kratos", "migrate", "sql", "-e", "--yes"]
 
-    keto-migrate:
-      image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
-      labels: *ory-label
-      networks: [ory]
-      environment:
-        DSN: &keto-dsn ${ORY_KETO_DSN:-postgres://keto:${ORY_KETO_DB_PASSWORD:-}@db:5432/keto?sslmode=disable}
-      configs: &keto-configs
-        - source: ory-keto
-          target: /etc/keto/keto.yaml
-        - source: ory-namespaces
-          target: /etc/keto/namespaces.ts
-      entrypoint: ["keto", "migrate", "up", "-c", "/etc/keto/keto.yaml", "--yes"]
-
     kratos:
       image: oryd/kratos:v26.2.0@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643
-      mem_limit: 512m  # the three used 72, 52 and 31 MB at most: a limit so that none is swapped
+      mem_limit: 512m  # it used 72 MB at most: a limit so that it is not swapped
       memswap_limit: 513m
       mem_reservation: 128m
       labels: *ory-label
@@ -1631,27 +1617,6 @@ x-nora-ory:
         timeout: 3s
         retries: 30
 
-    keto:
-      image: oryd/keto:v26.2.0@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2
-      mem_limit: 512m
-      memswap_limit: 513m
-      mem_reservation: 128m
-      labels: *ory-label
-      # The write listener binds to the address that `keto-write` names, on `ory` alone.
-      networks:
-        ory: {aliases: [keto-write]}
-        keto-read: {}
-      restart: unless-stopped
-      environment:
-        DSN: *keto-dsn
-      configs: *keto-configs
-      command: ["serve", "-c", "/etc/keto/keto.yaml"]
-      healthcheck:
-        test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:4466/health/ready"]
-        interval: 2s
-        timeout: 3s
-        retries: 30
-
     db:
       networks: [nora, ory]
     nora:
@@ -1660,16 +1625,13 @@ x-nora-ory:
       networks: [ory]
     analytics:
       networks: [ory]
-    # Reads the grants and changes nothing: it cannot reach Kratos or Keto's write listener.
+    # Reads who may do what as a login that can only look, and cannot reach Kratos.
     bridge-projection:
-      networks: [keto-read]
       environment:
         NORA_ACCESS_DATABASE_URL: postgresql+asyncpg://nora_access_reader:${NORA_ACCESS_READER_DB_PASSWORD:-}@db:5432/nora
 
   networks:
     ory:
-      internal: true
-    keto-read:
       internal: true
 
   configs:
@@ -1678,22 +1640,19 @@ x-nora-ory:
         # No shell tracing: psql's password prompts consume the cleartext locally.
         set -eu
         psql -X -w -v ON_ERROR_STOP=1 <<'SQL'
-        SELECT format('CREATE ROLE %I', role)
-          FROM (VALUES ('kratos'), ('keto')) AS desired(role)
-         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role)
+        SELECT 'CREATE ROLE kratos'
+         WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'kratos')
         \gexec
         ALTER ROLE kratos LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
-        ALTER ROLE keto LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE;
 
-        SELECT format('CREATE DATABASE %I OWNER %I', db, db)
-          FROM (VALUES ('kratos'), ('keto')) AS desired(db)
-         WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = db)
+        SELECT 'CREATE DATABASE kratos OWNER kratos'
+         WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = 'kratos')
         \gexec
         BEGIN;
         ALTER DATABASE kratos OWNER TO kratos;
-        ALTER DATABASE keto OWNER TO keto;
         -- Before everybody loses it: each login that has it keeps it, but for those of another
         -- agent of this server (scripts/instance): each has its mark, or the name of a database that has.
+        -- An earlier release may have left the login `keto`.
         SELECT format('GRANT CONNECT ON DATABASE nora TO %I', rolname)
           FROM pg_roles
          WHERE rolcanlogin AND NOT rolsuper AND rolname NOT IN ('kratos', 'keto', 'hydra')
@@ -1703,10 +1662,8 @@ x-nora-ory:
                             WHERE shobj_description(added.oid, 'pg_database') LIKE 'nora instance %'
                               AND starts_with(rolname || '_', added.datname || '_'))
         \gexec
-        REVOKE CONNECT ON DATABASE nora, kratos, keto FROM PUBLIC;
-        REVOKE CONNECT ON DATABASE nora FROM kratos, keto;
-        REVOKE CONNECT ON DATABASE kratos FROM keto;
-        REVOKE CONNECT ON DATABASE keto FROM kratos;
+        REVOKE CONNECT ON DATABASE nora, kratos FROM PUBLIC;
+        REVOKE CONNECT ON DATABASE nora FROM kratos;
         COMMIT;
         SQL
 
@@ -1722,8 +1679,7 @@ x-nora-ory:
         SELECT format('GRANT SELECT ON public.%I TO nora_access_reader', name)
           FROM unnest(ARRAY['managed_person', 'managed_alias', 'managed_identity_hold',
                             'managed_account', 'managed_identifier',
-                            'managed_authority_block', 'access_statement',
-                            'first_account_door']) AS readable(name)
+                            'access_statement', 'first_account_door']) AS readable(name)
          WHERE to_regclass('public.' || name) IS NOT NULL
         \gexec
         SQL
@@ -1740,7 +1696,6 @@ x-nora-ory:
             -c "SET password_encryption = 'scram-sha-256'" -c "\password $$1"
         }
         set_password kratos "$$ORY_KRATOS_DB_PASSWORD"
-        set_password keto "$$ORY_KETO_DB_PASSWORD"
         if [ -n "$$NORA_ACCESS_READER_DB_PASSWORD" ]; then
           set_password nora_access_reader "$$NORA_ACCESS_READER_DB_PASSWORD" nora
         fi
@@ -1802,26 +1757,6 @@ x-nora-ory:
               enabled: true
               use: code
               ui_url: http://kratos:4433/recovery
-    ory-keto:
-      content: |
-        serve:
-          read:
-            host: 0.0.0.0
-            port: 4466
-          write:
-            host: keto-write
-            port: 4467
-        log:
-          # At info the address of every request is written, one line or more for each check.
-          level: warn
-          format: json
-          leak_sensitive_values: false
-        limit:
-          max_read_depth: 16
-          max_batch_check_size: 256
-        namespaces:
-          location: file:///etc/keto/namespaces.ts
-          experimental_strict_mode: true
     ory-identity-schema:
       content: |
         {
@@ -1832,7 +1767,7 @@ x-nora-ory:
           "properties": {
             "traits": {
               "type": "object",
-              "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: bindings and grants live in Nora's binding store and Keto, not in mutable traits.",
+              "description": "Descriptive traits only. A platform-originated person may have no email, password or OIDC credential, so no trait signs anyone in and nothing here is ownership evidence: who holds an account and who may do what are in Nora's own record, not in mutable traits.",
               "properties": {
                 "display_name": {
                   "type": "string",
@@ -1846,7 +1781,7 @@ x-nora-ory:
                 },
                 "social": {
                   "type": "boolean",
-                  "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's binding store and Keto — and an absent or malformed value reads as unavailable, never inferred enabled."
+                  "description": "The social-memory opt-out. false excludes the person's social records from memory reads. Descriptive state only — ownership and grants stay in Nora's own record — and an absent or malformed value reads as unavailable, never inferred enabled."
                 },
                 "labels": {
                   "type": "object",
@@ -1861,348 +1796,6 @@ x-nora-ory:
           },
           "additionalProperties": false
         }
-    ory-namespaces:
-      content: |
-        // Managed identity policy for Keto v26.2.0. Computed permits are authoritative
-        // in strict mode; writers use grant_<permit> and deny_<permit> relations.
-        // Nora validates the single parent and resource containment before writing.
-        import { Namespace, Context } from "@ory/keto-namespace-types"
-
-        class Identity implements Namespace {}
-
-        // Nothing is written here. Keto deletes an entry that names a namespace only while it is declared, and
-        // an install from before the instance has one for each unit until its first publish.
-        class Workspace implements Namespace {}
-
-        class Instance implements Namespace {
-          related: {
-            grant_speak: Identity[]
-            grant_view: Identity[]
-            grant_manage_members: Identity[]
-            grant_manage_grants: Identity[]
-            grant_manage_rooms: Identity[]
-            grant_manage_settings: Identity[]
-            grant_manage_credentials: Identity[]
-            grant_delegate: Identity[]
-            deny_speak: Identity[]
-            deny_view: Identity[]
-            deny_manage_members: Identity[]
-            deny_manage_grants: Identity[]
-            deny_manage_rooms: Identity[]
-            deny_manage_settings: Identity[]
-            deny_manage_credentials: Identity[]
-            deny_delegate: Identity[]
-            deny_direct: Identity[]
-          }
-
-          permits = {
-            blocked_speak: (ctx: Context) =>
-              this.related.deny_speak.includes(ctx.subject),
-
-            speak: (ctx: Context) =>
-              !this.permits.blocked_speak(ctx) &&
-              this.related.grant_speak.includes(ctx.subject),
-
-            blocked_view: (ctx: Context) =>
-              this.related.deny_view.includes(ctx.subject),
-
-            view: (ctx: Context) =>
-              !this.permits.blocked_view(ctx) &&
-              this.related.grant_view.includes(ctx.subject),
-
-            blocked_manage_members: (ctx: Context) =>
-              this.related.deny_manage_members.includes(ctx.subject),
-
-            manage_members: (ctx: Context) =>
-              !this.permits.blocked_manage_members(ctx) &&
-              this.related.grant_manage_members.includes(ctx.subject),
-
-            blocked_manage_grants: (ctx: Context) =>
-              this.related.deny_manage_grants.includes(ctx.subject),
-
-            manage_grants: (ctx: Context) =>
-              !this.permits.blocked_manage_grants(ctx) &&
-              this.related.grant_manage_grants.includes(ctx.subject),
-
-            blocked_manage_rooms: (ctx: Context) =>
-              this.related.deny_manage_rooms.includes(ctx.subject),
-
-            manage_rooms: (ctx: Context) =>
-              !this.permits.blocked_manage_rooms(ctx) &&
-              this.related.grant_manage_rooms.includes(ctx.subject),
-
-            blocked_manage_settings: (ctx: Context) =>
-              this.related.deny_manage_settings.includes(ctx.subject),
-
-            manage_settings: (ctx: Context) =>
-              !this.permits.blocked_manage_settings(ctx) &&
-              this.related.grant_manage_settings.includes(ctx.subject),
-
-            blocked_manage_credentials: (ctx: Context) =>
-              this.related.deny_manage_credentials.includes(ctx.subject),
-
-            manage_credentials: (ctx: Context) =>
-              !this.permits.blocked_manage_credentials(ctx) &&
-              this.related.grant_manage_credentials.includes(ctx.subject),
-
-            blocked_delegate: (ctx: Context) =>
-              this.related.deny_delegate.includes(ctx.subject),
-
-            delegate: (ctx: Context) =>
-              !this.permits.blocked_delegate(ctx) &&
-              this.related.grant_delegate.includes(ctx.subject),
-
-          }
-        }
-
-        class Unit implements Namespace {
-          related: {
-            instance: Instance[]
-            grant_speak: Identity[]
-            grant_view: Identity[]
-            grant_manage_members: Identity[]
-            grant_manage_grants: Identity[]
-            grant_manage_rooms: Identity[]
-            grant_delegate: Identity[]
-            grant_direct: Identity[]
-            deny_speak: Identity[]
-            deny_view: Identity[]
-            deny_manage_members: Identity[]
-            deny_manage_grants: Identity[]
-            deny_manage_rooms: Identity[]
-            deny_delegate: Identity[]
-            deny_direct: Identity[]
-          }
-
-          permits = {
-            blocked_speak: (ctx: Context) =>
-              this.related.deny_speak.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.permits.blocked_speak(ctx)),
-
-            speak: (ctx: Context) =>
-              !this.permits.blocked_speak(ctx) &&
-              (this.related.grant_speak.includes(ctx.subject) ||
-                this.related.instance.traverse((i) => i.permits.speak(ctx))),
-
-            blocked_view: (ctx: Context) =>
-              this.related.deny_view.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.permits.blocked_view(ctx)),
-
-            view: (ctx: Context) =>
-              !this.permits.blocked_view(ctx) &&
-              (this.related.grant_view.includes(ctx.subject) ||
-                this.related.instance.traverse((i) => i.permits.view(ctx))),
-
-            blocked_manage_members: (ctx: Context) =>
-              this.related.deny_manage_members.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.permits.blocked_manage_members(ctx)),
-
-            manage_members: (ctx: Context) =>
-              !this.permits.blocked_manage_members(ctx) &&
-              (this.related.grant_manage_members.includes(ctx.subject) ||
-                this.related.instance.traverse((i) => i.permits.manage_members(ctx))),
-
-            blocked_manage_grants: (ctx: Context) =>
-              this.related.deny_manage_grants.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.permits.blocked_manage_grants(ctx)),
-
-            manage_grants: (ctx: Context) =>
-              !this.permits.blocked_manage_grants(ctx) &&
-              (this.related.grant_manage_grants.includes(ctx.subject) ||
-                this.related.instance.traverse((i) => i.permits.manage_grants(ctx))),
-
-            blocked_manage_rooms: (ctx: Context) =>
-              this.related.deny_manage_rooms.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.permits.blocked_manage_rooms(ctx)),
-
-            manage_rooms: (ctx: Context) =>
-              !this.permits.blocked_manage_rooms(ctx) &&
-              (this.related.grant_manage_rooms.includes(ctx.subject) ||
-                this.related.instance.traverse((i) => i.permits.manage_rooms(ctx))),
-
-            blocked_delegate: (ctx: Context) =>
-              this.related.deny_delegate.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.permits.blocked_delegate(ctx)),
-
-            delegate: (ctx: Context) =>
-              !this.permits.blocked_delegate(ctx) &&
-              (this.related.grant_delegate.includes(ctx.subject) ||
-                this.related.instance.traverse((i) => i.permits.delegate(ctx))),
-
-            blocked_direct: (ctx: Context) =>
-              this.related.deny_direct.includes(ctx.subject) ||
-              this.related.instance.traverse((i) => i.related.deny_direct.includes(ctx.subject)),
-
-            direct: (ctx: Context) =>
-              !this.permits.blocked_direct(ctx) &&
-              this.related.grant_direct.includes(ctx.subject),
-
-          }
-        }
-
-        class Space implements Namespace {
-          related: {
-            unit: Unit[]
-            grant_speak: Identity[]
-            grant_view: Identity[]
-            grant_manage_members: Identity[]
-            grant_manage_grants: Identity[]
-            grant_manage_rooms: Identity[]
-            grant_delegate: Identity[]
-            deny_speak: Identity[]
-            deny_view: Identity[]
-            deny_manage_members: Identity[]
-            deny_manage_grants: Identity[]
-            deny_manage_rooms: Identity[]
-            deny_delegate: Identity[]
-          }
-
-          permits = {
-            blocked_speak: (ctx: Context) =>
-              this.related.deny_speak.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)),
-
-            speak: (ctx: Context) =>
-              !this.permits.blocked_speak(ctx) &&
-              (this.related.grant_speak.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.speak(ctx))),
-
-            blocked_view: (ctx: Context) =>
-              this.related.deny_view.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_view(ctx)),
-
-            view: (ctx: Context) =>
-              !this.permits.blocked_view(ctx) &&
-              (this.related.grant_view.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.view(ctx))),
-
-            blocked_manage_members: (ctx: Context) =>
-              this.related.deny_manage_members.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)),
-
-            manage_members: (ctx: Context) =>
-              !this.permits.blocked_manage_members(ctx) &&
-              (this.related.grant_manage_members.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.manage_members(ctx))),
-
-            blocked_manage_grants: (ctx: Context) =>
-              this.related.deny_manage_grants.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)),
-
-            manage_grants: (ctx: Context) =>
-              !this.permits.blocked_manage_grants(ctx) &&
-              (this.related.grant_manage_grants.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.manage_grants(ctx))),
-
-            blocked_manage_rooms: (ctx: Context) =>
-              this.related.deny_manage_rooms.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_manage_rooms(ctx)),
-
-            manage_rooms: (ctx: Context) =>
-              !this.permits.blocked_manage_rooms(ctx) &&
-              (this.related.grant_manage_rooms.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.manage_rooms(ctx))),
-
-            blocked_delegate: (ctx: Context) =>
-              this.related.deny_delegate.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)),
-
-            delegate: (ctx: Context) =>
-              !this.permits.blocked_delegate(ctx) &&
-              (this.related.grant_delegate.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.delegate(ctx))),
-
-          }
-        }
-
-        class Room implements Namespace {
-          related: {
-            unit: Unit[]
-            space: Space[]
-            grant_speak: Identity[]
-            grant_view: Identity[]
-            grant_manage_members: Identity[]
-            grant_manage_grants: Identity[]
-            grant_manage_rooms: Identity[]
-            grant_delegate: Identity[]
-            deny_speak: Identity[]
-            deny_view: Identity[]
-            deny_manage_members: Identity[]
-            deny_manage_grants: Identity[]
-            deny_manage_rooms: Identity[]
-            deny_delegate: Identity[]
-          }
-
-          permits = {
-            blocked_speak: (ctx: Context) =>
-              this.related.deny_speak.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_speak(ctx)) ||
-              this.related.space.traverse((s) => s.permits.blocked_speak(ctx)),
-
-            speak: (ctx: Context) =>
-              !this.permits.blocked_speak(ctx) &&
-              (this.related.grant_speak.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.speak(ctx)) ||
-                this.related.space.traverse((s) => s.permits.speak(ctx))),
-
-            blocked_view: (ctx: Context) =>
-              this.related.deny_view.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_view(ctx)) ||
-              this.related.space.traverse((s) => s.permits.blocked_view(ctx)),
-
-            view: (ctx: Context) =>
-              !this.permits.blocked_view(ctx) &&
-              (this.related.grant_view.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.view(ctx)) ||
-                this.related.space.traverse((s) => s.permits.view(ctx))),
-
-            blocked_manage_members: (ctx: Context) =>
-              this.related.deny_manage_members.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_manage_members(ctx)) ||
-              this.related.space.traverse((s) => s.permits.blocked_manage_members(ctx)),
-
-            manage_members: (ctx: Context) =>
-              !this.permits.blocked_manage_members(ctx) &&
-              (this.related.grant_manage_members.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.manage_members(ctx)) ||
-                this.related.space.traverse((s) => s.permits.manage_members(ctx))),
-
-            blocked_manage_grants: (ctx: Context) =>
-              this.related.deny_manage_grants.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_manage_grants(ctx)) ||
-              this.related.space.traverse((s) => s.permits.blocked_manage_grants(ctx)),
-
-            manage_grants: (ctx: Context) =>
-              !this.permits.blocked_manage_grants(ctx) &&
-              (this.related.grant_manage_grants.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.manage_grants(ctx)) ||
-                this.related.space.traverse((s) => s.permits.manage_grants(ctx))),
-
-            blocked_manage_rooms: (ctx: Context) =>
-              this.related.deny_manage_rooms.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_manage_rooms(ctx)) ||
-              this.related.space.traverse((s) => s.permits.blocked_manage_rooms(ctx)),
-
-            manage_rooms: (ctx: Context) =>
-              !this.permits.blocked_manage_rooms(ctx) &&
-              (this.related.grant_manage_rooms.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.manage_rooms(ctx)) ||
-                this.related.space.traverse((s) => s.permits.manage_rooms(ctx))),
-
-            blocked_delegate: (ctx: Context) =>
-              this.related.deny_delegate.includes(ctx.subject) ||
-              this.related.unit.traverse((u) => u.permits.blocked_delegate(ctx)) ||
-              this.related.space.traverse((s) => s.permits.blocked_delegate(ctx)),
-
-            delegate: (ctx: Context) =>
-              !this.permits.blocked_delegate(ctx) &&
-              (this.related.grant_delegate.includes(ctx.subject) ||
-                this.related.unit.traverse((u) => u.permits.delegate(ctx)) ||
-                this.related.space.traverse((s) => s.permits.delegate(ctx))),
-
-          }
-        }
-
 # The issuer, Ory Hydra: materialised beside x-nora-ory once hydra_admin_url names it. Apart from
 # it, so that a wrapper that knows no issuer installs the rest as before. Only Nora and the
 # database share its network, because whoever reaches its admin port can answer for anybody.

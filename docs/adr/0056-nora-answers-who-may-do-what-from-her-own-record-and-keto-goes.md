@@ -10,7 +10,7 @@ owns: []
 - **Date:** 2026-12-31
 - **Supersedes, in part:** [0044](0044-the-portal-is-a-static-app-over-noras-own-api-and-every-install-runs-ory.md),
   Decision 4, for Keto alone. Every installation still signs in through Kratos.
-- **Index:** none until built
+- **Index:** DEC-350
 
 ## Context
 

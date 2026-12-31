@@ -153,7 +153,7 @@ def add(home: Installation, args: argparse.Namespace) -> int:
     agent.save()
     before = agent.step
     build(agent, release, called)
-    try_the_others(agent)
+    try_the_others(agent, earlier=release.earlier)
     agent.reached("up")
     neighbours.tell_all(home)
     print(f"{agent.name} runs." + (f" Lead {agent.address} to http://127.0.0.1:{agent.port} on "
@@ -175,14 +175,15 @@ def add(home: Installation, args: argparse.Namespace) -> int:
 def build(agent: Agent, release: Release, called: str) -> None:
     """Everything that is this agent's alone. Each step makes only what is not there."""
     print("Making its files and secrets", flush=True)
-    kept = files.make_secrets(agent, release.image)
+    kept = files.make_secrets(agent, release.image, earlier=release.earlier)
     files.make_folders(agent, release.image)
-    files.write_settings(agent, files.make_master_key(agent, release.image), called)
+    files.write_settings(agent, files.make_master_key(agent, release.image), called,
+                         earlier=release.earlier)
     print("Making its databases and its bucket", flush=True)
     postgres = Postgres(agent.home)
-    postgres.make(agent, files.login_passwords(kept, agent))
+    postgres.make(agent, files.login_passwords(kept, agent, earlier=release.earlier))
     Objects(agent.home).make_for(agent, kept["NORA_FILES_PASSWORD"])
-    model.make_networks(agent)
+    model.make_networks(agent, earlier=release.earlier)
     if agent.step == "begun":
         agent.reached("its parts of the servers")
     print("Migrating its database and starting it", flush=True)
@@ -201,7 +202,7 @@ def build(agent: Agent, release: Release, called: str) -> None:
     bring_up(agent, release)
 
 
-def try_the_others(agent: Agent) -> None:
+def try_the_others(agent: Agent, *, earlier: bool) -> None:
     """Ask PostgreSQL of every login and every database, in both directions, and knock at every
     other agent's part with this one's own logins. One that opens stops the command before
     anybody gets a link."""
@@ -211,7 +212,9 @@ def try_the_others(agent: Agent) -> None:
     others = [one for one in home.agents() if one.name != agent.name]
     databases = {"nora", "postgres", *(one.database for one in others)}
     logins = dict(prepare.login_of(address) for name, address in kept.items()
-                  if name.endswith(("_DATABASE_URL", "_DSN")))
+                  if name.endswith(("_DATABASE_URL", "_DSN"))
+                  # An operator may have deleted what no release needs any more.
+                  and (earlier or name != files.EARLIER_DSN))
     opened = [f"{login} opens the database {database}" for login, password in logins.items()
               for database in sorted(databases) if postgres.opens(login, password, database)]
     first = files.toml(home.root / "config.toml").get("media", {}).get("rustfs", {})

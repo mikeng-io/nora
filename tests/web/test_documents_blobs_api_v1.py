@@ -718,22 +718,22 @@ async def test_outages_and_unwired_blob_store_answer_503_never_404(
     assert r_unwired.headers["Cache-Control"] == "no-store"
     assert (await r_unwired.json())["outcome"] == "unavailable"
 
-    # 3. Keto down -> 503, never 404.
-    app_keto, store_keto, blobs_keto, grants_keto, *_ = await _setup_world()
-    sha_k = await blobs_keto.put(data=PNG)
+    # 3. Access unread -> 503, never 404.
+    app_unread, store_unread, blobs_unread, grants_unread, *_ = await _setup_world()
+    sha_k = await blobs_unread.put(data=PNG)
     doc_k = uuid4()
-    await store_keto.create(
+    await store_unread.create(
         document_id=doc_k, platform=ROOM_A[0], conversation_id=ROOM_A[1],
         created_by="alice", revision=_rev("Doc", media=(sha_k,)),
     )
-    grants_keto.down = True
-    client_keto = await aiohttp_client(app_keto)
-    r_keto = await client_keto.get(
+    grants_unread.down = True
+    client_unread = await aiohttp_client(app_unread)
+    r_unread = await client_unread.get(
         f"/v1/files/blobs/{encode_blob_key(doc_k, sha_k)}", headers=HEADERS_A,
     )
-    assert r_keto.status == 503
-    assert r_keto.headers["Cache-Control"] == "no-store"
-    assert (await r_keto.json())["outcome"] == "unavailable"
+    assert r_unread.status == 503
+    assert r_unread.headers["Cache-Control"] == "no-store"
+    assert (await r_unread.json())["outcome"] == "unavailable"
 
     # 4. Document store failing -> 503, never 404.
     app_doc, _, blobs_doc, *_ = await _setup_world(doc_store=_FailingDocStore())

@@ -475,8 +475,7 @@ async def test_every_change_of_the_wired_services_looks_at_the_record_first(
     session: Any = None
     try:
         services = managed_services(
-            managed=ManagedOryConfig(kratos_admin_url=unused, kratos_public_url=unused,
-                                     keto_read_url=unused, keto_write_url=unused),
+            managed=ManagedOryConfig(kratos_admin_url=unused, kratos_public_url=unused),
             session=session, policy=file_policy(tmp_path), engine=engine, credentials={})
         async with services.bindings.mutation():
             assert looked == [False]

@@ -106,7 +106,6 @@ async def test_apply_reports_complete_and_imports(sources):
     rc = await run([
         "apply", "--identity", str(identity_path), "--policy", str(policy_path),
         "--database-url", "generated", "--kratos-admin-url", "generated",
-        "--keto-read-url", "generated", "--keto-write-url", "generated",
     ], services=factory)
     assert rc == COMPLETE
     assert "miles" in store.people
@@ -131,7 +130,6 @@ async def test_a_refused_setting_is_worth_no_retry_beside_a_region_and_reads_as_
     rc = await run([
         "plan", "--identity", str(sources[0]), "--policy", str(sources[1]),
         "--database-url", "generated", "--kratos-admin-url", "http://127.0.0.1:1",
-        "--keto-read-url", "http://127.0.0.1:1", "--keto-write-url", "http://127.0.0.1:1",
         "--region", region, "--timeout-seconds", "0",  # refused with and without a region
     ])
     assert (rc, capsys.readouterr().out.splitlines()[-1]) == said
@@ -144,7 +142,6 @@ async def test_apply_resume_reports_complete(sources):
     argv = [
         "apply", "--identity", str(identity_path), "--policy", str(policy_path),
         "--database-url", "x", "--kratos-admin-url", "x",
-        "--keto-read-url", "x", "--keto-write-url", "x",
     ]
     first = await run(argv, services=factory)
     assert first == RETRYABLE
@@ -179,7 +176,6 @@ async def test_apply_binds_the_effect_captured_before_setup(sources, capsys):
     argv = [
         "apply", "--identity", str(identity_path), "--policy", str(policy_path),
         "--database-url", "generated", "--kratos-admin-url", "generated",
-        "--keto-read-url", "generated", "--keto-write-url", "generated",
     ]
     assert await run(argv, services=setup_time_change) == COMPLETE
     journal = next(iter(store.operations.values()))
@@ -204,9 +200,7 @@ async def test_default_composition_never_reopens_the_source_paths(sources):
     args = argparse.Namespace(
         database_url="postgresql+asyncpg://generated.invalid/generated",
         kratos_admin_url="http://generated.invalid",
-        keto_read_url="http://generated.invalid",
-        keto_write_url="http://generated.invalid",
-        kratos_admin_key_env="", keto_key_env="", region="", timeout_seconds=5.0)
+        kratos_admin_key_env="", region="", timeout_seconds=5.0)
     async with _target_services(args, prepared) as admission:
         assert isinstance(admission.bindings, SqlBindingStore)
         assert isinstance(admission.statements, SqlStatementRecord)

@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .docker import docker, server
-from .model import seed_file
+from .model import EARLIER, seed_file
 from .postgres import new_password, owner, reader
 from .record import Agent, RefusedError, write_private
 
@@ -25,6 +25,8 @@ print(json.dumps({"pairs": pairs, "media": base64.b64encode(os.urandom(32)).deco
 #: The name of the second model until the operator gives one: Nora does not start without another
 #: than the one she thinks with.
 JUDGE = "nora-judge"
+#: What only a release that `has_earlier` (model.py) needs, and an agent of such a one keeps.
+EARLIER_DSN = "ORY_KETO_DSN"
 _SEED = Path(__file__).with_name("seed.md")
 _ORY_SECRETS = {"ORY_KRATOS_SECRET_DEFAULT": 43, "ORY_KRATOS_SECRET_COOKIE": 43,
                 "ORY_KRATOS_SECRET_PAGINATION": 43, "ORY_KRATOS_SECRET_CIPHER": 32,
@@ -77,7 +79,12 @@ def in_image(image: str, *words: str, step: str, options: tuple[str, ...] = (),
                   image, *words, step=step, env=env, log=log)
 
 
-def make_secrets(agent: Agent, image: str) -> dict[str, str]:
+def _ory(*, earlier: bool) -> tuple[str, ...]:
+    """The parts of Ory with a database and a login of their own."""
+    return ("kratos", *(EARLIER if earlier else ()), "hydra")
+
+
+def make_secrets(agent: Agent, image: str, *, earlier: bool) -> dict[str, str]:
     """Every inside secret of the agent, each made once and kept."""
     kept = secrets_of(agent)
     wanted = [f"{platform.upper()}_BRIDGE_{kind}" for platform in agent.platforms
@@ -95,8 +102,8 @@ def make_secrets(agent: Agent, image: str) -> dict[str, str]:
              for platform in agent.platforms}
     made |= {name: new_password() for name in (
         "NORA_BRIDGE_TOKEN", "NORA_OTP_SECRET", "NORA_FILES_PASSWORD", "OWNER_PASSWORD",
-        "NORA_ACCESS_READER_DB_PASSWORD", "ORY_KRATOS_DB_PASSWORD", "ORY_KETO_DB_PASSWORD",
-        "ORY_HYDRA_DB_PASSWORD")}
+        "NORA_ACCESS_READER_DB_PASSWORD",
+        *(f"ORY_{part.upper()}_DB_PASSWORD" for part in _ory(earlier=earlier)))}
     made |= {"NORA_BRIDGE_CORRELATION_KEY": secrets.token_hex(32), "NORA_FILES_USER": agent.bucket}
     database = agent.database
     given = {**made, **kept}
@@ -106,7 +113,7 @@ def make_secrets(agent: Agent, image: str) -> dict[str, str]:
                                      "NORA_ACCESS_READER_DB_PASSWORD", database),
         **{f"ORY_{part.upper()}_DSN": ("postgres", f"{database}_{part}",
                                        f"ORY_{part.upper()}_DB_PASSWORD", f"{database}_{part}")
-           for part in ("kratos", "keto", "hydra")}}
+           for part in _ory(earlier=earlier)}}
     for name, (scheme, login, password, on) in addresses.items():
         # Ory opens as many connections as it has work for, and its database lets in ten.
         end = "?sslmode=disable&max_conns=8&max_idle_conns=2" if scheme == "postgres" else ""
@@ -114,12 +121,12 @@ def make_secrets(agent: Agent, image: str) -> dict[str, str]:
     return keep_secrets(agent, **given)
 
 
-def login_passwords(kept: dict[str, str], agent: Agent) -> dict[str, str]:
+def login_passwords(kept: dict[str, str], agent: Agent, *, earlier: bool) -> dict[str, str]:
     database = agent.database
     return {owner(agent): kept["OWNER_PASSWORD"],
             reader(agent): kept["NORA_ACCESS_READER_DB_PASSWORD"],
             **{f"{database}_{part}": kept[f"ORY_{part.upper()}_DB_PASSWORD"]
-               for part in ("kratos", "keto", "hydra")}}
+               for part in _ory(earlier=earlier)}}
 
 
 #: Where a bridge keeps its platform's own session.
@@ -163,7 +170,7 @@ def make_master_key(agent: Agent, image: str) -> str:
     return found[1]
 
 
-def write_settings(agent: Agent, public_key: str, called: str) -> None:
+def write_settings(agent: Agent, public_key: str, called: str, *, earlier: bool) -> None:
     """Its settings that the host decides. Whoever sets it up gives the rest in the web app, and
     whoever runs the host may change this file, so it is written once."""
     for name, text in {"policy.toml": 'default = "deny"\n', "identity.toml": ""}.items():
@@ -173,7 +180,7 @@ def write_settings(agent: Agent, public_key: str, called: str) -> None:
         write_private(agent.folder / "seed.md", _SEED.read_text().replace("NAME", called))
     path = agent.folder / "config.toml"
     if not path.exists():
-        text = settings(agent, public_key, called)
+        text = settings(agent, public_key, called, earlier=earlier)
         if tomllib.loads(text)["engagement"]["trigger"]["text"] != called.lower():
             raise ValueError("the settings would not say what people call the agent")
         write_private(path, text)
@@ -231,7 +238,13 @@ host = "http://127.0.0.1:3100"
 """
 
 
-def settings(agent: Agent, public_key: str, called: str) -> str:
+_EARLIER_SETTINGS = """\
+keto_read_url = "http://keto:4466"
+keto_write_url = "http://keto:4467"
+"""
+
+
+def settings(agent: Agent, public_key: str, called: str, *, earlier: bool) -> str:
     """Only what has no default, or not this one. The release's own check says what is missing."""
     first = toml(agent.home.root / "config.toml").get("doctrine", {})
     language = in_toml(first.get("language_hint", "en"))
@@ -279,9 +292,7 @@ backend = "managed"
 deploy_ory = true
 kratos_admin_url = "http://kratos:4434"
 kratos_public_url = "http://kratos:4433"
-keto_read_url = "http://keto:4466"
-keto_write_url = "http://keto:4467"
-{issuer[1] if agent.secure else ''}
+{_EARLIER_SETTINGS if earlier else ''}{issuer[1] if agent.secure else ''}
 [api]
 private_host = "0.0.0.0"
 

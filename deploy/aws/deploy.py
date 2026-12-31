@@ -643,9 +643,7 @@ class Installation:
         if sign_in:
             address = self.address.partition("?")[0].partition("://")[2]
             env["DATABASE_URL"] = f"postgresql+asyncpg://{address}?sslmode=verify-full"
-            given += ["--region", self.region]
-            for name in ("kratos_admin_url", "keto_read_url", "keto_write_url"):
-                given += [f"--{name.replace('_', '-')}", sign_in[name]]
+            given += ["--region", self.region, "--kratos-admin-url", sign_in["kratos_admin_url"]]
         ran = self.in_her_environment(
             "scripts/managed_identity_handoff.py", *given, may_fail=True, **env)
         if ran.returncode and "different-import" in ran.stdout:
@@ -671,9 +669,7 @@ Left for you, once; deploy/aws/README.md says how:{record(page, outputs["CloudFr
 - The first admin and their first passkey, with these values:
   --region {self.region}
   --kratos-admin-url {sign_in['kratos_admin_url']}
-  --kratos-public-url {sign_in['kratos_public_url']}
-  --keto-read-url {sign_in['keto_read_url']}
-  --keto-write-url {sign_in['keto_write_url']}""")
+  --kratos-public-url {sign_in['kratos_public_url']}""")
 
     # --- Down.
 

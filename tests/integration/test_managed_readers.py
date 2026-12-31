@@ -123,8 +123,7 @@ async def managed(cfg, tmp_path) -> AsyncIterator[Managed]:
         url = str(server.make_url("")).rstrip("/")
         built = override_config(cfg, {
             "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
-                kratos_admin_url=url, kratos_public_url=url,
-                keto_read_url=url, keto_write_url=url)),
+                kratos_admin_url=url, kratos_public_url=url)),
             "compute.enabled": True, "subagent.enabled": True, "documents.enabled": True,
         })
         deps = await build_dependencies(built)

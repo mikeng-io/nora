@@ -20,13 +20,15 @@ from .record import Agent, Installation, RefusedError
 NORA_CONNECTIONS = 90
 ORY_CONNECTIONS = 10
 PER_AGENT = NORA_CONNECTIONS + 3 * ORY_CONNECTIONS
+#: `keto` only on an earlier release; its databases and logins stay after that.
 ORY = ("kratos", "keto", "hydra")
 #: Every process that has a login of its own (nora/infra/sql/process_logins.py, `PROCESSES`).
 PROCESSES = ("main", "door", "presence", "analytics", "signal_bridge", "discord_bridge",
              "whatsapp_bridge", "instagram_bridge", "telegram_bridge")
 #: What the migrations give rights to. The groups belong to the server and not to one database.
 GROUPS = ("nora_credential_door", "nora_credential_opener", "nora_process")
-#: What the bridges' access list may read of its agent (docker-compose.yml, `ory-provision`).
+#: What the bridges' access list may read of its agent (docker-compose.yml, `ory-provision`), of
+#: which only an earlier release's asks for `managed_authority_block`.
 _READABLE = ("managed_person", "managed_alias", "managed_identity_hold", "managed_account",
              "managed_identifier", "managed_authority_block", "access_statement")
 
@@ -163,7 +165,7 @@ class Postgres:
     def make(self, agent: Agent, passwords: dict[str, str]) -> None:
         """Make the agent's owner, its Ory logins and their databases, each only where it is not
         there. One that is there and is not this agent's stops it before anything is made."""
-        ory = [f"{agent.database}_{part}" for part in ORY]
+        ory = [name for part in ORY if (name := f"{agent.database}_{part}") in passwords]
         roles = [owner(agent), reader(agent), *ory]
         self._refuse_strangers(agent)
         agent.will_make(*(f"database {name}" for name in (agent.database, *ory)),
@@ -225,8 +227,11 @@ class Postgres:
 
     def let_the_reader_read(self, agent: Agent) -> None:
         """What the bridges' access list reads, once the migrations have made it."""
-        self.run("".join(f"GRANT SELECT ON public.{table} TO {quoted(reader(agent))};"
-                         for table in _READABLE), database=agent.database, step="let the list read")
+        self.run(f"""
+            SELECT format('GRANT SELECT ON public.%I TO %I', name, '{reader(agent)}')
+              FROM unnest(ARRAY[{', '.join(f"'{table}'" for table in _READABLE)}]) AS readable(name)
+             WHERE to_regclass('public.' || name) IS NOT NULL \\gexec
+        """, database=agent.database, step="let the list read")
 
     def mark_logins(self, agent: Agent) -> None:
         """Mark what the release's command made. It was told this agent's database, so a login of

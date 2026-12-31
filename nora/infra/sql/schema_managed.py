@@ -249,8 +249,8 @@ ACCESS_STATEMENT = sa.Table(
 
 MANAGED_AUTHORITY_BLOCK = sa.Table(
     "managed_authority_block", METADATA,
-    # A narrowing change blocks the whole subject (`subject_id` NULL for *anyone*)
-    # in the same transaction until a publish completes and clears it.
+    # Nothing here reads or writes it. It stays because the release that one may go back to starts
+    # only on a schema whose last migration it knows.
     sa.Column("subject_id", sa.Text, nullable=True),
     sa.Column("operation_id", sa.Text, nullable=False),
     sa.Column("created_at", sa.DateTime(timezone=True), nullable=False,

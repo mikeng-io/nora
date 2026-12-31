@@ -84,8 +84,6 @@ def _managed(session, tmp_path):
         managed=ManagedOryConfig(
             kratos_admin_url="http://127.0.0.1:4434",
             kratos_public_url="http://127.0.0.1:4433",
-            keto_read_url="http://127.0.0.1:4466",
-            keto_write_url="http://127.0.0.1:4467",
             kratos_admin_key_env="KRATOS_ADMIN_KEY",
         ),
         session=session,

@@ -33,11 +33,6 @@ KRATOS_IMAGE = image_for_ci(
     "@sha256:2a13bb8d362c7a7ae33bd7c0f5168aee46921f15c916a06346db91c06dc76643"
 )
 
-KETO_IMAGE = image_for_ci(
-    "oryd/keto:v26.2.0"
-    "@sha256:bfdb8b9e283aedbd9e1d005c44eb1bbefd2096b2cb5b5aa0b7360b6e39c178d2"
-)
-
 HYDRA_IMAGE = image_for_ci(
     "oryd/hydra:v26.2.0"
     "@sha256:ff67c7fb5f95074fa53374d41151713554960504b340cd3f95b09e65deaea2a9"
@@ -60,10 +55,6 @@ class _Service:
     listen: tuple[str, str]
 
 
-_KETO = _Service(
-    "keto", KETO_IMAGE, ("migrate", "up", "-c", "/etc/keto/keto.dev.yaml", "--yes"),
-    ("serve", "-c", "/etc/keto/keto.dev.yaml"), (4466, "/health/ready"), (4466, 4467),
-    ("SERVE_READ_HOST", "SERVE_WRITE_HOST"))
 _KRATOS = _Service(
     "kratos", KRATOS_IMAGE, ("migrate", "sql", "-e", "--yes"),
     ("serve", "--dev", "-c", "/etc/kratos/kratos.dev.yaml"), (4434, "/admin/health/ready"),
@@ -182,29 +173,18 @@ def _wait_ready(*services: _Running, deadline_seconds: float = 90.0) -> None:
 class _Ory:
     kratos_admin: str
     kratos_public: str
-    keto_read: str
-    keto_write: str
-    containers: tuple[str, str]
-    databases: tuple[str, str] = field(repr=False)
-
+    container: str
+    database: str = field(repr=False)
 
 @contextmanager
 def ory_stack(snapshot: Path | None = None) -> Iterator[_Ory]:
-    """Keto and Kratos, new or from what `snapshot_ory` kept in `snapshot`."""
-    kept = {} if snapshot is None else {
-        service.name: (snapshot / "configuration" / service.name, snapshot / f"{service.name}.dump")
-        for service in (_KETO, _KRATOS)}
-    configuration, archive = kept.get("keto", (None, None))
-    with _started(_KETO, configuration, archive=archive) as keto:
-        configuration, archive = kept.get("kratos", (None, None))
-        with _started(_KRATOS, configuration, archive=archive) as kratos:
-            _wait_ready(keto, kratos)
-            yield _Ory(
-                kratos_admin=kratos.url(4434), kratos_public=kratos.url(4433),
-                keto_read=keto.url(4466), keto_write=keto.url(4467),
-                containers=(keto.container, kratos.container),
-                databases=(keto.database, kratos.database),
-            )
+    """Kratos, new or from what `snapshot_ory` kept in `snapshot`."""
+    configuration, archive = (None, None) if snapshot is None else (
+        snapshot / "configuration" / "kratos", snapshot / "kratos.dump")
+    with _started(_KRATOS, configuration, archive=archive) as kratos:
+        _wait_ready(kratos)
+        yield _Ory(kratos_admin=kratos.url(4434), kratos_public=kratos.url(4433),
+                   container=kratos.container, database=kratos.database)
 
 
 @pytest.fixture
@@ -214,33 +194,12 @@ def ory() -> Iterator[_Ory]:
 
 
 def snapshot_ory(stack: _Ory, directory: Path) -> None:
-    """Stop the services, which stay stopped, and keep their configuration and databases."""
-    _docker("stop", *stack.containers)
-    for service, database in zip((_KETO, _KRATOS), stack.databases, strict=True):
-        shutil.copytree(ORY / service.name, directory / "configuration" / service.name)
-        archive = directory / f"{service.name}.dump"
-        archive.touch(mode=0o600)
-        pg_tool("dump", database, archive)
-
-
-@contextmanager
-def keto_service() -> Iterator[tuple[str, str]]:
-    """Keto alone, for what needs its tuples and no Kratos. Yields (read_url, write_url)."""
-    with _started(_KETO) as keto:
-        _wait_ready(keto)
-        yield keto.url(4466), keto.url(4467)
-
-
-@pytest.fixture
-def keto() -> Iterator[tuple[str, str]]:
-    with keto_service() as urls:
-        yield urls
-
-
-@pytest.fixture(scope="module")
-def keto_module() -> Iterator[tuple[str, str]]:
-    with keto_service() as urls:
-        yield urls
+    """Stop the service, which stays stopped, and keep its configuration and database."""
+    _docker("stop", stack.container)
+    shutil.copytree(ORY / "kratos", directory / "configuration" / "kratos")
+    archive = directory / "kratos.dump"
+    archive.touch(mode=0o600)
+    pg_tool("dump", stack.database, archive)
 
 
 @dataclass
