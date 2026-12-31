@@ -541,7 +541,7 @@ class AdmissionService:
                     return Refusal("unresolved_room", "trigger.value.room")
                 trigger = {**trigger, "value": event}
                 data = replace(data, trigger=trigger)
-            if elsewhere := names_another_chat(data, rows.get(changed_row(proposal)), context):
+            if elsewhere := names_another_chat(data, context):
                 return elsewhere
             proposal = replace(proposal, replacement=data) if isinstance(proposal, Revise) else data
         if not isinstance(proposal, CreateIntention) or not proposal.rooms:

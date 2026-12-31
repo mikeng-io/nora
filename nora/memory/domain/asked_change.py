@@ -86,13 +86,11 @@ def _rooms_in(value: object) -> Iterator[str]:
             yield from _rooms_in(inner)
 
 
-def names_another_chat(
-    data: ProposalFields, base: RowFacts | None, context: PassContext,
-) -> Refusal | None:
+def names_another_chat(data: ProposalFields, context: PassContext) -> Refusal | None:
     """A message planned in a portal room comes there alone, so a plan that names another chat
-    would promise what never happens. A matter of another room, changed from here, stays there."""
+    would promise what never happens. A matter changed from there is decided in its own room."""
     here = context.portal_room
-    if (here is None or context.occasion != "called" or from_elsewhere(base, context)
+    if (here is None or context.occasion != "called"
             or getattr(data, "delivery_mode", None) != "choose_moment"):
         return None
     for field in ("rooms", "content", "condition", "drop_when"):
