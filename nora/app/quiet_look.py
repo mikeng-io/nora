@@ -14,15 +14,22 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.domain.engagement import EngageDecision, EngagementRequest, QuietLook
 from nora.domain.models import NormalizedMessage
-from nora.infra.sql.quiet_spell import quiet_spell
+from nora.domain.ports import RecordStore
+from nora.infra.sql.quiet_looks import messages_with_looks
 from nora.policy import Policy
+
+#: How far back one spell is read. A longer talk is read by its newest lines.
+_LINES = 40
 
 
 class QuietLooks:
     """Wired only while the switch is on. `seconds`: how long a room is quiet before a look."""
 
-    def __init__(self, engine: AsyncEngine, policy: Policy, seconds: float) -> None:
-        self._engine, self._policy, self._quiet = engine, policy, timedelta(seconds=seconds)
+    def __init__(
+        self, engine: AsyncEngine, records: RecordStore, policy: Policy, seconds: float,
+    ) -> None:
+        self._engine, self._records, self._policy = engine, records, policy
+        self._quiet = timedelta(seconds=seconds)
 
     def owed(self, message: NormalizedMessage, decision: EngageDecision) -> datetime | None:
         """When a look at what was just said is due; None where Nora may not speak unasked."""
@@ -36,13 +43,28 @@ class QuietLooks:
             platform=message.platform, conversation_id=message.conversation_id)
 
     async def _words(self, work: Any, message: NormalizedMessage) -> tuple[str, ...] | None:
+        # What was said since the room was last quiet. None when the look's message is gone or no
+        # longer the last, or when a line there opened no look: Nora's words, or words to her.
         await self._policy.refresh()
         if not self._may_speak(message):
             return None
-        return await quiet_spell(
+        own: int = work.payload["message_row_id"]
+        recent = await self._records.recent(conversation_id=work.conversation_id, limit=_LINES)
+        # As they arrived, whatever a sender's clock says.
+        rows = sorted(recent, key=lambda row: row.id, reverse=True)
+        if not rows or rows[0].id != own:
+            return None
+        spell, gap_ms = [rows[0]], self._quiet.total_seconds() * 1000
+        for row in rows[1:]:
+            if spell[-1].ts - row.ts >= gap_ms:
+                break
+            spell.append(row)
+        looks = await messages_with_looks(
             self._engine, platform=work.platform, conversation_id=work.conversation_id,
-            row_id=work.payload["message_row_id"], work_id=work.id,
-            gap_ms=int(self._quiet.total_seconds() * 1000))
+            until=work.id)
+        if not {row.id for row in spell} <= looks:
+            return None
+        return tuple(row.body for row in reversed(spell) if row.body)
 
     async def take(self, work: Any, message: NormalizedMessage) -> QuietLook | None:
         """The look that is due, or None when its spell is over or was never one."""

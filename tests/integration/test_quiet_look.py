@@ -141,7 +141,7 @@ class Room:
 
 
 def _live(world: World, model: Echo, *, on: bool = True, **more: Any) -> Room:
-    looks = QuietLooks(world.engine, world.policy, QUIET) if on else None
+    looks = QuietLooks(world.engine, world.record_store(), world.policy, QUIET) if on else None
     nora = process(world, model, looks=looks, **more)
     if not on:
         nora.runner._live_platforms = None
