@@ -109,7 +109,8 @@ offline host command.
 - **Renewed by the MCP server, and only as an MCP grant.** It renews the kept grant when it runs out
   or is refused, one process at a time, and uses a token only once Nora's own contract document has
   shown that it is an MCP grant. A grant that cannot be renewed calls nothing, and the model is told
-  so. `nora mcp logout` ends it at the issuer before forgetting it.
+  so. `nora mcp logout` removes the registration at the issuer before forgetting it, and keeps it if
+  asking again could end it.
 - **Fail-closed on writes and per-kind opt-in.** Each operation kind declares whether an MCP
   client may be granted it; silence means no, enforced both at approval and at the door. An MCP
   grant that names no kinds is read-only, and it can never submit a kind that needs fresh proof.

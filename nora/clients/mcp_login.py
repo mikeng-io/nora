@@ -8,9 +8,11 @@ from __future__ import annotations
 import base64
 import contextlib
 import hashlib
+import ipaddress
 import queue
 import re
 import secrets
+import socket
 import socketserver
 import sys
 import threading
@@ -56,10 +58,12 @@ class SavedGrant:
         try:
             prove(self._server, token)
         except CallError as exc:
-            if exc.outcome != "not_signed_in" or refused is not None:
+            if exc.outcome == "not_signed_in" and refused is None:
+                return self(token)  # ended before it ran out: renewed once
+            if exc.outcome not in ("not_signed_in", "denied"):
                 raise
-            token = self._kept(token)  # ended before it ran out: renewed once
-            prove(self._server, token)
+            raise CallError(exc.outcome, f"{exc.why}; run 'nora mcp logout {self._server}', then "
+                                         f"'nora mcp login {self._server}'") from None
         self._proved = token
         return token
 
@@ -194,9 +198,11 @@ def _sign_in(
             "response_types": ["code"]}, timeout)
         if client is None:
             raise CallError("unavailable", f"{origin} did not register this client ({why})")
+        removable = bool(client["registration_access_token"]) and _may_be_asked(origin)(
+            str(client["registration_client_uri"]))
         kept = False
         try:
-            if not _may_be_asked(origin)(str(client["registration_client_uri"])):
+            if not removable:
                 raise CallError("unavailable", "the issuer gives no way to end the sign-in again")
             tokens = _approved(meta, client["client_id"], back, asked, open_browser, wait,
                                timeout, err)
@@ -208,7 +214,8 @@ def _sign_in(
             raise CallError("unavailable", "the sign-in could not be kept "
                                            f"({type(exc).__name__})") from None
         finally:
-            if not kept and unregister(client, timeout) not in (204, 404):
+            # An address that may not be asked is not asked to end it either.
+            if not kept and not (removable and unregister(client, timeout) in (204, 404)):
                 err.write("the unfinished sign-in could not be ended at the issuer; if you "
                           "approved it, end it from your devices in Nora\n")
     err.write(f"signed in to {origin} for outside models, kept as {kept_as!r}; "
@@ -223,14 +230,33 @@ def _may_be_asked(origin: str) -> Callable[[str], bool]:
     def may(url: str) -> bool:
         if any(char.isspace() or not char.isprintable() for char in url) or "#" in url:
             return False
+        if not url.isascii():  # a letter that is looked up as another one
+            return False
         try:
             parts = urllib.parse.urlsplit(url)
         except ValueError:
             return False
         return may_be_called(f"{parts.scheme}://{parts.netloc}") and (
-            not is_this_device(url) or is_this_device(origin))
+            is_this_device(origin) or not _leads_here(parts.netloc))
 
     return may
+
+
+def _leads_here(netloc: str) -> bool:
+    """Whether a host is this device in any way of writing it, or cannot be told from one."""
+    host = (urllib.parse.urlsplit(f"//{netloc}").hostname or "").rstrip(".")
+    if "%" in netloc or not host or host == "localhost" or host.endswith(".localhost"):
+        return True  # an escape is undone before the host is called
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        try:
+            address = ipaddress.ip_address(socket.inet_aton(host))  # `127.1`, `0x7f000001`
+        except OSError:
+            return False  # a name
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return address.is_loopback or address.is_unspecified
 
 
 def _issuer_of(origin: str, timeout: float) -> dict[str, Any]:

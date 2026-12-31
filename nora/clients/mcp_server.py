@@ -277,7 +277,10 @@ def run_mcp(
         if url is None:
             err.write(f"wrong use: no MCP sign-in is kept as {instance!r}\n")
             return EXIT_WRONG_USE
-    if url is None or not may_be_called(url):
+    if url is None:
+        err.write("wrong use: pass --url or --instance\n")
+        return EXIT_WRONG_USE
+    if not may_be_called(url):
         err.write(f"wrong use: {INVALID_ADDRESS}; it must be https, or http on this device\n")
         return EXIT_WRONG_USE
     operator = variables.get(_OPERATOR_TOKEN_ENV, "").strip()
@@ -310,9 +313,13 @@ def run_mcp(
 
 def mcp_command(args: argparse.Namespace) -> int:
     """`nora mcp`, `nora mcp login` and `nora mcp logout`, from their parsed arguments."""
+    if args.mcp_command and (args.url or args.instance or args.token_env):
+        sys.stderr.write(f"wrong use: options go after 'nora mcp {args.mcp_command}', which takes "
+                         "neither --url nor --token-env\n")
+        return EXIT_WRONG_USE
     if args.mcp_command == "login":
         return run_mcp_login(
-            server=args.server, instance=args.instance, name=args.name, kinds=args.kinds,
+            server=args.server, instance=args.keep_as, name=args.name, kinds=args.kinds,
             open_browser=webbrowser.open if args.browser else None)
     if args.mcp_command == "logout":
         return MCP_SIGN_INS.end(args.server)
@@ -343,7 +350,8 @@ def add_mcp_subcommand(
         "login", parents=[parent], allow_abbrev=False,
         help="let outside models call a Nora for you, approved in this device's browser")
     login.add_argument("server", help="the Nora's address, for example https://nora.example")
-    login.add_argument("--instance", default=None,
+    # A name of its own, or this default would overwrite an --instance given before `login`.
+    login.add_argument("--instance", default=None, dest="keep_as", metavar="INSTANCE",
                        help="the name to keep this sign-in under (default: the server's host)")
     login.add_argument("--name", default=CLIENT_NAME,
                        help="the client's name as you will see it in Nora (default %(default)s)")

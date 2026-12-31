@@ -8,6 +8,8 @@ import base64
 import hashlib
 import io
 import json
+import socket
+import ssl
 import stat
 import threading
 import time
@@ -15,6 +17,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -23,7 +26,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 import pytest
 
 from nora.__main__ import build_parser
-from nora.clients import CallError, Engine, run_mcp
+from nora.clients import CallError, Engine, mcp_command, run_mcp
 from nora.clients.login import COMMAND_LINE_SIGN_INS
 from nora.clients.mcp_login import (
     MCP_SIGN_INS,
@@ -32,6 +35,7 @@ from nora.clients.mcp_login import (
     challenge_of,
     run_mcp_login,
 )
+from tests.integration.tls import server_and_trust
 from tests.unit.test_mcp_server import _document, _request
 
 OPERATOR = "synthetic-operator-token-001"
@@ -53,8 +57,10 @@ class Issuer:
         self.lifetime: Any = 3600
         self.document = _document()
         self.metadata: dict[str, Any] = {}
+        self.registration: dict[str, Any] = {}
         self.renewal_status = 200
         self.bearers: list[str] = []
+        self.refuses_everybody = False
         self.changing = threading.Lock()
 
     def tokens(self) -> dict[str, Any]:
@@ -77,7 +83,8 @@ class Issuer:
             if path == "/register":
                 self.clients["c"] = json.loads(body)
                 return 201, {"client_id": "c", "registration_access_token": "removal-key",
-                             "registration_client_uri": f"{self.url}/register/c"}
+                             "registration_client_uri": f"{self.url}/register/c",
+                             **self.registration}
             if path == "/register/c":
                 known = self.clients.pop("c", None) is not None and bearer == "removal-key"
                 self.live, self.refresh = set(), ""
@@ -85,7 +92,7 @@ class Issuer:
             if path == "/token":
                 return self.token(dict(parse_qsl(body.decode())))
             self.bearers.append(bearer)
-            if bearer not in self.live:
+            if bearer not in self.live or self.refuses_everybody:
                 return 401, {"error": "unauthorized"}
             return 200, self.document if path == "/v1/contract" else {"outcome": "ok"}
 
@@ -119,8 +126,13 @@ class Issuer:
 def issuer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Issuer]:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
     monkeypatch.setenv("NORA_MCP_SIGN_IN_DIR", str(tmp_path / "mcp-sign-ins"))
-    issuer = Issuer()
+    with _served(Issuer()) as served:
+        yield served
 
+
+@contextmanager
+def _served(issuer: Issuer, host: str = "127.0.0.1", tls: ssl.SSLContext | None = None) -> (
+        Iterator[Issuer]):
     class Handler(BaseHTTPRequestHandler):
         def _answer(self) -> None:
             body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
@@ -138,13 +150,17 @@ def issuer(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Issuer]:
             pass
 
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-    issuer.url = f"http://127.0.0.1:{server.server_port}"
+    if tls is not None:
+        server.socket = tls.wrap_socket(server.socket, server_side=True)
+    issuer.url = f"{'https' if tls else 'http'}://{host}:{server.server_port}"
     thread = threading.Thread(target=server.serve_forever, args=(0.01,))
     thread.start()
-    yield issuer
-    server.shutdown()
-    thread.join()
-    server.server_close()
+    try:
+        yield issuer
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
 
 
 def _come_back(url: str, said: Any, *, path: str = "/callback") -> int:
@@ -333,11 +349,49 @@ def test_an_issuer_that_cannot_be_trusted_with_a_login_is_sent_nothing(
     ("https://nora.example", "https://auth.example/to ken", False),
     ("https://nora.example", "https://auth.example/token#x", False),
     ("https://nora.example", "javascript:alert(1)", False),
-    ("https://nora.example", "https://[/token", False)])
+    ("https://nora.example", "https://[/token", False),
+    ("https://nora.example", "https://93.184.216.34/token", True),
+    ("https://nora.example", "https://localhost.example/token", True),
+    *(("https://nora.example", f"https://{alias}/token", False) for alias in (
+        "localhost.", "LOCALHOST", "a.localhost", "127.0.0.2", "127.0.0.1.", "127.1", "2130706433",
+        "0x7f.1", "0.0.0.0", "[::]", "[::1]", "[::ffff:127.0.0.1]",
+        "%6cocalhost", "\uff11\uff12\uff17.0.0.1")),
+    # Without TLS only the plain names of this device are taken.
+    *(("http://127.0.0.1:1", f"http://{alias}/token", False) for alias in (
+        "localhost.", "127.0.0.2", "127.1", "0.0.0.0"))])
 def test_an_issuers_address_is_over_tls_and_leads_nobody_to_their_own_device(
     origin: str, url: str, may: bool,
 ) -> None:
     assert _may_be_asked(origin)(url) is may
+
+
+@pytest.mark.parametrize("named", [
+    "http://127.0.0.1:{port}/register/c", "http://127.1:{port}/register/c",
+    "http://plain.example:{port}/register/c"])
+def test_a_way_to_end_the_login_that_may_not_be_asked_is_sent_nothing_at_all(
+    issuer: Issuer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, named: str,
+) -> None:
+    serving, _ = server_and_trust(tmp_path, "nora.example")
+    monkeypatch.setenv("SSL_CERT_FILE", str(tmp_path / "server.pem"))
+    look_up = socket.getaddrinfo
+    monkeypatch.setattr(socket, "getaddrinfo", lambda host, *more, **named: look_up(
+        "127.0.0.1" if str(host).endswith(".example") else host, *more, **named))
+
+    def refuse(url: str) -> None:
+        state = remote.approve(url)["state"]
+        _come_back(url, {"error": "access_denied", "state": state})
+
+    with _served(Issuer(), "nora.example", serving) as remote:
+        # An address of its own is asked, so what is counted below could have come.
+        assert _login(remote, refuse)[0] == 5
+        assert remote.asked[-1] == "DELETE /register/c" and remote.clients == {}
+        remote.asked.clear()
+        remote.registration = {
+            "registration_client_uri": named.format(port=urlsplit(issuer.url).port)}
+        code, said = _login(remote, refuse)
+        assert code == 3 and "could not be ended" in said
+        assert issuer.asked == [] and remote.asked[-1] == "POST /register"
+        assert not MCP_SIGN_INS.file_for(remote.url).exists()
 
 
 @pytest.mark.parametrize("asked", [
@@ -377,8 +431,12 @@ def test_the_command_lines_sign_in_is_never_used_for_an_outside_model(
     if one_folder:
         monkeypatch.setenv("NORA_MCP_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
     before = COMMAND_LINE_SIGN_INS.file_for(issuer.url).read_bytes()
-    assert _serve(issuer)[0] == 4
-    assert _serve(issuer, url=None, instance="home")[0] == 2
+    operator = {"NORA_OPERATOR_TOKEN": OPERATOR}
+    issuer.live.add(OPERATOR)
+    assert _serve(issuer, environ=operator)[0] == 4
+    assert _serve(issuer, environ=operator, url=None, instance="home")[0] == 2
+    assert _serve(issuer, environ=operator, token_env="NORA_OPERATOR_TOKEN")[0] == 2  # noqa: S106
+    assert _serve(issuer, environ={**operator, "NORA_MCP_TOKEN": OPERATOR})[0] == 2
     with pytest.raises(CallError, match="nora mcp login"):
         SavedGrant(issuer.url)()
     assert MCP_SIGN_INS.end(issuer.url, stderr=io.StringIO()) == (2 if one_folder else 0)
@@ -489,11 +547,34 @@ def test_a_renewed_token_that_is_no_mcp_grant_any_more_calls_nothing(issuer: Iss
     grant = SavedGrant(issuer.url)
     grant()
     issuer.document = _opening_more()
-    with pytest.raises(CallError, match="no MCP grant"):
+    with pytest.raises(CallError, match=r"no MCP grant.*nora mcp logout.*nora mcp login"):
         grant("access-1")
     issuer.asked.clear()
     assert _outcome(_serve(issuer)[1]) == (True, "denied")
     assert set(issuer.asked) == {"GET /v1/contract"}
+
+
+def test_a_renewed_grant_that_nora_refuses_says_how_to_sign_in_again(issuer: Issuer) -> None:
+    assert _login(issuer)[0] == 0
+    issuer.refuses_everybody = True
+    with pytest.raises(CallError, match=r"refused; run 'nora mcp logout.*nora mcp login") as told:
+        SavedGrant(issuer.url)()
+    assert told.value.outcome == "not_signed_in"
+    assert issuer.asked.count("POST /token") == 2  # the login's, and one renewal
+
+
+@pytest.mark.parametrize("callers", [None, [], "mcp"])
+def test_a_contract_that_opens_nothing_to_an_mcp_client_proves_no_grant(
+    issuer: Issuer, callers: Any,
+) -> None:
+    issuer.document = {"openapi": "3.1.0", "paths": {}}
+    if callers is not None:
+        issuer.document["paths"]["/v1/files/widgets"] = {"get": {
+            "x-nora-kind": "list", "x-nora-name": "widgets",
+            **({"x-nora-callers": callers} if callers else {})}}
+    code, said = _login(issuer)
+    assert code == 5 and "MCP grant" in said
+    assert not MCP_SIGN_INS.file_for(issuer.url).exists() and issuer.clients == {}
 
 
 def test_a_grant_that_was_ended_calls_nothing_and_says_how_to_sign_in_again(
@@ -520,3 +601,27 @@ def test_the_command_takes_its_steps_and_no_token() -> None:
     assert parse(["mcp", "--instance", "home"]).mcp_command is None
     with pytest.raises(SystemExit):
         parse(["mcp", "--url", "https://nora.example", "--instance", "home"])
+
+
+@pytest.mark.parametrize("misplaced", [
+    ["--instance", "home"], ["--url", "https://nora.example"], ["--token-env", "GRANT"]])
+@pytest.mark.parametrize("step", ["login", "logout"])
+def test_an_option_before_the_step_is_refused_and_not_dropped(
+    issuer: Issuer, capsys: pytest.CaptureFixture[str], misplaced: list[str], step: str,
+) -> None:
+    args = build_parser().parse_args(["mcp", *misplaced, step, issuer.url])
+    assert mcp_command(args) == 2
+    assert f"options go after 'nora mcp {step}'" in capsys.readouterr().err
+    assert issuer.asked == []
+
+
+def test_a_server_must_be_named_and_a_login_keeps_its_own_instance(
+    issuer: Issuer, capsys: pytest.CaptureFixture[str],
+) -> None:
+    assert mcp_command(build_parser().parse_args(["mcp"])) == 2
+    assert "pass --url or --instance" in capsys.readouterr().err
+    assert _login(issuer, instance="home")[0] == 0
+    # The name that `login` was given reaches it: this one is taken.
+    assert mcp_command(build_parser().parse_args(
+        ["mcp", "login", "https://nora.example", "--instance", "home", "--no-browser"])) == 2
+    assert "'home' is the sign-in at" in capsys.readouterr().err
