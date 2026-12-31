@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from nora.domain.engagement import EngageDecision, EngagementRequest, QuietLook
 from nora.domain.models import NormalizedMessage
 from nora.domain.ports import RecordStore
-from nora.infra.sql.quiet_looks import messages_with_looks
+from nora.infra.sql.quiet_looks import message_on_its_way, messages_with_looks
 from nora.policy import Policy
 
 #: How far back one spell is read. A longer talk is read by its newest lines.
@@ -39,7 +39,8 @@ class QuietLooks:
         return datetime.now(UTC) + self._quiet
 
     def _may_speak(self, message: NormalizedMessage) -> bool:
-        return self._policy.proactive_allowed(
+        room = self._policy.conversation(message.platform, message.conversation_id)
+        return room is not None and room.ambient and self._policy.proactive_allowed(
             platform=message.platform, conversation_id=message.conversation_id)
 
     async def _words(self, work: Any, message: NormalizedMessage) -> tuple[str, ...] | None:
@@ -47,6 +48,10 @@ class QuietLooks:
         # longer the last, or when a line there opened no look: Nora's words, or words to her.
         await self._policy.refresh()
         if not self._may_speak(message):
+            return None
+        # Asked before the record is read, or a message written in between is in neither.
+        if await message_on_its_way(
+                self._engine, platform=work.platform, conversation_id=work.conversation_id):
             return None
         own: int = work.payload["message_row_id"]
         recent = await self._records.recent(conversation_id=work.conversation_id, limit=_LINES)

@@ -25,7 +25,7 @@ from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.reply_access import Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
-from nora.agent.surface import ToolSurface, turn_reach
+from nora.agent.surface import ToolSurface, quiet_look_tools, turn_reach
 from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
 from nora.domain.engagement import QUIET_LOOK, WENT_ON
@@ -561,7 +561,8 @@ class EngagementPipeline:
             again.permit.still_open = partial(look_stage.may_send, look, here)
         registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
         surface = registry.surface(
-            defer=self._defer_tools, occasion=occasion, grant=grant,
+            defer=self._defer_tools, occasion=occasion,
+            grant=grant if look is None else quiet_look_tools(),
             store=self._tool_store(msg), conversation_id=msg.conversation_id,
             conversation_type=msg.conversation_type, persons=self._access.persons_view(),
             deliverer=handle.deliverer, room=room, question=render_file_links(msg.body),

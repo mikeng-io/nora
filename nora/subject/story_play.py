@@ -221,7 +221,7 @@ class StoryPlayer:
 
     async def _require_whole(self, until: datetime) -> None:
         """By the database: all was played, all that was due is done, and nothing is later."""
-        await self._quiet.require_ended(until)
+        await self._quiet.require_ended(self._since, until)
         await require_as_played(self._engine, self._story, self._until_ms)
         if self._whereabouts is not None:
             await self._whereabouts.require_kept(

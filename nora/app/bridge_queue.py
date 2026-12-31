@@ -383,9 +383,13 @@ class WorkRunner:
             if work.platform == PORTAL and not await self._portal.ready(self, work):
                 return
             hold = await self._slots.try_acquire(key)
+            look = work.payload.get("occasion") == QUIET_LOOK
             if hold is None:
+                if not look:
+                    self._slots.make_way(key)
                 await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
+            hold.gives_way = look
             try:
                 await hold.run(self._held_turn(work, key))
             except HoldLost:

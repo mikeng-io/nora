@@ -13,6 +13,9 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.catalog.entries import NATIVE_TOOLS
+from nora.agent.catalog.groups import COMPUTER_TOOLS
+from nora.agent.surface import quiet_look_tools
 from nora.app.bridge_reader import record_intake_event
 from nora.app.quiet_look import QuietLooks
 from nora.domain.engagement import QUIET_LOOK, WENT_ON
@@ -101,8 +104,15 @@ class Room:
     at: int = MS
     looks: list[int] = field(default_factory=list)
 
-    async def say(self, text: str, *, who: str = PERSON, after: float = 5, **more: Any) -> None:
+    async def say(self, text: str, **more: Any) -> None:
         """Somebody says it, and all but a look that it opens is done."""
+        await self.accept(text, **more)
+        await self.work()
+
+    async def accept(
+        self, text: str, *, who: str = PERSON, after: float = 5, **more: Any,
+    ) -> None:
+        """Somebody says it: Nora has it, and nothing is done about it yet."""
         self.at += int(after * 1000)
         account = ACCOUNTS.get(who, who)
         source = canonical_source_key("signal", "generated", GROUP, "message", f"{self.at}")
@@ -115,7 +125,6 @@ class Room:
             sender_id=account, sender_name=who, sent_ms=self.at, received_ms=self.at,
             queued_ms=self.at, time_quality="upstream", message=message_to_dict(message),
             admission_rev=1))
-        await self.work()
 
     async def work(self) -> None:
         while (work := await self.nora.runner._claim_next()) is not None:
@@ -243,6 +252,26 @@ async def test_a_look_that_waits_ends_when_the_switch_or_the_permission_goes(wor
     assert model.invocations == 0
 
 
+async def test_no_look_waits_or_speaks_where_the_room_withdrew_ambient(world):
+    """Both permissions are asked as they are now: when it is taken, and before it sends."""
+    model = Looks("Unwanted")
+    room = _live(world, model)
+    looks = room.nora.runner._looks
+    await room.say("anybody there?")
+    looks._policy = _policy(world, ambient=False)
+    assert (await room.goes_quiet())[0]["result"]["admission"] == "no_quiet_spell"
+    assert model.invocations == 0
+
+    async def withdrawn():
+        looks._policy = _policy(world, ambient=False)
+
+    looks._policy = _policy(world)
+    model.meanwhile = withdrawn
+    await room.say("another day", after=QUIET + 1)
+    await room.goes_quiet()
+    assert model.invocations == 1 and room.nora.sink.sent == []
+
+
 async def test_no_look_when_nora_was_called_in_the_spell(world):
     model = Looks(prose="")
     room = _live(world, model)
@@ -303,6 +332,63 @@ async def test_a_message_that_arrives_during_the_look_ends_it_and_has_its_own(wo
     model.said = "Good"
     assert (await room.goes_quiet())[1]["result"]["disposition"] == "message_send"
 
+
+
+async def test_a_message_that_is_accepted_and_not_yet_written_counts_as_spoken(world):
+    room = _live(world, Looks())
+    model = room.nora.model
+
+    async def somebody_speaks():
+        model.meanwhile = None
+        await room.accept("found it already")
+
+    await room.say("where is my fixture?")
+    model.said, model.meanwhile = "With Other", somebody_speaks
+    (look, _) = await room.goes_quiet()
+    assert look["result"]["disposition"] == "silent" and room.nora.sink.sent == []
+
+    before = model.invocations
+    await room.accept("and my other one?")
+    looks = await room.goes_quiet()
+    assert looks[1]["result"]["admission"] == "no_quiet_spell" and model.invocations == before
+
+
+async def test_a_look_has_nothing_that_takes_words_of_the_room_outside(world):
+    model = Looks()
+    room = _live(world, model)
+    room.nora.runner._engagement._tool_registry._withheld = frozenset()  # as if all were wired
+    await room.say("is that pain a bad sign?")
+    await room.goes_quiet()
+    tools = model.shown[0]["tools"]
+    assert {"message_send", "transcript_search", "location_read"} <= tools
+    assert {"graph_search", "graph_read"} <= quiet_look_tools()
+    outside = {name for name, tool in NATIVE_TOOLS.items() if tool.outside}
+    assert not tools & (outside | COMPUTER_TOOLS), sorted(tools & (outside | COMPUTER_TOOLS))
+
+
+async def test_a_call_ends_a_look_that_runs_and_takes_its_room(world):
+    model = Looks("Unwanted", hold=asyncio.Event())
+    room = _live(world, model)
+    await room.say("where is my fixture?")
+    (look,) = await room.rows()
+    await due(world, look["id"])
+    running = asyncio.create_task(room.work())
+    try:
+        await asyncio.wait_for(model.entered.wait(), 30)
+        model.hold, model.said = None, "With Other"
+        await room.say("nora where is it?")
+        await asyncio.wait_for(running, 10)  # nobody let the look's model go
+    finally:
+        running.cancel()
+        await asyncio.gather(running, return_exceptions=True)
+    async with world.engine.connect() as conn:
+        [call] = await conn.scalars(sa.select(BRIDGE_WORK.c.id).where(
+            BRIDGE_WORK.c.kind == "turn", BRIDGE_WORK.c.id != look["id"]))
+    await due(world, call)
+    (ended,) = await room.goes_quiet()
+    assert (await turn_row(world, call))["result"]["disposition"] == "message_send"
+    assert [text for _, text in room.nora.sink.sent] == ["With Other"]
+    assert ended["result"]["admission"] == "no_quiet_spell" and model.invocations == 2
 
 
 async def _dies(world: World, work_id: int) -> None:

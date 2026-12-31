@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import datetime
+from datetime import UTC, datetime
 
 import pytest
 import sqlalchemy as sa
@@ -12,6 +12,7 @@ from evals.checkpoint import checkpoint_database
 from evals.outcome import ERROR, PASS
 from evals.runner_cli import _offline_reflection_stub
 from nora.app.bridge_queue import WorkRunner
+from nora.app.quiet_look import QuietLooks
 from nora.domain.engagement import QUIET_LOOK
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
@@ -138,3 +139,26 @@ async def test_a_part_that_ends_before_its_looks_have_is_an_error(
     with evidence_run(tmp_path):
         trial = await runner.run(lived)
     assert trial.verdict == ERROR and "looks at quiet rooms never ended" in str(trial.error)
+
+
+async def test_a_look_that_the_real_clock_opened_is_an_error(
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
+):
+    """The real two minutes pass while the story stands still, before its player has the look."""
+    owed, ask = QuietLooks.owed, QuietRooms.next
+
+    def over(self, *args):
+        return datetime.now(UTC) if owed(self, *args) is not None else None
+
+    async def late(self, before):
+        await asyncio.sleep(2)
+        return await ask(self, before)
+
+    monkeypatch.setattr(QuietLooks, "owed", over)
+    monkeypatch.setattr(QuietRooms, "next", late)
+    story, (lived, _) = _cases(tmp_path, events=_talk)
+    runner = _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
+                     example_config_path, **{"engagement.queue.look_when_quiet": True})
+    with evidence_run(tmp_path):
+        trial = await runner.run(lived)
+    assert trial.verdict == ERROR and "taken before their time" in str(trial.error)

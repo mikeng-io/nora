@@ -78,9 +78,16 @@ class QuietRooms:
                     return
                 await asyncio.sleep(0.05)
 
-    async def require_ended(self, until: datetime) -> None:
-        """By the database: no look of this part is left. One due later is the next part's."""
-        if self._on and (left := await self._open(until, _W.state.in_(WORK_UNFINISHED))):
+    async def require_ended(self, since: datetime, until: datetime) -> None:
+        """By the database: no look of this part is left, and none ran before its time in the
+        story. One due later is the next part's."""
+        if not self._on:
+            return
+        by_itself = await self._open(until, _W.generation > 0, _W.id.not_in(self._taken))
+        if early := [look for look in by_itself if look.at >= since]:
+            raise EvidenceError(f"story: {len(early)} looks at quiet rooms were taken before their "
+                                f"time, the first due {min(look.at for look in early).isoformat()}")
+        if left := await self._open(until, _W.state.in_(WORK_UNFINISHED)):
             raise EvidenceError(f"story: {len(left)} looks at quiet rooms never ended, the first "
                                 f"due {min(look.at for look in left).isoformat()}")
 

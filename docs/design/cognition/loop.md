@@ -159,9 +159,9 @@ pass's input**; everything after the input is the same run.
 
 - A proactive pass digests its intention: is it still wanted, what does the room look like now, and
   what should be done — deliver, act elsewhere, move its trigger with evidence, or stay silent.
-- A quiet look is the called pass with nobody calling: same model, instructions and reading. Like a proactive pass it
-  needs the room's proactive setting and holds only that pass's tools. A spell of talk has one, and none if
-  Nora was called or spoke in it. Whatever is said while it runs keeps its words back.
+- A quiet look is the called pass with nobody calling: same model, instructions and reading. It needs the room's ambient
+  and proactive settings, and holds a proactive pass's tools but those that reach outside. A spell of talk, read by its
+  newest 40 lines, has one, and none if Nora was called or spoke in it. What is said meanwhile keeps its words back; a call ends it.
 - Only the engagement loop composes deliveries, through the tag pipeline, the fire path or a live
   call. Deterministic notifications and public publication have their own admitted routes
   ([acts](acts.md)); every delivery passes the common guards, [speech](boundaries.md#egress) included.
