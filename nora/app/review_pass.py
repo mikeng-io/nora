@@ -48,7 +48,7 @@ from nora.policy import Policy
 
 log = logging.getLogger(__name__)
 REVIEW_RETRY_SECONDS = 300
-REVIEW_RETRY_MAX_SECONDS = 86_400
+REVIEW_RETRY_MAX_SECONDS = 30 * 86_400
 
 _BLOCKS: tuple[BlockDeclaration, ...] = (
     BlockDeclaration("due_for_review", 0, "Grade the due rows against later evidence."),

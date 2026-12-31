@@ -399,6 +399,17 @@ async def test_rows_left_ungraded_back_off_without_holding_up_new_ones(scenario)
     assert await grade_rows(scenario) == []
 
 
+async def test_a_guess_nothing_can_settle_is_asked_about_ever_more_rarely(scenario):
+    await guess(scenario)
+    model = WakeModel([])
+    review = _review(scenario, model)
+    silent_until, tick = NOW + timedelta(days=270), NOW
+    while tick <= silent_until:
+        await review(tick)
+        tick, _rule = await review.next_admission(UNIT, tick, silent_until)
+    assert 15 <= model.turn <= 25, "nine silent months cost a look a day, or none"
+
+
 @pytest.mark.parametrize("failure", ["unavailable", "nothing_due", "raises"])
 async def test_rows_whose_docket_cannot_be_built_wait_and_are_reviewed_later(
     scenario, monkeypatch, failure,
