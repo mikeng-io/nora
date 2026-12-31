@@ -1,0 +1,126 @@
+"""Adding a chat platform to an instance, and taking one away."""
+
+from __future__ import annotations
+
+from .credentials import GIVEN, account_key, fill_platform
+from .docker import Compose, Host, need_docker
+from .files import EnvFile, Instance
+from .lifecycle import profiles_of, say, take_up
+from .names import CAPABILITIES, PLATFORMS, PORTAL, HostError
+from .settings import Settings
+
+
+def ordered(profiles: set[str]) -> str:
+    """COMPOSE_PROFILES, always in one order; a word of somebody's own stays at the end."""
+    known = [name for name in (*PLATFORMS, PORTAL, *CAPABILITIES) if name in profiles]
+    return ",".join([*known, *sorted(profiles - set(known))])
+
+
+def next_step(platform: str, instance: Instance, env: EnvFile) -> str:
+    """What only a person can do for it."""
+    if platform == "telegram" and PORTAL in profiles_of(env):
+        return "telegram: give her its bot's token in the web app"
+    if name := GIVEN.get(platform):
+        what = ("the number of an account that is registered already" if platform == "signal"
+                else "its bot's token")
+        return (f"{platform}: put {what} in {instance.env_file} as {name}, "
+                f"and run: nora up{instance.named}")
+    if platform == "whatsapp":
+        project = env.get("COMPOSE_PROJECT_NAME")
+        # Out of Docker's logs: the code is as good as a password.
+        return (f"whatsapp: once she runs, link her with a QR code\n"
+                f"  cd {instance.folder} && docker compose stop whatsapp-bridge\n"
+                f"  docker run --rm -it --log-driver none "
+                f"-v {project}_whatsapp-session:/app/session \\\n"
+                f'    "$(docker compose config --images whatsapp-bridge | grep -m1 whatsapp)" '
+                f"node bridge.js --pair\n"
+                f"  docker compose up -d whatsapp-bridge")
+    return (f"{platform}: its bridge waits for a signed-in session, as "
+            "docs/operations/platforms.md of the repository says")
+
+
+def add(instance: Instance, host: Host, name: str) -> int:
+    _known(name)
+    env, settings = instance.opened().env(), Settings.read(instance.config)
+    kept = settings.get(f"platforms.{name}.account_key")
+    key = fill_platform(env, name, str(kept) if kept not in (None, "", "default") else "")
+    settings.add_platform(name, key)
+    env.set("COMPOSE_PROFILES", ordered({*profiles_of(env), name}))
+    env.write(instance.env_file)
+    settings.write(instance.config)
+    say(f"{name} is on.")
+    if not env.get(GIVEN.get(name, "")):
+        say(f"Next: {next_step(name, instance, env)}")
+    return _reconcile(instance, host)
+
+
+def remove(instance: Instance, host: Host, name: str) -> int:
+    """Its containers go. Its credentials and its volumes stay, so that it can come back."""
+    _known(name)
+    env, settings = instance.opened().env(), Settings.read(instance.config)
+    before = profiles_of(env)
+    if name not in before and not settings.platform_on(name):
+        say(f"{name} is off already.")
+        return 0
+    if name == "discord" and "voice" in before:
+        raise HostError("voice is on, and she hears and speaks in Discord's channels alone: take "
+                        f"`voice` out of COMPOSE_PROFILES in {instance.env_file} first")
+    after = {*before} - {name}
+    settings.remove_platform(name)
+    if not after & set(PLATFORMS):
+        settings.set("api.private_host", "127.0.0.1")
+    env.set("COMPOSE_PROFILES", ordered(after))
+    compose = Compose(host, instance)
+    alone = set(compose.of((name,))) - set(compose.of(tuple(after)))
+    env.write(instance.env_file)
+    settings.write(instance.config)
+    say(f"{name} is off. What its bridge kept stays in Docker's volumes.")
+    if alone and _runs(host, compose):
+        compose.do(f"Stopping {name}", "--profile", name, "rm", "--stop", "--force",
+                   *sorted(alone))
+    return _reconcile(instance, host)
+
+
+def _known(name: str) -> None:
+    if name not in PLATFORMS:
+        raise HostError(f"no such platform: {name}. There are {', '.join(PLATFORMS)}.")
+
+
+def _runs(host: Host, compose: Compose) -> bool:
+    need_docker(host)
+    return compose.running
+
+
+def _reconcile(instance: Instance, host: Host) -> int:
+    """Take the change up where she runs; else the next start does."""
+    compose = Compose(host, instance)
+    try:
+        runs = _runs(host, compose)
+    except HostError as exc:
+        raise HostError(f"the files are changed, and nothing else yet: {exc}\n"
+                        f"Then run: nora up{instance.named}") from None
+    if not runs:
+        say(f"She does not run now. Start her: nora up{instance.named}")
+        return 0
+    take_up(instance, host, compose, made=True)
+    return 0
+
+
+def mismatches(env: EnvFile, settings: Settings) -> list[str]:
+    """Where the containers that are chosen and what config.toml switches on do not agree."""
+    profiles, found = profiles_of(env), []
+    for name in PLATFORMS:
+        on = settings.platform_on(name)
+        if on and name not in profiles:
+            found.append(f"{name} is on in config.toml and not in COMPOSE_PROFILES, so Nora waits "
+                         "for a bridge that is not there")
+        if name in profiles and not on:
+            found.append(f"{name} is in COMPOSE_PROFILES and not on in config.toml, so its bridge "
+                         "runs and nobody listens to it")
+        if on and settings.get(f"platforms.{name}.account_key") != env.get(account_key(name)):
+            found.append(f"[platforms.{name}] account_key and {account_key(name)} differ, so "
+                         "Nora and its bridge do not know each other")
+    if (PORTAL in profiles) != (settings.get("api.public.enabled") is True):
+        found.append("the web app is on in only one of COMPOSE_PROFILES and [api.public] of "
+                     "config.toml")
+    return found

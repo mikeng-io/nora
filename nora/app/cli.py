@@ -42,6 +42,7 @@ from nora.clients import (
 from nora.config import Config, ConfigError, load
 from nora.domain.models import UnattributedRow
 from nora.domain.ports import ChannelDirectory
+from nora.host_cli import add_host_subcommands
 from nora.infra.life360 import Life360Client, Life360DiscoveryError
 from nora.infra.sql import (
     DatabaseRefusedError,
@@ -246,12 +247,13 @@ def _add_api_subcommands(
     subparsers: argparse._SubParsersAction[argparse.ArgumentParser],
     parent: argparse.ArgumentParser,
 ) -> None:
-    """Register Nora's API commands: `nora get`, `nora do`, `nora mcp`, sign-in and `nora auth`."""
+    """Register the API's commands, `nora auth`, and those that run her on this computer."""
     add_call_subcommands(
         subparsers, parent, private_url=PRIVATE_API_BASE_URL, get=cmd_get, do=cmd_do)
     add_sign_in_subcommands(subparsers, parent, login=cmd_login, logout=cmd_logout)
     add_mcp_subcommand(subparsers, parent, mcp=cmd_mcp)
     add_auth_subcommand(subparsers, parent, lambda args: _database_url(_config(args)))
+    add_host_subcommands(subparsers)
 
 
 def add_migrate_subcommand(

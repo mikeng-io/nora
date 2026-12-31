@@ -118,6 +118,8 @@ nora = [
     "documents/*.json",
     "documents/*.md",
     "skills/**/*.md",
+    # The Compose file that `nora init` writes, a copy of deploy/public/compose.yaml.
+    "host_cli/templates/*.yaml",
     "py.typed",
     # The build-time version stamp (DEC-79). Generated, gitignored, and absent
     # from a source checkout — declared here so a WHEEL built from a stamped
@@ -529,6 +531,12 @@ ignore_imports = ["nora.web.v1.* -> nora.domain.*"]
 name = "nora.clients imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
 type = "forbidden"
 source_modules = ["nora.clients"]
+forbidden_modules = ["nora.*", "aiohttp", "pydantic", "sqlalchemy"]
+
+[[tool.importlinter.contracts]]
+name = "nora.host_cli imports nothing of Nora nor aiohttp, pydantic or sqlalchemy"
+type = "forbidden"
+source_modules = ["nora.host_cli"]
 forbidden_modules = ["nora.*", "aiohttp", "pydantic", "sqlalchemy"]
 
 [dependency-groups]
