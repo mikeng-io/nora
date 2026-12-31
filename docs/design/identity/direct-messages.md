@@ -86,7 +86,7 @@ admitted account of that identity on every admitted platform shares the account 
 ## The portal room
 
 An identity holds a second direct room for what it says on Nora's own surface: the
-[portal](../web/chat.md) and the [command line](../api/callers.md#the-command-line). It
+[portal](../web/chat.md) and the [command line](../api/clients.md#the-command-line). It
 is a direct room in every rule above, held, sealed and admitted the same way, on the
 identity alone, with no account.
 

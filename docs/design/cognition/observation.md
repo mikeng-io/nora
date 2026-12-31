@@ -193,7 +193,7 @@ ends, so the next pass already has it.
   passes, because code wrote it from forms and they are among that room's people
   ([boundaries](boundaries.md#scope)). A direct room's deed is shown to its
   holder alone, a deed with no room to nobody, and none to an
-  [MCP client](../api/callers.md#mcp). Its handoff note, the items it folds and
+  [MCP client](../api/clients.md#mcp). Its handoff note, the items it folds and
   anything a model wrote are never shown.
 
 ## Stimuli

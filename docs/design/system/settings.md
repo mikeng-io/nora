@@ -58,8 +58,8 @@ in the chat. Her site accounts belong to a sandbox the operator runs and looks a
 ## A change
 
 - **It is an [operation](../api/conventions.md#operations)** of the [one management
-  boundary](../identity/access.md#one-management-boundary), with fresh proof, whether it is asked for on the page
-  or on the command line.
+  boundary](../identity/access.md#one-management-boundary), with fresh proof on the page or by the
+  operator on the private door.
 - **The running Nora carries it out**, for only her process has what a check needs: a change after which the next
   start would lack a credential is refused. The [public door](../api/callers.md#two-doors-one-api) holds none, so it
   records who asks for what, and she asks again whether they may. What she does not take within a moment is never

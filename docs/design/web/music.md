@@ -23,7 +23,7 @@ skip and pause from their own phones, and the one that plays is not touched agai
 |---|---|---|
 | **the group's music** | holds the list and decides what sounds now and next; held by Nora, one for a unit | make a sound |
 | **the playing device** | sounds the current song, says where it is, and does what it hears back | decide the order |
-| **a remote** | shows the music and asks for changes: any signed-in page of a person in the unit, or Nora when [a person asks her in a chat](#asked-for-in-a-chat) | sound anything |
+| **a remote** | shows the music and asks for changes: any signed-in page of a person in the unit, a granted [MCP client](../api/clients.md#mcp) for list changes alone, or Nora when [a person asks her in a chat](#asked-for-in-a-chat) | sound anything |
 | **[track source](../voice/music.md#sources-and-streams)** | finds songs and gives their sound | keep a library |
 
 Discord's [music](../voice/music.md) is a player of its own on a voice connection. The two share
