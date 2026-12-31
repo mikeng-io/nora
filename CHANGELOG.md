@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.127](https://github.com/mikeng-io/nora/compare/v8.0.126...v8.0.127) (2026-12-31)
+
+
+### Bug Fixes
+
+* **config:** unset zones and languages stay as they were, and readers use them ([8b190fd](https://github.com/mikeng-io/nora/commit/8b190fd9df87ae82fb4352f88835177b31b4f783))
+* **tools:** a summons asks its mobility store nothing to learn the zone ([e89f649](https://github.com/mikeng-io/nora/commit/e89f64985aeec0ee41fa23f0d033d0d884265c1c))
+
+
+### Changes
+
+* **config:** neutral public defaults, and the systemd installer is gone ([40b1bf7](https://github.com/mikeng-io/nora/commit/40b1bf70a27fcfac2693fb32770164449d7fe5d4))
+
 ## [8.0.126](https://github.com/mikeng-io/nora/compare/v8.0.125...v8.0.126) (2026-12-31)
 
 
