@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple, TypedDict
 from evals.approvals import _checkout_local
 from evals.case import Case
 from evals.checks import EMPTY_GRAPH_WINDOW
-from evals.outcome import ERROR, PASS, UNKNOWN
+from evals.outcome import ERROR, PASS, UNKNOWN, UNMEASURED
 from evals.plan import Plan, canonical_bytes, case_version
 from evals.receipt_integrity import receipt_content_id
 from evals.rollup import execution_error, unresolved_world_response
@@ -176,11 +176,15 @@ def wire_usage(events: Sequence[dict[str, Any]]) -> dict[str, int | None]:
     return out
 
 
+#: A story whose case expects nothing: it ran whole, and nobody has said if what came is right.
+PLAYED_NOT_JUDGED = "played, not judged"
+
+
 def unmeasured(reason: str | None) -> bool:
     """Exclude trials with no measurement from case statistics and comparisons."""
     return reason is not None and (
         reason.startswith("judge_unavailable:")
-        or reason in {MEDIA_INPUT_UNREACHABLE, EMPTY_GRAPH_WINDOW}
+        or reason in {MEDIA_INPUT_UNREACHABLE, EMPTY_GRAPH_WINDOW, PLAYED_NOT_JUDGED}
     )
 
 
@@ -200,7 +204,7 @@ def trial_axes(trial: Trial) -> tuple[str, str]:
         validity = UNKNOWN
     if trial.subject_identity_error is not None:
         return execution, ERROR
-    if trial.unmeasured is not None and validity == PASS:
+    if trial.unmeasured not in (None, PLAYED_NOT_JUDGED) and validity == PASS:
         validity = UNKNOWN
     return execution, validity
 
@@ -210,7 +214,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
     execution, validity = trial_axes(trial)
     row: dict[str, Any] = {
         "id": record.id, "corpus": record.corpus,
-        "execution": execution, "validity": validity, "behavior": trial.verdict,
+        "execution": execution, "validity": validity,
+        "behavior": UNMEASURED if trial.unmeasured == PLAYED_NOT_JUDGED else trial.verdict,
         "usage": {key: trial.usage.get(key) for key in USAGE},
         "subject_served_models": list(trial.subject_served_models),
     }
@@ -226,6 +231,8 @@ def _trial_row(record: RecordedTrial) -> dict[str, Any]:
         row["replays"] = list(trial.replays)
     if trial.checkpoint is not None:
         row["checkpoint"] = dict(trial.checkpoint)
+    if trial.phases is not None:
+        row["seconds"] = dict(trial.phases)
     declared = (
         NOT_REPLAYED_KINDS
         if record.case is not None and any(s.window is not None for s in record.case.stimuli)

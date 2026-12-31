@@ -7,13 +7,14 @@ from typing import cast
 from nora.agent.egress import scan_outside
 from nora.agent.eval_span import add_eval_event
 from nora.agent.reaction import render_recent
-from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED
+from nora.agent.reply_access import ACCESS_UNAVAILABLE, NOT_ALLOWED, NOT_OPEN
 from nora.agent.toolkit.results import (
     ACCESS_NOT_TOLD,
     HELD,
     MAY_HAVE_ARRIVED,
     NO_LONGER_ALLOWED,
     NOBODY_WAITS,
+    NOT_FOR_ALL_HERE,
     _record,
     _send_status,
     send_message_text,
@@ -407,6 +408,8 @@ _NOT_TAKEN = (
     "The message did not go out and nobody saw it. Its words are not the reason, so do not "
     "reword it. You may try once more with the same words."
 )
+#: Who it would answer, or who would hear it, keeps it back for the rest of the turn.
+_MAY_NOT = {NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE}
 #: What kept a message back when no guard judged its words.
 _NOT_SENT = {
     "send_failed": _NOT_TAKEN,
@@ -420,15 +423,17 @@ _NOT_SENT = {
 def _text_result(status: str, outcome: str) -> dict:
     if status == "sent":
         return {"status": "ok"}
-    if status == "refused" and outcome == NOT_ALLOWED:
-        return {"status": "refused", "note": NO_LONGER_ALLOWED}
+    if status == "refused" and (note := _MAY_NOT.get(outcome)):
+        return {"status": "refused", "note": note}
     if status == "refused" and (note := _NOT_SENT.get(outcome)):
         return {"status": "unavailable", "note": note}
     return {
         "status": status,
         "note": {
             HELD: "The message was held. Do not resend it.",
-            "refused": "A guard blocked the message. Do not repeat the same text.",
+            # The same words whatever was hit, so that a refusal tells nothing of it.
+            "refused": "A guard blocked the message. Answer only with shareable facts already "
+                       "stated in this room, or ask a neutral question without giving the reason.",
             "unavailable": "This pass cannot deliver a reply.",
         }[status],
     }

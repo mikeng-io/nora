@@ -34,7 +34,7 @@ from nora.memory.wire import graph_clock
 from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.testing.fakes import FakeAdapter
-from tests.fakes import HeldLoopTime
+from tests.fakes import ANYBODY, HeldLoopTime
 from tests.infra.test_cognitive_graph_admission import PASS
 from tests.infra.test_cognitive_graph_admission import engine as engine
 from tests.infra.test_compute_job_ownership import _job
@@ -296,6 +296,7 @@ async def test_a_finished_jobs_result_is_delivered_when_the_job_ends(engine, hel
         return bool(spoken)
 
     poller = ComputeJobPoller(
+        sending=ANYBODY,
         policy=permissive_policy(), store=store, backends={"subagent": worker}, speak=speak,
         slots=ConversationSlots(maxlen=1, spawn=asyncio.ensure_future), metrics=Metrics(),
         tick_seconds=10, clock=lambda: AT, nudges=nudges)

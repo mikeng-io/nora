@@ -89,9 +89,9 @@ async def test_an_outage_is_never_no_references(
 ) -> None:
     sha = await world.post("dinner", "ada")
     await world.learn("cy", sha)
-    world.registry.down = True
+    world.bindings.choices_down = True
     assert (await world.references())["outcome"] == "unavailable"
-    world.registry.down = False
+    world.bindings.choices_down = False
     assert len(_items(await world.references())) == 1
     world.recognition = False
     await world.door()

@@ -3,7 +3,6 @@
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -49,7 +48,7 @@ T1 = datetime(2026, 8, 4, tzinfo=UTC)
 T2 = T1 + timedelta(seconds=1)
 LATER = T1 + timedelta(milliseconds=1)
 BEFORE_MS = int(T1.timestamp() * 1000)
-STIMULUS = envelope(SimpleNamespace(_account_key="generated-account"), ROOM[1], BEFORE_MS + 1)
+STIMULUS = envelope("generated-account", ROOM[1], BEFORE_MS + 1)
 
 
 async def _message(conn: AsyncConnection, at: datetime, text: str) -> int:

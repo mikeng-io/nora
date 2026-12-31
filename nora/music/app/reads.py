@@ -1,7 +1,7 @@
 """Reads of a group's music for a person: the list, the songs played, finding one, one song with
-its loudness, the sound of a song on their list, and a song's picture. Each asks whether the
-person is in the unit; to anyone else there is no such list, song, sound or picture. No read
-fetches a sound.
+its loudness, the sound of a song on their list, and a song's picture. What a group listens to is
+its unit's, so each asks whether the person may know what is the unit's; to anyone else there is
+no such list, song, sound or picture. No read fetches a sound.
 """
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ from nora.domain.api import (
 )
 from nora.domain.blobs import CheckedBlob, CheckedBlobs, HeldBlob
 from nora.music.domain.model import FOUND_MAX, LONGEST_SECONDS, Held, Sound, StoredSong
-from nora.music.domain.ports import MemberUnits, MusicStore, PersonNames, SongSource
+from nora.music.domain.ports import MusicStore, OpensUnit, PersonNames, SongSource
 from nora.music.domain.rules import GroupMusic
 
 log = logging.getLogger("nora.music.reads")
@@ -64,12 +64,12 @@ class MusicReads:
     """Answers a person's reads of their units' music."""
 
     def __init__(
-        self, *, store: MusicStore, member_units: MemberUnits, names: PersonNames,
+        self, *, store: MusicStore, opens: OpensUnit, names: PersonNames,
         source: SongSource | None = None, blobs: CheckedBlobs | None = None,
         clock: Callable[[], datetime] = _now,
     ) -> None:
         self._store = store
-        self._member_units = member_units
+        self._opens = opens
         self._names = names
         self._source = source
         self._blobs = blobs
@@ -96,7 +96,7 @@ class MusicReads:
         """The unit's one list: an empty one when nothing was ever played there."""
 
         async def _work() -> Read[Page[ListView]]:
-            if unit not in await self._member_units(viewer):
+            if not await self._opens(viewer, unit):
                 return self._read(None)
             held = await self._store.held(unit) or Held(GroupMusic())
             m = held.music
@@ -121,7 +121,7 @@ class MusicReads:
             return self._read(None)
 
         async def _work() -> Read[Page[SongView]]:
-            if unit not in await self._member_units(viewer):
+            if not await self._opens(viewer, unit):
                 return self._read(None)
             songs = await self._store.history(unit, after=after, limit=limit + 1)
             shown = songs[:limit]
@@ -140,7 +140,7 @@ class MusicReads:
 
         async def _work() -> Read[SongView]:
             song = await self._store.song(song_id)
-            if song is None or song.unit not in await self._member_units(viewer):
+            if song is None or not await self._opens(viewer, song.unit):
                 return self._read(None)
             added = song.last_added_by
             names = await self._names(frozenset((added,) if added else ()))
@@ -153,14 +153,14 @@ class MusicReads:
         An empty answer does not prove there is nothing, so it is never complete."""
 
         async def _work() -> Read[Page[SongView]]:
-            if unit not in await self._member_units(viewer):
+            if not await self._opens(viewer, unit):
                 return self._read(None)
             if self._source is None:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
             found = [t for t in await self._source.find(words, FOUND_MAX * 2)
                      if 0 < t.seconds <= LONGEST_SECONDS][:FOUND_MAX]
             # The source took its time: whoever left the unit meanwhile is told nothing.
-            if unit not in await self._member_units(viewer):
+            if not await self._opens(viewer, unit):
                 return self._read(None)
             songs = await self._store.remember(unit, found)
             items = tuple(SongView(s, {}) for s in songs)
@@ -174,11 +174,11 @@ class MusicReads:
 
         async def _work() -> Read[CheckedBlob]:
             song = await self._store.song(song_id)
-            if song is None or song.unit not in await self._member_units(viewer):
+            if song is None or not await self._opens(viewer, song.unit):
                 return self._read(None)
             data = await self._source.picture(song.locator) if self._source else None
             # Asked again before the bytes go: the source took its time.
-            if song.unit not in await self._member_units(viewer):
+            if not await self._opens(viewer, song.unit):
                 return self._read(None)
             if data is None:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
@@ -191,7 +191,7 @@ class MusicReads:
 
         async def _work() -> Read[CheckedBlob]:
             song = await self._store.song(key)
-            if song is None or song.unit not in await self._member_units(viewer):
+            if song is None or not await self._opens(viewer, song.unit):
                 return self._read(None)
             held = await self._store.held(song.unit)
             m = held.music if held else GroupMusic()
@@ -205,7 +205,7 @@ class MusicReads:
             if blob is None or blob.sha256 != sound.sha256:
                 return self._read(None, outcome=ReadOutcome.UNAVAILABLE)
             # Asked again before the bytes go: the slow check above may outlast membership.
-            if song.unit not in await self._member_units(viewer):
+            if not await self._opens(viewer, song.unit):
                 return self._read(None)
             return self._read(blob)
 

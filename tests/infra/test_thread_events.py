@@ -17,6 +17,7 @@ import sqlalchemy as sa
 from nora.agent.egress import LeakGuard
 from nora.doctrine.loader import Doctrine
 from nora.domain.api import InvalidCursorError, ReadOutcome
+from nora.domain.clearance import Clearance
 from nora.domain.managed import room_scope_id
 from nora.domain.models import PersonRef
 from nora.domain.presence import SavedPlace
@@ -78,9 +79,10 @@ async def scenario(clean_pg_url: str) -> AsyncIterator[Scenario]:
     engine = serve_every_unit(create_sql_engine(clean_pg_url))
     rooms = tuple(
         Conversation("signal", frozenset({key}), persons, primary_id=key, unit=UNIT, location=True)
-        for key, persons in ((ROOM, frozenset({A, B})), (DM_A, frozenset({A})))
+        for key, persons in ((ROOM, frozenset({A, B})),)
     )
-    policy = Policy(rooms, _by_id={("signal", room.primary_id): room for room in rooms})
+    policy = Policy(rooms, _primary=UNIT,
+                    _by_id={("signal", room.primary_id): room for room in rooms})
     persons = Persons(
         {A: PersonRef(A, "A"), B: PersonRef(B, "B")}, {("signal", DM_A): A},
         life360=tuple(Life360Membership(p, f"member-{p}", CIRCLE) for p in (A, B)))
@@ -144,6 +146,7 @@ async def _forget_homes(scenario: Scenario) -> None:
 
 def _threads(
     scenario: Scenario, *sharing: str, broken: bool = False, members: tuple[str, ...] = (A, B),
+    located: bool = True,
 ) -> Any:
     """The threads' read, where `sharing` share the circle now and `members` are of the unit."""
 
@@ -152,8 +155,10 @@ def _threads(
             raise RuntimeError("circles unread")
         return {CIRCLE: frozenset(sharing)}
 
-    async def _rooms(_viewer: str) -> frozenset[tuple[str, str]]:
-        return frozenset({("signal", ROOM)})
+    async def _pages(viewer: str, _unit: str | None = None) -> dict[str, Clearance]:
+        return {UNIT: Clearance(
+            frozenset(), frozenset({ROOM, f"signal:{ROOM}"}), unit=viewer in members,
+            located=(frozenset({A, B}) & frozenset(sharing),) if located else (), oneself=viewer)}
 
     async def _rosters(scopes: Any) -> dict[Any, tuple[Any, ...]]:
         assert [scope.id for scope in scopes] == [room_scope_id("signal", ROOM)]
@@ -170,7 +175,7 @@ def _threads(
         return None
 
     return _reads(_Graph(scenario), bindings=_Bindings(), place_ids=told_place_ids(door_places(
-        scenario.engine, positions=SimpleNamespace(), named_rooms=_rooms, current_circles=_circles,
+        scenario.engine, positions=SimpleNamespace(), clearances=_pages, current_circles=_circles,
         bindings=SimpleNamespace(
             rosters_of=_rosters, standings_of=_Bindings().standings_of,
             canonical_person=_same, person=_nobody),  # type: ignore[arg-type]
@@ -205,16 +210,18 @@ async def test_a_thread_says_a_day_without_an_hour_and_who_asked(world, scenario
     assert await _coming(reads, since=ends) == []
 
 
-async def test_a_saved_place_is_told_only_to_who_shares_its_circle_now(world, scenario):
+async def test_a_place_of_a_circle_is_told_in_a_room_with_location_on(world, scenario):
     said = await world.message("msg-where", "Harbour Lane, the twin, or the pier?")
     key = await world.intention(ROOM, citations=[said], event={
         "since": SOON.isoformat(), "places": ["harbour lane", "Twin", "The pier"]})
     reads = _threads(scenario, A)
     # Two saved places are called Twin, so the name says neither.
-    assert [(p.id, p.name) for p in (await _event(reads, A, key)).places] == [
-        (place_handle(CIRCLE, "p1"), "harbour lane"), (None, "Twin"), (None, "The pier")]
+    for viewer in (A, B):  # As Nora says it to either of them.
+        assert [(p.id, p.name) for p in (await _event(reads, viewer, key)).places] == [
+            (place_handle(CIRCLE, "p1"), "harbour lane"), (None, "Twin"), (None, "The pier")]
     unknown = [(None, "harbour lane"), (None, "Twin"), (None, "The pier")]
-    assert [(p.id, p.name) for p in (await _event(reads, B, key)).places] == unknown
+    off = _threads(scenario, A, located=False)
+    assert [(p.id, p.name) for p in (await _event(off, B, key)).places] == unknown
     unread = _threads(scenario, A, broken=True)
     assert [(p.id, p.name) for p in (await _event(unread, A, key)).places] == unknown
 

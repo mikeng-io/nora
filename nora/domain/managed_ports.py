@@ -236,6 +236,17 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
         """
         ...
 
+    async def social_choices(self, person_ids: Collection[str]) -> dict[str, bool]:
+        """Whether social accounts are read, as recorded under each of exactly these ids. An id
+        that is not in the answer has none, which is unknown and never a yes."""
+        ...
+
+    async def set_social(
+        self, person_ids: Collection[str], *, reading: bool, set_by: str,
+    ) -> None:
+        """Record the holder's choice under each of these ids, all or none; a failure raises."""
+        ...
+
     async def memberships_for(
         self, person_id: str
     ) -> tuple[ManagedMembership, ...]:
@@ -406,9 +417,7 @@ class IdentityRegistry(Protocol):
     async def identity_traits(
         self, *, external_id: str
     ) -> tuple[Outcome, dict[str, Any] | None]:
-        """Read retained traits even for inactive identities. Missing or malformed preferences
-        cannot establish defaults.
-        """
+        """Read retained traits even for inactive identities."""
         ...
 
     async def set_state(
@@ -422,11 +431,6 @@ class IdentityRegistry(Protocol):
         """Patch only display_name to preserve credentials and unrelated traits. Distinguish
         absence from inability to confirm the write.
         """
-        ...
-
-    async def set_social(self, *, external_id: str, enabled: bool) -> Outcome:
-        """Patch only the holder's choice about their social accounts being read, retired
-        identities included, and confirm it."""
         ...
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:

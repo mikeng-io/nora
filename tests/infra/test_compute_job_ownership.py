@@ -32,6 +32,7 @@ from nora.infra.sql.migrations_runner import alembic_config, sync_url_for
 from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.testing import FakeBlobStore, FakeComputeBackend, FakeMediaObjectStore
+from tests.fakes import ANYBODY
 
 NOW = datetime(2026, 12, 22, 12, 0, tzinfo=UTC)
 LOST_PENDING = "swept at boot: lost track of this job across a restart"
@@ -108,6 +109,7 @@ def _poller(store, backend, spoken: list, blobs=None, durable=frozenset()) -> Co
         return "sent"
 
     return ComputeJobPoller(
+        sending=ANYBODY,
         policy=permissive_policy(), store=store, speak=speak, durable_kinds=durable,
         backends={"subagent": backend, **dict.fromkeys(durable, backend)},
         slots=ConversationSlots(maxlen=16, spawn=lambda coro: None), metrics=Metrics(),

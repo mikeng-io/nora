@@ -9,8 +9,9 @@ from datetime import date, datetime
 from typing import Literal, Protocol
 
 from nora.domain.clearance import Clearance
-from nora.domain.lineage import LiveRoom, RenderRoom
+from nora.domain.lineage import Lineage, LiveRoom, RenderRoom
 from nora.memory.domain.events import EventPlace, PartOfDay
+from nora.memory.domain.exchanges import MAX_EXCHANGE_TEXT_BYTES
 from nora.memory.domain.graph import ClaimPart, Kind, PointerKind
 from nora.memory.domain.registration import AGGREGATE_FAMILIES, ITEM_SOURCES, SEARCHABLE_SOURCES
 
@@ -94,6 +95,8 @@ class RetrievalBounds:
     since: datetime
     until: datetime
     ceiling: datetime | None = None
+    #: How much of a pass's tool call is shown.
+    call_bytes: int = MAX_EXCHANGE_TEXT_BYTES
 
     def __post_init__(self) -> None:
         if self.depth < 0 or self.fan_out < 1 or self.rows < 1:
@@ -189,6 +192,8 @@ class RetrievedReference:
     withheld: bool = False
     exposure: str = "internal"
     source_rooms: frozenset[str] = frozenset()
+    #: As `RetrievedRow.made_from`.
+    made_from: Lineage | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +246,8 @@ class RetrievedRow:
     #: Of a settled plan, for a reflection alone: what was sent and what followed, each sentence
     #: with the message it tells.
     came_of: tuple[tuple[str | None, str], ...] = ()
+    #: The sources of what is made from it, as `note_sources` takes them.
+    made_from: Lineage | None = None
 
     def shown_ids(self) -> tuple[str, ...]:
         own = (self.graph_id,) if self.unavailable is None else ()

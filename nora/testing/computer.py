@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any
@@ -26,6 +26,7 @@ from nora.domain.computer_exports import (
     SharedPage,
     normalise_export,
 )
+from nora.domain.computer_rooms import task_rooms, work_rooms
 from nora.domain.computer_sessions import (
     EXPIRED,
     OPEN,
@@ -36,6 +37,7 @@ from nora.domain.computer_sessions import (
 from nora.domain.computer_tasks import TERMINAL, ComputerTask
 from nora.domain.computer_vms import ScopedEndpoint
 from nora.domain.documents import normalize_query
+from nora.domain.lineage import room_key
 from nora.domain.ports import (
     JobResult,
     JobStatus,
@@ -124,14 +126,20 @@ class FakeComputeJobStore:
         self._held.clear()
 
     async def room_jobs(
-        self, *, platform: str, conversation_id: str, kind: str, limit: int,
+        self, *, rooms: Collection[str], kind: str, since: datetime, limit: int,
+        after: ComputeJob | None = None,
     ) -> list[ComputeJob]:
+        def place(j: ComputeJob) -> tuple[datetime, str]:
+            return j.created_at, str(j.id)
+
         rows = [
             j for j in self._jobs.values()
-            if (j.platform, j.conversation_id, j.kind) == (platform, conversation_id, kind)
+            if j.kind == kind and room_key(j.platform, j.conversation_id) in rooms
+            and (j.state in (ComputeJobState.PENDING, ComputeJobState.FIRING)
+                 or (j.completed_at or j.created_at) >= since)
+            and (after is None or place(j) < place(after))
         ]
-        rows.sort(key=lambda j: (j.created_at, str(j.id)), reverse=True)
-        return rows[:limit]
+        return sorted(rows, key=place, reverse=True)[:limit]
 
     async def kind_since(self, *, kind: str, since: Any) -> list[ComputeJob]:
         floor = ensure_utc_job(since, field="since")
@@ -311,6 +319,11 @@ class FakeComputerExportStore:
                      if e.destination == "chat" and e.id == export_id), None)
 
 
+def _from_rooms(row: ComputerEvent | ComputerSession, rooms: Collection[str]) -> bool:
+    named = work_rooms(row.platform, row.conversation_id, row.actor)
+    return bool(named) and set(named) <= set(rooms)
+
+
 class FakeComputerEventStore:
     """Keep operation and phase unique. Failed start recording blocks execution, while failed finish
     recording still requires an answer."""
@@ -344,16 +357,22 @@ class FakeComputerEventStore:
         """The `finished` rows, in order: what a test asserts outcomes on."""
         return [e for e in self.events if e.phase == "finished"]
 
-    async def for_scope(self, *, scope: str, since: datetime, limit: int) -> list[ComputerEvent]:
-        scopes = {scope}
-        if self._sessions is not None:
-            scopes.update(s.scope for s in self._sessions.sessions.values()
-                          if s.workspace_scope == scope)
-        rows = [e for e in self.events if e.scope in scopes and e.created_at >= since]
+    def _on(self, scopes: Collection[str]) -> list[ComputerEvent]:
+        moved = {s.scope for s in self._sessions.sessions.values()
+                 if s.workspace_scope in scopes} if self._sessions is not None else set()
+        return [e for e in self.events if e.scope in moved or e.scope in scopes]
+
+    async def for_scope(
+        self, *, scopes: Collection[str], rooms: Collection[str], since: datetime, limit: int,
+    ) -> list[ComputerEvent]:
+        rows = [e for e in self._on(scopes) if e.created_at >= since
+                and _from_rooms(e, rooms)]
         return sorted(rows, key=lambda e: e.created_at, reverse=True)[:limit]
 
-    async def for_session(self, *, session_id: UUID, limit: int) -> list[ComputerEvent]:
-        rows = [e for e in self.events if e.session_id == session_id]
+    async def for_session(
+        self, *, session_id: UUID, rooms: Collection[str], limit: int,
+    ) -> list[ComputerEvent]:
+        rows = [e for e in self.events if e.session_id == session_id and _from_rooms(e, rooms)]
         rows.sort(key=lambda e: e.created_at, reverse=True)
         return rows[:limit]
 
@@ -371,11 +390,12 @@ class FakeComputerEventStore:
 
 
 class FakeComputerSessionStore:
-    """Allow one open session per scope. Expire by comparing last activity and preserve history. A
+    """Allow one open session per room. Expire by comparing last activity and preserve history. A
     simulated outage raises on every call."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, tasks: FakeComputerTaskStore | None = None) -> None:
         self.sessions: dict[UUID, ComputerSession] = {}
+        self._tasks = tasks
         self.fail = False
 
     def _check(self) -> None:
@@ -391,7 +411,8 @@ class FakeComputerSessionStore:
         for sid, s in sorted(self.sessions.items(),
                              key=lambda item: (item[1].last_activity_at, item[0].int),
                              reverse=True):
-            if s.workspace_scope == scope and s.status == OPEN:
+            if (s.workspace_scope, s.platform, s.conversation_id, s.status) == (
+                    scope, platform, conversation_id, OPEN):
                 touched = replace(s, updated_at=max(s.updated_at, now),
                                   last_activity_at=max(s.last_activity_at, now))
                 self.sessions[sid] = touched
@@ -412,14 +433,25 @@ class FakeComputerSessionStore:
                       key=lambda s: s.last_activity_at)
         return rows[:limit]
 
-    async def for_scope(self, *, scope: str, limit: int) -> list[ComputerSession]:
+    async def for_scope(
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
+    ) -> list[ComputerSession]:
         self._check()
         rows = sorted(
             (s for s in self.sessions.values()
-             if s.workspace_scope == scope),
+             if s.workspace_scope in scopes and _from_rooms(s, rooms)),
             key=lambda s: s.last_activity_at, reverse=True,
         )
         return rows[:limit]
+
+    async def used_beside(self, *, scope: str, rooms: Collection[str]) -> bool:
+        self._check()
+        asked = [task_rooms(t.origin)
+                 for t in (self._tasks.rows.values() if self._tasks is not None else ())
+                 if t.scope == scope and t.kind != "maintenance"]
+        return any(not named or not set(named) <= set(rooms) for named in asked) or any(
+            f"{s.platform}:{s.conversation_id}" not in rooms for s in self.sessions.values()
+            if s.workspace_scope == scope)
 
     async def note_resources(
         self, session_id: UUID, *, tmux: Sequence[str], now: datetime,
@@ -591,6 +623,13 @@ class FakeComputerTaskStore:
         return [t for t in sorted(self.rows.values(), key=lambda t: (t.created_at, str(t.id)))
                 if t.scope == scope and t.status in ("queued", "running")][:limit]
 
+    async def open_in_rooms(
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
+    ) -> list[ComputerTask]:
+        return [t for t in sorted(self.rows.values(), key=lambda t: t.created_at)
+                if t.scope in scopes and t.status in ("queued", "running")
+                and task_rooms(t.origin) and set(task_rooms(t.origin)) <= set(rooms)][:limit]
+
     async def open_scopes(self, *, limit: int) -> list[str]:
         return sorted({t.scope for t in self.rows.values()
                        if t.status in ("queued", "running")})[:limit]
@@ -650,12 +689,24 @@ class FakeBrowserTabStore:
         rows.sort(key=lambda t: t.last_activity_at, reverse=True)
         return rows[:limit]
 
+    async def for_rooms(
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
+    ) -> list[BrowserTab]:
+        rows = [t for t in self.rows.values()
+                if t.scope in scopes and t.rooms and set(t.rooms) <= set(rooms)]
+        rows.sort(key=lambda t: t.last_activity_at, reverse=True)
+        return rows[:limit]
+
+    async def for_task(self, scope: str, task_id: UUID) -> list[BrowserTab]:
+        return [t for t in self.rows.values() if t.scope == scope and t.task_id == task_id]
+
     async def open_for_scope(self, scope: str, *, instance: str) -> list[BrowserTab]:
         return [t for t in self.rows.values()
                 if t.scope == scope and t.instance == instance and t.status == "open"]
 
     async def touch(self, tab_id: UUID, *, now: datetime,
-                    url: str = "", title: str = "", segment_id: UUID | None = None) -> None:
+                    url: str = "", title: str = "", segment_id: UUID | None = None,
+                    rooms: Sequence[str] | None = None) -> None:
         tab = self.rows.get(tab_id)
         if tab is None or tab.status != "open":
             return
@@ -663,7 +714,8 @@ class FakeBrowserTabStore:
             tab, last_activity_at=now,
             last_url=url or tab.last_url, last_title=title or tab.last_title,
             detail={**dict(tab.detail), **({"segment_id": str(segment_id)}
-                                         if segment_id is not None else {})}))
+                                         if segment_id is not None else {}),
+                    **({"rooms": list(rooms)} if rooms is not None else {})}))
 
     async def set_status(self, tab_id: UUID, *, status: str, now: datetime,
                          reason: str = "") -> None:

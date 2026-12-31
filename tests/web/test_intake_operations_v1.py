@@ -15,6 +15,8 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.domain.access_contract import (
     Action,
@@ -28,6 +30,7 @@ from nora.domain.access_contract import (
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.authentication import PersonSession, SessionProof
 from nora.domain.identity import Identifier
+from nora.domain.lineage import RoomFacts
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -43,6 +46,7 @@ from nora.infra.sql.schema import MEMORY_OPERATION
 from nora.memory.adapters.api import UNIT_MAX_LENGTH
 from nora.memory.adapters.intake_api import StopThreadOperation
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
+from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import memory_intake, subject_claims, thread_stops
 from nora.obs.metrics import Metrics
@@ -78,8 +82,19 @@ VIEW_A = (
     Statement(Identity("alice"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
     Statement(Identity("bob"), Action.VIEW, ADDR_A, Effect.ALLOW, authored()),
 )
-#: Direct rooms and who holds each: the claims read refuses one drawn from another's.
-DIRECT_ROOMS = {("signal", "dm-bob"): "bob", ("signal", "dm-alice"): "alice"}
+#: The rooms as the policy lists them; who may view each is what the statements say.
+ROOMS = tuple(RoomFacts("signal", frozenset({key}), unit, None, primary_id=key)
+              for key, unit in ((ROOM_A[1], _UNIT), (ROOM_OTHER[1], "other-unit")))
+
+
+def claims_reader(
+    engine: Any, *, bindings: Any, authority: Any, topology: Any,
+) -> SqlSubjectClaims:
+    """The claims read over the people and statements of a test's own services, where nobody is
+    linked to anybody Nora knew of before."""
+    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
+    access.acquaintance_links = nobody_is_linked
+    return subject_claims(engine, access, LineagePolicy(rooms=ROOMS, _access=access))
 
 
 class _RevokeOnSecondAsk(FakeGrantStore):
@@ -101,19 +116,6 @@ class _RevokeOnSecondAsk(FakeGrantStore):
                 assert out.status is OutcomeStatus.COMPLETE
                 assert (await self.authority.publish()).status is OutcomeStatus.COMPLETE
         return await super().ask(questions, registry)
-
-
-class _DirectRooms:
-    """The identity view's answer to who holds a direct room, where each person has the one id and
-    nobody is linked."""
-
-    acquaintance_links = staticmethod(nobody_is_linked)
-
-    async def direct_holder(self, platform: str, address: str) -> str | None:
-        return DIRECT_ROOMS.get((platform, address))
-
-    async def identity_ids(self, person: str) -> tuple[str, ...]:
-        return (person,)
 
 
 class Interleave:
@@ -207,7 +209,7 @@ async def make_world(
     for claim_id in ("claim-1", "claim-2"):
         await make_claim(engine, claim_id)
     await make_claim(engine, "claim-bob", about=("bob",))
-    reader = subject_claims(engine, access=_DirectRooms())  # type: ignore[arg-type]
+    reader = claims_reader(engine, bindings=bindings, authority=authority, topology=topology)
     claims = Interleave(reader)
     intake = memory_intake(engine, _registration(also=("alice", "bob")))
     common = {"bindings": bindings, "sessions": sessions, "topology": topology,

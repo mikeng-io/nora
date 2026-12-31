@@ -151,8 +151,8 @@ async def test_an_owned_create_recovers_under_a_new_service_and_stays_single(
     ada = await store.person("ada")
     assert ada is not None and ada.kratos_identity_id == created["id"]
     assert set(identities) == {"ada", "listed_only", "miles"}
-    assert identities["miles"]["traits"] == {
-        "display_name": "Miles", "social": False}
+    assert identities["miles"]["traits"] == {"display_name": "Miles"}
+    assert await store.social_choices(("miles",)) == {"miles": False}
     replay = await resumed.apply(identity_path, policy_path)
     assert replay.status is OutcomeStatus.COMPLETE
     assert set(identities) == {"ada", "listed_only", "miles"}
@@ -208,11 +208,7 @@ async def test_resume_refuses_a_collision_without_this_imports_marker(
     ("ada", lambda record: record.pop("metadata_admin", None)),
     ("ada", lambda record: record["traits"].update(
         {"display_name": "Generated Other"})),
-    ("miles", lambda record: record["traits"].update({"social": True})),
-    ("miles", lambda record: record["traits"].pop("social", None)),
-    ("miles", lambda record: record["traits"].update({"social": "false"})),
-], ids=["id-mismatch", "state-inactive", "marker-dropped", "name-drift",
-        "social-flipped", "social-missing", "social-nonboolean"])
+], ids=["id-mismatch", "state-inactive", "marker-dropped", "name-drift"])
 async def test_readback_fails_closed_when_the_owned_record_drifted(
     tmp_path, target, mutate,
 ):

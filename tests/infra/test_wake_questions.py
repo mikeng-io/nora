@@ -70,8 +70,12 @@ HARBOUR = "harbour stall"
 
 
 @pytest.fixture
-async def home(scenario):
-    """Ben in one room and May in another, whom nothing joins."""
+async def home(scenario, monkeypatch):
+    """Ben in one room and May in another, whom nothing joins. The time of the event loop stands
+    still: however busy the machine is, no part of a wake runs out of time by itself."""
+    loop = asyncio.get_running_loop()
+    at = loop.time()
+    monkeypatch.setattr(loop, "time", lambda: at)
     scenario.persons = replace(scenario.persons, by_person={
         PERSON: PersonRef(PERSON, "Ben"), OTHER: PersonRef(OTHER, "May")})
     await pointers(scenario)

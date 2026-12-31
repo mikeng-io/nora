@@ -21,6 +21,7 @@ from nora.agent.room import Room
 from nora.agent.tool_deps import (
     ComputerDeps,
     MediaDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
 )
@@ -33,15 +34,17 @@ from nora.domain.computer import BrowseOutcome, computer_unit_scope
 from nora.infra.computer.browser import ActionPolicy, Element, Snapshot
 from nora.infra.computer.manager import TabUnavailable
 from nora.obs.metrics import Metrics
-from nora.persons import load_persons
+from nora.persons import Persons, load_persons
 from nora.policy import Conversation, Policy
 from nora.testing import (
     FakeBlobStore,
     FakeBrowserRunner,
     FakeComputerEventStore,
     FakeComputerTaskStore,
+    FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import room_lineage
 from tests.fakes import limits_end_once
 
 ALIAS = "configured-flash"
@@ -50,10 +53,20 @@ ROOM = "generated-room"
 UNIT = "generated-unit"
 
 
-def registry_for(browser, manager, admission, *, unit=UNIT):
+#: The one account in each room here.
+ACCOUNT = "+85290000101"
+
+
+def roster_of(*rooms):
+    return FakeRosterSource(groups={room: (frozenset({ACCOUNT}),) for room in rooms})
+
+
+def registry_for(browser, manager, admission, *, unit=UNIT, room=ROOM):
     return ToolRegistry(
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
+            memory=MemoryDeps(lineage=room_lineage(
+                Persons({}, {}), room, people=("generated",), unit=unit)),
             computer=ComputerDeps(
                 computer=FakeSandboxRuntime(),
                 computer_events=FakeComputerEventStore(),
@@ -68,12 +81,14 @@ def registry_for(browser, manager, admission, *, unit=UNIT):
 
 def bindings_for(tmp_path):
     path = tmp_path / "identity.toml"
-    path.write_text('[persons.generated]\nfirst_name="Generated"\n')
+    path.write_text('[persons.generated]\nfirst_name="Generated"\n'
+                    f'[[persons.generated.signal]]\nphone = "{ACCOUNT}"\n')
     persons = load_persons(path)
     return {
         "store": None, "conversation_id": ROOM, "conversation_type": "group", "persons": persons,
         "deliverer": None, "metrics": Metrics(),
-        "room": Room(platform="signal", conversation_id=ROOM, persons=persons, roster_source=None),
+        "room": Room(platform="signal", conversation_id=ROOM, persons=persons,
+                     roster_source=roster_of(ROOM)),
     }
 
 
@@ -124,6 +139,9 @@ class Manager:
     def __init__(self, page):
         self.page = page
         self.opened = 0
+
+    async def tab_rooms(self, scope, task_id):
+        return ()
 
     @asynccontextmanager
     async def acquire(self, scope, owner, *, must_exist=False):

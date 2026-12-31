@@ -4,7 +4,7 @@ subject: Nora removes Redis and hands bridge events over through intake and disp
 owns: []
 ---
 
-# 0056 · Remove Redis and use PostgreSQL and intake
+# 0057 · Remove Redis and use PostgreSQL and intake
 
 - **Status:** accepted (operator, 2026-12-30)
 - **Date:** 2026-12-30

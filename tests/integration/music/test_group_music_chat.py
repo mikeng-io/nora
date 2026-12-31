@@ -50,15 +50,21 @@ def chat(world: World, acts: Acts) -> GroupMusicInChat:
 
     store = world.store()
     return GroupMusicInChat(
-        reads=MusicReads(store=store, member_units=world.member_units, names=_names,
-                         source=world.source),
+        reads=lambda opens: MusicReads(
+            store=store, opens=opens, names=_names, source=world.source),
         operations=MusicOperations(store=store, member_units=world.member_units),
         member_units=world.member_units, canonical_person=_canonical,
         effects=acts)  # type: ignore[arg-type]
 
 
-def by(person: str, unit: str | None = UNIT) -> MusicAsker:
-    return MusicAsker(person_id=person, platform="signal", conversation_id="g1", unit=unit)
+def by(person: str, unit: str | None = UNIT, *, told: bool = True) -> MusicAsker:
+    """`told`: whether whoever is in the chat may know what is the unit's."""
+
+    async def _opens(_unit: str) -> bool:
+        return told
+
+    return MusicAsker(person_id=person, platform="signal", conversation_id="g1", unit=unit,
+                      opens=_opens)
 
 
 async def _held(world: World, unit: str = UNIT) -> Any:
@@ -236,15 +242,38 @@ async def test_only_people_of_the_group_hear_about_or_change_its_music(
 ) -> None:
     await _ask_for(chat, world, "mei", 1)
     before, kept, searched = await _held(world), len(acts.kept), world.source.asked
-    outsider = by("ravi")
-    for answer in (
-        await chat.play(asker=outsider, query_or_url="x"), await chat.skip(asker=outsider),
-        await chat.top(asker=outsider, position=1), await chat.stop(asker=outsider),
-        await chat.resume(asker=outsider), await chat.status(asker=outsider),
-    ):
-        assert (answer.status, answer.title, answer.upcoming) == ("unavailable", None, ())
-        assert "Only people of this group" in answer.note
+    for outsider in (by("ravi", told=False), by("ravi")):
+        for answer in (
+            await chat.play(asker=outsider, query_or_url="x"), await chat.skip(asker=outsider),
+            await chat.top(asker=outsider, position=1), await chat.stop(asker=outsider),
+            await chat.resume(asker=outsider),
+        ):
+            assert (answer.status, answer.title, answer.upcoming) == ("unavailable", None, ())
+            assert "Only people of this group" in answer.note
+    heard = await chat.status(asker=by("ravi", told=False))
+    assert (heard.status, heard.title, heard.upcoming) == ("unavailable", None, ())
     assert (await _held(world), len(acts.kept), world.source.asked) == (before, kept, searched)
+
+
+async def test_a_change_where_the_list_is_closed_says_what_was_done_and_nothing_of_the_list(
+    world: World, chat: GroupMusicInChat, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    for n in range(1, 4):
+        await _ask_for(chat, world, "theo", n)
+    mei = by("mei", told=False)
+    link = await chat.play(asker=mei, query_or_url="https://www.youtube.com/playlist?list=PL1")
+    assert (link.title, link.queued) == ("Song 3", False) and "2 songs were added" in link.note
+    changed = [await chat.stop(asker=mei), await chat.resume(asker=mei),
+               await chat.top(asker=mei, position=2), await chat.skip(asker=mei)]
+    assert [(a.status, a.title, a.upcoming) for a in changed] == [("ok", None, ())] * 4
+    music = await _held(world)
+    assert [s.found.title for s in (music.now.song, *music.next)] == [
+        "Song 3", "Song 2", "Song 3", "Song 90"]
+    monkeypatch.setattr("nora.music.app.operations.NEXT_MAX", 1)
+    for full in (await chat.play(asker=mei, query_or_url="x"),
+                 await chat.top(asker=mei, position=50)):
+        assert full.title is None and "Nothing was changed" in full.note
+    assert (await chat.status(asker=mei)).status == "unavailable"
 
 
 async def test_a_chat_without_a_unit_stands_for_the_only_one_and_never_for_one_of_several(

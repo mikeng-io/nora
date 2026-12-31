@@ -12,10 +12,12 @@ from datetime import datetime
 from typing import Any
 
 from nora.access import IdentityAccess
+from nora.agent.clearance import Readers
 from nora.agent.clock import local_now
 from nora.agent.lineage import (
     LineagePolicy,
 )
+from nora.agent.room import Room
 from nora.domain.asked_about import (
     AboutNamesPartlyReadError,
     AboutReads,
@@ -23,10 +25,11 @@ from nora.domain.asked_about import (
     AskedAbout,
     read_about,
 )
+from nora.domain.clearance import Clearance
 from nora.domain.computer_context import ComputerView
 from nora.domain.documents_context import DocumentsView
 from nora.domain.identity import sender_handle
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, RenderRoom
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.media_join import MediaJoin
@@ -146,6 +149,7 @@ class TranscriptInjection:
         self._ai_peer = ai_peer
         self._display_name = display_name
         self._policy = policy
+        self._persons = persons
         # Join media objects because stored bodies contain placeholders. None keeps the stored text.
         self._media_join = media_join
         # WHERE SHE IS: the room, the unit's other rooms with live transport
@@ -233,13 +237,36 @@ class TranscriptInjection:
                 start = min(start, parent)
         return rows[start:]
 
+    async def _clearance(
+        self, msg: NormalizedMessage, stage: str,
+    ) -> tuple[RenderRoom, Clearance] | None:
+        """The place, and what whoever is here now may be shown; None where nobody can tell."""
+        if self._lineage is None:
+            return None
+        try:
+            live = (await Room(
+                platform=msg.platform, conversation_id=msg.conversation_id,
+                roster_source=self._rosters.get(msg.platform), persons=self._persons,
+                access=self._access, self_ids=self._self_ids,
+            ).scope()).live()
+            return await Readers(self._access, self._lineage).clearance_for(
+                msg.platform, msg.conversation_id, live)
+        except Exception as error:  # noqa: BLE001 — the type alone: a message can name a person
+            log.warning("%s: who may know of it was not read (%s)", stage, type(error).__name__)
+            self._metrics.inc("nora_errors_total", stage=stage, platform=msg.platform)
+            return None
+
     async def _computer(self, msg: NormalizedMessage) -> ComputerView | None:
-        """Return None without a reader or an applicable room computer."""
+        """Her computer work that whoever is here now may know of; None without any."""
         if self._computer_reader is None:
             return None
+        if (found := await self._clearance(msg, "computer_context")) is None:
+            return None
+        place, clearance = found
         return await traced_read("computer", "read", self._computer_reader.read(
             platform=msg.platform, conversation_id=msg.conversation_id,
-            conversation_type=msg.conversation_type,
+            conversation_type=msg.conversation_type, clearance=clearance,
+            unit=place.room.unit if place.room is not None else "",
         ))
 
     async def _documents(
@@ -256,12 +283,14 @@ class TranscriptInjection:
     async def _subagents(
         self, msg: NormalizedMessage, ref: PersonRef | None,
     ) -> SubagentsView | None:
-        """Scope job document titles to the tagger and omit absent or unreadable jobs."""
+        """The room's jobs that whoever is here now may know of; None without any."""
         if self._subagents_reader is None:
+            return None
+        if (found := await self._clearance(msg, "subagents_context")) is None:
             return None
         return await traced_read("subagents", "read", self._subagents_reader.read(
             platform=msg.platform, conversation_id=msg.conversation_id,
-            person_id=ref.person_id if ref is not None else None,
+            person_id=ref.person_id if ref is not None else None, clearance=found[1],
         ))
 
     async def _presence(self, msg: NormalizedMessage) -> Presence | None:

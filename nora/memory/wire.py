@@ -141,9 +141,9 @@ from nora.policy import Policy
 
 
 def subject_claims(
-    engine: AsyncEngine, access: IdentityAccess | None = None,
+    engine: AsyncEngine, access: IdentityAccess, lineage: LineagePolicy,
 ) -> SqlSubjectClaims:
-    return SqlSubjectClaims(engine, access=access)
+    return SqlSubjectClaims(engine, access, lineage)
 
 
 def tell_acquaintances(engine: AsyncEngine, access: IdentityAccess) -> None:

@@ -36,6 +36,7 @@ from nora.memory.app.act_scope import (
     resolve_graph_handle,
     seed_pass_shown,
 )
+from nora.memory.app.pass_sources import note_beside
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.admission_proposals import PassContext
 from nora.memory.domain.pass_declarations import declaration
@@ -56,6 +57,8 @@ from nora.memory.domain.retrieval import (
 )
 
 MAX_MEMORY_RESULT_CHARS = 4000
+#: For a pass that has no such limit: above every answer seen, the longest with 23.8 kB.
+_SAFE_RESULT_CHARS = 64 * 1024
 
 
 class GraphReadTools:
@@ -148,7 +151,8 @@ class GraphReadTools:
             selected, payload = _read_page(
                 result, now=now, room=here, dm_rooms=held.dm_rooms, shown=shown,
                 start=start, end=end, search=search, subject_note=subject_note, kind=anchors.kind,
-                cap=occasion in ("wake", "review"),
+                limit=MAX_MEMORY_RESULT_CHARS if occasion in ("wake", "review")
+                else _SAFE_RESULT_CHARS,
             )
             if scan_identifiers(payload["rows"], content_checks=content_checks) is not None:
                 return {"status": "unavailable", "note": "The graph read contains protected data."}
@@ -330,7 +334,7 @@ _NOT_FOUND_IS_NOT_NEVER = (
 def _read_page(
     result: RetrievalResult, *, now: datetime, room: RoomFacts, dm_rooms: Set[str],
     shown: Set[str] | None, start: datetime, end: datetime,
-    search: bool, subject_note: str, kind: SearchKind | None, cap: bool,
+    search: bool, subject_note: str, kind: SearchKind | None, limit: int,
 ) -> tuple[tuple[RetrievedRow, ...], dict]:
     def render(count: int) -> dict:
         selected = result.rows[:count]
@@ -347,8 +351,8 @@ def _read_page(
 
     count = len(result.rows)
     payload = render(count)
-    if cap and not _fits(payload):
-        count, payload = _bounded_rows(count, render)
+    if not _fits(payload, limit):
+        count, payload = _bounded_rows(count, render, limit)
     return result.rows[:count], payload
 
 
@@ -427,18 +431,20 @@ def _read_payload(
     return _memory_result(payload) if selected else payload
 
 
-def _fits(payload: dict) -> bool:
+def _fits(payload: dict, limit: int) -> bool:
     # Strands serializes tool dicts with ensure_ascii=False.
-    return len(json.dumps(payload, ensure_ascii=False)) <= MAX_MEMORY_RESULT_CHARS
+    return len(json.dumps(payload, ensure_ascii=False)) <= limit
 
 
-def _bounded_rows(count: int, render: Callable[[int], dict]) -> tuple[int, dict]:
+def _bounded_rows(
+    count: int, render: Callable[[int], dict], limit: int,
+) -> tuple[int, dict]:
     kept, payload = 0, render(0)
     high = count - 1
     while kept < high:
         count = (kept + high + 1) // 2
         candidate = render(count)
-        if _fits(candidate):
+        if _fits(candidate, limit):
             kept, payload = count, candidate
         else:
             high = count - 1
@@ -493,6 +499,7 @@ def _make_graph_search(deps):
             kind: Restrict the result to a graph row kind or episode family.
             text: Literal message text to find.
         """
+        note_beside()  # Each row shown says its own.
         if (kind is not None and kind not in SEARCH_KINDS) or (sender is not None and person):
             _record_room(metrics, "graph_search", "unavailable", reason="bad_filter")
             return {"status": "unavailable", "note": "Use a graph kind and one person filter."}
@@ -538,6 +545,7 @@ def _make_graph_read(deps):
             id: A graph ID shown on a row or citation. Message numbers are only for replies.
             depth: Maximum hops from the requested row.
         """
+        note_beside()  # Each row shown says its own.
         if graph is None or (room is None and (scope is None or not scope.room.whole_unit)):
             _record_room(metrics, "graph_read", "unavailable", reason="unwired")
             return {"status": "unavailable", "note": "The graph reader is unavailable."}

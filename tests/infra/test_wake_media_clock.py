@@ -56,7 +56,8 @@ async def test_wake_transcript_shows_only_the_attachment_reading_held_at_its_cei
 async def _generated(store, name, title, at_ms):
     media = blob(name)
     assert await store.save(obj=MediaObject(
-        media.sha256, media.media_type, media.size, "generated", "", created_at_ms=at_ms))
+        media.sha256, media.media_type, media.size, "generated", "", created_at_ms=at_ms,
+        provenance={"platform": "signal", "conversation_id": "g1"}))
     assert await store.comprehend(sha256=media.sha256, title=title, description="",
                                   content="", model="fixture")
     return media.sha256
@@ -66,7 +67,8 @@ async def _search(store, query, ceiling):
     context = replace(PASS, ceiling=ceiling)
     with act_pass(ActAuthority(PASS.unit, "fixture-person", room=PASS.room,
                                pass_context=context)):
-        found = await store.lookup_search(query=query, limit=40, sources=("generated",))
+        found = await store.lookup_search(
+            query=query, rooms=("signal:g1",), limit=40, sources=("generated",))
     assert found.available
     return [obj.title for obj in found.objects.values()]
 

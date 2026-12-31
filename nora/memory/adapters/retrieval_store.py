@@ -418,6 +418,7 @@ class _EngineRetrieval:
     ) -> tuple[RetrievedRow, ...]:
         return await load_selected(
             self._read, distances, already_shown, fan_out=self._bounds.fan_out,
+            call_bytes=self._bounds.call_bytes,
         )
 
 

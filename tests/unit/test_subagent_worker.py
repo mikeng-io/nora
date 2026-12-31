@@ -48,6 +48,7 @@ from nora.app.subagent_runner import SubagentRunner, load_system_prompt
 from nora.domain.computer import computer_unit_scope
 from nora.domain.computer_leases import ComputerLeases, lease_key
 from nora.domain.learned_skills import NullLearnedSkills
+from nora.domain.lineage import Lineage, message
 from nora.domain.models import PersonRef
 from nora.domain.ports import JobStatus, LaunchRequest
 from nora.domain.subagent import Decision, SubagentBrief, SubagentLaunch
@@ -64,6 +65,7 @@ from nora.testing import (
     FakeRosterSource,
     FakeSandboxRuntime,
 )
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import answering
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -100,6 +102,7 @@ class _Script(Model):
         self._script = list(script)
         self._block = block
         self.turn = 0
+        self.asked = asyncio.Event()
 
     def update_config(self, **model_config: Any) -> None:
         return None
@@ -111,6 +114,7 @@ class _Script(Model):
         raise NotImplementedError
 
     async def stream(self, *args: Any, **kwargs: Any) -> AsyncIterable[Any]:
+        self.asked.set()
         if self._block:
             await asyncio.Event().wait()
         step = self._script[self.turn] if self.turn < len(self._script) else ("text", "done")
@@ -146,6 +150,7 @@ class _Rig:
         self.leases = leases or ComputerLeases(live_wait_seconds=0.05)
         self.documents_store = FakeDocumentStore()
         documents = DocumentService(
+            readers=FakeDocumentReaders(),
             store=self.documents_store,
             records=_Rows(),
             media=FakeMediaObjectStore((), fail=False),
@@ -401,6 +406,22 @@ async def test_the_wall_clock_ends_the_job_failed_timeout(tmp_path):
     backend = rig.backend(_Script([], block=True), timeout=0.2)
     result = await _until_done(backend, await backend.launch(request=_request()))
     assert (result.status, result.failure_reason) == (JobStatus.FAILED, "timeout")
+
+
+@pytest.mark.parametrize("ends", ["done", "timeout", "cancelled"])
+async def test_a_result_says_what_the_worker_had_looked_into_however_it_ended(tmp_path, ends):
+    launched, found = message("signal:friends"), message(f"{PLATFORM}:{ROOM}")
+    rig = _Rig(tmp_path)
+    model = _Script([("text", "Found it.")], block=ends != "done")
+    backend = rig.backend(model, timeout=0.2 if ends == "timeout" else 20)
+    job = await backend.launch(request=_request(SubagentBrief(
+        objective="look", sources=[launched.to_json()])))
+    if ends == "cancelled":
+        await model.asked.wait()
+        await backend.cancel(job_id=job)
+    result = await _until_done(backend, job)
+    assert (result.failure_reason or "done") == ends
+    assert {launched, found} <= set(Lineage.from_json(result.sources).entries())
 
 
 async def test_a_report_that_names_a_document_adds_no_id(tmp_path):

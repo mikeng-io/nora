@@ -10,6 +10,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.agent.own_pages import OwnClearances
 from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
@@ -64,7 +65,7 @@ from nora.domain.api import SESSION_COOKIE_NAME, Caller, CallerKind
 from nora.domain.authentication import App
 from nora.domain.changes import ChangeAudience, ChangeFeed, SharedAudience
 from nora.domain.computer_exports import ComputerExportStore
-from nora.domain.documents import DocumentStore
+from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, StatementReads, TopologySource
 from nora.domain.presence import PresencePositionsStore
 from nora.domain.resource_registry import readable_key
@@ -355,7 +356,7 @@ def private_operations(deps: Any) -> tuple[OperationRoute, ...]:
 def public_routes(
     *,
     bindings: BindingStore, sessions: SessionAuthority,
-    documents: DocumentStore | None = None,
+    documents: DocumentStore | None = None, document_readers: DocumentReaders | None = None,
     topology: TopologySource | None = None, authority: AuthorityService | None = None,
     room_label: Callable[[str, str], str] | None = None,
     server_label: Callable[[str, str], str] | None = None,
@@ -363,7 +364,7 @@ def public_routes(
     primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
-    location_unit: Callable[[str, str], str | None] | None = None,
+    own_clearances: OwnClearances | None = None,
     past_days: DaySources | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
@@ -398,35 +399,23 @@ def public_routes(
     if links is not None:
         routes.append(links_route(links=links))
     if documents is not None:
-        if topology is None or authority is None:
-            raise ValueError("documents, topology and authority must be provided together")
-        routes.append(
-            documents_route(
-                store=documents,
-                bindings=bindings,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority),
-                room_label=room_label, primary_room=primary_room,
-            )
-        )
+        if document_readers is None:
+            raise ValueError("documents and document_readers must be provided together")
+        routes.append(documents_route(
+            store=documents, bindings=bindings, readers=document_readers,
+            room_label=room_label, primary_room=primary_room))
     if exports is not None:
-        if topology is None or authority is None:
-            raise ValueError("exports, topology and authority must be provided together")
+        if own_clearances is None:
+            raise ValueError("exports and own_clearances must be provided together")
         routes.append(computer_exports_route(
             store=exports, room_label=room_label, primary_room=primary_room,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority)))
-    if any(dep is not None for dep in (presence, presence_circles, location_unit)):
-        if (presence is None or presence_circles is None or location_unit is None
-                or topology is None or authority is None):
+            clearances=own_clearances))
+    if presence is not None or presence_circles is not None:
+        if presence is None or presence_circles is None or own_clearances is None:
             raise ValueError(
-                "presence, presence_circles, location_unit, topology and authority "
-                "must be provided together"
-            )
+                "presence, presence_circles and own_clearances must be provided together")
         routes.extend(map_routes(
-            past_days=past_days, store=presence, bindings=bindings, location_unit=location_unit,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority),
+            past_days=past_days, store=presence, bindings=bindings, clearances=own_clearances,
             current_circles=presence_circles, grounds=places.reads.grounds if places else None,
         ))
     if subject_claims is not None:
@@ -453,6 +442,7 @@ def public_routes(
     routes += _message_routes(
         direct_access=direct_access, primary_unit=primary_unit, transcript=transcript,
         screen=screen, owed_turns=owed_turns, graph=graph, documents=documents,
+        document_readers=document_readers,
         bindings=bindings, topology=topology, authority=authority, people=people, places=places,
     )
     routes += _draft_routes(
@@ -478,6 +468,7 @@ def _message_routes(
     *, direct_access: DirectAccess | None, primary_unit: Callable[[], str | None] | None,
     transcript: TranscriptRows | None, screen: Callable[[str], str | None] | None,
     owed_turns: OwedTurns | None, graph: Any, documents: DocumentStore | None,
+    document_readers: DocumentReaders | None,
     bindings: BindingStore, topology: TopologySource | None, authority: AuthorityService | None,
     people: DoorPeople | None, places: DoorPlaces | None,
 ) -> tuple[CollectionRoute[Any], ...]:
@@ -491,7 +482,8 @@ def _message_routes(
     return (messages_route(
         access=direct_access, primary_unit=primary_unit, rows=transcript, screen=screen,
         turns=owed_turns, about_names=door_names(
-            graph=graph, documents=documents, bindings=bindings, topology=topology,
+            graph=graph, documents=documents, document_readers=document_readers,
+            bindings=bindings, topology=topology,
             authority=authority, primary_unit=primary_unit, screen=screen,
             people=people and people.reach, places=places and places.reads),
     ),)
@@ -586,7 +578,7 @@ def _instance_operations(
 
 def public_operations(
     *,
-    documents: DocumentStore | None = None,
+    documents: DocumentStore | None = None, document_readers: DocumentReaders | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     memory_operations: MemoryOperations | None = None,
@@ -688,15 +680,10 @@ def public_operations(
         routes.append(pick_operations_route(
             picks=picks, access=direct_access, taken=cards_on,
             see=lambda viewer, offer: offers.get_offer(viewer, offer_id=offer)))
-    if documents is not None and topology is not None and authority is not None:
-        routes.append(
-            documents_operations_route(
-                store=documents,
-                named_rooms=functools.partial(
-                    named_viewable_rooms, topology=topology, authority=authority,
-                ),
-            )
-        )
+    if documents is not None:
+        if document_readers is None:
+            raise ValueError("documents and document_readers must be provided together")
+        routes.append(documents_operations_route(store=documents, readers=document_readers))
     if music is not None:
         routes.append(music_operations_route(music.operations, music.names))
     if places is not None:

@@ -16,6 +16,7 @@ from uuid import UUID
 
 from nora.agent.catalog.surface import _AUDIT_TASKS
 from nora.agent.toolkit.results import _audit_safe, _record
+from nora.domain.clearance import for_nobody
 from nora.domain.computer import (
     ComputerToolSettings,
     computer_unit_scope,
@@ -27,6 +28,7 @@ from nora.domain.computer_events import (
     is_live_actor,
 )
 from nora.domain.computer_leases import LIVE_WAIT_SECONDS, Lease, lease_key
+from nora.domain.computer_rooms import UNIT_PASS_ACTOR, OpenWork, open_work
 from nora.domain.computer_sessions import (
     OBJECTIVE_CHARS,
     cut,
@@ -34,6 +36,7 @@ from nora.domain.computer_sessions import (
 from nora.domain.models import (
     strip_mention_placeholders,
 )
+from nora.memory import looked_into
 from nora.obs.logging import current_tag_id
 from nora.obs.tracing import current_span_ids
 
@@ -94,6 +97,23 @@ def _cctx__resolve_scope(c):
         return tagger.person_id if tagger is not None else None
 
     c._computer_requester = _computer_requester
+
+    async def _open_work() -> OpenWork | None:
+        """The computer work that whoever is here now may know of; None where nobody can tell."""
+        try:
+            cleared = await c.clearance()
+            if cleared is not None and c.computer_actor == UNIT_PASS_ACTOR:
+                # Bound to one of the unit's rooms, it answers nobody there.
+                cleared = for_nobody(cleared.groups)
+            unit = c._unit()
+        except Exception as exc:  # noqa: BLE001 - the type alone: a message can name a person
+            log.warning("who may know of the computer's work was not read (%s)",
+                        type(exc).__name__)
+            return None
+        return open_work(cleared, own=c.bound_computer_scope,
+                         unit=computer_unit_scope(unit) if unit else "")
+
+    c._open_work = _open_work
     return _cctx__make_blob_row(c)
 
 
@@ -280,7 +300,7 @@ def _cctx__make_session(c):
 
     async def _computer_session(tool: str) -> UUID | None:
         """Continue this room's open computer session, or open one; its id,"""
-        if c.computer_sessions is None or c.subagent_job:
+        if c.computer_sessions is None or c.subagent_job or c.computer_actor == UNIT_PASS_ACTOR:
             return None
         now = c.now_fn()
         try:
@@ -428,7 +448,7 @@ def _cctx__computer_queued__decorate(c):
         async def wrapper(*args: Any, **kwargs: Any) -> dict:
             if c.computer_admission is None or not c.bound_computer_scope:
                 return await fn(*args, **kwargs)
-            origin = {
+            origin: dict[str, Any] = {
                 "platform": c.computer_platform,
                 "conversation_id": c.bound_conversation_id,
                 ("conversation_type"): c.conversation_type,
@@ -441,9 +461,13 @@ def _cctx__computer_queued__decorate(c):
                 "fire": bool(c.fire_turn),
                 "relay": bool(c.relay_turn),
                 "worker": c.subagent_job or "",
+                **({"sources": seen.to_json()} if (seen := looked_into()) else {}),
                 # A background pass reads its own result; no room is told.
                 **({"deliver": "job"} if c.dream_adaptor else {}),
             }
+            if c.computer_actor == UNIT_PASS_ACTOR:
+                work = await c._open_work()
+                origin["rooms"] = list(work.unit_rooms) if work is not None else []
             submitted = await c.computer_admission.submit(
                 scope=c.bound_computer_scope,
                 kind=c.kind,
@@ -537,6 +561,7 @@ def build_computer_ctx(deps):
         room=deps.room,
         subagent_job=deps.subagent_job,
         _unit=deps._unit,
+        clearance=deps.clearance,
         supplied_unit=deps.supplied_unit,
         bound_conversation_id=deps.bound_conversation_id,
         now_fn=deps.now_fn,
@@ -585,6 +610,7 @@ def build_computer_ctx(deps):
         _computer_off=c._computer_off,
         _computer_row=c._computer_row,
         _computer_session=c._computer_session,
+        _open_work=c._open_work,
         _queued_browse=c._queued_browse,
         _queued_capture=c._queued_capture,
         _queued_run=c._queued_run,

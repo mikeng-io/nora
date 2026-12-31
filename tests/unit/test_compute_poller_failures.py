@@ -21,6 +21,7 @@ from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND
 from nora.policy import permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
+from tests.fakes import ANYBODY
 
 
 def _job(name: str) -> ComputeJob:
@@ -70,6 +71,7 @@ async def _run(*, store, backend, speak):
         )
     metrics = Metrics()
     poller = ComputeJobPoller(
+        sending=ANYBODY,
         policy=permissive_policy(), store=store, backends={"subagent": backend}, speak=speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda coro: None), metrics=metrics,
         tick_seconds=1.0, clock=lambda: datetime.now(UTC),

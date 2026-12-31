@@ -10,9 +10,10 @@ from typing import Any
 import pytest
 
 from nora.access import IdentityAccess
+from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import AcquaintanceLink
-from nora.domain.clearance import for_oneself, for_room
+from nora.domain.clearance import for_oneself, for_room, people_of
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import (
     PORTAL,
@@ -26,6 +27,8 @@ from nora.domain.lineage import (
     own_room_lineage,
     unresolved,
 )
+from nora.domain.managed import CheckResult, Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
 from nora.memory.domain.retrieval import ReadingRoom
@@ -49,13 +52,15 @@ THOSE_OF_GAMES, ANNAS_OWN = {"games", "anna"}, {"anna"}
 def _access(
     people: dict[str, set[str]] = PEOPLE, *, on: Iterable[str] = (), unnamed: Iterable[str] = (),
     circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (),
-    links: tuple[AcquaintanceLink, ...] | None = (),
+    links: tuple[AcquaintanceLink, ...] | None = (), opened: Iterable[str] = (),
 ) -> RetrievalAccess:
     rooms = tuple(
-        Conversation("signal", frozenset({key}), frozenset(names), primary_id=key,
+        Conversation("signal", frozenset({key}), None if key in opened else frozenset(names),
+                     primary_id=key,
                      unit="other" if key == ELSEWHERE else UNIT, location=key in on)
         for key, names in people.items())
-    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms}, _primary=UNIT)
+    policy = Policy(rooms, _by_id={("signal", r.primary_id): r for r in rooms}, _primary=UNIT,
+                    dm_persons=frozenset({ANNA, BEN, CARL, DORA}))
     persons = Persons({who: PersonRef(who, who.title()) for who in (ANNA, BEN, CARL, DORA)},
                       {}, _subject_aliases={BEFORE: ANNA}, _suspended=frozenset(suspended))
     access = IdentityAccess.for_files(persons, policy)
@@ -76,12 +81,12 @@ async def _asks(
     key: str, *, live: LiveRoom | None = None, people: dict[str, set[str]] = PEOPLE,
     on: Iterable[str] = (), unnamed: Iterable[str] = (),
     circles: tuple[frozenset[str], ...] = (), suspended: Iterable[str] = (),
-    links: tuple[AcquaintanceLink, ...] | None = (), **stated: Any,
+    links: tuple[AcquaintanceLink, ...] | None = (), opened: Iterable[str] = (), **stated: Any,
 ) -> bool:
     platform = PORTAL if key in (ANNA, CARL, DORA, BEFORE) else "signal"
     present = live or LiveRoom(frozenset(people.get(key, {key})), unnamed=int(key in unnamed))
     asked = _access(people, on=on, unnamed=unnamed, circles=circles, suspended=suspended,
-                    links=links)
+                    links=links, opened=opened)
     target, scope, _ = await asked.authority(
         ReadingRoom(platform, key, None if present is UNASKED else present), frozenset(), None)
     return _shown(target, scope, **stated)
@@ -121,6 +126,23 @@ def _said(room: str, *, dm: bool = False) -> dict[str, Any]:
         "how people talk in Games", "a place saved for the unit", "a member's post"])
 async def test_the_example_of_the_principles_holds(known, rooms) -> None:
     assert await _open_to(**known) == rooms
+
+
+@pytest.mark.parametrize("source", [
+    "nora_act_outcome", "graph_deed", "intention_stop", "platform_observation",
+    "platform_object_state"])
+async def test_what_is_concluded_from_what_was_done_in_a_room_is_as_open_as_that(source) -> None:
+    def of(**stated: Any) -> Lineage:
+        return source_lineage(source, **{
+            "origin": G, "lineage": Lineage(), "unit_pass": False, **stated})
+
+    assert await _open_to(origin=G, source=source) == THOSE_OF_GAMES
+    assert await _open_to(origin=G, lineage=of()) == THOSE_OF_GAMES
+    assert await _open_to(lineage=of(unit_pass=True)) == THOSE_OF_GAMES
+    # In a private chat it is its holder's, and what already names its sources keeps them.
+    assert await _open_to(origin=A, lineage=of(origin=A, is_dm=True)) == ANNAS_OWN
+    assert await _open_to(origin=G, lineage=of(lineage=_from(F, G))) == THOSE_OF_GAMES
+    assert await _open_to(lineage=of(origin=None, unit_pass=True)) == set()
 
 
 @pytest.mark.parametrize("source", ["messages", "claim", "graph_exchange", "graph_deed"])
@@ -215,6 +237,57 @@ async def test_a_web_chat_of_somebody_in_no_room_of_the_unit_knows_nothing_of_it
         assert not await _asks(DORA, **known)
 
 
+@pytest.mark.parametrize("person", [ANNA, BEFORE, CARL, DORA])
+async def test_ones_own_pages_show_what_ones_private_chat_may(person) -> None:
+    asked = _access(on={GAMES}, circles=SHARING)
+    readers = Readers(asked.access, asked._lineage)
+    _, chat = await readers.clearance_for(
+        PORTAL, person, LiveRoom(frozenset({ANNA if person == BEFORE else person})))
+    _, page = await readers.clearance_of(person, UNIT)
+    assert page == chat
+    _, away = await readers.clearance_of(person, "other")
+    opened = {key for key in (FRIENDS, GAMES, ELSEWHERE, ANNA) if any(
+        f"{platform}:{key}" in away.rooms for platform in ("signal", PORTAL))}
+    assert opened == ({ELSEWHERE} if person in (ANNA, BEFORE) else set())
+
+
+async def test_a_suspended_person_or_nobody_known_is_shown_nothing_on_a_page() -> None:
+    asked = _access(on={GAMES}, circles=SHARING, suspended={ANNA})
+    readers = Readers(asked.access, asked._lineage)
+    for person in (ANNA, BEFORE, "nobody"):
+        _, page = await readers.clearance_of(person, UNIT)
+        assert (page.rooms, page.here, page.groups, page.unit) == (set(), set(), set(), False)
+        assert page.oneself is None and not page.locates((ANNA,))
+
+
+@pytest.mark.parametrize("verdict", [Verdict.DENIED, Verdict.UNAVAILABLE])
+async def test_a_page_keeps_a_private_chat_from_who_may_not_use_one(verdict, monkeypatch) -> None:
+    asked = _access()
+    readers = Readers(asked.access, asked._lineage)
+
+    async def check(**question: Any) -> CheckResult:
+        assert question == {
+            "scope": Scope(ScopeKind.UNIT, UNIT), "person_id": ANNA, "permit": "direct"}
+        return CheckResult(verdict)
+
+    monkeypatch.setattr(asked.access, "check", check)
+    _, page = await readers.clearance_of(ANNA, UNIT)
+    assert not page.here and A not in page.rooms and {F, G} <= page.rooms
+    assert page.unread is (verdict is Verdict.UNAVAILABLE)
+
+
+@pytest.mark.parametrize("fault", ["unknown_members", "circles_unread"])
+async def test_a_page_says_that_a_list_was_not_read(fault, monkeypatch) -> None:
+    asked = _access()
+    read = LineagePolicy.read_unit
+
+    async def failing(self: LineagePolicy, unit: str) -> RenderRoom:
+        return replace(await read(self, unit), **{fault: True})
+
+    monkeypatch.setattr(LineagePolicy, "read_unit", failing)
+    assert (await Readers(asked.access, asked._lineage).clearance_of(ANNA, UNIT))[1].location_unread
+
+
 @pytest.mark.parametrize("source", ["claim", "edge", "presence_stays"])
 async def test_where_somebody_was_themselves_is_theirs_in_every_private_chat(source) -> None:
     raw = _whereabouts(ANNA)
@@ -224,6 +297,95 @@ async def test_where_somebody_was_themselves_is_theirs_in_every_private_chat(sou
     assert not await _asks(ANNA, lineage=_whereabouts(BEN), source=source)
     assert not await _asks(ANNA, lineage=_whereabouts(ANNA, BEN), source=source)
     assert not await _asks(CARL, lineage=raw, source=source), "no group of theirs has it on"
+
+
+# ---- a room where anyone may look: its people are every identity Nora knows ---------------------
+
+PLAZA = "plaza"
+P = f"signal:{PLAZA}"
+#: Anna and Dora are in it, and Dora is in no room that names her.
+WITH_PLAZA: dict[str, Any] = {
+    "people": {**PEOPLE, PLAZA: {ANNA, DORA}}, "opened": {PLAZA}, "on": {FRIENDS, PLAZA},
+    "circles": (frozenset({ANNA, BEN, DORA}),)}
+
+
+@pytest.mark.parametrize(("known", "rooms", "dora"), [
+    (_said(P), ALL, True), ({"origin": P}, ALL, True), ({"lineage": _from(P, F)}, ALL, False),
+    ({"lineage": _from(P, G)}, THOSE_OF_GAMES, False), (_said(F), ALL, False),
+], ids=["said there", "written there", "with Friends", "with Games", "said in Friends"])
+async def test_what_is_from_a_room_where_anyone_may_look_is_open_to_everybody_known(
+    known, rooms, dora,
+) -> None:
+    assert await _open_to(**known, **WITH_PLAZA) == rooms
+    assert await _asks(DORA, **known, **WITH_PLAZA) is dora
+    joined = LiveRoom(frozenset({ANNA, BEN, CARL, DORA}))
+    assert await _asks(FRIENDS, live=joined, **known, **WITH_PLAZA) is (
+        rooms == ALL), "with Dora in Friends, where its own words stay"
+
+
+async def test_a_room_where_anyone_may_look_hears_nothing_of_a_room_that_names_its_people() -> None:
+    for known in ({"origin": F}, {"origin": G}, {"origin": A}, {"source": "social_item"},
+                  {"lineage": _played(BEN)}):
+        assert not await _asks(PLAZA, **known, **WITH_PLAZA), known
+    assert await _asks(PLAZA, origin=P, **WITH_PLAZA)
+    park = {**WITH_PLAZA, "people": {**WITH_PLAZA["people"], "park": {ANNA}},
+            "opened": {PLAZA, "park"}}
+    assert not await _asks(PLAZA, origin="signal:park", **park), "nor of another such room"
+    assert await _asks(FRIENDS, origin="signal:park", **park)
+
+
+@pytest.mark.parametrize("live", [
+    LiveRoom(frozenset({ANNA, BEN}), unnamed=1), LiveRoom(frozenset({ANNA}), degraded=True),
+    LiveRoom(frozenset({ANNA, BEN}), available=False), LiveRoom(frozenset())])
+async def test_somebody_unknown_there_closes_what_is_from_a_room_where_anyone_may_look(
+    live,
+) -> None:
+    assert not await _asks(GAMES, live=live, origin=P, **WITH_PLAZA)
+    assert not await _asks(ANNA, live=LiveRoom(frozenset({ANNA}), 1), origin=P, **WITH_PLAZA)
+
+
+async def test_a_room_where_anyone_may_look_opens_its_words_and_nothing_of_the_unit() -> None:
+    """Whom an open room lets in is not in the unit, and tells there of nobody's whereabouts."""
+    for known in ({"source": "social_item"}, {"source": "presence_places"},
+                  {"lineage": _played(BEN)}, {"lineage": _whereabouts(ANNA)},
+                  {"origin": P, "lineage": _whereabouts(ANNA)},
+                  {"origin": F, "source": "entity", "pointer": True}):
+        assert not await _asks(DORA, **known, **WITH_PLAZA), known
+    named = {**WITH_PLAZA, "opened": (), "people": {**PEOPLE, PLAZA: set()}}
+    joined = PEOPLE[FRIENDS] | {DORA}  # A guest there, whom the open room lets in.
+    for key, there in ((FRIENDS, joined), *(
+            (key, PEOPLE.get(key, {key})) for key in (FRIENDS, GAMES, ANNA, CARL, DORA))):
+        given = []
+        for world in (WITH_PLAZA, named):
+            asked = _access(**world)
+            platform = PORTAL if key in (ANNA, CARL, DORA) else "signal"
+            given.append((await Readers(asked.access, asked._lineage).clearance_for(
+                platform, key, LiveRoom(frozenset(there))))[1])
+        opened, closed = given
+        assert opened.rooms == closed.rooms | {PLAZA, P} and opened.open_to_anyone == {PLAZA, P}
+        assert replace(opened, rooms=closed.rooms, open_to_anyone=frozenset()) == closed, key
+
+
+async def test_a_list_that_was_not_read_is_never_taken_for_a_room_where_anyone_may_look() -> None:
+    plaza = RoomFacts("signal", frozenset({PLAZA}), UNIT, None, primary_id=PLAZA,
+                      anyone=frozenset({ANNA, BEN, CARL}))
+    here = RoomFacts("signal", frozenset({GAMES}), UNIT, frozenset({ANNA, BEN}), primary_id=GAMES)
+    target = RenderRoom(here, rooms=(here, plaza), live=LiveRoom(frozenset({ANNA, BEN})))
+    for changed, opened, unread in (
+            (target, True, False),
+            (replace(target, unknown_members=True, rooms=(here, replace(plaza, anyone=None))),
+             False, True),
+            (replace(target, rooms=(here, replace(plaza, anyone=frozenset({CARL})))),
+             False, False)):
+        for given in (for_room(changed), for_oneself(changed, ANNA, frozenset())):
+            assert (P in given.rooms, given.unread) == (opened, unread)
+
+
+async def test_what_was_held_of_somebody_is_closed_to_them_where_anyone_may_look_too() -> None:
+    links = (AcquaintanceLink("entity:known", frozenset({CARL})),)
+    told = {"origin": P, "lineage": Lineage.of({ROW: [
+        message(P), LineageEntry("acquaintance", "entity:known")]}), "links": links}
+    assert await _open_to(**told, **WITH_PLAZA) == THOSE_OF_GAMES
 
 
 # ---- location, play and strangers: one table for a room, for oneself and for Nora alone --------
@@ -298,7 +460,7 @@ async def test_a_room_open_to_anyone_is_told_by_its_switch() -> None:
 
 
 @pytest.mark.parametrize(("fault", "unread"), [
-    ({}, False), ({"unknown_members": True}, True), ({"circles_unread": True}, True),
+    ({}, False), ({"unknown_members": True}, True), ({"circles_unread": True}, False),
     ({"live": None}, True), ({"live": LiveRoom(frozenset({ANNA}), available=False)}, True),
     ({"live": LiveRoom(frozenset({ANNA}), degraded=True)}, True),
     ({"live": LiveRoom(frozenset())}, True), ({"live": LiveRoom(frozenset(), unnamed=2)}, False),
@@ -312,6 +474,32 @@ def test_a_clearance_says_that_a_list_it_rests_on_was_not_read(fault, unread) ->
     assert for_room(target).unread is unread
     assert for_oneself(target, ANNA, frozenset()).unread is (unread and "live" not in fault)
     assert target.with_live(target.live).circles_unread is target.circles_unread
+    for given in (for_room(target), for_oneself(target, ANNA, frozenset())):
+        assert (given.could_tell is not None) is target.circles_unread
+        assert given.location_unread is (given.unread or target.circles_unread)
+
+
+@pytest.mark.parametrize(("origin", "about", "unsure"), [
+    (None, (BEN,), True), (F, (BEN,), True), (G, (BEN,), False), (None, (DORA,), False),
+], ids=["of who is there", "told there", "told where Carl is not", "of who is not there"])
+def test_what_is_closed_whoever_shares_is_not_unsure(origin, about, unsure) -> None:
+    friends = RoomFacts("signal", frozenset({FRIENDS}), UNIT, frozenset({ANNA, BEN, CARL}),
+                        primary_id=FRIENDS, location=True)
+    target = RenderRoom(RoomFacts("", frozenset(), UNIT, frozenset()), rooms=(friends,), links=())
+    raw = _whereabouts(*about).to_json()
+    for unread in (True, False):
+        given = for_oneself(replace(target, circles_unread=unread), CARL, frozenset())
+        assert not given.permits(raw, origin=origin, source="claim")
+        assert given.unsure(raw, origin=origin, source="claim") is (unread and unsure)
+
+
+@pytest.mark.parametrize("there", [{ANNA}, set()], ids=["somebody known", "strangers alone"])
+def test_a_saved_place_is_unsure_only_where_somebody_known_could_tell_where_they_are(there) -> None:
+    here = RoomFacts("signal", frozenset({FRIENDS}), UNIT, None, primary_id=FRIENDS, location=True,
+                     present=frozenset(there), unnamed=True)
+    given = for_room(RenderRoom(here, rooms=(here,), links=(), circles_unread=True,
+                                live=LiveRoom(frozenset(there), unnamed=1)))
+    assert given.unsure(None, origin=None, source="presence_places") is bool(there)
 
 
 async def test_only_who_shares_it_and_is_there_is_located() -> None:
@@ -501,3 +689,12 @@ async def test_nobody_present_reads_the_shared_rooms_and_no_private_chat() -> No
                   {"origin": F, "lineage": Lineage.of({ROW: [unresolved(None)]})},
                   {"lineage": Lineage.of({ROW: [unresolved(None)]})}):
         assert not _shown(target, scope, **known)
+
+
+def test_the_people_of_a_unit_are_whom_its_own_groups_name() -> None:
+    def room(platform: str, unit: str, person: str) -> RoomFacts:
+        return RoomFacts(platform, frozenset({person}), unit, frozenset({person}))
+
+    rooms = (room("signal", UNIT, ANNA), room("signal", "other", BEN), room(PORTAL, UNIT, CARL),
+             RoomFacts("signal", frozenset({"anybody"}), UNIT, None))
+    assert people_of(RenderRoom(None, rooms=rooms), UNIT) == {ANNA}

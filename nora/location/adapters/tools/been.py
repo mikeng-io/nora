@@ -20,6 +20,7 @@ from nora.location.adapters.tools.presence import (
 )
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
+from nora.memory import note_beside
 
 log = logging.getLogger("nora.tools")
 
@@ -58,6 +59,7 @@ def _make_location_query(deps):
         """
         from nora.location.adapters.tools.routes import _make__bind_place
 
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         here = await telling_places(deps)
         c = SimpleNamespace(
             what=what,

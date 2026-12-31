@@ -403,7 +403,7 @@ async def managed_identity(
         )
     import aiohttp
 
-    from nora.domain.managed import ObservationFreshness, Verdict
+    from nora.domain.managed import ObservationFreshness, OutcomeStatus, Verdict
 
     session = aiohttp.ClientSession()
     if owner is not None:
@@ -443,6 +443,15 @@ async def managed_identity(
             "managed identity: Keto read listener unreachable — refusing to "
             "run half-wired"
         )
+    if keeps_rooms:  # Nora herself, before she reads anybody's choice
+        taken = await _people_wire.take_facts_from_sign_in(
+            services, managed=cfg.identity.managed, session=ory, engine=engine,
+            credentials=cfg.credentials)
+        if taken.status is not OutcomeStatus.COMPLETE:
+            await session.close()
+            raise StartupError(
+                "managed identity: what the sign-in service held of people was not taken over "
+                f"({taken.detail}) — start again once it answers")
     return ManagedIdentityWiring(
         services=names_in_rooms(cfg, services), session=session, ory=ory)
 

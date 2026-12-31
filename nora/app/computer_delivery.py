@@ -120,7 +120,8 @@ async def deliver_computer_task(
             context_sha256=hashlib.sha256(b"{}").hexdigest(),
             kind="computer",
             tag_id=str(origin.get("tag_id") or "") or None,
-            payload={"task": str(row.id), "tool": tool, "kind": row.kind},
+            payload={"task": str(row.id), "tool": tool, "kind": row.kind,
+                     "sources": origin.get("sources")},
         ))
         # Commit election and outbox insertion together so live and deferred paths cannot both win.
         await tasks.elect_delivery(row.id, now=clock(), job=job)

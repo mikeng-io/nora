@@ -1,6 +1,6 @@
-"""Whose past days a viewer may see, for which times, and what of each stay and trip that lets
-through: allowed only by an audience recorded for the time, denied by one, and otherwise
-unknown. An unknown time is told apart from one in which nothing happened."""
+"""For which times the past days of somebody a viewer may locate can be told, and what of each stay
+and trip that lets through: the times in which they shared and their circle was read. An unknown
+time is told apart from one in which nothing happened."""
 
 from __future__ import annotations
 
@@ -15,12 +15,10 @@ from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
 from nora.domain.mobility import CHUNK_GAP_MS, DWELL_CAP_MS
 from nora.domain.observation_render import object_handle
 from nora.domain.past_days import (
-    AudienceSpan,
     EpisodeRow,
     Episodes,
     Interval,
     Readings,
-    RoomKey,
     StayRow,
     TripRow,
 )
@@ -48,21 +46,21 @@ BRIDGE_MS = 2 * HOUR_MS
 
 @dataclass(frozen=True, slots=True)
 class PastPerson:
-    """Somebody the viewer may see now and who shares now: who they are, the circles they share
-    with the viewer, the rooms that admit them with each room's unit, and every id a platform's
-    roster may list them under."""
+    """Somebody the viewer may locate now and who shares now: who they are, the circles they share
+    with and the units whose records may tell it."""
 
     person_id: str
     name: str | None
     subject_ids: tuple[str, ...]
     circles: frozenset[str]
-    rooms: tuple[tuple[RoomKey, str], ...]
-    accounts: frozenset[tuple[str, str]]
+    units: frozenset[str]
+    #: Whether the viewer may be told which place is their home.
+    home_told: bool = True
 
 
 @dataclass(frozen=True, slots=True)
 class Grant:
-    """A time for which one circle and one unit let the viewer see a person's days."""
+    """A time for which one circle's positions, in one unit's copy, tell of a person's days."""
 
     circle_id: str
     unit: str
@@ -71,29 +69,9 @@ class Grant:
 
 
 @dataclass(frozen=True, slots=True)
-class Allowed:
-    """`unsaid` are the parts of `unknown` in which a circle and a unit may have allowed it: a
-    record of ours is missing there, and none says no."""
-
-    grants: tuple[Grant, ...]
-    unknown: tuple[Interval, ...]
-    unsaid: tuple[Grant, ...] = ()
-
-    def kept_from(self, kept_ms: int) -> Allowed:
-        """The same where positions are still kept; what was allowed before that is unknown."""
-        return Allowed(
-            grants=tuple(replace(g, from_ms=max(g.from_ms, kept_ms))
-                         for g in self.grants if g.to_ms > kept_ms),
-            unknown=merged((*self.unknown, *(
-                (g.from_ms, min(g.to_ms, kept_ms)) for g in self.grants if g.from_ms < kept_ms))),
-            unsaid=self.unsaid,
-        )
-
-
-@dataclass(frozen=True, slots=True)
 class Told:
-    """When somebody's days may be told: `grants` are the times that were granted, shared and
-    read, and `shown` the parts of them that the circle's own positions cover. Of `unknown` it
+    """When somebody's days may be told: `grants` are the times that were shared and read, and
+    `shown` the parts of them that the circle's own positions cover. Of `unknown` it
     cannot be said whether they were."""
 
     grants: tuple[Grant, ...]
@@ -101,7 +79,7 @@ class Told:
     unknown: tuple[Interval, ...]
     #: Where only our own records are missing, while the person shared all along.
     missed: tuple[Grant, ...] = ()
-    #: Known to have been refused or not shared.
+    #: Known not to have been shared.
     barred: tuple[Grant, ...] = ()
 
 
@@ -189,74 +167,35 @@ def without(whole: Interval, parts: Iterable[Interval]) -> tuple[Interval, ...]:
     return merged((*out, (at, whole[1])))
 
 
-def allowed_times(
-    viewer: PastPerson, person: PastPerson, spans: Sequence[AudienceSpan],
-) -> Allowed:
-    """When the recorded audience let `viewer` see `person`: in a room that admits them both now
-    and did then, in the unit it has now, and through a circle they share now and shared then."""
-    times: dict[tuple[str, str], list[Interval]] = {}
-    unsaid: dict[tuple[str, str], list[Interval]] = {}
-    unknown: list[Interval] = []
-    for span in spans:
-        at = (span.from_ms, span.to_ms)
-        circles = None if span.circles is None else {
-            circle for circle in person.circles
-            if span.circles.get(circle, frozenset()) & set(viewer.subject_ids)
-            and span.circles.get(circle, frozenset()) & set(person.subject_ids)
-        }
-        if circles is not None and not circles:
-            continue
-        units: set[str] = set()
-        unread: set[str] = set()
-        for room, unit in person.rooms:
-            then = span.rooms.get(room)
-            if then is None or (then.unit == unit and then.members is None):
-                unread.add(unit)
-            elif then.unit == unit and then.members is not None and all(
-                any((room[0], member) in who.accounts for member in then.members)
-                for who in (viewer, person)
-            ):
-                units.add(unit)
-        for circle in person.circles if circles is None else circles:
-            for unit in units | unread:
-                said = circles is not None and unit in units
-                (times if said else unsaid).setdefault((circle, unit), []).append(at)
-        if (units or unread) and (circles is None or not units):
-            unknown.append(at)
-    return Allowed(_grants(times), merged(unknown), _grants(unsaid))
-
-
 def _grants(times: Mapping[tuple[str, str], Iterable[Interval]]) -> tuple[Grant, ...]:
     return tuple(Grant(circle, unit, start, end) for (circle, unit), held in sorted(times.items())
                  for start, end in merged(held))
 
 
-def told(allowed: Allowed, person: PastPerson, readings: Readings, over: Interval) -> Told:
-    """Nobody is said to have been anywhere outside what was granted, shared and read. That they
-    paused sharing is known; whether they shared, or the circle was read, may be unknown."""
+def told(person: PastPerson, readings: Readings, over: Interval, *, kept_ms: int) -> Told:
+    """Nobody is said to have been anywhere outside what was shared and read, nor from before
+    `kept_ms`, since when positions are kept. That they paused sharing is known; whether they
+    shared, or the circle was read, may be unknown."""
+    whole = (max(over[0], kept_ms), over[1])
     grants: list[Grant] = []
-    unknown = list(allowed.unknown)
-    for grant in allowed.grants:
-        whole = (grant.from_ms, grant.to_ms)
-        shared, unsure = _shared(
-            readings.states.get((person.person_id, grant.circle_id), ()), whole)
-        polled = readings.polled.get(grant.circle_id, ())
-        unknown += [*unsure, *without(whole, polled)]
-        grants += [replace(grant, from_ms=a, to_ms=b) for a, b in common(shared, polled)]
+    unknown: list[Interval] = [(over[0], min(kept_ms, over[1]))]
     missed: dict[tuple[str, str], tuple[Interval, ...]] = {}
     barred: dict[tuple[str, str], tuple[Interval, ...]] = {}
-    for key in {(g.circle_id, g.unit) for g in grants}:
-        known, unsaid = (
-            [(g.from_ms, g.to_ms) for g in held if (g.circle_id, g.unit) == key]
-            for held in (allowed.grants, allowed.unsaid))
-        states = readings.states.get((person.person_id, key[0]), ())
-        shared, _ = _shared(states, over)
-        unpolled = without(over, readings.polled.get(key[0], ()))
-        missed[key] = common(shared, merged((*unsaid, *common(known, unpolled))))
+    for circle in sorted(person.circles):
+        states = readings.states.get((person.person_id, circle), ())
+        polled = readings.polled.get(circle, ())
+        shared, unsure = _shared(states, whole)
+        unknown += [*unsure, *without(whole, polled)]
+        seen = common(shared, polled)
+        if not seen:
+            continue
         # Before the first word of it nobody is known not to have shared.
         unheard = (over[0], states[0][0] if states else over[1])
-        barred[key] = without(over, common(
-            merged((*known, *unsaid)), merged((*shared, unheard))))
+        for unit in sorted(person.units):
+            grants += [Grant(circle, unit, start, end) for start, end in seen]
+            missed[(circle, unit)] = common(shared, without(whole, polled))
+            barred[(circle, unit)] = without(over, common(
+                (whole,), merged((*_shared(states, over)[0], unheard))))
     return Told(tuple(grants), tuple(
         replace(g, from_ms=a, to_ms=b) for g in grants for a, b in common(
             ((g.from_ms, g.to_ms),),
@@ -299,13 +238,13 @@ def _whole_stay(row: StayRow, parts: Iterable[Interval], times: Told) -> list[In
             for g in times.missed))]
 
 
-def _place(rows: Iterable[StayRow]) -> PlaceName | None:
-    """The place as the viewer's own circles know it, by name before street."""
+def _place(rows: Iterable[StayRow], *, home_told: bool) -> PlaceName | None:
+    """The place as the circles that saw the stay know it, by name before street."""
     seen = list(rows)
     for row in seen:
         if row.saved_id is not None and row.saved_name:
             return PlaceName(place_handle(row.circle_id, row.saved_id), row.saved_name,
-                             "home" if row.home else "saved")
+                             "home" if row.home and home_told else "saved")
     street = next((row.street for row in seen if row.street), None)
     return None if street is None else PlaceName(None, street, None)
 
@@ -320,7 +259,7 @@ def _person_stays(
             copies.setdefault(row.started_ms, []).append((row, parts))
     out = []
     for held in copies.values():
-        place = _place(row for row, _ in held)
+        place = _place((row for row, _ in held), home_told=person.home_told)
         out += [
             ShownStay(object_handle("stay", f"{person.person_id}/{start}"), person, place,
                       start, end, held[0][0])
@@ -432,11 +371,12 @@ def _cut(stay: ShownStay, from_ms: int, to_ms: int) -> ShownStay:
 
 
 def together(
-    stays: Sequence[ShownStay], *, radius_m: float, min_overlap_ms: int,
+    stays: Sequence[ShownStay], *, among: Sequence[frozenset[str]], radius_m: float,
+    min_overlap_ms: int,
 ) -> tuple[ShownTogether, ...]:
     """Time together, worked out from what the viewer sees and nothing else: cut wherever a stay
-    begins or ends, a part names only people all there for the whole of it and all near one
-    another."""
+    begins or ends, a part names only people all there for the whole of it, all near one another
+    and all of one of the sets `among`."""
     near: dict[str, set[str]] = {stay.id: set() for stay in stays}
     ordered = sorted(stays, key=lambda stay: stay.from_ms)
     for i, one in enumerate(ordered):
@@ -460,7 +400,9 @@ def together(
     out: list[ShownTogether] = []
     for at in sorted({*begins, *ends}):
         here = (here - ends[at]) | begins[at]
-        groups = set(_groups(here, near))
+        every = {ids for people in among for ids in _groups(
+            {one for one in here if by_id[one].person.person_id in people}, near)}
+        groups = {ids for ids in every if not any(ids < other for other in every)}
         for ids in [ids for ids in open_ if ids not in groups]:
             out.append(_met([by_id[one] for one in sorted(ids)], open_.pop(ids), at))
         for ids in groups:
@@ -531,7 +473,7 @@ def _back_to(arrived_ms: int, since: int, rows: Iterable[StayRow], times: Told) 
 
 def staying_now(
     holding: Sequence[StayRow], ended: Sequence[StayRow], times: Told, at_ms: int, *,
-    reached: int | None, from_ms: int, arrived_ms: int | None = None,
+    home_told: bool, reached: int | None, from_ms: int, arrived_ms: int | None = None,
 ) -> tuple[StayingNow | None, bool]:
     """The newest stay `holding` the position received at `at_ms`, back as far as it may be told,
     to the provider's arrival where that is earlier and `from_ms` at most; and whether none could
@@ -557,8 +499,9 @@ def staying_now(
                 back = max(from_ms, _back_to(arrived_ms, since, rows, times))
                 if back < since:
                     since, seen = back, from_ms < back == arrived_ms
-            return StayingNow(_place(rows), datetime.fromtimestamp(since / 1000, tz=UTC),
-                              longer=not seen), False
+            return StayingNow(
+                _place(rows, home_told=home_told), datetime.fromtimestamp(since / 1000, tz=UTC),
+                longer=not seen), False
     unsure = any(row.held for row in (*holding, *ended)) or any(
         a <= at_ms <= b for a, b in times.unknown) or any(
         a <= row.ended_ms <= b for row in (*holding, *ended) if row.ended_ms < at_ms

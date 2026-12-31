@@ -497,3 +497,35 @@ func TestClearingFailsClosedOnUnreadableSpoolLegacyMarksAndReadOrder(t *testing.
 	same(t, "events kept", events, []string{"legacy-1", "raced-1"})
 	same(t, "files kept", files, []string{AttachmentKey("legacy-1", 1), AttachmentKey("raced-1", 1)})
 }
+
+func TestClearingDoesNotStartWithoutIntakeOrAccountKey(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		queue      Enqueuer
+		accountKey string
+	}{
+		{"no intake", nil, "acct"},
+		{"blank account key", &fakeQueue{}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newClearingWorld(t)
+			w.message("old", 9, true)
+			w.allow()
+			s := NewSink(SinkConfig{
+				AccountKey: tc.accountKey, Key: testKey, KeyVersion: 1, Journal: w.journal,
+				Queue:   tc.queue,
+				Actions: &clearingActionStore{clearingStore{unfinished: map[string]bool{}}},
+				Custody: w.custody, Metrics: NewMetrics(),
+			})
+			ctx, stop := context.WithCancel(context.Background())
+			if err := s.Start(ctx); err != nil {
+				t.Fatal(err)
+			}
+			stop()
+			<-s.done
+			if s.clearing != nil {
+				t.Fatalf("clearing started when %s", tc.name)
+			}
+		})
+	}
+}

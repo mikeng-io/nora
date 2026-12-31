@@ -1,10 +1,9 @@
-"""Rules of saved places. One a person saves belongs to a unit, and everybody in the unit sees it.
-One the provider holds belongs to a location circle, and only those who share there see it or
-whose home it is."""
+"""Rules of saved places. One a person saves belongs to a unit, and one the provider holds to a
+location circle, in each unit that has it. Who may see either is asked of Clearance."""
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal, Protocol
@@ -12,7 +11,7 @@ from typing import Literal, Protocol
 from nora.domain.api import ContractName, operation_digest
 from nora.domain.changes import Change, ChangeView
 from nora.location.domain.places import place_handle
-from nora.location.domain.positions import AdmittedPerson, RoomKey
+from nora.location.domain.positions import RoomKey
 
 PlaceKind = Literal["home", "saved"]
 PlaceOperationKind = Literal["save_place", "rename_place", "remove_place"]
@@ -21,7 +20,7 @@ PlaceReason = Literal[
     "no_such_unit", "no_such_place", "name_taken", "not_yours", "stale_revision",
     "operation_conflict",
 ]
-#: A location circle as one unit holds it: where a provider's place is kept and who may see it.
+#: A location circle as one unit holds it: where a provider's place is kept.
 CircleScope = tuple[str, str]
 
 NAME_MAX = 80
@@ -41,38 +40,12 @@ def name_key(name: str) -> str:
     return name.strip().casefold()
 
 
-@dataclass(frozen=True, slots=True)
-class CircleReach:
-    """The circles one viewer shares now, each in the units whose rooms admit it, with the people
-    of it the viewer may see and the rooms they are in."""
-
-    people: Mapping[CircleScope, frozenset[str]]
-    rooms: Mapping[RoomKey, Mapping[CircleScope, int]]
-
-    def room_of(self, scope: CircleScope) -> RoomKey:
-        """The room that stands for a circle: the one holding most of it, then the first."""
-        return min((room for room, held in self.rooms.items() if scope in held),
-                   key=lambda room: (-self.rooms[room][scope], room))
-
-
-def circle_reach(
-    admitted: Mapping[str, AdmittedPerson], location_unit: Callable[[str, str], str | None],
-) -> CircleReach:
-    """A viewer's circles, from the people the map read admits for them. A room whose location was
-    switched off since then reaches nothing."""
-    people: dict[CircleScope, set[str]] = {}
-    rooms: dict[RoomKey, dict[CircleScope, int]] = {}
-    for person_id, person in admitted.items():
-        for room in person.rooms:
-            unit = location_unit(*room)
-            if not unit:
-                continue
-            held = rooms.setdefault(room, {})
-            for circle in person.circles:
-                scope = (circle, unit)
-                people.setdefault(scope, set()).add(person_id)
-                held[scope] = held.get(scope, 0) + 1
-    return CircleReach({scope: frozenset(who) for scope, who in people.items()}, rooms)
+def room_of(
+    circle: Collection[str], rooms: Mapping[RoomKey, frozenset[str]],
+) -> RoomKey | None:
+    """The one of `rooms`, each with its people, that stands for a circle: the one holding most of
+    it, then the first."""
+    return min(rooms, key=lambda room: (-len(rooms[room] & set(circle)), room), default=None)
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,7 +100,7 @@ class ShownPlace:
     people: tuple[tuple[str, str | None], ...] = ()
     unit: str | None = None
     room: RoomKey | None = None
-    #: The units it is seen in: its own, or those whose rooms share its circle with the viewer.
+    #: The units it is seen in: its own, or those in which its circle's places may be named.
     units: frozenset[str] = frozenset()
     note: str | None = None
     saved_by: tuple[str, str | None] | None = None
@@ -249,8 +222,8 @@ def unit_place_change(unit: str) -> Change:
 
 @dataclass(frozen=True)
 class PlacesView:
-    """Where one person sees places, as one answer gave it: the units they belong to, and each
-    circle they share with the people of it they may see."""
+    """Where one person sees places, as one answer gave it: the units whose own they may know, and
+    each circle whose places may be named to them with the people of it whose home they may know."""
 
     units: frozenset[str]
     circles: Mapping[CircleScope, frozenset[str]]

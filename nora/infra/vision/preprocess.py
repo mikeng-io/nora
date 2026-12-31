@@ -55,7 +55,7 @@ async def _run(
     """Pipe image data to ffmpeg without a shell or scratch file."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            *args,
+            (_PINNED.get() or {}).get(args[0], args[0]), *args[1:],
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
@@ -126,7 +126,7 @@ async def _run_video(
                 os.unlink(scratch)
 
 
-def _image_args(media_type: str) -> list[str]:
+def image_args() -> list[str]:
     """Scale + re-encode a still image to JPEG at IMAGE_MAX_DIMENSION."""
     # `-vf scale='min(1600,iw)':-2` shrinks only when wider than the cap;
     # small sources pass through at native size (no needless re-encode loss).
@@ -476,7 +476,7 @@ async def preprocess_media(
             run, start=0.0, seconds=VIDEO_MAX_SECONDS, budget_seconds=timeout, data=data)
     else:
         run = runner if runner is not None else _run
-        returncode, out, _err = await run(_image_args(media_type), timeout, data)
+        returncode, out, _err = await run(image_args(), timeout, data)
     if returncode != 0 or not out:
         # Same contract as the never-raises provider: a failed optimisation
         # passes the ORIGINAL through, so the outer byte gates still bind.

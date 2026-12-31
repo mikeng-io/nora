@@ -3,16 +3,17 @@ ingest writes through, and each member's own direct room. Every picture is gener
 
 from __future__ import annotations
 
-import functools
 from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 
 import sqlalchemy as sa
 
-from nora.agent.lineage import records_closed_to
+from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.app.blobs_api import _files_blobs
 from nora.conversation import LineFileReads, line_files_blob_route
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import CheckResult, Verdict, check_denied
 from nora.domain.media import MediaBlob
 from nora.domain.models import DeliveryStatus, NormalizedMessage
@@ -30,7 +31,7 @@ from tests.infra.recognition_world import MEMBERS, _Revisions
 
 ROOM = ("signal", f"room-{FRIENDS}")
 #: Each member's own direct room.
-DIRECT = {person: ("signal", f"direct-{person}") for person in ("ada", "bea", "cy")}
+DIRECT = {person: (PORTAL, person) for person in ("ada", "bea", "cy")}
 #: The beginning of a generated film, which no browser could play.
 FILM = b"\x00\x00\x00\x18ftypmp42" + b"generated film" * 8
 
@@ -40,7 +41,8 @@ def _policy(policy: Policy) -> Policy:
     rooms = policy.conversations + tuple(
         Conversation(platform, frozenset({ROOM[1]}), frozenset(MEMBERS[FRIENDS]), unit=FRIENDS,
                      primary_id=ROOM[1]) for platform in ("discord", "whatsapp", "instagram"))
-    return Policy(rooms, _by_id={(room.platform, room.primary_id): room for room in rooms})
+    return Policy(rooms, _by_id={(room.platform, room.primary_id): room for room in rooms},
+                  _primary=FRIENDS)
 
 
 class RoomsWorld(GalleryWorld):
@@ -59,16 +61,22 @@ class RoomsWorld(GalleryWorld):
         for person in DIRECT:
             self.scopes[person] = replace(
                 self.scopes[person], direct_units=frozenset({FRIENDS}))
+        self.pages = OwnPages(self.access, LineagePolicy.from_policy(
+            _policy(world.policy), access=self.access))
         self.lines = LineFileReads(
             access=self, primary_unit=lambda: FRIENDS, rows=SqlTranscriptHistory(self.engine),
             screen=lambda text: "refused" if "unsayable" in text else None, blobs=self.blobs)
         self.rooms = media_wire.room_authority(
-            rooms=self.ask, ids=self.access.identity_ids, line_keys=self.lines.keys,
-            closed=functools.partial(records_closed_to, self.access),
+            clearances=self.own, line_keys=self.lines.keys,
             people=ReleaseGuard(source="files.media", bindings=self.bindings,
                                 screen=lambda text: None).active_people,
             primary_room=lambda platform, room: room,
             room_label=lambda platform, room: f"Name of {room}")
+
+    async def own(self, viewer: str, unit: str | None = None) -> Any:
+        """What the viewer's own pages may show them, by `scopes`."""
+        await self.ask(viewer)
+        return await self.pages(viewer, unit)
 
     def blob_routes(self, media: Any) -> tuple[Any, ...]:
         return (_files_blobs(line_files_blob_route(self.lines), (is_media_blob_key, media)),)
@@ -94,7 +102,7 @@ class RoomsWorld(GalleryWorld):
         """Record a message that carries one picture, sent `ago` hours before now; its id."""
         self._posts += 1
         data = still(colour=(self._posts * 9 % 256, 10, 200)) if data is None else data
-        sha, dm = await self.blobs.put(data=data), room[1].startswith("direct-")
+        sha, dm = await self.blobs.put(data=data), room[0] == PORTAL
         if reading is not None:
             async with self.engine.begin() as conn:
                 await conn.execute(sa.insert(MEDIA_OBJECTS).values(

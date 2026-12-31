@@ -18,7 +18,6 @@ from nora.domain.lineage import message as said_in
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
 from nora.memory.adapters.query_engine_search import lexical_ids
 from nora.memory.adapters.retrieval_store import SqlRetrieval
-from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.app.holdings import HOLDING_BUDGET, HoldingReads
 from nora.memory.app.retrieval import RetrievalService
 from nora.memory.domain.query_engine import LINKS_UNREAD, GraphReadBudget, GraphReadTime
@@ -31,7 +30,7 @@ from nora.memory.domain.retrieval import (
 from nora.memory.wire import graph_query_engine, tell_acquaintances
 from nora.persons import Persons
 from nora.policy import Policy
-from tests.infra.managed_member_access import managed_member_access
+from tests.infra.managed_member_access import claims_page, managed_member_access
 from tests.infra.test_graph_holdings import ago, claim, edge, intention
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import media, message, row, touch
@@ -101,7 +100,7 @@ async def _link(scenario: Any, key: str = LINK, *, to: str = IS_B, **fields: Any
 
 
 def _access(scenario: Any) -> IdentityAccess:
-    access = managed_member_access(scenario.persons)[1]
+    access = managed_member_access(scenario.persons, policy=scenario.policy)[1]
     tell_acquaintances(scenario.engine, access)
     return access
 
@@ -287,7 +286,7 @@ async def test_a_page_that_could_not_look_shows_the_rest_and_says_so(world) -> N
 
 
 async def _on_the_claims_page(scenario: Any, viewer: str, access: IdentityAccess) -> dict[str, Any]:
-    claims = SqlSubjectClaims(scenario.engine, access)
+    claims = claims_page(scenario, UNIT, access)
     return {told["id"]: told["evidence"] for told in await claims.read(
         unit=UNIT, viewer=viewer, viewer_rooms={("signal", ROOM)})}
 

@@ -4,18 +4,22 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import Awaitable, Callable, Collection, Iterable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from nora.domain.clearance import for_oneself
 from nora.domain.documents import (
     DocumentAuthority,
     DocumentCursor,
     DocumentExistsError,
     DocumentOperationIn,
     DocumentOperationRecord,
+    DocumentReader,
     DocumentState,
     DocumentSummary,
+    DocumentsUnreadError,
     ListedState,
     OperationWriteOutcome,
     RevisionIn,
@@ -26,12 +30,64 @@ from nora.domain.documents import (
     StateChangeOutcome,
     StoredDocument,
     StoredRevision,
-    VisiblePage,
     VisibleSlice,
     is_handle,
-    may_read,
     normalize_query,
 )
+from nora.domain.lineage import RenderRoom, RoomFacts
+
+
+def named_in(
+    person_id: str, rooms: Iterable[RoomKey], *, kept: Iterable[RoomKey] = (),
+) -> DocumentReader:
+    """One person as their pages read them: `rooms` name them, `kept` name nobody. Made by
+    Clearance, which is asked with these rooms alone."""
+    named, open_ = frozenset(rooms), frozenset(kept)
+    facts = {key: RoomFacts(key[0], frozenset({key[1]}), "unit",
+                            frozenset({person_id}) if key in named else None)
+             for key in named | open_}
+    target = RenderRoom(RoomFacts("", frozenset(), "unit", frozenset()),
+                        tuple(facts.values()), mode="on")
+    return DocumentReader(
+        {key: for_oneself(target, person_id, room.references) for key, room in facts.items()},
+        open_, frozenset({person_id}))
+
+
+class FakeDocumentReaders:
+    """`DocumentReaders` over which rooms name whom, as `named_in` makes one. A document may be
+    made for whoever asks, and every room without anybody named is one that names nobody."""
+
+    def __init__(
+        self, rooms_of: Callable[[str], Awaitable[Collection[RoomKey] | object]] | None = None,
+        *, kept: Iterable[RoomKey] = (), cleared: bool = True,
+        shared: Callable[[str, RoomKey], bool] = lambda _unit, _room: True,
+    ) -> None:
+        self._rooms_of, self._kept, self._cleared = rooms_of, frozenset(kept), cleared
+        self._shared = shared
+
+    async def oneself(self, person_id: str) -> DocumentReader:
+        found = await self._rooms_of(person_id) if self._rooms_of is not None else frozenset()
+        if not isinstance(found, frozenset | set | tuple | list):
+            raise DocumentsUnreadError
+        return named_in(person_id, found, kept=self._kept - frozenset(found))
+
+    async def in_room(
+        self, platform: str, conversation_id: str, asker: str | DocumentAuthority | None,
+    ) -> DocumentReader:
+        room = (platform, conversation_id)
+        if asker is None:
+            return DocumentReader()
+        if isinstance(asker, DocumentAuthority):
+            held = {key for key in asker.rooms
+                    if room in asker.rooms and self._shared(asker.unit, key)}
+            return named_in("anybody", held)
+        found = await self.oneself(asker)
+        if self._rooms_of is None and room not in found.places:
+            return named_in(asker, (), kept=(room,))
+        return found
+
+    async def cleared(self, *_: Any, **__: Any) -> bool:
+        return self._cleared
 
 
 class FakeDocumentStore:
@@ -84,6 +140,7 @@ class FakeDocumentStore:
                 updated_at=recorded_at,
                 state=self._state(document_id),
                 state_by=self._state_by(document_id),
+                sources=tuple(r.sources for r, _ in self._revisions[document_id]),
             ),
             spec=json.loads(json.dumps(revision.spec)),
             text=revision.text,
@@ -91,14 +148,6 @@ class FakeDocumentStore:
             media=tuple(revision.media),
             written_by=revision.written_by,
         )
-
-    @staticmethod
-    def _sees(
-        summary: DocumentSummary,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
-    ) -> bool:
-        return may_read(summary, person_id, rooms)
 
     def _insert_op(
         self,
@@ -288,47 +337,13 @@ class FakeDocumentStore:
             media=tuple(r.media),
             written_by=r.written_by,
             recorded_at=at,
-        )
-
-    async def list_visible(
-        self,
-        *,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
-        limit: int,
-        offset: int,
-        state: ListedState = "active",
-        query: str = "",
-    ) -> VisiblePage:
-        listed = "archived" if state == "archived" else "active"
-        # `lower()`, not `casefold()`: Postgres ILIKE folds with lower(), and casefold maps
-        # "ß" to "ss" where lower does not, so a query would match here and not there.
-        needle = normalize_query(query).lower()
-        seen = [
-            d.summary
-            for doc_id in self._rooms
-            if (d := self._stored(doc_id)) is not None
-            and self._sees(d.summary, person_id, rooms)
-            and d.summary.state == listed
-            and (
-                not needle
-                or needle in normalize_query(d.summary.title).lower()
-                or needle in normalize_query(d.text).lower()
-            )
-        ]
-        seen.sort(key=lambda s: (-s.updated_at.timestamp(), str(s.id)))
-        limit = min(max(limit, 0), 1_000)
-        offset = min(max(offset, 0), 2**31 - 1)
-        return VisiblePage(
-            items=tuple(seen[offset : offset + limit] if limit > 0 else ()),
-            total=len(seen),
+            sources=r.sources,
         )
 
     async def page_visible(
         self,
         *,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
         limit: int,
         after: Any = None,
         state: ListedState = "active",
@@ -349,7 +364,6 @@ class FakeDocumentStore:
             if doc_id in placed
             and (d := self._stored(doc_id)) is not None
             and (within is None or (d.summary.platform, d.summary.conversation_id) in within)
-            and self._sees(d.summary, person_id, rooms)
             and d.summary.state == listed
             and (
                 not needle
@@ -361,6 +375,7 @@ class FakeDocumentStore:
                 or placed[doc_id] < after.updated_at
                 or (placed[doc_id] == after.updated_at and doc_id > after.document_id)
             )
+            and reader.may_read(d.summary)
         ]
         seen.sort(key=lambda p: p[1].id)
         seen.sort(key=lambda p: p[0], reverse=True)
@@ -378,19 +393,18 @@ class FakeDocumentStore:
         platform: str,
         conversation_ids: frozenset[str],
         limit: int,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
         states: tuple[DocumentState, ...] = ("active",),
+        as_of_ms: int | None = None,
     ) -> tuple[DocumentSummary, ...]:
-        before_ms = person_id.as_of_ms if isinstance(person_id, DocumentAuthority) else None
         seen = [
             d.summary
             for doc_id in self._rooms
-            if (d := self._stored(doc_id, before_ms)) is not None
+            if (d := self._stored(doc_id, as_of_ms)) is not None
             and d.summary.platform == platform
             and d.summary.conversation_id in conversation_ids
             and d.summary.state in states
-            and self._sees(d.summary, person_id, rooms)
+            and reader.may_read(d.summary)
         ]
         seen.sort(key=lambda s: (-s.updated_at.timestamp(), str(s.id)))
         limit = min(max(limit, 0), 1_000)
@@ -400,22 +414,21 @@ class FakeDocumentStore:
         self,
         *,
         document_id: UUID,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
     ) -> StoredDocument | None:
         stored = self._stored(document_id)
         if (
             stored is None
             or stored.summary.state == "deleted"
-            or not self._sees(stored.summary, person_id, rooms)
+            or not reader.may_read(stored.summary)
         ):
             return None
         return stored
 
     async def visible_among(
-        self, *, document_ids: frozenset[UUID], person_id: str, rooms: frozenset[RoomKey],
+        self, *, document_ids: frozenset[UUID], reader: DocumentReader,
     ) -> tuple[DocumentSummary, ...]:
-        found = [await self.get_visible(document_id=key, person_id=person_id, rooms=rooms)
+        found = [await self.get_visible(document_id=key, reader=reader)
                  for key in document_ids]
         return tuple(stored.summary for stored in found if stored is not None)
 
@@ -437,8 +450,7 @@ class FakeDocumentStore:
         self,
         *,
         handle: str,
-        person_id: str | DocumentAuthority,
-        rooms: frozenset[RoomKey],
+        reader: DocumentReader,
     ) -> StoredDocument | None:
         if not is_handle(handle):
             return None
@@ -448,7 +460,7 @@ class FakeDocumentStore:
             if document_id.hex.startswith(handle)
             and (stored := self._stored(document_id)) is not None
             and stored.summary.state != "deleted"
-            and self._sees(stored.summary, person_id, rooms)
+            and reader.may_read(stored.summary)
         ]
         return seen[0] if len(seen) == 1 else None
 

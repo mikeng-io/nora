@@ -162,7 +162,6 @@
   "infra/sql/mobility.py:SqlMobilityStore.trips_for_subject",
   "infra/sql/mobility.py:SqlMobilityStore.trips_with_corridors",
   "infra/sql/social_item_writes.py:SocialItemWrites.record_poll",
-  "infra/sql/social_stream.py:SqlSocialStreamStore.items_of",
   "infra/sql/social_stream.py:SqlSocialStreamStore.unperceived",
   "infra/sql/source_health.py:SqlSourceHealthLog._last_units",
   "infra/sql/usage.py:SqlUsage.pass_counts",

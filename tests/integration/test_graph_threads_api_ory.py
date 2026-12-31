@@ -32,7 +32,7 @@ from nora.domain.access_contract import (
 )
 from nora.domain.authentication import PersonSession
 from nora.domain.identity import Identifier, room_handle
-from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.lineage import room_key
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -47,14 +47,14 @@ from nora.infra.sql.cognitive_graph_schema import INTENTION
 from nora.infra.sql.cognitive_graph_store import SqlCognitiveGraph
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
-from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.memory import wire as memory_wire
 from nora.memory.domain.threads import thread_address
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, KetoGrantStore
-from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
+from nora.policy import Conversation, Policy
+from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.test_item_registration import _registration
 from tests.integration.managed_ory import _docker, ory_stack
@@ -83,12 +83,13 @@ TOKEN_A = "synthetic-keto-threads-token-a"  # noqa: S105 — synthetic test fixt
 HEADERS_A = {"Authorization": f"Bearer {TOKEN_A}"}
 
 
-#: The rooms the deployment's policy lists, direct rooms included, as threads place them.
-_ROOMS = LineagePolicy(rooms=tuple(
-    RoomFacts("signal", frozenset({ref}), unit, None, primary_id=ref)
-    for ref, unit in ((ROOM_GROUP[1], UNIT.id), (ROOM_OPEN[1], UNIT.id),
-                      (ROOM_OTHER[1], UNIT_OTHER.id), (DM_A, UNIT.id), (DM_B, UNIT.id))
-))
+def _rooms(access: IdentityAccess) -> LineagePolicy:
+    """The rooms the deployment's policy lists, and the unit its private chats are held in."""
+    rooms = tuple(Conversation("signal", frozenset({ref}), None, primary_id=ref, unit=unit)
+                  for ref, unit in ((ROOM_GROUP[1], UNIT.id), (ROOM_OPEN[1], UNIT.id),
+                                    (ROOM_OTHER[1], UNIT_OTHER.id)))
+    return LineagePolicy.from_policy(Policy(rooms, _primary=UNIT.id, _by_id={
+        ("signal", room.primary_id): room for room in rooms}), access=access)
 
 
 def _volatile(body: dict[str, Any]) -> dict[str, Any]:
@@ -156,7 +157,7 @@ async def _intention(graph: SqlCognitiveGraph, key: str, room: str, text: str, *
     await graph.create(INTENTION, {
         "id": key, "unit": unit, "kind": "intention", "basis": "committed", "state": "open",
         "exposure": "external", "writer": "fixture", "asserted_at": NOW, "form": "achieve",
-        "owner": "nora", "owed_to": owed_to, "content": text, "origin_room": f"signal:{room}",
+        "owner": "nora", "owed_to": owed_to, "content": text, "origin_room": room,
         "delivery_mode": "when_it_comes_up", "done_when_form": "predicate",
         "done_when": {"kind": "x"},
     })
@@ -164,21 +165,13 @@ async def _intention(graph: SqlCognitiveGraph, key: str, room: str, text: str, *
 
 async def _seed(engine: AsyncEngine) -> None:
     graph = SqlCognitiveGraph(engine)
-    # One recorded line per room tells what it is: shared on `group`, direct on `dm`.
-    async with engine.begin() as conn:
-        for room, kind in ((ROOM_GROUP[1], "group"), (ROOM_OPEN[1], "group"),
-                           (ROOM_OTHER[1], "group"), (DM_A, "dm"), (DM_B, "dm")):
-            await conn.execute(sa.insert(MESSAGES).values(
-                platform="signal", conversation_id=room, conversation_type=kind,
-                sender_id="generated-sender", ts=int(NOW.timestamp() * 1000), body="Hello",
-            ))
-    await _intention(graph, "intention:group", ROOM_GROUP[1], "Group errand")
-    await _intention(graph, "intention:open", ROOM_OPEN[1], "Open room errand")
-    await _intention(graph, "intention:own-dm", DM_A, "My own errand")
-    await _intention(graph, "intention:bob-dm", DM_B, "Bob's private errand")
-    await _intention(graph, "intention:other", ROOM_OTHER[1], "Other unit errand",
+    await _intention(graph, "intention:group", room_key(*ROOM_GROUP), "Group errand")
+    await _intention(graph, "intention:open", room_key(*ROOM_OPEN), "Open room errand")
+    await _intention(graph, "intention:own-dm", "portal:alice", "My own errand")
+    await _intention(graph, "intention:bob-dm", "portal:bob", "Bob's private errand")
+    await _intention(graph, "intention:other", room_key(*ROOM_OTHER), "Other unit errand",
                      unit=UNIT_OTHER.id)
-    await _intention(graph, "intention:canary", ROOM_GROUP[1], f"Leak {CANARY}")
+    await _intention(graph, "intention:canary", room_key(*ROOM_GROUP), f"Leak {CANARY}")
 
 
 async def _texts(http: aiohttp.ClientSession, base: str) -> tuple[int, list[Any]]:
@@ -226,15 +219,14 @@ async def test_graph_threads_member_authority_with_real_ory(clean_pg_url: str) -
                 await _seed(engine)
                 access = _FailingDirectRooms(
                     bindings=bindings, authority=authority, topology=topology,
-                    registry=FakeIdentityRegistry(),
                 )
                 registration = _registration(also=("alice", "bob"))
 
                 def graph_of(member: Any) -> Any:
                     return memory_wire.graph_query_engine(
-                        engine, access, _ROOMS, viewer_access=member)
+                        engine, access, _rooms(access), viewer_access=member)
 
-                claims = memory_wire.subject_claims(engine, access=access)
+                claims = memory_wire.subject_claims(engine, access, _rooms(access))
                 door = build_public_door(
                     routes=public_routes(
                         bindings=bindings, sessions=sessions, topology=topology,
@@ -272,7 +264,8 @@ async def _assert_reads(
         doc = await resp.json()
     assert {"/v1/graph/threads", "/v1/graph/threads/{id}"} <= set(doc["paths"])
 
-    # A room anyone may view counts; another person's direct room and another unit do not.
+    # Neither another person's private chat nor another unit counts. Where anyone may look, she is
+    # among the people of the room.
     statements = 0
 
     def _count(*_args: Any) -> None:
@@ -329,8 +322,9 @@ async def _assert_stop_and_room(
     http: aiohttp.ClientSession, base: str, engine: AsyncEngine,
 ) -> None:
     graph = SqlCognitiveGraph(engine)
-    await _intention(graph, "intention:alices", ROOM_GROUP[1], "Remind Alice", owed_to="alice")
-    await _intention(graph, "intention:bobs", ROOM_GROUP[1], "Remind Bob", owed_to="bob")
+    await _intention(
+        graph, "intention:alices", room_key(*ROOM_GROUP), "Remind Alice", owed_to="alice")
+    await _intention(graph, "intention:bobs", room_key(*ROOM_GROUP), "Remind Bob", owed_to="bob")
 
     async def listed(room: tuple[str, str]) -> tuple[str, dict[str, bool]]:
         handle = room_handle(room_key(*room))
@@ -351,7 +345,7 @@ async def _assert_stop_and_room(
     outcome, group = await listed(ROOM_GROUP)
     assert outcome == "ok" and (group["Remind Alice"], group["Remind Bob"]) == (True, False)
     # A room of another unit, another's direct room and an unknown one answer alike.
-    for room in (ROOM_OTHER, ("signal", DM_B), ("signal", "room-unknown")):
+    for room in (ROOM_OTHER, ("portal", "bob"), ("signal", "room-unknown")):
         assert await listed(room) == ("nothing_found", {})
 
     for key, unit, reason in (("intention:bobs", UNIT.id, "owed_to_someone_else"),

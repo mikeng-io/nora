@@ -8,15 +8,14 @@ from collections import Counter
 from dataclasses import replace
 from itertools import count
 from types import SimpleNamespace
-from typing import NamedTuple
 
 import pytest
 
 from nora._member_lists import rooms_with_unnamed
 from nora.agent.lineage import LineagePolicy
-from nora.conversation.adapters.tools.rooms import _make__open_rooms
-from nora.documents.wire import shared_document_room
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
+from nora.domain.documents import DocumentAuthority
 from nora.domain.lineage import PORTAL, ROW, Lineage, LineageEntry, LiveRoom, RoomFacts, message
 from nora.domain.managed import (
     AccountState,
@@ -675,7 +674,7 @@ async def test_a_read_asks_as_much_of_the_identity_store_for_thirty_rooms_as_for
     assert asked[0] == asked[1] and sum(asked[0].values()) <= 12, asked
 
 
-async def test_documents_of_the_room_are_found_nowhere(unknown):
+async def test_a_search_finds_no_document_of_the_room_and_who_is_known_there_reads_it(unknown):
     _, here, _ = await unknown.reader.authority(
         ReadingRoom(*FRIENDS, LiveRoom(frozenset({await unknown.id("anna")}))), frozenset(), None)
     _, unit, _ = await unknown.reader.authority(
@@ -683,13 +682,10 @@ async def test_documents_of_the_room_are_found_nowhere(unknown):
     assert here.document_rooms == frozenset()
     assert unit.document_rooms == {"signal:games"}
 
-    async def refresh():
-        return None
-
-    shared = shared_document_room(access=unknown.access, allowlist=SimpleNamespace(
-        refresh=refresh, conversation=lambda *_: SimpleNamespace(unit=UNIT.id)))
-    assert not await shared(UNIT.id, *FRIENDS)
-    assert await shared(UNIT.id, *GAMES)
+    readers = ClearedReaders(unknown.access, unknown.lineage)
+    alone = DocumentAuthority(UNIT.id, frozenset({FRIENDS, GAMES}), 0, alone=True)
+    assert {FRIENDS, GAMES} == (await readers.in_room(*GAMES, alone)).rooms
+    assert FRIENDS in (await readers.oneself(await unknown.id("anna"))).rooms
 
 
 async def _waits(world, reading, *, origin=None, entries=()) -> bool:
@@ -745,27 +741,6 @@ async def test_the_room_itself_can_still_be_read_and_searched(unknown):
     here = SimpleNamespace(platform="signal")
     assert [p.person_id for p in await search._named(anna, held, here, view, "friends")] == [anna]
     assert await search._named(carl, held, here, view, "friends") == ()
-
-
-class _KnownRoom(NamedTuple):
-    platform: str
-    conversation_id: str
-    here: bool
-
-
-async def test_other_rooms_are_listed_and_read_without_that_one(unknown):
-    live = LiveRoom(frozenset({await unknown.id("anna")}))
-
-    async def target(_tool, *, always):
-        found = await unknown.lineage.read_room(
-            platform="signal", conversation_id="games", live=live)
-        return found, found.room, SimpleNamespace(available=True, degraded=False)
-
-    rooms = [_KnownRoom(*FRIENDS, here=False), _KnownRoom(*GAMES, here=False)]
-    opened = await _make__open_rooms(SimpleNamespace(_lineage_target=target))(
-        "room_list", rooms)
-    assert opened is not None, "one room closed every other"
-    assert {room.conversation_id for room in opened} == {"games"}
 
 
 async def test_what_is_delivered_later_is_read_as_with_somebody_unknown_there(unknown):

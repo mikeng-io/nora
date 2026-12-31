@@ -6,9 +6,11 @@ from nora.agent.catalog.groups import (
     NATIVE_TOOL_BUDGETS,
 )
 from nora.agent.guards import Deliverer
+from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
 from nora.agent.tool_deps import (
     MediaDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
     ToolDeps,
@@ -23,9 +25,11 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.record_store import SqlRecordStore
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
+from nora.policy import Conversation, Policy
 from nora.testing import (
     FakeBlobStore,
     FakeMediaObjectStore,
+    FakeRosterSource,
 )
 from tests.fakes import SinkSender
 from tests.test_doctrine_loader import write
@@ -257,6 +261,20 @@ class _ImageGenerator:
         return self.result
 
 
+def library_memory() -> MemoryDeps:
+    """The one listed room, g1, so that the library can ask who may know a row made there."""
+    room = Conversation("signal", frozenset({"g1"}), frozenset({"miles"}), primary_id="g1",
+                        unit="ws-main")
+    policy = Policy((room,), _by_id={("signal", "g1"): room}, _primary="ws-main")
+    return MemoryDeps(lineage=LineagePolicy.from_policy(policy))
+
+
+def library_room(wiring) -> Room:
+    """g1 with its member list read: Miles is there, and nobody else."""
+    return Room(platform="signal", conversation_id="g1", persons=wiring["persons"],
+                roster_source=FakeRosterSource(groups={"g1": (frozenset({"+852111"}),)}))
+
+
 def _with_image_tools(
     wiring, *, generator=None, refs_allowed=False, media_store=None, blob_store=None
 ):
@@ -271,9 +289,10 @@ def _with_image_tools(
                     persons=wiring["persons"],
                     deliverer=wiring["deliverer"],
                     metrics=wiring["metrics"],
-                    room=wiring["room"],
+                    room=library_room(wiring),
                 ),
                 collaborators=ToolCollaborators(
+                    memory=library_memory(),
                     media=MediaDeps(
                         image_generator=generator,
                         image_refs_allowed=refs_allowed,
@@ -377,16 +396,13 @@ class _RaisingGenerator:
 
 
 class _BrokenMediaStore(FakeMediaObjectStore):
-    async def search(self, **kwargs):
-        raise RuntimeError("index down")
-
     async def lookup_search(self, **kwargs):
         raise RuntimeError("index down")
 
     async def lookup(self, **kwargs):
         raise RuntimeError("index down")
 
-    async def by_prefix(self, **kwargs):
+    async def lookup_prefix(self, **kwargs):
         raise RuntimeError("index down")
 
 

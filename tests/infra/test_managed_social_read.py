@@ -47,28 +47,27 @@ from nora.testing.managed import (
 )
 from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import SinkSender
+from tests.infra.social_units import give_posts_to
 
 NOW = datetime(2026, 12, 2, 4, 0, tzinfo=UTC)
 PERSON, FORMER, PHONE = "generated-person", "generated-former", "+85290000170"
 ROOM = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
 
 
-async def _registered(bindings: Any, registry: Any, person: str, phone: str) -> None:
+async def _registered(bindings: Any, person: str, phone: str) -> None:
     await bindings.register(
         person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name="Generated Global"),
         account=ManagedAccount(f"account-{person}", person, "signal",
                                frozenset({Identifier("signal", "phone", phone)}),
                                AccountState.BOUND),
         membership=ManagedMembership(person, ROOM, MembershipState.MEMBER, "generated"))
-    await registry.ensure_identity(
-        external_id=person, traits={"display_name": person, "social": True})
 
 
 @pytest.fixture
 async def world(clean_pg_url, tmp_path):
-    bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
-    await _registered(bindings, registry, PERSON, PHONE)
-    await _registered(bindings, registry, FORMER, "+85290000171")
+    bindings = FakeBindingStore()
+    await _registered(bindings, PERSON, PHONE)
+    await _registered(bindings, FORMER, "+85290000171")
     await bindings.consolidate(survivor=PERSON, former=FORMER)
     await bindings.set_scoped_name(
         person_id=PERSON, scope=ROOM, nickname="Generated Nick", operation_id="generated-nick"
@@ -79,7 +78,7 @@ async def world(clean_pg_url, tmp_path):
         statements,
         FakeGrantStore(),
         FakeTopologySource(rooms={ROOM.id: ("generated-unit", False)}, units={"generated-unit"}),
-        registry,
+        FakeIdentityRegistry(),
         FakeLinkRequests(),
     )
     await statements.change(
@@ -115,6 +114,7 @@ async def world(clean_pg_url, tmp_path):
             origin="poll",
             seen_at=NOW,
         )
+    await give_posts_to(engine, "generated-unit")
     (tmp_path / "policy.toml").write_text(
         '[[conversations]]\nplatform = "signal"\nid = "generated-room"\n'
         'label = "Generated Room"\nunit = "generated-unit"\npersons = "*"\n'
@@ -148,7 +148,7 @@ async def world(clean_pg_url, tmp_path):
         ),
     )
     try:
-        yield {t.tool_name: t for t in tools}["social_read"]._tool_func, registry
+        yield {t.tool_name: t for t in tools}["social_read"]._tool_func, bindings
     finally:
         await engine.dispose()
 
@@ -162,9 +162,9 @@ async def test_a_managed_person_is_read_by_their_name_here_under_every_id(world)
 
 
 async def test_off_reads_nothing_and_an_outage_is_unavailable(world) -> None:
-    social_read, registry = world
-    await registry.set_social(external_id=PERSON, enabled=False)
+    social_read, bindings = world
+    await bindings.set_social((FORMER,), reading=False, set_by=FORMER)
     asked = {"person": "Generated Nick", "interval": "2026-12-01/2026-12-02"}
     assert (await social_read(**asked))["status"] == "nothing_found"
-    registry.down = True
+    bindings.down = True
     assert (await social_read(**asked))["status"] == "unavailable"

@@ -299,6 +299,9 @@ def main() -> int:
     if len(sys.argv) > 1 and sys.argv[1] == "reflections":
         from evals.reflections import reflections_main
         return reflections_main(sys.argv[2:])
+    if len(sys.argv) > 1 and sys.argv[1] == "story":
+        from evals.stories import story_main
+        return story_main(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] == "subject-config":
         from evals.cli import subject_config_main
         return subject_config_main(sys.argv[2:])

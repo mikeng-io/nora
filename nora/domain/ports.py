@@ -4,7 +4,7 @@ options. Live reads distinguish unavailable sources from successful empty result
 from __future__ import annotations
 
 import re
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
 from enum import StrEnum
@@ -604,27 +604,25 @@ class MediaObjectStore(Protocol):
         model: str, provenance: dict[str, object] | None = None,
     ) -> bool: ...
 
-    async def search(
-        self, *, query: str, limit: int = 20,
-        sources: tuple[str, ...] = (), since_ms: int = 0,
-    ) -> tuple[MediaObject, ...]: ...
-
     async def lookup_search(
-        self, *, query: str, limit: int = 20,
+        self, *, query: str, rooms: Collection[str], limit: int = 20,
         sources: tuple[str, ...] = (), since_ms: int = 0,
     ) -> MediaLookup:
-        """Search newest first, preserving the distinction between unavailable
-        storage and no matches. A since_ms of 0 is no bound."""
+        """Search newest first what was made or fetched in one of `rooms` (`MediaObject.room`),
+        preserving the distinction between unavailable storage and no matches. A since_ms of 0 is
+        no bound."""
         ...
 
     async def get(self, *, sha256: str) -> MediaObject | None: ...
 
     async def lookup(self, *, sha256s: tuple[str, ...]) -> MediaLookup: ...
 
-    async def by_prefix(self, *, handle: str, limit: int = 20) -> tuple[MediaObject, ...]: ...
-
-    async def lookup_prefix(self, *, handle: str, limit: int = 100) -> MediaLookup:
-        """Find all matching SHA-256 prefixes or report unavailable if the read fails."""
+    async def lookup_prefix(
+        self, *, handle: str, rooms: Collection[str], sources: tuple[str, ...] = (),
+        limit: int = 100,
+    ) -> MediaLookup:
+        """Find all matching SHA-256 prefixes among what was made, fetched or received in one of
+        `rooms`, or report unavailable if the read fails."""
         ...
 
 
@@ -787,6 +785,8 @@ class JobResult:
     # and the delivery carries them as an attachment, so `url` never reaches the room.
     media: bytes | None = field(default=None, repr=False)
     media_type: str | None = None
+    # What the worker had looked into when it ended, as a record stores its sources.
+    sources: Any = None
 
 
 @dataclass(frozen=True)
@@ -1148,13 +1148,14 @@ class MusicToolBridge(Protocol):
 
 @dataclass(frozen=True)
 class MusicAsker:
-    """The person who asks for a change to their group's music, and the chat they ask in. `unit`
-    is None when the chat stands for none: a private one, or a room without one."""
+    """The person who asks for a change to their group's music, and the chat they ask in."""
 
     person_id: str
     platform: str
     conversation_id: str
-    unit: str | None
+    unit: str | None  # None when the chat stands for none: a private one, or a room without one.
+    #: Whether whoever is there now may know what is a unit's; it raises when nobody can tell.
+    opens: Callable[[str], Awaitable[bool]] = field(compare=False, repr=False)
 
 
 @runtime_checkable
@@ -1169,7 +1170,6 @@ class GroupMusicBridge(Protocol):
 
     async def stop(self, *, asker: MusicAsker) -> MusicToolOutcome:
         """Pause: the list and the place in the song are kept."""
-        ...
 
     async def resume(self, *, asker: MusicAsker) -> MusicToolOutcome: ...
 

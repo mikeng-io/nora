@@ -18,6 +18,7 @@ from nora.domain.browser_tasks import BrowserTab, BrowserTabStore
 from nora.domain.computer_tasks import ComputerTask, ComputerTaskStore
 from nora.infra.sql.browser_tabs import SqlBrowserTabStore
 from nora.infra.sql.compute_jobs import SqlComputeJobStore
+from nora.infra.sql.computer_rooms import SqlRoomTasks
 from nora.infra.sql.computer_tasks import SqlComputerTaskStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.testing import FakeBrowserTabStore, FakeComputeJobStore, FakeComputerTaskStore
@@ -374,3 +375,61 @@ async def test_tab_activity_preserves_latest_execution_segment(tabs: Any) -> Non
     got = await tabs.get(tab.id)
     assert got.detail["segment_id"] == str(second)
     assert got.last_url == "https://example.invalid/"
+
+
+# --- what the readers of a room are shown of it -----------------------------------
+
+FRIENDS, GAMES = "signal:friends", "signal:games"
+
+
+def _asked_in(room: str | None, minute: int = 0, **origin: Any) -> ComputerTask:
+    platform, _, key = (room or ":").partition(":")
+    return replace(_task(created=T0 + timedelta(minutes=minute)), origin={
+        "platform": platform, "conversation_id": key, "actor": "tag", **origin})
+
+
+async def test_tasks_of_other_rooms_never_push_out_one_of_this_room(tasks: Any) -> None:
+    reads = tasks if isinstance(tasks, FakeComputerTaskStore) else SqlRoomTasks(tasks._engine)
+    unit_wide = {"actor": "dreamer:cognition"}
+    games = _asked_in(GAMES, 9)
+    of_both = _asked_in(FRIENDS, 8, rooms=[FRIENDS, GAMES], **unit_wide)
+    for row in (*(_asked_in(FRIENDS, minute) for minute in range(3)), games, of_both,
+                replace(_task(), origin={}), _asked_in(GAMES, **unit_wide),
+                _asked_in(GAMES, rooms=[]), _asked_in(GAMES, rooms="signal:games")):
+        await tasks.enqueue(row)
+
+    async def found(*rooms: str, scope: str = SCOPE) -> list[Any]:
+        return [t.id for t in await reads.open_in_rooms(
+            scopes=(scope,), rooms=set(rooms), limit=2)]
+
+    assert await found(GAMES) == [games.id]
+    assert len(await found(FRIENDS)) == 2 and of_both.id not in await found(FRIENDS)
+    assert await found() == await found(GAMES, scope=OTHER) == []
+    assert len(await tasks.open_for_scope(SCOPE, limit=20)) == 9, "the queue sees everything"
+
+
+async def test_a_tab_is_read_where_every_room_that_used_it_is_open(tabs: Any) -> None:
+    def used_in(*rooms: str, minute: int = 0) -> BrowserTab:
+        return replace(_tab(), detail={"rooms": list(rooms)},
+                       last_activity_at=T0 + timedelta(minutes=minute))
+
+    games, both, unknown = used_in(GAMES), used_in(FRIENDS, GAMES), _tab()
+    friends = [used_in(FRIENDS, minute=minute) for minute in range(1, 4)]
+    for tab in (games, both, unknown, used_in(), *friends):
+        await tabs.bind(tab)
+
+    async def found(*rooms: str) -> set[Any]:
+        return {t.id for t in await tabs.for_rooms(scopes=(SCOPE,), rooms=set(rooms), limit=10)}
+
+    assert await found(GAMES) == {games.id}
+    assert await found(FRIENDS, GAMES) == {games.id, both.id, *(t.id for t in friends)}
+    assert await found() == set()
+    assert [t.id for t in await tabs.for_rooms(scopes=(SCOPE,), rooms={GAMES}, limit=1)] == [
+        games.id], "newer tabs of other rooms never push it out"
+    assert [t.id for t in await tabs.for_task(SCOPE, games.task_id)] == [games.id]
+    assert await tabs.for_task(OTHER, games.task_id) == []
+    await tabs.touch(games.id, now=T0, segment_id=uuid4(), rooms=[FRIENDS, GAMES])
+    assert await found(GAMES) == set()
+    assert (await tabs.get(games.id)).rooms == (FRIENDS, GAMES)
+    await tabs.set_status(games.id, status="closed", now=T0)
+    assert games.id in await found(FRIENDS, GAMES), "it keeps its rooms when it closes"

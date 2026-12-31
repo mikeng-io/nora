@@ -10,6 +10,7 @@
 | A-n | an architectural invariant, one row with its design link and its test or NOT ENFORCED |  | [design/decisions.md](design/decisions.md) |
 | accepted risk | a risk the operator has ruled out of scope, so a finding that only restates it is not a defect |  | [design/security/README.md](design/security/README.md) |
 | access action | one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms, manage settings, manage credentials and delegate |  | [design/identity/access.md](design/identity/access.md) |
+| access evaluator | the one part that answers whether somebody may do something, from the statements, the registry and who is suspended, as they stand at one moment; it keeps nothing of its own |  | [design/identity/access.md](design/identity/access.md) |
 | access model | the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource |  | [design/identity/access.md](design/identity/access.md) |
 | access statement | a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance |  | [design/identity/access.md](design/identity/access.md) |
 | account link |  |  | [design/identity/linking.md](design/identity/linking.md) |
@@ -182,7 +183,6 @@
 | gallery | the part of Circle that shows held pictures and videos with the people and things recognised in them, where a person may correct what is said about their own face |  | [design/web/gallery.md](design/web/gallery.md) |
 | gathering | one part of what came in, put together because the areas its changes land in meet; what a reflection thinks about, instead of single changes |  | [design/cognition/reflection.md](design/cognition/reflection.md) |
 | golden principle | a rule between identities, rooms and units that every part of Nora obeys; where another document disagrees with one, the principle holds |  | [design/principles.md](design/principles.md) |
-| grant store | the store that holds the statements in force as grants and evaluates every access question |  | [design/identity/access.md](design/identity/access.md) |
 | graph engine | the two sides of the one way to the graph: the query engine reads it, and what is written goes through the store part, over one schema, one boundary and one set of rules for forgetting |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | graph moment | the one moment the graph place shows, from the first day it holds to now; what came later is not drawn |  | [design/web/graph.md](design/web/graph.md) |
 | graph place | the portal's picture of the rows and edges one person may see: what happened stitched on the ground, and what Nora made of it standing over it on threads |  | [design/web/graph.md](design/web/graph.md) |
@@ -215,6 +215,7 @@
 | intention | a committed row of what Nora has committed to, open until a recorded outcome closes it or it is dropped | promise | [design/cognition/graph.md](design/cognition/graph.md) |
 | intentions and situations | Nora's current position in a room: what she holds open, owes and has on offer, what was recently settled and the open situations, read from intentions and claims |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | interruption | a recorded stretch of time in which a part of Nora was slow or down |  | [design/web/status.md](design/web/status.md) |
+| invented story | weeks of invented talk, pictures and whereabouts of invented people, lived by Nora from an empty database |  | [engineering/evaluation-cognition-loop.md](engineering/evaluation-cognition-loop.md) |
 | issuer | Ory Hydra, run by each Nora at her own public URL or at an address of its own beside it: it holds the clients, approvals and tokens of client sign-ins, tells the apps who somebody is, and asks Nora who is signed in |  | [design/api/callers.md](design/api/callers.md) |
 | item | an observed row of something that happened, appended once and never edited |  | [design/cognition/graph.md](design/cognition/graph.md) |
 | judge contract | the versioned input, output and citation contract one judge follows for a run |  | [engineering/evaluation-measurement.md](engineering/evaluation-measurement.md) |
@@ -287,6 +288,7 @@
 | orientation | what orienting leaves: what Nora makes of a story, what does not fit it, and where it is heading |  | [design/cognition/story.md](design/cognition/story.md) |
 | Ory pinned surface |  |  | [operations/ory.md](operations/ory.md) |
 | outage | a declared world endpoint failure that exercises Nora's failure handling and can support PASS or FAIL |  | [engineering/evaluation-subject.md](engineering/evaluation-subject.md) |
+| outlet | one place where something Nora holds can reach somebody or a model: a reply, a tool, a block of context, a page, a file, a notice or a message that leaves |  | [design/system/read-path.md](design/system/read-path.md) |
 | own site account | an account of Nora's on a site she reads, held by a signed-in browser and not by a messaging bridge |  | [design/social/accounts.md](design/social/accounts.md) |
 | page fault | that a page of the portal broke, what kind of error and where in the program, told to Nora in words of the portal's own |  | [design/web/README.md](design/web/README.md) |
 | page visit | one opening of a page until it can be used, with the requests it made for that, told to Nora in patterns and numbers |  | [design/web/README.md](design/web/README.md) |

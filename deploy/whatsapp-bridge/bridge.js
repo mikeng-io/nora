@@ -587,7 +587,7 @@ async function initDurable() {
     }),
   }) : null;
 
-  if (!intakeCfg) return;
+  if (!intakeCfg || !ACCOUNT_KEY) return;
   const spool = new IntakeSpool(`${JOURNAL_PATH}.intake`);
   intakeProducer = new IntakeProducer({
     url: intakeCfg.url, credential: intakeCfg.credential, spool, log,

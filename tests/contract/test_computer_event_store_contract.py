@@ -6,7 +6,7 @@ constructed, parametrized alongside the in-memory fake.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
 import pytest
@@ -192,7 +192,6 @@ async def test_a_sessions_rows_come_back_newest_first_and_only_its_own(store):
     one session's rows, what its progress is derived from."""
     session, other = uuid4(), uuid4()
     t = datetime.now(UTC)
-    from datetime import timedelta
     older = _event(session_id=session, created_at=t, started_at=t, finished_at=t)
     newer = _event(session_id=session, created_at=t + timedelta(seconds=1),
                    started_at=t + timedelta(seconds=1), finished_at=t + timedelta(seconds=1))
@@ -200,7 +199,8 @@ async def test_a_sessions_rows_come_back_newest_first_and_only_its_own(store):
     await store.append(newer)
     await store.append(_event(session_id=other))
     await store.append(_event())  # no session: a row from before 0082
-    rows = await store.for_session(session_id=session, limit=10)
+    rows = await store.for_session(
+        session_id=session, rooms={"signal:conv-1"}, limit=10)
     assert [r.id for r in rows] == [newer.id, older.id]
     assert {r.session_id for r in rows} == {session}
 
@@ -222,13 +222,39 @@ async def test_recent_can_be_narrowed_to_one_platform(store):
     assert len(await store.recent(conversation_id="conv-1", since=EPOCH, limit=10)) == 2
 
 
-async def test_scope_read_spans_transports_without_rewriting_origin_or_leaking_another_unit(store):
-    signal = _event(scope='a' * 32)
-    discord = _event(scope='a' * 32, platform='discord', conversation_id='discord-room')
-    other = _event(scope='b' * 32)
+async def test_a_read_holds_the_rooms_it_is_given_and_no_other_computer(store):
+    signal = _event(scope="a" * 32)
+    discord = _event(scope="a" * 32, platform="discord", conversation_id="discord-room")
+    other = _event(scope="b" * 32)
     for event in (signal, discord, other):
         await store.append(event)
-    rows = await store.for_scope(scope='a' * 32, since=EPOCH, limit=20)
-    assert {r.id for r in rows} == {signal.id, discord.id}
-    assert {(r.platform, r.conversation_id) for r in rows} == {
-        ('signal', 'conv-1'), ('discord', 'discord-room')}
+
+    async def found(*rooms):
+        return {r.id for r in await store.for_scope(
+            scopes=("a" * 32,), rooms=set(rooms), since=EPOCH, limit=20)}
+
+    both = ("signal:conv-1", "discord:discord-room")
+    assert await found(*both) == {signal.id, discord.id}
+    assert await found(both[0]) == {signal.id}
+    assert await found("discord:conv-1") == await found() == set()
+
+
+async def test_rows_of_other_rooms_never_push_out_one_of_this_room(store):
+    session = uuid4()
+    mine = _event(session_id=session)
+    await store.append(mine)
+    for minute in range(1, 5):
+        await store.append(_event(session_id=session, conversation_id="other",
+                                  created_at=mine.created_at + timedelta(minutes=minute)))
+    rooms = {"signal:conv-1"}
+    assert [r.id for r in await store.for_scope(
+        scopes=(mine.scope,), rooms=rooms, since=EPOCH, limit=2)] == [mine.id]
+    assert [r.id for r in await store.for_session(
+        session_id=session, rooms=rooms, limit=2)] == [mine.id]
+
+
+async def test_a_pass_over_the_whole_unit_is_no_work_of_the_room_it_is_bound_to(store):
+    row = _event(actor="dreamer:cognition")
+    await store.append(row)
+    assert not await store.for_scope(
+        scopes=(row.scope,), rooms={"signal:conv-1"}, since=EPOCH, limit=5)

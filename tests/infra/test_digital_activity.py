@@ -96,7 +96,7 @@ class World:
             | {("signal", DIRECT): "a"},
         )
         self.access = IdentityAccess.for_files(self.persons, policy)
-        lineage = LineagePolicy.from_policy(policy, access=self.access)
+        self.lineage = lineage = LineagePolicy.from_policy(policy, access=self.access)
         self.graph = memory.wire.graph_query_engine(engine, self.access, lineage)
         self.graph_tools = memory.wire.graph_read_tools(engine, self.access, lineage, None, None)
         self.now = at(0)
@@ -140,7 +140,8 @@ class World:
                             deliverer=None,
                         ),
                         collaborators=ToolCollaborators(
-                            memory=MemoryDeps(graph_retrieval=self.graph_tools),
+                            memory=MemoryDeps(
+                                graph_retrieval=self.graph_tools, lineage=self.lineage),
                             conversation=ConversationDeps(rooms=SimpleNamespace(activity=self.service)),
                             runtime=RuntimeDeps(clock=lambda: self.now),
                         ),
@@ -269,22 +270,28 @@ async def test_outage_cannot_prove_absence(world):
     ] == "covered"
 
 
-async def test_room_first_non_oracle(world):
+async def test_the_unit_is_told_of_its_people_and_a_name_outside_it_is_nobodys(world):
     await world.feed(
         observation("a", 1, GAME),
         observation("b", 1, visibility="private_hidden"),
         observation("c", 1, visibility="unavailable"),
     )
-    for key, outsider in [("first", "c"), ("second", "a"), ("third", "b"), (DIRECT, "b")]:
-        tools, room = world.tools(key, extra="c" if key == "first" else "")
+    for key, unit, outsider in [
+        ("first", "abc", "d"), ("second", "abc", "d"), ("third", "ac", "b"), (DIRECT, "abc", "d"),
+    ]:
+        tools, room = world.tools(key)
         for name, kwargs in [("activity_read", {}), ("activity_query", {"at": at(1).isoformat()})]:
             missing = await tools[name](names=["Unknown"], **kwargs)
             assert missing["status"] == "nothing_found"
             assert await tools[name](names=[f"Member {outsider}"], **kwargs) == missing
+            guest, _ = world.tools(key, extra="d")
+            if key != DIRECT:
+                assert await guest[name](names=["Member a"], **kwargs) == missing
+                assert await guest[name](**kwargs) == missing
         live = await tools["activity_read"]()
-        assert {p["person"] for p in live["people"]} == {f"Member {p}" for p in ROOMS[key][1]}
+        assert {p["person"] for p in live["people"]} == {f"Member {p}" for p in unit}
         past = await tools["activity_query"](at=at(1).isoformat())
-        assert {row["person"] for row in past["coverage"]} == {f"Member {p}" for p in ROOMS[key][1]}
+        assert {row["person"] for row in past["coverage"]} == {f"Member {p}" for p in unit}
         block = await WakeRoomFloor._digital(
             SimpleNamespace(
                 _presence=SimpleNamespace(activity=world.service),
@@ -383,7 +390,7 @@ async def test_unlinked_member_and_non_oracle(world):
         assert "not_linked" in str(result)
         missing = await tools[name](names=["Unknown"], **args)
         assert missing["status"] == "nothing_found"
-        assert await tools[name](names=["Member c"], **args) == missing
+        assert await tools[name](names=["Member d"], **args) == missing
     empty = await tools["activity_query"](names=["Member a"], at=BASE.isoformat())
     assert empty["status"] == "nothing_found" and empty["coverage"][0]["coverage"] == "covered"
 
@@ -531,7 +538,6 @@ async def test_unit_membership_and_written_unit_both_required(world, monkeypatch
     monkeypatch.setattr(world.store.registration.scope, "person_units", moved)
     assert await live("north", people, at(10)) == []
     assert (await live("south", people, at(10)))[0]["visibility"] == "unavailable"
-    assert not await world.service.room_members("signal", "first", "south")
     tools, _ = world.tools("third")
     wide = await tools["activity_query"](interval=[at(-8 * 86400).isoformat(), BASE.isoformat()])
     assert wide["status"] == "unavailable" and "seven days" in wide["note"]

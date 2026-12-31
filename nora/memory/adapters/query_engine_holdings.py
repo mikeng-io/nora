@@ -2,7 +2,7 @@
 
 Candidates of every kind come newest first from one ordered read per table and room the
 viewer could be shown a row from, and one for roomless rows, merged in one statement; never a
-list of rooms that sorts a room's history. Each batch is admitted under the member rule, so a
+list of rooms that sorts a room's history. Clearance is asked about each batch, so a
 row the viewer may not see never takes a place on the page (cognition/query-engine.md «Cost»).
 """
 
@@ -19,6 +19,7 @@ import sqlalchemy as sa
 from sqlalchemy.dialects import postgresql as pg
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.clearance import Clearance
 from nora.domain.media import COVER_ROLE, HANDLE_CHARS
 from nora.domain.sent import words_and_sent
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, INTENTION
@@ -47,7 +48,6 @@ from nora.memory.domain.holdings import (
     Window,
     sent_as,
 )
-from nora.memory.domain.member_scope import stored_room_refs
 from nora.memory.domain.query_engine import (
     LINKS_UNREAD,
     GraphEdge,
@@ -198,10 +198,11 @@ async def message_media(
 
 async def newest_media(
     conn: AsyncConnection, unit: str, graph_ids: tuple[str, ...], each: int,
+    rooms: tuple[str, ...], carries: Callable[[str, str | None, Any], bool],
 ) -> tuple[tuple[str, int, MessageMedia], ...]:
     """By each admitted row the newest pictures and films it is or came with, `each` at most, and
-    when each was sent: of a picture, of a message, and of a stretch of talk whose messages came
-    with some. None is admitted yet, and who may see one is not asked here."""
+    when each was sent; of a stretch of talk, those that a link from `rooms` `carries` to it.
+    None is admitted yet, and who may see one is not asked here."""
     m, p, e = MESSAGES.c, METADATA.tables["media_item"].c, EDGE.c
     media, sent = METADATA.tables["media_item"], m.id == p.message_id
     # Neither a sticker nor the cover of a link takes the place of a picture. Postgres takes "= 0"
@@ -220,39 +221,44 @@ async def newest_media(
         sa.select(e.src_id, p.graph_id, e.id).select_from(
             EDGE.join(MESSAGES, m.graph_id == e.dst_id).join(media, sent)).where(
             *here, e.unit == unit, e.type == "cites", e.state == "live",
-            e.src_id.in_(graph_ids)),
+            e.src_id.in_(graph_ids), sa.or_(e.origin_room.is_(None), e.origin_room.in_(rooms))),
     ).subquery("asked")
     place = sa.func.row_number().over(
         partition_by=asked.c.asked, order_by=(m.ts.desc(), p.graph_id)).label("place")
     ranked = sa.select(asked.c.asked, asked.c.line, m.ts, place, *_CARRIED).select_from(
         asked.join(media, p.graph_id == asked.c.item).join(MESSAGES, sent)).where(
         *here).subquery("ranked")
-    found = await conn.execute(sa.select(ranked).where(
+    found = await conn.execute(sa.select(ranked, e.origin_room, e.lineage).outerjoin(
+        EDGE, sa.and_(e.unit == unit, e.id == ranked.c.line)).where(
         # Asked of the few that are left, for it is asked of each line by itself.
         ranked.c.place <= each, sa.or_(ranked.c.line.is_(None), ~sa.func.nora_graph_revoked(
             unit, ranked.c.line, "edge", ranked.c.line))).order_by(
         ranked.c.asked, ranked.c.place))
-    return tuple((row.asked, row.ts, _carried(row)) for row in found)
+    return tuple((row.asked, row.ts, _carried(row)) for row in found
+                 if row.line is None or carries(row.line, row.origin_room, row.lineage))
 
 
 async def media_shown(
-    conn: AsyncConnection, unit: str, messages: Collection[str],
+    conn: AsyncConnection, unit: str, messages: Collection[str], clearance: Clearance,
 ) -> dict[str, dict[str, str]]:
     """What each picture of `messages`, which the reader may see, shows: by the message's graph
-    id and the picture's handle there. One that was revoked, or not described, is missing."""
+    id and the picture's handle there. One that they may not see, was revoked or is not described
+    is missing."""
     if not messages:
         return {}
     m, p = MESSAGES.c, METADATA.tables["media_item"].c
     found = await conn.execute(sa.select(
         m.graph_id, sa.func.left(p.sha256, HANDLE_CHARS),
         media_reading(p.sha256, None)["description"].astext,
+        p.graph_id, p.origin_room, p.lineage,
     ).join(MESSAGES, m.id == p.message_id).where(
         m.unit == unit, p.unit == unit, m.graph_id.in_(sorted(messages)), p.state == "live",
         graph_visible(METADATA.tables["media_item"], unit=unit),
         ~sa.func.nora_media_revoked(unit, p.sha256)))
     shown: dict[str, dict[str, str]] = {}
-    for message, handle, description in found:
-        if description:
+    for message, handle, description, record, origin, lineage in found:
+        if description and clearance.permits(
+                lineage, origin=origin, source="media_item", record=record):
             shown.setdefault(message, {})[handle] = description
     return shown
 
@@ -369,11 +375,11 @@ async def window_rows(
     keep: Callable[[GraphRow], bool],
 ) -> GraphReadResult[GraphRow]:
     scope = session.scope
-    refs, roomless = stored_room_refs(scope), bool(scope.rooms) or scope.direct
+    refs = session.searched()
 
     async def batch(examined: Key | None, cap: int) -> tuple[Key, ...]:
         found = await holding_candidates(
-            session._conn, scope.unit, refs, roomless, scope.viewer_ids, span,
+            session._conn, scope.unit, refs, bool(refs), scope.viewer_ids, span,
             examined or after, cap)
         session.know_tables({key[1]: table for key, table in found})
         return tuple(key for key, _ in found)
@@ -385,11 +391,11 @@ async def open_rows_range(
     session: _MemberSession, after: str | None, limit: int, keep: Callable[[GraphRow], bool],
 ) -> GraphReadResult[GraphRow]:
     scope = session.scope
-    refs, roomless = stored_room_refs(scope), bool(scope.rooms) or scope.direct
+    refs = session.searched()
 
     async def batch(examined: str | None, cap: int) -> tuple[str, ...]:
         return await open_holding_ids(
-            session._conn, scope.unit, refs, roomless, session._time.clock,
+            session._conn, scope.unit, refs, bool(refs), session._time.clock,
             examined or after, cap)
 
     return await range_rows(session, limit, keep, batch, lambda key: key)

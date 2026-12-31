@@ -12,6 +12,7 @@ import sqlalchemy as sa
 from nora.domain.access_contract import ANYONE, Action, Effect, Statement
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.resource_registry import unit_address
 from nora.infra.sql.cognitive_graph_schema import EDGE, MEDIA_ITEM
 from nora.infra.sql.schema import FACE_REFUSAL, SOCIAL_ITEM
 from nora.media.adapters.room_pictures import SqlRoomPictures
@@ -22,10 +23,12 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.gallery_rooms_world import DIRECT, ROOM, RoomsWorld
 from tests.infra.gallery_world import FAMILY, FRIENDS, gallery_world, names, scopes
+from tests.infra.recognition_world import MEMBERS
 from tests.infra.test_gallery_names import _Heard
 from tests.infra.test_gallery_names import heard as heard
 from tests.infra.test_gallery_rooms import _published
 from tests.infra.test_gallery_rooms import _told as _change
+from tests.unit.test_portal_room import allow
 
 
 def managed_rooms(world: RoomsWorld) -> Any:
@@ -34,6 +37,7 @@ def managed_rooms(world: RoomsWorld) -> Any:
     access._topology.rooms.update(
         {room_scope_id("signal", f"room-{unit}"): unit for unit in (FRIENDS, FAMILY)})
     access._topology.units.update({FRIENDS, FAMILY})
+    access._topology.primary_unit = FRIENDS
     access._authority = AuthorityService(
         world.bindings, FakeStatementRecord(), FakeGrantStore(), access._topology)
     access.names_in_rooms = world.world.access.names_in_rooms = True
@@ -47,6 +51,15 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[RoomsWo
             raise AssertionError("the gallery names people by its own rule")
 
         access = managed_rooms(found)
+        for operation, statements in enumerate((
+            [allow(who, Action.VIEW, await access._topology.address_of(Scope(
+                ScopeKind.ROOM, room_scope_id("signal", f"room-{unit}"))))
+             for unit, people in MEMBERS.items() for who in people],
+            [allow(who, Action.DIRECT, unit_address(FRIENDS)) for who in DIRECT],
+        )):
+            await access._authority._statements.change(
+                operation_id=f"fixture-{operation}", add=statements)
+        await access._authority.publish()
         found.faces = wire.SqlRoomPictureNames(
             found.engine, _unused, rooms=access.rooms_naming, social_off=access.social_off_ids,
             tells=access.tells_faces)
@@ -116,10 +129,10 @@ async def test_a_room_that_was_opened_to_anyone_shows_no_names_any_more(
     key = await _sent(world, "bea")
     await _look(world)
     assert (await _told(world, key))[0] == ["Name of bea"]
-    topology = world.access._topology
+    topology, grants = world.access._topology, world.access._authority._grants
     address = await topology.address_of(Scope(ScopeKind.ROOM, room_scope_id(*ROOM)))
-    await world.access._authority._grants.rebuild(
-        await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
+    await grants.rebuild(await topology.registry(), [
+        *grants._statements, Statement(ANYONE, action, address, Effect.ALLOW)])
     assert await _told(world, key) == ([], False, [], False)
 
 

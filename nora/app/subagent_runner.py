@@ -22,6 +22,7 @@ from nora.agent.skill_tool import offered_tool_names
 from nora.agent.subagent_progress import SubagentProgress
 from nora.agent.subagent_tools import SKILLS_TOOL, SubagentToolsError, SubagentToolSource
 from nora.domain.errors import PartialReplyError
+from nora.domain.lineage import Lineage, room_key
 from nora.domain.ports import LaunchRequest
 from nora.domain.reasoning_strip import dreamer_path
 from nora.domain.stimuli import LIMIT_STOP_REASONS
@@ -36,6 +37,7 @@ from nora.domain.subagent import (
 from nora.domain.turn_deadline import turn_deadline
 from nora.instructions.frontmatter import parse_document
 from nora.language.subagent_render import render_brief
+from nora.memory import gathering, looking
 from nora.obs.logging import bind_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, span
@@ -125,10 +127,13 @@ class SubagentRunner:
             },
         ):
             progress.trace_id = current_trace_id()
-            outcome = await self._run(
-                job_id=job_id, request=request, brief=brief, requester_name=requester_name,
-                progress=progress, trace=trace,
-            )
+            room = room_key(request.platform, request.conversation_id)
+            with gathering(room, before=Lineage.from_json(brief.sources, origin=room)):
+                progress.looked_into = looking()
+                outcome = await self._run(
+                    job_id=job_id, request=request, brief=brief,
+                    requester_name=requester_name, progress=progress, trace=trace,
+                )
             annotate(**{"nora.outcome": outcome.failure_reason or "done"})
             if outcome.failure_reason:
                 failed(outcome.failure_reason)

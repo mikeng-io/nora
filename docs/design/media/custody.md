@@ -114,18 +114,20 @@ nobody else.
 
 ## Scope
 
-Custody stays with the source room. A held item resolves only in the room it
-was born in; a room cannot reach another room's media by guessing a handle. One
-narrow exception, Nora's canonical self image, is in [generation](generation.md).
+Custody stays with the source room. What somebody sent resolves only in the room it was sent
+to. What Nora made or fetched is found and sent also where [Clearance](../system/read-path.md) opens the room it
+was made in: everybody who will see it is among that room's people now. A room cannot reach another room's
+media by guessing a handle: one that is closed reads as unknown. One narrow exception, Nora's canonical self
+image, is in [generation](generation.md).
 
 ## Files people sent
 
 A file that somebody sent in a room, other than a picture or a video, can be found again and
 downloaded in the portal, with its name, who sent it and when.
 
-- **The room decides who sees it, now.** A group room's files are seen by whoever may view the
-  room, what was sent before they joined too, and one sent in a direct room by the person who held that room when it was sent, and by
-  nobody else. A room is always named with its platform: two platforms may use one id.
+- **[Clearance](../system/read-path.md#four-clearances) decides who sees it, now.** A group room's files are seen by whoever may view the
+  room, what was sent before they joined too, unless the message rests on a room they may not view. One
+  sent in somebody's own web chat is seen by them and by nobody else. A room is always named with its platform: two platforms may use one id.
 - **A direct room's file is its line's.** What the conversation shows its holder of a line decides
   whether a file of it is listed, and the file is opened there alone, under one key and in the way
   a [message's files](../web/chat.md#pictures-files-and-voice) are. What follows on how a file

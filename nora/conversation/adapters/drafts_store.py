@@ -45,7 +45,7 @@ def _draft(row: Any) -> Draft:
         room=DraftRoom(row.platform, row.conversation_id), text=row.body, made_at=row.made_at,
         open_until=row.open_until, state=row.state, reason=row.reason,
         approval_id=row.approval_id, approved_at=row.approved_at, claimed_at=row.claimed_at,
-        settled_at=row.settled_at, message=row.message_id)
+        settled_at=row.settled_at, message=row.message_id, sources=row.sources)
 
 
 async def _change(
@@ -105,7 +105,7 @@ class SqlDrafts:
             await _change(conn, *before, state="lapsed", reason="replaced", settled_at=now)
             row = (await conn.execute(sa.insert(DRAFTS).values(
                 id=uuid4(), said_as=new.said_as, body=new.text, message_id=new.message, made_at=now,
-                open_until=now + WAITS_FOR, **room).returning(DRAFTS))).one()
+                open_until=now + WAITS_FOR, sources=new.sources, **room).returning(DRAFTS))).one()
             await publish(conn, draft_change(new.asker))
         return _draft(row)
 

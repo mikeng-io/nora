@@ -11,6 +11,8 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 from uuid import UUID
 
+from nora.domain.lineage import ROW, Lineage, room_key, unresolved
+
 
 class NaiveComputeJobDatetimeError(ValueError):
     """A datetime reached `ComputeJobStore` without a timezone."""
@@ -75,6 +77,20 @@ class ComputeJob:
     # when; `None` for a job that wrote none.
     checkpoint: Mapping[str, Any] | None = None
     checkpoint_at: datetime | None = None
+
+
+def job_sources(job: ComputeJob, looked_into: Any) -> tuple[Lineage, ...]:
+    """What the pass that launched a job had looked into, and what its worker had: as its checkpoint
+    says, and as the worker says now or said at its end (`looked_into`; None says nothing). A job
+    that says neither, or keeps a report without the second, stays in its room."""
+    room = room_key(job.platform, job.conversation_id)
+    worked_with = (job.checkpoint or {}).get("sources")
+    kept = [Lineage.from_json(raw, origin=room)
+            for raw in (job.payload.get("sources"), worked_with, looked_into) if raw is not None]
+    told = worked_with is not None or looked_into is not None
+    if not kept or (job.result_report and not told):
+        kept.append(Lineage.of({ROW: (unresolved(room),)}))
+    return tuple(kept)
 
 
 @dataclass(frozen=True, slots=True)
@@ -146,11 +162,12 @@ class ComputeJobStore(Protocol):
         ...
 
     async def room_jobs(
-        self, *, platform: str, conversation_id: str, kind: str, limit: int,
+        self, *, rooms: Collection[str], kind: str, since: datetime, limit: int,
+        after: ComputeJob | None = None,
     ) -> list[ComputeJob]:
-        """The newest `limit` rows of one `kind` launched in ONE room, newest first, any
-        state. The room is the whole filter: a caller never sees another room's row
-        (`subagent_list` and `subagent_read` are the readers)."""
+        """The newest `limit` rows of one `kind` launched in `rooms`, by their full references,
+        that are pending or firing or ended at `since` or later, newest first, and only those that
+        come after the row `after` in that order. `open_jobs` is its reader."""
         ...
 
     async def kind_since(self, *, kind: str, since: datetime) -> list[ComputeJob]:

@@ -39,6 +39,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.web.document_readers import managed_readers
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 EXPIRES = NOW + timedelta(hours=24)
@@ -162,17 +163,21 @@ async def _setup_world(
     )
     assert out.status is OutcomeStatus.COMPLETE
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
+    readers = managed_readers(
+        (ROOM_A, ROOM_B), bindings=bindings, topology=topology, authority=authority, unit=UNIT.id)
     door_metrics = metrics if metrics is not None else Metrics()
     app = build_public_door(
         routes=public_routes(
             bindings=bindings,
             sessions=sessions,
             documents=store,
+            document_readers=readers,
             topology=topology,
             authority=authority,
         ),
         operations=public_operations(
             documents=store,
+            document_readers=readers,
             topology=topology,
             authority=authority,
         ),
@@ -526,11 +531,15 @@ class _RevokeOnSecondAskGrantStore(FakeGrantStore):
     def __init__(self, *, fail_second: bool = False) -> None:
         super().__init__()
         self.calls = 0
+        self.first: tuple[Any, ...] = ()
         self.arm = False
         self.fail_second = fail_second
 
     async def ask(self, questions: Any, registry: Any) -> Any:
-        if self.arm:
+        questions = tuple(questions)
+        if self.arm and self.calls == 0:
+            self.first = questions
+        if self.arm and questions == self.first:
             self.calls += 1
             if self.calls == 2:
                 if self.fail_second:

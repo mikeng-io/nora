@@ -35,7 +35,7 @@ from nora.memory.domain.retrieval import ReadingRoom, RetrievalAnchors
 from nora.people import AuthorityService
 from nora.policy import Policy
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.recognition_world import FAMILY, FRIENDS, World, refuse
@@ -471,7 +471,7 @@ async def _opened_to_anyone(rooms: Rooms, by: str) -> None:
         Statement(ANYONE, Action(by), address, Effect.ALLOW)] if by in ("view", "speak") else [])
     grants.down = by == "unread"
     managed = IdentityAccess(
-        bindings=bindings, topology=topology, registry=FakeIdentityRegistry(),
+        bindings=bindings, topology=topology,
         authority=AuthorityService(bindings, FakeStatementRecord(), grants, topology))
     managed.names_in_rooms = True
     access.rooms_naming = managed.rooms_naming  # type: ignore[method-assign]

@@ -95,6 +95,7 @@ async def test_a_resume_reprotects_its_owned_rows_before_publishing_more(
         person = ManagedPerson(
             person_id=person_id, lifecycle=PersonLifecycle.ACTIVE,
             display_name=plan_people.display_name)
+        store.social[person_id] = plan_people.social
         if not prepared.accounts[person_id]:
             store.people[person_id] = person
         for account in prepared.accounts[person_id]:

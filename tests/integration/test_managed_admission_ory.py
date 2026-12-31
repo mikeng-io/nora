@@ -16,13 +16,14 @@ from nora.infra.ory.kratos import KratosClient
 from nora.infra.sql import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.people.app.managed_admission import plan
+from nora.people.app.portal_access import ViewerScopes, viewer_scopes
 from nora.people.wire import managed_services
 from nora.persons import load_persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from scripts.managed_identity_handoff import COMPLETE, REFUSED, run
 from tests.integration.managed_ory import ory as ory
-from tests.unit.test_managed_admission import IDENTITY, POLICY
+from tests.unit.test_managed_admission import IDENTITY, ONLY_PRIVATE, POLICY
 
 EXPLICIT_POLICY = POLICY.replace('persons = "*"', 'persons = ["miles", "ada", "listed_only"]')
 
@@ -88,9 +89,8 @@ async def _assert_imported_mapping(services, persons):
             assert len(observed_ids) == 1
     assert len(await services.bindings.accounts_for("miles")) == 3
     assert await services.bindings.canonical_person("miles_old") == "miles"
-    outcome, traits = await services.registry.identity_traits(external_id="miles")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits is not None and traits["social"] is False
+    assert await services.bindings.social_choices(persons.by_person) == {
+        person: person != "miles" for person in persons.by_person}
     for platform, room, person, expected in (
         ("signal", "generated-room-a", "miles", Verdict.ALLOWED),
         ("signal", "generated-room-a", "ada", Verdict.DENIED),
@@ -259,6 +259,38 @@ async def test_admission_of_server_open_room_dm_and_admin_matches_file_answers(
                     scope=INSTANCE_SCOPE,
                     person_id="miles", permit=Action.DELEGATE,
                 )).allowed
+            finally:
+                await services.aclose()
+    finally:
+        await engine.dispose()
+
+
+async def test_a_policy_with_only_private_chats_is_imported_and_shows_each_their_own_unit(
+    clean_pg_url, tmp_path, ory,
+):
+    identity, policy = tmp_path / "identity.toml", tmp_path / "policy.toml"
+    identity.write_text(IDENTITY)
+    policy.write_text(ONLY_PRIVATE)
+    assert await run(_arguments("apply", identity, policy, clean_pg_url, ory)) == COMPLETE
+    engine = create_sql_engine(clean_pg_url)
+    try:
+        async with aiohttp.ClientSession() as session:
+            services = managed_services(
+                managed=ManagedOryConfig(
+                    kratos_admin_url=ory.kratos_admin, keto_read_url=ory.keto_read,
+                    keto_write_url=ory.keto_write,
+                ),
+                session=session, policy=load_policy(policy), engine=engine, credentials={},
+            )
+            try:
+                async def seen(viewer):
+                    return await viewer_scopes(
+                        viewer, topology=services.topology, authority=services.authority)
+
+                alone = frozenset({"alone"})
+                assert await seen("ada") == ViewerScopes(
+                    units=alone, rooms=frozenset(), direct_units=alone)
+                assert await seen("miles") == ViewerScopes(units=frozenset(), rooms=frozenset())
             finally:
                 await services.aclose()
     finally:

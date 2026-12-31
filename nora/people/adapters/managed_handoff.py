@@ -46,11 +46,11 @@ class SqlAdmissionProbe:
 
     async def publish_held_person(
         self, *, person: ManagedPerson, accounts: tuple[ManagedAccount, ...],
-        operation_id: str,
+        operation_id: str, social: bool,
     ) -> Outcome:
         return await managed_handoff.publish_held_person(
             self._engine, person=person, accounts=accounts,
-            operation_id=operation_id)
+            operation_id=operation_id, social=social)
 
     async def complete_import(
         self, record: OperationRecord, *, person_ids: tuple[str, ...]

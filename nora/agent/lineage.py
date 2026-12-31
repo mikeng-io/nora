@@ -12,10 +12,7 @@ from typing import Any
 
 from ..domain.acquaintances import (
     AcquaintanceLink,
-    Before,
     LinksNotRead,
-    LinksUnreadError,
-    closed_to,
 )
 from ..domain.clearance import before_in
 from ..domain.lineage import (
@@ -46,9 +43,7 @@ __all__ = [
     "PREDICATES",
     "LineagePolicy",
     "entry_permits",
-    "held_before",
     "links_in",
-    "records_closed_to",
     "section_permits",
 ]
 
@@ -174,23 +169,6 @@ async def links_in(
         return LinksNotRead()
 
 
-async def held_before(access: Any, unit: str, person: str) -> Before:
-    """What was held in `unit` of one person before they joined, for the pages they alone look at.
-    Raises when it cannot be told who they are."""
-    ids = (person,) if access is None else await access.identity_ids(person)
-    if ids is None:
-        raise LookupError("nobody is known by this id")
-    return closed_to(await links_in(access, unit), frozenset((person, *ids)))
-
-
-async def records_closed_to(access: Any, person: str, units: Iterable[str]) -> frozenset[str]:
-    """The graph ids that are closed to one person in `units`. Raises when nobody could look."""
-    found = [await held_before(access, unit, person) for unit in sorted(units)]
-    if any(before.unread for before in found):
-        raise LinksUnreadError
-    return frozenset[str]().union(*(before.records for before in found))
-
-
 @dataclass(frozen=True)
 class LineagePolicy:
     """The per-process half of an `RenderRoom`: every room of the policy and the
@@ -213,6 +191,10 @@ class LineagePolicy:
     unsettled: Callable[[str], frozenset[str]] = field(
         default=lambda _: frozenset(), repr=False, compare=False,
     )
+    #: The units some of whose rooms cannot be listed now, so `rooms` is short of them.
+    unlisted_units: Callable[[], frozenset[str]] = field(
+        default=frozenset, repr=False, compare=False,
+    )
 
     @classmethod
     def from_policy(
@@ -220,12 +202,16 @@ class LineagePolicy:
         mode: LineageMode = "off",
         content_checks: bool = True, access: Any = None,
     ) -> LineagePolicy:
+        listed = access.persons_view() if access is not None and access.is_file_backend else None
+
         def facts(c: Conversation) -> RoomFacts:
             return RoomFacts(
                 platform=c.platform, ids=c.ids, unit=c.unit,
                 persons=None if access is not None and not access.is_file_backend else c.persons,
                 location=c.location, label=c.label,
                 primary_id=c.primary_id,
+                anyone=None if listed is None or c.persons is not None else frozenset(
+                    person for person in listed.by_person if not listed.is_suspended(person)),
             )
 
         def portal(person: str) -> RoomFacts | None:
@@ -239,6 +225,7 @@ class LineagePolicy:
             content_checks=content_checks, _access=access,
             _by_id=LiveMapping(lambda: {(r.platform, cid): r for r in rooms for cid in r.ids}),
             _portal=portal, unsettled=lambda unit: policy.registry.unsettled(unit),
+            unlisted_units=lambda: policy.registry.unlisted_units(),
         )
 
     def portal_room(self, person: str) -> RoomFacts | None:
@@ -303,16 +290,30 @@ class LineagePolicy:
             return RenderRoom(None, mode=self.mode, content_checks=self.content_checks)
         portal = (target,) if platform == PORTAL else ()
         mine = (*(r for r in rooms if r.unit == target.unit), *portal)
+        result = await self._read_rooms(mine)
+        room = next(
+            r for r in result.rooms if r.platform == platform and conversation_id in r.ids)
+        return replace(result, room=room).with_live(live)
+
+    async def read_unit(self, unit: str) -> RenderRoom:
+        """A unit's rooms with their people, for what is looked at in no room."""
+        mine = tuple(r for r in self.rooms if r.unit == unit)
+        managed = self._access is not None and not self._access.is_file_backend
+        target = (await self._read_rooms(mine) if managed
+                  else replace(self.render_room(platform="", conversation_id=""), rooms=mine))
+        return replace(target, room=RoomFacts("", frozenset(), unit, frozenset()),
+                       links=await links_in(self._access, unit))
+
+    async def _read_rooms(self, mine: tuple[RoomFacts, ...]) -> RenderRoom:
         scopes = tuple(Scope(ScopeKind.ROOM, room_scope_id(r.platform, r.primary_id)) for r in mine)
         snapshot = await self._access.lineage_snapshot(scopes)
         selected = tuple(replace(r, persons=snapshot.members[scope.id],
                                  present=snapshot.present[scope.id],
-                                 unnamed=scope.id in snapshot.unnamed)
+                                 unnamed=scope.id in snapshot.unnamed,
+                                 anyone=snapshot.anyone.get(scope.id))
                          for r, scope in zip(mine, scopes, strict=True))
-        room = next(r for r in selected if r.platform == platform and conversation_id in r.ids)
-        result = RenderRoom(room, rooms=selected, circles=snapshot.circles,
-                            aliases=snapshot.aliases,
-                            mode=self.mode, content_checks=self.content_checks,
-                            unknown_members=snapshot.unknown,
-                            circles_unread=snapshot.circles_unread)
-        return result.with_live(live)
+        return RenderRoom(None, rooms=selected, circles=snapshot.circles,
+                          aliases=snapshot.aliases,
+                          mode=self.mode, content_checks=self.content_checks,
+                          unknown_members=snapshot.unknown,
+                          circles_unread=snapshot.circles_unread)

@@ -239,7 +239,7 @@ class PolicyRegistry:
     def __init__(
         self, conversations: tuple[Conversation, ...], *,
         units: Iterable[str] | None,
-        declared_ids: dict[tuple[str, str], Conversation],
+        declared_ids: Mapping[tuple[str, str], Conversation],
         spaces: Mapping[tuple[str, str], Conversation],
         voice_rooms: Mapping[tuple[str, str], Conversation],
         music_rooms: Mapping[tuple[str, str], Conversation],
@@ -248,7 +248,7 @@ class PolicyRegistry:
         given_spaces: Mapping[tuple[str, str], Conversation] | None = None,
     ) -> None:
         self._declared = tuple(room for room in conversations if not room.guild)
-        self._ids = declared_ids
+        self._ids = dict(declared_ids)
         if not self._ids:
             self._ids.update(
                 ((room.platform, cid), room) for room in self._declared for cid in room.ids
@@ -397,6 +397,12 @@ class PolicyRegistry:
             f"{guild_id}/" for (platform, guild_id), space in self._spaces.items()
             if space.unit == unit and space_address(platform, guild_id) in self._unlisted
         }
+
+    def unlisted_units(self) -> frozenset[str]:
+        """The units with a server that cannot be listed: their rooms are missing, not gone."""
+        self._read_directory()
+        return frozenset(space.unit for address, space in self._spaces.items()
+                         if space_address(*address) in self._unlisted)
 
     def room_unknown(self, platform: str, cid: str) -> bool:
         """Whether `cid` lies in a space whose rooms are not known now, without an entry of its

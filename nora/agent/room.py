@@ -135,21 +135,30 @@ class Room:
         self._self_ids = frozenset(self_ids)
         self._tagger_card_injected = tagger_card_injected
         self._view: RoomView | None = None
-        self._roster = Roster(available=False)
-        #: How many answers of this turn asked who is in the room.
-        self.asked = 0
+        self._roster: Roster | None = None
 
-    def unread(self) -> Room:
-        """The same room before its roster was read, for a look at who is in it now."""
+    async def look_again(self) -> Room:
+        """The same room with who is in it now: one more look at its list, and nobody named yet."""
         room = copy(self)
-        room._view, room._roster, room.asked = None, Roster(available=False), 0
+        room._view, room._roster = None, await self._read()
         return room
+
+    @property
+    def accounts(self) -> frozenset[frozenset[str]] | None:
+        """The accounts in the room as this object found them; None where they were not read. A
+        list with nobody on it is one that could not be read."""
+        roster = self._roster
+        return frozenset(roster.readers) or None if roster and roster.available else None
 
     @property
     def platform(self) -> str:
         """Read by writers storing a conversation key, which is always the platform, conversation id
         and type together."""
         return self._platform
+
+    @property
+    def conversation_id(self) -> str:
+        return self._conversation_id
 
     @property
     def room_scope(self) -> Scope:
@@ -188,15 +197,13 @@ class Room:
     @property
     def roster(self) -> Roster:
         """The roster `members()` read; unavailable before the first read."""
-        return self._roster
+        return self._roster or Roster(available=False)
 
     async def members(self) -> RoomView:
         """The room as the platform reports it. `available=False` if it could not be read."""
-        self.asked += 1
-        if self._view is None:
+        if self._roster is None:
             self._roster = await self._read()
-            self._view = await self._resolve(self._roster)
-        elif self._access is not None and not self._access.is_file_backend:
+        if self._view is None or (self._access is not None and not self._access.is_file_backend):
             self._view = await self._resolve(self._roster)
         return self._view
 

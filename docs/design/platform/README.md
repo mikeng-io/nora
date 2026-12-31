@@ -70,7 +70,7 @@ linked, it goes on from there without being started anew; paused, it closes the 
    publisher keeps the last good projection for a day after it was last confirmed
    when it cannot load its settings, across its own restarts, and is unhealthy, so a
    deployment that breaks them is refused. It keeps none where the instance's
-   identities are [managed](../identity/access.md#two-records-one-meaning), or without one
+   identities are [managed](../identity/access.md#one-record-one-answer), or without one
    that it confirmed: it then publishes that access is unknown. So it does at once when
    managed grants cannot be read. It reads them itself, with no right to change them, so
    the list does not depend on a running Nora. While it is, no bridge

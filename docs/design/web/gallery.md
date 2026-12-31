@@ -23,8 +23,9 @@ its address is a page that does not exist. Its reads stay: they also give the pi
 
 ## What it shows
 
-A person sees the pictures of the rooms they may view now, the recorded posts that one of those
-rooms may be shown, and their own direct rooms' pictures, which nobody else sees. They narrow it by person,
+A person sees what their private chat with Nora may show them, by their [clearance](../system/read-path.md#four-clearances):
+the pictures of the rooms they may view now, the unit's recorded posts, and those of their own web
+chat, which nobody else sees. They narrow it by person,
 thing, room, time or words. A picture whose bytes have expired leaves it.
 
 - **Posts and rooms are one list**, by when each was posted or sent. What Nora sent herself, stickers

@@ -1,12 +1,13 @@
-"""Pure access intersection and current-position rules for the `presence` `positions` read."""
+"""Who is on somebody's map, by their own clearance, and the rules of a current position."""
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Literal, Protocol
 
+from nora.domain.clearance import Clearance
 from nora.domain.presence import (
     Ground,
     MemberPositionData,
@@ -26,12 +27,48 @@ SHARING_STATES = _SHARING_WITH_FIX | frozenset({WireState.NO_FIX})
 
 @dataclass(frozen=True, slots=True)
 class AdmittedPerson:
-    """One person the viewer may see now, with the circles, units and rooms that admit them."""
+    """One person whose whereabouts the viewer may be told, with every circle they share them in
+    and the units whose records may tell them."""
 
     person_id: str
     circles: frozenset[str]
     units: frozenset[str]
-    rooms: frozenset[RoomKey]
+
+
+@dataclass(frozen=True, slots=True)
+class Reach:
+    """What of where people are and were one person's own pages may tell, by one read of their
+    clearance in each unit and of who shares each circle."""
+
+    viewer: str
+    clearances: Mapping[str, Clearance]
+    circles: Mapping[str, frozenset[str]]
+
+    @property
+    def people(self) -> dict[str, AdmittedPerson]:
+        """Everybody who shares where they are and whom a unit lets the viewer locate, themselves
+        included."""
+        out = {}
+        for person in sorted(frozenset[str]().union(*self.circles.values())):
+            units = frozenset(unit for unit, clearance in self.clearances.items()
+                              if clearance.locates((person,)))
+            if units:
+                out[person] = AdmittedPerson(person, frozenset(
+                    circle for circle, sharing in self.circles.items() if person in sharing), units)
+        return out
+
+    @property
+    def together(self) -> tuple[frozenset[str], ...]:
+        """The largest sets of people of whom it may be told that they were together: one open room
+        has heard of them all."""
+        sets = {people | {clearance.oneself or ""} for clearance in self.clearances.values()
+                for people in (*(clearance.located or ()), frozenset[str]())}
+        return tuple(sorted((one for one in sets if not any(one < other for other in sets)),
+                            key=sorted))
+
+    def tells(self, people: Collection[str]) -> bool:
+        """Whether what is about all of `people` may be told."""
+        return any(clearance.locates(people) for clearance in self.clearances.values())
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,48 +146,6 @@ def place_of(
     return PlaceName(nearest.id, nearest.name, None)
 
 
-def admitted_people(
-    viewer: str,
-    *,
-    circles: Mapping[str, frozenset[str]],
-    room_rosters: Mapping[RoomKey, tuple[str, frozenset[str]]],
-) -> dict[str, AdmittedPerson]:
-    """Viewer sees person T (self included) iff V and T share a current circle and both belong
-    to at least one viewable named room with location disclosure enabled."""
-    viewer_circles = {
-        circle_id: members for circle_id, members in circles.items() if viewer in members
-    }
-    if not viewer_circles:
-        return {}
-    units_by_person: dict[str, set[str]] = {}
-    rooms_by_person: dict[str, set[RoomKey]] = {}
-    circles_by_person: dict[str, frozenset[str]] = {}
-    for room, (unit, roster) in room_rosters.items():
-        if not unit or viewer not in roster:
-            continue
-        for person_id in roster:
-            shared = circles_by_person.get(person_id)
-            if shared is None:
-                shared = frozenset(
-                    circle_id
-                    for circle_id, members in viewer_circles.items()
-                    if person_id in members
-                )
-                circles_by_person[person_id] = shared
-            if shared:
-                units_by_person.setdefault(person_id, set()).add(unit)
-                rooms_by_person.setdefault(person_id, set()).add(room)
-    return {
-        person_id: AdmittedPerson(
-            person_id=person_id,
-            circles=circles_by_person[person_id],
-            units=frozenset(units),
-            rooms=frozenset(rooms_by_person[person_id]),
-        )
-        for person_id, units in units_by_person.items()
-    }
-
-
 def resolve_person_position(
     person_id: str,
     name: str | None,
@@ -160,7 +155,7 @@ def resolve_person_position(
     observed_at: datetime,
     stale_after_ms: int,
 ) -> PersonPosition:
-    """Combine collector member states and newest admitted fixes across a person's shared
+    """Combine collector member states and newest admitted fixes across a person's
     circles. A `sharing_off` or `unavailable` circle never supplies a fix."""
     states = data.states if data is not None else {}
     fixes = data.fixes if data is not None else {}

@@ -93,10 +93,6 @@ class ComputerAdmission:
         self._lifecycle = lifecycle
         self._on_change = on_change
 
-    def set_on_change(self, on_change: Callable[[], None]) -> None:
-        """Bind the runner's wake-up nudge after both objects exist."""
-        self._on_change = on_change
-
     def _notify(self) -> None:
         if self._on_change is not None:
             self._on_change()

@@ -43,6 +43,7 @@ from nora.memory.adapters.tools.offers import _make_offer_create
 from nora.obs.metrics import Metrics
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.fakes import ANYBODY
 from tests.infra.test_graph_threads import A, B, _Bindings, _Graph, _label, _scopes, _screen
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
@@ -96,7 +97,7 @@ class Offers:
         """Nora puts the choice to `people` about an open intention, by her own tool, once she
         was asked with `said` and has `read` something."""
         matter = matter or await self.world.intention(room, content="Plan the generated dinner")
-        relay = Relay(policy=self.world.scenario.policy, access=self.access,
+        relay = Relay(sending=ANYBODY, policy=self.world.scenario.policy, access=self.access,
                       transport=lambda _platform: None,  # type: ignore[arg-type,return-value]
                       drafts=object() if on else None)
         tool = _make_offer_create(SimpleNamespace(

@@ -8,10 +8,10 @@ from typing import Annotated, Any, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nora.agent.own_pages import OwnClearances
 from nora.computer.app.export_reads import (
     ExportReads,
     ExportView,
-    NamedRooms,
     PrimaryRoom,
     RoomLabel,
     encode_export_key,
@@ -44,7 +44,8 @@ class ExportListParams(BaseModel):
 
 
 class ExportItem(BaseModel):
-    """One file Nora sent in a room. Never the room's chat id or the workspace path."""
+    """One file Nora sent in a room, or in the caller's own chat, where `room` is null. Never the
+    room's chat id or the workspace path."""
 
     id: str
     kind: Literal["chat", "link"]
@@ -102,14 +103,14 @@ def _to_detail(view: ExportView) -> ExportDetail:
 def computer_exports_route(
     *,
     store: ComputerExportStore,
-    named_rooms: NamedRooms,
+    clearances: OwnClearances,
     room_label: RoomLabel | None = None,
     primary_room: PrimaryRoom | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> CollectionRoute[ExportItem]:
     """Declare the `documents` `exports` collection."""
     reads = ExportReads(
-        store=store, named_rooms=named_rooms, room_label=room_label,
+        store=store, clearances=clearances, room_label=room_label,
         primary_room=primary_room, clock=clock,
     )
 
@@ -149,13 +150,13 @@ def computer_exports_route(
 def computer_exports_blob_route(
     *,
     store: ComputerExportStore,
-    named_rooms: NamedRooms,
+    clearances: OwnClearances,
     blobs: CheckedBlobs | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> BlobRoute:
     """Declare how an export's bytes are read. It shares the `documents` blob path, so the
     composition root gathers it with that contract's other owner."""
-    reads = ExportReads(store=store, named_rooms=named_rooms, blobs=blobs, clock=clock)
+    reads = ExportReads(store=store, clearances=clearances, blobs=blobs, clock=clock)
 
     async def _get_blob(caller: Caller, key: str) -> Read[BlobPayload]:
         result = await reads.get_blob(caller.require_person_id("computer exports"), key)

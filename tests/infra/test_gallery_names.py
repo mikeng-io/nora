@@ -6,6 +6,7 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import AsyncIterator, Awaitable, Callable
+from copy import copy
 from dataclasses import replace
 from typing import Any
 
@@ -163,11 +164,11 @@ async def test_a_person_nobody_can_answer_for_is_not_named_and_the_page_says_so(
 def _registry_loses(*people: str) -> Callable[[GalleryWorld], None]:
     def _lose(world: GalleryWorld) -> None:
         for person in people:
-            del world.registry.identities[person]
+            del world.bindings.social[person]
     return _lose
 
 
-def _bindings_down(world: GalleryWorld, *, everything: bool = True) -> None:
+def _bindings_down(world: GalleryWorld) -> None:
     def _but_the_caller(asks: Any) -> Any:
         async def _ask(person_id: str) -> Any:
             if person_id == "cy":  # Who is calling is asked first, by the door.
@@ -176,12 +177,16 @@ def _bindings_down(world: GalleryWorld, *, everything: bool = True) -> None:
         return _ask
 
     world.bindings.person = _but_the_caller(world.bindings.person)
-    if everything:
-        world.bindings.canonical_person = _but_the_caller(world.bindings.canonical_person)
+    world.bindings.canonical_person = _but_the_caller(world.bindings.canonical_person)
 
 
 def _names_down(world: GalleryWorld) -> None:
-    _bindings_down(world, everything=False)
+    """Who may look is known, and what anybody is called is not."""
+    async def _down(_: Any) -> Any:
+        raise ConnectionError
+
+    world.naming = copy(world.bindings)
+    world.naming.standings_of = _down
 
 
 def _standings_down(world: GalleryWorld) -> None:
@@ -250,9 +255,11 @@ async def test_names_that_cannot_be_read_take_no_picture_with_them(
 
 
 async def test_the_bytes_ask_about_nobodys_name(world: GalleryWorld) -> None:
+    """Reading them asks the same whether or not somebody is in the picture."""
     await world.post("dinner", shows=["bea"])
-    [item] = await world.items()
-    full = (await world.one(item["id"]))["payload"]["full"]["key"]
+    await world.post("nobody", ago=2)
+    items = await world.items()
+    keys = [(await world.one(item["id"]))["payload"]["full"]["key"] for item in items]
     asked: list[Any] = []
     standings, person = world._standings, world.bindings.person
 
@@ -266,9 +273,12 @@ async def test_the_bytes_ask_about_nobodys_name(world: GalleryWorld) -> None:
 
     world._standings, world.bindings.person = _standing, _person
     await world.door()
-    assert (await world.bytes(full))[0] == 200
-    door_only = [who for who in asked if who != "cy"]  # Who is calling is always asked.
-    assert door_only == []
+    seen = []
+    for key in keys:
+        asked.clear()
+        assert (await world.bytes(key))[0] == 200
+        seen.append(tuple(map(str, asked)))
+    assert seen[0] == seen[1]
 
 
 # -- who is told ------------------------------------------------------------------------------

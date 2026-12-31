@@ -11,11 +11,11 @@ from datetime import UTC, datetime
 from typing import Any
 
 from nora.agent.markdown import render_markdown
-from nora.agent.relay import Cleared, Relay
+from nora.agent.relay import Cleared, Relay, not_known
 from nora.conversation import Draft, DraftReason, DraftRoom, SqlDrafts, StoredState
 from nora.domain.audience import HEARTBEAT
 from nora.domain.identity import room_handle
-from nora.domain.lineage import room_key
+from nora.domain.lineage import ROW, Lineage, LineageEntry, room_key
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.engagement.stages import deliver
 from nora.memory import ActAuthority, act_event
@@ -26,13 +26,13 @@ log = logging.getLogger("nora.app.draft_send")
 DRAFT_SEND_INTERVAL_SECONDS = 2.0
 
 #: What the relay answers when a later look may find the room open: the approval waits.
-_LATER = frozenset({"transport_down", "busy", "access_unavailable"})
+_LATER = frozenset({"transport_down", "busy", "access_unavailable", "people_unread"})
 #: What proves that nothing left, and why. Any other end is not known: a platform that timed out
 #: and an outcome that could not be written both read as a failed send, after the room may have
 #: heard it.
 _NOT_SENT: dict[str, DraftReason] = {
     **dict.fromkeys(("egress_blocked", "egress_block", "doctrine_leak", "empty", "empty_reply",
-                     "altered"), "guard"),
+                     "altered", "not_open_there"), "guard"),
     **dict.fromkeys(("audit_write_failed", "non_engagement_pass", "hold_unconfirmed"),
                     "unreachable"),
     **dict.fromkeys(("not_allowed_there", "unknown_room", "ambiguous_room", "unnamed_room",
@@ -40,6 +40,14 @@ _NOT_SENT: dict[str, DraftReason] = {
 }
 #: Somebody else ended the draft before the send took it.
 _GONE = "held"
+
+
+def _made_from(draft: Draft) -> Lineage:
+    """What Nora had looked up for a draft's words. One that does not say it is from its room."""
+    source = draft.source
+    if draft.sources is None:
+        return not_known(source.platform, source.conversation_id)
+    return Lineage.of({ROW: (LineageEntry.from_json(raw) for raw in draft.sources)})
 
 
 def _ended(outcome: str) -> tuple[StoredState, DraftReason | None]:
@@ -116,7 +124,8 @@ class DraftSender:
             room=room_handle(room_key(draft.room.platform, draft.room.conversation_id)),
             text=draft.text, requester=PersonRef(asker, draft.said_as),
             from_platform=draft.source.platform,
-            from_conversation_id=draft.source.conversation_id, say=_say)
+            from_conversation_id=draft.source.conversation_id, say=_say,
+            sources=_made_from(draft))
         if outcome in _LATER or outcome == _GONE:
             return
         state, reason = _ended(outcome)

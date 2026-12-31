@@ -708,7 +708,7 @@ async def test_a_follow_outcome_rendered_from_the_graph_names_no_account_id(
             graph_id=source, kind="item", source=source, basis="observed", reasoning=None,
             confidence=None, occurred_at=_NOW, asserted_at=_NOW, valid_from=None, valid_to=None,
             state="live", origin_room=_ROOM, room_id=f"signal:{_ROOM}", exposure="internal",
-            identities=(), content=_content(source, image, None), edges=(), evidence=(),
+            identities=(), content=_content(source, image, None, 4096), edges=(), evidence=(),
             close_when={}, distance=None, already_shown=False,
         ) for source, image in images.items()
     ], now=_NOW, reading_room=RoomFacts("signal", frozenset({_ROOM}), _UNIT, None),

@@ -35,7 +35,7 @@ _HEALTH: dict[str, dict[str, Any]] = {
     "up": {"session": None}, "reconnecting": {"session": "reconnecting"},
     "needs_a_person": {"session": "signed_out", "sign_in": "signed_out"}}
 _QUERIES = "/v1/platform/queries"
-_PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram", "telegram"})
+PLATFORMS = frozenset({"signal", "discord", "whatsapp", "instagram", "telegram"})
 ACTION_OPS = frozenset({"send", "react"})
 ACTION_OUTCOME_PLATFORMS = frozenset({"signal", "whatsapp", "instagram"})
 DISCORD_CHANNELS_ENV = "NORA_EVAL_DISCORD_CHANNELS"
@@ -93,14 +93,17 @@ class BridgeStubs:
     """Serve one case's declared bridge state and settle actions in its ledger."""
 
     def __init__(self, transports: Mapping[str, str], handles: Mapping[str, str],
-                 channels: GuildChannels | None = None) -> None:
-        if set(transports) - _PLATFORMS or set(handles) - _PLATFORMS or any(
+                 channels: GuildChannels | None = None,
+                 files: Mapping[str, bytes] | None = None) -> None:
+        """`files`: what each bridge holds of what people sent, by its key."""
+        if set(transports) - PLATFORMS or set(handles) - PLATFORMS or any(
             state not in (*_HEALTH, "not_running") for state in transports.values()
         ):
             raise ValueError("invalid world transport declaration")
         self.transports = dict(transports)
         self.handles = dict(handles)
         self._channels = channels
+        self._files = dict(files or {})
         self.environment: IsolatedServices | None = None
         self._actions: dict[str, BridgeActionRecords] = {}
         self._outcomes: Mapping[str, Mapping[str, str]] = {}
@@ -117,7 +120,7 @@ class BridgeStubs:
         """Bind case-owned bridge sends and reactions to the production action ledger."""
         self._clock_ms, self._outcomes = clock_ms, outcomes
         for platform, account_key in runtime.accounts.items():
-            if platform in _PLATFORMS:
+            if platform in PLATFORMS:
                 self._actions[platform] = BridgeActionRecords(DurableActionService(
                     store=runtime.store, platform=platform, account_key=account_key,
                     execute=partial(self._execute, platform), receipt_intents=frozenset,
@@ -181,7 +184,7 @@ class BridgeStubs:
             platform, _Snapshot(account, self._channels or {}) if platform == "discord"
             else SaidByPlatform(account), offers=ACTION_OPS, health=health_parts(**_HEALTH[state]),
             records=LateRecords(partial(self._ledger, platform)),
-            reply=partial(self._execute, platform),
+            reply=partial(self._execute, platform), held=self._files,
         ).serve_on(app, answered=partial(self._answered, platform),
                    without=frozenset({_QUERIES}) if platform != "discord" or recorded
                    else frozenset())

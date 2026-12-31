@@ -67,7 +67,7 @@ def held_media(opted_out: Collection[str], *which: Any) -> sa.Subquery:
 
 def shown_media(opted_out: Collection[str], *which: Any) -> sa.Subquery:
     """The held pictures and videos that members of each unit are shown."""
-    # What memory's member rule asks of a post besides. Were one let through here and refused
+    # What memory asks of a post besides, and no less. Were one let through here and refused
     # there, a page ending on it could name no next one, and all that is older would be hidden.
     r, kind = REGISTRY.c, MEDIA_OBJECTS.c.media_type
     return held_media(

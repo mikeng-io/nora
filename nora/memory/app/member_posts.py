@@ -24,7 +24,6 @@ from nora.memory.app.api_reads import (
 )
 from nora.memory.app.member_reads import MemberAccess, MemberGraph, access_key
 from nora.memory.domain.holding_notices import HoldingsView
-from nora.memory.domain.member_scope import shows_roomless
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 
 log = logging.getLogger("nora.memory.member_posts")
@@ -132,7 +131,7 @@ class MemberPosts:
             time = GraphReadTime(self._clock())
             async with self._graph.open_member(unit, viewer, time, _BUDGET) as read:
                 limit.reschedule(asyncio.get_running_loop().time() + self._timeout)
-                if not shows_roomless(read.scope):
+                if not read.scope.clearance.rooms:
                     return None
                 opened = await read.open_rows(tuple(by), projection="structure")
                 shown = [row.graph_id for row in opened.values if not row.deleted_source]
@@ -205,4 +204,4 @@ class PostsView:
 def posts_view(holdings: HoldingsView) -> PostsView:
     """Whose posts a person may see, from the scopes the holdings feed asked for."""
     return PostsView(frozenset(
-        unit for unit, scope in holdings.scopes.items() if shows_roomless(scope)))
+        unit for unit, scope in holdings.scopes.items() if scope.clearance.unit))

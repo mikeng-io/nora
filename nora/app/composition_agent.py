@@ -338,7 +338,7 @@ def _location_tool_deps(
         mobility=mobility,
         unit_places=location_area.wire.unit_places(engine),
         map_reads=map_reads(
-            cfg=cfg, metrics=metrics, engine=engine, access=lineage._access,
+            cfg=cfg, metrics=metrics, engine=engine, lineage=lineage,
             managed=managed, policy=allowlist,
         ),
         refresher=refresher,

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from nora.access import IdentityAccess
 from nora.agent.egress import LeakGuard, scan_reply
+from nora.agent.lineage import LineagePolicy
 from nora.app.api import build_public_door, public_routes
 from nora.doctrine.loader import Doctrine
 from nora.domain.access_contract import (
@@ -29,7 +30,15 @@ from nora.domain.access_contract import (
 )
 from nora.domain.authentication import PersonSession
 from nora.domain.identity import Identifier, room_handle
-from nora.domain.lineage import ROW, Lineage, unresolved
+from nora.domain.lineage import (
+    PORTAL,
+    PRESENCE,
+    ROW,
+    Lineage,
+    LineageEntry,
+    RoomFacts,
+    unresolved,
+)
 from nora.domain.managed import (
     AccountState,
     ManagedAccount,
@@ -50,8 +59,9 @@ from nora.memory import wire as memory_wire
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, KetoGrantStore
-from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
+from tests.fakes import nobody_is_linked
 from tests.integration.managed_ory import _docker, ory_stack
 
 pytestmark = pytest.mark.integration
@@ -282,6 +292,10 @@ async def _seed_graph_fixture(engine: AsyncEngine) -> None:
         dm=False, person="carol", body="Open room hello", at=t_base,
     )
     await _seed_message(
+        engine, graph_id="msg-group-carol", unit=UNIT_FAMILY.id, room=ROOM_GROUP[1],
+        dm=False, person="carol", body="Group hello", at=t_base,
+    )
+    await _seed_message(
         engine, graph_id="msg-dm-alice", unit=UNIT_FAMILY.id, room=DM_ALICE,
         dm=True, person="alice", body="My private DM note", at=t_base,
     )
@@ -300,18 +314,18 @@ async def _seed_graph_fixture(engine: AsyncEngine) -> None:
 
     await _seed_claim(
         graph, graph_id="claim-own-dm", text="Prefers tea in the morning",
-        origin_room=f"signal:{DM_ALICE}", asserted_at=t_base + timedelta(seconds=5),
+        origin_room=f"{PORTAL}:alice", asserted_at=t_base + timedelta(seconds=5),
     )
     await _seed_edge(engine, src="claim-own-dm", dst="msg-dm-alice", edge_type="cites")
 
     await _seed_claim(
         graph, graph_id="claim-other-dm", text=f"Private from Bob: {BOB_DM_PHRASE}",
-        origin_room=f"signal:{DM_BOB}", asserted_at=t_base + timedelta(seconds=4),
+        origin_room=f"{PORTAL}:bob", asserted_at=t_base + timedelta(seconds=4),
     )
     await _seed_claim(
         graph, graph_id="claim-lineage-other-dm", text=f"Derived from {BOB_DM_PHRASE}",
         origin_room=f"signal:{ROOM_GROUP[1]}",
-        lineage=Lineage.of({ROW: (unresolved(f"signal:{DM_BOB}"),)}).to_json(),
+        lineage=Lineage.of({ROW: (unresolved(f"{PORTAL}:bob"),)}).to_json(),
         asserted_at=t_base + timedelta(seconds=4),
     )
     await _seed_claim(
@@ -324,8 +338,8 @@ async def _seed_graph_fixture(engine: AsyncEngine) -> None:
         origin_room=f"signal:{ROOM_UNSHARED}", asserted_at=t_base + timedelta(seconds=4),
     )
     await _seed_claim(
-        graph, graph_id="claim-location", text="Often near Central",
-        origin_room=f"signal:{ROOM_GROUP[1]}", exposure="location",
+        graph, graph_id="claim-location", text="Often near Central", exposure="location",
+        lineage=Lineage.of({ROW: (LineageEntry(PRESENCE, "bob"),)}).to_json(),
         asserted_at=t_base + timedelta(seconds=4),
     )
     await _seed_claim(
@@ -362,9 +376,8 @@ async def _seed_graph_fixture(engine: AsyncEngine) -> None:
     )
     await _seed_claim(
         graph, graph_id="claim-disputed", text="Awaiting review",
-        state="awaiting_weighing", origin_room=f"signal:{ROOM_GROUP[1]}",
-        asserted_at=t_base,
-    )
+        state="awaiting_weighing", asserted_at=t_base)
+    await _seed_edge(engine, src="claim-disputed", dst="msg-group-carol", edge_type="cites")
     async with engine.begin() as conn:
         await conn.execute(sa.insert(REGISTRY).values(
             id="disp-1", unit=UNIT_FAMILY.id, kind="item",
@@ -433,10 +446,12 @@ async def _assert_claims_visibility_and_shaping(
     # Doctrine canary withheld.
     assert by_id["claim-canary"]["text"] is None
 
-    # Open room readable; suspended speaker withheld.
-    assert by_id["claim-open"]["room"] == {
-        "id": room_handle(":".join(ROOM_OPEN)), "name": "Public"}
-    assert by_id["claim-open"]["sources"][0]["sent_by"] is None
+    # Alice is among the people of a room where anyone may look, as everybody Nora knows is.
+    assert by_id["claim-open"]["room"]["name"] == "Public"
+
+    # A suspended speaker is not named.
+    [source] = by_id["claim-disputed"]["sources"]
+    assert (source["text"], source["sent_by"]) == ("Group hello", None)
 
     # Guess carries its joined verdict; grade and lesson are not items.
     assert by_id["claim-guess"]["verdict"] == "confirmed"
@@ -570,8 +585,16 @@ async def test_graph_claims_isolation_masking_and_fail_closed_with_real_ory(
                     bindings=bindings,
                     authority=authority,
                     topology=topology,
-                    registry=FakeIdentityRegistry(),
                 )
+                access.acquaintance_links = nobody_is_linked
+                lineage = LineagePolicy(
+                    rooms=tuple(RoomFacts("signal", frozenset({key}), unit, None, primary_id=key)
+                                for key, unit in ((ROOM_GROUP[1], UNIT_FAMILY.id),
+                                                  (ROOM_OPEN[1], UNIT_FAMILY.id),
+                                                  (ROOM_OTHER[1], UNIT_OTHER.id))),
+                    _access=access, _portal=lambda person: RoomFacts(
+                        PORTAL, frozenset({person}), UNIT_FAMILY.id, frozenset({person}),
+                        primary_id=person))
                 labels = {ROOM_GROUP: "Group", ROOM_OPEN: "Public"}
                 door = build_public_door(
                     routes=public_routes(
@@ -580,7 +603,7 @@ async def test_graph_claims_isolation_masking_and_fail_closed_with_real_ory(
                         topology=topology,
                         authority=authority,
                         room_label=lambda p, c: labels.get((p, c), ""),
-                        subject_claims=memory_wire.subject_claims(engine, access=access).read,
+                        subject_claims=memory_wire.subject_claims(engine, access, lineage).read,
                         screen=_screen(),
                     ),
                     metrics=Metrics(),

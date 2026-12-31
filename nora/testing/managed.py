@@ -60,12 +60,13 @@ from nora.testing.managed_registry import (
 from nora.testing.managed_registry import (
     FakeLinkRequests as FakeLinkRequests,
 )
+from nora.testing.managed_social import FakeSocialChoices
 
 #: When every operation here was recorded.
 RECORDED_AT = datetime(2026, 12, 1, 9, 0, tzinfo=UTC)
 
 
-class FakeBindingStore(FakeFirstAccounts, BindingStore):
+class FakeBindingStore(FakeFirstAccounts, FakeSocialChoices, BindingStore):
     """In-memory bindings with switchable outages."""
 
     def __init__(self) -> None:
@@ -78,6 +79,7 @@ class FakeBindingStore(FakeFirstAccounts, BindingStore):
         self.memberships: dict[tuple[str, Scope], ManagedMembership] = {}
         self.supports: dict[tuple[str, Scope], set[str]] = {}
         self.aliases: dict[str, str] = {}
+        self.social: dict[str, bool] = {}
         self.operations: dict[str, OperationRecord] = {}
         self.scoped_names: dict[tuple[str, Scope], tuple[str, str]] = {}
         self.marks: dict[tuple[str, str, Scope], SourceObservation] = {}
@@ -227,6 +229,8 @@ class FakeBindingStore(FakeFirstAccounts, BindingStore):
         existing = self.people.get(person.person_id)
         if existing is not None:
             person = existing  # idempotent: keep lifecycle/correlation
+        else:
+            self.social.setdefault(person.person_id, True)
         current = self.accounts.get(account.account_id)
         if current is not None and current.person_id != person.person_id:
             raise IdentifierConflictError("account id claimed by another person")

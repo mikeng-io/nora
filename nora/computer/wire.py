@@ -31,6 +31,7 @@ from nora.engagement.computer_context import ComputerContextReader
 from nora.infra.computer.probe import ComputerdProbe
 from nora.infra.sql.computer_events import SqlComputerEventStore
 from nora.infra.sql.computer_exports import SqlComputerExportStore
+from nora.infra.sql.computer_rooms import SqlRoomTasks
 from nora.infra.sql.computer_sessions import SqlComputerSessionStore
 from nora.obs.tracing import span
 
@@ -468,7 +469,7 @@ class ContextWiring:
 def context(
     allowlist: Any, browser_tabs: Any, cfg: Any, computer: Any,
     computer_events: Any, computer_scope_for: Any, computer_sessions: Any,
-    computer_tasks: Any, metrics: Any,
+    computer_tasks: Any, metrics: Any, engine: Any,
 ) -> ContextWiring:
     # `<computer>`: the one reader the tag
     # path and the fire path share. `None` while `[computer]` is off, so no
@@ -493,6 +494,7 @@ def context(
             scope_for=computer_scope_for,
             # The scoped runtime's queue/tab state in the same block: wired
             # only in scoped mode, so the shared-VM block is unchanged.
+            room_tasks=SqlRoomTasks(engine) if computer_tasks is not None else None,
             tasks=computer_tasks,
             tabs=browser_tabs,
             browser_idle_after=(

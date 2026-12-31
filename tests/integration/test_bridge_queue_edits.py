@@ -179,7 +179,7 @@ async def _managed_access() -> tuple[IdentityAccess, FakeBindingStore]:
     await services.authority.publish()
     access = IdentityAccess(
         bindings=bindings, authority=services.authority,
-        topology=topology, registry=registry,
+        topology=topology,
     )
     return access, bindings
 

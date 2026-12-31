@@ -213,9 +213,10 @@ def places_route(
         item_type=PlaceItem, callers=frozenset({CallerKind.PERSON}), list_handler=_list,
         item_handler=_get, paged=True,
         description=(
-            "The places people saved for the units the caller belongs to, and the provider's in "
-            "the location circles they share now, by id. A home is a provider's place where "
-            "somebody who shares with the caller lives. Any other place is nothing found."),
+            "The places people saved for the units the caller belongs to, and the provider's of "
+            "their own location circles and of the units where they are in a room with location "
+            "on, by id. A home is a provider's place where somebody who shares with the caller "
+            "lives. Any other place is nothing found."),
     )
 
 

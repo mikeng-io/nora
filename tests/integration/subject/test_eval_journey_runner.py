@@ -22,7 +22,7 @@ from evals.dispatch import _window
 from evals.outcome import ERROR, PASS
 from evals.projection import MAX_PROJECTION_BYTES, evidence_text, fit_projection, projection_size
 from evals.projection_schema import EvidenceItem
-from evals.runner import _applications
+from evals.trial_setup import applications
 from nora.agent import replay_capture
 from nora.app import graph_observe
 from nora.domain.identity import room_handle
@@ -593,7 +593,7 @@ async def test_composed_default_admission_keeps_database_wall_timestamps(
     bridge = BridgeStubs(case.world.transports, case.world.handles)
     env = IsolatedServices(database_url=clean_pg_url, applications={})
     cfg = build_config(replace(spec, environment=env))
-    apps, _ = _applications(case, cfg, bridge, model)
+    apps, _ = applications(case, cfg, bridge, model)
     async with IsolatedServices(database_url=clean_pg_url, applications=apps) as env:
         bridge.environment = env
         with evidence_run(tmp_path):
@@ -681,7 +681,7 @@ async def test_image_providers_answer_unavailable_and_never_reach_the_deployment
     bridge = BridgeStubs(case.world.transports, case.world.handles)
     cfg = build_config(replace(spec, environment=IsolatedServices(
         database_url=clean_pg_url, applications={})))
-    apps, _ = _applications(case, cfg, bridge, model)
+    apps, _ = applications(case, cfg, bridge, model)
     env = IsolatedServices(database_url=clean_pg_url, applications=apps, promote_denials=True)
     async with env:
         bound = env.bind_config(cfg)

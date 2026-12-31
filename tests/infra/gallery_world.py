@@ -38,7 +38,7 @@ from nora.memory import MemberPosts, wire
 from nora.people import ViewerScopes
 from nora.testing.faces import FakeFaceFinder
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.infra.managed_member_access import managed_member_access
+from tests.infra.managed_member_access import ScopeViews, managed_member_access
 from tests.infra.recognition_world import FAMILY, FRIENDS, MEMBERS, World
 from tests.unit.face_fixtures import axis
 
@@ -93,13 +93,15 @@ class GalleryWorld:
         self.world = world
         self.engine, self.blobs = world.engine, world.blobs
         self.bindings, self.access = managed_member_access(world.persons)
-        self.registry = self.access._registry
+        #: Where the names of people on posts are read.
+        self.naming = self.bindings
         for person in PEOPLE[:4]:
             self.bindings.people[person] = replace(
                 self.bindings.people[person], display_name=f"Name of {person}")
         self.bindings.people["eve"] = ManagedPerson("eve", PersonLifecycle.ACTIVE)
         self.scopes = {person: scopes(*(u for u, people in MEMBERS.items() if person in people))
                        for person in PEOPLE}
+        self.access._authority = ScopeViews(self.scopes)
         self.asked = 0
         #: Run at each question about access, given how many were asked before it.
         self.on_ask: Any = None
@@ -115,7 +117,7 @@ class GalleryWorld:
 
     async def start(self, aiohttp_client: Any) -> None:
         for person in PEOPLE:
-            await self.registry.ensure_identity(external_id=person, traits={"social": True})
+            self.bindings.social.setdefault(person, True)
         async with self.engine.begin() as conn:
             for unit in MEMBERS:  # A recorded line is what tells a shared room from a direct one.
                 key, at = f"line:{unit}", self.world.now - timedelta(days=400)
@@ -136,7 +138,8 @@ class GalleryWorld:
 
     async def door(self) -> None:
         """(Re)open the door, as a deployment with recognition on or off builds it."""
-        lineage = LineagePolicy.from_policy(self.world.policy, access=self.access)
+        lineage = LineagePolicy.from_policy(  # Private chats with Nora are held in this unit.
+            replace(self.world.policy, _primary=FRIENDS), access=self.access)
         self.graph = wire.graph_query_engine(
             self.engine, self.access, lineage, viewer_access=self.ask)
         self.gallery = gallery = media_wire.gallery(
@@ -149,7 +152,7 @@ class GalleryWorld:
                 self.world.policy, self.access),
             writes=self.writes, rooms=self.rooms, faces=self.faces,
             posts=MemberPosts(
-                graph=self.graph, viewer_access=self.ask, bindings=self.bindings,
+                graph=self.graph, viewer_access=self.ask, bindings=self.naming,
                 screen=lambda text: None,
                 standings=self._standings if self.recognition else None))
         self.routes = gallery_routes(gallery)

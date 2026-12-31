@@ -1,5 +1,104 @@
 # Changelog
 
+## [8.0.102](https://github.com/mikeng-io/nora/compare/v8.0.101...v8.0.102) (2026-12-31)
+
+
+### Bug Fixes
+
+* **clearance:** a room where anyone may look has every known identity among its people ([115fbde](https://github.com/mikeng-io/nora/commit/115fbde160a0b0add720a4019004783b2e76ef69))
+
+## [8.0.101](https://github.com/mikeng-io/nora/compare/v8.0.100...v8.0.101) (2026-12-31)
+
+
+### Features
+
+* **location:** the tools for whereabouts and places say whose they are ([dc8eeb3](https://github.com/mikeng-io/nora/commit/dc8eeb3f3096775bd8818d7ea450d5be51aa7caa))
+
+
+### Bug Fixes
+
+* **access:** a page is unavailable while some rooms cannot be listed ([6751fdb](https://github.com/mikeng-io/nora/commit/6751fdb976ba7bb5d83a1d7872a7f5095a6c5365))
+* **documents:** a listing that ran out during the read is unavailable ([796a8ec](https://github.com/mikeng-io/nora/commit/796a8ec9607b84fc2d859a4a6ba4d95bce2f9a34))
+* **location:** circles that were not read make the map, days and places unavailable ([7359e9a](https://github.com/mikeng-io/nora/commit/7359e9a6ca8540610b159b430b66693a9f7d86db))
+* **location:** the places page compares whom each circle is told to ([f73844a](https://github.com/mikeng-io/nora/commit/f73844a7275656907442e5a3c1e39a39a99e2138))
+
+## [8.0.100](https://github.com/mikeng-io/nora/compare/v8.0.99...v8.0.100) (2026-12-31)
+
+
+### Features
+
+* **agent:** everybody in a place is asked about once more just before something leaves ([8391a46](https://github.com/mikeng-io/nora/commit/8391a46f945cf2ef4b8d86054b44178bbc829b07))
+* **documents:** a document keeps its sources, and Clearance says who reads it ([d842fa5](https://github.com/mikeng-io/nora/commit/d842fa5f6056a50d92d7615d4e58ed5ddaba81c2))
+* **documents:** what a pass was only shown passes on its rooms, and a refusal is unsure only where a list decides ([d41afff](https://github.com/mikeng-io/nora/commit/d41afff3a0e910a62002c84cc93162c5668db2fe))
+* **documents:** what is shown of another room's picture or work names that room ([c302add](https://github.com/mikeng-io/nora/commit/c302add71642d51ba71b2c721b4df0e06b961ee2))
+* **memory:** what is kept of a tool's answer keeps what the call brought in ([ba988c3](https://github.com/mikeng-io/nora/commit/ba988c3037653d8c33f3b890708e158904581e8a))
+* **tools:** every tool that looks something up says where it is from ([993e259](https://github.com/mikeng-io/nora/commit/993e259e2f36cf05f27e0c6a93708f4551068ad9))
+
+
+### Bug Fixes
+
+* **agent:** a room with only guests is a room that was read, and every send of a platform is listed ([54749a3](https://github.com/mikeng-io/nora/commit/54749a345b4f4181572297a20742d60b6ec4e19c))
+* **computer:** the rooms of what the block tells are read by kind of record ([a203ddd](https://github.com/mikeng-io/nora/commit/a203dddb466aa90150c6e34f10cd05d4a10e2d10))
+* **documents:** a running job's word and a nameless reference tell their sources ([a993a90](https://github.com/mikeng-io/nora/commit/a993a90d9d7b816db910eec920187f0ae86a2a24))
+* **memory:** a list of pictures is searched within the clearance ([b72c72c](https://github.com/mikeng-io/nora/commit/b72c72cbce3ed4414ae97e170c69f77649a2db60))
+* **memory:** what is concluded from an act in a room is from that room ([612211a](https://github.com/mikeng-io/nora/commit/612211adcc9e0c9677092c00c57b94ff612b9f92))
+
+
+### Performance
+
+* **access:** who holds a web chat is one read, and a page of documents asks no more as it grows ([ace673e](https://github.com/mikeng-io/nora/commit/ace673eb428caafc88b0ca6f65e0279cf30eb745))
+
+## [8.0.99](https://github.com/mikeng-io/nora/compare/v8.0.98...v8.0.99) (2026-12-31)
+
+
+### Features
+
+* **evals:** a story's own small internet answers Nora's real tools ([54fa7df](https://github.com/mikeng-io/nora/commit/54fa7df2c27b6efad33a124b6ab2bc77dcd97dd5))
+* **evals:** keep a story's state through plan and run ([b2f5560](https://github.com/mikeng-io/nora/commit/b2f5560b80d69388379b7de22a4438e9b1013feb))
+* **evals:** play an invented story through Nora's own entrances ([e3a17b2](https://github.com/mikeng-io/nora/commit/e3a17b20db9c982713ff7e403297d9bdd16ee6e3))
+
+
+### Bug Fixes
+
+* **evals:** Nora may speak unasked in a story's group rooms ([7ae1b7e](https://github.com/mikeng-io/nora/commit/7ae1b7ec662ab06a378a6c8810e1ae5d80e5cfb3))
+* **evals:** a quiet room holds no stay back in a story, and the gates know it ([5c90535](https://github.com/mikeng-io/nora/commit/5c9053577c1302e2cb3efc3e4da5761a9970ad9c))
+* **evals:** a story goes on after a reflection put something back ([96f802e](https://github.com/mikeng-io/nora/commit/96f802ed00baa8245796eb9c5c858ac6c1dd84a0))
+* **evals:** a story with a private room alone is embedded while it is lived ([73cb710](https://github.com/mikeng-io/nora/commit/73cb710e3aeadbeef1a2a444f1f76f64319b8f98))
+* **evals:** a story's part folds to its end, reads up to its cut, and is past ([0ed6591](https://github.com/mikeng-io/nora/commit/0ed65914bb854c4593a50dfcd99bf6fc79801731))
+* **evals:** a story's part that was not lived whole is an error ([6287f97](https://github.com/mikeng-io/nora/commit/6287f97ae476cbdb61ddd5c9b01925c4532e9d99))
+* **evals:** a story's picture file is readied for the model that reads it ([c08b9f5](https://github.com/mikeng-io/nora/commit/c08b9f5e75a50d1c8cfa5308f3a4c8ef251c8a5e))
+* **media:** a list the guard shortened says that there may be more ([ef0fdd3](https://github.com/mikeng-io/nora/commit/ef0fdd3f3c71788de24d5db759646974bbc2022e))
+* **media:** a stored picture's room is given as text ([61d3b9e](https://github.com/mikeng-io/nora/commit/61d3b9e6ff6b41326039d289cdf0496c3dfaa867))
+* **media:** made and fetched pictures keep their room ([e6b8781](https://github.com/mikeng-io/nora/commit/e6b8781ecb86d2f35980bfdc0ed9600903cd7c8f))
+* **memory:** a wake that is held up at first still asks its questions ([5789ecd](https://github.com/mikeng-io/nora/commit/5789ecd7b1460797e7c5571465f4f7a63f8fe930))
+* **memory:** hand reflection an outside answer whole and give every search an upper length ([1fada90](https://github.com/mikeng-io/nora/commit/1fada90069f22ee5adae7c248db96e5ce07a1a36))
+* **memory:** keep no graph rows with a tool call and show each call at a bounded length ([7a6658f](https://github.com/mikeng-io/nora/commit/7a6658fcd84681e43d512d2d24f9131939421cef))
+* **memory:** let a unit with only a private chat be reflected on ([f7eab4e](https://github.com/mikeng-io/nora/commit/f7eab4e664cf1ec2c92733ba245de9d76ab4c720))
+* **people:** import a policy that has only private chats ([2b08356](https://github.com/mikeng-io/nora/commit/2b08356cf2987d5b41b03892d5d57b8213dac576))
+* **social:** the age of an Instagram post follows the subject's clock ([e8834c8](https://github.com/mikeng-io/nora/commit/e8834c8fc1793d0737d4cba32bfdb7d57c9284df))
+
+
+### Performance
+
+* **evals:** a story's database gathers statistics as a running Nora's does ([97f175c](https://github.com/mikeng-io/nora/commit/97f175c0da8f0db2bebe5a5fa03ed187d57b61a4))
+
+## [8.0.98](https://github.com/mikeng-io/nora/compare/v8.0.97...v8.0.98) (2026-12-31)
+
+
+### Features
+
+* **computer:** work on a shared computer keeps the room it is from ([18049b1](https://github.com/mikeng-io/nora/commit/18049b16d49056bdf34a976a4873b381e600622a))
+* **memory:** one's own pages can ask for the clearance of one's private chat ([1f81770](https://github.com/mikeng-io/nora/commit/1f817708dff1e039febe2dd62a4034efdaef4717))
+
+
+### Bug Fixes
+
+* **computer:** what is open is told through an outage, and said to be perhaps not all ([cea8bc7](https://github.com/mikeng-io/nora/commit/cea8bc766fefdc0448cfeab6f6134eed7b2decd3))
+* **memory:** Clearance says which list was not read, and what that leaves open ([87bafb7](https://github.com/mikeng-io/nora/commit/87bafb7a791badb098e6e4dfe9f52c57b88be9ba))
+* **memory:** a page opens a private chat only to who may use one ([bfc91d5](https://github.com/mikeng-io/nora/commit/bfc91d5e4f645a12bca5e4737c5cd7d5d773b9c1))
+* **memory:** a place of strangers alone leaves nothing unsure ([1aa80c6](https://github.com/mikeng-io/nora/commit/1aa80c6c0109ba0b6543e541b76dc68474483a11))
+* **memory:** the You page is unavailable only for what might be theirs ([315eff8](https://github.com/mikeng-io/nora/commit/315eff8131dbb92576f94041178202cb4ff7c012))
+
 ## [8.0.97](https://github.com/mikeng-io/nora/compare/v8.0.96...v8.0.97) (2026-12-30)
 
 

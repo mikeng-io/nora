@@ -191,6 +191,10 @@ _NOT_A_RAW_READER = {
         "the eval window replay reads a body only to derive a message's graph cues "
         "and raise its stimulus; renders no transcript"
     ),
+    "nora/subject/story_readback.py": (
+        "holds an invented story's trial against the story, and tells the run's evidence what "
+        "Nora sent; its own media check reads what the files showed, and no line reaches a model"
+    ),
 }
 
 

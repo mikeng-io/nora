@@ -43,7 +43,7 @@ from nora.people import (
     management_operations_route,
 )
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.infra.recognition_world import matched
@@ -337,7 +337,7 @@ async def _identity(engine: AsyncEngine, recognition: Any, person: str = PERSON,
 
     bindings = SqlBindingStore(engine)
     social = SocialChoiceOperations(
-        bindings=bindings, registry=FakeIdentityRegistry(), social_off=_on)
+        bindings=bindings, social_off=_on)
     route = identities_route(bindings=bindings, recognition=recognition, social=social,
                              people=_nobody_else(engine))
     return await route.item_handler(ReadRequest(caller=_caller(person), item_id=item))

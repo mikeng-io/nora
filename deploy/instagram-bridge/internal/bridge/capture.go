@@ -533,7 +533,8 @@ func (s *Sink) HandOverReport() HandOverReport {
 // and pending receipts → drain. It must complete successfully before
 // upstream receive starts, and may be tried again when it did not.
 func (s *Sink) Start(ctx context.Context) error {
-	if store, ok := s.actions.(unfinishedReader); ok && s.clearing == nil && s.custody != nil {
+	if store, ok := s.actions.(unfinishedReader); ok && s.clearing == nil && s.custody != nil &&
+		s.queue != nil && s.accountKey != "" {
 		var setAside func() ([]*Envelope, error)
 		if sr, ok := s.queue.(setAsideReader); ok && sr.Spool() != nil {
 			setAside = sr.Spool().SetAsideEnvelopes

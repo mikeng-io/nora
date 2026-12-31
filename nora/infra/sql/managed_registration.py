@@ -25,6 +25,7 @@ from nora.domain.managed import (
     complete,
     denied,
 )
+from nora.infra.sql.managed_social import first_social_choice
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
@@ -44,11 +45,13 @@ def is_unique_violation(exc: IntegrityError) -> bool:
     return getattr(exc.orig, "sqlstate", None) == _PG_UNIQUE_VIOLATION
 
 
-async def _insert_person(conn: AsyncConnection, person: ManagedPerson) -> None:
+async def _insert_person(
+    conn: AsyncConnection, person: ManagedPerson, *, social: bool = True,
+) -> None:
     # Idempotent insert — a replay never touches an existing person's
-    # lifecycle (a suspension is not undone by re-registration) or its
-    # Kratos correlation.
-    await conn.execute(
+    # lifecycle (a suspension is not undone by re-registration), its
+    # Kratos correlation or what they chose.
+    inserted = await conn.execute(
         pg_insert(MANAGED_PERSON)
         .values(
             person_id=person.person_id,
@@ -58,6 +61,8 @@ async def _insert_person(conn: AsyncConnection, person: ManagedPerson) -> None:
         )
         .on_conflict_do_nothing(index_elements=["person_id"])
     )
+    if inserted.rowcount:
+        await first_social_choice(conn, person.person_id, reading=social)
 
 
 async def _identifier_owners(

@@ -19,7 +19,7 @@ from nora.domain.activity import clean_title
 from nora.domain.blocks import ContextBlock, render_elements, render_group
 from nora.domain.composed import compose_body
 from nora.domain.context_data import MembersView, RoomLine, TranscriptLine
-from nora.domain.documents import DocumentAuthority
+from nora.domain.documents import DocumentAuthority, RoomKey
 from nora.domain.graph_stimuli import GraphStimulus
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, room_key, split_room
@@ -48,7 +48,14 @@ from nora.language.context_render import (
 )
 from nora.language.documents_render import DOCUMENT_LEGEND, render_documents
 from nora.language.presence_render import render_presence, render_unit_presence
-from nora.memory import PassScope, ReadingRoom, WakeClaim, graph_handles, seed_pass_shown
+from nora.memory import (
+    PassScope,
+    ReadingRoom,
+    WakeClaim,
+    graph_handles,
+    note_sources,
+    seed_pass_shown,
+)
 from nora.people import one_question
 from nora.policy import Conversation, Policy
 
@@ -240,7 +247,8 @@ class WakeRoomFloor:
             directory = reads.create_task(
                 self._presence.rooms(platform=platform, conversation_id=id_, direct=direct),
             )
-            documents = reads.create_task(self._document_index(room, id_, scope.unit, now_ms))
+            documents = reads.create_task(self._document_index(
+                room, id_, scope.unit, now_ms, chat=(platform, id_)))
             conversation = reads.create_task(self._direct_transcript(
                 room, id_, scope.unit, since_ms, now_ms, claim, now))
         view = members.result()
@@ -585,17 +593,19 @@ class WakeRoomFloor:
         return lines, int(more), len(hits) - len(lines), earlier_cut
 
     async def _document_index(
-        self, room: Conversation, id_: str, unit: str, now_ms: int,
+        self, room: Conversation, id_: str, unit: str, now_ms: int, *,
+        chat: RoomKey | None = None,
     ) -> ContextBlock:
         if self._documents is None:
             return _unavailable("documents")
         authority = DocumentAuthority(
             unit, frozenset((room.platform, alias) for alias in room.ids | {id_}),
-            0, as_of_ms=now_ms, read_only=True,
+            0, as_of_ms=now_ms, read_only=True, alone=True, chat=chat,
         )
         view = await self._documents.read(
             platform=room.platform, conversation_id=id_, person_id=authority,
         )
+        note_sources(*(view.sources if view is not None else ()))
         return render_documents(view) or _unavailable("documents")
 
 

@@ -23,14 +23,12 @@ from nora.domain.managed import (
     ManagedMembership,
     ManagedPerson,
     MembershipState,
-    OutcomeStatus,
     PersonLifecycle,
     Verdict,
     room_scope_id,
-    social_choice_id,
     split_room_scope_id,
 )
-from nora.domain.managed_ports import BindingStore, IdentityRegistry, TopologySource
+from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import (
     ConversationTarget,
@@ -38,7 +36,7 @@ from nora.domain.models import (
     PersonRef,
     TranscriptRow,
 )
-from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.presence_circles import CircleUnavailableError, NoCircleSourceError
 from nora.domain.social_consent import known_off
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.persons import (
@@ -78,14 +76,13 @@ class IdentityAccess:
         bindings: BindingStore | None = None,
         authority: AuthorityService | None = None,
         topology: TopologySource | None = None,
-        registry: IdentityRegistry | None = None,
         presence_accounts: Any = None,
         file_persons: Persons | None = None,
         file_policy: Policy | None = None,
     ) -> None:
         if file_persons is None and any(
             value is None
-            for value in (bindings, authority, topology, registry)
+            for value in (bindings, authority, topology)
         ):
             raise ValueError("managed identity reads require all authority collaborators")
         if file_policy is not None and file_persons is None:
@@ -93,7 +90,6 @@ class IdentityAccess:
         self._bindings = cast(BindingStore, bindings)
         self._authority = cast(Any, authority)
         self._topology = cast(TopologySource, topology)
-        self._registry = cast(IdentityRegistry, registry)
         self._presence_accounts = presence_accounts
         self._persons = file_persons
         self._descriptive = file_persons if file_persons is not None else EmptyPersons()
@@ -202,6 +198,8 @@ class IdentityAccess:
         identifier = direct_identifier(platform, address)
         if identifier is None:
             return None
+        if platform == PORTAL:
+            return await self._portal_person(identifier)
         person = await self.resolve_ref(platform, identifier)
         return person.person_id if person is not None else None
 
@@ -261,10 +259,7 @@ class IdentityAccess:
                 ),
                 display_name=ref.name,
             )
-        canonical = await self._bindings.canonical_person(person_id)
-        if canonical is None:
-            return None
-        return await self._bindings.person(canonical)
+        return await self._bindings.person(person_id)  # by a former id too
 
     async def person_ref(
         self, person_id: str, *, scope: Scope | None = None
@@ -309,8 +304,6 @@ class IdentityAccess:
             holder = await self._portal_person(sender_id)
             if holder is None:
                 return None
-            if self._persons is not None:
-                return self._persons.by_person[holder]
             return await self.person_ref(holder, scope=scope)
         if self._persons is not None:
             return self._persons.resolve(platform, sender_id)
@@ -362,13 +355,13 @@ class IdentityAccess:
 
     async def _portal_person(self, person_id: str) -> str | None:
         """On the portal an address is a person id: its canonical, known, active person."""
-        canonical = await self.canonical_person(person_id)
-        if canonical is None or (
-            self._persons is not None and canonical not in self._persons.by_person
-        ):
-            return None
-        lifecycle = await self.person_lifecycle(canonical)
-        return canonical if lifecycle is PersonLifecycle.ACTIVE else None
+        if self._persons is None:
+            standing = (await self._bindings.standings_of((person_id,))).get(person_id)
+            person = None if standing is None else standing.person
+        else:
+            person = await self.person(person_id)
+        return (person.person_id if person is not None
+                and person.lifecycle is PersonLifecycle.ACTIVE else None)
 
     async def refresh_aliases(self, *, ttl_seconds: float = 60.0) -> None:
         """Refresh stale managed aliases and propagate outages. File lookups fold aliases live."""
@@ -581,21 +574,25 @@ class IdentityAccess:
         self, *, platform: str, conversation_id: str,
         person_id: str | None, permit: Action | str = "speak",
     ) -> CheckResult:
-        """Check room access for both resolved and unresolved senders against the selected
-        backend."""
+        """Check room access of a resolved or unresolved sender against the selected backend."""
+        return (await self.permitted_each(
+            [(platform, conversation_id, Action(permit))], person_id=person_id))[0]
+
+    async def permitted_each(
+        self, rooms: Sequence[tuple[str, str, Action]], *, person_id: str | None,
+    ) -> Sequence[CheckResult]:
+        """`permitted` for each `(platform, conversation id, action)`, managed in one question."""
         await self.refresh_aliases()
         if self._policy is not None:
             persons = cast(Persons, self._persons)
             canonical = persons.subject_id_for(person_id) if person_id is not None else None
-            permit_name = permit.value if isinstance(permit, Action) else permit
-            return self._policy.check_room(
-                platform, conversation_id, canonical, permit_name,
-                suspended=canonical is not None and persons.is_suspended(canonical),
-            )
-        scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
-        return await self._authority.check(
-            scope=scope, person_id=person_id, permit=permit
-        )
+            suspended = canonical is not None and persons.is_suspended(canonical)
+            return [self._policy.check_room(platform, room, canonical, permit.value,
+                                            suspended=suspended)
+                    for platform, room, permit in rooms]
+        return cast(Sequence[CheckResult], await self._authority.check_many(tuple(
+            AccessQuestion(Scope(ScopeKind.ROOM, room_scope_id(platform, room)), person_id, permit)
+            for platform, room, permit in rooms)))
 
     async def scope_admitted(
         self, platform: str, conversation_id: str
@@ -612,7 +609,7 @@ class IdentityAccess:
         return await self._topology.scope_exists(scope)
 
     # ------------------------------------------------------------------
-    # Descriptive profile; managed social opt-outs come from the registry.
+    # Descriptive profile, and whose social accounts may not be read.
     # ------------------------------------------------------------------
 
     async def social_off(self, person_id: str) -> bool:
@@ -620,7 +617,7 @@ class IdentityAccess:
         raise."""
         if self._persons is not None:
             return self._persons.social_off(person_id)
-        return await self._opted_out(await self._preference_ids(person_id))
+        return bool(await self.social_off_ids((person_id,)))
 
     async def social_off_ids(
         self, among: Iterable[str] | None = None
@@ -634,42 +631,20 @@ class IdentityAccess:
                 "managed opt-out enumeration has no inactive-or-retired "
                 "roster contract — a whole-roster answer would be partial"
             )
+        asked = frozenset(among)
+        standings = await self._bindings.standings_of(asked)
+        if asked - set(standings):
+            raise SocialPreferenceUnavailableError("a person is not on record")
+        choices = await self._bindings.social_choices(
+            {one for standing in standings.values() for one in standing.identity_ids})
         out: set[str] = set()
-        for person_id in among:
-            ids = await self._preference_ids(person_id)
-            if await self._opted_out(ids):
+        for ids in {standing.identity_ids for standing in standings.values()}:
+            chosen = [choices.get(one) for one in ids]
+            if False in chosen:
                 out.update(ids)
+            elif None in chosen:
+                raise SocialPreferenceUnavailableError("a social choice is not on record")
         return frozenset(out)
-
-    async def _preference_ids(self, person_id: str) -> tuple[str, ...]:
-        """The canonical subject and historical aliases retaining a preference."""
-        canonical = await self._bindings.canonical_person(person_id)
-        if canonical is None:
-            raise SocialPreferenceUnavailableError(f"unknown person {person_id!r}")
-        return (canonical, *await self._bindings.former_persons(canonical))
-
-    async def _opted_out(self, ids: tuple[str, ...]) -> bool:
-        """Refuse social reads when any retained identity opts out or cannot answer."""
-        for external_id in ids:
-            outcome, traits = await self._registry.identity_traits(
-                external_id=external_id
-            )
-            # An id the registry never held leaves it to what the person chose themselves.
-            if (external_id != ids[0] and outcome.status is OutcomeStatus.DENIED
-                    and await self._bindings.operation(social_choice_id(ids[0])) is not None):
-                continue
-            if outcome.status is not OutcomeStatus.COMPLETE or traits is None:
-                raise SocialPreferenceUnavailableError(
-                    f"preference read for {external_id!r}: {outcome.status.value}"
-                )
-            enabled = traits.get("social")
-            if not isinstance(enabled, bool):
-                raise SocialPreferenceUnavailableError(
-                    f"missing or malformed social preference on {external_id!r}"
-                )
-            if not enabled:
-                return True
-        return False
 
     async def instagram_handle(self, fbid: str) -> str | None:
         if self._persons is None:
@@ -704,9 +679,8 @@ class IdentityAccess:
         """Who shares each selected circle now, recorded first where this access records; without
         a managed source it is unavailable."""
         if self._presence_accounts is None:
-            raise CircleUnavailableError("current provider circle source is unavailable")
-        circles: dict[str, frozenset[str]] = await self._presence_accounts.current_circles()
-        return circles
+            raise NoCircleSourceError("current provider circle source is unavailable")
+        return dict(await self._presence_accounts.current_circles())
 
     async def life360_refs(
         self, *, scope: Scope | None = None,
@@ -776,8 +750,8 @@ class IdentityAccess:
         # A room's audience is everyone allowed to view it, on its member list or not.
         members: dict[str, frozenset[str] | None] = {}
         present: dict[str, frozenset[str]] = {}
-        active = {identity.person_id for identity in identities}
-        unknown = False
+        anyone: dict[str, frozenset[str] | None] = {}
+        active, unknown = {identity.person_id for identity in identities}, False
         for scope in scopes:
             if scope not in asked:
                 person = split_room_scope_id(scope.id)[1]
@@ -787,13 +761,14 @@ class IdentityAccess:
             unresolved, *known = next(views)
             unread = any(v.verdict is Verdict.UNAVAILABLE for v in (unresolved, *known))
             unknown = unknown or unread
-            members[scope.id] = None if unresolved.allowed or unread else frozenset(
+            may_look = None if unread else frozenset(
                 i.person_id for i, v in zip(identities, known, strict=True) if v.allowed)
+            anyone[scope.id] = may_look if unresolved.allowed else None
+            members[scope.id] = None if unresolved.allowed else may_look
             present[scope.id] = (members[scope.id] or frozenset()) & {
-                aliases.get(row.person_id, row.person_id)
-                for row in rosters[scope]}
+                aliases.get(row.person_id, row.person_id) for row in rosters[scope]}
         unnamed = frozenset(s.id for s in listed_unnamed if members[s.id] is not None)
         return LineageSnapshot(
             {**members, **dict.fromkeys(unnamed)}, present,
             tuple(p for p in (circles or {}).values() if p), aliases, unknown, unnamed,
-            circles_unread=circles is None)
+            circles_unread=circles is None, anyone=anyone)

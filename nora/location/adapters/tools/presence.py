@@ -12,10 +12,13 @@ from nora.agent.whereis import (
     asked_about,
     count_refusal,
     names_places,
+    note_whereabouts,
     presence_refusal,
 )
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
+from nora.location.domain.page_limits import habit_told
+from nora.memory import note_beside
 
 log = logging.getLogger("nora.tools")
 
@@ -41,6 +44,7 @@ def _make_location_read(deps):
         Args:
             person: Who they asked about, exactly as they said it.
         """
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         circles = await reader_for(deps).read()
         if presence_source is None or not circles:
             # Missing presence wiring cannot establish an empty result.
@@ -139,8 +143,8 @@ def _make__resolve_bound_place(deps):
                    and not room_access.is_file_backend
                    else persons.subject_id_for(place.subject_id))
         reader = reader_for(deps)
-        if reader.own_chat and subject != (await reader.viewer()).person_id:
-            return None, None  # Their map shows no place that was worked out for another.
+        if reader.own_chat and not habit_told((await reader.viewer()).person_id, subject):
+            return None, None
         for circle in circles:
             if not any(
                 pid == subject for pid in circle.person_ids
@@ -211,6 +215,7 @@ def _make__presence_audience(deps):
             if not refs or not await _eligible(deps, refs):
                 return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
+            note_whereabouts(*(ref.person_id for ref in refs))
             return refs, None
         matches = asked_about(asked, circle.people, view.people, clearance)
         if not matches:
@@ -228,6 +233,7 @@ def _make__presence_audience(deps):
         if not clearance.locates((matches[0].person_id,)) or not await _eligible(deps, matches):
             return (), {"status": "unavailable",
                             "note": "I can't verify current location access."}
+        note_whereabouts(matches[0].person_id)
         return (matches[0],), None
 
     return _presence_audience

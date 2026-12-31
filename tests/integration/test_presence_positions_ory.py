@@ -21,6 +21,9 @@ from opentelemetry.sdk.trace import TracerProvider
 from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
+from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.agent.whereis import STALE_AFTER_MS
 from nora.app.api import build_public_door, public_routes
 from nora.config.identity import ManagedOryConfig
@@ -268,6 +271,13 @@ async def _seed_identities_and_rooms(
         add=(
             Statement(Identity("person_a_viewer"), Action.VIEW, ADDR_LOC, Effect.ALLOW, authored()),
             Statement(Identity("person_a_viewer"), Action.VIEW, ADDR_OFF, Effect.ALLOW, authored()),
+            Statement(Identity("person_c_loc_off"), Action.VIEW, ADDR_OFF, Effect.ALLOW,
+                      authored()),
+            Statement(Identity("person_e_no_view"), Action.VIEW, ADDR_DENIED, Effect.ALLOW,
+                      authored()),
+            *(Statement(Identity(who), Action.VIEW, ADDR_LOC, Effect.ALLOW, authored()) for who in (
+                "person_b_planted_404", "person_d_no_circle", "person_g_sharing_off",
+                "person_h_unavail", "person_i_former_surv")),
             Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
         ),
         operation_id="op-seed-presence-ory",
@@ -416,7 +426,7 @@ async def _assert_drift_and_outages(
         ids = {i["person"]["id"] for i in (await r_drop_r.json())["payload"]["items"]}
         assert "person_b_planted_404" not in ids
 
-    # Restore B to roster, then retract ROOM_LOC view statement mid-read -> empty ok.
+    # Restore B to roster, then retract ROOM_LOC view statement mid-read -> only their own.
     await bindings.set_membership(
         person_id="person_b_planted_404", scope=SCOPE_LOC, member=True, source="seed",
     )
@@ -432,7 +442,8 @@ async def _assert_drift_and_outages(
     store.before_release = _retract_view
     async with http.get(f"{base}/v1/presence/positions", headers=HEADERS_A) as r_retract:
         assert r_retract.status == 200
-        assert (await r_retract.json())["payload"]["items"] == []
+        ids = [i["person"]["id"] for i in (await r_retract.json())["payload"]["items"]]
+        assert ids == ["person_a_viewer"]
 
     # 5. Sources down give 503, never an empty list, to a viewer of a room that has location on:
     assert (await statements.change(
@@ -528,18 +539,22 @@ def _test_policy() -> Policy:
         conversations=(
             Conversation(
                 platform="signal", ids=frozenset({ROOM_LOC[1]}), persons=None,
+                primary_id=ROOM_LOC[1],
                 location=True, unit=UNIT_A.id,
             ),
             Conversation(
                 platform="signal", ids=frozenset({ROOM_OFF[1]}), persons=None,
+                primary_id=ROOM_OFF[1],
                 location=False, unit=UNIT_A.id,
             ),
             Conversation(
                 platform="signal", ids=frozenset({ROOM_DENIED[1]}), persons=None,
+                primary_id=ROOM_DENIED[1],
                 location=True, unit=UNIT_A.id,
             ),
             Conversation(
                 platform="signal", ids=frozenset({ROOM_OPEN[1]}), persons=None,
+                primary_id=ROOM_OPEN[1],
                 location=True, unit=UNIT_A.id,
             ),
         ),
@@ -608,6 +623,10 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                 presence_accounts = ManagedPresenceAccounts(
                     services.bindings, services.registry, observations,
                 )
+                access = IdentityAccess(
+                    bindings=services.bindings, authority=services.authority,
+                    topology=services.topology,
+                    presence_accounts=presence_accounts)
                 metrics = Metrics()
                 door = build_public_door(
                     routes=public_routes(
@@ -617,7 +636,8 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                         authority=services.authority,
                         presence=store,
                         presence_circles=presence_accounts.current_circles,
-                        location_unit=policy.location_unit,
+                        own_clearances=OwnPages(
+                            access, LineagePolicy.from_policy(policy, access=access)),
                     ),
                     metrics=metrics,
                     bindings=services.bindings,
@@ -631,7 +651,9 @@ async def test_presence_positions_rule_admission_drift_lock_free_and_outages(
                         http, base, caplog=caplog, metrics=metrics, exporter=exporter,
                     )
                     states = [url for url in asked if url.startswith(stack.kratos_admin)]
-                    assert len(states) == 2, "everybody at once, before the read and after it"
+                    assert len(states) == 4, (
+                        "everybody at once, for their access and for who shares, before the read "
+                        "and after it")
                     await _assert_drift_and_outages(
                         http, base,
                         bindings=services.bindings, statements=services.statements,

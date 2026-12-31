@@ -51,8 +51,9 @@ _SPEAKER = re.compile(r"^[^:\n]*: ", re.MULTILINE)
 
 
 #: The parts of a wake's questions in their order, and by which share of the time each has to end.
-#: What one does not need is there for those after it.
-_PARTS = {"questions": 0.2, "meaning": 0.4, "words": 0.6, "notes": 0.7, "records": 0.8,
+#: What one does not need is there for those after it. Without the first the others have nothing to
+#: ask, so it may take half, and theirs are shares of what it leaves.
+_PARTS = {"questions": 0.5, "meaning": 0.4, "words": 0.6, "notes": 0.7, "records": 0.8,
           "nearest_entities": 0.9, "entities": 1.0}
 
 
@@ -104,6 +105,8 @@ class SqlWakeQuestions:
             except Exception as exc:  # noqa: BLE001 - what is there already stays
                 log.warning("the %s of a wake failed: %s", part, type(exc).__name__)
                 got.missed()
+            if part == "questions":
+                start = asyncio.get_running_loop().time()
         # What is found takes the places of what the walk reached last; nothing found takes none.
         far = {row.graph_id for row in walked[free - len(got.rows):]}
         limits = (*base.limits, *(("rows",) if far else ()), *(("depth",) if got.rows else ()))

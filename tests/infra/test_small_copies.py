@@ -525,7 +525,7 @@ async def test_a_copys_bytes_go_with_its_original_by_every_path(
     await world.copies()
     [row] = (await world.small()).values()
     if end.__name__ == "_poster_off":
-        world.registry.identities["bea"]["traits"]["social"] = False
+        await world.bindings.set_social(("bea",), reading=False, set_by="bea")
     else:
         await end(world)
     await world.hours_later()
@@ -586,7 +586,7 @@ def _note() -> PngImagePlugin.PngInfo:
 async def test_nobody_answering_for_a_poster_deletes_nothing(world: GalleryWorld) -> None:
     await world.post("dinner")
     await world.copies()
-    world.registry.down = True
+    world.bindings.choices_down = True
     await world.hours_later()
     await world.copies()
     [row] = (await world.small()).values()

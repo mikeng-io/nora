@@ -49,7 +49,6 @@ from nora.memory.adapters.act_store import rebuild_deed, recover_pass_stimuli
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.query_engine import SqlGraphQueryEngine
 from nora.memory.adapters.retrieval_scope import RetrievalAccess
-from nora.memory.adapters.subject_claims import SqlSubjectClaims
 from nora.memory.adapters.tools.intentions import submit_operations
 from nora.memory.adapters.tools.wake import _parse_wake_commit
 from nora.memory.adapters.wake_claims import SqlWakeClaims
@@ -66,6 +65,7 @@ from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.obs.metrics import Metrics
 from nora.testing import FakeRecordStore
 from tests.fakes import FixedModelSource
+from tests.infra.managed_member_access import claims_page
 from tests.infra.test_graph_read_tools import specs
 from tests.infra.test_item_registration import _registration
 from tests.infra.test_pass_anchors import SCOPE, pointers
@@ -153,7 +153,7 @@ def _send_deps(deliverer: SimpleNamespace) -> SimpleNamespace:
         media_library=None,
         media_store=None,
         blob_store=None,
-        cards=None,
+        cards=None, clearance=None,
         _in_library=lambda _handle: False,
         gif_candidates={},
         gif_query=[""],
@@ -537,7 +537,7 @@ async def test_handoff_note_absent_from_sent_search_portal_veto_and_forgotten_tr
 
     # 3. Never in portal/API subject payload or subject graph read.
     access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
-    portal_claims = await SqlSubjectClaims(scenario.engine, access).read(
+    portal_claims = await claims_page(scenario, UNIT).read(
         unit=UNIT, viewer=PERSON, viewer_rooms=(("signal", ROOM),),
     )
     assert private_note not in json.dumps(portal_claims, default=str)

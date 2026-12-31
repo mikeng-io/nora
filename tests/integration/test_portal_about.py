@@ -12,7 +12,6 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from types import SimpleNamespace
 from typing import Any, NamedTuple
 from uuid import NAMESPACE_DNS, uuid4, uuid5
@@ -22,6 +21,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.agent.prefill import engagement_floor
 from nora.agent.room import Room
 from nora.app.api import build_public_door, public_operations, public_routes
@@ -29,6 +29,7 @@ from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_asked_about import turn_reads
 from nora.conversation import SqlOwedTurns, SqlPortalLines, about_names, messages_route
 from nora.documents.app.asked_about import AskedAboutDocuments
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import (
     ANYONE,
     Action,
@@ -65,12 +66,13 @@ from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import graph_query_engine
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, named_viewable_rooms
+from nora.people import AuthorityService
 from nora.people.wire import door_people
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
@@ -249,8 +251,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
                 {Identifier("signal", "uuid", DM[who])}), AccountState.BOUND))
         sessions.mint(token, _session(who, f"sess-{who}", datetime.now(UTC)))
     authority, topology = await _authority(bindings)
-    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology,
-                            registry=FakeIdentityRegistry())
+    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
     lineage = LineagePolicy.from_policy(world.policy, access=access)
     documents, transcript = SqlDocumentStore(world.engine), SqlTranscriptHistory(world.engine)
     metrics = Metrics()
@@ -270,11 +271,12 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
     places = door_places(
         world.engine, positions=positions_store(world.cfg, world.engine, metrics, access),
         bindings=bindings, member_units=access.member_units, current_circles=no_circles,
-        named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
+        clearances=OwnPages(access, lineage),
         location_unit=world.policy.location_unit)
     app = build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, screen=screen, documents=documents,
+            document_readers=ClearedReaders(access, lineage),
             topology=topology, authority=authority, direct_access=world.access(),
             primary_unit=lambda: UNIT, transcript=transcript, places=places,
             people=door_people(world.engine, managed, room_label=lambda _platform, key: key),
@@ -513,13 +515,13 @@ async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about):
 
 
 async def test_an_earlier_line_still_says_what_it_was_about(about):
-    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing the room
-    may not show keeps its name out of the prompt, though its reader sees it on the page."""
+    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing that may
+    not be shown keeps its name out of the prompt."""
     shared = await about.document(f"Shared {SAID}", platform="signal", room=GROUP)
     await about.send({"kind": "row", "id": await _belief(about)})
     await about.send({"kind": "document", "id": shared}, text="Fixture and this?")
-    anyone = await about.said("message:open", "Open words", room=OPEN)
-    await about.send({"kind": "row", "id": anyone}, text="Fixture and that?")
+    hidden = await about.said("message:hidden", "Hidden words", room=HIDDEN)
+    await about.send({"kind": "row", "id": hidden}, text="Fixture and that?")
     await about.send(text="Fixture move it")
 
     ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
@@ -528,7 +530,7 @@ async def test_an_earlier_line_still_says_what_it_was_about(about):
     assert [(row.body, row.about) for row in ctx.transcript] == [
         ("Fixture why?", f"row: {SAID}"), ("Fixture and this?", "document"),
         ("Fixture and that?", "row"),        ("Fixture move it", None)]
-    assert names == [None, "Open words", f"Shared {SAID}", SAID] and ctx.asked_about is None
+    assert names == [None, None, f"Shared {SAID}", SAID] and ctx.asked_about is None
 
 
 @pytest.mark.parametrize(("title", "shown"), [
@@ -558,7 +560,8 @@ async def test_a_document_whose_room_was_lost_during_the_read_has_no_name(about)
         return frozenset({("signal", GROUP)}) if asked <= kept else frozenset()
 
     names = AskedAboutDocuments(
-        store=about.documents, named_rooms=rooms, screen=lambda _: None).names
+        store=about.documents, readers=FakeDocumentReaders(rooms),
+        screen=lambda _: None).names
     kept = 2
     assert await names(PERSON, frozenset({ref})) == {ref: SAID}
     kept, asked = 1, 0
@@ -570,7 +573,7 @@ async def test_the_documents_of_a_page_are_read_together(about):
     refs = frozenset(AboutReference("document", key) for key in keys)
 
     async def rooms(_viewer: str) -> frozenset[tuple[str, str]]:
-        return frozenset()
+        return frozenset({(PORTAL, PERSON)})
 
     statements: list[str] = []
     listen = (about.world.engine.sync_engine, "before_cursor_execute",
@@ -578,7 +581,8 @@ async def test_the_documents_of_a_page_are_read_together(about):
     sa.event.listen(*listen)
     try:
         found = await AskedAboutDocuments(
-            store=about.documents, named_rooms=rooms, screen=lambda _: None).names(PERSON, refs)
+            store=about.documents, readers=FakeDocumentReaders(rooms),
+            screen=lambda _: None).names(PERSON, refs)
     finally:
         sa.event.remove(*listen)
 
@@ -678,17 +682,6 @@ async def test_a_group_rooms_document_is_named_to_its_reader_and_does_not_cross_
 
     assert name == SAID
     assert _head(prompt).startswith(UNAVAILABLE.format("document")) and SAID not in prompt
-
-
-async def test_what_the_person_may_see_and_the_room_may_not_show_is_named_and_unavailable(about):
-    """A room open to anybody has no list of who was party to it, so nothing of it crosses."""
-    key = await about.said("message:about", SAID, room=OPEN)
-
-    await about.send({"kind": "row", "id": key})
-    name, prompt = await about.name(), await about.prompt()
-
-    assert name == SAID
-    assert _head(prompt).startswith(UNAVAILABLE.format("row")) and SAID not in prompt
 
 
 async def test_what_went_between_the_message_and_its_turn_is_unavailable(about):

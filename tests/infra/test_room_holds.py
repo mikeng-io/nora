@@ -28,6 +28,7 @@ from nora.app.compute_poller import ComputeJobPoller
 from nora.app.link_notices import DirectNotices
 from nora.app.proactive_poller import ProactivePoller
 from nora.domain.identity import Identifier
+from nora.domain.lineage import Lineage
 from nora.domain.managed import AccountState, ManagedAccount
 from nora.domain.models import ConversationTarget
 from nora.domain.ports import SendResult
@@ -40,7 +41,7 @@ from nora.memory import DueIntention
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.policy import permissive_policy
-from tests.fakes import SinkSender
+from tests.fakes import ANYBODY, SinkSender
 from tests.infra.test_compute_job_ownership import _job, _store, _succeeded
 from tests.test_guards_deliverer import _deliverer
 from tests.test_guards_deliverer import doctrine as doctrine
@@ -205,7 +206,7 @@ async def test_while_one_process_holds_a_room_every_speaking_path_in_another_is_
     try:
         await jobs.create(job)
         delivery = ComputeJobPoller(
-            policy=permissive_policy(), store=jobs, speak=speak, backends={
+            sending=ANYBODY, policy=permissive_policy(), store=jobs, speak=speak, backends={
                 "subagent": _succeeded(job)}, slots=b, metrics=Metrics(), tick_seconds=1.0,
             clock=lambda: NOW)
         await delivery.tick()
@@ -226,7 +227,7 @@ async def test_while_one_process_holds_a_room_every_speaking_path_in_another_is_
     # Words their asker approved, and a link notice: both wait for a later look.
     assert await relay.say_approved(
         room="signal", text="generated words", requester=MILES, from_platform="discord",
-        from_conversation_id=DISCORD_ROOM, say=speak) == "busy"
+        from_conversation_id=DISCORD_ROOM, sources=Lineage(), say=speak) == "busy"
     account = ManagedAccount("account-1", "person-1", "signal", frozenset(
         {Identifier("signal", "uuid", DIRECT[1])}), AccountState.BOUND)
     assert not await DirectNotices(
@@ -632,7 +633,7 @@ class _SlowClaims:
 
 def _delivery(store, slots, speak, job) -> ComputeJobPoller:
     return ComputeJobPoller(
-        policy=permissive_policy(), store=store, speak=speak,
+        sending=ANYBODY, policy=permissive_policy(), store=store, speak=speak,
         backends={"subagent": _succeeded(job)}, slots=slots, metrics=Metrics(),
         tick_seconds=1.0, clock=lambda: NOW)
 

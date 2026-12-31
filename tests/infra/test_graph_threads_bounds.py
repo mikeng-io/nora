@@ -1,6 +1,6 @@
 """What another person's direct room or an internal row holds never crowds a member's read.
 
-Each read caps the rows it examines before the member rule admits them; a cap filled by rows
+Each read caps the rows it examines before a clearance admits them; a cap filled by rows
 the viewer could never be shown would make their own read partial or push out their rows.
 A matter that does reach a bound costs only itself.
 """
@@ -18,7 +18,17 @@ from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_DEED, REGISTRY
 from nora.memory.app.threads import THREAD_BUDGET
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.threads import thread_address
-from tests.infra.test_graph_threads import DM_A, DM_B, GROUP_KEY, A, B, _Graph, _reads, _shared
+from tests.infra.test_graph_threads import (
+    DM_A,
+    DM_B,
+    GROUP_KEY,
+    A,
+    B,
+    _Graph,
+    _reads,
+    _shared,
+    said_in,
+)
 from tests.infra.test_graph_threads import scenario as scenario
 from tests.infra.test_graph_threads import world as world
 from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, ROOM, UNIT
@@ -44,7 +54,7 @@ async def _deeds(scenario, serves: str, rooms: list[tuple[str, str]]) -> None:
 async def test_deeds_in_another_persons_direct_room_never_crowd_out_the_viewers(world, scenario):
     plan = await world.intention(ROOM, content="Shared plan")
     await _deeds(scenario, plan, [("deed:mine", GROUP_KEY)] + [
-        (f"deed:b:{index:04d}", f"signal:{DM_B}") for index in range(THREAD_BUDGET.candidates + 1)
+        (f"deed:b:{index:04d}", said_in(DM_B)) for index in range(THREAD_BUDGET.candidates + 1)
     ])
     result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, plan))
     assert result.outcome is ReadOutcome.OK and result.complete
@@ -102,7 +112,7 @@ async def test_a_viewer_without_direct_never_has_their_own_direct_room_crowd_the
     world, scenario,
 ):
     for index in range(THREAD_BUDGET.candidates + 1):
-        await intention(scenario, f"a-direct:{index:04d}", origin_room=f"signal:{DM_A}",
+        await intention(scenario, f"a-direct:{index:04d}", origin_room=said_in(DM_A),
                         exposure="external", owed_to=A, identities=[A])
     mine = await world.intention(ROOM, content="Group errand")
     graph = _Graph(scenario)

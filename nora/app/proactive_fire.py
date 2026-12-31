@@ -5,13 +5,15 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
-from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
 from typing import Any, Literal, Protocol
 
 from nora.access import IdentityAccess
+from nora.agent.before_sending import Answer, BeforeSending
+from nora.agent.delivery_acts import note_context
 from nora.agent.prefill import engagement_floor, shown_room
 from nora.agent.registry import ToolRegistry
 from nora.agent.room import Room
@@ -22,7 +24,7 @@ from nora.domain.audience import PROACTIVE
 from nora.domain.blocks import ContextBlock
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import PlatformIdentity
-from nora.domain.lineage import LiveRoom, room_key
+from nora.domain.lineage import room_key
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
@@ -47,7 +49,6 @@ from nora.memory import (
     Unfinished,
     act_pass,
     note_pass_end,
-    pass_shown,
     pass_social_act,
     record_pass_failure,
     record_pass_lost_tools,
@@ -101,10 +102,6 @@ class FireAssembler(Protocol):
         floor: Sequence[ContextBlock], scope: PassScope, now: datetime,
     ) -> _PassView: ...
 
-    async def still_visible(
-        self, ids: Iterable[str], scope: PassScope, now: datetime,
-    ) -> bool: ...
-
 
 @dataclass(frozen=True, slots=True)
 class FireRoom:
@@ -151,7 +148,7 @@ class _ReplyAdmission:
     def __init__(
         self, recheck: DeliveryRecheck, acts: ActEnvelope, authority: ActAuthority,
         target: ConversationTarget, clock: Callable[[], datetime], occurrence: str,
-        still_shown: Callable[[], Awaitable[bool]],
+        still_open: Callable[[], Awaitable[Answer]],
     ) -> None:
         self._recheck = recheck
         self._acts = acts
@@ -159,7 +156,7 @@ class _ReplyAdmission:
         self._destination = room_key(target.platform, target.conversation_id)
         self._clock = clock
         self._occurrence = occurrence
-        self._still_shown = still_shown
+        self._still_open = still_open
         self.withheld = False
         self.held = False  # withheld because the room changed: the occurrence waits
         self._stopped = False
@@ -188,7 +185,7 @@ class _ReplyAdmission:
             intention, self._destination, self._clock(), occurrence=self._occurrence,
         )
         if result.status == "deliver":
-            if await self._still_shown():
+            if await self._still_open() == "open":
                 return True
             log.info("Proactive send held back: its room changed while it was written")
             self.withheld = self.held = True
@@ -219,7 +216,7 @@ class ProactiveFire:
     def __init__(
         self, room: FireRoom, agent: FireAgent, assembler: FireAssembler, claims: ClaimStore,
         acts: ActEnvelope, recheck: DeliveryRecheck,
-        clock: Callable[[], datetime],
+        clock: Callable[[], datetime], sending: BeforeSending,
     ) -> None:
         self._room = room
         self._agent = agent
@@ -228,6 +225,7 @@ class ProactiveFire:
         self._acts = acts
         self._recheck = recheck
         self._clock = clock
+        self._sending = sending
 
     async def run(self, claim: ProactiveClaim, target: ConversationTarget | None) -> None:
         agent = self._agent
@@ -371,7 +369,7 @@ class ProactiveFire:
             platform=platform, conversation_id=room_id, access=room.access,
             roster_source=room.rosters.get(platform), tagger=None, self_ids=identity.aliases,
         )
-        live = await self._live_room(target, destination_room)
+        live = await self._sending.who_is_there(destination_room)
         scope = PassScope(
             ReadingRoom(platform, room_id, live=live),
             claim.due.unit, nora_name=agent.display_name,
@@ -380,9 +378,7 @@ class ProactiveFire:
             raise RuntimeError("a due reply requires a durable act envelope")
         admission = _ReplyAdmission(
             self._recheck, self._acts, authority, target, self._clock, claim.due.occurrence,
-            partial(
-                self._still_shown, target, destination_room, destination_room.asked, scope, live,
-            ),
+            partial(self._sending.here, destination_room),
         )
         return ctx, destination_room, scope, admission
 
@@ -480,6 +476,7 @@ class ProactiveFire:
         )
         with act_pass(authority, self._acts) as active:
             active.woken_by = {"due": 1}
+            note_context(ctx)
             try:
                 built = await self._build_turn_prompt(
                     claim=claim, ctx=ctx, doctrine=doctrine, adapter=adapter,
@@ -504,35 +501,3 @@ class ProactiveFire:
             finally:
                 ending.held = ending.held or admission.held
                 ending.lost = await record_pass_lost_tools()
-
-    async def _still_shown(
-        self, target: ConversationTarget, room: Room, asked: int, scope: PassScope,
-        before: LiveRoom,
-    ) -> bool:
-        """Whether who is in the room now may be shown all that the turn was shown."""
-        try:
-            live = await self._live_room(target, room.unread())
-            if live == before:
-                return True
-            shown = pass_shown()
-            joined = live.person_ids - before.person_ids or live.unnamed > before.unnamed
-            # What a tool answered for those who were here, as a location, cannot be asked again.
-            if not live.available or not shown or (joined and room.asked > asked):
-                return False
-            return await self._assembler.still_visible(
-                shown, replace(scope, room=replace(scope.room, live=live)), self._clock(),
-            )
-        except Exception as error:  # noqa: BLE001 - a look that fails lets nothing out
-            log.error("Room look before a proactive send failed (%s)", type(error).__name__)
-            return False
-
-    async def _live_room(self, target: ConversationTarget, room: Room) -> LiveRoom:
-        if target.conversation_type != "dm":
-            view = await room.scope()
-            # A platform's empty member list is a failed read: somebody is there to deliver to.
-            live = view.live()
-            return replace(live, available=live.available and bool(view.people))
-        person = await self._room.access.direct_holder(target.platform, target.conversation_id)
-        if person is None:
-            return LiveRoom(frozenset(), available=False)
-        return LiveRoom(frozenset({person}))

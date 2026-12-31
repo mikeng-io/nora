@@ -82,7 +82,7 @@ async def _forgotten(world: GalleryWorld) -> None:
 
 
 async def _poster_off(world: GalleryWorld) -> None:
-    world.registry.identities["ada"]["traits"]["social"] = False
+    await world.bindings.set_social(("ada",), reading=False, set_by="ada")
 
 
 async def _revoked(world: GalleryWorld) -> None:
@@ -183,11 +183,11 @@ async def test_a_picture_that_ends_while_its_bytes_are_checked_is_not_sent(
 
 async def test_an_outage_is_unavailable_and_never_nothing_found(world: GalleryWorld) -> None:
     keys = await _shown(world)
-    world.registry.down = True
+    world.bindings.choices_down = True
     assert (await world.list())["outcome"] == "unavailable"
     assert (await world.one(keys["id"]))["outcome"] == "unavailable"
     assert (await world.bytes(keys["full"]))[0] == 503
-    world.registry.down = False
+    world.bindings.choices_down = False
     world.scopes["cy"] = check_unavailable("access")
     assert (await world.list())["outcome"] == "unavailable"
 
@@ -197,7 +197,7 @@ async def test_a_poster_nobody_can_answer_for_hides_only_their_own_posts(
 ) -> None:
     keys = await _shown(world)  # Posted by ada.
     await world.post("lunch", "bea", ago=2)
-    del world.registry.identities["ada"]
+    del world.bindings.social["ada"]
     body = await world.list()
     assert (body["outcome"], body["payload"]["complete"]) == ("ok", False)
     assert [i["source"]["posted_by"]["id"] for i in body["payload"]["items"]] == ["bea"]
@@ -294,8 +294,8 @@ REFUSED = [
 async def test_a_post_refused_by_any_rule_never_hides_what_is_older(
     world: GalleryWorld, end: Callable[[GalleryWorld], Awaitable[None]],
 ) -> None:
-    """The page's own query and memory's member rule must refuse the same posts: a page that ends
-    on a post only one of them lets through has no row its cursor may name."""
+    """The page's own query lets through no post that memory refuses: a page that ends on one
+    has no row its cursor may name."""
     await world.post("dinner")
     [old] = [await world.post("lunch", "bea", ago=2)]
     await world.copies()  # `_expired` ends the one picture that has a copy.
@@ -413,7 +413,7 @@ async def test_nothing_logs_a_hash_a_name_or_a_caption(
     world.blobs.blobs[row.small_sha256] = b"other bytes"
     assert (await world.bytes(keys["full"]))[0] == 404
     assert (await world.bytes(keys["small"]))[0] == 503
-    world.registry.down = True
+    world.bindings.choices_down = True
     await world.list()
     said = logged(caplog)
     assert "files.media read failed" in said and "files.media_blobs" in said

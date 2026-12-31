@@ -10,6 +10,7 @@ from typing import Any
 
 import sqlalchemy as sa
 
+from nora.domain.lineage import ROW, Lineage, LineageEntry
 from nora.domain.managed import ManagedPerson, PersonLifecycle
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, REGISTRY
 from nora.infra.sql.item_retention import tombstone_items
@@ -17,7 +18,8 @@ from nora.infra.sql.schema import MESSAGES
 from nora.memory.adapters import query_engine_holdings as holdings_engine
 from nora.memory.domain.holdings import LINES_PER_PAGE, LINES_PER_ROW
 from nora.memory.domain.retrieval import RetrievalUnavailableError
-from nora.policy import Policy
+from nora.policy import Conversation, Policy
+from tests.infra.managed_member_access import Circles
 from tests.infra.test_graph_holdings import (
     NOW,
     _iso,
@@ -32,7 +34,7 @@ from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_threads import A, B, _Bindings
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 
-OTHER_UNIT = "zz-holdings-unit"
+OTHER_UNIT, AWAY = "zz-holdings-unit", "holdings-away"
 
 
 async def _bulk(scenario: Any, claims: list[dict[str, Any]], edges: list[tuple[str, str]]) -> None:
@@ -164,14 +166,27 @@ async def test_a_row_names_only_active_people_once_by_their_canonical_id(
     assert item["people"] == [{"id": A, "name": "A"}]
 
 
+def _in_two_units(scenario: Any) -> Any:
+    """A is in a room of another unit too."""
+    away = Conversation("signal", frozenset({AWAY}), frozenset({A}), primary_id=AWAY,
+                        unit=OTHER_UNIT)
+    rooms = (*scenario.policy.conversations, away)
+    return replace(scenario, policy=replace(scenario.policy, conversations=rooms, _by_id={
+        ("signal", room.primary_id): room for room in rooms}))
+
+
 def _two_units(door: Any) -> None:
+    held = door.graph.scopes[A]
     door.graph.scopes[A] = replace(
-        door.graph.scopes[A], units=frozenset({UNIT, OTHER_UNIT}),
-        direct_units=frozenset({UNIT, OTHER_UNIT}))
+        held, units=frozenset({UNIT, OTHER_UNIT}), rooms=held.rooms | {("signal", AWAY)},
+        room_units={**held.room_units, ("signal", AWAY): OTHER_UNIT})
 
 
-async def test_by_id_finds_a_row_in_the_second_unit_the_viewer_reads(door, scenario):
-    key = await claim(scenario, "claim:other-unit", room=None, unit=OTHER_UNIT)
+async def test_by_id_finds_a_row_in_the_second_unit_the_viewer_reads(
+    scenario, aiohttp_client,
+):
+    door = await make_door(_in_two_units(scenario), aiohttp_client)
+    key = await claim(scenario, "claim:other-unit", room=AWAY, unit=OTHER_UNIT)
     _two_units(door)
     found = await door.payload(f"/{key}")
     assert (found["id"], found["text"]) == (key, f"Nora's own sentence: {key}")
@@ -195,9 +210,9 @@ class _Refusing:
 async def test_by_id_a_unit_not_read_is_unknown_only_where_no_other_unit_holds_it(
     scenario, aiohttp_client,
 ):
-    door = await make_door(scenario, aiohttp_client,
+    door = await make_door(_in_two_units(scenario), aiohttp_client,
                            engine=lambda engine: _Refusing(engine, UNIT))
-    key = await claim(scenario, "claim:held-elsewhere", room=None, unit=OTHER_UNIT)
+    key = await claim(scenario, "claim:held-elsewhere", room=AWAY, unit=OTHER_UNIT)
     _two_units(door)
     assert (await door.payload(f"/{key}"))["id"] == key
     status, body = await door.get("/claim:held-nowhere")
@@ -207,11 +222,19 @@ async def test_by_id_a_unit_not_read_is_unknown_only_where_no_other_unit_holds_i
 async def test_a_location_row_shows_only_where_its_room_has_location_on(
     door, scenario, aiohttp_client,
 ):
-    key = await claim(scenario, "claim:where", exposure="location")
+    key = await claim(scenario, "claim:where", exposure="location", lineage=Lineage.of(
+        {ROW: (LineageEntry("presence", A),)}).to_json())
+    assert key in {item["id"] for item in (await door.payload(until=_iso(NOW)))["items"]}, (
+        "one's own whereabouts are one's own to hear")
+    key = await claim(scenario, "claim:where-b-was", exposure="location", lineage=Lineage.of(
+        {ROW: (LineageEntry("presence", B),)}).to_json())
     assert key not in {item["id"] for item in (await door.payload(until=_iso(NOW)))["items"]}
     rooms = tuple(replace(room, location=True) if room.primary_id == ROOM else room
                   for room in scenario.policy.conversations)
     located = replace(scenario, policy=Policy(
         rooms, _by_id={("signal", room.primary_id): room for room in rooms}))
     shown = await make_door(located, aiohttp_client)
+    assert key not in {item["id"] for item in (await shown.payload(until=_iso(NOW)))["items"]}, (
+        "B tells nobody where they are")
+    shown.graph.access._presence_accounts = Circles({"c": frozenset({A, B})})
     assert key in {item["id"] for item in (await shown.payload(until=_iso(NOW)))["items"]}

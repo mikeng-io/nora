@@ -13,9 +13,11 @@ from typing import Any, Literal, Protocol
 from zoneinfo import ZoneInfo
 
 from ..domain.clearance import Clearance
+from ..domain.lineage import PRESENCE, ROW, Lineage, LineageEntry
 from ..domain.models import PersonRef
 from ..domain.ports import ReverseGeocoder
 from ..domain.presence import PresenceFix, SavedPlace, haversine_distance_m, within_place
+from ..memory import note_sources
 from .room import Room, find_by_name, who_is_meant
 
 log = logging.getLogger("nora.agent.whereis")
@@ -126,7 +128,7 @@ async def resolvable_places(
         out: list[SavedPlace] = []
         for circle in circles:
             if not names_places(clearance, circle):
-                if clearance.unread:
+                if clearance.location_unread:
                     return None
                 continue
             out.extend(await presence.places_for(circle_id=circle.circle_id, unit=unit))
@@ -173,7 +175,7 @@ def presence_refusal(clearance: Clearance | None) -> Literal["unread", "off"] | 
     """Why nobody may be located in front of these readers, or None where somebody may be."""
     if clearance is not None and may_locate(clearance):
         return None
-    return "unread" if clearance is None or clearance.unread else "off"
+    return "unread" if clearance is None or clearance.location_unread else "off"
 
 
 def asked_about(
@@ -183,6 +185,12 @@ def asked_about(
     readers may not locate: the answer would tell them the rest of it."""
     located = (ref for ref in circle if clearance.locates((ref.person_id,)))
     return _dedupe(find_by_name((*circle, *here), name) or who_is_meant((*located, *here), name))
+
+
+def note_whereabouts(*people: str) -> None:
+    """Say of an answer that it rests on where `people` are or were. It is from no one group: a
+    position is told in each in which they share it."""
+    note_sources(Lineage.of({ROW: (LineageEntry(PRESENCE, person) for person in people)}))
 
 
 def count_refusal(metrics: Any, tool: str, reason: str | None) -> None:
@@ -305,10 +313,10 @@ class Whereis:
             fix = None
         if fix is None:
             return self._unlocated(ref)
+        note_whereabouts(ref.person_id)
         age_seconds = max(0, (now - fix.ts) // 1000)
         # The household's own name for the spot, when the fix sits inside a saved
-        # place's geofence: «喺屋企» is the answer a person wants, and carrying
-        # place AND address together means the model never guesses between them.
+        # place's geofence: «喺屋企» is the answer a person wants.
         place_name: str | None = None
         movement: dict[str, Any] = {}
         try:

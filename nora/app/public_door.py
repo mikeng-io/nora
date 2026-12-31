@@ -21,6 +21,7 @@ import aiohttp
 from aiohttp import web
 
 from nora.access import EmptyPersons, IdentityAccess
+from nora.agent.own_pages import OwnPages
 from nora.app.api import (
     build_public_door,
     live_changes,
@@ -28,7 +29,7 @@ from nora.app.api import (
     public_routes,
     recognition,
 )
-from nora.app.audience import AudienceHistory, RecordingCircles
+from nora.app.audience import RecordingCircles
 from nora.app.blobs_api import public_blobs
 from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_attachments import door_attachments
@@ -123,7 +124,6 @@ from nora.people import (
     SqlStatementReads,
     app_sign_in,
     managed_services,
-    named_viewable_rooms,
     ory_session,
     viewer_scopes,
 )
@@ -185,6 +185,8 @@ class DoorParts:
 
     shared: SharedParts
     policy: Policy
+    #: What somebody's own pages may show them.
+    own: OwnPages
     #: What a room is called in every read, by the name its platform shows.
     room_names: RoomNames
     sessions: KratosSessionAuthority
@@ -192,6 +194,7 @@ class DoorParts:
     #: Records a code's request and checks the code; None leaves both sign-in steps unavailable.
     sign_in: CodeSignIn | None
     documents: SqlDocumentStore
+    document_readers: Any
     exports: SqlComputerExportStore
     claims: Any
     memory_operations: Any
@@ -261,7 +264,7 @@ class DoorParts:
     #: The gallery, given the portal's member access and the reads of a direct line's files.
     gallery: Callable[[Any, LineFileReads], Any] | None = None
     #: The files people sent, given the same and the reads of a direct line's files.
-    attachments: Callable[[Any, LineFileReads], Any] | None = None
+    attachments: Callable[[LineFileReads], Any] | None = None
     #: Who may call her, and the line on to the call host.
     calls: DoorCalls | None = None
     #: Whether the change stream is served.
@@ -471,6 +474,7 @@ def _parts(
     sign_in = _sign_in(cfg, engine, shared, opener, recorded_health, database_url, owned)
     registration = _registration(cfg, engine, policy, access)
     lineage = wires["people"].lineage(policy, cfg, access.persons_view(), access=access).lineage
+    own = OwnPages(access, lineage)
     memory, doctrine = wires["memory"], shared.doctrine
     issuer = wires["people"].issuer(ory, shared.ory)
     positions = wires["location"].positions_store(cfg, engine, shared.metrics, access)
@@ -497,16 +501,18 @@ def _parts(
         shared.managed, cfg=cfg, sessions=sessions, codes=sign_in is not None, engine=engine)
     connections = door_connections(cfg, engine, policy, recorded_health, names_of)
     return DoorParts(
-        shared=shared, policy=policy, room_names=names, sessions=sessions,
+        shared=shared, policy=policy, own=own, room_names=names, sessions=sessions,
         kratos_public=kratos_public, sign_in=sign_in, proofs=proofs, screen=screen,
         documents=SqlDocumentStore(engine), exports=SqlComputerExportStore(engine),
-        claims=memory.subject_claims(engine, access=access),
+        document_readers=wires["documents"].ClearedReaders(
+            access, lineage, refresh=policy.refresh),
+        claims=memory.subject_claims(engine, access, lineage),
         memory_operations=memory.memory_intake(
             engine, registration, timezone=cfg.cognition.timezone),
         thread_stops=memory.thread_stops(engine, registration),
         presence=positions, presence_circles=access.current_circles,
         past_days=wires["location"].past_days(
-            cfg, memory.SqlPastDays(engine), AudienceHistory(engine), plugin_rail_lines(cfg)),
+            cfg, memory.SqlPastDays(engine), plugin_rail_lines(cfg)),
         transcript=SqlTranscriptHistory(engine), owed_turns=SqlOwedTurns(engine),
         statement_reads=SqlStatementReads(engine),
         roster_services={
@@ -547,21 +553,20 @@ def _parts(
         drafts=SqlDrafts(engine), cards_on=cfg.cards.enabled, apps=cfg.api.named_apps(),
         offer_holders=SqlOfferHolders(engine), picks=SqlPicks(engine, registration),
         music=wires["music"].door(
-            engine, member_units=access.member_units, names=names_of, blobs=shared.blobs,
+            engine, member_units=access.member_units, clearances=own, names=names_of,
+            blobs=shared.blobs,
             session=shared.session, run=searches.run),
         places=wires["location"].door_places(
             engine, positions=positions, member_units=access.member_units,
             bindings=shared.managed.bindings, current_circles=access.current_circles,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=shared.managed.topology,
-                authority=shared.managed.authority),
-            location_unit=policy.location_unit),
+            clearances=own, location_unit=policy.location_unit),
         page_faults=page_faults, page_visits=cfg.obs.tracing.page_visits, uploads=uploads,
         issuer=issuer, url=cfg.api.public.url if issuer else None,
         issuer_url=(cfg.api.public.issuer_url or cfg.api.public.url) if issuer else None,
         gallery=door_gallery(cfg, engine, shared, policy, registration, screen, thread_graph,
-                             functools.partial(_beside, cfg, database_url, owned=owned), names),
-        attachments=door_attachments(engine, shared, policy, screen, names),
+                             functools.partial(_beside, cfg, database_url, owned=owned), names,
+                             own),
+        attachments=door_attachments(engine, shared, policy, screen, names, own),
         calls=wires["calls"].door(cfg, may_write=_may_send, session=shared.session),
         owned=tuple(owned), thread_graph=thread_graph,
     )
@@ -603,7 +608,7 @@ def public_door(parts: DoorParts) -> web.Application:
     line_files = LineFileReads(access=access, primary_unit=unit, rows=parts.transcript,
                                screen=parts.screen, blobs=parts.shared.blobs)
     gallery = None if parts.gallery is None else parts.gallery(viewer_access, line_files)
-    attachments = parts.attachments and parts.attachments(viewer_access, line_files)
+    attachments = parts.attachments and parts.attachments(line_files)
     label = parts.room_names
     own_room = functools.partial(primary_room, parts.policy)
     offers = OfferReads(
@@ -613,12 +618,12 @@ def public_door(parts: DoorParts) -> web.Application:
         may_speak=functools.partial(may_speak, access))
     routes = public_routes(
         bindings=managed.bindings, sessions=parts.sessions, documents=parts.documents,
-        topology=topology, authority=authority,
+        document_readers=parts.document_readers, topology=topology, authority=authority,
         room_label=label, server_label=label.server, primary_room=own_room,
         unit_label=parts.policy.unit_name,
         presence=parts.presence,
         presence_circles=parts.presence_circles,
-        location_unit=parts.policy.location_unit, past_days=parts.past_days,
+        own_clearances=parts.own, past_days=parts.past_days,
         subject_claims=parts.claims.read, screen=parts.screen, exports=parts.exports,
         direct_access=access, primary_unit=unit, transcript=parts.transcript,
         owed_turns=parts.owed_turns, thread_graph=parts.thread_graph,
@@ -634,7 +639,8 @@ def public_door(parts: DoorParts) -> web.Application:
         issuer=parts.issuer, drafts=parts.drafts, offers=offers, calls=parts.calls,
     )
     operations = public_operations(
-        documents=parts.documents, topology=topology, authority=authority,
+        documents=parts.documents, document_readers=parts.document_readers,
+        topology=topology, authority=authority,
         memory_operations=parts.memory_operations, claims=parts.claims,
         thread_stops=parts.thread_stops, thread_graph=parts.thread_graph,
         bindings=managed.bindings, sessions=parts.sessions, statements=managed.statements,
@@ -658,8 +664,10 @@ def public_door(parts: DoorParts) -> web.Application:
         settings=parts.settings, prices=parts.prices, connections=parts.connections,
         steps=parts.steps,
     )
-    blobs = public_blobs(bindings=managed.bindings, documents=parts.documents, topology=topology,
+    blobs = public_blobs(bindings=managed.bindings, documents=parts.documents,
+                         document_readers=parts.document_readers, topology=topology,
                          authority=authority, blobs=parts.shared.blobs, exports=parts.exports,
+                         own_clearances=parts.own,
                          music=parts.music, uploads=parts.uploads, gallery=gallery,
                          card_pictures=CardPictureReads(
                              access=access, primary_unit=unit, rows=parts.transcript,

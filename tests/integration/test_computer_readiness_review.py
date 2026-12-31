@@ -4,6 +4,7 @@ import asyncio
 from datetime import UTC, datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import pytest
 
@@ -11,6 +12,7 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.tool_deps import (
     ComputerDeps,
     MediaDeps,
+    MemoryDeps,
     RuntimeDeps,
     ToolCollaborators,
 )
@@ -27,8 +29,10 @@ from nora.testing import (
     FakeBlobStore,
     FakeComputerEventStore,
     FakeComputerTaskStore,
+    FakeRosterSource,
     FakeSandboxRuntime,
 )
+from tests.builders import room_lineage
 
 NOW = datetime(2026, 2, 1, tzinfo=UTC)
 pytestmark = pytest.mark.asyncio
@@ -50,8 +54,6 @@ async def test_real_lifecycle_closes_real_runner(tmp_path):
 
 
 async def test_lifecycle_timeout_retains_journal_and_close_can_retry(tmp_path):
-    from uuid import uuid4
-
     registry = SegmentRegistry(pending_dir=tmp_path / "journal")
     runner = ComputerQueueRunner(tasks=FakeComputerTaskStore(),
                                  clock=lambda: NOW, executors=registry)
@@ -154,15 +156,20 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
     from nora.agent.room import Room
 
     identity = tmp_path / "identity.toml"
-    identity.write_text('[persons.generated]\nfirst_name="Generated"\n')
+    identity.write_text('[persons.generated]\nfirst_name="Generated"\n'
+                        '[[persons.generated.signal]]\nphone = "+85290000101"\n')
     persons = load_persons(identity)
     store = FakeComputerTaskStore()
     admission = ComputerAdmission(tasks=store, clock=lambda: NOW)
-    manager = SimpleNamespace(close_task=AsyncMock(return_value=1))
+    manager = SimpleNamespace(
+        close_task=AsyncMock(return_value=1),
+        tab_rooms=AsyncMock(return_value=("signal:generated-room",)))
     runtime = FakeSandboxRuntime()
     registry = ToolRegistry(
         collaborators=ToolCollaborators(
             media=MediaDeps(blob_store=FakeBlobStore()),
+            memory=MemoryDeps(lineage=room_lineage(
+                persons, "generated-room", people=("generated",))),
             computer=ComputerDeps(
                 computer=runtime,
                 computer_events=FakeComputerEventStore(),
@@ -173,7 +180,9 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
         ),
     )
     room = Room(
-        platform="signal", conversation_id="generated-room", persons=persons, roster_source=None
+        platform="signal", conversation_id="generated-room", persons=persons,
+        roster_source=FakeRosterSource(
+            groups={"generated-room": (frozenset({"+85290000101"}),)}),
     )
     specs = registry.specs(
         store=None,
@@ -189,8 +198,8 @@ async def test_cancel_browse_closes_mapped_browser_task(tmp_path):
     queued = await admission.submit(
         scope=scope,
         kind="browse",
-        payload={"tool": "computer_browse", "args": {"task": "original-browser-handle"}},
-        origin={},
+        payload={"tool": "computer_browse", "args": {"task": str(uuid4())}},
+        origin={"platform": "signal", "conversation_id": "generated-room", "actor": "tag"},
     )
     assert not queued.granted
     result = await next(s for s in specs if s.name == "computer_cancel").call(

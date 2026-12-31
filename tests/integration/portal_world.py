@@ -209,7 +209,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
     extra = dict(graph_tools or {})
     known = {
         "graph_retrieval", "engagement_graph_retrieval", "intention_admission",
-        "relay", "observations", "media_join", "map_reads",
+        "relay", "observations", "media_join", "map_reads", "lineage",
     }
     if unknown := set(extra) - known:
         raise TypeError(f"unsupported graph_tools keys: {sorted(unknown)}")
@@ -221,6 +221,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
                 graph_retrieval=extra.get("graph_retrieval"),
                 engagement_graph_retrieval=extra.get("engagement_graph_retrieval"),
                 intention_admission=extra.get("intention_admission"),
+                lineage=extra.get("lineage"),
             ),
             conversation=ConversationDeps(
                 cards=cards,

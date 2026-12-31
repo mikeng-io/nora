@@ -15,7 +15,7 @@ from nora.access import IdentityAccess
 from nora.domain.acquaintances import SAME_PERSON, AcquaintanceLink
 from nora.domain.lineage import ACQUAINTANCE, Lineage, split_room
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, ENTITY
-from nora.infra.sql.engine import sql_clock
+from nora.infra.sql.engine import reading, sql_clock
 
 #: A link closes as soon as she thinks it likely; a mere possibility closes nothing.
 _LIKELY = ("medium", "high")
@@ -25,11 +25,11 @@ class SqlAcquaintanceLinks:
     """Reads the links of one unit; whoever is there decides what they close."""
 
     def __init__(self, engine: AsyncEngine, access: IdentityAccess) -> None:
-        self._engine = engine
+        self._reads = reading(engine)
         self._access = access
 
     async def __call__(self, unit: str) -> tuple[AcquaintanceLink, ...]:
-        async with self._engine.connect() as conn:
+        async with self._reads.connect() as conn:
             links = _links(await _ends(conn, unit))
             if not links:
                 return ()

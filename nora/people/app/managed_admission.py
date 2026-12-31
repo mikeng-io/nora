@@ -53,7 +53,6 @@ from nora.people.app.managed_admission_identity import (
     ensure_owned,
     identity_owned,
     identity_state,
-    initial_traits_match,
 )
 from nora.people.app.managed_admission_probe import (
     AdmissionFacts,
@@ -532,7 +531,7 @@ class FileAdmission:
                     )
                     for account in prepared.accounts[person_id]
                 ),
-                operation_id=record.operation_id,
+                operation_id=record.operation_id, social=plan.social,
             )
             if outcome.status is not OutcomeStatus.COMPLETE:
                 return outcome
@@ -557,7 +556,7 @@ class FileAdmission:
             outcome, kratos_identity_id = await ensure_owned(
                 self.kratos,
                 external_id=person_id,
-                traits={"display_name": plan.display_name, "social": plan.social},
+                traits={"display_name": plan.display_name},
                 active=not plan.suspended,
                 marker=marker,
             )
@@ -605,10 +604,12 @@ class FileAdmission:
             import_id=prepared.import_id,
             effect_sha256=prepared.snapshot["effect_sha256"],
         )
+        choices = await self.bindings.social_choices(prepared.people)
         for person_id in sorted(prepared.people):
             plan = prepared.people[person_id]
             person = await self.bindings.person(person_id)
             if (person is None or person.lifecycle is not _lifecycle(plan)
+                    or choices.get(person_id) is not plan.social
                     or person.kratos_identity_id is None):
                 return unavailable("read-back-mismatch")
             outcome, view = await self.kratos.read(external_id=person_id)
@@ -620,9 +621,7 @@ class FileAdmission:
                     or view.kratos_identity_id != person.kratos_identity_id
                     or view.state != identity_state(not plan.suspended)
                     or not identity_owned(view, marker)
-                    or not initial_traits_match(
-                        view,
-                        display_name=plan.display_name, social=plan.social)):
+                    or view.traits.get("display_name") != plan.display_name):
                 return unavailable("read-back-mismatch")
             member_scopes = {
                 scope for pid, scope in prepared.memberships if pid == person_id

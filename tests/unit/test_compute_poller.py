@@ -29,6 +29,7 @@ from nora.persons import Persons
 from nora.platform.bridge.contract import MAX_ATTACHMENTS
 from nora.policy import Policy, load_policy, permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
+from tests.fakes import ANYBODY
 
 
 @pytest.fixture
@@ -64,7 +65,7 @@ async def test_a_still_running_job_is_left_pending(fake_slots, fake_metrics):
     )
     spoken = []
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=lambda occ: spoken.append(occ) or "sent",
         slots=fake_slots, metrics=fake_metrics, tick_seconds=1.0,
         clock=lambda: datetime.now(UTC),
@@ -92,7 +93,7 @@ async def test_a_finished_job_is_delivered_and_marked_done(fake_slots, fake_metr
         return "sent"
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
@@ -135,7 +136,7 @@ async def test_a_job_never_delivered_twice(fake_slots, fake_metrics, exported_sp
         return "sent"
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
@@ -176,7 +177,7 @@ async def test_a_turn_that_did_not_speak_still_ends_the_job(fake_slots, fake_met
         return FAILED_POLICY
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
@@ -221,7 +222,7 @@ async def test_a_held_slot_defers_the_delivery_and_says_so_in_the_series(
         return "sent"
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )
@@ -327,7 +328,7 @@ def _poller(store, backends, fake_slots, fake_metrics, spoken, documents=None, p
         return "sent"
 
     return ComputeJobPoller(
-        policy=policy if policy is not None else permissive_policy(),
+        sending=ANYBODY, policy=policy if policy is not None else permissive_policy(),
         store=store, backends=backends, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
         documents=documents,
@@ -626,7 +627,7 @@ async def _finished_job_under(policy: Policy, fake_slots, fake_metrics):
         return "sent"
 
     poller = ComputeJobPoller(
-        store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
+        sending=ANYBODY, store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
         policy=policy,
     )
@@ -735,7 +736,7 @@ async def test_jobs_finished_together_in_one_conversation_are_one_message(
         return "sent"
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={"subagent": backend}, speak=speak, slots=fake_slots,
         metrics=fake_metrics, tick_seconds=1.0, clock=lambda: datetime.now(UTC),
     )

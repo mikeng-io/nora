@@ -22,11 +22,11 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.agent.tools import build_tools
-from nora.domain.lineage import RoomFacts, room_key
+from nora.domain.lineage import ROW, Lineage, RoomFacts, message, room_key
 from nora.domain.models import PersonRef
 from nora.domain.ports import AdapterHealth
 from nora.engagement.self_presence import PresenceReader
-from nora.memory import ActAuthority, act_event, internal_corpus
+from nora.memory import ActAuthority, act_event, before_the_model, internal_corpus, looked_up
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
 from nora.memory.domain.presentations import EntityAnchor, Profile
 from nora.obs.metrics import Metrics
@@ -142,6 +142,7 @@ async def test_room_list_marks_every_undisclosed_culture_preview_claim(
         origin_room=origin_room,
         room_id=origin_room,
         source_rooms=frozenset({origin_room}),
+        made_from=Lineage.of({ROW: (message(origin_room),)}),
     )
     reader = PresenceReader(
         policy=policy,
@@ -188,6 +189,10 @@ async def test_room_list_marks_every_undisclosed_culture_preview_claim(
     with act_event("generated-room-list-culture", ActAuthority("friends")):
         result = await room_list()
         recorded_internal = SUMMARY in internal_corpus()
+        looked, shown = looked_up(), before_the_model()
+    assert looked is not None and not any(looked.entries()), "it stands beside the room's name"
+    assert shown is not None and not shown.untold
+    assert message(GROUP_KEY) in {e for lineage in shown.records for e in lineage.entries()}
 
     assert result["status"] == "ok"
     (entry,) = result["rooms"]

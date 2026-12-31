@@ -77,10 +77,11 @@ class SqlSocialChoiceStore(SqlSocialStreamStore):
         return not await self._off_item(network, item_id)
 
     async def items_of(
-        self, *, persons: Sequence[str], start: datetime, end: datetime, limit: int,
+        self, *, unit: str, persons: Sequence[str], start: datetime, end: datetime, limit: int,
     ) -> list[RecordedItem]:
         store = await self._asked(persons)
-        return await store.items_of(persons=persons, start=start, end=end, limit=limit)
+        return await store.items_of(
+            unit=unit, persons=persons, start=start, end=end, limit=limit)
 
     async def record_perception(
         self, *, network: str, item_id: str, outcome: Any, **attempt: Any,

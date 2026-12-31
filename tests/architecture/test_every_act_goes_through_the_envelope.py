@@ -240,7 +240,7 @@ ORY_OWN_RECORDS = {
         "KratosClient.create_identity request": 1, "KratosClient.get_identity request": 1,
         "KratosClient.get_by_external_id request": 1, "KratosClient.states_of request": 1,
         "KratosClient.set_state request": 1,
-        "KratosClient._set_trait request": 1, "KratosClient.list_sessions request": 1,
+        "KratosClient.set_display_name request": 1, "KratosClient.list_sessions request": 1,
         "KratosClient.drop_sessions request": 1, "KratosClient.drop_session request": 1,
         "KratosClient.create_recovery_code request": 1,
         "KratosPublicClient.whoami request": 1,
@@ -402,7 +402,8 @@ KNOWN_CALLS = {
  'infra/sql/compute_jobs.py': {'SqlComputeJobStore.release sa.delete COMPUTE_JOB_LEASE': 1,
                               'SqlComputeJobStore.mark sa.delete COMPUTE_JOB_LEASE': 1,
                               'SqlComputeJobStore._sweep sa.delete COMPUTE_JOB_LEASE': 1},
- 'infra/sql/documents.py': {'SqlDocumentStore.add_revision sa.insert DOCUMENT_REVISION': 1,
+ 'infra/sql/documents.py': {'_open_to conn.stream': 1,
+                            'SqlDocumentStore.add_revision sa.insert DOCUMENT_REVISION': 1,
                             'SqlDocumentStore.add_revision publish': 1,
                             'SqlDocumentStore.change_state sa.insert DOCUMENT_STATE': 1,
                             'SqlDocumentStore.change_state publish': 1,
@@ -601,6 +602,11 @@ KNOWN_CALLS = {
  # The eval harness runs cancellable migrations on its own temporary databases.
  'subject/sandbox_trial.py': {'_trim_history sa.delete ROW_HISTORY': 2},
  'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
+ # An invented story's own pictures and sounds go into the trial's file store, a directory that
+ # ends with the trial. Nobody outside is reached.
+ 'subject/story_play.py': {'StoryPlayer._set_up self._deps.blobs.put': 1},
+ 'subject/story_private.py': {'PrivateRooms.upload self._uploads.put key': 1,
+                              '_Uploads._blob self._blobs.put': 1},
  # The saved-state rewind resets runtime tables on a disposable trial clone.
  'subject/saved_state.py': {
      'drop_what_no_restore_holds sa.delete METADATA.tables[table]': 1,

@@ -130,7 +130,7 @@ class ManagedServices:
         # Consumer reads use these same authorities; managed reads never fall back to files.
         self.access = access or IdentityAccess(
             bindings=bindings, authority=self.authority, topology=topology,
-            registry=registry, presence_accounts=ManagedPresenceAccounts(
+            presence_accounts=ManagedPresenceAccounts(
                 bindings, registry, circle_observations, record_circles),
         )
 
@@ -438,9 +438,7 @@ class RegistrationService:
         if outcome.status is OutcomeStatus.COMPLETE and "kratos" in record.steps:
             outcome, kratos_identity_id = await self._registry.ensure_identity(
                 # Ownership is external_id, never a descriptive trait.
-                # Persist the file social default; conflict read-back preserves preferences.
-                external_id=person.person_id,
-                traits={"display_name": person.display_name, "social": True},
+                external_id=person.person_id, traits={"display_name": person.display_name},
             )
             if outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id:
                 await self._mark(record, "kratos")

@@ -38,6 +38,7 @@ from nora.platform.discord.bridge_control import BridgeControlClient, VoiceAnswe
 from nora.platform.discord.command_acts import DiscordCommandActs
 from nora.platform.discord.music_notify import make_notify, notice_event
 from nora.platform.signal.consent import SignalLinkDelivery
+from nora.testing.documents import FakeDocumentReaders
 from tests.fakes import SinkSender, answering
 from tests.infra.test_act_envelope import PASS, _rows, acts  # noqa: F401 - pytest fixture
 from tests.test_guards_deliverer import doctrine  # noqa: F401 - pytest fixture
@@ -317,7 +318,8 @@ async def test_group_music_executor(acts, monkeypatch):
         return_value="fixture-person"), effects=EffectRecorder(envelope))
     with act_pass(AUTHORITY):
         added = await chat.play(asker=MusicAsker(
-            "fixture-person", "signal", PASS.room.removeprefix("signal:"), PASS.unit),
+            "fixture-person", "signal", PASS.room.removeprefix("signal:"), PASS.unit,
+            opens=AsyncMock(return_value=True)),
             query_or_url="generated")
     assert (added.status, added.title) == ("ok", "Generated track")
     await _recorded(engine, "music.group")
@@ -328,6 +330,7 @@ async def test_document_write_executor(acts):
 
     envelope, engine = acts
     service = DocumentService(
+        readers=FakeDocumentReaders(),
         store=SqlDocumentStore(engine), records=object(), media=object(), media_window=4,
         room_ids=lambda _platform, room: frozenset({room}), is_person=answering(lambda _: True),
         writes=EffectRecorder(envelope), room_unit=lambda *_: PASS.unit,

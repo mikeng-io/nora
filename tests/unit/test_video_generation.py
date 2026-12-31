@@ -56,6 +56,7 @@ from nora.testing import (
     FakeRecordStore,
     ScriptedTurn,
 )
+from tests.fakes import ANYBODY
 from tests.unit.test_fire_path import _fire_path, _FireAdapter
 from tests.unit.test_subagent_tools import _room
 from tests.unit.test_subagent_worker import MILES, PLATFORM, ROOM, _Persons
@@ -459,7 +460,7 @@ async def test_a_held_room_costs_no_download_and_the_clip_is_fetched_once_it_is_
         return SENT
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: _backend(provider, metrics=metrics)}, speak=speak,
         slots=slots, metrics=metrics, tick_seconds=1.0, clock=lambda: NOW,
     )
@@ -496,7 +497,7 @@ async def test_a_fetch_that_must_wait_leaves_the_row_unclaimed_for_the_next_tick
         return SENT
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: _backend(provider)}, speak=speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
         tick_seconds=1.0, clock=lambda: NOW,
@@ -650,10 +651,9 @@ async def _deliver_through_the_poller(
         return SENT
 
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
-        store=store, backends={VIDEO_KIND: backend}, speak=speak,
-        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=Metrics(),
-        tick_seconds=1.0, clock=lambda: NOW,
+        sending=ANYBODY, policy=permissive_policy(),
+        store=store, backends={VIDEO_KIND: backend}, speak=speak, metrics=Metrics(),
+        slots=ConversationSlots(maxlen=16, spawn=lambda c: None), tick_seconds=1, clock=lambda: NOW,
     )
     await poller.tick()
 
@@ -1359,7 +1359,7 @@ async def _deliver_a_finished_clip(
     backend = _backend(_Provider(polls=[_task("succeeded", content={"url": CLIP})],
                                  clips=clips), metrics=metrics)
     poller = ComputeJobPoller(
-        policy=permissive_policy(),
+        sending=ANYBODY, policy=permissive_policy(),
         store=store, backends={VIDEO_KIND: backend}, speak=path.speak,
         slots=ConversationSlots(maxlen=16, spawn=lambda c: None), metrics=metrics,
         tick_seconds=1.0, clock=lambda: NOW, blobs=blobs, media=media,
@@ -1385,7 +1385,7 @@ async def test_a_finished_clip_is_kept_and_reaches_the_room_as_an_attachment(doc
     assert obj.provenance["job_id"] == str(out["job"].id)
     assert obj.provenance["prompt"] == "a mascot waves"
     assert obj.provenance["backend_job_id"] == "T123@1790000000"
-    assert (await media.lookup_search(query="mascot", sources=("generated",))).objects
+    assert (await media.lookup_search(query="mascot", rooms=("signal:conv-1",))).objects
     # Sent: the clip itself, on her message, and no link anywhere.
     adapter = out["adapter"]
     assert adapter.texts == ["Your clip is ready!"]

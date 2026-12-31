@@ -50,15 +50,17 @@ from nora.domain.presence_circles import CircleObservation, CircleUnavailableErr
 from nora.domain.resource_registry import Conversation
 from nora.location import positions_route
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, ManagedPresenceAccounts, named_viewable_rooms
+from nora.people import AuthorityService, ManagedPresenceAccounts
 from nora.platform.registry import AdapterRegistry
 from nora.policy import Policy
 from nora.testing import FakeDocumentStore, FakePresenceStore, FakeRecordStore
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.managed_registry import FakeIdentityRegistry
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.web.own_pages import own_pages
 
 NOW = datetime(2026, 12, 20, 12, 0, tzinfo=UTC)
 NOW_MS = int(NOW.timestamp() * 1000)
@@ -165,6 +167,11 @@ def _walk_refs(node: Any, schemas: Mapping[str, Any], seen: set[str]) -> None:
             _walk_refs(item, schemas, seen)
 
 
+#: Everybody who may look at the room where location is on, once they are registered.
+_PEOPLE = ("alice", "bob", "carol", "dan", "erin", "frank", "grace", "heidi",
+           "person_planted_9914", *(f"p-{n:03d}" for n in range(MAX_PAGE_LIMIT)))
+
+
 async def _build_world(
     *,
     circles_fn: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
@@ -202,7 +209,8 @@ async def _build_world(
         )
     out = await statements.change(
         add=(
-            Statement(Identity("alice"), Action.VIEW, ADDR_LOC, Effect.ALLOW, authored()),
+            *(Statement(Identity(who), Action.VIEW, ADDR_LOC, Effect.ALLOW, authored())
+              for who in _PEOPLE),
             Statement(ANYONE, Action.VIEW, ADDR_OPEN, Effect.ALLOW, authored()),
         ),
         operation_id="op-seed-pos",
@@ -210,15 +218,16 @@ async def _build_world(
     assert out.status is OutcomeStatus.COMPLETE
     assert (await authority.publish()).status is OutcomeStatus.COMPLETE
 
-    async def _named(viewer: str) -> Any:
-        return await named_viewable_rooms(viewer, topology=topology, authority=authority)
-
+    circles = circles_fn if circles_fn is not None else _default_circles
+    pages = own_pages(bindings, authority, topology, circles=circles, rooms=lambda: [
+        (room, unit, room in loc_units) for room, unit in (
+            (ROOM_LOC, UNIT_A.id), (ROOM_LOC_B, UNIT_B.id), (ROOM_NO_LOC, UNIT_A.id),
+            (ROOM_OPEN, UNIT_A.id))])
     route = positions_route(
         store=presence,
         bindings=bindings,
-        named_rooms=_named,
-        current_circles=circles_fn if circles_fn is not None else _default_circles,
-        location_unit=lambda p, c: loc_units.get((p, c)),
+        clearances=pages,
+        current_circles=circles,
         clock=clock,
     )
     app = build_public_door(
@@ -238,6 +247,7 @@ async def _build_world(
         "presence": presence,
         "circles": circles_state,
         "loc_units": loc_units,
+        "pages": pages,
         "metrics": door_metrics,
     }
 
@@ -250,12 +260,13 @@ async def test_contract_document_matches_router_coordinate_is_exclusive_and_bad_
         bindings=world["bindings"],
         sessions=world["sessions"],
         documents=FakeDocumentStore(),
+        document_readers=FakeDocumentReaders(),
         topology=world["topology"],
         authority=world["authority"],
         room_label=lambda _p, _c: "Home",
         presence=world["presence"],
         presence_circles=lambda: _async_return(world["circles"]),
-        location_unit=lambda p, c: world["loc_units"].get((p, c)),
+        own_clearances=world["pages"],
     )
     app = build_public_door(
         routes=routes,
@@ -338,8 +349,8 @@ async def test_public_routes_partial_dependencies_and_location_unit() -> None:
     async def _circles() -> Mapping[str, frozenset[str]]:
         return {}
 
-    def _unit(_p: str, _c: str) -> str | None:
-        return "u1"
+    async def _pages(_person: str, _unit: str | None = None) -> Mapping[str, Any]:
+        return {}
 
     with pytest.raises(ValueError, match="provided together"):
         public_routes(
@@ -348,8 +359,7 @@ async def test_public_routes_partial_dependencies_and_location_unit() -> None:
         )
     with pytest.raises(ValueError, match="provided together"):
         public_routes(
-            bindings=bindings, sessions=sessions, presence=presence, presence_circles=_circles,
-            location_unit=_unit,
+            bindings=bindings, sessions=sessions, presence=presence, own_clearances=_pages,
         )
     with pytest.raises(ValueError, match="provided together"):
         public_routes(bindings=bindings, sessions=sessions, documents=FakeDocumentStore())
@@ -357,7 +367,7 @@ async def test_public_routes_partial_dependencies_and_location_unit() -> None:
     # Presence alone (without documents) succeeds.
     only_presence = public_routes(
         bindings=bindings, sessions=sessions, topology=topology, authority=authority,
-        presence=presence, presence_circles=_circles, location_unit=_unit,
+        presence=presence, presence_circles=_circles, own_clearances=_pages,
     )
     assert {r.list_path for r in only_presence} == {
         "/v1/management/identities", "/v1/management/accounts",
@@ -568,11 +578,8 @@ async def test_access_drift_between_first_check_and_release(
         assert resp.status == 200
         assert body["outcome"] == "ok"
         returned = {item["person"]["id"] for item in body["payload"]["items"]}
-        assert "bob" not in returned
-        if drift == "retract_view":
-            assert returned == set()
-        else:
-            assert returned == {"alice"}
+        # Where she is herself is hers to see while any room is, and one where anyone may look is.
+        assert returned == {"alice"}
 
 
 async def test_source_failures_return_503_and_nothing_leaks_to_logs_metrics_or_traces(
@@ -759,7 +766,10 @@ async def test_authority_binding_failure_does_not_log_planted_person_id(
         authority=authority,
         presence=FakePresenceStore(),
         presence_circles=lambda: _async_return({"c1": frozenset({planted_viewer})}),
-        location_unit=lambda p, c: UNIT_A.id if (p, c) == ROOM_LOC else None,
+        own_clearances=own_pages(
+            bindings, authority, topology,
+            circles=lambda: _async_return({"c1": frozenset({planted_viewer})}),
+            rooms=lambda: [(ROOM_LOC, UNIT_A.id, True)]),
     )
     app = build_public_door(routes=routes, metrics=Metrics(), bindings=bindings, sessions=sessions)
     client = await aiohttp_client(app)

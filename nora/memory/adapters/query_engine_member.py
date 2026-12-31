@@ -1,9 +1,9 @@
 """The member authority's session: what one signed-in person may be shown of one unit.
 
-Authority comes from managed access answered once per read (`viewer_scopes`), never from
-the caller, and never from `lineage_snapshot` or `read_room`, which hold the managed
-mutation lock while they ask: a read waits for no writer. Rows come back as the engine
-returns them; masking coordinates and screening text is the consumer's job.
+What they may be shown is their own clearance (`RetrievalAccess.of_oneself`), asked once per
+read and never given by the caller: the store is searched within its rooms, and each row found is
+asked about again. Rows come back as the engine returns them; masking coordinates and screening
+text is the consumer's job.
 """
 
 from __future__ import annotations
@@ -12,17 +12,16 @@ import asyncio
 from collections.abc import Awaitable, Callable, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import datetime
+from functools import partial
 from types import MappingProxyType
 from typing import Any, Literal, Protocol, TypeVar
 
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import links_in
-from nora.domain.acquaintances import closed_to
+from nora.domain.clearance import Clearance
 from nora.domain.lineage import RoomFacts, room_key
 from nora.domain.managed import CheckResult
-from nora.domain.whatsapp_jid import direct_identifier
 from nora.memory.adapters.lesson_tally import skill_tally_within
 from nora.memory.adapters.query_engine_classes import read_classed_rows
 from nora.memory.adapters.query_engine_clock import withheld_content
@@ -41,11 +40,10 @@ from nora.memory.adapters.query_engine_ranges import (
     deed_ids_serving,
     newest_room_items,
     open_anchor_ids,
-    recorded_room_kinds,
     stop_ids,
     unsent_rows,
 )
-from nora.memory.adapters.query_engine_refusals import hides_somebody
+from nora.memory.adapters.query_engine_refusals import link_carries
 from nora.memory.adapters.query_engine_rows import KIND_TABLES, GraphReadError, RowRoute
 from nora.memory.adapters.query_engine_session import SqlGraphRead
 from nora.memory.adapters.query_engine_sightings import sighted_people
@@ -55,21 +53,10 @@ from nora.memory.adapters.retrieval_scope import opted_out_rows
 from nora.memory.adapters.room_sightings import RoomSightings
 from nora.memory.domain.graph import EdgeType
 from nora.memory.domain.holdings import Window, is_open_holding, sent_as
-from nora.memory.domain.member_scope import (
-    MemberScope,
-    Place,
-    decide_rooms,
-    deed_account_permits,
-    evidence_rooms,
-    full_room_refs,
-    member_permits,
-    place_room,
-    room_refs,
-    sighting_permits,
-    skill_account_permits,
-    stored_room_refs,
-)
+from nora.memory.domain.member_scope import MemberScope, room_refs
+from nora.memory.domain.page_limits import on_a_page, told_as_account, told_beside_a_picture
 from nora.memory.domain.query_engine import (
+    LINKS_UNREAD,
     DeedAccount,
     GraphEdge,
     GraphReadBudget,
@@ -106,10 +93,12 @@ _T = TypeVar("_T")
 MemberAccess = Callable[[str], Awaitable[MemberScopeSnapshot | CheckResult]]
 
 
-class UnitRoomIndex(Protocol):
-    """Every room known in a unit, read without waiting on a writer."""
+class PageAccess(Protocol):
+    """What one person may be shown of a unit, and every room known in it."""
 
     access: IdentityAccess
+
+    async def of_oneself(self, unit: str, person: str) -> Clearance: ...
 
     async def unit_room_index(
         self, unit: str,
@@ -117,53 +106,34 @@ class UnitRoomIndex(Protocol):
 
 
 async def member_scope(
-    viewer_access: MemberAccess, index: UnitRoomIndex, unit: str, viewer: str,
+    viewer_access: MemberAccess, pages: PageAccess, unit: str, viewer: str,
 ) -> tuple[MemberScope, MemberScopeSnapshot]:
-    """Mint the member's scope in `unit` from one answer of managed access and every room
-    known in the unit, before any snapshot opens; either unread makes it unavailable."""
-    access = index.access
-    if access.is_file_backend:
-        # A direct room records no owner: only managed identity keeps its address with one person.
-        raise RetrievalUnavailableError("member_access_unavailable")
+    """Mint the member's scope in `unit` before any snapshot opens; what is unread of it makes it
+    unavailable. The answer of managed access is asked first: whoever compares it afterwards then
+    learns of a change between the two."""
     try:
         snapshot = await viewer_access(viewer)
-        presented = await access.presented_by(viewer)
+        presented = await pages.access.presented_by(viewer)
         if isinstance(snapshot, CheckResult) or presented is None:
             raise RetrievalUnavailableError("member_access_unavailable")
-        family, mine = presented
-        rooms, refs, direct_refs = await index.unit_room_index(unit)
-        links = await links_in(access, unit)
+        _, keys, private = await pages.unit_room_index(unit)
     except RetrievalUnavailableError:
         raise
     except Exception as exc:
         raise RetrievalUnavailableError("member_access_unavailable") from exc
-    known = full_room_refs(rooms)
-    direct_rooms = frozenset(refs[ref] for ref in direct_refs)
-    own = frozenset(
-        key for room in rooms
-        if (key := room_key(room.platform, room.primary_id)) in direct_rooms
-        and any((room.platform, direct_identifier(room.platform, ref)) in mine for ref in room.ids)
-    )
-    readable = unit in snapshot.units
-    viewable = frozenset(
-        found for (platform, ref), owner in snapshot.room_units.items()
-        if owner == unit and readable and (found := known.get(room_key(platform, ref)))
-    )
-    location = frozenset(
-        room_key(room.platform, room.primary_id) for room in rooms if room.location
-    )
-    scope = MemberScope(
-        unit=unit, viewer=viewer, viewer_ids=frozenset((viewer, *family)),
-        rooms=viewable - direct_rooms, direct=readable and unit in snapshot.direct_units,
-        location_rooms=location, known=MappingProxyType(dict(known)),
-        direct_rooms=direct_rooms, own_rooms=own,
-        before=closed_to(links, frozenset({viewer, *family})),
-    )
-    return scope, snapshot
+    clearance = await pages.of_oneself(unit, viewer)
+    known = {ref: key for ref, key in keys.items() if ref not in private}
+    return MemberScope(
+        unit=unit, viewer_ids=frozenset((viewer, *presented[0])), clearance=clearance,
+        known=MappingProxyType(known),
+        viewed=frozenset(
+            key for (platform, ref), owner in snapshot.room_units.items()
+            if owner == unit and (key := known.get(room_key(platform, ref))) is not None),
+    ), snapshot
 
 
 class _MemberSession(SqlGraphRead):
-    """The engine session under the member authority: every row passes `member_permits`."""
+    """The member authority's session: each row is for a page, and the member may know it."""
 
     def __init__(
         self,
@@ -179,10 +149,9 @@ class _MemberSession(SqlGraphRead):
             raise RetrievalUnavailableError("member_history_unavailable")
         super().__init__(conn, scope.unit, "member", time, budget, deadline)
         self.scope = scope
+        self._clearance = scope.clearance
         self.snapshot = snapshot
         self._identity = access
-        self._places: dict[str, Place] = {}
-        self._unplaced: set[str] = set()
         self._unsent: set[str] = set()
         self._asked: set[str] = set()
         self._accounts = False
@@ -202,18 +171,15 @@ class _MemberSession(SqlGraphRead):
             self._reuse = held
 
     def from_direct_room(self, row: GraphRow) -> bool:
-        """Whether an admitted row was said in a direct room (its holder's own)."""
-        place = self._places.get(row.origin_room or "")
-        return place is not None and place[1] is not None
+        """Whether an admitted row was said in the viewer's own private chat."""
+        return row.origin_room in self.scope.clearance.here
 
-    def _place(self, ref: str) -> None:
-        if ref in self._places or ref in self._unplaced:
-            return
-        placed = place_room(self.scope, ref)
-        if placed is None:
-            self._unplaced.add(ref)
-        else:
-            self._places[ref] = placed
+    def searched(self, room: str | None = None) -> tuple[str, ...]:
+        """The references the store is searched for: of every room the viewer may be shown, or of
+        the shared one with the key `room` if they may be shown it."""
+        rooms = self.scope.clearance.rooms
+        return tuple(sorted(rooms)) if room is None else tuple(
+            ref for ref in room_refs(self.scope, room) if ref in rooms)
 
     async def _read_live(
         self, ids: tuple[str, ...], tables: Mapping[str, str],
@@ -221,7 +187,7 @@ class _MemberSession(SqlGraphRead):
         """The rows of `ids` the member may see, each decided as the first of its class."""
         rows = await read_classed_rows(self._conn, self._unit, ids, tables)
         await self._ask_unsent(rows.versions)
-        heads = rows.heads(self._unsent, self.scope.before.records)
+        heads = rows.heads(self._unsent, self.scope.clearance.before.records)
         first = frozenset(heads.values())
         seen = await self._admit(
             {key: rows.routes[key] for key in first},
@@ -250,6 +216,12 @@ class _MemberSession(SqlGraphRead):
                 route, image, None if withheld else image, removed=False), withheld))
         return rows
 
+    async def opted_out(self) -> frozenset[str]:
+        """Everybody who turned social reading off, under each id of theirs. Raises when unread."""
+        await self._identity.refresh_aliases()
+        return await self._identity.social_off_ids(
+            {person.person_id for person in self._identity.known_refs()})
+
     def know_tables(self, tables: Mapping[str, str]) -> None:
         """The table of each id a statement of this read named, so that it is not looked up."""
         if self._reuse is not None:
@@ -274,9 +246,6 @@ class _MemberSession(SqlGraphRead):
         except Exception as exc:
             raise GraphReadError("access_view_unavailable") from exc
         await self._ask_unsent(versions)
-        for image, _ in versions.values():
-            for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
-                self._place(ref)
         return blocked
 
     def _permits(
@@ -286,25 +255,27 @@ class _MemberSession(SqlGraphRead):
             # The engine answers a retention tombstone to every authority; a presentation
             # decides what it shows of one (query-engine.md «Authority»).
             return not removed
-        self._links_missed += hides_somebody(self.scope.before, route.source, image)
-        if not self.scope.before.permits((), route.graph_id, route.source):
+        if removed or social_blocked or route.graph_id in self._unsent or (
+                not self._on_page(route.source, image)):
             return False
-        if self._accounts and image.get("part") == SKILL_PART:
-            return skill_account_permits(
-                self.scope, image=image, places=self._places, removed=removed,
-                social_blocked=social_blocked,
-            )
-        if self._accounts and route.source == "graph_deed":
-            return deed_account_permits(
-                self.scope, image=image, places=self._places, removed=removed,
-                social_blocked=social_blocked,
-            )
-        if self._sightings and route.source == "claim":
-            return sighting_permits(image, removed=removed, social_blocked=social_blocked)
-        return member_permits(
-            self.scope, source=route.source, image=image, places=self._places,
-            removed=removed, social_blocked=social_blocked, unsent=route.graph_id in self._unsent,
-        )
+        return self._cleared(route.source, image, route.graph_id)
+
+    def _on_page(self, source: str, image: Mapping[str, Any]) -> bool:
+        if self._accounts and (source == "graph_deed" or image.get("part") == SKILL_PART):
+            return told_as_account(source, image)
+        if self._sightings and source == "claim":
+            return told_beside_a_picture(image)
+        return on_a_page(source, image, viewer_ids=self.scope.viewer_ids,
+                         private=self.scope.clearance.here)
+
+    def _cleared(self, source: str, image: Mapping[str, Any], record: str | None) -> bool:
+        clearance, lineage = self.scope.clearance, image.get("lineage")
+        about: dict[str, Any] = {
+            "origin": image.get("origin_room"), "source": source, "record": record}
+        if clearance.permits(lineage, pointer=image.get("pointer_kind") is not None, **about):
+            return True
+        self._links_missed += clearance.unsure(lineage, **about)
+        return False
 
     async def anchor_candidates(
         self, room: str | None = None, *, with_event: bool = False,
@@ -313,8 +284,7 @@ class _MemberSession(SqlGraphRead):
         `room`, a room key, only those from that shared room, and `with_event`, only those that
         say when they take place."""
         cap = self._budget.candidates
-        refs = stored_room_refs(self.scope) if room is None else (
-            room_refs(self.scope, room) if room in self.scope.rooms else ())
+        refs = self.searched(room)
         try:
             async with asyncio.timeout_at(self._deadline):
                 kinds = await open_anchor_ids(
@@ -363,7 +333,7 @@ class _MemberSession(SqlGraphRead):
         try:
             async with asyncio.timeout_at(self._deadline):
                 served = dict(await deed_ids_serving(
-                    self._conn, self._unit, intentions, cap + 1, stored_room_refs(self.scope),
+                    self._conn, self._unit, intentions, cap + 1, self.searched(),
                 ))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
@@ -455,10 +425,11 @@ class _MemberSession(SqlGraphRead):
 
     def _account_permitted(self, image: Mapping[str, Any]) -> bool:
         """Whether a verdict, deed or answer may count in what the member is told."""
-        for ref in evidence_rooms(image.get("origin_room"), image.get("lineage")) or ():
-            self._place(ref)
-        return deed_account_permits(
-            self.scope, image=image, places=self._places, removed=False, social_blocked=False)
+        missed = self._links_missed
+        cleared = told_as_account("graph_deed", image) and self._cleared("graph_deed", image, None)
+        if self._links_missed > missed:  # A count that is short would not say so.
+            raise RetrievalUnavailableError(LINKS_UNREAD)
+        return cleared
 
     async def current(self, graph_ids: tuple[str, ...]) -> GraphReadResult[tuple[str, GraphRow]]:
         """Each visible id's current revision, ended ones included: (asked id, current row)."""
@@ -539,8 +510,12 @@ class _MemberSession(SqlGraphRead):
             async with asyncio.timeout_at(self._deadline), self._conn.begin_nested():
                 was = await self._conn.scalar(sa.text("SHOW statement_timeout"))
                 await self._conn.execute(limit, {"to": str(max(1, int(left * 500)))})
-                found = await newest_media(self._conn, self._unit, graph_ids, each)
+                found = await newest_media(
+                    self._conn, self._unit, graph_ids, each, self.searched(),
+                    partial(link_carries, self))
                 await self._conn.execute(limit, {"to": was})
+        except RetrievalUnavailableError as exc:
+            return GraphReadResult("unavailable", cause=str(exc))
         except (sa.exc.SQLAlchemyError, TimeoutError):
             return GraphReadResult("unavailable", cause="statement_failed")
         return GraphReadResult("ok", found)
@@ -572,13 +547,11 @@ class _MemberSession(SqlGraphRead):
     ) -> GraphReadResult[int | None]:
         """Items the member may see after each of `since`, in a shared room they may view, from
         one read of the newest; one older than all that read counts as None."""
-        place = place_room(self.scope, ref)
-        shared = place is not None and place[1] is None and place[0] in self.scope.rooms
         if self._closed:
             return GraphReadResult("unavailable", cause="snapshot_closed")
-        if place is None or not shared or not since:
+        room = self.searched(self.scope.known.get(ref, ""))
+        if not room or not since:
             return GraphReadResult("unavailable", cause="reading_room_unavailable")
-        room = room_refs(self.scope, place[0])
         cap = self._budget.candidates
         try:
             async with asyncio.timeout_at(self._deadline):
@@ -606,7 +579,7 @@ class _MemberSession(SqlGraphRead):
 
 class SqlMemberRead:
     """A member read's whole surface: no search, key or page operation reaches it, and its one
-    range is the holdings range, so nothing can call one outside the member rule's reads."""
+    range is the holdings range, so nothing can call one that asks no clearance."""
 
     def __init__(self, session: _MemberSession) -> None:
         self._session = session
@@ -691,22 +664,14 @@ class SqlMemberRead:
     async def learned_skills(self) -> GraphReadResult[SkillAccount]:
         return await self._session.learned_skills()
 
+    async def opted_out(self) -> frozenset[str]:
+        return await self._session.opted_out()
+
     def from_direct_room(self, row: GraphRow) -> bool:
         return self._session.from_direct_room(row)
 
     def close(self) -> None:
         self._session.close()
-
-
-async def decided_scope(conn: Any, scope: MemberScope) -> MemberScope:
-    """The scope with each listed room decided from its recorded lines, read in the snapshot."""
-    refs = tuple(sorted({(platform, ref) for platform, _, ref in (
-        key.partition(":") for key in scope.known)}))
-    recorded: dict[str, frozenset[str]] = {}
-    for (platform, ref), kinds in (await recorded_room_kinds(conn, refs)).items():
-        key = scope.known[room_key(platform, ref)]
-        recorded[key] = recorded.get(key, frozenset()) | kinds
-    return decide_rooms(scope, recorded)
 
 
 def member_read(

@@ -15,7 +15,7 @@ from aiohttp import web
 from aiohttp.test_utils import TestServer
 
 from evals.outcome import ERROR, PASS
-from evals.runner import _applications
+from evals.trial_setup import applications
 from nora.agent.room import Room
 from nora.domain.computer import computer_unit_scope
 from nora.domain.computer_tasks import ComputerTask
@@ -110,7 +110,7 @@ async def _subject(db, tmp_path, monkeypatch, registry, *, lifecycle="") -> Asyn
     model = GeneratedModel()
     run, cfg = _runner(db, "", model, tmp_path, monkeypatch, registry, lifecycle=lifecycle)
     bridge = BridgeStubs(ASK.world.transports, ASK.world.handles)
-    apps, playback = _applications(ASK, cfg, bridge, model)
+    apps, playback = applications(ASK, cfg, bridge, model)
     computer = await EvalComputer.from_config(SCOPE, cfg)
     env = IsolatedServices(
         database_url=db, applications=apps, computer=computer,

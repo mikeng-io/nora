@@ -1,4 +1,4 @@
-"""Platform-observation durable ingest against real Postgres (`docs/design/platform/observations.md`).
+"""Platform-observation durable ingest against Postgres (`docs/design/platform/observations.md`).
 
 Drives `record_intake_event` → `WorkRunner._execute` with real SQL stores and harness pipelines."""
 

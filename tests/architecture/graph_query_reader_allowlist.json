@@ -348,9 +348,9 @@
   {
     "module": "nora.app.lessons_cli",
     "symbol": "retire_lesson",
-    "fingerprint": "b36d2f0fa7a863989944",
-    "replaces": "cf76352b15e80371157f",
-    "replacement_reason": "The policy's units are asked for under another name; the statement and the tables read are unchanged.",
+    "fingerprint": "9a2b413399afffc53815",
+    "replaces": "b36d2f0fa7a863989944",
+    "replacement_reason": "The units are every one the policy names, so one with only a private chat is found; the statement and the tables read are unchanged.",
     "count": 1,
     "tables": "claim, R, F",
     "purpose": "Disambiguate target across policy-owned units before admission retirement",
@@ -1268,22 +1268,24 @@
   {
     "module": "nora.infra.sql.computer_events",
     "symbol": "SqlComputerEventStore.for_scope",
-    "fingerprint": "bc50274e31e0ac706b7d",
+    "fingerprint": "01b0970631793797edca",
     "count": 1,
     "tables": "computer_events",
     "purpose": "Workspace/person scoped audit history",
-    "approved_rewrite": "computer-audit-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "bc50274e31e0ac706b7d",
+    "replacement_reason": "The same guarded read, narrowed to the rooms that are open to whoever is shown it."
   },
   {
     "module": "nora.infra.sql.computer_events",
     "symbol": "SqlComputerEventStore.for_session",
-    "fingerprint": "2070a3c0d7e2b28e3b30",
+    "fingerprint": "3cc145ab8040032c46c8",
     "count": 1,
     "tables": "computer_events",
     "purpose": "One computer session; event count grows with session",
-    "approved_rewrite": "computer-audit-revocations",
-    "guard": "guarded"
+    "guard": "guarded",
+    "replaces": "2070a3c0d7e2b28e3b30",
+    "replacement_reason": "The same guarded read, narrowed to the rooms that are open to whoever is shown it."
   },
   {
     "module": "nora.infra.sql.computer_events",
@@ -3318,13 +3320,13 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "0e272891ef0396f84ca7",
+    "fingerprint": "068747a825fad920f963",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
     "guard": "guarded",
-    "replaces": "821a5d4e592fbc127e38",
-    "replacement_reason": "The guarded social item carries its native unit for its media reading.",
+    "replaces": "0e272891ef0396f84ca7",
+    "replacement_reason": "Only the items of one unit are read.",
     "proof": "The guarded social item carries its native unit for its media reading."
   },
   {
@@ -5419,9 +5421,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "c9d3689b2a93cd946df2",
-    "replaces": "550d5c7b1eb672a1f34c",
-    "replacement_reason": "The citation read no longer passes the viewer.",
+    "fingerprint": "4cff5ba1d45fcc9b9fbc",
+    "replaces": "c9d3689b2a93cd946df2",
+    "replacement_reason": "The citation read is given the links that may be shown.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5430,9 +5432,9 @@
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "SqlSubjectClaims.read",
-    "fingerprint": "162f7f63adc3e3c3fee6",
-    "replaces": "80b874ac4e8ed17fd075",
-    "replacement_reason": "The claim heads also carry the claim's own confidence, span, title, summary, attribute and value, and when it was told; the rows and predicate are unchanged.",
+    "fingerprint": "d96e1ce790e37cd8661a",
+    "replaces": "162f7f63adc3e3c3fee6",
+    "replacement_reason": "The claim heads are asked for within the rooms open to the viewer, and no longer carry what kind each room of the unit is.",
     "count": 1,
     "tables": "claim, dispute, R, F plus citation anchors",
     "purpose": "Eligible current claim heads in one selected unit. Retention citations remain, forget/hide targets are absent.",
@@ -5461,14 +5463,16 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "06455c99d48e5e727e47"
+      "owner": "7f429e349d37da93f657"
     },
     "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_citations",
-    "fingerprint": "b3fe189f4907d8dcaffe",
+    "fingerprint": "14b564ea3f7e2ddc85c6",
+    "replaces": "b3fe189f4907d8dcaffe",
+    "replacement_reason": "A cited message carries its room and lineage, by which it is judged, and one said in private is left out.",
     "count": 1,
     "tables": "E, messages, message_delete, R, F",
     "purpose": "Selected claims' citations, visible transcript vs removed/other room",
@@ -5488,80 +5492,32 @@
       "to": "excused",
       "reason": "The composed App serves /app/v1/memory. The exact native delete marker determines only whether the parent was deleted, including revoked markers.",
       "proof_kind": "structural-statement",
-      "owner": "06455c99d48e5e727e47"
+      "owner": "7f429e349d37da93f657"
     },
     "excuse": "operational-metadata"
   },
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_citations",
-    "fingerprint": "ffb3912698e3e579efbf",
+    "fingerprint": "e758df1abbcfc8aab9bd",
     "count": 1,
     "tables": "E, messages, message_delete, R, F",
     "purpose": "Selected claims' citations, visible transcript vs removed/other room",
     "guard": "guarded",
-    "replaces": "37e3ab37f8f82f926099",
+    "replaces": "ffb3912698e3e579efbf",
     "proof": "The portal citation CTE excludes revoked target IDs before its optional payload join.",
     "replacement_reason": "The portal citation CTE excludes revoked target IDs before its optional payload join."
   },
   {
     "module": "nora.memory.adapters.subject_claims",
     "symbol": "_guess_grades",
-    "fingerprint": "e98e9d4e60054f490189",
+    "fingerprint": "de40e1261ddb177adacd",
+    "replaces": "e98e9d4e60054f490189",
+    "replacement_reason": "The link of a grade carries its room and lineage, by which it is judged.",
     "count": 1,
     "tables": "E, claim via helper facts",
     "purpose": "Exact grades linked to selected guesses",
     "guard": "guarded"
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "026bdfec7bd0d9661b48",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
-    "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "10019175ee2e650dd56e",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
-    "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "262b41266a5b6c952505",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
-    "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "66208e4c46a78706dfb6",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
-    "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
-  },
-  {
-    "module": "nora.memory.adapters.subject_claims",
-    "symbol": "_is_dm_origin",
-    "fingerprint": "d54afa8098271d7c2fa8",
-    "count": 1,
-    "tables": "claim, messages",
-    "purpose": "Room kinds in the claim's unit, so a portal read shows only rooms known to be shared",
-    "guard": "guarded",
-    "proof": "Only a currently visible message establishes a room's kind; an unestablished room is excluded."
   },
   {
     "module": "nora.memory.adapters.verify",

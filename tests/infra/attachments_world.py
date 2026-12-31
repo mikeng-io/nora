@@ -14,13 +14,15 @@ from typing import Any
 import pytest
 import sqlalchemy as sa
 
-from nora.agent.lineage import records_closed_to
+from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.app.api import build_public_door
 from nora.app.blobs_api import _files_blobs
 from nora.app.documents_service import primary_room, room_label
 from nora.conversation import LineFileReads, line_files_blob_route
 from nora.domain.api import NamedRoom, decode_cursor, encode_cursor
 from nora.domain.authentication import PersonSession
+from nora.domain.lineage import PORTAL
 from nora.domain.managed import (
     CheckResult,
     Verdict,
@@ -43,7 +45,7 @@ from nora.obs.metrics import Metrics
 from nora.people import ViewerScopes
 from nora.testing import FakeBlobStore
 from nora.testing.session_authority import FakeSessionAuthority
-from tests.infra.managed_member_access import managed_member_access
+from tests.infra.managed_member_access import ScopeViews, managed_member_access
 from tests.infra.test_direct_transcript import file_world, record_store
 from tests.infra.test_gallery_names import heard as heard
 
@@ -57,7 +59,7 @@ SIGNAL, TELEGRAM = ("signal", "SAME"), ("telegram", "SAME")
 MOVED, MOVED_NOW = ("telegram", "-100"), ("telegram", "-200")
 ELSEWHERE = ("signal", "ELSEWHERE")
 DISCORD, WHATSAPP, INSTAGRAM = (("discord", "7/8"), ("whatsapp", "8@g.us"), ("instagram", "9"))
-ADA_DIRECT, BEN_DIRECT = ("signal", "+85200000001"), ("signal", "+85200000002")
+ADA_DIRECT, BEN_DIRECT = (PORTAL, "p1"), (PORTAL, "p2")
 
 POLICY = """
 default = "deny"
@@ -107,6 +109,7 @@ class World:
     bindings: Any
     rooms: Callable[[str, str], str]
     unowned: Any = None
+    pages: Any = None
     blobs: FakeBlobStore = field(default_factory=FakeBlobStore)
     scopes: dict[str, Any] = field(default_factory=dict)
     #: Run at each question about access, given how many were asked before it.
@@ -115,11 +118,12 @@ class World:
     http: Any = None
     now: datetime = field(default_factory=lambda: datetime.now(UTC).replace(microsecond=0))
 
-    async def ask(self, viewer: str) -> Any:
+    async def ask(self, viewer: str, unit: str | None = None) -> Any:
+        """What the viewer's own pages may show them, by `scopes`."""
         if self.on_ask is not None:
             await self.on_ask(self.asked)
         self.asked += 1
-        return self.scopes[viewer]
+        return await self.pages(viewer, unit)
 
     async def send(
         self, room: tuple[str, str], data: bytes = PDF, *, name: str | None = "plan.pdf",
@@ -217,7 +221,7 @@ def told(body: Any) -> str:
 async def world(clean_pg_url: str, tmp_path: Path, aiohttp_client: Any) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     policy, access = file_world(tmp_path, POLICY, IDENTITY)
-    bindings, managed = managed_member_access(access.persons_view())
+    bindings, managed = managed_member_access(access.persons_view(), policy=policy)
     tell_acquaintances(engine, managed)
     for person, name in (("p1", "Ada"), ("p2", "Ben")):
         bindings.people[person] = replace(bindings.people[person], display_name=name)
@@ -225,6 +229,8 @@ async def world(clean_pg_url: str, tmp_path: Path, aiohttp_client: Any) -> Async
                   lambda *room: NamedRoom.of(room, None, partial(primary_room, policy)).id)
     found.unowned = record_store(engine, (policy, access), owned=False)
     found.scopes = {person: scopes(SIGNAL, TELEGRAM, MOVED, MOVED_NOW) for person in ("p1", "p2")}
+    managed._authority = ScopeViews(found.scopes)
+    found.pages = OwnPages(managed, LineagePolicy.from_policy(policy, access=managed))
 
     def screen(text: str) -> str | None:
         return "refused" if "unsayable" in text else None
@@ -233,8 +239,7 @@ async def world(clean_pg_url: str, tmp_path: Path, aiohttp_client: Any) -> Async
         access=Direct(found, managed.identity_ids), primary_unit=lambda: "u1",
         rows=SqlTranscriptHistory(engine), screen=screen, blobs=found.blobs)
     reads = media_wire.attachments(
-        engine, line_keys=lines.keys, rooms=found.ask, ids=managed.identity_ids, blobs=found.blobs,
-        closed=partial(records_closed_to, managed),
+        engine, line_keys=lines.keys, clearances=found.ask, blobs=found.blobs,
         people=ReleaseGuard(source="files.attachments", bindings=bindings,
                             screen=lambda text: None).active_people,
         primary_room=partial(primary_room, policy), room_label=partial(room_label, policy),

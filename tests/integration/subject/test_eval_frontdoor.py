@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime, timedelta
-from types import SimpleNamespace
 
 import pytest
 import sqlalchemy as sa
@@ -20,7 +19,7 @@ AT = datetime(2020, 1, 1, tzinfo=UTC)
 
 
 def _admitted(event=None, work=()) -> Admitted:
-    incoming = envelope(SimpleNamespace(_account_key="acct"), "g1", 1000, body="generated input")
+    incoming = envelope("acct", "g1", 1000, body="generated input")
     return Admitted(incoming, event or {"id": "generated-event", "state": "done"}, list(work))
 
 
@@ -99,9 +98,9 @@ async def test_an_admission_that_declines_a_declared_input_is_typed_not_raised(
     async with _world(clean_pg_url, tmp_path, "declined") as subject:
         driver = JourneyDriver(subject)
         async with _running(driver) as runtime:
-            reader = runtime.readers[0]
+            account_key = next(iter(runtime.accounts.values()))
             now = int(time.time() * 1000)
-            declared = envelope(reader, "unlisted-generated-room", now)
+            declared = envelope(account_key, "unlisted-generated-room", now)
             incoming, event, work = await driver.ingress_declared(declared)
             assert incoming is declared
             assert event["state"] == "intentional_skip"

@@ -313,7 +313,7 @@ async def _pass(scenario, *, extra):
     _, store = wiring(scenario, clock=lambda: AT)
     envelope = ActEnvelope(store)
     if extra:
-        await envelope.record_tool(AUTHORITY, 0, tool_use("graph_read"), "ok", {
+        await envelope.record_tool(AUTHORITY, 0, tool_use("web_search"), "ok", {
             "content": [{"text": "Generated finding"}, {"reasoningContent": "hidden-token"}],
         })
     await send(store)
@@ -394,7 +394,8 @@ async def _held_called_pass(scenario, during):
     )
     slots = ConversationSlots(maxlen=1, spawn=asyncio.ensure_future, policy=scenario.policy,
                               holds=SqlRoomHolds(scenario.engine))
-    ctx = SimpleNamespace(message=MESSAGE, tag_id=CONTEXT.pass_id, tagger=None)
+    ctx = SimpleNamespace(message=MESSAGE, tag_id=CONTEXT.pass_id, tagger=None, documents=None,
+                          subagents=None, computer=None, asked_about=None)
 
     async def called_pass():
         with delivery.pass_scope(ctx, "called", "", ""):

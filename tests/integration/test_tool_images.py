@@ -20,6 +20,8 @@ from tests.tool_helpers import (
     _deliverer,
     _NoAttachmentsSink,
     _tools_over,
+    library_memory,
+    library_room,
 )
 from tests.tool_helpers import (
     wiring as wiring,
@@ -68,9 +70,10 @@ def _with_image_tools(
                     persons=wiring["persons"],
                     deliverer=wiring["deliverer"],
                     metrics=wiring["metrics"],
-                    room=wiring["room"],
+                    room=library_room(wiring),
                 ),
                 collaborators=ToolCollaborators(
+                    memory=library_memory(),
                     media=MediaDeps(
                         image_generator=generator,
                         image_refs_allowed=refs_allowed,
@@ -187,7 +190,8 @@ async def test_media_send_resends_a_kept_clip_as_a_video_file(wiring):
     clip = MediaObject(
         sha256="aabbccddeeff00112233445566778899" * 2, media_type="video/mp4", size=12,
         source="generated", description="a mascot waves",
-        provenance={"prompt": "a mascot waves"}, created_at_ms=1_700_000_000_000,
+        provenance={"prompt": "a mascot waves", "platform": "signal", "conversation_id": "g1"},
+        created_at_ms=1_700_000_000_000,
     )
     blobs = FakeBlobStore()
     blobs.blobs[clip.sha256] = b"\x00\x00\x00\x18ftypisom"
@@ -425,16 +429,13 @@ async def test_a_sent_image_note_names_the_photos_only_when_they_were_used(wirin
 
 
 class _BrokenMediaStore(FakeMediaObjectStore):
-    async def search(self, **kwargs):
-        raise RuntimeError("index down")
-
     async def lookup_search(self, **kwargs):
         raise RuntimeError("index down")
 
     async def lookup(self, **kwargs):
         raise RuntimeError("index down")
 
-    async def by_prefix(self, **kwargs):
+    async def lookup_prefix(self, **kwargs):
         raise RuntimeError("index down")
 
 
@@ -471,6 +472,7 @@ async def test_every_non_ok_media_library_status_carries_a_note(wiring):
                 wiring, held,
                 collaborators=ToolCollaborators(
                     media=MediaDeps(media_store=one, blob_store=full),
+                    memory=library_memory(),
                 ),
             ),
             "aabbcc",
@@ -480,6 +482,7 @@ async def test_every_non_ok_media_library_status_carries_a_note(wiring):
                 wiring, refusing,
                 collaborators=ToolCollaborators(
                     media=MediaDeps(media_store=one, blob_store=full),
+                    memory=library_memory(),
                 ),
             ),
             "aabbcc",

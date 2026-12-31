@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from nora.agent.before_sending import BeforeSending
 from nora.app.proactive_fire import FireAgent, FireAssembler, FireRoom, ProactiveFire
 from nora.app.proactive_poller import ProactiveLanding, ProactivePoller
 from nora.app.wake_rooms import hold_room
@@ -19,13 +20,13 @@ def build_proactive(
     memory_wire: Any, engine: AsyncEngine, heartbeat: HeartbeatConfig,
     clock: Callable[[], datetime], slots: ConversationSlots, room: FireRoom,
     agent: FireAgent,
-    assembler: FireAssembler,
+    assembler: FireAssembler, sending: BeforeSending,
 ) -> ProactivePoller:
     claims = memory_wire.proactive_claims(engine, hold_room=partial(hold_room, room.policy))
     turn = ProactiveFire(
         room, agent, assembler,
         claims, memory_wire.act_envelope(engine),
-        memory_wire.delivery_arbitration(engine, room.policy), clock,
+        memory_wire.delivery_arbitration(engine, room.policy), clock, sending,
     )
     return ProactivePoller(
         claims, slots, ProactiveLanding(room.policy, room.access, room.adapters), turn,

@@ -405,19 +405,14 @@ async def test_unlink_requires_confirmed_session_revocation_and_reconciles(failu
     assert registry.sessions.get(PERSON, 0) == 0
 
 
-async def test_registration_writes_the_social_default_explicitly():
-    """The file default — social enabled — lands on the new identity as an
-    explicit `social` trait, so a reader never infers an absent preference."""
+async def test_registration_tells_the_sign_in_service_nothing_of_the_social_choice():
     _, registry, svc = _service()
     assert (await _register(svc, "op-1")).status is OutcomeStatus.COMPLETE
-    outcome, traits = await registry.identity_traits(external_id=PERSON)
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits is not None and traits["social"] is True
+    assert "social" not in registry.identities[PERSON]["traits"]
 
 
 async def test_an_observation_retry_keeps_the_recorded_social_preference():
-    """An incomplete observe replay reaches the kratos step and reads the
-    existing identity back — the preference it already holds is never
+    """What somebody chose before their half-made registration went on is never
     overwritten by the retry's default."""
     store, registry, svc = _service()
 
@@ -439,18 +434,11 @@ async def test_an_observation_retry_keeps_the_recorded_social_preference():
     (person_id,) = store.people
     bound = await store.record_for(account=ACCT)
     assert bound is not None
-    # The create DID land before the unavailable answer — the identity
-    # exists carrying the preference it recorded.
-    registry.identities[person_id] = {
-        "id": "kratos-1", "state": "active",
-        "traits": {"display_name": person_id, "social": False},
-    }
+    await store.set_social((person_id,), reading=False, set_by=person_id)
     registry.down = False
     retried = await svc.apply(observe(str(bound.revision)))
     assert retried.status is OutcomeStatus.COMPLETE
-    outcome, traits = await registry.identity_traits(external_id=person_id)
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits is not None and traits["social"] is False
+    assert await store.social_choices((person_id,)) == {person_id: False}
 
 
 async def test_observation_of_an_unclaimed_account_creates_an_independent_person():

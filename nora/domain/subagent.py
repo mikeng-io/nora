@@ -71,6 +71,9 @@ class SubagentBrief:
     inputs: tuple[str, ...] = ()
     document_ids: tuple[str, ...] = ()
     deliverable: str = ""
+    #: What the pass that launched it had looked into, as a record stores its sources; None is not
+    #: known. What the job makes rests on it, and the worker is not told.
+    sources: Any = None
 
     def as_payload(self) -> dict[str, Any]:
         """The brief as JSON-shaped data (lists, never tuples, so the row reads back the same
@@ -92,6 +95,7 @@ class SubagentBrief:
             inputs=tuple(str(p) for p in payload.get("inputs") or ()),
             document_ids=tuple(str(i) for i in payload.get("document_ids") or ()),
             deliverable=str(payload.get("deliverable", "")),
+            sources=payload.get("sources"),
         )
 
 

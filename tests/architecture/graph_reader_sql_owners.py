@@ -36,7 +36,7 @@ ENGINE_SQL_OWNERS = (
     | {("nora.memory.adapters.first_hand", "repeated")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
-       ("nora.memory.adapters.subject_claims", "SqlSubjectClaims._links")}
+       ("nora.memory.adapters.subject_claims", "_links")}
     # The operator's own command over notes with a copied header, outside every pass and model.
     | {("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.headed"),
        ("nora.memory.adapters.note_cleaning", "SqlHeadedNotes.put")}
@@ -101,7 +101,7 @@ ENGINE_SQL_OWNERS = (
             "_changed_after",
         )
     }
-    # The limits of a member's rows, what many share once; each class then passes the member rule.
+    # The limits of a member's rows, what many share once; each class is then asked about once.
     | {("nora.memory.adapters.query_engine_classes", name)
        for name in ("_path", "read_classed_rows")}
     # The content of rows already admitted, by the same projections of their tables.
@@ -207,7 +207,7 @@ ENGINE_SQL_OWNERS = (
     # Each id is then admitted like any other: by the search, or as a version of a shown entity.
     | {("nora.memory.adapters.query_engine_entities", name)
        for name in ("nearest_entities", "versions_of", "notes_about")}
-    # The member's holdings range, each row admitted under the member rule on the same snapshot;
+    # The member's holdings range, each row admitted by their clearance on the same snapshot;
     # of admitted rows' messages only whose each is, that it stands and which pictures it
     # carried; and what the pictures of the messages a claim cites show.
     | {("nora.memory.adapters.query_engine_holdings", name)
@@ -418,6 +418,13 @@ WRITE_SQL_OWNERS = {
     ("nora.subject.window_run", "_proactive_state"),
     ("nora.subject.window_run", "_recorded_wakes"),
     ("nora.subject.window_run", "owning_wake_passes"),
+    # Which of the unit's claims never closed: claimant, state and pass id alone.
+    ("nora.subject.window_run", "left_undone"),
+} | {
+    # An invented story's own trial, which began in an empty database: what stands there is held
+    # against the story, and what Nora did goes into the run's evidence. No row goes to a model.
+    ("nora.subject.story_readback", name)
+    for name in ("require_as_played", "require_nothing_later", "what_she_did", "_rows")
 } | {
     # Recognition's inputs: which social items a unit still holds bytes for, whether a person may
     # be named in one, and which sightings to hide or end. No row goes to a model.
@@ -448,13 +455,13 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.sighting_limits", "named_by"),
     ("nora.media.adapters.gallery_store", "_texts"),
 } | {
-    # The files people sent, for one person's own screen: by the rooms they may view now, or the
-    # recorded owner of a direct room. No row goes to a model.
+    # The files people sent, for one person's own screen: within the rooms of their clearance,
+    # which is asked again about each row. No row goes to a model.
     ("nora.infra.sql.attachment_notices", name)
     for name in ("files_as_sent", "carries_files", "_tell")
 } | {
     ("nora.media.adapters.attachment_store", name)
-    for name in ("_files", "admitted", "after_place", "the_file", "unowned", "SqlAttachments.page",
+    for name in ("_files", "admitted", "after_place", "the_file", "SqlAttachments.page",
                  "SqlAttachments.file")
 } | {
     # The pictures among them, for the gallery and for their small copies, by the same rule.

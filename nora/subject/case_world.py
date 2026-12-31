@@ -13,7 +13,7 @@ from aiohttp import web
 
 from nora.subject.bridge_stubs import ACTION_OPS, ACTION_OUTCOME_PLATFORMS
 from nora.subject.environment import IsolatedServices, UnavailableHit
-from nora.subject.url_world import UrlWorld, decode_base64_body, http_path_key, http_url
+from nora.subject.url_world import Outside, UrlWorld, decode_base64_body, http_path_key, http_url
 
 _ROW_RESULTS = {"response", "outage", "unavailable"}
 _RESPONSE_BODIES = {"json", "chunks", "text", "base64"}
@@ -163,10 +163,10 @@ def _subset(match: Any, body: Any) -> bool:
 class WorldPlayback:
     """One opening of a request-aware world, with that opening's request log."""
 
-    def __init__(self, data: dict[str, Any]) -> None:
+    def __init__(self, data: dict[str, Any], outside: Outside | None = None) -> None:
         self.bindings: dict[str, str] = dict(data["bindings"])
         self._endpoints = data["endpoints"]
-        self.url_world = UrlWorld(data.get("urls"))
+        self.url_world = UrlWorld(data.get("urls"), outside)
         self.request_log: list[dict[str, Any]] = []
         self.environment: IsolatedServices | None = None
 
@@ -284,8 +284,9 @@ class WorldPlayback:
 class CaseWorld:
     """A validated order-free world plan, reusable for independent cases."""
 
-    def __init__(self, data: dict[str, Any]) -> None:
+    def __init__(self, data: dict[str, Any], outside: Outside | None = None) -> None:
         _validate(data)
+        self._outside = outside
         self._data = json.loads(json.dumps({"bindings": {}, "endpoints": {}} | data,
                                            allow_nan=False))
         #: The current playback's log. A plan serves one case opening at a time;
@@ -299,7 +300,7 @@ class CaseWorld:
 
     def playback(self) -> WorldPlayback:
         """One open of this world: its apps, bindings and request log."""
-        return WorldPlayback(self._data)
+        return WorldPlayback(self._data, self._outside)
 
     @asynccontextmanager
     async def open(self, database_url: str) -> AsyncIterator[IsolatedServices]:

@@ -40,6 +40,7 @@ from nora.testing.managed import (
     FakeTopologySource,
 )
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import ANYBODY
 from tests.integration.portal_world import (
     GROUP,
     PERSON,
@@ -242,7 +243,7 @@ async def scenes(clean_pg_url: str, tmp_path: Any, monkeypatch: Any) -> AsyncIte
             Conversation("signal", frozenset({name}), frozenset({PERSON}), primary_id=name,
                          unit=UNIT, label=name) for name in (GROUP, SECOND))
         relay = Relay(
-            policy=Policy(rooms, _primary=UNIT,
+            sending=ANYBODY, policy=Policy(rooms, _primary=UNIT,
                           _by_id={("signal", room.primary_id): room for room in rooms}),
             access=managed.services.access, speak=speak, occasion_for=relay_occasion, transport=up,
             slots=ConversationSlots(maxlen=4, spawn=asyncio.ensure_future))

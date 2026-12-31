@@ -62,7 +62,7 @@ from nora.infra.sql.schema_computer import (
     IDX_COMPUTER_TASKS_OPEN as IDX_COMPUTER_TASKS_OPEN,
 )
 from nora.infra.sql.schema_computer import (
-    UQ_COMPUTER_SESSIONS_OPEN_SCOPE as UQ_COMPUTER_SESSIONS_OPEN_SCOPE,
+    UQ_COMPUTER_SESSIONS_OPEN_ROOM as UQ_COMPUTER_SESSIONS_OPEN_ROOM,
 )
 from nora.infra.sql.schema_documents import (
     DOCUMENT_OPERATION as DOCUMENT_OPERATION,

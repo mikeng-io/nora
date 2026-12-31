@@ -112,7 +112,7 @@ class SetUp:
             return denied("closed"), None
         person_id = f"person_{uuid.uuid4().hex[:20]}"
         outcome, kratos_id = await self._registry.ensure_identity(
-            external_id=person_id, traits={"display_name": name, "social": True})
+            external_id=person_id, traits={"display_name": name})
         if kratos_id is None:
             return unavailable(outcome.detail), None
         outcome, opened = await self._proofs.open_new(person_id, "passkey")

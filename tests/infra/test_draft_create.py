@@ -14,11 +14,12 @@ import sqlalchemy as sa
 from nora.conversation.adapters.tools.drafts import _make_draft_create
 from nora.conversation.adapters.tools.rooms import _culture_preview
 from nora.domain.identity import room_handle
-from nora.domain.lineage import PORTAL, RoomFacts
+from nora.domain.lineage import PORTAL, ROW, Lineage, RoomFacts, message
 from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.spoken import spoken_envelope
 from nora.infra.sql.schema import MESSAGES
-from nora.memory import ActAuthority, act_event
+from nora.infra.sql.schema_drafts import DRAFTS
+from nora.memory import ActAuthority, act_event, note_looked_up, note_sources
 from nora.memory.adapters.graph_row_render import render_graph_row
 from tests.infra.test_drafts import ADA, BEN, HERE, T0, THERE, UNIT, WORDS, World, _relay
 from tests.infra.test_drafts import engine as engine
@@ -51,6 +52,17 @@ async def test_the_tool_saves_plain_words_and_sends_nothing(world):
     assert (item["text"], item["state"]) == (WORDS, "waiting")
     assert world.heard() == []
     assert "transcript_read(room=" in result["note"] and "beside the draft" in result["note"]
+
+
+async def test_a_draft_keeps_what_she_looked_up_for_it_and_not_where_it_was_asked(world):
+    found = Lineage.of({ROW: (message("signal:generated-friends"),)})
+    with act_event("generated-pass", ActAuthority(UNIT, room=f"signal:{HERE}")):
+        note_sources(Lineage.of({ROW: (message("signal:generated-beside"),)}))
+        note_looked_up(found, Lineage.of({ROW: (message(f"signal:{HERE}"),)}))
+        assert (await _tool(world)(room=room_handle(f"signal:{THERE}"), text=WORDS))[
+            "status"] == "ok"
+    async with world.engine.connect() as conn:
+        assert await conn.scalar(sa.select(DRAFTS.c.sources)) == found.to_json()
 
 
 KEPT = "The generated pier was visited on every single evening of that generated week"

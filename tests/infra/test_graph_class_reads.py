@@ -1,6 +1,6 @@
 """A member's rows decided by class, on real Postgres.
 
-Rows alike in all that the member rule reads are decided once. Each of them must be answered
+Rows alike in all that decides who may see them are decided once. Each of them must be answered
 as if it had been asked for alone, and as the read that decides every row by itself answers.
 """
 
@@ -30,7 +30,7 @@ from tests.infra.test_graph_holdings import NOW, _iso, ago, claim, edge, forget,
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
 from tests.infra.test_graph_holdings_items import every_form, message, row, touch
-from tests.infra.test_graph_threads import DM_A, DM_B, A, B, _Graph
+from tests.infra.test_graph_threads import DM_A, DM_B, A, B, _Graph, said_in
 from tests.infra.test_retrieval_scope import OTHER_ROOM, ROOM, UNIT
 
 
@@ -40,7 +40,7 @@ class _HerPostsOff(IdentityAccess):
 
 
 def _resting_on(*rooms: str) -> Any:
-    return Lineage.of({ROW: [message_entry(f"signal:{room}") for room in rooms]}).to_json()
+    return Lineage.of({ROW: [message_entry(said_in(room)) for room in rooms]}).to_json()
 
 
 async def _pairs(scenario: Any) -> dict[str, str]:
@@ -103,7 +103,8 @@ async def test_each_row_of_a_class_is_answered_as_if_it_were_asked_for_alone(sce
             tombstoned_at=ago(hours=1), content_hash="0" * 64))
         ids = tuple(await conn.scalars(sa.select(REGISTRY.c.id).where(
             REGISTRY.c.unit == UNIT, REGISTRY.c.table_name != "forget_request")))
-    graph = _Graph(scenario, managed_member_access(scenario.persons, _HerPostsOff)[1])
+    graph = _Graph(scenario, managed_member_access(
+        scenario.persons, _HerPostsOff, policy=scenario.policy)[1])
     together, alone = await _admitted(graph, ids), {}
     for key in ids:
         alone |= await _admitted(graph, (key,))
@@ -175,10 +176,12 @@ async def test_no_rule_asks_for_a_field_that_is_not_part_of_the_class(scenario, 
         ids = tuple(await conn.scalars(sa.select(REGISTRY.c.id).where(
             REGISTRY.c.unit == UNIT, REGISTRY.c.table_name != "forget_request")))
     await _admitted(
-        _Graph(scenario, managed_member_access(scenario.persons, _HerPostsOff)[1]), ids)
+        _Graph(scenario, managed_member_access(
+        scenario.persons, _HerPostsOff, policy=scenario.policy)[1]), ids)
     # When a row happened is asked for a replay's clock alone, which no member's read has.
     decides = _Watched.asked - {"occurred_at", "asserted_at"}
-    assert {"exposure", "lineage", "state", "part", "conversation_type", "output_kind"} <= decides
+    assert {"exposure", "lineage", "state", "part", "conversation_type", "output_kind",
+            "pointer_kind"} <= decides
     assert not decides & _OWN
 
 

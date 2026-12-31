@@ -24,7 +24,7 @@ tools and reports once when it ends. The room hears the result from Nora.
 
 | part | is |
 |---|---|
-| **the tools** | start, list, read and cancel a job; each is a delegation or a read, and only a turn in a room calls them |
+| **the tools** | start, list, read and cancel a job; each is a delegation or a read, and only a turn in a room calls them. A job is listed and read wherever [all it was made from](../system/read-path.md) may be known, and cancelled only from its own room |
 | **the sub-agent** | a background agent of Nora's own, built per job from the brief, with no voice and no memory of people; it runs on Nora's side and starts computer tasks for any untrusted code |
 | **the executor** | runs the job to its end and records its outcome as an item, as every executor does |
 | **the worker** | an optional coding harness that is not Nora and does the multi-step computer work for the sub-agent ([worker](worker.md)) |
@@ -52,8 +52,8 @@ distinguishable from "Nora assumed". The brief is kept whole.
 ## Reach
 
 - **One room, fixed at launch.** The job's room and requester are written by code from the launching
-  pass. The job has no send path of any kind: its result reaches that room only, through Nora. To
-  share it elsewhere, someone asks Nora in a turn, under her guards. A document it publishes follows
+  pass. The job has no send path of any kind: its result is delivered to that room only, through Nora. To
+  send it elsewhere, someone asks Nora in a turn, under her guards. A document it publishes follows
   the [document's own audience](../documents/lifecycle.md#owner-and-audience): it belongs to the job's
   room, and is shared with the unit only when a person asks.
 - **A closed tool list.** The computer, with export to a kept copy only; documents, read and publish;
@@ -96,8 +96,8 @@ ends with what is done, what is not done and why, and what it decided.
 
 A job reports when it ends, never mid-job. Between launch and delivery Nora answers "how is it going"
 from the job's observed state: state, age, rounds and last tool, never from a model's summary, and
-every turn in the room sees a block of that room's running and recently finished jobs, built fresh by
-code. Delivery follows [execution](../cognition/execution.md): the outcome is recorded, a proactive pass
+every turn in the room sees a block of that room's running and recently finished jobs, those of them
+that whoever is there may know of, built fresh by code. Delivery follows [execution](../cognition/execution.md): the outcome is recorded, a proactive pass
 composes the message, and it is delivered at most once. The links in it come from the documents code
 read back, never from the sub-agent's prose, and a document that cannot be read back is reported
 missing, never linked.

@@ -67,8 +67,8 @@ stand before a machine of AgentCore Code Interpreter (`nora/infra/computer/code_
 
 ## Sessions and audit
 
-- **A session is observed work, not model memory.** Code opens it before a scope's first audited call
-  and continues it on later calls. It stores the objective, scope and provenance; its progress and
+- **A session is observed work, not model memory.** Code opens it before a room's first audited call
+  on a computer and continues it on that room's later calls, so rooms that share a computer each have their own. It stores the objective, scope and provenance; its progress and
   state derive from its events and fresh observation, with no model-written `done`, `blocked` or
   `next`. A pass sees the computer as it is, as far as [its room may](README.md#scope): recent files, live terminals, browser state and the
   latest events, with ages.

@@ -186,19 +186,36 @@ the space's becomes.
 
 ## One registry
 
-The registry is Nora's, and no file beside it says what exists. The grant
-store receives the registry's containment, so its inheritance follows the same
-tree; it never creates a resource or a parent of its own.
+The registry is Nora's, and no file or second store beside it says what exists. [Access](access.md#one-record-one-answer) reads
+the same tree, so what is inherited follows it at once.
 
 - **While an install's groups, spaces and rooms still stand in a file, the registry's record follows it**, at each start and at
   each change of the file. The record is then only what [entries of the audit log](../obs/audit-log.md) point at: nothing
   is answered from it, and Nora runs without it. The file always wins. What leaves it is marked as removed
   and kept. The one hand-over from the file to the record takes over what stands, with its ids.
 - A statement naming an address the registry has never held is refused, not stored.
-- A parent changes only in the registry, by the same operation that adds a resource. Until the
-  grant store reads back
-  the new containment, the resource is unavailable, never denied and never answered
-  from the old parent.
+- A parent changes only in the registry, by the same operation that adds a resource. The next question is answered from
+  the new parent.
+
+### What is registered, and what points at it
+
+| | is | has |
+|---|---|---|
+| **a place** | the instance, a unit, a space or a room | a row here, under a generated id that is unique in the instance |
+| **an identity** | somebody a statement or a source can name | its [canonical id](identity.md#one-identity-many-accounts), in the identity record |
+| **a record** | a message, note, document, file, picture, job or anything else Nora holds | an id of its own where it is kept, and no row here |
+
+- **Only what a permission can name is registered.** Nobody is allowed one document or one note: they are allowed a place, and
+  the record's [sources](../principles.md#one-check) say which places it needs.
+- **A record names a place by its resource id**, for where it sits and for each source, and the database refuses an id that
+  is not registered. A platform's own id, a slug or a label is never a reference: a room that moves, or a second platform
+  with the same number, would then change who may know something.
+- **What the graph holds is registered in the graph**, in the [registry of its rows](../cognition/storage.md), which says of what
+  kind a row is and that it was taken back. That one is about memory and answers no question of access.
+
+Rejected: **one table with a row for every record of every kind**, each pointing at its table and key. The database cannot
+check such a pointer, every write gets a second row to keep in step, and no permission names what it would register. It would reopen
+if somebody could be allowed a single record, or if records came from systems Nora does not hold.
 
 ## Live policy change
 

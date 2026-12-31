@@ -4,11 +4,14 @@ stale.
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from typing import Protocol, runtime_checkable
 
 from nora.domain.computer import ScopeProcess, StateFile, TmuxSession
 from nora.domain.computer_sessions import ComputerSession, SessionProgress, ShownStatus
+from nora.domain.computer_tasks import ComputerTask
 
 
 @dataclass(frozen=True)
@@ -132,3 +135,21 @@ class ComputerView:
     #: the same observation.
     revision: int = 0
     machine_read: bool = True
+    #: The computer is also that of rooms which are closed here, so its jobs and files are not told.
+    machine_shared: bool = False
+    #: The rooms whose work this tells of.
+    rooms: frozenset[str] = frozenset()
+    #: Who may know what could not all be read, so there may be more than this.
+    unread: bool = False
+
+
+@runtime_checkable
+class RoomTasks(Protocol):
+    """What is queued or running on Nora's computers, by the rooms it is from."""
+
+    async def open_in_rooms(
+        self, *, scopes: Collection[str], rooms: Collection[str], limit: int,
+    ) -> list[ComputerTask]:
+        """Unfinished tasks on the computers `scopes` whose every room is among `rooms`
+        (`platform:conversation_id`), oldest first."""
+        ...

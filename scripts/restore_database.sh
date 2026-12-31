@@ -102,7 +102,8 @@ if [ "$present" = 1 ]; then
   [ "$sessions" = 0 ] || refuse "$sessions connection(s) hold nora: stop every writer first"
 fi
 
-# Whether somebody may be recognised never goes back to an older answer. The answers in the database
+# Whether somebody may be recognised, or their social accounts read, never goes back to an older
+# answer. The answers in the database
 # `$1`: in their table, in the one where a restore left them for a migration, or nowhere (empty).
 answers_of() {
   local held
@@ -131,6 +132,10 @@ people_in() {
   fi
 }
 # Bring the answers of the database `$1` into `$2`. The same twice changes nothing.
+# A dump from before social reading was an answer refuses it; its migration then allows the same.
+both_allowed="ALTER TABLE person_consent
+  DROP CONSTRAINT IF EXISTS ck_person_consent_consent, ADD CONSTRAINT ck_person_consent_consent
+  CHECK (consent IN ('recognition', 'social'))"
 carry_answers() {
   local given people said table=said into take
   given=$(answers_of "$1")
@@ -150,6 +155,7 @@ carry_answers() {
     ) TO STDOUT") || { echo "FAILED: the answers in $1 cannot be read" >&2; exit 1; }
   into="CREATE TEMP TABLE said (person_id text, consent text, state text, set_by text,
     set_at timestamptz) ON COMMIT DROP"
+  has_answers_table "$2" && into="$into; $both_allowed"
   take="INSERT INTO person_consent (person_id, consent, state, set_by, set_at) SELECT * FROM said
     ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,
       set_by = excluded.set_by, set_at = excluded.set_at
@@ -183,7 +189,7 @@ if [ -n "$given" ]; then
   people=$(people_in nora)
   capture said_no "who said no to being recognised" "${DB[@]}" psql -U nora -d nora -XAtc \
     "WITH people AS ($people), refused AS (SELECT DISTINCT who FROM people
-       JOIN ($given) said ON person_id = id AND state = 'off')
+       JOIN ($given) said ON person_id = id AND state = 'off' AND consent = 'recognition')
      SELECT id FROM people JOIN refused USING (who)"
   strangers=$(grep -Fxv -c -f <(printf '%s\n' "$known") <<< "$said_no" || true)
   [ -n "$said_no" ] || strangers=0
@@ -235,12 +241,15 @@ elif ! has_answers_table "$fresh"; then
   answers="the dump is older than the answers to being recognised: keep [media.recognition] off"
 elif [ "$mode" = production ] && [ "$present" = 0 ]; then
   "${DB[@]}" psql -U nora -d "$fresh" -X -q -v ON_ERROR_STOP=1 -c "
+    $both_allowed;
     INSERT INTO person_consent (person_id, consent, state, set_by)
-      SELECT person_id, 'recognition', 'off', 'operator' FROM managed_person
+      SELECT person_id, consent, 'off', 'operator' FROM managed_person,
+        (VALUES ('recognition'), ('social')) AS both_of (consent)
       ON CONFLICT DO NOTHING;
     UPDATE person_consent SET state = 'off', set_by = 'operator', set_at = clock_timestamp()
       WHERE state = 'on'"
   answers="answers given after the dump are lost, so nobody is recognised until they turn it on"
+  answers="$answers, and nobody's social accounts are read until then"
 fi
 
 resolve

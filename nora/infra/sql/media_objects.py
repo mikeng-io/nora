@@ -5,7 +5,7 @@ custody or message ingestion.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from datetime import datetime
 from typing import Any
 
@@ -29,6 +29,15 @@ def _pass_ceiling() -> datetime | None:
     authority = memory.active_act_authority()
     context = authority.pass_context if authority is not None else None
     return context.ceiling if context is not None else None
+
+
+def _born_in(rooms: Collection[str]) -> sa.ColumnElement[bool]:
+    """Whether a row's provenance names one of `rooms`; one that names no room is in none."""
+    prov = MEDIA_OBJECTS.c.provenance
+    platform, conversation_id = (
+        sa.func.nullif(prov[key].astext, "", type_=sa.Text)
+        for key in ("platform", "conversation_id"))
+    return platform.concat(":").concat(conversation_id).in_(sorted(rooms))
 
 
 class SqlMediaObjectStore:
@@ -138,25 +147,13 @@ class SqlMediaObjectStore:
             log.exception("media_objects comprehend failed; the read is not cached")
             return False
 
-    async def search(
-        self, *, query: str, limit: int = 20,
-        sources: tuple[str, ...] = (), since_ms: int = 0,
-    ) -> tuple[MediaObject, ...]:
-        """`lookup_search` without the availability axis: an unreadable index
-        is `()`, the same as no match. A caller that must tell them apart
-        (`media_search`) uses `lookup_search`."""
-        found = await self.lookup_search(
-            query=query, limit=limit, sources=sources, since_ms=since_ms,
-        )
-        return tuple(found.objects.values())
-
     async def lookup_search(
-        self, *, query: str, limit: int = 20,
+        self, *, query: str, rooms: Collection[str], limit: int = 20,
         sources: tuple[str, ...] = (), since_ms: int = 0,
     ) -> MediaLookup:
-        """Search description and generated provenance newest first. An empty query returns
-        recent objects. Empty sources include every source, so the caller chooses the permitted
-        scope.
+        """Search description and generated provenance newest first, within `rooms`. An empty
+        query returns recent objects. Empty sources include every source, so the caller chooses
+        the permitted scope.
         """
         m = MEDIA_OBJECTS.c
         ceiling = _pass_ceiling()
@@ -177,6 +174,7 @@ class SqlMediaObjectStore:
             sa.or_(*(sa.cast(text(field), sa.Text).ilike(f"%{w}%") for field in _SEARCHED))
             for w in query.split() if w
         ]
+        conditions.append(_born_in(rooms))
         if sources:
             conditions.append(m.source.in_(sources))
         if since_ms > 0:
@@ -244,32 +242,19 @@ class SqlMediaObjectStore:
             revoked=frozenset(r.requested for r in rows if not r.visible),
         )
 
-    async def by_prefix(
-        self, *, handle: str, limit: int = 100,
-    ) -> tuple[MediaObject, ...]:
-        """Return every matching hash because a clipped prefix search can turn a collision into
-        an apparently unique match.
-        """
+    async def lookup_prefix(
+        self, *, handle: str, rooms: Collection[str], sources: tuple[str, ...] = (),
+        limit: int = 100,
+    ) -> MediaLookup:
+        """Return every matching hash within `rooms`, because a clipped prefix search can turn a
+        collision into an apparently unique match. `available=False` when the index could not be
+        read, never an empty answer."""
+        conditions = [MEDIA_OBJECTS.c.sha256.like(handle + "%"), _born_in(rooms)]
+        if sources:
+            conditions.append(MEDIA_OBJECTS.c.source.in_(sources))
         stmt = (
             self._readable_media()
-            .where(MEDIA_OBJECTS.c.sha256.like(handle + "%"))
-            .order_by(MEDIA_OBJECTS.c.created_at_ms.desc())
-            .limit(limit)
-        )
-        try:
-            async with self._engine.connect() as conn:
-                rows = (await conn.execute(stmt)).all()
-        except Exception:
-            log.exception("media_object by_prefix failed; treating as empty")
-            return ()
-        return tuple(_row_to_object(r) for r in rows)
-
-    async def lookup_prefix(self, *, handle: str, limit: int = 100) -> MediaLookup:
-        """`by_prefix`'s read with the axis it lacks: `available=False` when
-        the index could not be read, never an empty answer."""
-        stmt = (
-            self._readable_media()
-            .where(MEDIA_OBJECTS.c.sha256.like(handle + "%"))
+            .where(*conditions)
             .order_by(MEDIA_OBJECTS.c.created_at_ms.desc())
             .limit(limit)
         )

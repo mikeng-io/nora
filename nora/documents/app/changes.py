@@ -3,25 +3,29 @@ the one change gate."""
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from nora.documents.app.reads import NamedRooms
 from nora.documents.check import Checked, check_document
 from nora.domain.documents import (
     DOCUMENT_STATES,
     DocumentOperationIn,
     DocumentOperationRecord,
+    DocumentReader,
+    DocumentReaders,
     DocumentState,
     DocumentStore,
+    DocumentsUnreadError,
     RevisionIn,
     RoomKey,
     StoredDocument,
-    may_read,
+    joined_sources,
 )
-from nora.domain.managed import CheckResult
+
+log = logging.getLogger("nora.documents.changes")
 
 PORTAL_WRITER = "portal:"
 Checker = Callable[[dict[str, Any]], Checked]
@@ -68,28 +72,43 @@ class RestoreResult:
     operation: DocumentOperationRecord | None = None
 
 
-async def _resolve_rooms(named_rooms: NamedRooms, person_id: str) -> frozenset[RoomKey] | None:
-    result = await named_rooms(person_id)
-    if isinstance(result, CheckResult):
+async def _reader(readers: DocumentReaders, person_id: str) -> DocumentReader | None:
+    """Who asks, or None where their rooms could not be read."""
+    try:
+        return await readers.oneself(person_id)
+    except Exception as exc:  # noqa: BLE001 - an authority that is down is `unavailable`
+        log.error("document access unavailable: %s", type(exc).__name__)
         return None
-    return result
+
+
+async def _open(
+    store: DocumentStore, document_id: UUID, reader: DocumentReader | None,
+) -> StoredDocument | Literal["not_found", "unavailable"]:
+    if reader is None:
+        return "unavailable"
+    try:
+        return await store.get_visible(document_id=document_id, reader=reader) or "not_found"
+    except DocumentsUnreadError:
+        return "unavailable"
 
 
 async def _recheck_access(
-    named_rooms: NamedRooms, person_id: str, stored: StoredDocument,
+    readers: DocumentReaders, person_id: str, stored: StoredDocument,
 ) -> tuple[Literal["ok", "not_found", "unavailable"], frozenset[RoomKey]]:
-    rooms = await _resolve_rooms(named_rooms, person_id)
-    if rooms is None:
+    reader = await _reader(readers, person_id)
+    try:
+        if reader is None:
+            return "unavailable", frozenset()
+        return ("ok", reader.rooms) if reader.may_read(stored.summary) else (
+            "not_found", frozenset())
+    except DocumentsUnreadError:
         return "unavailable", frozenset()
-    if not may_read(stored.summary, person_id, rooms):
-        return "not_found", frozenset()
-    return "ok", rooms
 
 
 async def change_document_state(
     *,
     store: DocumentStore,
-    named_rooms: NamedRooms,
+    readers: DocumentReaders,
     person_id: str,
     document_id: UUID,
     state: str,
@@ -100,15 +119,10 @@ async def change_document_state(
     A deleted or unreadable document is `not_found`, identical to unknown."""
     if state not in DOCUMENT_STATES:
         return StateChangeResult("bad_state")
-    rooms_before = await _resolve_rooms(named_rooms, person_id)
-    if rooms_before is None:
-        return StateChangeResult("unavailable")
-    stored = await store.get_visible(
-        document_id=document_id, person_id=person_id, rooms=rooms_before,
-    )
-    if stored is None:
-        return StateChangeResult("not_found")
-    verdict, rooms_after = await _recheck_access(named_rooms, person_id, stored)
+    stored = await _open(store, document_id, await _reader(readers, person_id))
+    if isinstance(stored, str):
+        return StateChangeResult(stored)
+    verdict, rooms_after = await _recheck_access(readers, person_id, stored)
     if verdict != "ok":
         return StateChangeResult(verdict)
     wanted = cast(DocumentState, state)
@@ -141,7 +155,7 @@ async def change_document_state(
 async def restore_revision(
     *,
     store: DocumentStore,
-    named_rooms: NamedRooms,
+    readers: DocumentReaders,
     person_id: str,
     document_id: UUID,
     revision: int,
@@ -151,28 +165,23 @@ async def restore_revision(
 ) -> RestoreResult:
     """Publish an earlier revision as a new revision, asking access before reading and again
     just before writing. Rechecks the stored spec against the current catalog."""
-    rooms_before = await _resolve_rooms(named_rooms, person_id)
-    if rooms_before is None:
-        return RestoreResult("unavailable")
-    current = await store.get_visible(
-        document_id=document_id, person_id=person_id, rooms=rooms_before,
-    )
-    if current is None:
-        return RestoreResult("not_found")
+    current = await _open(store, document_id, await _reader(readers, person_id))
+    if isinstance(current, str):
+        return RestoreResult(current)
     old = await store.revision(document_id=document_id, revision=revision)
     if old is None:
-        verdict, _ = await _recheck_access(named_rooms, person_id, current)
+        verdict, _ = await _recheck_access(readers, person_id, current)
         return RestoreResult("no_such_revision") if verdict == "ok" else RestoreResult(verdict)
     if current.summary.state != "active":
-        verdict, _ = await _recheck_access(named_rooms, person_id, current)
+        verdict, _ = await _recheck_access(readers, person_id, current)
         return RestoreResult("not_active") if verdict == "ok" else RestoreResult(verdict)
     if revision == current.summary.revision:
-        verdict, _ = await _recheck_access(named_rooms, person_id, current)
+        verdict, _ = await _recheck_access(readers, person_id, current)
         return RestoreResult("current") if verdict == "ok" else RestoreResult(verdict)
     checked = check(old.spec)
     if checked.status == "error":
         return RestoreResult("unavailable")
-    verdict, _ = await _recheck_access(named_rooms, person_id, current)
+    verdict, _ = await _recheck_access(readers, person_id, current)
     if verdict != "ok":
         return RestoreResult(verdict)
     if not checked.ok or checked.document is None:
@@ -187,6 +196,9 @@ async def restore_revision(
             sha256=checked.sha256,
             media=old.media,
             written_by=f"{PORTAL_WRITER}{person_id}",
+            # Whoever may read the document may read every revision, so both are theirs to know.
+            sources=joined_sources((current.summary.platform, current.summary.conversation_id),
+                                   old.sources, current.summary.sources[-1]),
         ),
         operation=operation,
     )
