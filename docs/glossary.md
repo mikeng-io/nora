@@ -176,6 +176,7 @@
 | federation | one standard for every interface of Nora's, served by many processes, with nothing in front of them |  | [design/api/README.md](design/api/README.md) |
 | fetch backend | one of the ordered adapters a page fetch runs through, a self-hosted scraper first and a hosted provider after it |  | [design/social/public-web.md](design/social/public-web.md) |
 | file adapter | the one component per provider that recognises its links and reads its files |  | [design/computer/external-files.md](design/computer/external-files.md) |
+| finding | an answer that holds beyond one installation, on a page of its own with its evidence and its limits |  | [research/README.md](research/README.md) |
 | fire turn | a proactive pass run by the fire path with the same stages and guards as a called pass |  | [design/cognition/execution.md](design/cognition/execution.md) |
 | floor | the context an occasion always carries, never a candidate for removal |  | [design/agent/assembly.md](design/agent/assembly.md) |
 | followed face | one face in a live call's camera, held together from picture to picture for as long as it is in view; a name belongs to it and to no single picture |  | [design/voice/live-call.md](design/voice/live-call.md) |
@@ -429,6 +430,7 @@
 | store part | the one place that writes a graph row and its edges: identity, scope, edge check, revision, order of locks and what is told to the reflection loop; called by every writer inside its own transaction |  | [design/cognition/write-engine.md](design/cognition/write-engine.md) |
 | story | everything Nora has to understand a stretch of time, from every source, composed by code into one account: who and what it is about, what has been going on, what happened, how it stands now, her own part, and what is not known |  | [design/cognition/story.md](design/cognition/story.md) |
 | strong proof | a passkey or a second factor: what a person proves themselves with that no chat account receives |  | [design/web/sign-in.md](design/web/sign-in.md) |
+| study | work whose result is an answer nobody here has yet, recorded in its work issue with what would refute it |  | [research/README.md](research/README.md) |
 | sub-agent job | delegated work run by a background agent of Nora's own, with a closed tool surface and no voice |  | [design/subagents/README.md](design/subagents/README.md) |
 | subconscious / conscious | the operator's words for the reflection loop, which runs underneath, and the engagement loop, which speaks |  | [design/cognition/loop.md](design/cognition/loop.md) |
 | summary | what a claim says holds now and what is still open, in one or two plain sentences |  | [design/cognition/claims.md](design/cognition/claims.md) |

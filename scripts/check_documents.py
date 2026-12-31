@@ -27,6 +27,7 @@ CLASS_HOME = {
     "guide": "docs/guide/",
     "operations": "docs/operations/",
     "engineering": "docs/engineering/",
+    "research": "docs/research/",
 }
 RELS = {"uses", "why", "governs", "derives"}
 FIELDS = {"class", "subject", "owns", "area", "links", "tracked_by", "plain"}
