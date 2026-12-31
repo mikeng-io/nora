@@ -218,6 +218,7 @@ BUILDERS: dict[str, str | tuple[str, ...]] = {
     # toolkit/transcript.py (the shared renderer; its callers enrich first)
     # and query.py below; the renderers themselves are in HAND_BUILT above.
     "nora/app/fire.py": "blocks: prefill.render_transcript (render_messages)",
+    "nora/app/proactive_fire.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/engagement/context.py": "blocks: prefill.render_transcript (render_messages)",
     "nora/app/wake_floor.py": "blocks: shared context_render through render_messages",
     "nora/subject/sandbox.py": "blocks: prefill.render_transcript (render_messages)",

@@ -9,7 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from functools import partial
-from typing import Any, Literal, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from nora.access import IdentityAccess
 from nora.agent.before_sending import Answer, BeforeSending
@@ -20,17 +20,20 @@ from nora.agent.room import Room
 from nora.agent.surface import ToolSurface, call_request_tools
 from nora.app.proactive_poller import ClaimStore
 from nora.doctrine.loader import Doctrine, DoctrineStore
+from nora.domain.actions import ActionOwner
 from nora.domain.audience import PROACTIVE
 from nora.domain.blocks import ContextBlock
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import PlatformIdentity
-from nora.domain.lineage import room_key
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
+from nora.domain.media_join import MediaJoin
 from nora.domain.models import ConversationTarget, NormalizedMessage, TagContext
 from nora.domain.ports import LinkPreviewSource, PlatformAdapter, RecordStore, RosterSource
 from nora.domain.quote_window import QuoteWindow
 from nora.engagement.documents_context import DocumentsContextReader
+from nora.engagement.portal_records import PortalRoomRecords, note_prompt
 from nora.engagement.self_presence import PresenceReader
 from nora.engagement.stages import deliver, invoke, turn
 from nora.memory import (
@@ -59,6 +62,7 @@ from nora.obs.logging import bind_tag_id, clear_tag_id
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import TRACE_KIND, annotate, current_trace_id, failed, root_span
 from nora.persons import Persons
+from nora.platform.portal import PortalSurface
 from nora.policy import Policy
 
 log = logging.getLogger(__name__)
@@ -115,6 +119,14 @@ class FireRoom:
     rosters: Mapping[str, RosterSource]
     previews: LinkPreviewSource | None
     documents: DocumentsContextReader | None = None
+    portal_lines: Any = None  # reads a portal room's lines by who owns them
+    media_join: MediaJoin | None = None  # says what was in a portal room's pictures
+
+    def records_of(self, target: ConversationTarget) -> RecordStore:
+        """The store a pass reads and writes: a portal room's lines are read by their owner."""
+        return cast(RecordStore, PortalRoomRecords(
+            self.records, self.portal_lines, self.access, target.conversation_id,
+        )) if target.platform == PORTAL else self.records
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +154,17 @@ class _Ending:
 
     lost: int = 0  # tool records lost whose marker the pass could not store
     held: bool = False  # held back: this room may not be shown it now
+
+
+async def _record_withheld(
+    acts: ActEnvelope, authority: ActAuthority, result: RecheckResult,
+) -> None:
+    """Unsaid for a known reason is the end of it; what could not be read is tried again."""
+    if result.status == "unavailable":
+        await acts.record_silence(
+            authority, reason=RECHECK_UNAVAILABLE, recheck_reason=result.reason)
+    else:
+        await acts.record_silence(authority, reason=result.reason or result.status)
 
 
 class _ReplyAdmission:
@@ -190,12 +213,7 @@ class _ReplyAdmission:
             log.info("Proactive send held back: its room changed while it was written")
             self.withheld = self.held = True
             return False
-        if result.status == "unavailable":
-            await self._acts.record_silence(
-                self._authority, reason=RECHECK_UNAVAILABLE, recheck_reason=result.reason,
-            )
-        else:
-            await self._acts.record_silence(self._authority, reason=result.reason or result.status)
+        await _record_withheld(self._acts, self._authority, result)
         self.withheld = True
         self._stopped = result.reason == STOPPED
         if self._stopped:
@@ -252,9 +270,18 @@ class ProactiveFire:
                 ending = _Ending()
                 try:
                     async with agent.timeout(agent.timeout_seconds):
+                        if target.platform == PORTAL:  # before its lines or a model are asked
+                            result = await self._recheck.recheck(
+                                claim.due.intention, room_key(PORTAL, target.conversation_id),
+                                self._clock(), occurrence=claim.due.occurrence)
+                            if result.status != "deliver":
+                                await _record_withheld(self._acts, authority, result)
+                                return
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
                         authority = self._authority(claim, target, doctrine.sha256)
-                        adapter = self._room.adapters[target.platform]
+                        adapter: Any = self._room.adapters[target.platform]
+                        if isinstance(adapter, PortalSurface):  # her line is this pass's own
+                            adapter = adapter.bind_owner(ActionOwner("due", claim.pass_id))
                         identity = await adapter.resolve_identity()
                         ctx = await self._context(claim, target, identity.aliases)
                         await self._turn(
@@ -322,11 +349,18 @@ class ProactiveFire:
         room, agent = self._room, self._agent
         platform, room_id = target.platform, target.conversation_id
         scope = Scope(ScopeKind.ROOM, room_scope_id(platform, room_id))
-        transcript = await room.quote_window.recent_for_window(
-            conversation_id=room_id, context_window=agent.context_window,
-            platform=platform, stage="fire_context",
-            as_of_ms=int(self._clock().timestamp() * 1000),
-        )
+        as_of_ms = int(self._clock().timestamp() * 1000)
+        if platform == PORTAL:
+            transcript = tuple(await room.records_of(target).recent(
+                conversation_id=room_id, limit=agent.context_window, as_of_ms=as_of_ms))
+            if room.media_join is not None:
+                transcript = await room.media_join.enrich(
+                    transcript, path="proactive", chat=(platform, room_id))
+        else:
+            transcript = await room.quote_window.recent_for_window(
+                conversation_id=room_id, context_window=agent.context_window,
+                platform=platform, stage="fire_context", as_of_ms=as_of_ms,
+            )
         message = NormalizedMessage(
             platform, room_id, target.conversation_type, "", None, 0, "", {},
             admitted_unit=claim.due.unit,
@@ -392,8 +426,9 @@ class ProactiveFire:
         registry, message = agent.registry, ctx.message
         target = message.target()
         platform, room_id = target.platform, target.conversation_id
+        records = room.records_of(target)
         handle = deliver.build(
-            store=room.records, adapter=adapter, target=target, doctrine=doctrine,
+            store=records, adapter=adapter, target=target, doctrine=doctrine,
             canary=agent.canary, tag_id=ctx.tag_id, nora_sender_id=identity.primary,
             conversation_id=room_id, budgets=registry.budgets(),
             terminal=registry.terminal_tools(), metrics=agent.metrics, audience=PROACTIVE,
@@ -412,7 +447,7 @@ class ProactiveFire:
         aloud = await self._claims.asked_aloud(claim.due)
         turn_registry = registry.for_talk() if aloud else registry
         surface = turn_registry.surface(
-            store=room.records, conversation_id=room_id,
+            store=records, conversation_id=room_id,
             conversation_type=message.conversation_type, persons=room.persons,
             deliverer=handle.deliverer, metrics=agent.metrics, room=destination_room,
             transcript=ctx.transcript, context_window=agent.context_window, fire_turn=True,
@@ -477,6 +512,8 @@ class ProactiveFire:
         with act_pass(authority, self._acts) as active:
             active.woken_by = {"due": 1}
             note_context(ctx)
+            if platform == PORTAL:
+                note_prompt(ctx)
             try:
                 built = await self._build_turn_prompt(
                     claim=claim, ctx=ctx, doctrine=doctrine, adapter=adapter,

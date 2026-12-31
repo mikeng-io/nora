@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.agent.ports import adapt
 from nora.agent.toolkit.spec import _spec
 from nora.domain.graph_stimuli import GraphStimulus
@@ -152,7 +153,8 @@ async def _act(engine, graph_id, verdict=None, *, destination=_A, fulfils=True):
 
 
 async def _recheck(engine, graph_id, destination=_A, *, policy=None):
-    arbiter = delivery_arbitration(engine, policy or _policy())
+    held = policy or _policy()
+    arbiter = delivery_arbitration(engine, held, IdentityAccess.for_files(_people(), held))
     return await arbiter.recheck(graph_id, destination, datetime.now(UTC))
 
 

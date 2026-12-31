@@ -4,7 +4,11 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Literal
 
-from nora.domain.lineage import room_key, split_room
+from nora.access import IdentityAccess
+from nora.domain.access_contract import Action
+from nora.domain.lineage import PORTAL, room_key, split_room
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.memory.domain.delivery_arbitration import STOPPED, DeliveryHistory
 from nora.policy import Policy
 
@@ -16,9 +20,12 @@ class DeliveryRecheck:
 
 
 class DeliveryArbitration:
-    def __init__(self, history: DeliveryHistory, policy: Policy) -> None:
+    def __init__(
+        self, history: DeliveryHistory, policy: Policy, access: IdentityAccess,
+    ) -> None:
         self._history = history
         self._policy = policy
+        self._access = access
 
     async def owes_words(self, unit: str, intention_id: str, now: datetime) -> bool:
         """Whether an act alone leaves the intention unmet, because somebody is owed words."""
@@ -36,7 +43,10 @@ class DeliveryArbitration:
             if room is None:
                 return DeliveryRecheck("withhold", "room_not_allowed")
             # The room's id can have changed since the reminder, or an earlier send, was recorded.
-            keys = frozenset(room_key(platform, key) for key in (room.primary_id, *room.ids))
+            ids = {room.primary_id, *room.ids}
+            if platform == PORTAL:  # keyed on its person, who may have gone by another id then
+                ids.update(await self._access.identity_ids(conversation_id) or ())
+            keys = frozenset(room_key(platform, key) for key in ids)
             evidence = await self._history.read(
                 room.unit, intention_id, keys, occurrence=occurrence,
             )
@@ -45,9 +55,7 @@ class DeliveryArbitration:
             if (
                 current_room is None or current_room.unit != room.unit
                 or current_room.primary_id != room.primary_id
-                or not self._policy.proactive_allowed(
-                    platform=platform, conversation_id=conversation_id,
-                )
+                or not await self._may_write_first(platform, conversation_id, room.unit)
             ):
                 return DeliveryRecheck("withhold", "room_not_allowed")
         except Exception:  # noqa: BLE001 — any incomplete pre-send read withholds delivery.
@@ -60,3 +68,17 @@ class DeliveryArbitration:
         if evidence.prior is not None:
             return DeliveryRecheck("withhold", evidence.prior)
         return DeliveryRecheck("deliver")
+
+    async def _may_write_first(self, platform: str, conversation_id: str, unit: str) -> bool:
+        """A group room by its setting; a portal room while its person may have a private chat."""
+        if platform != PORTAL:
+            return self._policy.proactive_allowed(
+                platform=platform, conversation_id=conversation_id)
+        holder = await self._access.direct_holder(PORTAL, conversation_id)
+        if holder is None:
+            return False
+        found = await self._access.check(
+            scope=Scope(ScopeKind.UNIT, unit), person_id=holder, permit=Action.DIRECT)
+        if found.verdict is Verdict.UNAVAILABLE:
+            raise LookupError("whether a private chat is allowed could not be told")
+        return found.allowed
