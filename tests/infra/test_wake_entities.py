@@ -167,6 +167,7 @@ async def test_an_entity_that_is_over_is_shown_as_what_it_is_now_with_the_notes_
     await _over(home, how)
     await _embed(home, *(("note",) if found == "by its name" else ("was", "between", "is")))
     result, replayed = await _wake(home), await _wake(home, ceiling=clock)
+    assert (result.cause, replayed.cause) == (None, None)  # each part of them was read
     text = OVEN if found != "by its name" else "Friday"
     if how == "retired":
         assert not {"was", "is"} & result.shown and "[was]" not in _entities(result)
