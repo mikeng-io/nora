@@ -28,8 +28,14 @@ from nora.memory.adapters.query_engine_clock import clock_search, join_held_epis
 from nora.memory.adapters.query_engine_diagnostics import statement_failure
 from nora.memory.adapters.query_engine_held import place_at
 from nora.memory.adapters.query_engine_rows import _stay_kind, _stay_label, content_image
-from nora.memory.adapters.query_engine_search import _search_scope, lexical_ranks, newest_scope
+from nora.memory.adapters.query_engine_search import (
+    _search_scope,
+    lexical_ranks,
+    may_be_told,
+    newest_scope,
+)
 from nora.memory.adapters.query_engine_session import SqlGraphRead
+from nora.memory.adapters.query_engine_told import lineage_now
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.query_engine import LEXICAL_SCOPE_ROWS, GraphRow
 from nora.memory.domain.registration import (
@@ -104,6 +110,10 @@ def _messages(read: SqlGraphRead, request: RetrievalAnchors) -> sa.Select[Any]:
     scope = read._audience.scope if read._audience is not None else None
     if scope is not None and scope.search_rooms is not None:
         statement = statement.where(m.origin_room.in_(scope.search_rooms))
+        if scope.clearance is not None and scope.clearance.told:
+            statement = statement.where(sa.or_(
+                m.origin_room.in_(scope.clearance.rooms),
+                may_be_told(scope, lineage_now(ceiling))))
     if read._audience is not None and request.this_room:
         statement = statement.where(m.origin_room.in_(sorted(read._audience.aliases)))
     if request.person_ids:

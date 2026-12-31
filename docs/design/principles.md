@@ -34,7 +34,7 @@ app, documents and jobs. Other documents say how; none may say otherwise.
 
 5. **Nothing crosses units.** An identity in two units is known separately in each.
 6. **What comes from a room stays with the people of that room.** It may come up in another room
-   only when everybody there is also in the first.
+   only when everybody there is also in the first, or where its unit has it so (10).
 7. **A private chat is sealed.** Nothing from it is put before Nora anywhere else, not what was
    said and not what she concluded from it. Inside it she may use every room its identity is in.
 8. **What Nora makes keeps the limits of what she made it from.** A note, a plan, a summary, a
@@ -53,6 +53,10 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     about need not be there. A place a member saved is the unit's too, and may also be named in a
     group where somebody of the unit tells where they are (12). What Nora makes herself is the unit's
     only when all of its sources are.
+
+    A unit may be set to **tell across its rooms**, such as a workplace; none is unless somebody sets it.
+    There Nora may also tell all of the unit what is known to rest on what people typed in its groups and on
+    nothing else. Nobody can look it up for that. A guest closes the room where she would tell it, not the one it came from.
 
 ## What may cross, and only when somebody asks
 
@@ -109,6 +113,7 @@ Anna, Ben and Carl are in the unit. All three are in *Friends*; only Anna and Be
 |---|---|---|---|---|
 | *Friends* | yes | yes | yes | yes |
 | *Games* | no, Carl was not there | yes | yes | no |
+| the same, in a unit that tells across its rooms | yes | yes | yes | yes, but on no page |
 | Anna's private chat | no | no | yes | no |
 | a conclusion from *Friends* and *Games* | no | yes | yes | no |
 | a job she did in *Games* | no | yes | yes | no |

@@ -227,7 +227,15 @@ async def test_pre_0170_story_backfilled_on_upgrade_is_suppressed_and_preserves_
             unit=_UNIT, pass_id=claim.pass_id, clock=NOW, inputs={settled: {}},
         ))
     pending = await post(world.engine, "pre-0170-story", STORY, at=_AT + timedelta(seconds=1))
+    marked = ("messages", "message_edit")
+    async with world.engine.begin() as conn:  # Today's code uses a column of a later migration.
+        for table in marked:
+            await conn.execute(sa.text(
+                f"ALTER TABLE {table} ADD COLUMN typed_words boolean NOT NULL DEFAULT false"))
     said = await say(world.engine)
+    async with world.engine.begin() as conn:
+        for table in marked:
+            await conn.execute(sa.text(f"ALTER TABLE {table} DROP COLUMN typed_words"))
     later = UNTIL + timedelta(hours=1)
     async with world.engine.begin() as conn:
         await conn.execute(sa.text(

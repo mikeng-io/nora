@@ -225,7 +225,9 @@ class AdmissionIdentity:
             if not all(
                 entries and section_permits(entries, target, origin=row.origin_room)
                 for _, entries in row.lineage.sections
-            ):
+            ) and not (target.room is not None and target.room.tells_across_rooms and any(
+                one.permits(row.lineage.to_json(), origin=row.origin_room, source=row.kind)
+                for one in await self.clearances(row.unit, (destination.id,)))):
                 return False
             subjects = social_subjects(row.lineage)
             return not subjects or not await self._access.social_off_ids(subjects)

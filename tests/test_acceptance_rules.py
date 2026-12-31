@@ -105,6 +105,7 @@ RULE_TESTS = {
     "R-211": "test_somebody_the_map_does_not_show_reads_as_somebody_unknown",
     "R-212": "test_a_broken_gif_sends_nothing_to_whatsapp",
     "R-213": "test_another_room_cannot_use_it",
+    "R-214": "test_a_colleague_who_was_not_there_may_be_told_only_where_the_unit_is_set_so",
     "DEC-70": "test_only_the_tag_path_and_the_fire_path_can_send",
     "DEC-133": "test_reflection_holds_only_look_workspace_and_graph_classes",
     "R-124": "test_review_grades_due_guess_once_and_removes_it_from_anchors",

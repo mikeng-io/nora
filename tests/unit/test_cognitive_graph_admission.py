@@ -8,7 +8,7 @@ import pytest
 
 from nora.agent.lineage import section_permits
 from nora.domain.graph_registration import Exposure
-from nora.domain.lineage import ROW, Lineage, LiveRoom, RenderRoom, message, unresolved
+from nora.domain.lineage import ROW, Lineage, LiveRoom, RenderRoom, message, said, unresolved
 from nora.domain.lineage import RoomFacts as ReadingRoomFacts
 from nora.memory.domain.admission import (
     Admitted,
@@ -383,6 +383,18 @@ def test_a_later_premise_cannot_be_stricter_than_the_claim_it_supports(
         assert isinstance(decision, Admitted), decision
     else:
         assert decision == Refusal("scope_widening", "source")
+
+
+@pytest.mark.parametrize(("held", "cited"), [(message, "messages"), (said, "platform_observation")])
+def test_whether_a_source_is_known_to_be_words_refuses_no_citation_of_its_room(held, cited) -> None:
+    older = replace(CLAIM, id="conclusion", origin_room="group",
+                    lineage=Lineage.of({ROW: [held("group")]}))
+    edge = AddEdge(id="new", basis="inferred", scope=replace(SCOPE, exposure=None),
+                   reasoning="deduced", confidence="high",
+                   type="cites", source="conclusion", target="item")
+    decision = _one(edge, extra=(older, replace(ITEM, source=cited)),
+                    context=replace(PASS, room=None))
+    assert isinstance(decision, Admitted), decision
 
 
 def test_dm_citation_marks_origin_and_refuses_affiliate_unit() -> None:

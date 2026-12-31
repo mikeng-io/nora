@@ -649,3 +649,29 @@ def test_a_picture_to_be_seen_once_says_so():
     assert seen.object_kind == "message_metadata"
     assert seen.payload.view_once is True
     assert parse_observations(envelope(viewOnce=False), own_account=OWN, account_key="acct") is None
+
+
+@pytest.mark.parametrize(("fields", "typed"), [
+    ({}, True),
+    ({"quote": {"id": 1600, "author": "+85212345679", "text": "when?"}}, True),
+    ({"mentions": [{"start": 0, "length": 1, "uuid": "u"}], "viewOnce": False}, True),
+    ({"textStyles": [{"style": "BOLD", "start": 0, "length": 5}], "expiresInSeconds": 60}, True),
+    ({"message": "https://example.test", "previews": [{"url": "https://example.test"}]}, True),
+    ({"attachments": [{"id": "a", "contentType": "image/png"}]}, False),
+    ({"attachments": [{"id": "a", "contentType": "image/png"}], "message": None}, False),
+    ({"sticker": {"packId": "p", "stickerId": 1}, "message": None}, False),
+    *(({key: {"anything": 1}}, False) for key in (
+        "pollCreate", "pollVote", "pollTerminate", "pinMessage", "unpinMessage", "adminDelete",
+        "payment", "storyContext", "of a later Signal")),
+    ({"contacts": [{"name": "Miles"}]}, False),
+    ({"isExpirationUpdate": True}, False),
+    ({"viewOnce": True}, False),
+], ids=str)
+def test_only_a_text_that_a_person_typed_is_said_to_be_one(fields, typed):
+    event = envelope(**fields)
+    parsed = parse_event(event, OWN)
+    assert parsed is not None and parsed.typed_words is typed
+    held = event["params"]["envelope"]
+    held["editMessage"] = {"targetSentTimestamp": 1600, "dataMessage": held.pop("dataMessage")}
+    edit = parse_event(event, OWN)
+    assert edit is not None and edit.edit_of is not None and edit.typed_words is typed

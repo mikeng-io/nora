@@ -5,11 +5,12 @@ coverage depth for the behaviors that carry over."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 
 import pytest
-from discord import StickerFormatType
+from discord import MessageType, StickerFormatType
 
-from nora.platform.discord.parser import parse_discord_message
+from nora.platform.discord.parser import parse_discord_edit, parse_discord_message
 from nora.platform.discord.snowflake import DISCORD_EPOCH_MS
 
 OWN_ID = "999"
@@ -24,6 +25,8 @@ EXPECTED_TIMESTAMP_MS = 12345 + DISCORD_EPOCH_MS
 class FakeUser:
     id: int
     display_name: str = "someone"
+    bot: bool = False
+    system: bool = False
 
 
 @dataclass
@@ -92,6 +95,7 @@ class FakeMessage:
     message_snapshots: list = field(default_factory=list)
     # discord.py's own flag: true for @everyone and @here, and only when the sender may use them.
     mention_everyone: bool = False
+    type: object = MessageType.default
 
 
 def _message(**overrides) -> FakeMessage:
@@ -471,3 +475,34 @@ def test_a_delete_in_a_thread_targets_the_parents_room():
     assert msg is not None
     assert msg.conversation_id == "11/22"
     assert msg.thread == "17"
+
+
+#: Everything the parser makes a message of, and whether a person typed it.
+_KINDS = {
+    "a text": ({}, True),
+    "a reply": ({"type": MessageType.reply}, True),
+    "a text with the preview of a page": ({"embeds": [object()]}, True),
+    "a poll": ({"content": "", "poll": object()}, False),
+    "a poll with a text": ({"poll": object()}, False),
+    "a forward": ({"content": "", "message_snapshots": [object()]}, False),
+    "a forward with a text": ({"message_snapshots": [object()]}, False),
+    "an embed alone": ({"content": "", "embeds": [object()]}, False),
+    "a picture alone": ({"content": "", "attachments": [FakeAttachment(1, "image/png")]}, False),
+    "a sticker alone": (
+        {"content": " ", "stickers": [_sticker(StickerFormatType.png)]}, False),
+    "a bot or a webhook": ({"author": FakeUser(42, bot=True)}, False),
+    "Discord itself": ({"author": FakeUser(42, system=True)}, False),
+    "of no kind that is told": ({"type": None}, False),
+} | {f"a line of the kind {kind.name}": ({"type": kind}, False)
+     for kind in MessageType if kind not in (MessageType.default, MessageType.reply)}
+
+
+@pytest.mark.parametrize("kind", _KINDS)
+def test_only_a_text_that_a_person_typed_is_said_to_be_one(kind):
+    fields, typed = _KINDS[kind]
+    parsed = parse_discord_message(_message(**fields), own_id=OWN_ID)
+    assert parsed is not None and parsed.typed_words is typed
+    changed = _message(**fields)
+    changed.edited_at = datetime(2026, 11, 1, tzinfo=UTC)
+    edit = parse_discord_edit(changed, own_id=OWN_ID)
+    assert edit is not None and edit.typed_words is typed

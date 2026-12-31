@@ -76,6 +76,8 @@ UNIT = sa.Table(
     _kind("unit"),
     sa.Column("name", sa.Text),
     sa.Column("is_primary", sa.Boolean, nullable=False, server_default=sa.false()),
+    # What is said in its group rooms is open to the whole unit.
+    sa.Column("tells_across_rooms", sa.Boolean, nullable=False, server_default=sa.false()),
     _is_resource("unit"),
     sa.CheckConstraint("btrim(name) <> ''", name="ck_unit_name"),
     sa.Index("unit_one_primary", "is_primary", unique=True, postgresql_where=sa.text("is_primary")),

@@ -6,9 +6,10 @@ from typing import Any
 
 import sqlalchemy as sa
 from pgvector.sqlalchemy import HALFVEC
-from sqlalchemy.dialects.postgresql import ARRAY, aggregate_order_by
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
+from nora.domain.graph_registration import MAY_BE_WORDS
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import withdrawn_messages
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
@@ -115,7 +116,27 @@ def _search_scope(
 def _room_lineage_scope(audience: RetrievalScope) -> tuple[Any, ...]:
     s = GRAPH_SEARCH.c
     permitted = audience.search_rooms or frozenset()
-    return _written_here(permitted), s.lineage_room.in_(sorted(permitted | {""}))
+    return (_written_here(permitted), s.lineage_room.in_(sorted(permitted | {""})),
+            *_told_alone(audience))
+
+
+def may_be_told(audience: RetrievalScope, lineage: Any) -> sa.ColumnElement[bool]:
+    """Whether a lineage holds nothing but what `Clearance` lets Nora tell here."""
+    open_ = () if audience.clearance is None else audience.clearance.tellable
+    return sa.type_coerce(lineage, JSONB).contained_by(
+        sa.cast([entry.to_json() for entry in open_], JSONB))
+
+
+def _told_alone(audience: RetrievalScope) -> tuple[Any, ...]:
+    """Of a room that is searched for telling alone, only what may be told."""
+    # So a closed row there neither takes a place nor counts.
+    if audience.clearance is None or not audience.clearance.told:
+        return ()
+    s, rooms = GRAPH_SEARCH.c, audience.clearance.rooms
+    return (sa.or_(
+        sa.and_(_written_here(rooms), s.lineage_room.in_(sorted(rooms | {""}))),
+        sa.and_(s.table_name.in_(MAY_BE_WORDS), may_be_told(audience, s.lineage)),
+    ),)
 
 
 def _written_here(permitted: frozenset[str]) -> sa.ColumnElement[bool]:
@@ -287,7 +308,7 @@ def _newest_lexical_scope(
 ) -> sa.Select[Any]:
     event_time = _event_time().label("event_time")
     stream = _lexical_range(unit, time, (*columns, event_time)).where(
-        _written_here(audience.search_rooms or frozenset()))
+        _written_here(audience.search_rooms or frozenset()), *_told_alone(audience))
     # Merge the ordered room streams lazily. The prefix costs at most its
     # budget, one lookahead per requested key, and one witness row.
     return _merge_room_keys((stream,), _permitted_room_keys(audience), limit,
@@ -348,7 +369,8 @@ def _window_candidates(
     if audience is not None and audience.search_rooms is not None:
         # One overflow key, with at most one more lookahead per side and room.
         keys = _merge_room_keys(
-            tuple(stream.where(side, _written_here(audience.search_rooms)) for side in sides),
+            tuple(stream.where(side, _written_here(audience.search_rooms), *_told_alone(audience))
+                  for side in sides),
             _permitted_room_keys(audience), OUTSIDE_SEED_KEYS + 1, "outside_room_streams",
         )
     else:
@@ -588,7 +610,7 @@ def _ordered_vector_keys(
     stream = sa.select(s.graph_id, newest).where(s.unit == unit, *model_rows)
     limit = EXACT_VECTOR_SCOPE_ROWS + 1
     if audience is not None and audience.search_rooms is not None:
-        stream = stream.where(room.in_(_permitted_room_keys(audience)))
+        stream = stream.where(room.in_(_permitted_room_keys(audience)), *_told_alone(audience))
     elif time.seed_window is not None:
         # Unscoped window reads need the raw pre-ceiling keys for their witness.
         time = GraphReadTime(time.clock, time.event_ceiling)

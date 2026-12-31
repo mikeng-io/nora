@@ -71,7 +71,7 @@ class RetrievalScope:
     @property
     def search_rooms(self) -> frozenset[str] | None:
         """References of every room a search may look in; None looks in all."""
-        return None if self.clearance is None else self.clearance.rooms
+        return None if self.clearance is None else self.clearance.rooms | self.clearance.told
 
 
 @dataclass(frozen=True, slots=True)

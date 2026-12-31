@@ -749,7 +749,7 @@ class _Admission:
             self._check_citation(source.kind, source.basis, target, "target")
             exposure = ExposureOrder
             if exposure.index(source.exposure) < exposure.index(target.exposure) or (
-                row_lineage(source).union(row_lineage(target)) != row_lineage(source)
+                (held := row_lineage(source).plain()).union(row_lineage(target)) != held
                 or (target.room_is_dm and source.origin_room != target.origin_room)
             ):
                 raise _RefusalError("scope_widening", "source")

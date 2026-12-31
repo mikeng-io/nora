@@ -242,3 +242,24 @@ def test_a_longest_message_replying_to_a_longest_one_fits_the_intake_envelope_li
         received_ms=1, queued_ms=1, time_quality="upstream", message=message_to_dict(message))
     size = len(json.dumps(envelope.to_fields(), separators=(",", ":")).encode())
     assert 100_000 < size <= ENVELOPE_MAX_BYTES
+
+
+_FILE = {"file_id": "f", "file_unique_id": "u"}
+
+
+@pytest.mark.parametrize(("fields", "typed"), [
+    ({"text": "at ten"}, True),
+    ({"text": "at ten", "reply_to_message": _msg(text="when?")}, True),
+    ({"text": "https://example.test", "link_preview_options": {"url": "https://example.test"}},
+     True),
+    ({"text": "at ten", "forward_origin": {"type": "user", "sender_user": USER}}, False),
+    ({"text": "news", "sender_chat": {"id": -100, "title": "News", "type": "channel"}}, False),
+    ({"text": "news", "is_automatic_forward": True}, False),
+    ({"text": "a result", "via_bot": {"id": 1, "is_bot": True}}, False),
+    ({"text": "I am a bot", "from": {**USER, "is_bot": True}}, False),
+    *(({kind: [_FILE] if kind == "photo" else _FILE, **words}, False)
+      for kind in ("photo", "live_photo", "animation", "document", "video", "video_note", "audio",
+                   "voice", "sticker") for words in ({}, {"caption": "at ten"})),
+], ids=str)
+def test_only_a_text_that_a_person_typed_is_said_to_be_one(fields, typed):
+    assert _captured(_msg(**fields)).typed_words is typed

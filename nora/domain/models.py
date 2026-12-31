@@ -148,6 +148,8 @@ class NormalizedMessage:
     tags_everyone: bool = False
     # The platform marks the account as a bot's. It is recorded like any message and wakes nobody.
     by_bot: bool = False
+    # Said by a parser alone, and only where it knows that the sender typed the body as plain text.
+    typed_words: bool = False
 
     def addressed_by_tag(self, self_ids: Collection[str]) -> Literal["mention", "everyone"] | None:
         """The one rule for whether the message's own tags address Nora: her id among the
