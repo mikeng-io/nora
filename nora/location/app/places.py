@@ -1,7 +1,6 @@
-"""Saved places for one signed-in person: those people saved for the units they belong to and the
-provider's in the circles they share now, and saving, renaming or removing one of a unit's. A place
-outside both does not exist for them: the list, the item and an operation answer as if it were not
-there."""
+"""Saved places for one signed-in person, as far as their own clearance opens them: those people
+saved for a unit and the provider's, and saving, renaming or removing one of a unit's. Any other
+does not exist for them: the list, the item and an operation answer as if it were not there."""
 
 from __future__ import annotations
 
@@ -23,12 +22,16 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
-from nora.domain.managed import PersonLifecycle
+from nora.domain.clearance import Clearance
+from nora.domain.lineage import split_room
+from nora.domain.managed import PersonLifecycle, room_scope_id
 from nora.domain.managed_ports import BindingStore
-from nora.location.app.positions import LocationUnit, PositionReads
-from nora.location.domain.positions import AdmittedPerson, NamedGround
+from nora.domain.management import Scope as ManagedScope
+from nora.domain.management import ScopeKind as ManagedScopeKind
+from nora.location.app.positions import PositionReads, circles_named
+from nora.location.domain.page_limits import home_told
+from nora.location.domain.positions import NamedGround, Reach, RoomKey
 from nora.location.domain.saved_places import (
-    CircleReach,
     CircleScope,
     PlaceAsk,
     PlaceCommitUncertainError,
@@ -40,8 +43,8 @@ from nora.location.domain.saved_places import (
     Resident,
     Saver,
     ShownPlace,
-    circle_reach,
     may_alter,
+    room_of,
     shown_to,
 )
 
@@ -55,6 +58,8 @@ PATIENCE_SECONDS = 2.0
 
 #: The units a person is a member of now, asked in one question.
 MemberUnits = Callable[[str], Awaitable[tuple[str, ...]]]
+#: The unit of a room where location is on, by its platform and address.
+LocationUnit = Callable[[str, str], str | None]
 Answer = OperationAnswer[PlaceRecord]
 
 
@@ -75,14 +80,28 @@ def _after(cursor: str | None) -> str:
     return place["id"]
 
 
+def _units_open(clearances: Mapping[str, Clearance]) -> frozenset[str]:
+    """The units whose saved places may be known."""
+    return frozenset(unit for unit, clearance in clearances.items() if clearance.permits(
+        None, origin=None, source="presence_places"))
+
+
+def _circles_told(reach: Reach) -> dict[CircleScope, frozenset[str]]:
+    """Each circle whose places may be named, with the people of it whose home may be told."""
+    return {(circle, unit): frozenset(
+        person for person in reach.circles[circle] if reach.clearances[unit].locates((person,))
+        and home_told(reach.viewer, person, reach.circles.values()))
+        for circle, unit in circles_named(reach)}
+
+
 def _residents(
     copies: Iterable[ProvidedPlace], homes: Mapping[tuple[CircleScope, str], frozenset[str]],
-    reach: CircleReach,
+    told: Mapping[CircleScope, frozenset[str]],
 ) -> list[str]:
     """Who lives at a place and may be told, over every unit's copy the viewer may see."""
-    return sorted({
-        person for row in copies
-        for person in homes.get((row.scope, row.place_id), frozenset()) & reach.people[row.scope]})
+    return sorted({person for row in copies
+                   for person in homes.get((row.scope, row.place_id), frozenset())
+                   & told[row.scope]})
 
 
 class PlaceReads:
@@ -101,24 +120,38 @@ class PlaceReads:
         self._clock = clock
 
     async def units(self, viewer: str) -> frozenset[str]:
-        """The units `viewer` belongs to now."""
+        """The units `viewer` belongs to now, in which they may save a place and change one."""
         return frozenset(await self._member_units(viewer))
 
-    async def circles(self, viewer: str) -> CircleReach:
-        """The circles `viewer` shares now; raises when that cannot be read."""
-        return (await self._admitted(viewer))[0]
+    async def open_units(self, viewer: str) -> frozenset[str]:
+        """The units whose own places `viewer` may know now, whoever says where they are."""
+        return _units_open(await self._positions.clearances(viewer))
 
-    async def _admitted(self, viewer: str) -> tuple[CircleReach, dict[str, AdmittedPerson]]:
-        admitted = await self._positions.snapshot_access(viewer)
-        return circle_reach(admitted, self._location_unit), admitted
+    async def view(self, viewer: str) -> PlacesView:
+        """Where `viewer` sees places now; raises when that cannot be read."""
+        reach = await self._positions.reach(viewer)
+        return PlacesView(_units_open(reach.clearances), _circles_told(reach))
 
-    async def grounds(
-        self, viewer: str, admitted: Mapping[str, AdmittedPerson],
-    ) -> list[NamedGround]:
-        """The places `viewer` may see through `admitted`, for what somebody is at."""
-        circles = circle_reach(admitted, self._location_unit).people
-        return [*await self._store.of_units(await self.units(viewer)),
-                *await self._store.provided(frozenset(circles))]
+    async def grounds(self, reach: Reach) -> list[NamedGround]:
+        """The places that may be named within `reach`, for what somebody is at."""
+        return [*await self._store.of_units(_units_open(reach.clearances)),
+                *await self._store.provided(circles_named(reach))]
+
+    async def _rooms(self, reach: Reach) -> dict[str, dict[RoomKey, frozenset[str]]]:
+        """In each unit the rooms of the viewer's where location is on, with who is listed there."""
+        located = {
+            ManagedScope(ManagedScopeKind.ROOM, room_scope_id(platform, address)):
+            ((platform, address), unit)
+            for unit, clearance in reach.clearances.items()
+            for platform, address in map(split_room, sorted(clearance.rooms - clearance.here))
+            if platform is not None and self._location_unit(platform, address) == unit}
+        found: dict[str, dict[RoomKey, frozenset[str]]] = {}
+        listed = await self._bindings.rosters_of(located) if located else {}
+        for scope, (room, unit) in located.items():
+            known = reach.clearances[unit].aliases
+            found.setdefault(unit, {})[room] = frozenset(
+                known.get(member.person_id, member.person_id) for member in listed[scope])
+        return found
 
     async def saver(self, saved_by: str) -> Saver | None:
         """Who saved a place, as they are now; None once they are no active person."""
@@ -131,29 +164,34 @@ class PlaceReads:
 
     async def shown(self, viewer: str) -> list[ShownPlace]:
         """Every place `viewer` may see now, by id; raises when that cannot be read."""
-        units, (circles, admitted) = await self.units(viewer), await self._admitted(viewer)
+        reach = await self._positions.reach(viewer)
+        units, told, admitted = _units_open(reach.clearances), _circles_told(reach), reach.people
         saved = await self._store.of_units(units)
         savers = {known: await self.saver(known) for known in {row.saved_by for row in saved}}
-        provided = await self._store.provided(frozenset(circles.people))
+        provided = await self._store.provided(frozenset(told))
         names, targets = await self._positions.position_targets(sorted(admitted), admitted)
         ids = {target.person_id: target.identity_ids for target in targets}
         homes = await self._store.homes_of({
-            scope: tuple(Resident(p, ids[p]) for p in sorted(circles.people[scope]) if p in ids)
+            scope: tuple(Resident(p, ids[p]) for p in sorted(told[scope]) if p in ids)
             for scope in {row.scope for row in provided}})
+        rooms = await self._rooms(reach) if provided else {}
         # Asked once more, last: only what is still allowed is told.
-        reach, now = await self.circles(viewer), await self.units(viewer)
-        if not (now <= units and reach.people.keys() <= circles.people.keys()):
+        now = await self.view(viewer)
+        if not (now.units <= units and now.circles.keys() <= told.keys() and all(
+                people <= told[scope] for scope, people in now.circles.items())):
             raise _AccessMovedError
-        shown = [shown_to(viewer, row, savers[row.saved_by]) for row in saved if row.unit in now]
+        shown = [shown_to(viewer, row, savers[row.saved_by])
+                 for row in saved if row.unit in now.units]
         copies: dict[str, list[ProvidedPlace]] = {}
         for copy in sorted(provided, key=lambda row: row.unit):
-            if copy.scope in reach.people:
+            if copy.scope in now.circles:
                 copies.setdefault(copy.id, []).append(copy)
         for place, held in copies.items():
-            first, residents = held[0], _residents(held, homes, reach)
+            first, residents = held[0], _residents(held, homes, now.circles)
             shown.append(ShownPlace(
                 id=place, name=first.name, lat=first.lat, lng=first.lng, radius_m=first.radius_m,
-                room=reach.room_of(first.scope), units=frozenset(row.unit for row in held),
+                room=room_of(reach.circles[first.circle_id], rooms.get(first.unit, {})),
+                units=frozenset(row.unit for row in held),
                 kind="home" if residents else "saved",
                 people=tuple((person, names[person]) for person in residents)))
         return sorted(shown, key=lambda place: place.id)
@@ -265,12 +303,11 @@ class PlaceChangeAudience:
 
     async def reach(self, person_id: str) -> PlacesView | None:
         try:
-            units = await self._reads.units(person_id)
+            units = await self._reads.open_units(person_id)
         except Exception as exc:  # noqa: BLE001 — no answer is no reach; names no person
             log.info("places audience unanswered: %s", type(exc).__name__)
             return None
         try:
-            reach = await asyncio.wait_for(self._reads.circles(person_id), self._patience)
+            return await asyncio.wait_for(self._reads.view(person_id), self._patience)
         except Exception:  # noqa: BLE001 — unread is unseen; a look repeats, so it logs nothing
             return PlacesView(units, {})
-        return PlacesView(units, reach.people)

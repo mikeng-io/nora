@@ -1,5 +1,5 @@
-"""The files people sent, read from the message record in Postgres. Every read names the platform
-and the room, or the owner of a direct one. It takes no lock."""
+"""The files people sent, read from the message record in Postgres: searched within the rooms of a
+clearance, which is asked again about each message that was found. It takes no lock."""
 
 from __future__ import annotations
 
@@ -47,7 +47,8 @@ def _files(kind: sa.ColumnElement[bool], *which: sa.ColumnElement[bool]) -> sa.S
     readable = is_readable()
     return sa.select(
         _M.id, _M.graph_id, _M.unit, _M.platform, _M.conversation_id, _M.conversation_type, _M.ts,
-        _M.person_id, BLOB, POSITION, sa.func.jsonb_array_length(LISTED).label("held"),
+        _M.person_id, _M.origin_room, _M.lineage, BLOB, POSITION,
+        sa.func.jsonb_array_length(LISTED).label("held"),
         readable.label("readable"), _M.raw_json.label("original"), newest_edit().label("edit"),
     ).select_from(MESSAGES.join(CARRIED, sa.true())).where(
         *readable_messages(), sa.or_(kind, ~readable), *which)
@@ -57,24 +58,19 @@ def admitted(
     scope: FileScope, kind: sa.ColumnElement[bool], limit: int, *which: sa.ColumnElement[bool],
 ) -> sa.Select[Any]:
     """The first `limit` rows of `kind` that `scope` admits, in the order of a page."""
-    # The first of each room and of each owner, each along its own index, then the first of those.
-    rooms = sorted((r.platform, r.conversation_id, r.unit) for r in scope.rooms)
-    room = sa.func.unnest(*(text_array([r[i] for r in rooms]) for i in range(3))).table_valued(
-        "platform", "conversation_id", "unit").render_derived(name="room")
-    owner = sa.func.unnest(text_array(sorted(scope.owners))).table_valued(
-        "id").render_derived(name="owner")
-    parts = []
-    for source, admits in (
-        (room, (_M.conversation_type == "group", _M.platform == room.c.platform,
-                _M.conversation_id == room.c.conversation_id, _M.unit == room.c.unit,
-                *((_M.graph_id != sa.all_(text_array(sorted(scope.closed))),)
-                  if scope.closed else ()))),
-        (owner, (_M.conversation_type == "dm", _M.direct_owner == owner.c.id,
-                 _M.unit == sa.any_(text_array(sorted(scope.direct_units))))),
-    ):
-        first = _files(kind, *admits, *which).order_by(*_ORDER).limit(limit).lateral()
-        parts.append(sa.select(first).select_from(source.join(first, sa.true())))
-    found = sa.union_all(*parts).subquery("found")
+    # The first of each room, each along its own index, then the first of those.
+    rooms = sorted({(r.platform, r.conversation_id, r.unit, kind_of)
+                    for kind_of, held in (("group", scope.groups()), ("dm", scope.chats()))
+                    for r in held})
+    room = sa.func.unnest(*(text_array([r[i] for r in rooms]) for i in range(4))).table_valued(
+        "platform", "conversation_id", "unit", "kind").render_derived(name="room")
+    first = _files(
+        kind, _M.conversation_type == room.c.kind, _M.platform == room.c.platform,
+        _M.conversation_id == room.c.conversation_id, _M.unit == room.c.unit,
+        *((_M.graph_id != sa.all_(text_array(sorted(scope.closed))),) if scope.closed else ()),
+        *which,
+    ).order_by(*_ORDER).limit(limit).lateral()
+    found = sa.select(first).select_from(room.join(first, sa.true())).subquery("found")
     return sa.select(found).order_by(
         found.c.ts.desc(), found.c.graph_id, found.c.position).limit(limit)
 
@@ -96,13 +92,6 @@ def of_these(messages: Collection[str]) -> sa.ColumnElement[bool]:
     return _M.graph_id == sa.any_(text_array(sorted(_ITEM + one for one in messages)))
 
 
-def unowned(scope: FileScope, kind: sa.ColumnElement[bool]) -> sa.Select[Any]:
-    """One file the person sent in a direct room that nobody is recorded to hold, if any."""
-    return _files(
-        kind, _M.conversation_type == "dm", _M.unit.in_(sorted(scope.direct_units)),
-        _M.direct_owner.is_(None), _M.person_id.in_(sorted(scope.owners))).limit(1)
-
-
 def _key(row: Any) -> FileKey:
     return FileKey(row.graph_id.removeprefix(_ITEM), row.position)
 
@@ -111,8 +100,10 @@ def place_of(row: Any) -> FilePlace:
     return FilePlace(row.unit, row.ts, _key(row))
 
 
-def told_file(row: Any) -> tuple[SentFile | None, bool]:
+def told_file(scope: FileScope, row: Any) -> tuple[SentFile | None, bool]:
     """The file of one row, or None when it is not to be shown; and whether that is settled."""
+    if not scope.permits(row.unit, row.lineage, origin=row.origin_room, record=row.graph_id):
+        return None, True
     if not row.readable:
         return None, False
     if row.edit is not None:
@@ -143,17 +134,16 @@ class SqlAttachments:
             await conn.execute(OWN_PLAN)
             rows = (await conn.execute(admitted(
                 scope, is_a_file(), limit + 1, *(after_place(after) if after else ())))).all()
-            missing = (await conn.execute(unowned(scope, is_a_file()))).first() is not None
         last = rows[limit - 1] if len(rows) > limit else None
-        told = [told_file(row) for row in rows[:limit]]
+        told = [told_file(scope, row) for row in rows[:limit]]
         return FilePage(
             tuple(file for file, _ in told if file is not None),
             place_of(last) if last is not None else None,
-            not missing and all(settled for _, settled in told))
+            all(settled for _, settled in told))
 
     async def file(self, scope: FileScope, key: FileKey) -> SentFile | None:
         async with self._engine.connect() as conn:
             await conn.execute(OWN_PLAN)
             row = (await conn.execute(admitted(
                 scope, is_a_file(), 1, *the_file(key)))).one_or_none()
-        return None if row is None else told_file(row)[0]
+        return None if row is None else told_file(scope, row)[0]

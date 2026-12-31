@@ -4,6 +4,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 from typing import Any
 
+from nora.agent.own_pages import OwnClearances
 from nora.agent.whereis import Circle, circles_from_persons
 from nora.app.composition_readers import reverse_geocoder
 from nora.app.known_services import GOOGLE_MAPS
@@ -21,6 +22,7 @@ from nora.location.app.days import DaySources, PastDayReads
 from nora.location.app.map_reads import MapReads
 from nora.location.app.place_ids import PlaceNames, place_names
 from nora.location.app.places import (
+    LocationUnit,
     MemberUnits,
     PlaceChangeAudience,
     PlaceOperations,
@@ -29,8 +31,6 @@ from nora.location.app.places import (
 from nora.location.app.positions import (
     CurrentCircles,
     Grounds,
-    LocationUnit,
-    NamedRooms,
     PositionReads,
 )
 from nora.location.domain.rides import RailLine, RideGuesser
@@ -145,12 +145,12 @@ def positions_store(cfg, engine, metrics, access) -> SelectedPresenceStore:
                                  retention_days=cfg.presence.retention_days, metrics=metrics)
 
 
-def past_days(cfg, episodes, audiences, rail_lines: Sequence[RailLine] = ()) -> DaySources:
-    """What the map's past days are read from: `episodes`, the graph's stays and trips,
-    `audiences`, the audience as it was recorded, and the region's railway where one is known."""
+def past_days(cfg, episodes, rail_lines: Sequence[RailLine] = ()) -> DaySources:
+    """What the map's past days are read from: `episodes`, the graph's stays and trips, and the
+    region's railway where one is known."""
     analytics = cfg.analytics
     return DaySources(
-        episodes=episodes, audiences=audiences, timezone=cfg.cognition.timezone,
+        episodes=episodes, timezone=cfg.cognition.timezone,
         kept=timedelta(days=cfg.presence.retention_days),
         poll_gap_ms=int(analytics.health_max_poll_gap_seconds * 1000),
         together_radius_m=analytics.colocation_radius_m,
@@ -160,15 +160,14 @@ def past_days(cfg, episodes, audiences, rail_lines: Sequence[RailLine] = ()) -> 
 
 
 def map_reads(
-    sources: DaySources, *, store: Any, bindings: BindingStore, named_rooms: NamedRooms,
-    current_circles: CurrentCircles, location_unit: LocationUnit, grounds: Grounds | None = None,
-    **clock: Any,
+    sources: DaySources, *, store: Any, bindings: BindingStore, clearances: OwnClearances,
+    current_circles: CurrentCircles, grounds: Grounds | None = None, **clock: Any,
 ) -> MapReads:
     """The map's reads as its routes make them, for what Nora tells a person in their own chat."""
-    shared = {"store": store, "bindings": bindings, "named_rooms": named_rooms,
-              "current_circles": current_circles, "location_unit": location_unit, **clock}
+    shared = {"store": store, "bindings": bindings, "clearances": clearances,
+              "current_circles": current_circles, **clock}
     days = PastDayReads(sources=sources, store=store, bindings=bindings,
-                        location_unit=location_unit, positions=PositionReads(**shared), **clock)
+                        positions=PositionReads(**shared), **clock)
     return MapReads(PositionReads(**shared, staying=days.staying, grounds=grounds), days,
                     sources.timezone)
 
@@ -185,12 +184,12 @@ class DoorPlaces:
 
 def door_places(
     engine: Any, *, positions: Any, bindings: BindingStore, member_units: MemberUnits,
-    named_rooms: NamedRooms, current_circles: CurrentCircles, location_unit: LocationUnit,
+    clearances: OwnClearances, current_circles: CurrentCircles, location_unit: LocationUnit,
 ) -> DoorPlaces:
-    """The saved places the door serves: a unit's to its members, a circle's to who shares there."""
+    """The saved places the door serves, by the clearance of whoever looks."""
     store = SqlPlaceStore(engine)
-    people = PositionReads(store=positions, bindings=bindings, named_rooms=named_rooms,
-                           current_circles=current_circles, location_unit=location_unit)
+    people = PositionReads(store=positions, bindings=bindings, clearances=clearances,
+                           current_circles=current_circles)
     reads = PlaceReads(store=store, positions=people, bindings=bindings,
                        member_units=member_units, location_unit=location_unit)
     return DoorPlaces(reads=reads, audience=PlaceChangeAudience(reads),

@@ -45,11 +45,11 @@ writes one thing: a place a person [saves](#place-resolution). People's position
   that answers say where in words.
 - An unreadable source is unavailable, never "not there". A person not sharing is a
   known state, not an error and not nothing.
-- **In a person's own web chat the map decides.** Their [portal room](../identity/direct-messages.md#the-portal-room)
-  has one reader, so there the audience is not a room's: where somebody is, and was on a day, is
-  what [their map](../web/map.md#who-sees-whom) shows them at that moment, asked anew for each
-  answer. Whoever is not on it reads as somebody unknown, and the usual places, hours and routes
-  told there are the person's own alone. A note that rests on where people were is told there by the
+- **A person's own web chat and their map give one answer.** Their [portal room](../identity/direct-messages.md#the-portal-room)
+  has one reader, whose [clearance](../system/read-path.md#four-clearances) is asked anew for each
+  answer, as [their map](../web/map.md#who-sees-whom) asks it. Whoever they may not know the place of
+  reads as somebody unknown, and the usual places, hours and routes told there are the person's own
+  alone: what is usual says where somebody will be when nobody is told. A note that rests on where people were is told there by the
   same [principle](../principles.md#what-may-cross-and-only-when-somebody-asks), so the map, the answer and the note agree
   on everybody else, and where they were themselves is always theirs to hear. What was told stays in it, as
   [everything said there](../cognition/boundaries.md#scope) does.
@@ -61,8 +61,8 @@ episodes-only. It is a separate read of [Nora's API](../api/contracts.md), made 
 signed-in viewer rather than a room. No [MCP client](../api/callers.md#mcp) can call it, and
 Nora only for the viewer themself, in [their own web chat](#position-reads). For each person [that viewer may see](../web/map.md#who-sees-whom)
 it returns the newest position the fold [admits](../presence/README.md#episodes-what-the-graph-records),
-with the place it is at and since when, and the [saved places](#place-resolution) of the viewer's
-units and of the circles they share, each with its own point. The fixes stay with the collector, and
+with the place it is at and since when, and the [saved places](#place-resolution) that viewer may
+know, each with its own point. The fixes stay with the collector, and
 nothing this read returns is stored. In that chat she is told the place by name, and only the
 point of one without a name, to look its street up; an answer never carries it.
 
@@ -70,22 +70,21 @@ It reads [past days](../web/map.md#who-sees-whom) too: stays, trips and times to
 places by name. They are the computed episodes, a stay still in progress included. A stay
 carries its point, and the trips of one chosen day carry their lines, as one trip does.
 
-- **Nobody is said to have been anywhere outside three times**: when the recorded audience
-  granted it, when the person shared with that circle, and when the circle was read. A stay is
+- **Nobody is said to have been anywhere outside two times**: when the person shared with that
+  circle, and when the circle was read. Who may see it is asked of now alone. A stay is
   parted wherever one of them breaks off, a pause of sharing in its middle included. A trip is
   shown whole or not at all, since half of it would say where the rest led.
 - **Only a gap in Nora's own records leaves a stay whole.** Where up to two hours of them are
-  missing, because the circle was not read or its audience was not recorded, whoever stays at one
-  place before and after, may be seen at both times and is not known to have paused is said to
-  have stayed there. The answer is incomplete all the same. A time known to have been refused or
-  not shared is never bridged.
+  missing, because the circle was not read, whoever stays at one place before and after and is not
+  known to have paused is said to have stayed there. The answer is incomplete all the same. A time
+  known not to have been shared is never bridged.
 - **A circle shows what it saw.** A person may share with two circles, and their episodes are
-  computed from both. A viewer gets only the parts of a stay that a circle they share received
-  positions for, and a trip only if that circle saw its beginning and its end.
-- **A place is named by the viewer's own circles.** One that only another circle saved has no
-  name for them, which is not told apart from a place without one.
-- **Which place somebody is at has one rule.** It is the nearest saved place, of the circles and
-  the units the viewer sees, whose radius holds the position, as it is for Nora's own answer to
+  computed from both. Only the parts of a stay are told that a circle received positions for while
+  the person shared with it, and a trip only if one circle saw its beginning and its end.
+- **A place is named by the circles its person shares with.** One that only another circle saved has
+  no name there, which is not told apart from a place without one.
+- **Which place somebody is at has one rule.** It is the nearest saved place the viewer may
+  know, whose radius holds the position, as it is for Nora's own answer to
   where somebody is; or else the place of the stay the position is in. Whoever drives is at none.
   The portal draws what this says and measures nothing itself.
 - **Since when is a time or at least a time.** Where the time right before it cannot be told, for
@@ -93,15 +92,15 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   be told alone, so a stay that began while somebody did not share is not given away. The provider
   tells with a position when its person came to that place. Where that is earlier than what Nora
   saw, and she saw them stay nowhere else since, it is the beginning; it too goes back no further
-  than the last time that is known to have been refused or not shared.
+  than the last time that is known not to have been shared.
 - **A point and a line follow their stay and their trip.** Whoever may see the stay or the
   trip could have seen the position then, so nothing else is asked. The place of a current
-  position and since when it is there follow the rule of a stay too: without an audience
-  for that time the position stands alone, and the answer says that it is not known.
+  position and since when it is there follow the rule of a stay too: where it is not known whether
+  that time was shared the position stands alone, and the answer says so.
 - **A gap is told, and never why.** Where half an hour or more lies between two of somebody's
   stays and trips that a viewer is told, the later one says since when they were not seen. That
   is read off the two alone, whatever lay between: a quiet phone, a pause, a time that was not
-  granted or not read, or a position that only another circle received.
+  read, or a position that only another circle received.
 - **A ride may be guessed, and is never a position.** Where a finished trip was silent and one
   railway ride fits its two ends, its time and how the person went before and after, and no other
   ride does, the trip carries that ride beside its line. It says that it is a guess, of which kind
@@ -119,7 +118,7 @@ carries its point, and the trips of one chosen day carry their lines, as one tri
   were with are worked out for each answer from the same stays, trips and times together, each
   counted once however many copies are kept. Nothing of it is stored. An hour is called usual from
   three days on, and what is not known is left out, never told as nought.
-- **Unread is said.** A time whose audience or sharing is not known, that is not computed yet,
+- **Unread is said.** A time whose sharing is not known, that is not computed yet,
   whose inputs changed, in which the circle was not read for longer than a healthy source is
   quiet, or from which positions are no longer kept is unread. That somebody paused is known. A
   window with such time in it is incomplete, also where nothing else is in it: one phone without
@@ -157,7 +156,8 @@ unit, without revealing that a guarded place exists.
   that somebody lives there is not told with it, and nothing about it hints that more is known.
 - **A home** is a provider's place where the computed stays say a person lives. One they have not slept at
   for two weeks is their home no more once they sleep at another. It is said to be
-  somebody's only to a viewer they share with, and only while they share. An open map learns
+  somebody's only to a viewer they share with, and only while they share: it is where they are every
+  night, and they told it to those they share with and not to a whole group. An open map learns
   within seconds that somebody left the circle. That they only paused sharing it learns when it
   reads the places again, at the latest when its change stream is renewed, within the hour. A
   home learned where no place is saved is not shown as one.

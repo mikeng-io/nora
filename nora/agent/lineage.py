@@ -12,10 +12,7 @@ from typing import Any
 
 from ..domain.acquaintances import (
     AcquaintanceLink,
-    Before,
     LinksNotRead,
-    LinksUnreadError,
-    closed_to,
 )
 from ..domain.clearance import before_in
 from ..domain.lineage import (
@@ -46,9 +43,7 @@ __all__ = [
     "PREDICATES",
     "LineagePolicy",
     "entry_permits",
-    "held_before",
     "links_in",
-    "records_closed_to",
     "section_permits",
 ]
 
@@ -174,23 +169,6 @@ async def links_in(
         return LinksNotRead()
 
 
-async def held_before(access: Any, unit: str, person: str) -> Before:
-    """What was held in `unit` of one person before they joined, for the pages they alone look at.
-    Raises when it cannot be told who they are."""
-    ids = (person,) if access is None else await access.identity_ids(person)
-    if ids is None:
-        raise LookupError("nobody is known by this id")
-    return closed_to(await links_in(access, unit), frozenset((person, *ids)))
-
-
-async def records_closed_to(access: Any, person: str, units: Iterable[str]) -> frozenset[str]:
-    """The graph ids that are closed to one person in `units`. Raises when nobody could look."""
-    found = [await held_before(access, unit, person) for unit in sorted(units)]
-    if any(before.unread for before in found):
-        raise LinksUnreadError
-    return frozenset[str]().union(*(before.records for before in found))
-
-
 @dataclass(frozen=True)
 class LineagePolicy:
     """The per-process half of an `RenderRoom`: every room of the policy and the
@@ -212,6 +190,10 @@ class LineagePolicy:
     #: What a unit's whole-server entries leave out of `rooms` only for now.
     unsettled: Callable[[str], frozenset[str]] = field(
         default=lambda _: frozenset(), repr=False, compare=False,
+    )
+    #: The units some of whose rooms cannot be listed now, so `rooms` is short of them.
+    unlisted_units: Callable[[], frozenset[str]] = field(
+        default=frozenset, repr=False, compare=False,
     )
 
     @classmethod
@@ -239,6 +221,7 @@ class LineagePolicy:
             content_checks=content_checks, _access=access,
             _by_id=LiveMapping(lambda: {(r.platform, cid): r for r in rooms for cid in r.ids}),
             _portal=portal, unsettled=lambda unit: policy.registry.unsettled(unit),
+            unlisted_units=lambda: policy.registry.unlisted_units(),
         )
 
     def portal_room(self, person: str) -> RoomFacts | None:

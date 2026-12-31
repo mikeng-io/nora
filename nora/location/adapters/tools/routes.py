@@ -9,14 +9,13 @@ from nora.agent.egress import scan_outside
 from nora.agent.security import _names_a_person, scan_identifiers
 from nora.agent.security import looks_like_coordinate as _looks_like_coordinate
 from nora.agent.security import screen_and_resolve_place as _screen_and_resolve_place
-from nora.agent.whereis import (
-    resolvable_places,
-)
+from nora.agent.whereis import note_whereabouts, resolvable_places
 from nora.domain.presence_circles import CircleUnavailableError
 from nora.location.adapters.tools.unit_places import UnitPlaces, unit_places_here
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
 from nora.location.domain.saved_places import name_key
+from nora.memory import note_beside, note_sources
 
 log = logging.getLogger("nora.tools")
 
@@ -272,6 +271,7 @@ def _make_place_list(deps):
 
         Returns `status`: ok or unavailable, with a `note` on how to report it.
         """
+        note_beside()  # Until there is a place to name, it tells of none.
         circles = await reader_for(deps).read()
         saved = await unit_places_here(deps)
         if saved == UnitPlaces() and (presence_source is None or not circles):
@@ -281,8 +281,9 @@ def _make_place_list(deps):
                 "note": "I can't see any saved places in this conversation. Say "
                 "so and ask where they mean; don't invent one.",
             }
+        clearance = await deps.clearance()
         places = () if presence_source is None or not circles else await resolvable_places(
-            clearance=await deps.clearance(),
+            clearance=clearance,
             circles=circles,
             presence=presence_source,
             unit=deps.read_unit(),
@@ -304,6 +305,11 @@ def _make_place_list(deps):
         held = {name_key(name) for name in names}
         by_people = sorted(p.name for p in saved.named if name_key(p.name) not in held)
         _record(metrics, "place_list", "ok", count=len(names) + len(by_people))
+        mine = None if clearance is None else clearance.oneself
+        if by_people or (names and any(mine not in circle.person_ids for circle in circles)):
+            note_sources(None)  # `turn_recording.NOT_KNOWN`
+        elif names and mine is not None:  # One's own circles alone: these are one's own places.
+            note_whereabouts(mine)
         # Attach guidance for the fields actually returned.
         if names or by_people:
             note = (

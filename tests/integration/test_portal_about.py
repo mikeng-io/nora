@@ -12,7 +12,6 @@ import logging
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from types import SimpleNamespace
 from typing import Any, NamedTuple
 from uuid import NAMESPACE_DNS, uuid4, uuid5
@@ -22,6 +21,7 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.agent.prefill import engagement_floor
 from nora.agent.room import Room
 from nora.app.api import build_public_door, public_operations, public_routes
@@ -66,7 +66,7 @@ from nora.memory.app.holdings import HOLDING_BUDGET
 from nora.memory.domain.threads import thread_address
 from nora.memory.wire import graph_query_engine
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, named_viewable_rooms
+from nora.people import AuthorityService
 from nora.people.wire import door_people
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
@@ -272,7 +272,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
     places = door_places(
         world.engine, positions=positions_store(world.cfg, world.engine, metrics, access),
         bindings=bindings, member_units=access.member_units, current_circles=no_circles,
-        named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
+        clearances=OwnPages(access, lineage),
         location_unit=world.policy.location_unit)
     app = build_public_door(
         routes=public_routes(

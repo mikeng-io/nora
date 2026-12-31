@@ -22,7 +22,6 @@ from nora.media.adapters.attachment_store import (
     place_of,
     the_file,
     told_file,
-    unowned,
 )
 from nora.media.domain.attachments import FileKey, FilePlace, FileScope
 from nora.media.domain.gallery import SmallCopy
@@ -53,9 +52,9 @@ def _measure(blob: dict[str, Any], side: str) -> int | None:
     return said if type(said) is int and said > 0 else None
 
 
-def _medium(row: Any) -> tuple[RoomMedium | None, bool]:
+def _medium(scope: FileScope, row: Any) -> tuple[RoomMedium | None, bool]:
     """The picture of one row, or None when it is not to be shown; and whether that is settled."""
-    file, settled = told_file(row)
+    file, settled = told_file(scope, row)
     if file is None:
         return None, settled
     reading = row.reading or {}
@@ -85,12 +84,11 @@ class SqlSentMedia:
             await conn.execute(OWN_PLAN)
             rows = (await conn.execute(_with_copy(
                 admitted(scope, is_a_picture(), limit + 1, *which), texts=texts))).all()
-            missing = (await conn.execute(unowned(scope, is_a_picture()))).first() is not None
-        told = [_medium(row) for row in rows[:limit]]
+        told = [_medium(scope, row) for row in rows[:limit]]
         return SentMediaPage(
             tuple(medium for medium, _ in told if medium is not None),
             place_of(rows[limit - 1]) if len(rows) > limit else None,
-            not missing and all(settled for _, settled in told))
+            all(settled for _, settled in told))
 
     async def of_messages(
         self, scope: FileScope, messages: Collection[str], limit: int,
@@ -99,7 +97,7 @@ class SqlSentMedia:
             await conn.execute(OWN_PLAN)
             rows = (await conn.execute(_with_copy(admitted(
                 scope, is_a_picture(), limit, of_these(messages)), texts=False))).all()
-        told = [_medium(row) for row in rows]
+        told = [_medium(scope, row) for row in rows]
         return SentMediaPage(tuple(medium for medium, _ in told if medium is not None), None,
                              len(rows) < limit and all(settled for _, settled in told))
 
@@ -108,4 +106,4 @@ class SqlSentMedia:
             await conn.execute(OWN_PLAN)
             row = (await conn.execute(_with_copy(admitted(
                 scope, is_a_picture(), 1, *the_file(key)), texts=True))).one_or_none()
-        return None if row is None else _medium(row)[0]
+        return None if row is None else _medium(scope, row)[0]

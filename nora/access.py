@@ -38,7 +38,7 @@ from nora.domain.models import (
     PersonRef,
     TranscriptRow,
 )
-from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.presence_circles import CircleUnavailableError, NoCircleSourceError
 from nora.domain.social_consent import known_off
 from nora.domain.whatsapp_jid import direct_identifier
 from nora.persons import (
@@ -705,7 +705,7 @@ class IdentityAccess:
         """Who shares each selected circle now, recorded first where this access records; without
         a managed source it is unavailable."""
         if self._presence_accounts is None:
-            raise CircleUnavailableError("current provider circle source is unavailable")
+            raise NoCircleSourceError("current provider circle source is unavailable")
         circles: dict[str, frozenset[str]] = await self._presence_accounts.current_circles()
         return circles
 

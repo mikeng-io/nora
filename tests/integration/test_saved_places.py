@@ -20,7 +20,16 @@ from nora.domain.asked_about import AboutReference, AskedAbout
 from nora.domain.changes import decode_change
 from nora.domain.identity import Identifier, room_handle
 from nora.domain.lineage import room_key
-from nora.domain.managed import AccountState, ManagedAccount, ManagedPerson, PersonLifecycle
+from nora.domain.managed import (
+    AccountState,
+    CheckResult,
+    ManagedAccount,
+    ManagedPerson,
+    PersonLifecycle,
+    allowed,
+    check_denied,
+    split_room_scope_id,
+)
 from nora.domain.managed import room_scope_id as scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
@@ -39,9 +48,10 @@ from nora.location.domain.saved_places import ProvidedPlace
 from nora.location.wire import DoorPlaces, asked_about, door_places
 from nora.persons import Life360Membership, Persons
 from nora.policy import Conversation, Policy
-from nora.testing.managed import FakeBindingStore
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.web.v1 import build_door
 from tests.infra.test_item_registration import _FixedRevisions
+from tests.web.own_pages import own_pages
 
 UNIT, ELSEWHERE = "family", "work"
 ROOM = ("signal", "room-1")
@@ -71,13 +81,20 @@ class World:
     unreadable: bool = False
     asked: int = 0
     places: DoorPlaces = field(init=False)
+    pages: Any = None
     client: Any = None
 
-    async def named_rooms(self, person: str) -> frozenset[tuple[str, str]]:
-        self.asked += 1  # an access question begins with the rooms; a read asks a second time
+    async def clearances(self, person: str, unit: str | None = None) -> Any:
+        """What the person's own pages may show them."""
+        self.asked += 1  # a read asks a second time
         if self.asked == 2 and self.between is not None:
             self.between()
-        return frozenset(room for room, people in self.rooms.items() if person in people)
+        return await self.pages(person, unit)
+
+    async def check_many(self, questions: Any) -> tuple[CheckResult, ...]:
+        """Who may view a room, by `rooms`; no other question is asked of it here."""
+        return tuple(allowed() if one.person_id in self.rooms.get(
+            split_room_scope_id(one.scope.id), ()) else check_denied() for one in questions)
 
     async def current_circles(self) -> Mapping[str, frozenset[str]]:
         if self.unreadable:
@@ -180,9 +197,13 @@ async def world(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[World]:
         circles={CIRCLE: {"ada", "ben"}, OTHER: {"cleo"}},
         rooms={ROOM: {"ada", "ben", "cleo"}}, units={ROOM: UNIT, SECOND: UNIT},
         members={UNIT: {"ada", "ben", "cleo"}, ELSEWHERE: {"dan"}})
+    made.pages = own_pages(
+        bindings, made, FakeTopologySource(), circles=made.current_circles, rooms=lambda: [
+            (room, made.units.get(room) or UNIT, made.units.get(room) is not None)
+            for room in made.rooms])
     made.places = door_places(
         engine, positions=made.store, bindings=bindings, member_units=made.member_units,
-        named_rooms=made.named_rooms, current_circles=made.current_circles,
+        clearances=made.clearances, current_circles=made.current_circles,
         location_unit=lambda platform, room: made.units.get((platform, room)))
     app: web.Application = build_door(
         routes=(places_route(made.places.reads, lambda _p, _r: "Family", _primary, lambda: UNIT),),
@@ -226,7 +247,9 @@ async def test_another_area_is_told_the_ids_of_places_the_viewer_sees_and_of_no_
     await _learn_home(world, "ben", "p-home")
     await _shares(world, "ben", "live", 1)
     assert await ids("ada", asked) == seen
-    assert await ids("cleo", asked) == {("", hall): hall}  # of the unit, not of the circle
+    # She shares with nobody of the circle: it is a place of her unit, and she hears of no home.
+    assert await ids("cleo", asked) == {
+        **seen, (CIRCLE, "p-home"): place_handle(CIRCLE, "p-home")}
     assert await ids("dan", asked) == {}
 
 
@@ -299,19 +322,20 @@ async def test_that_somebody_lives_at_a_place_never_shows_to_who_does_not_share_
     world: World,
 ) -> None:
     """ben lives where the provider's Home is, and somebody saved a place at the same spot. ada
-    shares with ben and cleo, of the same unit, does not."""
+    shares with ben and cleo, of the same unit, does not: she knows the place and not whose."""
     at = {"latitude": 22.3, "longitude": 114.2}
     await world.saved(name="Corner house", coordinate=at)
-    _, before = await world.get("cleo", "/v1/presence/places")
     await world.provider_lists(provided("Home", "p-home"))
+    _, before = await world.get("cleo", "/v1/presence/places")
     await _learn_home(world, "ben", "p-home")
     await _shares(world, "ben", "live", 1)
 
     _, after = await world.get("cleo", "/v1/presence/places")
     assert (after["outcome"], after["from"], after["payload"]) == (
         before["outcome"], before["from"], before["payload"])
-    (corner,) = after["payload"]["items"]
-    assert (corner["kind"], corner["people"]) == ("saved", [])
+    known = {item["name"]: item for item in after["payload"]["items"]}
+    assert {(item["kind"], len(item["people"])) for item in known.values()} == {("saved", 0)}
+    corner = known["Corner house"]
 
     _, told = await world.get("ada", "/v1/presence/places")
     items = {item["name"]: item for item in told["payload"]["items"]}
@@ -341,9 +365,9 @@ async def test_a_room_with_several_ids_is_told_under_the_one_it_is_listed_by(
     assert [item["room"]["id"] for item in listed["payload"]["items"]] == [handle(ROOM)]
 
 
-async def test_a_provider_place_is_of_its_circle_and_nobodys_to_change(world: World) -> None:
+async def test_a_provider_place_is_of_the_unit_and_nobodys_to_change(world: World) -> None:
     await world.provider_lists(provided("Library", "p-1"))
-    assert [await world.names(p) for p in PEOPLE] == [["Library"], ["Library"], [], []]
+    assert [await world.names(p) for p in PEOPLE] == [["Library"]] * 3 + [[]]
     _, listed = await world.get("ada", "/v1/presence/places")
     (library,) = listed["payload"]["items"]
     assert library["room"] == {"id": handle(ROOM), "name": "Family"}
@@ -379,10 +403,23 @@ async def test_a_provider_place_is_told_to_nora_only_in_a_unit_its_circle_is_sha
         assert await owner.read("ada", "ada", ref) == told
 
 
-@pytest.mark.parametrize("lose", [_leave_the_circle, _lose_the_room, _switch_location_off])
+def _leave_the_circle_where_location_is_off(world: World) -> None:
+    _leave_the_circle(world)
+    _switch_location_off(world)
+
+
+BOTH = ["Climbing hall", "Library"]
+
+
+@pytest.mark.parametrize(("lose", "left"), [
+    (_leave_the_circle, BOTH),  # It is a place of her unit, where location is on.
+    (_switch_location_off, BOTH),  # The places of her own circle are always hers to hear.
+    (_leave_the_circle_where_location_is_off, BOTH[:1]),
+    (_lose_the_room, []),
+])
 @pytest.mark.parametrize("during", [False, True])
-async def test_a_provider_place_goes_with_the_access_to_its_circle_even_during_the_read(
-    world: World, lose: Callable[[World], None], during: bool,
+async def test_a_place_goes_with_what_opened_it_even_during_the_read(
+    world: World, lose: Callable[[World], None], left: list[str], during: bool,
 ) -> None:
     await world.provider_lists(provided("Library", "p-1"))
     await world.saved()
@@ -391,7 +428,7 @@ async def test_a_provider_place_goes_with_the_access_to_its_circle_even_during_t
         world.between = lambda: lose(world)
     else:
         lose(world)
-    assert await world.names("ada") == ["Climbing hall"]
+    assert await world.names("ada") == left
     after = await world.places.audience.reach("ada")
     assert before is not None and after is not None and after.lost_since(before)
 
@@ -403,7 +440,7 @@ async def test_a_unit_place_goes_with_the_unit_even_during_the_read(world: World
 
     async def left_meanwhile(units: frozenset[str]) -> Any:
         rows = await of_units(units)
-        world.members[UNIT].discard("cleo")
+        world.rooms[ROOM].discard("cleo")
         return rows
 
     world.places.reads._store.of_units = left_meanwhile  # type: ignore[method-assign]
@@ -429,17 +466,16 @@ async def test_circles_that_cannot_be_read_are_unavailable_and_end_no_stream(
     assert caplog.records == []  # a look every ten seconds says it once nowhere
     _, unknown = await world.do("ada", alter("remove_place", GONE, 1))
     assert unknown["payload"]["reason"] == "no_such_place"  # no operation asks for a circle
-    # A unit's place needs no circle, and where no room has location on nobody asks for one.
-    assert (await world.do("ada", save()))[1]["outcome"] == "complete"
+    # Whether location is on or not: the places of her own circle would be hers to hear.
     world.units[ROOM] = None
-    assert await world.names("ada") == ["Climbing hall"]
+    assert (await world.get("ada", "/v1/presence/places"))[0] == 503
 
 
 async def test_access_gained_during_a_read_makes_it_unavailable_not_short(world: World) -> None:
     await world.provider_lists(provided("Library", "p-1"))
-    await world.provider_lists(provided("Studio", "p-9", OTHER), circle=OTHER)
-    world.between = lambda: world.circles[OTHER].add("ada")
-    status, body = await world.get("ada", "/v1/presence/places")
+    world.rooms[ROOM].discard("cleo")
+    world.between = lambda: world.rooms[ROOM].add("cleo")
+    status, body = await world.get("cleo", "/v1/presence/places")
     assert (status, body["outcome"]) == (503, "unavailable")
 
 
@@ -569,6 +605,21 @@ async def test_a_home_names_only_who_lives_there_and_shares_with_the_viewer_now(
     assert before is not None and after is not None and after.lost_since(before)
 
 
+async def test_somebody_who_comes_into_a_circle_while_it_is_read_is_not_left_out_silently(
+    world: World,
+) -> None:
+    await world.provider_lists(provided("Home", "p-home"))
+    await _learn_home(world, "ben", "p-home")
+    await _shares(world, "ben", "live", 1)
+    world.circles[CIRCLE].discard("ben")
+    world.between = lambda: world.circles[CIRCLE].add("ben")
+    status, body = await world.get("ada", "/v1/presence/places")
+    assert (status, body["outcome"], body["payload"]) == (503, "unavailable", None)
+    _, body = await world.get("ada", "/v1/presence/places")
+    (item,) = body["payload"]["items"]
+    assert (item["kind"], [person["id"] for person in item["people"]]) == ("home", ["ben"])
+
+
 async def test_whose_home_a_place_is_is_asked_once_for_everybody(world: World) -> None:
     await world.provider_lists(provided("Home", "p-home"), provided("Flat", "p-flat"))
     for person, place in (("ada", "p-flat"), ("ben", "p-home")):
@@ -601,7 +652,7 @@ async def test_a_home_is_told_over_every_copy_the_viewer_may_see(world: World) -
                    for _, unit in sorted(scopes))
 
     async def provided_copies(asked: frozenset[tuple[str, str]]) -> Any:
-        assert asked == scopes
+        assert scopes <= asked
         return copies
 
     async def homes_of(_residents: Any) -> Any:
@@ -711,9 +762,9 @@ async def test_a_change_to_a_place_is_told_to_who_sees_it_and_only_when_there_is
     try:
         library = provided("Library", "p-1")
         assert await told(world.saved()) == ["ada", "ben", "cleo"]
-        assert await told(world.provider_lists(library)) == ["ada", "ben"]
+        assert await told(world.provider_lists(library)) == ["ada", "ben", "cleo"]
         assert await told(world.provider_lists(library)) == []
-        assert await told(world.provider_lists()) == ["ada", "ben"]
+        assert await told(world.provider_lists()) == ["ada", "ben", "cleo"]
         assert await told(world.do("ben", save())) == []  # the name is taken
     finally:
         await listener.close()

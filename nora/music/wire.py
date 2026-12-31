@@ -9,6 +9,7 @@ from typing import Any
 
 import aiohttp
 
+from nora.agent.own_pages import OwnClearances
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.changes import ChangeAudience
 from nora.infra.blocking import RunBlocking
@@ -53,17 +54,23 @@ def person_names(person: Callable[[str], Awaitable[Any]]) -> PersonNames:
 
 
 def door(
-    engine: Any, *, member_units: MemberUnits, names: PersonNames, blobs: CheckedBlobs | None,
-    session: aiohttp.ClientSession, run: RunBlocking,
+    engine: Any, *, member_units: MemberUnits, clearances: OwnClearances, names: PersonNames,
+    blobs: CheckedBlobs | None, session: aiohttp.ClientSession, run: RunBlocking,
 ) -> DoorMusic:
     """The music the door serves, over `engine`; searching asks the track source, in the threads
     `run` has for it, and nothing the door does fetches a sound."""
+    async def _opens(person: str, unit: str) -> bool:
+        return any(held.unit for held in (await clearances(person, unit)).values())
+
+    async def _units(person: str) -> tuple[str, ...]:
+        return tuple(unit for unit, held in (await clearances(person)).items() if held.unit)
+
     store = SqlMusicStore(engine)
-    reads = MusicReads(store=store, member_units=member_units, names=names,
+    reads = MusicReads(store=store, opens=_opens, names=names,
                        source=SourceSounds(YtDlpSource(run=run), session), blobs=blobs)
     return DoorMusic(reads=reads,
                      operations=MusicOperations(store=store, member_units=member_units),
-                     names=names, audience=MusicChangeAudience(member_units))
+                     names=names, audience=MusicChangeAudience(_units))
 
 
 def chat(
@@ -72,13 +79,13 @@ def chat(
 ) -> GroupMusicInChat:
     """A group's music as people ask Nora for it in a chat."""
     store = SqlMusicStore(engine)
+    source = SourceSounds(YtDlpSource())
 
     async def _no_names(_ids: frozenset[str]) -> dict[str, str]:
         return {}
 
     return GroupMusicInChat(
-        reads=MusicReads(store=store, member_units=member_units, names=_no_names,
-                         source=SourceSounds(YtDlpSource())),
+        reads=lambda opens: MusicReads(store=store, opens=opens, names=_no_names, source=source),
         operations=MusicOperations(store=store, member_units=member_units),
         member_units=member_units, canonical_person=canonical_person, effects=effects)
 

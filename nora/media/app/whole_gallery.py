@@ -1,5 +1,5 @@
 """Read use cases for `files/media` as a whole: a unit's posts, and beside them the pictures and
-videos people sent in the rooms a person may view now and in their own direct rooms. Whom Nora
+videos people sent, as far as a person's own clearance opens them. Whom Nora
 recognised in one is told where it is opened. Nothing here logs a hash, a name, a room or a word
 searched for."""
 
@@ -142,9 +142,7 @@ class WholeGallery:
             return Looked(tuple(rows), WallPlace(page.after) if page.after is not None else None,
                           page.complete and len(shown) == len(page.media))
 
-        async def _load(
-            scope: FileScope, _units: frozenset[str],
-        ) -> tuple[Page[ShownItem], bool]:
+        async def _load(scope: FileScope) -> tuple[Page[ShownItem], bool]:
             inside = self._authority.within(scope, unit, room)
             parts: list[Looked[ShownItem]] = []
             if room is None:  # This also refuses a unit the viewer does not read.
@@ -157,7 +155,8 @@ class WholeGallery:
                         next_cursor=end.last.encode() if end is not None else None), complete
 
         return await answered(
-            MEDIA_SOURCE, self._clock(), lambda: self._authority.twice(viewer, _load))
+            MEDIA_SOURCE, self._clock(), lambda: self._authority.twice(
+                viewer, _load, unit=unit))
 
     async def _shown(
         self, viewer: str, media: Collection[RoomMedium], *, texts: bool = False,
@@ -188,9 +187,7 @@ class WholeGallery:
         if not wanted:
             return {}
 
-        async def _load(
-            scope: FileScope, _units: frozenset[str],
-        ) -> dict[tuple[str, str], SentPicture]:
+        async def _load(scope: FileScope) -> dict[tuple[str, str], SentPicture]:
             page = await self._store.of_messages(
                 scope, {message for message, _ in wanted}, _OF_MESSAGES)
             if not page.complete:
@@ -220,7 +217,7 @@ class WholeGallery:
         if key is None:
             return await self._posts.get_medium(viewer, ref)
 
-        async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[ShownItem, bool]:
+        async def _load(scope: FileScope) -> tuple[ShownItem, bool]:
             shown = await self._with_people(await self._one(viewer, scope, key))
             if shown.room is None or shown.full is None or self._blobs is None:
                 return shown, True
@@ -265,9 +262,7 @@ class WholeGallery:
         if key is None:
             return None
 
-        async def _load(
-            scope: FileScope, _units: frozenset[str],
-        ) -> ShownRoomMedium | None:
+        async def _load(scope: FileScope) -> ShownRoomMedium | None:
             try:
                 return await self._with_people(await self._one(viewer, scope, key))
             except NotVisible:
@@ -283,7 +278,7 @@ class WholeGallery:
             return await self._posts.get_blob(viewer, token)
         key, size = named
 
-        async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[OpenedMedium, bool]:
+        async def _load(scope: FileScope) -> tuple[OpenedMedium, bool]:
             if self._blobs is None:
                 raise Unsettled
             sha256 = self._sha256(await self._one(viewer, scope, key), size)

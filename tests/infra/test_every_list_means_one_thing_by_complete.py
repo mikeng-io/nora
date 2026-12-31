@@ -22,6 +22,7 @@ from nora.app.usage_api import PassesQuery, UsageReads
 from nora.conversation.app.drafts import DraftReads
 from nora.conversation.domain.drafts import Draft, DraftRoom
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.clearance import Clearance
 from nora.domain.identity import room_handle
 from nora.domain.managed import room_scope_id
 from nora.domain.resource_registry import room_address
@@ -30,10 +31,11 @@ from nora.domain.usage import ModelCall
 from nora.infra.sql.setting_reads import ConfigurationChange, change_id
 from nora.infra.sql.usage import CallRow, SqlUsage
 from nora.location.app.places import PlaceReads
+from nora.location.domain.positions import Reach
 from nora.location.domain.saved_places import UnitPlace
 from nora.media import AttachmentReads
-from nora.media.app.attachments import Authority
 from nora.media.app.gallery import GalleryReads
+from nora.media.app.room_access import Authority
 from nora.media.domain.attachments import FileKey, FilePage, FilePlace, SentFile
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory import OfferReads, SqlOfferHolders
@@ -41,7 +43,7 @@ from nora.memory.app.member_posts import PostPeople, SeenPosts
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, DoorPeople, PeopleInReach, ViewerScopes
+from nora.people import AuthorityService, DoorPeople, PeopleInReach
 from nora.people.domain.people_in_reach import KnownPerson, ListedPeople
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
@@ -276,14 +278,14 @@ class _Played:
 
 
 async def _songs(_env: dict[str, Any]) -> list[Page]:
-    async def units(_person: str) -> tuple[str, ...]:
-        return (UNIT,)
+    async def opens(_person: str, unit: str) -> bool:
+        return unit == UNIT
 
     async def names(_people: frozenset[str]) -> dict[str, str]:
         return {}
 
     played: Any = _Played()
-    reads = MusicReads(store=played, member_units=units, names=names, source=played, blobs=None)
+    reads = MusicReads(store=played, opens=opens, names=names, source=played, blobs=None)
 
     async def fetch(cursor: str | None) -> Page:
         read = await reads.history("alice", UNIT, cursor=cursor, limit=1)
@@ -296,7 +298,6 @@ async def _past_day(env: dict[str, Any], collection: str) -> list[Page]:
     past = env.get("past")
     if past is None:
         past = env["past"] = await build_world(env["scenario"].engine)
-        await past.record_audience()
         for n in range(3):
             for who in ("alice", "bob"):
                 await past.stay(who, hour(3 * n + 1), hour(3 * n + 2))
@@ -304,6 +305,10 @@ async def _past_day(env: dict[str, Any], collection: str) -> list[Page]:
     client = await env["aiohttp_client"](past.app())
     path = f"/v1/presence/{collection}?date=2026-12-18&limit=1"
     return await _follow(_over_http(client, path, PAST_HEADERS))
+
+
+def _whole_unit(viewer: str) -> Clearance:
+    return Clearance(frozenset(), frozenset(), unit=True, oneself=viewer)
 
 
 class _Saved:
@@ -317,8 +322,11 @@ class _Saved:
     async def canonical_person(self, _person: str) -> None:
         return None
 
-    async def snapshot_access(self, _viewer: str) -> dict[str, Any]:
-        return {}
+    async def clearances(self, viewer: str) -> dict[str, Clearance]:
+        return {UNIT: _whole_unit(viewer)}
+
+    async def reach(self, viewer: str) -> Reach:
+        return Reach(viewer, await self.clearances(viewer), {})
 
     async def position_targets(self, _ids: Any, _admitted: Any) -> tuple[dict[str, str], list[Any]]:
         return {}, []
@@ -437,8 +445,8 @@ class _HeldFiles:
 
 
 async def _attachments(_env: dict[str, Any]) -> list[Page]:
-    async def rooms(_viewer: str) -> ViewerScopes:
-        return ViewerScopes(frozenset({UNIT}), frozenset(), frozenset({UNIT}))
+    async def clearances(viewer: str, _unit: str | None = None) -> dict[str, Clearance]:
+        return {UNIT: _whole_unit(viewer)}
 
     async def nobody(_ids: Any) -> Any:
         return {}
@@ -446,12 +454,9 @@ async def _attachments(_env: dict[str, Any]) -> list[Page]:
     async def shown(_viewer: str, rows: Any) -> Any:
         return {row: ("k",) * row for row in rows}
 
-    async def nothing_closed(_viewer: str, _units: Any) -> frozenset[str]:
-        return frozenset()
-
     held: Any = _HeldFiles()
     reads = AttachmentReads(store=held, screen=lambda text: None, authority=Authority(
-        rooms=rooms, ids=nobody, people=nobody, line_keys=shown, closed=nothing_closed,
+        clearances=clearances, people=nobody, line_keys=shown,
         primary_room=str.__add__, room_label=str.__add__))
 
     async def fetch(cursor: str | None) -> Page:

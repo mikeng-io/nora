@@ -5,29 +5,21 @@ her circle and the one location room. Generated placeholders."""
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
-from nora.access import IdentityAccess
-from nora.agent.room import Room
-from nora.agent.tool_deps import (
-    LocationDeps,
-    RuntimeDeps,
-    ToolCollaborators,
-    ToolDeps,
-    TurnDeps,
-)
-from nora.agent.tools import build_tool_specs
+from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.agent.whereis import Circle
-from nora.app.audience import AudienceHistory
 from nora.domain.api import Page, Read, ReadOutcome
 from nora.domain.api import Scope as ReadScope
 from nora.domain.api import ScopeKind as ReadScopeKind
-from nora.domain.lineage import PORTAL
+from nora.domain.clearance import Clearance
+from nora.domain.lineage import PRESENCE, LineageEntry, message
 from nora.domain.managed import room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.models import PersonRef
@@ -39,24 +31,28 @@ from nora.location.adapters.tools.geo import _make__place_by_coordinate
 from nora.location.adapters.tools.own_chat import in_own_chat
 from nora.location.app.map_reads import MapReads
 from nora.location.domain.positions import (
-    AdmittedPerson,
     CurrentPosition,
     PersonPosition,
     PlaceName,
 )
-from nora.memory import ActAuthority, CreateClaim, corpus_kept_from, corpus_kept_from_outside
+from nora.memory import (
+    ActAuthority,
+    CreateClaim,
+    before_the_model,
+    corpus_kept_from,
+    corpus_kept_from_outside,
+)
 from nora.memory import Scope as GraphScope
 from nora.memory.app.act_scope import act_event
 from nora.memory.wire import SqlPastDays
 from nora.obs.metrics import Metrics
-from nora.people import named_viewable_rooms
 from nora.testing.geo import FakeReverseGeocoder
-from nora.testing.managed import FakeIdentityRegistry
 from tests.integration.portal_world import GROUP, OTHER, PERSON
 from tests.integration.portal_world import UNIT as PORTAL_UNIT
 from tests.integration.test_portal_turn_writes import Acts, Web, _wake
 from tests.integration.test_portal_turn_writes import web as web
-from tests.web.past_days_world import NOW, ROOM, World, build_world, hour
+from tests.web.own_pages import Accounts, own_chat_tools, own_lineage
+from tests.web.past_days_world import NOW, ROOM, UNIT, World, build_world, hour
 
 pytestmark = pytest.mark.integration
 
@@ -72,7 +68,6 @@ async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
         made = await build_world(engine)
-        await made.record_audience()
         for one in ("alice", "bob", "carol"):
             await made.fixes(one, NOW - timedelta(minutes=4), NOW - timedelta(minutes=4), spot=HERE)
         yield made
@@ -90,17 +85,16 @@ def _tools(
     refresher: Any = None,
     made: list[MapReads] | None = None,
 ) -> dict[str, Callable[..., Any]]:
-    access = IdentityAccess(
-        bindings=world.bindings,
-        authority=world.authority,
-        topology=world.authority._topology,
-        registry=FakeIdentityRegistry(),
-    )
-
     async def current() -> Any:
         return dict(world.circles)
 
-    async def places(_viewer: str, _admitted: Any) -> list[Any]:
+    lineage = own_lineage(
+        world.bindings, world.authority, world.topology, circles=circles or current,
+        rooms=lambda: [(room, unit, True) for room, unit in world.loc_units.items()],
+        chats_in=UNIT)
+    access = lineage._access
+
+    async def places(_reach: Any) -> list[Any]:
         return [
             SimpleNamespace(
                 id="p", name="Harbour Library", lat=HERE[0], lng=HERE[1], radius_m=100.0
@@ -110,7 +104,6 @@ def _tools(
     reads = location_wire.map_reads(
         DaySources(
             episodes=SqlPastDays(world.engine),
-            audiences=AudienceHistory(world.engine),
             timezone="Asia/Hong_Kong",
             kept=timedelta(days=30),
             poll_gap_ms=900_000,
@@ -120,40 +113,15 @@ def _tools(
         store=store or world.presence,
         bindings=world.bindings,
         current_circles=circles or current,
-        named_rooms=partial(
-            named_viewable_rooms, topology=world.authority._topology, authority=world.authority
-        ),
-        location_unit=lambda p, room: world.loc_units.get((p, room)),
+        clearances=OwnPages(access, lineage).of_the_chat,
         grounds=places,
         clock=lambda: NOW,
     )
     if made is not None:
         made.append(reads)
-    room = Room(platform=PORTAL, conversation_id=asker, roster_source=None, access=access)
-    specs = build_tool_specs(
-        deps=ToolDeps(
-            turn=TurnDeps(
-                store=None,
-                conversation_id=asker,
-                conversation_type="dm",
-                persons=access.persons_view(),
-                deliverer=None,
-                metrics=Metrics(),
-                room=room,
-            ),
-            collaborators=ToolCollaborators(
-                location=LocationDeps(
-                    presence_source=world.presence,
-                    presence_circles=(EVERYBODY,),
-                    map_reads=reads if mapped else None,
-                    refresher=refresher,
-                    mobility=SimpleNamespace(),
-                ),
-                runtime=RuntimeDeps(content_checks=False, clock=lambda: NOW),
-            ),
-        ),
-    )
-    return {spec.name: spec.call for spec in specs}
+    return own_chat_tools(
+        lineage, asker, presence=world.presence, map_reads=reads if mapped else None,
+        circles=(EVERYBODY,), refresher=refresher, clock=lambda: NOW, unit=UNIT)
 
 
 @pytest.mark.parametrize("name", ["Alice", "Bob"])
@@ -192,17 +160,35 @@ async def test_yesterday_is_told_from_the_stays_and_trips_of_the_map(world: Worl
 
 
 async def _outsider(world: World) -> None:
-    """Dora shares the circle, and only an affiliate unit's room that Alice is not in."""
+    """Dora shares the circle, and with Alice a room of another unit alone."""
     await world.person("dora")
     await world.bindings.set_membership(person_id="dora", scope=Scope(
         ScopeKind.ROOM, room_scope_id(*ROOM)), member=False, source="authored")
-    await world.bindings.set_membership(person_id="dora", scope=Scope(
-        ScopeKind.ROOM, room_scope_id(*AFFILIATE)), member=True, source="authored")
+    await world.opened(AFFILIATE, "dora", "alice")
+    world.topology.units.add("affiliate")
     world.loc_units[AFFILIATE] = "affiliate"
     world.circles["c1"] |= {"dora"}
     await world.shares("dora")
     await world.fixes("dora", NOW - timedelta(minutes=4), NOW - timedelta(minutes=4), spot=HERE)
     await world.stay("dora", hour(1), hour(9))
+
+
+async def test_nobody_is_called_unknown_there_while_nobody_can_say_who_shares(
+    world: World,
+) -> None:
+    """The circles were read, and could not be when who may be told of them was asked."""
+    asked = 0
+
+    async def fails_the_second_time() -> Any:
+        nonlocal asked
+        asked += 1
+        if asked == 2:
+            raise RuntimeError("no answer")
+        return dict(world.circles)
+
+    told = await _tools(world, circles=fails_the_second_time)["location_read"](person="Bob")
+    assert told["status"] == "unavailable"
+    assert asked == 2
 
 
 @pytest.mark.parametrize("ask", [
@@ -291,6 +277,29 @@ async def test_a_phone_is_asked_only_for_somebody_the_map_shows(world: World) ->
     assert asked == ["bob"]
 
 
+@pytest.mark.parametrize(("tool", "asked", "whose"), [
+    ("location_read", {"person": "Bob"}, {"bob"}),
+    ("location_read", {"person": "Dora"}, set()),
+    ("location_query", {"what": "day", "name": "me", "date": "2026-12-18"}, {"alice"}),
+    ("location_query", {"what": "day", "name": "Bob", "date": "2026-12-18"}, {"bob"}),
+    ("place_list", {}, {"alice"}),
+])
+async def test_what_is_told_there_rests_on_whose_whereabouts_it_is(
+    world: World, tool: str, asked: dict[str, Any], whose: set[str],
+) -> None:
+    await _outsider(world)
+    for one in ("alice", "bob"):
+        home = await world.place(one, kind="home", label="Home", saved_in="c1", saved_id=one)
+        await world.stay(one, hour(1), hour(9), place=home)
+    with act_event("fixture-pass", ActAuthority("unit", room="portal:alice")):
+        answer = await _tools(world)[tool](**asked)
+        seen = before_the_model()
+    assert answer["status"] == ("ok" if whose else "refused"), answer
+    assert seen is not None and not seen.untold
+    assert {entry for made_from in seen.records for entry in made_from.entries()} == {
+        message("portal:alice"), *(LineageEntry(PRESENCE, one) for one in whose)}
+
+
 async def test_a_place_told_there_is_kept_from_groups_and_outside_services(world: World) -> None:
     with act_event("fixture-pass", ActAuthority("unit")):
         await _tools(world)["location_read"](person="Bob")
@@ -300,10 +309,6 @@ async def test_a_place_told_there_is_kept_from_groups_and_outside_services(world
 
 class _OneMap:
     """A map with its viewer and one other on it, both at one place."""
-
-    async def snapshot_access(self, _viewer: str) -> dict[str, AdmittedPerson]:
-        return {one: AdmittedPerson(one, frozenset({"c1"}), frozenset({PORTAL_UNIT}),
-                                    frozenset({("signal", GROUP)})) for one in (PERSON, OTHER)}
 
     async def list_positions(self, _viewer: str) -> Read[Page[PersonPosition]]:
         now = datetime.now(UTC)
@@ -316,11 +321,25 @@ class _OneMap:
 
 
 async def test_what_was_told_there_reaches_no_group_through_reflection(web: Web) -> None:
+    async def shared() -> dict[str, frozenset[str]]:
+        return {"c1": frozenset({PERSON, OTHER})}
+
+    web.access._presence_accounts = Accounts(shared)
+    for who in (PERSON, OTHER):
+        await web.access._bindings.set_membership(
+            person_id=who, scope=Scope(ScopeKind.ROOM, room_scope_id("signal", GROUP)),
+            member=True, source="authored")
+    rooms = tuple(replace(room, location=room.primary_id == GROUP)
+                  for room in web.world.policy.conversations)
+    web.world.policy = replace(web.world.policy, conversations=rooms, _by_id={
+        (room.platform, room.primary_id): room for room in rooms})
+    web.lineage = LineagePolicy.from_policy(web.world.policy, access=web.access)
+    web.tools["lineage"] = web.lineage
     web.tools["map_reads"] = MapReads(_OneMap(), None, "Asia/Hong_Kong")
     model = Acts(("location_read", {"person": OTHER}))
     model.texts = ("Fixture, at the Harbour Library four minutes ago",)
     asked, (told,) = await web.say("Fixture where is the other one?", model)
-    assert (told["status"], told["place"]) == ("ok", "Harbour Library")
+    assert (told["status"], told.get("place")) == ("ok", "Harbour Library"), told
 
     kept = CreateClaim(
         id="claim:whereabouts", basis="inferred", reasoning="told", confidence="high",
@@ -374,8 +393,13 @@ async def test_ones_own_habits_are_asked_for_the_viewer_and_no_namesake(world: W
     async def viewer() -> PersonRef:
         return PersonRef("alice", "Alice")
 
+    async def clearance() -> Clearance:
+        return Clearance(frozenset(), frozenset(), unit=True, oneself="alice",
+                         located=(frozenset({"alice", "bob"}),))
+
     own = in_own_chat(
-        SimpleNamespace(metrics=Metrics(), _been_everyone=frozenset({"everyone", "大家"})),
+        SimpleNamespace(metrics=Metrics(), clearance=clearance,
+                        _been_everyone=frozenset({"everyone", "大家"})),
         SimpleNamespace(own_chat=True, read=read, viewer=viewer),
         dict.fromkeys(("location_read", "location_query", "routine_read"), habit))
     for word in (None, "me", "everyone"):

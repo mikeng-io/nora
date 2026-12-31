@@ -290,7 +290,7 @@ async def test_her_position_tools_ask_todays_access_in_a_persons_own_chat(
     managed: Managed,
 ) -> None:
     reads = managed.deps.engagement._tool_registry._deps.location.map_reads
-    assert await reads.admitted(HELD) == {}  # No room of theirs tells locations.
+    assert not (await reads.positions.reach(HELD)).circles  # No room of theirs tells locations.
     managed.ory.down = True
     with pytest.raises(Exception):  # noqa: B017 — unread is raised, never an empty map
-        await reads.admitted(HELD)
+        await reads.positions.reach(HELD)

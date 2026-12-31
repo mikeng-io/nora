@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import functools
 import importlib
 from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
+from nora.agent.own_pages import OwnClearances
 from nora.computer import computer_exports_blob_route, is_export_blob_key
 from nora.conversation import (
     CardPictureReads,
@@ -24,7 +24,7 @@ from nora.domain.computer_exports import ComputerExportStore
 from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.music import DoorMusic, music_blob_route
-from nora.people import AuthorityService, named_viewable_rooms
+from nora.people import AuthorityService
 from nora.web.v1 import BlobPayload, BlobRoute
 
 
@@ -57,7 +57,7 @@ def public_blobs(
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     blobs: CheckedBlobs | None = None,
-    exports: ComputerExportStore | None = None,
+    exports: ComputerExportStore | None = None, own_clearances: OwnClearances | None = None,
     music: DoorMusic | None = None,
     line_files: LineFileReads | None = None,
     card_pictures: CardPictureReads | None = None,
@@ -73,16 +73,15 @@ def public_blobs(
     if documents is None or document_readers is None or topology is None or authority is None:
         raise ValueError(
             "documents, document_readers, topology and authority must be provided together")
-    named_rooms = functools.partial(
-        named_viewable_rooms, topology=topology, authority=authority,
-    )
     route = documents_blob_route(
         store=documents, bindings=bindings, readers=document_readers, blobs=blobs,
     )
     others: list[tuple[Callable[[str], bool], BlobRoute]] = []
     if exports is not None:
+        if own_clearances is None:
+            raise ValueError("exports and own_clearances must be provided together")
         others.append((is_export_blob_key, computer_exports_blob_route(
-            store=exports, named_rooms=named_rooms, blobs=blobs)))
+            store=exports, clearances=own_clearances, blobs=blobs)))
     if line_files is not None:
         others.append((is_line_file_key, line_files_blob_route(line_files)))
     if card_pictures is not None:

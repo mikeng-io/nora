@@ -41,7 +41,6 @@ async def engine(clean_pg_url: str) -> AsyncIterator[Any]:
 
 async def _world(engine: Any, *, railway: bool = True) -> tuple[World, str]:
     world = await build_world(engine, rides=RideGuesser((_LINE,)) if railway else None)
-    await world.record_audience()
     trip = await world.trip("bob", hour(_HEARD[0][0]), hour(_HEARD[-1][0]), seen_by=())
     for at, spot in _HEARD:
         await world.fixes("bob", hour(at), hour(at), spot=spot)

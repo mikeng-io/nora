@@ -398,6 +398,12 @@ class PolicyRegistry:
             if space.unit == unit and space_address(platform, guild_id) in self._unlisted
         }
 
+    def unlisted_units(self) -> frozenset[str]:
+        """The units with a server that cannot be listed: their rooms are missing, not gone."""
+        self._read_directory()
+        return frozenset(space.unit for address, space in self._spaces.items()
+                         if space_address(*address) in self._unlisted)
+
     def room_unknown(self, platform: str, cid: str) -> bool:
         """Whether `cid` lies in a space whose rooms are not known now, without an entry of its
         own; what is remembered of it answers nothing."""

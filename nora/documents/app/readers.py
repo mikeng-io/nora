@@ -120,9 +120,12 @@ class ClearedReaders:
         chat = lineage.portal_room(person_id)
         units = sorted({room.unit for room in lineage.rooms} | (
             {chat.unit} if chat is not None else set()))
-        if any(map(self._rooms_missing, units)):
+        if lineage.unlisted_units():
             raise DocumentsUnreadError
-        return _together([await self._in_unit(person_id, unit) for unit in units])
+        held = [await self._in_unit(person_id, unit) for unit in units]
+        if lineage.unlisted_units():  # A listing may have run out meanwhile.
+            raise DocumentsUnreadError
+        return _together(held)
 
     async def _in_unit(self, person_id: str, unit: str) -> DocumentReader:
         target, cleared = await self._people.clearance_of(person_id, unit)
@@ -254,10 +257,6 @@ class ClearedReaders:
         if unread:
             raise DocumentsUnreadError
         return True
-
-    def _rooms_missing(self, unit: str) -> bool:
-        """Whether a server of the unit cannot be listed now: its rooms are missing, not gone."""
-        return any(room.endswith("/") for room in self._people.lineage.unsettled(unit))
 
     def _ids(self, asked_as: str, person: str, target: RenderRoom) -> frozenset[str]:
         """Every id one person had, for what was asked for under it."""

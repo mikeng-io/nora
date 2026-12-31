@@ -44,7 +44,6 @@ async def engine(clean_pg_url: str) -> AsyncIterator[Any]:
 @pytest.fixture
 async def world(engine: Any) -> World:
     made = await build_world(engine)
-    await made.record_audience()
     return made
 
 
@@ -124,16 +123,68 @@ async def test_a_circle_left_since_hides_the_day(aiohttp_client: Any, world: Wor
     assert (outcome, payload and payload["items"]) == ("ok", [])
 
 
-async def test_a_day_ends_where_the_circle_of_that_time_ended(
+OTHER = ("signal", "room-two")
+
+
+async def _seen(aiohttp_client: Any, world: World) -> set[str]:
+    _, payload = await _ask(aiohttp_client, world)
+    return {who for who, *_ in _spans(payload)}
+
+
+async def test_the_people_of_today_see_the_day_and_whoever_left_does_not(
     aiohttp_client: Any, world: World,
 ) -> None:
-    """Shared again now, but not from three to six then: that part is not shown."""
-    await world.record_circles(hour(3), {"c1": ["alice", "carol"]})
-    await world.record_circles(hour(6), {"c1": ["alice", "bob", "carol"]})
-    await world.stay("bob", hour(2), hour(8))
+    """Where somebody was counts as said in the group: whoever joins it hears of that too, and
+    Alice, who shares nothing, hears of whoever does."""
+    world.circles["c1"] = frozenset({"bob", "carol"})
+    await world.opened(OTHER, "alice", location=False)
+    await world.stay("bob", hour(2), hour(4))
+    await world.may_view("bob", "carol")
+    assert await _seen(aiohttp_client, world) == set()
+    await world.may_view("alice", "bob", "carol")
+    assert await _seen(aiohttp_client, world) == {"bob"}
+    await world.may_view("bob", "carol")
+    assert await _seen(aiohttp_client, world) == set()
+
+
+async def test_who_only_may_look_at_a_group_says_nothing_there(
+    aiohttp_client: Any, world: World,
+) -> None:
+    await world.stay("bob", hour(2), hour(4))
+    await world.bindings.set_membership(
+        person_id="bob", scope=ROOM_SCOPE, member=False, source="authored")
+    assert await _seen(aiohttp_client, world) == set()
+
+
+async def test_ones_own_days_are_always_ones_own_to_see(aiohttp_client: Any, world: World) -> None:
+    """Though location is on in no group, and they share it with nobody now."""
+    await world.stay("alice", hour(2), hour(4))
+    await world.stay("bob", hour(2), hour(4))
+    world.loc_units.pop(ROOM)
+    assert await _seen(aiohttp_client, world) == {"alice"}
+    await world.shares("alice", WireState.SHARING_OFF, at=NOW)
     _, payload = await _ask(aiohttp_client, world)
-    assert _spans(payload) == [("bob", hour(6), hour(8)), ("bob", hour(2), hour(3))]
+    assert _spans(payload) == [("alice", hour(2), hour(4))]
     assert payload is not None and payload["complete"] is True
+
+
+async def test_two_people_were_together_only_for_whom_one_group_has_heard_of_both(
+    aiohttp_client: Any, world: World,
+) -> None:
+    for who in ("alice", "bob", "carol"):
+        await world.stay(who, hour(2), hour(4))
+    await world.may_view("alice", "bob")
+    await world.opened(OTHER, "alice", "carol")
+    assert await _seen(aiohttp_client, world) == {"alice", "bob", "carol"}
+    _, payload = await _ask(aiohttp_client, world, "times-together")
+    assert payload is not None
+    assert sorted([p["id"] for p in i["people"]] for i in payload["items"]) == [
+        ["alice", "bob"], ["alice", "carol"]]
+    await world.may_view("alice", "bob", "carol")
+    _, payload = await _ask(aiohttp_client, world, "times-together")
+    assert payload is not None
+    assert [[p["id"] for p in i["people"]] for i in payload["items"]] == [
+        ["alice", "bob", "carol"]]
 
 
 async def test_somebody_who_stopped_sharing_is_on_no_day(
@@ -159,71 +210,6 @@ async def test_somebody_of_whom_sharing_cannot_be_told_is_unread_not_absent(
     _, payload = await _ask(aiohttp_client, world)
     assert [who for who, *_ in _spans(payload)] == ["carol"]
     assert payload is not None and payload["complete"] is False
-
-
-@pytest.mark.parametrize("lost", ["membership", "location", "view"])
-async def test_a_room_lost_now_hides_the_day(
-    aiohttp_client: Any, world: World, lost: str,
-) -> None:
-    await world.stay("bob", hour(2), hour(4))
-    if lost == "membership":
-        await world.bindings.set_membership(
-            person_id="bob", scope=ROOM_SCOPE, member=False, source="authored")
-    elif lost == "location":
-        world.loc_units.pop(ROOM)
-    else:
-        standing = await world.statements.all_statements()
-        await world.statements.change(release=standing, operation_id="op-lost")
-        await world.authority.publish()
-    outcome, payload = await _ask(aiohttp_client, world)
-    assert (outcome, payload and payload["items"]) == ("ok", [])
-
-
-@pytest.mark.parametrize("then", ["location_off", "bob_not_in_room", "alice_not_in_room"])
-async def test_a_room_that_did_not_admit_them_then_hides_the_day(
-    aiohttp_client: Any, world: World, then: str,
-) -> None:
-    if then == "location_off":
-        await world.record_policy(BEGAN + timedelta(hours=1), location=False)
-        await world.record_policy(hour(30))
-    else:
-        there = ("alice", "carol") if then == "bob_not_in_room" else ("bob", "carol")
-        await world.record_roster(BEGAN + timedelta(hours=1), *there)
-        await world.record_roster(hour(30), "alice", "bob", "carol")
-    await world.stay("bob", hour(2), hour(4))
-    trip = await world.trip("bob", hour(5), hour(5.5))
-    outcome, payload = await _ask(aiohttp_client, world, person="bob")
-    assert (outcome, payload and payload["items"]) == ("ok", [])
-    client = await aiohttp_client(world.app())
-    assert (await _get(client, f"trips/{trip}"))[1]["outcome"] == "nothing_found"
-
-
-async def test_a_day_before_the_audience_was_recorded_is_unavailable(
-    aiohttp_client: Any, engine: Any,
-) -> None:
-    world = await build_world(engine)
-    await world.record_audience(hour(24))
-    await world.stay("bob", hour(2), hour(4))
-    trip = await world.trip("bob", hour(5), hour(5.5))
-    for path in ("stays", "trips", "times-together"):
-        assert await _ask(aiohttp_client, world, path) == ("unavailable", None)
-    client = await aiohttp_client(world.app())
-    status, body = await _get(client, f"trips/{trip}")
-    assert (status, body["outcome"]) == (503, "unavailable")
-
-
-async def test_an_unreadable_part_is_left_out_and_said(
-    aiohttp_client: Any, world: World,
-) -> None:
-    await world.record_roster(hour(3), available=False)
-    await world.record_roster(hour(5), "alice", "bob", "carol")
-    await world.stay("bob", hour(2), hour(8))
-    _, payload = await _ask(aiohttp_client, world)
-    # The roster of two hours is missing, and nothing says that anybody left: one stay.
-    assert _spans(payload) == [("bob", hour(2), hour(8))]
-    assert payload is not None and payload["complete"] is False
-    await world.record_circles(hour(6), None)
-    assert (await _ask(aiohttp_client, world, since=hour(6).isoformat()))[0] == "unavailable"
 
 
 async def test_an_invisible_person_an_unknown_one_and_an_empty_day_answer_the_same(
@@ -272,11 +258,11 @@ async def test_time_together_names_only_who_is_there_the_whole_time(
         (["alice", "carol"], "18:00", "19:00"), (["alice", "bob"], "02:00", "03:00")]
 
 
-async def test_time_together_ends_for_somebody_where_the_audience_did(
+async def test_time_together_ends_for_somebody_where_they_paused(
     aiohttp_client: Any, world: World,
 ) -> None:
-    await world.record_circles(hour(3), {"c1": ["alice", "bob"]})
-    await world.record_circles(hour(30), {"c1": ["alice", "bob", "carol"]})
+    await world.shares("carol", WireState.SHARING_OFF, at=hour(3))
+    await world.shares("carol", WireState.LIVE, at=hour(30))
     for who in ("alice", "bob", "carol"):
         await world.stay(who, hour(1), hour(12))
     _, payload = await _ask(aiohttp_client, world, "times-together")
@@ -367,8 +353,7 @@ async def test_a_leg_after_a_long_gap_says_since_when_nobody_was_seen(
 
 
 @pytest.mark.parametrize("why", [
-    "paused", "paused_briefly", "left_the_circle", "location_off", "not_in_the_room",
-    "heard_elsewhere", "one_stray_position"])
+    "paused", "paused_briefly", "heard_elsewhere", "one_stray_position"])
 async def test_a_gap_is_told_alike_whatever_its_reason(
     aiohttp_client: Any, world: World, why: str,
 ) -> None:
@@ -388,15 +373,6 @@ async def test_a_gap_is_told_alike_whatever_its_reason(
             start, end = hour(4.3), hour(4.3) + timedelta(minutes=5)
         await world.shares("bob", WireState.SHARING_OFF, at=start)
         await world.shares("bob", WireState.LIVE, at=end)
-    elif why == "left_the_circle":
-        await world.record_circles(start, {"c1": ["alice", "carol"]})
-        await world.record_circles(end, {"c1": ["alice", "bob", "carol"]})
-    elif why == "location_off":
-        await world.record_policy(start, location=False)
-        await world.record_policy(end)
-    elif why == "not_in_the_room":
-        await world.record_roster(start, "alice", "carol")
-        await world.record_roster(end, "alice", "bob", "carol")
     else:
         await world.fixes("bob", hour(4.3), hour(4.3), spot=ROAD,
                           circle="c2" if why == "heard_elsewhere" else "c1")
@@ -458,22 +434,15 @@ async def test_a_pause_of_sharing_is_no_part_of_a_day(aiohttp_client: Any, world
 
 
 @pytest.mark.parametrize(("why", "until", "whole"), [
-    ("not_polled", 5.5, True), ("no_audience", 5.5, True), ("moved_house", 6.9, True),
-    ("not_polled", 7.5, False), ("not_known", 5.5, False), ("paused_too", 5.5, False),
-    ("refused_too", 5.5, False)])
+    ("not_polled", 5.5, True), ("not_polled", 6.9, True), ("not_polled", 7.5, False),
+    ("not_known", 5.5, False), ("paused_too", 5.5, False)])
 async def test_only_a_gap_of_our_own_records_leaves_a_stay_whole(
     aiohttp_client: Any, world: World, why: str, until: float, whole: bool,
 ) -> None:
     """Bob is at one place before and after: a gap of ours is said and parts nothing, and one in
     which he may not have shared, or that is too long, parts his stay."""
-    if why in ("not_polled", "moved_house", "paused_too"):
+    if why in ("not_polled", "paused_too"):
         await world.not_polled(hour(5), hour(until))
-    if why in ("no_audience", "moved_house", "refused_too"):
-        await world.record_circles(hour(5), None)
-        await world.record_circles(hour(until), {"c1": ["alice", "bob", "carol"]})
-    if why == "refused_too":
-        await world.record_policy(hour(5.1), location=False)
-        await world.record_policy(hour(5.2))
     if why in ("not_known", "paused_too"):
         state = WireState.UNAVAILABLE if why == "not_known" else WireState.SHARING_OFF
         await world.shares("bob", state, at=hour(5))
@@ -506,15 +475,6 @@ async def test_one_circle_that_cannot_be_read_now_leaves_the_day_incomplete(
     assert payload is not None and payload["complete"] is False
 
 
-async def test_a_viewer_who_joined_the_circle_later_sees_nothing_before(
-    aiohttp_client: Any, world: World,
-) -> None:
-    await world.record_circles(hour(-100), {"c1": ["bob", "carol"]})
-    await world.record_circles(hour(6), {"c1": ["alice", "bob", "carol"]})
-    await world.stay("bob", hour(2), hour(8))
-    assert _spans((await _ask(aiohttp_client, world))[1]) == [("bob", hour(6), hour(8))]
-
-
 @pytest.mark.parametrize("seen", ["middle", "beginning", "end"])
 async def test_a_trip_is_shown_to_a_circle_that_saw_both_its_ends(
     aiohttp_client: Any, world: World, seen: str,
@@ -531,7 +491,7 @@ async def test_a_trip_is_shown_to_a_circle_that_saw_both_its_ends(
 async def test_what_only_another_circle_saw_is_not_shown(
     aiohttp_client: Any, world: World,
 ) -> None:
-    """Bob shares two circles; the one Alice is in saw him until five only."""
+    """Of two circles that saw Bob, he shares only the one that saw him until five."""
     await world.stay("bob", hour(2), hour(8), seen_by=("c2",))
     await world.fixes("bob", hour(2), hour(5))
     await world.trip("bob", hour(9), hour(10), seen_by=("c2",))
@@ -541,6 +501,11 @@ async def test_what_only_another_circle_saw_is_not_shown(
     await world.fixes("bob", hour(7), hour(8))
     assert _spans((await _ask(aiohttp_client, world))[1]) == [
         ("bob", hour(7), hour(8)), ("bob", hour(2), hour(5))]
+    # What he shares with anybody is told in the group, whether or not Alice is of that circle.
+    world.circles["c2"] = frozenset({"bob"})
+    await world.shares("bob", circle="c2")
+    await world.polled(BEGAN, NOW, circle="c2")
+    assert ("bob", hour(2), hour(8)) in _spans((await _ask(aiohttp_client, world))[1])
 
 
 @pytest.mark.parametrize("fault", [
@@ -551,7 +516,6 @@ async def test_an_unread_day_is_never_told_as_an_empty_one(
     """Unavailable where nothing of it could be told, and otherwise said to be incomplete."""
     clock = (lambda: NOW + timedelta(days=40)) if fault == "too_old" else (lambda: NOW)
     world = await build_world(engine, clock=clock)
-    await world.record_audience()
     assert (await _ask(aiohttp_client, world, person="bob"))[0] == (
         "unavailable" if fault == "too_old" else "ok")  # the control: read, and empty
     changes = {
@@ -604,7 +568,6 @@ async def test_a_failed_read_is_unavailable_and_logs_nobody(
             raise RuntimeError(f"bob at {SPOT}")
 
     world = await build_world(engine, episodes=_Broken(engine))
-    await world.record_audience()
     assert await _ask(aiohttp_client, world) == ("unavailable", None)
     assert "bob" not in caplog.text and str(SPOT) not in caplog.text
 
@@ -623,7 +586,6 @@ async def test_access_lost_while_reading_releases_nothing(
             return found
 
     world = await build_world(engine, episodes=_Leaving(engine))
-    await world.record_audience()
     await world.stay("bob", hour(2), hour(4))
     assert await _ask(aiohttp_client, world) == ("unavailable", None)
 
@@ -661,7 +623,6 @@ async def test_one_day_takes_as_many_statements_for_forty_stays_as_for_one(
         await world.trip("bob", hour(n / 2 + 0.3), hour(n / 2 + 0.4))
 
     await half_hour(0)
-    await ask("stays")  # reads what the recorded audience says, once
     one = [await ask(path) for path in ("stays", "trips")]
     for n in range(1, 40):
         await half_hour(n)

@@ -13,12 +13,12 @@ import nora.documents as documents_area
 import nora.location as location_area
 import nora.memory as memory_area
 import nora.people as people_area
-from nora.app.audience import AudienceHistory
+from nora.agent.own_pages import OwnClearances, OwnPages
 from nora.conversation import about_names, about_reader
 from nora.domain.asked_about import AboutNames, AboutReads
 from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
-from nora.people import AuthorityService, named_viewable_rooms, viewer_scopes
+from nora.people import AuthorityService, viewer_scopes
 
 
 def door_names(
@@ -70,7 +70,7 @@ def turn_reads(
         people_area.wire.door_people(engine, managed, room_label=lambda _platform, _key: "").reach,
         primary_unit=primary_unit, screen=screen)
     places = location_area.wire.asked_about(
-        _places(cfg, metrics, engine, access, managed, policy),
+        _places(cfg, metrics, engine, access, managed, policy, OwnPages(access, lineage)),
         primary_unit=primary_unit, screen=screen)
     owners: dict[Any, Any] = {
         "thread": rows, "row": rows, "document": papers, "person": people, "place": places}
@@ -78,33 +78,36 @@ def turn_reads(
                       about_names({kind: owner.names for kind, owner in owners.items()}))
 
 
-def _places(cfg: Any, metrics: Any, engine: Any, access: Any, managed: Any, policy: Any) -> Any:
+def _places(
+    cfg: Any, metrics: Any, engine: Any, access: Any, managed: Any, policy: Any,
+    clearances: OwnClearances,
+) -> Any:
     """The saved places a person's map shows them."""
     location = location_area.wire
     return location.door_places(
         engine, positions=location.positions_store(cfg, engine, metrics, access),
         member_units=access.member_units, bindings=managed.bindings,
-        current_circles=access.current_circles, named_rooms=functools.partial(
-            named_viewable_rooms, topology=managed.topology, authority=managed.authority),
+        current_circles=access.current_circles, clearances=clearances,
         location_unit=policy.location_unit,
     ).reads
 
 
 def map_reads(
-    *, cfg: Any, metrics: Any, engine: Any, access: Any, managed: Any, policy: Any,
+    *, cfg: Any, metrics: Any, engine: Any, lineage: Any, managed: Any, policy: Any,
 ) -> Any:
     """What her position tools read in a person's own web chat; None without managed identity."""
     if managed is None:
         return None
+    access = lineage._access
+    clearances = OwnPages(access, lineage).of_the_chat
     location, memory = location_area.wire, memory_area.wire
     return location.map_reads(
-        location.past_days(cfg, memory.SqlPastDays(engine), AudienceHistory(engine)),
+        location.past_days(cfg, memory.SqlPastDays(engine)),
         store=location.positions_store(cfg, engine, metrics, access),
         bindings=managed.bindings, current_circles=access.current_circles,
-        named_rooms=functools.partial(
-            named_viewable_rooms, topology=managed.topology, authority=managed.authority),
-        location_unit=policy.location_unit,
-        grounds=_places(cfg, metrics, engine, access, managed, policy).grounds)
+        clearances=clearances,
+        grounds=_places(
+            cfg, metrics, engine, access, managed, policy, clearances).grounds)
 
 
 def _owners(

@@ -96,6 +96,9 @@ class World:
     async def member_units(self, person: str) -> tuple[str, ...]:
         return tuple(sorted(self.members.get(person, set())))
 
+    async def opens(self, person: str, unit: str) -> bool:
+        return unit in self.members.get(person, set())
+
     def store(self) -> SqlMusicStore:
         engine = serve_every_unit(create_sql_engine(self.url))
         self.engines.append(engine)
@@ -105,7 +108,7 @@ class World:
         from nora.web.v1 import build_door
 
         store = store or self.store()
-        reads = MusicReads(store=store, member_units=self.member_units, names=_names,
+        reads = MusicReads(store=store, opens=self.opens, names=_names,
                            source=self.source, blobs=self.blobs)
         lists, songs = music_routes(reads)
         operations = MusicOperations(store=store, member_units=self.member_units)

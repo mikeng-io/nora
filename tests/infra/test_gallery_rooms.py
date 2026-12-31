@@ -19,6 +19,8 @@ from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.api import ContractName, decode_cursor, encode_cursor
 from nora.domain.asker import asker_is_there
 from nora.domain.changes import Change, ChangeKind, media_lost
+from nora.domain.lineage import ROW, Lineage
+from nora.domain.lineage import message as from_room
 from nora.domain.media import MediaBlob
 from nora.infra.sql.changes import publish
 from nora.infra.sql.schema import MESSAGES
@@ -190,6 +192,20 @@ async def test_a_direct_rooms_picture_is_its_holders_alone(world: RoomsWorld) ->
             body="unsayable words"))
     payload = (await world.list())["payload"]
     assert (payload["items"], payload["complete"]) == ([], False)
+    await _nowhere(world, keys)
+
+
+async def test_a_picture_whose_line_rests_on_a_closed_room_gets_what_was_never_sent(
+    world: RoomsWorld,
+) -> None:
+    said = await world.send()
+    await world.copies()
+    keys = await _keys(world)
+    rests = Lineage.of({ROW: (from_room(":".join(ROOM)), from_room("signal:not-theirs"))})
+    async with world.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == said).values(
+            lineage=rests.to_json()))
+    assert await world.items() == []
     await _nowhere(world, keys)
 
 

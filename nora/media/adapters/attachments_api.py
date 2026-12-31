@@ -27,8 +27,8 @@ ItemT = TypeVar("ItemT")
 _ID_MAX_LENGTH = 128
 
 ATTACHMENTS_DESCRIPTION = (
-    "The files people sent in the rooms of a unit that the caller may view now, and in the "
-    "caller's own direct rooms there, newest first by when each was sent. Pictures and videos are "
+    "The files people sent in the rooms of a unit that the caller is in now, and in the "
+    "caller's own web chat, newest first by when each was sent. Pictures and videos are "
     "not among them, nor are the files of a message with a timer or that opens a single time, nor "
     "one its sender took off again. A page may hold fewer than `limit` and still have a cursor. "
     "With `room`, only that room's; one the caller may not view answers like one that does not "

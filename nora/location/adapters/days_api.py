@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nora.agent.own_pages import OwnClearances
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -32,8 +33,6 @@ from nora.location.app.days import DaySources, PastDayReads
 from nora.location.app.positions import (
     CurrentCircles,
     Grounds,
-    LocationUnit,
-    NamedRooms,
     PositionReads,
 )
 from nora.location.domain.days import (
@@ -161,9 +160,8 @@ def map_routes(
     past_days: DaySources | None,
     store: PresencePositionsStore,
     bindings: BindingStore,
-    named_rooms: NamedRooms,
+    clearances: OwnClearances,
     current_circles: CurrentCircles,
-    location_unit: LocationUnit,
     grounds: Grounds | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> tuple[CollectionRoute[Any], ...]:
@@ -171,14 +169,14 @@ def map_routes(
     in `grounds`, and past days too, with the stay each position is in, where `past_days` can be
     read."""
     shared: dict[str, Any] = {
-        "store": store, "bindings": bindings, "named_rooms": named_rooms,
-        "current_circles": current_circles, "location_unit": location_unit, "clock": clock,
+        "store": store, "bindings": bindings, "clearances": clearances,
+        "current_circles": current_circles, "clock": clock,
     }
     if past_days is None:
         return (positions_route(**shared, grounds=grounds),)
     sources = past_days
     reads = PastDayReads(
-        sources=sources, store=store, bindings=bindings, location_unit=location_unit, clock=clock,
+        sources=sources, store=store, bindings=bindings, clock=clock,
         positions=PositionReads(**shared))
 
     def at(ms: int) -> datetime:

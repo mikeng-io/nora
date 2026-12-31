@@ -85,19 +85,18 @@ opened by a link, so an answer of Nora's can open the map at what it says.
 
 ## Who sees whom
 
-- A person is on the map for a viewer who shares a location circle with them now, if one
-  room meets all of this: both belong to it, location is enabled there, and the viewer
-  is allowed [`view`](../identity/access.md) on it now. Being in the room is not enough.
-  It is checked on every read, immediately before a position is released, and again for
-  an open map whenever access, the roster or sharing changes.
-- A past day is read through the audience [recorded for that time](../presence/README.md#using-presence)
-  as well as the one now, in a room that admits both people at both times. Where no audience
-  was recorded, the day is unavailable.
+- [Clearance](../system/read-path.md#four-clearances) decides it, as in the viewer's private chat
+  with Nora: a person who shares where they are is on the map for whoever is in a group with
+  them where location is on. It is asked on every read, again immediately before a position is
+  released, and for an open map whenever access, the roster or sharing changes.
+- A past day follows the people of now too: whoever joined the group since sees it, and whoever
+  left does not.
+- Where the viewer is and was themselves is always theirs to see.
 - Someone not sharing is listed as not sharing, without a last position. Someone
   who stops sharing leaves the open map at once, with their route: losing access is
   [itself a change](../api/conventions.md#live-changes), and it clears before the next read.
-- Being together is shown only among people the viewer may see. That someone else was
-  there is not said.
+- Being together is shown only among people the viewer may see, all of whom one of the viewer's
+  groups with location on holds. That someone else was there is not said.
 - A coordinate reaches a signed-in viewer's own client, through the
   [map read](../location/README.md#the-map-read): the current position, the point
   of a stay, the line of a trip and the point of a saved place. The portal keeps it only while
@@ -108,8 +107,9 @@ opened by a link, so an answer of Nora's can open the map at what it says.
   anyone is or who is looking.
   What was read of it stays on the device, so that it is there at once the next time, and goes when
   somebody signs out, since it shows where they looked.
-- A place somebody saved is shown to everybody in its unit. One the provider holds, and
-  whose home it is, is shown to the people of its circle. Neither is shown to anybody else.
+- A place somebody saved is shown to everybody in its unit. One the provider holds is shown to the
+  people of its circle and to whoever is in a group of the unit where location is on. Whose home it
+  is [is told to fewer](../location/README.md#place-resolution). None of it is shown to anybody else.
   What an event says of a place outside the viewer's reach is its name alone, as
   [its thread](threads.md#who-sees-a-thread) does.
 

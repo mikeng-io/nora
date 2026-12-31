@@ -37,6 +37,7 @@ def managed_rooms(world: RoomsWorld) -> Any:
     access._topology.rooms.update(
         {room_scope_id("signal", f"room-{unit}"): unit for unit in (FRIENDS, FAMILY)})
     access._topology.units.update({FRIENDS, FAMILY})
+    access._topology.primary_unit = FRIENDS
     access._authority = AuthorityService(
         world.bindings, FakeStatementRecord(), FakeGrantStore(), access._topology)
     access.names_in_rooms = world.world.access.names_in_rooms = True
@@ -122,7 +123,7 @@ async def test_a_look_that_failed_is_not_nobody(world: RoomsWorld) -> None:
 
 
 @pytest.mark.parametrize("action", [Action.VIEW, Action.SPEAK])
-async def test_a_room_that_was_opened_to_anyone_shows_no_names_any_more(
+async def test_the_picture_of_a_room_that_was_opened_to_anyone_is_on_no_page_any_more(
     world: RoomsWorld, action: Action,
 ) -> None:
     key = await _sent(world, "bea")
@@ -132,7 +133,8 @@ async def test_a_room_that_was_opened_to_anyone_shows_no_names_any_more(
     address = await topology.address_of(Scope(ScopeKind.ROOM, room_scope_id(*ROOM)))
     await world.access._authority._grants.rebuild(
         await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
-    assert await _told(world, key) == ([], False, [], False)
+    assert (await world.one(key))["outcome"] == "nothing_found"
+    assert (await world.marks(key))["outcome"] == "nothing_found"
 
 
 async def test_not_me_takes_the_name_off_a_rooms_picture_and_tells_the_room(

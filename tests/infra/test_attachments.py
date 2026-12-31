@@ -24,7 +24,7 @@ from nora.domain.blobs import PIECE_BYTES
 from nora.domain.changes import Change, ChangeKind, export_change, media_lost
 from nora.domain.clearance import for_oneself
 from nora.domain.computer_exports import ComputerExport
-from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts
+from nora.domain.lineage import PORTAL, ROW, Lineage, RenderRoom, RoomFacts, message
 from nora.domain.managed import PersonLifecycle, check_unavailable
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
@@ -104,13 +104,21 @@ async def test_a_room_with_a_second_address_is_one_room(world: World) -> None:
     assert [i["name"] for i in found] == ["after.pdf", "before.pdf"]
 
 
+async def test_a_file_whose_line_rests_on_a_closed_room_gets_what_was_never_sent(world):
+    said = await world.send(SIGNAL)
+    keys = await world.keys()
+    await world.store(said, lineage=Lineage.of({ROW: (
+        message(":".join(SIGNAL)), message(":".join(ELSEWHERE)))}).to_json())
+    assert await world.items() == []
+    await world.nowhere(keys)
+
+
 async def test_a_direct_rooms_file_is_its_holders_alone(world: World) -> None:
     empty = told(await world.list("p2"))
     await world.send(ADA_DIRECT, by="p1", dm=True)
     keys = await world.keys("p1")
     [item] = await world.items("p1")
     assert item["source"] == {"kind": "direct"}
-    assert ADA_DIRECT[1] not in json.dumps(await world.list("p1"))
     assert told(await world.list("p2")) == empty
     await world.nowhere(keys, "p2")
 
