@@ -10,7 +10,8 @@ from __future__ import annotations
 import io
 import re
 import shutil
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
@@ -25,6 +26,8 @@ from nora.config import (
     TracingConfig,
 )
 from nora.config import load as _load_config
+from nora.domain.clearance import Clearance, for_room
+from nora.domain.lineage import LiveRoom, RenderRoom, RoomFacts
 from nora.policy import Conversation, Policy
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +51,33 @@ def room_lineage(
     policy = Policy(rooms, _by_id={(platform, r.primary_id): r for r in rooms}, _primary=unit)
     return LineagePolicy.from_policy(
         policy, circles=circles, access=IdentityAccess.for_files(persons, policy))
+
+
+def room_clearance(
+    here: str, people: Mapping[str, Iterable[str]] | None = None, *,
+    present: Iterable[str] | None = None, unknown: int = 0, asked: bool = True,
+) -> Clearance:
+    """What the rooms of one unit let whoever is in `here` know. `people` are those of each Signal
+    group, `present` who is there now, `unknown` how many there are nobody Nora knows; not `asked`,
+    nobody could tell."""
+    named = {room: frozenset(who) for room, who in (people or {here: {"anna"}}).items()}
+    rooms = {room: RoomFacts("signal", frozenset({room}), "unit", who, primary_id=room)
+             for room, who in named.items()}
+    live = LiveRoom(frozenset(named[here] if present is None else present), unknown,
+                    available=asked)
+    return for_room(RenderRoom(rooms[here], tuple(rooms.values()), live=live, links=()))
+
+
+def only_room(key: str, unit: str) -> dict[str, Any]:
+    """What the computer block of a Signal group is read with, where it is the unit's only one."""
+    return {"platform": "signal", "conversation_id": key, "unit": unit,
+            "clearance": room_clearance(key)}
+
+
+def used_by(tabs: Any, *rooms: str) -> None:
+    """Every tab of an in-memory store as the queue records it when `rooms` used it."""
+    for tab in list(tabs.rows.values()):
+        tabs.rows[tab.id] = replace(tab, detail={**tab.detail, "rooms": list(rooms)})
 
 
 def _with(obj: Any, path: str, value: Any) -> Any:

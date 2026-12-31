@@ -58,6 +58,7 @@ from nora.testing import (
     FakeScopeEndpoints,
     FakeStreamRedis,
 )
+from tests.builders import only_room, used_by
 
 NOW = datetime(2026, 2, 1, 12, 0, tzinfo=UTC)
 SCOPE = "a1b2c3d4e5f6a7b8"
@@ -436,6 +437,7 @@ async def test_idle_expiry_sweeps_and_context_reports_it(monkeypatch) -> None:
     for row in list(rig.tabs.rows.values()):
         rig.tabs.rows[row.id] = replace(
             row, last_activity_at=NOW - timedelta(minutes=11))
+    used_by(rig.tabs, "signal:room-a")
     expired = await rig.manager.sweep(now=NOW)
     assert expired == 1
     assert all(r.status == "expired" for r in rig.tabs.rows.values())
@@ -450,15 +452,13 @@ async def test_idle_expiry_sweeps_and_context_reports_it(monkeypatch) -> None:
         actor="tag", requester_person_id="p1", platform="signal",
         conversation_id="room-a", conversation_type="group", tag_id="",
         scope=UNIT_SCOPE, tool="web_browse", path="direct",
-        trace_id="", span_id="", status="ok",
-        result={"note": "browse ended"}))
+        trace_id="", span_id="", status="ok", result={"note": "browse ended"}))
     tasks = FakeComputerTaskStore()
     reader = ComputerContextReader(
-        sessions=sessions, events=events, runtime=rig.runtime,
-        caps=ComputerContextCaps(), clock=clock(), metrics=None,
-        unit_for=lambda platform, cid: "unit-x",
-        tasks=tasks, tabs=rig.tabs, browser_idle_after=timedelta(minutes=10))
-    view = await reader.read(platform="signal", conversation_id="room-a")
+        sessions=sessions, events=events, runtime=rig.runtime, caps=ComputerContextCaps(),
+        clock=clock(), metrics=None, unit_for=lambda platform, cid: "unit-x",
+        room_tasks=tasks, tasks=tasks, tabs=rig.tabs, browser_idle_after=timedelta(minutes=10))
+    view = await reader.read(**only_room("room-a", "unit-x"))
     assert view is not None and view.tabs
     block = render_computer(view)
     assert block is not None and "expired" in _body_text(block.body)
@@ -709,8 +709,8 @@ async def test_context_renders_full_opaque_handles(monkeypatch) -> None:
         sessions=sessions, events=events, runtime=rig.runtime,
         caps=ComputerContextCaps(), clock=clock(), metrics=None,
         unit_for=lambda platform, cid: "unit-x",
-        tasks=tasks, tabs=rig.tabs, browser_idle_after=timedelta(minutes=10))
-    view = await reader.read(platform="signal", conversation_id="room-a")
+        room_tasks=tasks, tasks=tasks, tabs=rig.tabs, browser_idle_after=timedelta(minutes=10))
+    view = await reader.read(**only_room("room-a", "unit-x"))
     assert view is not None and view.tasks
     assert view.tasks[0].task_id == str(row.id)  # the full UUID handle
     block = render_computer(view)
@@ -1014,8 +1014,7 @@ async def test_sweep_retries_a_failed_stop_until_the_browser_is_down(
     assert stops == [SCOPE, SCOPE]  # retried, not leaked
 
 
-async def test_context_stamps_instance_revision_and_the_reads_own_time(
-        monkeypatch) -> None:
+async def test_context_stamps_instance_revision_and_the_reads_own_time(monkeypatch) -> None:
     """Cache the machine facts and put the observation's own time beside the clock."""
     from tests.test_prefill import _ctx, _floor
 
@@ -1037,7 +1036,7 @@ async def test_context_stamps_instance_revision_and_the_reads_own_time(
         unit_for=lambda platform, cid: "unit-x", monotonic=lambda: tick[1],
         tasks=FakeComputerTaskStore(), tabs=rig.tabs,
         browser_idle_after=timedelta(minutes=10))
-    first = await reader.read(platform="signal", conversation_id="room-a")
+    first = await reader.read(**only_room("room-a", "unit-x"))
     assert first is not None and first.instance == "boot-1"
     assert first.revision == 1 and first.state_at == NOW
     body = render_computer(first)
@@ -1045,7 +1044,7 @@ async def test_context_stamps_instance_revision_and_the_reads_own_time(
     # A cache hit keeps the original read time alongside the new revision.
     tick[0] = NOW + timedelta(minutes=2)
     tick[1] = 10.0
-    second = await reader.read(platform="signal", conversation_id="room-a")
+    second = await reader.read(**only_room("room-a", "unit-x"))
     assert second.revision == 2 and second.state_at == NOW  # the read's own
     assert render_computer(second).render() == body.render()
     floor = _floor(_ctx(computer=second), now=tick[0])
@@ -1062,6 +1061,7 @@ async def test_context_marks_a_dead_instances_tab_expired(monkeypatch) -> None:
     _register(rig.runtime, scope=UNIT_SCOPE)
     async with rig.manager.acquire(UNIT_SCOPE, uuid.uuid4()):
         pass
+    used_by(rig.tabs, "signal:room-a")
     # The VM is recreated: a new instance answers; the row is un-swept.
     rig.runtime._instance = "boot-2"
     _register(rig.runtime, scope=UNIT_SCOPE, instance="boot-2")
@@ -1080,7 +1080,7 @@ async def test_context_marks_a_dead_instances_tab_expired(monkeypatch) -> None:
         unit_for=lambda platform, cid: "unit-x",
         tasks=FakeComputerTaskStore(), tabs=rig.tabs,
         browser_idle_after=timedelta(minutes=10))
-    view = await reader.read(platform="signal", conversation_id="room-a")
+    view = await reader.read(**only_room("room-a", "unit-x"))
     assert view is not None and view.tabs
     assert view.instance == "boot-2"
     assert all(t.status == "expired" for t in view.tabs)

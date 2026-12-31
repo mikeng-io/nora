@@ -9,7 +9,7 @@ import contextlib
 import hashlib
 import logging
 import uuid
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
@@ -26,6 +26,7 @@ from nora.domain.browser_tasks import (
     BrowserTabStore,
 )
 from nora.domain.computer import SandboxStatus
+from nora.domain.computer_rooms import task_rooms
 from nora.domain.computer_tasks import (
     QUEUED,
     ComputerTask,
@@ -90,6 +91,11 @@ class CapturedImage:
     captured_at: datetime
 
 
+def _joined(rooms: Sequence[str], more: Sequence[str]) -> list[str]:
+    """Both together; none where one of them is not known."""
+    return sorted({*rooms, *more}) if rooms and more else []
+
+
 class ScopeBrowserManager:
     def __init__(
         self, *, runtime: ScopedComputerdRuntime, tabs: BrowserTabStore,
@@ -147,6 +153,26 @@ class ScopeBrowserManager:
             raise TabUnavailable("the VM identity is unavailable")
         return {row.task_id for row in await self._open_rows(scope, binding.instance)
                 if str(row.detail.get("segment_id") or "") == str(segment_id)}
+
+    async def tab_rooms(self, scope: str, task_id: UUID) -> tuple[str, ...]:
+        """The rooms whose work was done in a task's tabs; none where it has no tab here, or one
+        that names no room."""
+        tabs = await self._tabs.for_task(scope, task_id)
+        if not all(tab.rooms for tab in tabs):
+            return ()
+        return tuple(sorted({room for tab in tabs for room in tab.rooms}))
+
+    async def _working_rooms(self) -> tuple[str, ...]:
+        """The rooms whose work holds the computer now; none where nothing says."""
+        segment = current_segment.get()
+        if segment is None or self._tasks is None:
+            return ()
+        try:
+            task = await self._tasks.get(segment)
+        except Exception as exc:
+            log.warning("browser owner lookup failed: %s", type(exc).__name__)
+            raise TabUnavailable("unavailable") from exc
+        return task_rooms(task.origin) if task is not None else ()
 
     def _note(self, scope: str, transition: str, subject: Any = None) -> None:
         """Log listener failures because instrumentation must not interrupt cleanup."""
@@ -211,6 +237,7 @@ class ScopeBrowserManager:
                             "segment_id": str(current_segment.get())
                             if current_segment.get() is not None else "",
                             "opener": opener,
+                            "rooms": list(parent.rooms),
                         },
                         last_url=str(orphan.get("url") or ""),
                         last_title=str(orphan.get("title") or "")))
@@ -284,6 +311,7 @@ class ScopeBrowserManager:
                 if len(rows) >= MAX_PAGE_TARGETS:
                     raise TabUnavailable("cap")
                 wanted = None
+            working = await self._working_rooms()
             self._active[scope] = task_id
             try:
                 async with open_browser_tab(
@@ -297,11 +325,15 @@ class ScopeBrowserManager:
                             id=uuid.uuid4(), scope=scope, task_id=task_id,
                             instance=binding.instance, target_id=page.target_id,
                             status=OPEN, created_at=now, last_activity_at=now,
-                            detail={"segment_id": str(current_segment.get())}
+                            detail={"segment_id": str(current_segment.get()),
+                                    "rooms": list(working)}
                             if current_segment.get() is not None else {}))
                     else:
                         tab = next(r for r in rows if r.target_id == page.target_id)
-                        await self._tabs.touch(tab.id, now=now, segment_id=current_segment.get())
+                        # Its page now shows the work of these rooms too.
+                        await self._tabs.touch(
+                            tab.id, now=now, segment_id=current_segment.get(),
+                            rooms=_joined(tab.rooms, working))
                         tab = (await self._tabs.get(tab.id)) or tab
                     cdp = page.cdp
                     # Reconcile on THIS connection, then watch target events

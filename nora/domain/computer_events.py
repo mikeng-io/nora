@@ -6,7 +6,7 @@ a start with no finish marks a crash or restart mid-call.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from typing import Any, Protocol, runtime_checkable
@@ -136,13 +136,16 @@ class ComputerEventStore(Protocol):
         ...
 
     async def for_scope(
-        self, *, scope: str, since: datetime, limit: int,
+        self, *, scopes: Collection[str], rooms: Collection[str], since: datetime, limit: int,
     ) -> list[ComputerEvent]:
-        """Recent audit rows for a bound unit workspace; origin stays unchanged."""
+        """The newest rows that `rooms` (`platform:conversation_id`) asked for on the computers
+        `scopes`; origin stays unchanged."""
         ...
 
-    async def for_session(self, *, session_id: UUID, limit: int) -> list[ComputerEvent]:
-        """The newest `limit` rows of one computer session, newest first:
+    async def for_session(
+        self, *, session_id: UUID, rooms: Collection[str], limit: int,
+    ) -> list[ComputerEvent]:
+        """The newest `limit` rows of one computer session that `rooms` asked for, newest first:
         what a session's progress is derived from (`derive_progress`)."""
         ...
 

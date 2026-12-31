@@ -8,21 +8,25 @@ import asyncio
 import logging
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID
 
+from nora.domain.clearance import Clearance
 from nora.domain.computer import SandboxStatus, StateResult, anything_running, computer_unit_scope
 from nora.domain.computer_context import (
     ComputerContextCaps,
     ComputerView,
     LinkLine,
+    RoomTasks,
     RunLine,
     SessionLine,
     TabLine,
     TaskLine,
 )
 from nora.domain.computer_events import ComputerEvent, ComputerEventStore
+from nora.domain.computer_rooms import OpenWork, open_work, row_rooms, task_rooms
 from nora.domain.computer_sessions import (
     COMMAND_CHARS,
     EXPIRED,
@@ -37,12 +41,22 @@ from nora.domain.ports import SandboxRuntime
 
 log = logging.getLogger("nora.computer.context")
 
-#: The room's recent message rows read for the gate and the recent runs.
+#: The recent audit rows read for the gate and the recent runs.
 EVENTS_READ = 200
-#: A room's sessions read (open and expired, newest first).
+#: The sessions read (open and expired, newest first).
 SESSIONS_READ = 20
 #: One session's rows read for its progress.
 SESSION_EVENTS_READ = 500
+
+
+@dataclass(frozen=True)
+class _Machine:
+    """The place's own computer as it was read, or why nothing of it is told."""
+
+    state: StateResult | None = None
+    read_at: datetime | None = None
+    #: It is also that of rooms which are closed here (`OpenWork.shares_with_closed_rooms`).
+    shared: bool = False
 
 
 class ComputerContextReader:
@@ -55,10 +69,10 @@ class ComputerContextReader:
         # `unit_for`, so a DM renders its own scope's block, never a group unit's.
         scope_for: Callable[[str, str, str], str] | None = None,
         monotonic: Callable[[], float] = time.monotonic,
-        # The scoped runtime's queue and tab stores ([computer.scoped]):
+        # The scoped runtime's queue, by room and by id, and tab stores ([computer.scoped]):
         # when wired, the block carries queued/running tasks and task-owned
         # tabs. `None` keeps the shared-VM block exactly as before.
-        tasks: Any = None, tabs: Any = None,
+        room_tasks: RoomTasks | None = None, tasks: Any = None, tabs: Any = None,
         browser_idle_after: timedelta | None = None,
     ) -> None:
         self._unit_for = unit_for
@@ -70,6 +84,7 @@ class ComputerContextReader:
         self._clock = clock
         self._metrics = metrics
         self._monotonic = monotonic
+        self._room_tasks = room_tasks
         self._tasks = tasks
         self._tabs = tabs
         self._browser_idle_after = browser_idle_after
@@ -77,8 +92,8 @@ class ComputerContextReader:
         # One process, rooms in the tens, entries overwritten per room:
         # bounded by the rooms that use it.
         self._cache: dict[str, tuple[float, StateResult, datetime]] = {}
-        #: scope -> observation number: how many blocks this scope's reads
-        #: have built — the block's revision mark.
+        #: room -> observation number: how many blocks were built for it, the block's revision
+        #: mark. Of the room, for a computer's own would count what other rooms do.
         self._revisions: dict[str, int] = {}
 
     def _inc(self, name: str, **labels: object) -> None:
@@ -110,10 +125,17 @@ class ComputerContextReader:
         so the next turn's block re-reads, not serves what it had."""
         self._cache.pop(scope, None)
 
-    async def read(self, *, platform: str, conversation_id: str,
-                   conversation_type: str = "group") -> ComputerView | None:
+    async def read(self, *, platform: str, conversation_id: str, clearance: Clearance | None,
+                   unit: str, conversation_type: str = "group") -> ComputerView | None:
+        """The work that `clearance` opens, of the place and of its `unit`; None where nobody
+        could tell who is there."""
+        work = open_work(
+            clearance, own=self._scope(platform, conversation_id, conversation_type),
+            unit=computer_unit_scope(unit) if unit else "")
+        if work is None or not work.scopes:
+            return None
         try:
-            return await self._read(platform, conversation_id, conversation_type)
+            return await self._read(f"{platform}:{conversation_id}", work)
         except Exception:
             log.exception("computer context read failed; rendering no block")
             self._inc("nora_errors_total", stage="computer_context", platform=platform)
@@ -130,50 +152,52 @@ class ComputerContextReader:
         unit = self._unit_for(platform, conversation_id) if self._unit_for else None
         return computer_unit_scope(unit) if unit else ""
 
-    async def _read(self, platform: str, conversation_id: str,
-                    conversation_type: str) -> ComputerView | None:
-        scope = self._scope(platform, conversation_id, conversation_type)
-        if not scope:
-            return None
+    async def _machine(self, work: OpenWork) -> _Machine:
+        if work.shares_with_closed_rooms or await self._sessions.used_beside(
+                scope=work.own, rooms=work.rooms):
+            return _Machine(shared=True)
+        got = await self._state(work.own)
+        return _Machine() if got is None else _Machine(*got)
+
+    async def _read(self, room: str, work: OpenWork) -> ComputerView | None:
+        within: dict[str, Any] = {"scopes": work.scopes, "rooms": work.rooms}
         now = self._clock()
         caps = self._caps
-        rows = await self._events.for_scope(
-            scope=scope, since=now - timedelta(days=caps.active_days), limit=EVENTS_READ,
-        )
-        used = any(r.actor != "sweeper" for r in rows)
+        rows = work.kept(await self._events.for_scope(
+            **within, since=now - timedelta(days=caps.active_days), limit=EVENTS_READ,
+        ), row_rooms, source="computer_events")
+        # Asking what was done is no work.
+        used = any(r.actor != "sweeper" and r.tool != "computer_session_list" for r in rows)
         task_rows: list[ComputerTask] = []
         tasks_unavailable = False
-        if self._tasks is not None:
+        if self._room_tasks is not None:
             try:
-                task_rows = await self._tasks.open_for_scope(scope, limit=8)
+                task_rows = work.kept(
+                    await self._room_tasks.open_in_rooms(**within, limit=8),
+                    lambda t: task_rooms(t.origin), source="computer_tasks")
             except Exception:
                 log.exception("computer tasks read failed")
                 task_rows = []
                 # A wired store that could not be read renders
                 # `unavailable`, never a guessed empty queue.
                 tasks_unavailable = True
-        # Exclude maintenance segments because browser sweeps do not represent the room's work.
-        task_rows = [t for t in task_rows if t.kind != "maintenance"]
-        sessions = await self._sessions.for_scope(
-            scope=scope, limit=SESSIONS_READ,
-        )
+        sessions = work.kept(await self._sessions.for_scope(**within, limit=SESSIONS_READ),
+                             row_rooms, source="computer_sessions")
         open_rows = [s for s in sessions if s.status != EXPIRED]
         lapsed_rows = [
             s for s in sessions
             if s.status == EXPIRED and s.expired_at is not None
             and now - s.expired_at <= caps.lapsed_visible
         ]
-        # A live queue row IS activity: a room with a running segment sees
-        # the block even before its first audit event lands.
+        # A live queue row IS activity, even before its first audit event lands.
         if not used and not task_rows and not open_rows and not lapsed_rows:
-            return None
-        got = await self._state(scope)
-        state, state_at = got if got is not None else (None, None)
-        machine_read = got is not None
+            return _perhaps_more(now, caps) if work.unread else None
+        machine = await self._machine(work)
+        state = machine.state
         tmux = state.tmux if state is not None else None
         processes = state.processes if state is not None else None
-        # A tmux job or ANY process the room's user owns (a `nohup … &` job
-        # has no tmux session). None: unknown, never «none running».
+        # A tmux job or ANY process on the computer (a `nohup … &` job has no tmux session).
+        # None: unknown, never «none running».
         running = anything_running(state) if state is not None else None
         cutoff = now - timedelta(days=caps.recent_file_days)
         files = tuple(f for f in state.files if f.mtime >= cutoff) if state is not None else ()
@@ -181,10 +205,12 @@ class ComputerContextReader:
         async def line(s: ComputerSession) -> SessionLine:
             shown = shown_status(s, now=now, idle_after=caps.idle_after,
                                  lapsed_visible=caps.lapsed_visible,
-                                 tmux_running=running if s.status != EXPIRED else False)
+                                 tmux_running=False if s.status == EXPIRED
+                                 else running if s.workspace_scope == work.own else None)
             try:
-                mine = await self._events.for_session(session_id=s.id,
-                                                      limit=SESSION_EVENTS_READ)
+                mine = work.kept(await self._events.for_session(
+                    session_id=s.id, rooms=work.rooms, limit=SESSION_EVENTS_READ,
+                ), row_rooms, source="computer_events")
                 progress = derive_progress(mine, capped=len(mine) >= SESSION_EVENTS_READ)
             except Exception:
                 log.exception("computer session progress read failed")
@@ -204,7 +230,7 @@ class ComputerContextReader:
         tasks: tuple[TaskLine, ...] | None = None
         tabs: tuple[TabLine, ...] | None = None
         tabs_unavailable = False
-        if self._tasks is not None and not tasks_unavailable:
+        if self._room_tasks is not None and not tasks_unavailable:
             try:
                 tasks = tuple(TaskLine(
                     # The FULL id: `task=` on web_browse/capture/cancel
@@ -217,16 +243,18 @@ class ComputerContextReader:
                 log.exception("computer tasks read failed")
                 tasks = None
                 tasks_unavailable = True
-        instance: str | None = None
+        instances: dict[str, str | None] = {}
         instance_read = getattr(self._runtime, "instance", None)
         if instance_read is not None:
-            try:
-                instance = await instance_read(scope)
-            except Exception:  # noqa: BLE001 - an unreadable identity is absent, never raised
-                instance = None
+            for scope in work.scopes:
+                try:
+                    instances[scope] = await instance_read(scope)
+                except Exception:  # noqa: BLE001 - an unreadable identity is absent, never raised
+                    instances[scope] = None
         if self._tabs is not None:
             try:
-                tab_rows = await self._tabs.for_scope(scope, limit=8)
+                tab_rows = work.kept(await self._tabs.for_rooms(**within, limit=8),
+                                     lambda t: t.rooms, source="browser_tasks")
                 idle = self._browser_idle_after
                 owners: dict[str, ComputerTask | None] = {}
                 if self._tasks is not None:
@@ -240,6 +268,7 @@ class ComputerContextReader:
                                 owners[key] = None
 
                 def _line(t: Any) -> TabLine:
+                    instance = instances.get(t.scope)
                     owner = owners.get(str(t.detail.get("segment_id") or ""))
                     why = str((t.detail or {}).get("close_reason") or "")
                     if (not why and instance is not None
@@ -274,7 +303,7 @@ class ComputerContextReader:
                 log.exception("browser tabs read failed")
                 tabs = None
                 tabs_unavailable = True
-        self._revisions[scope] = self._revisions.get(scope, 0) + 1
+        self._revisions[room] = self._revisions.get(room, 0) + 1
         return ComputerView(
             now=now, caps=caps, open_sessions=tuple(open_lines),
             lapsed_sessions=tuple(lapsed_lines),
@@ -284,14 +313,19 @@ class ComputerContextReader:
             tasks=tasks, tabs=tabs,
             tasks_unavailable=tasks_unavailable,
             tabs_unavailable=tabs_unavailable,
-            instance=instance, state_at=state_at,
-            revision=self._revisions[scope],
-            machine_read=machine_read,
+            instance=instances.get(work.own), state_at=machine.read_at,
+            revision=self._revisions[room],
+            machine_read=state is not None, machine_shared=machine.shared, unread=work.unread,
         )
 
 
+def _perhaps_more(now: datetime, caps: ComputerContextCaps) -> ComputerView:
+    """Nothing was found and not everything could be looked at."""
+    return ComputerView(now=now, caps=caps, tmux=(), processes=(), unread=True)
+
+
 def _runs(rows: list[ComputerEvent]) -> tuple[RunLine, ...]:
-    """The room's `computer_run` calls, newest first, from their two rows."""
+    """The `computer_run` calls among `rows`, newest first, from their two rows."""
     finished = {r.operation_id: r for r in rows if r.phase == "finished"}
     out: list[RunLine] = []
     for r in rows:  # newest first already

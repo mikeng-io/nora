@@ -15,14 +15,17 @@ import asyncio
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from uuid import uuid4
 
 import pytest
 import sqlalchemy as sa
 
 from nora.domain.computer_sessions import ComputerSessionStore
+from nora.domain.computer_tasks import ComputerTask
 from nora.infra.sql.computer_sessions import SqlComputerSessionStore
+from nora.infra.sql.computer_tasks import SqlComputerTaskStore
 from nora.infra.sql.engine import create_sql_engine
-from nora.testing import FakeComputerSessionStore
+from nora.testing import FakeComputerSessionStore, FakeComputerTaskStore
 
 T0 = datetime(2026, 9, 30, 12, 0, tzinfo=UTC)
 SCOPE = "ab" * 16
@@ -37,7 +40,7 @@ def _sessions_db(pg_module_url: str) -> str:
 @pytest.fixture(params=["fake", "sql"])
 async def store(request: Any) -> AsyncIterator[Any]:
     if request.param == "fake":
-        yield FakeComputerSessionStore()
+        yield FakeComputerSessionStore(tasks=FakeComputerTaskStore())
         return
     engine = create_sql_engine(request.getfixturevalue("_sessions_db"))
     try:
@@ -46,8 +49,14 @@ async def store(request: Any) -> AsyncIterator[Any]:
         async with engine.begin() as conn:
             # The row-history guard refuses a TRUNCATE unless switched off.
             await conn.execute(sa.text("SET LOCAL nora.row_history = 'off'"))
-            await conn.execute(sa.text("TRUNCATE computer_sessions"))
+            await conn.execute(sa.text("TRUNCATE computer_sessions, computer_tasks"))
         await engine.dispose()
+
+
+@pytest.fixture
+def tasks_of():
+    return lambda store: (store._tasks if isinstance(store, FakeComputerSessionStore)
+                          else SqlComputerTaskStore(store._engine))
 
 
 async def _open(store, *, scope=SCOPE, conversation_id="conv-1", now=T0, objective="fit it"):
@@ -68,7 +77,7 @@ async def test_a_call_in_a_room_with_no_open_session_opens_exactly_one(store):
     assert (session.status, session.objective, session.scope) == ("open", "fit it", SCOPE)
     assert session.created_at == session.last_activity_at == T0
     assert session.created_by_tag == "tag-1" and session.actor == "tag"
-    rooms = await store.for_scope(scope=SCOPE, limit=10)
+    rooms = await store.for_scope(scopes=(SCOPE,), rooms={"signal:conv-1"}, limit=10)
     assert [s.id for s in rooms] == [session.id]
 
 
@@ -120,7 +129,7 @@ async def test_the_next_call_after_an_expiry_opens_a_new_session_and_keeps_the_o
                        now=T0 + timedelta(hours=25))
     fresh, opened = await _open(store, now=T0 + timedelta(hours=30), objective="next task")
     assert opened is True and fresh.id != session.id
-    rooms = await store.for_scope(scope=SCOPE, limit=10)
+    rooms = await store.for_scope(scopes=(SCOPE,), rooms={"signal:conv-1"}, limit=10)
     assert [(s.id, s.status) for s in rooms] == [(fresh.id, "open"), (session.id, "expired")]
     assert await store.open_sessions(limit=10) == [fresh]
 
@@ -142,7 +151,7 @@ async def test_resources_are_noted_without_moving_activity(store):
     await store.expire(session.id, seen_last_activity_at=T0, reason="jobs_ended",
                        now=later)
     await store.note_resources(session.id, tmux=["late"], now=later)
-    [expired] = await store.for_scope(scope=SCOPE, limit=10)
+    [expired] = await store.for_scope(scopes=(SCOPE,), rooms={"signal:conv-1"}, limit=10)
     assert expired.held_tmux == ("scrape", "fit", "plot")
 
 
@@ -165,14 +174,58 @@ async def test_a_background_caller_only_continues_never_opens(store):
     assert got[0].last_activity_at == later
 
 
-async def test_scope_listing_and_reuse_span_creation_rooms_without_changing_provenance(store):
-    session, _ = await _open(store)
-    same, opened = await store.continue_or_open(
-        platform='discord', conversation_id='discord-room', scope=SCOPE,
-        objective='new message', actor='fire', tag_id='tag-2', now=T0 + timedelta(minutes=1))
-    other, _ = await _open(store, scope=OTHER, conversation_id='other')
-    assert not opened and same.id == session.id
-    assert (same.platform, same.conversation_id, same.actor, same.created_by_tag) == (
-        'signal', 'conv-1', 'tag', 'tag-1')
-    assert [r.id for r in await store.for_scope(scope=SCOPE, limit=10)] == [session.id]
-    assert [r.id for r in await store.for_scope(scope=OTHER, limit=10)] == [other.id]
+async def test_two_rooms_of_one_computer_each_have_an_open_session_of_their_own(store):
+    games, _ = await _open(store, conversation_id="games", objective="scores")
+    friends, opened = await _open(store, conversation_id="friends", now=T0 + timedelta(minutes=1))
+    assert opened and friends.id != games.id
+    same_id_elsewhere, opened = await store.continue_or_open(
+        platform="discord", conversation_id="games", scope=SCOPE, objective="", actor="tag",
+        tag_id="", now=T0 + timedelta(minutes=2))
+    assert opened and same_id_elsewhere.id != games.id
+    again, opened = await _open(store, conversation_id="games", now=T0 + timedelta(minutes=3))
+    assert not opened and again.id == games.id
+    assert {s.id for s in await store.open_sessions(limit=10)} == {
+        games.id, friends.id, same_id_elsewhere.id}, "the sweep sees every room's"
+
+
+async def test_a_computer_knows_whether_another_room_ever_used_it(store, tasks_of):
+    async def beside(*rooms, scope=SCOPE):
+        return await store.used_beside(scope=scope, rooms=set(rooms))
+
+    assert not await beside("signal:games")
+    await _open(store, conversation_id="games")
+    assert not await beside("signal:games") and await beside("signal:friends")
+    assert not await beside("signal:friends", scope=OTHER)
+    tasks = tasks_of(store)
+
+    async def queued(kind="worker", **origin):
+        await tasks.enqueue(ComputerTask(
+            id=uuid4(), scope=SCOPE, kind=kind, status="done", payload={}, origin=origin,
+            created_at=T0, updated_at=T0))
+
+    # The sweep's own row is nobody's work. A worker opens no session: its queued row tells.
+    await queued("maintenance")
+    assert not await beside("signal:games")
+    await queued(platform="signal", conversation_id="friends", actor="subagent")
+    assert await beside("signal:games")
+    assert not await beside("signal:games", "signal:friends")
+    # A pass over the unit is bound to one room and is from all that it names.
+    unit_pass = {"platform": "signal", "conversation_id": "games", "actor": "dreamer:cognition"}
+    await queued("native", **unit_pass, rooms=["signal:games", "signal:left"])
+    assert await beside("signal:games", "signal:friends")
+    assert not await beside("signal:games", "signal:friends", "signal:left")
+    await queued("native", **unit_pass)
+    assert await beside("signal:games", "signal:friends", "signal:left"), "it cannot say"
+
+
+async def test_sessions_of_other_rooms_never_push_out_an_open_one(store):
+    mine, _ = await _open(store, conversation_id="games")
+    for minute in range(1, 5):
+        await _open(store, conversation_id=f"other-{minute}", now=T0 + timedelta(minutes=minute))
+    async def found(*rooms, scope=SCOPE):
+        return [s.id for s in await store.for_scope(scopes=(scope,), rooms=set(rooms), limit=2)]
+
+    assert await found("signal:games") == [mine.id]
+    assert await found("discord:games") == await found() == []
+    assert await found("signal:games", scope=OTHER) == []
+    assert len(await found("signal:games", "signal:other-1", "signal:other-2")) == 2
