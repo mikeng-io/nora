@@ -1,4 +1,4 @@
-"""Indexed edge candidates and their direct revision keys."""
+"""Indexed edge candidates, and the way from one version of a row to another."""
 
 import asyncio
 from collections.abc import Mapping
@@ -18,7 +18,14 @@ from nora.memory.adapters.query_engine_rows import (
 )
 from nora.memory.adapters.sighting_limits import not_about_sighting
 from nora.memory.domain.graph import EdgeType
-from nora.memory.domain.query_engine import GraphReadResult, GraphReadTime, GraphRow, GraphStop
+from nora.memory.domain.query_engine import (
+    REVISIONS_FOLLOWED,
+    GraphReadResult,
+    GraphReadTime,
+    GraphRow,
+    GraphStop,
+    versions_after,
+)
 
 if TYPE_CHECKING:
     from nora.memory.adapters.query_engine_session import SqlGraphRead
@@ -120,72 +127,61 @@ async def adjacent_structure(
     return tuple(sorted(key for key in edges if key in routes)), routes, versions
 
 
-async def successor_keys(
-    conn: AsyncConnection, unit: str, ids: tuple[str, ...], cap: int,
-) -> tuple[dict[str, str], tuple[str, ...]]:
-    sources = (CLAIM.c, ENTITY.c, INTENTION.c, EDGE.c)
-    merged = sa.select(sa.null().label("prior"), EDGE.c.id.label("successor")).where(
-        EDGE.c.unit == unit, EDGE.c.src_id.in_(ids), EDGE.c.type == "merged_into",
-    ).limit(cap + 1)
-    links = sa.union_all(
-        *(
-            sa.select(c.replaces.label("prior"), c.id.label("successor")).where(
-                c.unit == unit, c.replaces.in_(ids),
-            ) for c in sources
-        ),
-        merged,
-    )
-    by_prior: dict[str, str] = {}
-    merges = []
-    for prior, successor in await conn.execute(links):
-        if prior is None:
-            merges.append(successor)
-        else:
-            by_prior[prior] = successor
-    return by_prior, tuple(merges)
+async def version_links(
+    conn: AsyncConnection, unit: str, ids: tuple[str, ...], *, back: bool = False,
+) -> list[tuple[str, str, str | None, str, int]]:
+    """Each step of the whole way from `ids` to what they are now, or `back` to all they were, the
+    nearest first: a version, the next, the merge between them if it was one, the next one's table
+    and how far it is. One statement, however long the way."""
+    way = sa.select(
+        sa.func.unnest(sa.cast(list(ids), ARRAY(sa.Text))).label("key"),
+        *(sa.cast(sa.null(), sa.Text).label(name) for name in ("prior", "merge", "source")),
+        sa.literal(0).label("hop"),
+    ).cte("versions", recursive=True)
+    merged, here = EDGE.c, way.c.key
+    src, dst = (merged.dst_id, merged.src_id) if back else (merged.src_id, merged.dst_id)
+    steps = sa.union_all(*(
+        sa.select((c.replaces if back else c.id).label("key"), sa.null().label("merge"),
+                  sa.literal(table.name).label("source")).where(
+            c.unit == unit, (c.id if back else c.replaces) == here, c.replaces.is_not(None))
+        for table in (CLAIM, ENTITY, INTENTION, EDGE) for c in (table.c,)
+    ), sa.select(dst, merged.id, sa.literal("entity")).where(
+        merged.unit == unit, src == here, merged.type == "merged_into",
+        *((merged.state == "live",) if back else ()),
+    )).lateral("step")
+    way = way.union(sa.select(
+        steps.c.key, here, steps.c.merge, steps.c.source, way.c.hop + 1,
+    ).join_from(way, steps, sa.true()).where(way.c.hop <= REVISIONS_FOLLOWED))
+    c = way.c
+    return [tuple(step) for step in await conn.execute(sa.select(
+        c.prior, c.key, c.merge, c.source, c.hop).where(c.hop > 0).order_by(c.hop))]
+
+
+def _moves_on(row: GraphRow) -> bool:
+    return row.state == "superseded" or (
+        row.kind == "entity" and row.possible_successor is not False)
 
 
 async def advance_revisions(
-    read: "SqlGraphRead",
-    roots: Mapping[str, GraphRow],
+    read: "SqlGraphRead", roots: Mapping[str, GraphRow],
 ) -> tuple[dict[str, GraphRow], bool]:
-    """Follow superseded revisions and entity successors to each root's current row; True when a
-    root had more of them than the bound, and only such roots are left out."""
-    current = dict(roots)
-    for hop in range(read._budget.revision_hops + 1):
-        ids = tuple(
-            dict.fromkeys(
-                row.graph_id
-                for row in current.values()
-                if (row.kind == "entity" and row.possible_successor is not False)
-                or row.state == "superseded"
-            )
-        )
-        if not ids:
-            break
-        following = await read._successors(ids)
-        if not following:
-            break
-        rows = {
-            row.graph_id: row
-            for row, _ in await read._open(
-                tuple(dict.fromkeys(following.values())),
-                "structure",
-            )
-        }
-        latest = {
-            root: rows[following[row.graph_id]]
-            for root, row in current.items()
-            if row.graph_id in following and following[row.graph_id] in rows
-        }
-        if not latest:
-            break
-        if hop == read._budget.revision_hops:
-            return {root: row for root, row in current.items() if root not in latest}, True
-        if any(latest[k].graph_id == current[k].graph_id for k in latest):
-            raise GraphReadError("revision_cycle")
-        current.update(latest)
-    return current, False
+    """Follow superseded revisions and entity successors to each root's current row, as far as the
+    readers may know of each version on the way; True when the way of a root was too long, and only
+    such roots are left out."""
+    following = await read._successors(tuple(dict.fromkeys(
+        row.graph_id for row in roots.values() if _moves_on(row))))
+    rows = {row.graph_id: row for row, _ in await read._open(
+        tuple(dict.fromkeys(following.values())), "structure")}
+    current = {}
+    for root, row in roots.items():
+        if (after := versions_after(following, row.graph_id)) is None:
+            continue
+        for key in after:
+            if not _moves_on(row) or key not in rows:
+                break
+            row = rows[key]
+        current[root] = row
+    return current, len(current) < len(roots)
 
 
 async def read_edges(

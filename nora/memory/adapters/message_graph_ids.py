@@ -21,7 +21,7 @@ class SqlMessageGraphIds:
         if not unit or not ids:
             return {}
         count = len(ids)
-        budget = GraphReadBudget(count, count, 1, 1, count, 12)
+        budget = GraphReadBudget(count, count, 1, count, 12)
         async with self._engine.open_audience(
             replace(room, expected_unit=unit),
             frozenset(),

@@ -159,7 +159,7 @@ async def test_no_later_wording_makes_words_of_what_was_none(unit):
     assert not await room.shown(row)
 
 
-BUDGET = GraphReadBudget(anchors=8, candidates=8, revision_hops=1, edges=8, rows=8, seconds=10)
+BUDGET = GraphReadBudget(anchors=8, candidates=8, edges=8, rows=8, seconds=10)
 
 
 @asynccontextmanager

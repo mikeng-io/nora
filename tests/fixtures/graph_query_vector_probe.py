@@ -267,7 +267,7 @@ def _assert_exact_scope(read, expected, *, tenfold):
 async def _measure_room_scopes(store):
     """Count both SQL candidate eligibility and full admission on held keys."""
     time = GraphReadTime(REVIEW_PROBE_NOW)
-    budget = GraphReadBudget(500, 500, 4, 500, 500, 120)
+    budget = GraphReadBudget(500, 500, 500, 500, 120)
     table = GRAPH_SEARCH.c
     scope_results = {}
     for label, room in _ROOMS.items():
@@ -341,7 +341,7 @@ async def _build_and_measure(engine, store, create_index, prior_builds, *, measu
 
 
 def _time_vector(store, room, *, vector=_VECTOR, model="fixture-model", candidates=12, time=None):
-    budget = GraphReadBudget(20, candidates, 4, 20, 1, 10)
+    budget = GraphReadBudget(20, candidates, 20, 1, 10)
     time = time or GraphReadTime(REVIEW_PROBE_NOW)
 
     async def vector_seed():
@@ -370,7 +370,7 @@ async def time_retrieval_vector(
 
 async def measure_vector(engine, store, room=READ, *, vector=_VECTOR, slots=1, compare=True,
                          candidates=12, model="fixture-model", compare_confirmation=False):
-    budget = GraphReadBudget(20, candidates, 4, 20, slots, 10)
+    budget = GraphReadBudget(20, candidates, 20, slots, 10)
     started = perf_counter()
     async with store.open_audience(
         room, frozenset(), GraphReadTime(REVIEW_PROBE_NOW), budget,
@@ -489,7 +489,7 @@ async def _measure_vector_plan(read, statements):
 
 
 async def exact_vector_rankings(store, vectors, model="fixture-model"):
-    budget = GraphReadBudget(500, 500, 4, 500, 500, 120)
+    budget = GraphReadBudget(500, 500, 500, 500, 120)
     time = GraphReadTime(REVIEW_PROBE_NOW)
     async with store.open_audience(READ, frozenset(), time, budget) as read:
         search = GRAPH_SEARCH.c

@@ -29,7 +29,7 @@ from nora.infra.sql.source_coverage import coverage_rows, epoch_millis
 from nora.obs.tracing import poll_span
 
 log = logging.getLogger(__name__)
-_BUDGET = memory.GraphReadBudget(128, 128, 1, 128, 128, 10)
+_BUDGET = memory.GraphReadBudget(128, 128, 128, 128, 10)
 
 
 class DigitalActivity:

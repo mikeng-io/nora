@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from nora.domain.acquaintances import LINES, Before
 from nora.domain.lineage import ACQUAINTANCE, PLAY, PORTAL, PRESENCE, SOCIAL, Lineage, split_room
 from nora.memory.adapters.query_engine_rows import GraphReadError, read_live_structure
-from nora.memory.domain.query_engine import LINKS_UNREAD
+from nora.memory.domain.query_engine import LINKS_UNREAD, versions_after
 from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 if TYPE_CHECKING:
@@ -18,14 +18,12 @@ if TYPE_CHECKING:
 async def latest_revisions(read: SqlGraphRead, ids: tuple[str, ...]) -> dict[str, str]:
     """Each id's current revision, itself when nothing replaced it. Scope is not asked of the
     revisions between: a row is judged at its current one."""
-    current = {key: key for key in ids}
-    for _ in range(read._budget.revision_hops + 1):
-        following = await read._successors(tuple(dict.fromkeys(current.values())))
-        moved = {root: following[key] for root, key in current.items() if key in following}
-        if not moved:
-            return current
-        current.update(moved)
-    raise GraphReadError("revision_hops")
+    following, current = await read._successors(ids), {}
+    for key in ids:
+        if (after := versions_after(following, key)) is None:
+            raise GraphReadError("revision_hops")
+        current[key] = after[-1] if after else key
+    return current
 
 
 async def refused_for_good(read: SqlGraphRead, ids: tuple[str, ...]) -> frozenset[str]:

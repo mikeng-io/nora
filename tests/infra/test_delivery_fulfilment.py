@@ -10,7 +10,9 @@ import sqlalchemy as sa
 from nora.domain.ports import ReactionResult
 from nora.infra.sql.cognitive_graph_schema import EDGE, INTENTION, NORA_ACT, NORA_ACT_OUTCOME
 from nora.memory import wire
+from nora.memory.adapters import delivery_arbitration
 from nora.memory.adapters.delivery_arbitration import DeliveryReadError, SqlDeliveryHistory
+from nora.memory.domain.query_engine import GraphReadBudget
 from tests.fakes import SinkSender
 from tests.infra.test_cognitive_graph_admission import _rows
 from tests.infra.test_proactive_claims import claim_rows, seed_due
@@ -99,7 +101,8 @@ async def test_words_are_owed_only_where_a_person_stands_behind_the_intention(
     assert [await history.owes_words(UNIT, key, NOW) for key in ("opened", "moved")] == [owed, owed]
 
 
-async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenario):
+async def test_whom_words_are_owed_is_unknown_where_the_revisions_are_cut(scenario, monkeypatch):
+    monkeypatch.setattr(delivery_arbitration, "_OWED_BUDGET", GraphReadBudget(32, 32, 32, 32, 5))
     await intention(scenario, "revision-0", state="superseded", occasion="called")
     for number in range(1, 33):
         await intention(scenario, f"revision-{number}", replaces=f"revision-{number - 1}",

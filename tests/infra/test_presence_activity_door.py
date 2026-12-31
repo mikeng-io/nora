@@ -214,7 +214,7 @@ async def test_the_graph_itself_gives_a_member_no_session_of_a_unit_they_are_not
         """Whoever's sessions a read asked about everybody gives, whoever asked it."""
         async with page.graph.open_member(
             unit, viewer, memory.GraphReadTime(page.world.now),
-            memory.GraphReadBudget(128, 128, 1, 128, 128, 10),
+            memory.GraphReadBudget(128, 128, 128, 128, 10),
         ) as read:
             return {row.image["person_id"] async for row in read.activity_rows(
                 frozenset("abc"), at(0), at(480))}

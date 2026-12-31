@@ -75,8 +75,7 @@ _PAGE = MAX_HOLDINGS_PAGE + 1
 #: One read's work: a page and the one row after it, within the usual time limit. Lines are
 #: admitted in pieces below `edges`, so the time limit alone bounds how many a page examines.
 HOLDING_BUDGET = GraphReadBudget(
-    anchors=_PAGE, candidates=_PAGE, revision_hops=8,
-    edges=2 * LINES_PER_ROW * _PAGE, rows=_PAGE, seconds=5.0,
+    anchors=_PAGE, candidates=_PAGE, edges=2 * LINES_PER_ROW * _PAGE, rows=_PAGE, seconds=5.0,
 )
 _CONFIDENCE = frozenset({"low", "medium", "high"})
 _FORMS = frozenset({"achieve", "maintain"})

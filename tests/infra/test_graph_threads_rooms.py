@@ -47,7 +47,7 @@ UNLISTED = {
     "removed": "signal:retrieval-removed",
 }
 LATER = GraphReadTime(AT + timedelta(days=1))
-BUDGET = GraphReadBudget(anchors=20, candidates=40, revision_hops=4, edges=20, rows=20,
+BUDGET = GraphReadBudget(anchors=20, candidates=40, edges=20, rows=20,
                          seconds=10)
 
 

@@ -18,7 +18,7 @@ from nora.memory.domain.retrieval import RetrievalUnavailableError
 
 #: Far less than a read waits for its turn below, far more than its own work takes.
 SECONDS = 0.2
-BUDGET = GraphReadBudget(1, 1, 1, 1, 1, SECONDS)
+BUDGET = GraphReadBudget(1, 1, 1, 1, SECONDS)
 
 
 async def _settle() -> None:

@@ -292,7 +292,7 @@ async def test_what_a_limit_means_in_a_test() -> None:
     assert lasts(1, hers, test=limits.MEASURED[0], passed=True) == 1
     with SkippedTime():  # a test that moves the time itself
         assert (lasts(5, hers), lasts(1, hers, passed=True)) == (5, 1)
-    assert GraphReadBudget(1, 1, 1, 1, 1, 4).seconds == 48
+    assert GraphReadBudget(1, 1, 1, 1, 4).seconds == 48
 
 
 @pytest.mark.parametrize("how", ["timeout", "wait_for"])

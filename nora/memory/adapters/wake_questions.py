@@ -84,7 +84,7 @@ class SqlWakeQuestions:
             SeedWindow(bounds.since, bounds.until))
         size, start = 2 * bounds.rows, asyncio.get_running_loop().time()
         budget = GraphReadBudget(
-            size, size, 8, 2 * size * (bounds.fan_out + 1), size, RETRIEVAL_TIMEOUT_SECONDS)
+            size, size, 2 * size * (bounds.fan_out + 1), size, RETRIEVAL_TIMEOUT_SECONDS)
         for part, share in _PARTS.items():
             # Each reads by itself: a statement that fails or is stopped takes its connection along.
             got.part = part

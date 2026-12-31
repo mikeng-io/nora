@@ -18,7 +18,7 @@ from nora.memory.app.pass_sources import note_sources
 from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
 from nora.memory.domain.retrieval import ReadingRoom
 
-_BUDGET = GraphReadBudget(512, 512, 1, 512, 512, 10)
+_BUDGET = GraphReadBudget(512, 512, 512, 512, 10)
 #: How many live skills one unit may hold beyond the listing cap while scope filters them.
 _READ_MARGIN = 4
 

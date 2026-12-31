@@ -36,7 +36,7 @@ async def test_an_mcp_client_is_not_told_that_there_are_more_deeds_than_were_rea
     for made in ("pass-one-more", "pass-another"):
         await world.deed(ROOM, keys["revised"], made)
     graph, now = _Graph(scenario).engine, datetime.now(UTC)
-    budget = GraphReadBudget(anchors=4, candidates=1, revision_hops=4, edges=8, rows=8, seconds=60)
+    budget = GraphReadBudget(anchors=4, candidates=1, edges=8, rows=8, seconds=60)
     read = {}
     for name, engine in (("own", graph), ("outside", OutsideGraph(graph))):
         async with engine.open_member(UNIT, A, GraphReadTime(now), budget) as member:

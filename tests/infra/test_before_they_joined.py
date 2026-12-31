@@ -50,7 +50,7 @@ TELLS = Lineage.of({ROW: [said_in(HERE), LineageEntry(ACQUAINTANCE, KNOWN)]}).to
 CLOSED = {KNOWN, "claim:note", "claim:worry", "intention:made", "msg:said", "edit:said",
           "media:said", "exchange:said", "exchange:other", "msg:other-of-it"}
 OPEN = {"claim:plan", "msg:any-other", "msg:reply", "exchange:any-other"}
-BUDGET = GraphReadBudget(100, 100, 4, 100, 100, 60)
+BUDGET = GraphReadBudget(100, 100, 100, 100, 60)
 
 
 async def _entity(scenario: Any, key: str, **fields: Any) -> None:

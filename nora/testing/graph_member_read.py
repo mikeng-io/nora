@@ -19,6 +19,7 @@ from nora.memory import (
     on_a_page,
     room_refs,
     told_as_account,
+    versions_after,
 )
 
 
@@ -148,9 +149,8 @@ class FakeMemberRead:
         pairs = []
         for key in dict.fromkeys(graph_ids):
             row = self._admitted(key)
-            for _ in range(self._budget.revision_hops):
-                following = successors.get(row.graph_id) if row is not None else None
-                if following is None or self._admitted(following) is None:
+            for following in versions_after(successors, key) or () if row is not None else ():
+                if self._admitted(following) is None:
                     break
                 row = self._admitted(following)
             if row is not None and row.state != "superseded":

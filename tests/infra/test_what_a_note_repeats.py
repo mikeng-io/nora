@@ -199,7 +199,7 @@ async def on_carls_page(scenario, id_):
         scenario.engine, access, LineagePolicy.from_policy(policy, access=access),
         viewer_access=ask)
     budget = GraphReadBudget(
-        anchors=5, candidates=5, revision_hops=1, edges=5, rows=5, seconds=10)
+        anchors=5, candidates=5, edges=5, rows=5, seconds=10)
     async with engine.open_member(UNIT, CARL, GraphReadTime(datetime.now(UTC)), budget) as read:
         found = await read.open_rows((id_,))
     assert found.status == "ok", found

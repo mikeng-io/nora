@@ -19,6 +19,7 @@ from nora.infra.sql.cognitive_graph_schema import (
 from nora.infra.sql.cognitive_graph_store import visible_to_reads
 from nora.memory.adapters.ended_parents import held_intentions, stopped_by_person
 from nora.memory.adapters.query_engine import open_mechanical_graph
+from nora.memory.adapters.query_engine_edges import version_links
 from nora.memory.domain.delivery_arbitration import DeliveryEvidence, PriorDelivery
 from nora.memory.domain.delivery_identity import (
     DuplicateDeliveryError,
@@ -26,11 +27,10 @@ from nora.memory.domain.delivery_identity import (
     SubjectEdge,
     resolve_delivery,
 )
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime
+from nora.memory.domain.query_engine import REVISIONS_FOLLOWED, GraphReadBudget, GraphReadTime
 from nora.memory.domain.time_trigger import decode_time_trigger
 
-_OWED_BUDGET = GraphReadBudget(
-    anchors=64, candidates=64, revision_hops=32, edges=64, rows=64, seconds=5.0)
+_OWED_BUDGET = GraphReadBudget(*(REVISIONS_FOLLOWED,) * 4, seconds=5.0)
 
 
 class DeliveryReadError(Exception):
@@ -166,25 +166,23 @@ class SqlDeliveryHistory:
     async def owes_words(self, unit: str, intention: str, now: datetime) -> bool:
         """Opened while answering somebody or by no pass of hers, as an imported reminder; citing
         what a person wrote; or done by an answer: here or in what it revises."""
-        own: list[str] = []
-        head: str | None = intention
         async with open_mechanical_graph(
             self._engine, unit, GraphReadTime(now), _OWED_BUDGET,
         ) as graph:
-            while head is not None and len(own) < _OWED_BUDGET.revision_hops:
-                own.append(head)
-                read = await graph.open_rows((head,))
-                if not read.whole or not read.values:
+            own = (intention, *(older for _, older, *_ in await version_links(
+                graph._conn, unit, (intention,), back=True)))
+            read = await graph.open_rows(own)
+            if read.stop:
+                raise DeliveryReadError("revisions_cut")
+            rows = {row.graph_id: row for row in read.values if not row.revoked}
+            for key in own:
+                if key not in rows:
                     raise DeliveryReadError(read.cause or "missing delivery authority")
-                [row] = read.values
-                image = row.image or {}
+                image = rows[key].image or {}
                 if (image.get("occasion") in (None, "called")
                         or image.get("done_when_form") == "identity_event"):
                     return True
-                head = row.replaces
-            if head is not None:
-                raise DeliveryReadError("revisions_cut")
-            links = await graph.edges(tuple(own), ("cites",))
+            links = await graph.edges(own, ("cites",))
             cited = await graph.open_rows(tuple(
                 link.edge.target for link in links.values
                 if link.edge is not None and link.edge.source in own

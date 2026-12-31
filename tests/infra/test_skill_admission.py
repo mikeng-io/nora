@@ -709,7 +709,7 @@ async def test_many_cited_rows_are_read_in_batches_and_never_hide_every_skill(
     assert isinstance(await admit(svc, await three_deeds(scenario)), Stored)
     assert isinstance(await admit(svc, await three_deeds(scenario, prefix="e"),
                                   name="rain-check"), Stored)
-    monkeypatch.setattr(learned_skills, "_BUDGET", GraphReadBudget(512, 512, 1, 512, 4, 10))
+    monkeypatch.setattr(learned_skills, "_BUDGET", GraphReadBudget(512, 512, 512, 4, 10))
     assert sorted(await skills_in(scenario, ROOM)) == ["rain-check", "rain-report"]
 
 

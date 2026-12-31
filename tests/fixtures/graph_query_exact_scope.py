@@ -27,7 +27,7 @@ _MODEL_SIZES = (_RESTRICTED_ROWS, 3_000, 7_655)
 _BACKGROUND = 1_400
 _OTHER_UNIT = "exact-scope-background"
 _VECTOR = [1.0, *([0.0] * 2047)]
-_BUDGET = GraphReadBudget(32, 128, 8, 128, 32, 12)
+_BUDGET = GraphReadBudget(32, 128, 128, 32, 12)
 _COMMON_TERM = "shared orchard delivery note"
 _RECIPE = Path(__file__).read_text() + getsource(lexical_fixture._fill)
 

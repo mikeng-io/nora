@@ -32,6 +32,8 @@ LEXICAL_SCOPE_ROWS = 13_000
 #: Up to how many newer items of its room a situation says a number: as many as one whole talk
 #: holds. The number tells how stale it may be, and past a talk one more changes nothing in that.
 NEWER_ITEMS = MAX_EXCHANGE_MESSAGES
+#: How many versions a row is followed over: no row is changed so often, only a fault in the graph.
+REVISIONS_FOLLOWED = 1_000
 
 
 @dataclass(frozen=True, slots=True)
@@ -79,13 +81,12 @@ class GraphReadTime:
 class GraphReadBudget:
     anchors: int
     candidates: int
-    revision_hops: int
     edges: int
     rows: int
     seconds: float
 
     def __post_init__(self) -> None:
-        if min(self.anchors, self.candidates, self.revision_hops, self.edges, self.rows) < 1:
+        if min(self.anchors, self.candidates, self.edges, self.rows) < 1:
             raise ValueError("graph read bounds must be positive")
         if not 0 < self.seconds < float("inf"):
             raise ValueError("graph read time budget must be finite and positive")
@@ -126,11 +127,21 @@ def ending_note(limits: Iterable[str], cause: str | None) -> str:
     return " ".join(filter(None, (more and f"There is more than is shown ({more}).", unread)))
 
 
+def versions_after(following: Mapping[str, str], start: str) -> tuple[str, ...] | None:
+    """The versions after `start`, the last one last; None where they never end."""
+    way = [start]
+    while (after := following.get(way[-1])) is not None:
+        if after in way or len(way) > REVISIONS_FOLLOWED:
+            return None
+        way.append(after)
+    return tuple(way[1:])
+
+
 _Row = TypeVar("_Row")
 _Other = TypeVar("_Other")
 
 
-#: A row was left out because past the revisions a read may follow nobody knows which one stands.
+#: A row was left out because nobody knows which of its revisions stands: they never end.
 REVISIONS_UNREAD = "revisions_revision_hops"
 #: A row was left out because nobody could look which acquaintance is whom.
 LINKS_UNREAD = "acquaintance_links_unread"

@@ -26,7 +26,7 @@ from nora.memory.domain.query_engine import MemberGraphRead as MemberRead
 
 _SOURCE = "graph.skills"
 #: Rows are opened in batches of this size; a unit's skills are capped well below it.
-SKILL_BUDGET = GraphReadBudget(512, 512, 1, 512, 512, 5.0)
+SKILL_BUDGET = GraphReadBudget(512, 512, 512, 512, 5.0)
 
 SkillState = Literal["new", "holding", "weakened"]
 

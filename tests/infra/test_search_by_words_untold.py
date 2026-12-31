@@ -180,7 +180,7 @@ async def _shown(scenario) -> tuple[list[str], list[str], list[str], str]:
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
     time = GraphReadTime(AT, seed_window=SeedWindow(AT - timedelta(days=1), AT))
     async with engine.open_audience(
-        READ, frozenset(), time, GraphReadBudget(20, 128, 4, 20, 40, 12),
+        READ, frozenset(), time, GraphReadBudget(20, 128, 20, 40, 12),
     ) as read:
         near = await read.lexical("violin harmonica")
     assert near.status == "ok", near
@@ -256,7 +256,7 @@ async def _reading(scenario, reader, time):
         scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
     x = GRAPH_EXCHANGE.c
     async with engine.open_audience(
-        reader, frozenset(), time, GraphReadBudget(20, 128, 4, 20, 40, 12),
+        reader, frozenset(), time, GraphReadBudget(20, 128, 20, 40, 12),
     ) as read:
         yield read, {row.graph_id: row.members[0] for row in await read._conn.execute(
             sa.select(x.graph_id, x.members).where(x.state == "live"))}

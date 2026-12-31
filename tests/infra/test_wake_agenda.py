@@ -149,7 +149,7 @@ async def test_wake_resolves_superseded_dependency_stimulus_to_its_head(scenario
         access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
         lineage = LineagePolicy.from_policy(scenario.policy, access=access)
         engine = SqlGraphQueryEngine(scenario.engine, access, lineage)
-        budget = GraphReadBudget(16, 16, 8, 32, 16, 12)
+        budget = GraphReadBudget(16, 16, 32, 16, 12)
         async with engine.open_audience(
             READ, frozenset(), GraphReadTime(await scenario.now()), budget,
         ) as read:

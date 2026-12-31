@@ -234,7 +234,7 @@ async def test_third_source_coalesces_and_cites_scoped_coplay(world):
             reading,
             frozenset(),
             memory.GraphReadTime(world.now),
-            memory.GraphReadBudget(10, 10, 1, 10, 10, 10),
+            memory.GraphReadBudget(10, 10, 10, 10, 10),
         ) as read:
             opened = await read.open_rows((pair.graph_id,))
             assert opened.status == "ok"
@@ -654,7 +654,7 @@ async def test_whole_unit_read_excludes_dm_only_member_activity(world):
     assert set(sessions) == {"b", "d"}
     (coplay,) = await world.rows(COPLAY)
     assert coplay.identities == ["b", "d"]
-    budget = memory.GraphReadBudget(128, 128, 1, 128, 128, 10)
+    budget = memory.GraphReadBudget(128, 128, 128, 128, 10)
     time = memory.GraphReadTime(world.now)
     ids = (sessions["b"], sessions["d"], coplay.graph_id)
     async with graph.open_audience(

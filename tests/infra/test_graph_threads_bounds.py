@@ -15,6 +15,7 @@ import sqlalchemy as sa
 from nora.domain.api import NamedRoom, ReadOutcome
 from nora.domain.identity import room_handle
 from nora.infra.sql.cognitive_graph_schema import EDGE, GRAPH_DEED, REGISTRY
+from nora.memory.app.thread_shape import HOPS
 from nora.memory.app.threads import THREAD_BUDGET
 from nora.memory.domain.query_engine import GraphReadTime
 from nora.memory.domain.threads import thread_address
@@ -146,21 +147,27 @@ async def _revised(world, text: str, times: int) -> tuple[str, str]:
     return first, latest
 
 
-async def test_an_anchor_past_the_revision_bound_is_unavailable_never_absent(world, scenario):
-    first, _ = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
+async def test_an_anchor_past_the_revision_bound_is_unavailable_never_absent(
+        world, scenario, monkeypatch):
+    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 2)
+    first, _ = await _revised(world, "Long plan", 3)
     result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, first))
     assert result.outcome is ReadOutcome.UNAVAILABLE
 
 
-async def test_a_thread_whose_shape_a_bound_stopped_is_unavailable(world, scenario):
-    parent, _ = await _revised(world, "Parent plan", THREAD_BUDGET.revision_hops + 1)
+async def test_a_thread_whose_shape_a_bound_stopped_is_unavailable(
+        world, scenario, monkeypatch):
+    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 2)
+    parent, _ = await _revised(world, "Parent plan", 3)
     child = await world.intention(ROOM, content="Child step", serves=[parent])
     result = await _reads(_Graph(scenario)).get_thread(A, thread_id=thread_address(UNIT, child))
     assert result.outcome is ReadOutcome.UNAVAILABLE
 
 
-async def test_a_matter_past_a_bound_takes_nothing_from_the_threads_beside_it(world, scenario):
-    deep, _ = await _revised(world, "Deep plan", THREAD_BUDGET.revision_hops + 1)
+async def test_a_matter_past_a_bound_takes_nothing_from_the_threads_beside_it(
+        world, scenario, monkeypatch):
+    monkeypatch.setattr("nora.memory.domain.query_engine.REVISIONS_FOLLOWED", 2)
+    deep, _ = await _revised(world, "Deep plan", 3)
     await world.intention(ROOM, content="Deep step", serves=[deep])
     plan = await world.intention(ROOM, content="Plain plan")
     step = await world.intention(ROOM, content="Plain step", serves=[plan])
@@ -198,7 +205,7 @@ async def test_a_busy_matter_loses_only_its_own_name(world, scenario):
 
 async def test_a_detail_a_bound_stopped_says_it_is_incomplete(world, scenario):
     # From the newest revision the walk back over earlier ones stops at its hop bound.
-    _, latest = await _revised(world, "Long plan", THREAD_BUDGET.revision_hops + 1)
+    _, latest = await _revised(world, "Long plan", HOPS + 1)
     reads = _reads(_Graph(scenario))
     result = await reads.get_thread(A, thread_id=thread_address(UNIT, latest))
     assert result.outcome is ReadOutcome.OK and not result.complete

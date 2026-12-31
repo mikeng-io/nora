@@ -23,8 +23,8 @@ from nora.memory.domain.threads import (
 _SHAPE: tuple[EdgeType, ...] = ("serves", "rests_on", "draws_on")
 #: So many rows' links are read at once, so that one cap holds for a few rows and not for all.
 _LINKED = 50
-#: How many revisions of a row are walked, back from it to find its links and on to its newest: far
-#: more than a matter has that goes on for months, since one past it leaves the list incomplete.
+#: How many revisions of a row are walked back from it to find its links: far more than a matter
+#: has that goes on for months, since one past it leaves the list incomplete.
 HOPS = 64
 
 Rows = tuple[GraphRow, ...]

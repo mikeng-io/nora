@@ -28,7 +28,7 @@ from tests.infra.test_retrieval_scope import (
 from tests.infra.test_retrieval_scope import scenario as scenario
 from tests.infra.test_situation_staleness import intention
 
-_BUDGET = GraphReadBudget(anchors=20, candidates=40, revision_hops=4, edges=20, rows=20, seconds=10)
+_BUDGET = GraphReadBudget(anchors=20, candidates=40, edges=20, rows=20, seconds=10)
 
 
 #: `OTHER`'s private chat with Nora.

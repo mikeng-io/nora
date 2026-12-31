@@ -151,7 +151,7 @@ async def _assert_graph_and_artifacts_clean(
         lineage = LineagePolicy.from_policy(policy, access=access)
         qe = SqlGraphQueryEngine(engine, access, lineage)
         read_room = ReadingRoom("signal", _ROOM, LiveRoom(frozenset({_PERSON})))
-        budget = GraphReadBudget(16, 16, 8, 32, 16, 12)
+        budget = GraphReadBudget(16, 16, 32, 16, 12)
         async with qe.open_audience(
             read_room, frozenset(), GraphReadTime(until + timedelta(minutes=1)), budget,
         ) as read:

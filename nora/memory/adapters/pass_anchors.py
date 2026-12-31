@@ -57,7 +57,7 @@ from nora.memory.domain.retrieval import (
 
 # 256 revisions: a standing intention is revised for months (47 in one replayed unit), and a
 # stimulus may name its first row.
-_ANCHOR_BUDGET = GraphReadBudget(256, 256, 256, 512, 256, 12)
+_ANCHOR_BUDGET = GraphReadBudget(256, 256, 512, 256, 12)
 
 
 @dataclass(frozen=True, slots=True)
