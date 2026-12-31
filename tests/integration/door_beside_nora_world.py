@@ -325,7 +325,7 @@ async def seed_person(managed: Any, kratos_admin: str) -> Person:
     person, signal_uuid = f"door-{uuid.uuid4().hex[:8]}", str(uuid.uuid4())
     async with aiohttp.ClientSession() as http:
         created, identity = await KratosClient(http, kratos_admin).create_identity(
-            external_id=person, traits={"display_name": "Door Person"})
+            external_id=person)
     assert identity is not None, created
     registered = await managed.bindings.register(
         person=ManagedPerson(person_id=person, lifecycle=PersonLifecycle.ACTIVE,

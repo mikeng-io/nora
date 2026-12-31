@@ -177,7 +177,7 @@ async def _register_person(
     )
     assert out.status is OutcomeStatus.COMPLETE
     k_out, remote_id = await kratos.ensure_identity(
-        external_id=person_id, traits={"display_name": display_name},
+        external_id=person_id,
     )
     assert k_out.status is OutcomeStatus.COMPLETE and remote_id
     assert (await bindings.correlate_kratos(

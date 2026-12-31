@@ -48,8 +48,7 @@ async def case(clean_pg_url):
         display_name="Generated Global Presence"),
         account=ManagedAccount(str(uuid4()), PERSON, "life360", frozenset({ident}),
                                AccountState.BOUND))
-    await registry.ensure_identity(external_id=PERSON,
-        traits={"display_name": "Generated Global Presence"})
+    await registry.ensure_identity(external_id=PERSON)
     env = SimpleNamespace(engine=engine, bindings=bindings, registry=registry, ident=ident,
         body={"members": [_row(), _row("generated-unknown-member", ts=NOW + 1000)]}, status=200,
         reads=[], pings=[])
@@ -125,7 +124,7 @@ async def test_fresh_sql_store_records_the_canonical_survivor_without_rewriting_
         account=ManagedAccount(str(uuid4()), survivor, "life360",
             frozenset({Identifier("life360", "member_id", "generated-other-member")}),
             AccountState.BOUND))
-    await case.registry.ensure_identity(external_id=survivor, traits={})
+    await case.registry.ensure_identity(external_id=survivor)
     await case.bindings.consolidate(survivor=survivor, former=PERSON)
     fresh = ManagedPresenceAccounts(SqlBindingStore(case.engine))
     collector = PresenceCollector(client=case.client, store=case.store,
@@ -158,7 +157,7 @@ async def test_who_shares_a_circle_is_read_together_however_many_do(case):
             account=ManagedAccount(str(uuid4()), person, "life360",
                 frozenset({Identifier("life360", "member_id", f"{person}-phone")}),
                 AccountState.BOUND))
-        await case.registry.ensure_identity(external_id=person, traits={})
+        await case.registry.ensure_identity(external_id=person)
     phones = [f"{person}-phone" for person in others]
     alone, for_one = await ask((MEMBER,))
     together, for_all = await ask((MEMBER, *phones, "generated-unknown-member"))
@@ -323,8 +322,7 @@ async def test_managed_daemon_factory_owns_real_ory_and_fresh_sql_without_file_i
     async with ClientSession() as session:
         services = managed_services(managed=managed, session=session,
             policy=load_policy(policy_path), engine=case.engine, credentials={})
-        outcome, remote = await services.registry.ensure_identity(external_id=PERSON,
-            traits={"display_name": "Generated Presence Identity", "social": True})
+        outcome, remote = await services.registry.ensure_identity(external_id=PERSON)
         assert remote and outcome.status.value == "complete"
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
         room = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
@@ -630,8 +628,7 @@ async def test_current_circle_reads_fold_old_fixes_without_rewriting_history(cas
         display_name="Generated Surviving Presence"), account=ManagedAccount(str(uuid4()),
         survivor, "life360", frozenset({Identifier("life360", "member_id", "generated-peer")}),
         AccountState.BOUND))
-    await case.registry.ensure_identity(external_id=survivor,
-        traits={"display_name": "Generated Surviving Presence"})
+    await case.registry.ensure_identity(external_id=survivor)
     await case.bindings.consolidate(survivor=survivor, former=PERSON)
     await _may_view(location.services, location.room_scope, survivor)
     out = await location.tools["location_read"]("Generated Surviving Presence")
@@ -710,8 +707,7 @@ async def test_nora_root_composition_connects_authenticated_current_circles_to_r
                         cfg.presence.directory_key_env: "generated-directory-key"}
     wired = await managed_identity(cfg, None, load_policy(policy_path), case.engine)
     try:
-        outcome, remote = await wired.services.registry.ensure_identity(external_id=PERSON,
-            traits={"display_name": "Generated Global Presence", "social": True})
+        outcome, remote = await wired.services.registry.ensure_identity(external_id=PERSON)
         assert outcome.status.value == "complete" and remote
         await case.bindings.correlate_kratos(person_id=PERSON, kratos_identity_id=remote)
         await wired.services.authority.publish()

@@ -188,7 +188,7 @@ async def _code_person(
     """A person as Nora creates one on the deploy config: no credentials at all."""
     admin = KratosClient(http, admin_url)
     outcome, identity = await admin.create_identity(
-        external_id=external_id, traits={"display_name": external_id})
+        external_id=external_id)
     assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
     return identity.kratos_identity_id
 

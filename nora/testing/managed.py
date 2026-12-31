@@ -598,13 +598,10 @@ class FakeBindingStore(FakeFirstAccounts, FakeSocialChoices, BindingStore):
         )
 
     async def latest_profile_operation(
-        self, person_id: str, *, scope: Scope | None = None
+        self, person_id: str, *, scope: Scope,
     ) -> OperationRecord | None:
         self._up()
-        wanted = (
-            None if scope is None
-            else {"kind": scope.kind.value, "id": scope.id}
-        )
+        wanted = {"kind": scope.kind.value, "id": scope.id}
         # `operations` is an insertion-ordered journal: the last matching
         # record is the newest intent for THIS profile target.
         for record in reversed(list(self.operations.values())):

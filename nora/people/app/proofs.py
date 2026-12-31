@@ -337,7 +337,13 @@ class OwnProofs:
                 return OpenedCeremony(outcome)
             if any(proof.kind == "second_factor" for proof in held):
                 return OpenedCeremony(denied("already-set-up"))
-        outcome, ceremony = await self._proofs.open_new(person_id, kind)
+        person = await self._bindings.person(person_id)
+        if person is None:
+            return OpenedCeremony(unavailable("person-unread"))
+        # Kratos makes no passkey without a label, so somebody without a name has their id there.
+        label = person.display_name.strip() or person_id
+        async with self._bindings.person_lock(person_id):  # Kratos writes an identity whole
+            outcome, ceremony = await self._proofs.open_new(person_id, kind, label=label)
         if ceremony is None:
             return OpenedCeremony(outcome)
         given = self._for_portal(ceremony) if kind == "passkey" else ceremony

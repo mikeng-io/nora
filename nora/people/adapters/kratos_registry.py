@@ -3,8 +3,6 @@ proves existence only and cannot establish that two people are one."""
 
 from __future__ import annotations
 
-from typing import Any
-
 from nora.domain.managed import Outcome, OutcomeStatus, complete
 from nora.domain.managed_ports import IdentityRegistry
 from nora.infra.ory import KratosClient
@@ -19,11 +17,9 @@ class KratosIdentityRegistry(IdentityRegistry):
         self._sessions_ended = sessions_ended
 
     async def ensure_identity(
-        self, *, external_id: str, traits: dict[str, Any]
+        self, *, external_id: str,
     ) -> tuple[Outcome, str | None]:
-        outcome, identity = await self._client.create_identity(
-            external_id=external_id, traits=traits
-        )
+        outcome, identity = await self._client.create_identity(external_id=external_id)
         if identity is not None:
             return outcome, identity.kratos_identity_id
         if outcome.detail != "external-id-conflict":
@@ -40,14 +36,6 @@ class KratosIdentityRegistry(IdentityRegistry):
         outcome, _ = await self._client.get_by_external_id("readiness-probe")
         return outcome.status is not OutcomeStatus.UNAVAILABLE
 
-    async def identity_traits(
-        self, *, external_id: str
-    ) -> tuple[Outcome, dict[str, Any] | None]:
-        outcome, identity = await self._client.get_by_external_id(external_id)
-        if identity is None:
-            return outcome, None
-        return complete(), identity.traits
-
     async def let_in_again(self, *, external_id: str) -> Outcome:
         outcome, identity = await self._client.get_by_external_id(external_id)
         if identity is None:
@@ -56,16 +44,6 @@ class KratosIdentityRegistry(IdentityRegistry):
         if ended.status is not OutcomeStatus.COMPLETE or identity.state == "active":
             return ended
         return await self._client.activate(kratos_identity_id=identity.kratos_identity_id)
-
-    async def set_display_name(
-        self, *, external_id: str, display_name: str
-    ) -> Outcome:
-        outcome, identity = await self._client.get_by_external_id(external_id)
-        if identity is None:
-            return outcome
-        return await self._client.set_display_name(
-            kratos_identity_id=identity.kratos_identity_id, display_name=display_name
-        )
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:
         outcome, identity = await self._client.get_by_external_id(external_id)

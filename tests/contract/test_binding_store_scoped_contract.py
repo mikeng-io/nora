@@ -1,25 +1,14 @@
-"""Shared contract for the managed `BindingStore` — the scoped-name
-surface and the profile-journal's scope partition, run against every
-implementation (`test_binding_store_contract.py` owns the binding side).
+"""The `BindingStore` contract for nicknames, run against every implementation.
 
-The rules this suite pins, from the port and `authorization.md`:
-
-- a nickname lives under (canonical person, exact scope) — the room sees
-  its own override, a sibling room and the parents see honest absence;
-- `set_scoped_name` refuses absent and suspended persons, its
-  `operation_id` is journal provenance the SQL store enforces RESTRICT;
-- `latest_profile_operation` partitions per profile target: the global
-  display name and every scope own independent orderings, so a local
-  edit never supersedes or replay-overwrites another target's intent;
-- consolidation folds the former person's names to the survivor — a
-  same-scope collision keeps the SURVIVOR's name, a retired id reads
-  through the alias and never selects another person's label.
+A nickname lives under one canonical person and one exact scope, and the newest asked for there
+counts. Nobody absent or suspended gets one, and a link keeps the survivor's where both have one.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator
 from contextlib import AbstractAsyncContextManager
+from dataclasses import replace
 from types import MappingProxyType
 from typing import Any, Protocol
 from uuid import uuid4
@@ -101,16 +90,12 @@ def _account(
 
 
 def _profile_record(
-    op_id: str, *, person: str = PERSON, scope: Scope | None = None
+    op_id: str, *, person: str = PERSON, kind: str = "update_profile",
 ) -> OperationRecord:
-    snapshot: dict[str, Any] = {"target_person": person}
-    if scope is None:
-        snapshot["display_name"] = "Generated global"
-    else:
-        snapshot["profile_scope"] = {"kind": scope.kind.value, "id": scope.id}
-        snapshot["nickname"] = "Generated local"
+    snapshot = {"target_person": person, "nickname": "Generated local",
+                "profile_scope": {"kind": ROOM.kind.value, "id": ROOM.id}}
     return OperationRecord(
-        operation_id=op_id, kind="update_profile",
+        operation_id=op_id, kind=kind,
         state=OperationJournalState.PENDING,
         steps=MappingProxyType({"profile": "pending"}),
         snapshot=MappingProxyType(snapshot))
@@ -124,24 +109,22 @@ async def _journal(store: _Store, op_id: str) -> None:
         steps=MappingProxyType({}), snapshot=MappingProxyType({})))
 
 
-async def test_latest_profile_operation_partitions_global_and_each_scope(
-    store: _Store,
-):
-    """A scoped nickname and the global name own independent orderings:
-    newest-per-target, never newest-per-person across profile targets."""
-    await store.record_operation(_profile_record("generated-global-1"))
-    await store.record_operation(_profile_record("generated-room-1", scope=ROOM))
-    # The newer scoped op does not own the global name.
-    latest = await store.latest_profile_operation(PERSON)
-    assert latest is not None and latest.operation_id == "generated-global-1"
+async def test_the_newest_nickname_asked_for_in_one_scope_is_the_one_that_counts(store: _Store):
+    """Another person's, another kind's and another scope's never supersede it, and one that is
+    finished still does."""
+    assert await store.latest_profile_operation(PERSON, scope=ROOM) is None
+    await store.record_operation(_profile_record("generated-1"))
+    await store.record_operation(_profile_record("generated-2", person="person_other"))
+    await store.record_operation(_profile_record("generated-3", kind="publish_link"))
     latest = await store.latest_profile_operation(PERSON, scope=ROOM)
-    assert latest is not None and latest.operation_id == "generated-room-1"
-    # A different scope is independent too — and an unread scope is absent.
-    other = Scope(ScopeKind.UNIT, "generated-unit")
-    assert await store.latest_profile_operation(PERSON, scope=other) is None
-    await store.record_operation(_profile_record("generated-room-2", scope=ROOM))
+    assert latest is not None and latest.operation_id == "generated-1"
+    newer = _profile_record("generated-4")
+    await store.record_operation(newer)
+    await store.update_operation(replace(newer, state=OperationJournalState.COMPLETE))
     latest = await store.latest_profile_operation(PERSON, scope=ROOM)
-    assert latest is not None and latest.operation_id == "generated-room-2"
+    assert latest is not None and latest.operation_id == "generated-4"
+    for other in (Scope(ScopeKind.UNIT, ROOM.id), Scope(ScopeKind.ROOM, "generated-other")):
+        assert await store.latest_profile_operation(PERSON, scope=other) is None
 
 
 async def test_scoped_name_reads_the_exact_scope_and_nothing_else(store: _Store):

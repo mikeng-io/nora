@@ -551,13 +551,9 @@ class FileAdmission:
             import_id=prepared.import_id,
             effect_sha256=prepared.snapshot["effect_sha256"],
         )
-        for person_id, plan in sorted(prepared.people.items()):
+        for person_id in sorted(prepared.people):
             outcome, kratos_identity_id = await ensure_owned(
-                self.kratos,
-                external_id=person_id,
-                traits={"display_name": plan.display_name},
-                marker=marker,
-            )
+                self.kratos, external_id=person_id, marker=marker)
             if kratos_identity_id is None:
                 return outcome
             outcome = await self.bindings.correlate_kratos(
@@ -617,8 +613,7 @@ class FileAdmission:
                 return unavailable(outcome.detail)
             if (view.external_id != person_id
                     or view.kratos_identity_id != person.kratos_identity_id
-                    or not identity_owned(view, marker)
-                    or view.traits.get("display_name") != plan.display_name):
+                    or not identity_owned(view, marker)):
                 return unavailable("read-back-mismatch")
             member_scopes = {
                 scope for pid, scope in prepared.memberships if pid == person_id

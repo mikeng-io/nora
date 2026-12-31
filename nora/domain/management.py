@@ -390,21 +390,10 @@ class LifecycleAction:
 
 @dataclass(frozen=True)
 class ProfileEdit:
-    """Exact descriptive values; a local nickname never edits a global trait."""
+    """A nickname in one scope. The person's own name stays as it is."""
 
-    display_name: str | None = None
-    nickname: str | None = None
-    scope: Scope | None = None
-
-    def __post_init__(self) -> None:
-        if self.scope is None:
-            valid = isinstance(self.display_name, str) and self.nickname is None
-        else:
-            valid = isinstance(self.nickname, str) and self.display_name is None
-        if not valid:
-            raise OperationError(
-                "a profile edit supplies exactly its global name or local nickname"
-            )
+    nickname: str
+    scope: Scope
 
 
 @dataclass(frozen=True)
@@ -527,10 +516,9 @@ OPERATIONS: MappingProxyType[str, OperationSpec] = MappingProxyType(
             revisions=frozenset({"identity", "authority"}),
             payload=LifecycleAction,
         ),
-        # Descriptive profile: holder for the global profile, operator for a
-        # local nickname inside their scope.
+        # An operator's nickname for somebody inside their scope.
         "update_profile": OperationSpec(
-            actors=frozenset({ActorKind.HOLDER, ActorKind.OPERATOR}),
+            actors=frozenset({ActorKind.OPERATOR}),
             target=TargetKind.PERSON,
             revisions=frozenset({"identity", "authority"}),
             payload=ProfileEdit,
@@ -611,24 +599,7 @@ def _cross_check(op: Operation) -> None:
                 "proved — no other account, no other person's"
             )
     elif op.kind == "update_profile":
-        payload = cast(ProfileEdit, payload)
-        if actor.kind is ActorKind.HOLDER:
-            if payload.scope is not None:
-                raise OperationError(
-                    "a holder edits the global profile — a scoped edit is an "
-                    "operator's local nickname, not the holder's"
-                )
-            if actor.person_id != target.person_id:
-                raise OperationError(
-                    "a holder edits only their own profile"
-                )
-        elif payload.scope is None:
-            raise OperationError(
-                "an operator's profile edit names the scope its local "
-                "nickname lives in"
-            )
-        else:
-            _scoped(actor, payload.scope, op.kind)
+        _scoped(actor, cast(ProfileEdit, payload).scope, op.kind)
 
 
 @dataclass(frozen=True)

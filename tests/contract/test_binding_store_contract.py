@@ -88,7 +88,6 @@ class _Store(Protocol):
     async def operation(self, operation_id: str) -> Any: ...
     async def update_operation(self, record: OperationRecord) -> Any: ...
     async def incomplete_operations(self) -> Any: ...
-    async def latest_profile_operation(self, person_id: str) -> Any: ...
     async def observation_for(
         self, *, service: str, collection: str, scope: Scope
     ) -> Any: ...
@@ -272,10 +271,8 @@ async def test_revoked_bindings_stop_resolving_and_never_rebind_elsewhere(
         )
 
 
-async def test_display_name_projects_descriptively_without_a_revision(store: _Store):
-    """`set_display_name` is the projection write that follows the
-    authoritative Kratos patch — descriptive, so the person revision a
-    session binding observed does NOT move."""
+async def test_a_name_is_written_without_a_new_revision(store: _Store):
+    """A name says nothing of who somebody is, so the revision a session observed does not move."""
     await store.register(
         person=replace(_person(), display_name="Generated Original"),
         account=_account(ACCOUNT_1), membership=None)
@@ -316,35 +313,6 @@ async def test_a_social_choice_stays_with_its_id_through_a_link(store: _Store):
     await store.set_social(both, reading=True, set_by=PERSON)
     assert await store.social_choices(both) == dict.fromkeys(both, True)
 
-
-async def test_latest_profile_operation_is_the_newest_journaled_intent(store: _Store):
-    """`update_profile` replays consult the journal's order: the newest
-    recorded intent owns the name — earlier records, another person's ops
-    and other kinds never supersede."""
-    def _record(
-        op_id: str, *, kind: str = "update_profile", person: str = PERSON
-    ) -> OperationRecord:
-        return OperationRecord(
-            operation_id=op_id, kind=kind,
-            state=OperationJournalState.PENDING,
-            steps=MappingProxyType({"kratos": "pending"}),
-            snapshot=MappingProxyType(
-                {"target_person": person, "display_name": "Generated"}))
-
-    assert await store.latest_profile_operation(PERSON) is None
-    await store.record_operation(_record("generated-op-1"))
-    await store.record_operation(_record("generated-op-2", person="person_other"))
-    await store.record_operation(_record("generated-op-3", kind="publish_link"))
-    latest = await store.latest_profile_operation(PERSON)
-    assert latest is not None and latest.operation_id == "generated-op-1"
-    # A completed newer op still supersedes — any journal state counts.
-    await store.record_operation(_record("generated-op-4"))
-    record = await store.operation("generated-op-4")
-    assert record is not None
-    await store.update_operation(
-        replace(record, state=OperationJournalState.COMPLETE))
-    latest = await store.latest_profile_operation(PERSON)
-    assert latest is not None and latest.operation_id == "generated-op-4"
 
 async def test_bind_identifiers_enriches_one_account_atomically(store: _Store):
     """The grouped-observation write: new identifiers join the ONE account

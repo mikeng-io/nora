@@ -84,7 +84,7 @@ async def _person(services, person_id=PERSON, *, display_name=GLOBAL):
                 "discord", "user_id", f"generated-{person_id}-account")}),
             AccountState.BOUND))
     await services.registry.ensure_identity(
-        external_id=person_id, traits={"display_name": display_name})
+        external_id=person_id)
 
 
 async def _operator(services, scope=ROOM, action=Action.MANAGE_MEMBERS):
@@ -252,26 +252,6 @@ async def test_the_service_alone_refuses_an_undeclared_scope():
     assert store.scoped_names == {}
 
 
-async def test_a_holder_or_service_actor_never_reaches_the_scoped_path():
-    services = _services()
-    store = services.bindings
-    await _person(services)
-    # The service-level admission: only an OPERATOR actor with a scoped
-    # payload owns this journal — anything else is refused, not re-routed.
-    op = Operation(
-        operation_id="generated-op-1", kind="update_profile",
-        actor=Actor(
-            ActorKind.HOLDER, person_id=PERSON,
-            account=Identifier("discord", "user_id", "generated-m-account"),
-            proof_issuer="generated-client"),
-        target=Target(TargetKind.PERSON, person_id=PERSON),
-        payload=ProfileEdit(display_name="Generated sneak"),
-        observed_revisions={"identity": "0", "authority": "a-1"})
-    outcome = await services.scoped_profile.apply(op)
-    assert outcome.status is OutcomeStatus.DENIED
-    assert store.scoped_names == {}
-
-
 async def test_the_same_operation_id_replays_but_a_changed_effect_conflicts():
     services = _services()
     store = services.bindings
@@ -318,6 +298,44 @@ async def test_reconcile_finishes_exactly_the_journaled_scoped_effect():
     assert (await store.scoped_name_for(person_id=PERSON, scope=ROOM)) == NICK
 
 
+async def test_the_runtime_loop_finishes_what_is_owed_even_when_one_journal_is_unreadable():
+    class JournalOutage(_FailOnceStore):
+        fail_read = False
+
+        def __init__(self) -> None:
+            super().__init__()
+            self.recovered = asyncio.Event()
+
+        async def incomplete_operations(self):
+            if self.fail_read:
+                self.fail_read = False
+                raise RuntimeError("generated journal read outage")
+            return await super().incomplete_operations()
+
+        async def set_scoped_name(self, **kw):
+            outcome = await super().set_scoped_name(**kw)
+            if outcome.status is OutcomeStatus.COMPLETE:
+                self.recovered.set()
+            return outcome
+
+    store = JournalOutage()
+    services = _services(store)
+    await _person(services)
+    await _operator(services)
+    owed = await _apply(services, store, _operation())
+    assert owed.status is OutcomeStatus.UNAVAILABLE
+    store.fail_read = True  # for the first owner that asks; the others still recover
+    task = asyncio.create_task(services.run_reconciliation(interval_seconds=3600))
+    try:
+        await asyncio.wait_for(store.recovered.wait(), timeout=2)
+    finally:
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+    assert not store.fail_read
+    assert (await store.scoped_name_for(person_id=PERSON, scope=ROOM)) == NICK
+
+
 async def test_a_stale_replay_cannot_overwrite_a_newer_same_scope_intent():
     """Two journals for the same (person, scope): the newer owns the name —
     a replay of the older closes superseded without a write."""
@@ -344,20 +362,13 @@ async def test_a_stale_replay_cannot_overwrite_a_newer_same_scope_intent():
             ) == "Generated Newer"
 
 
-async def test_scoped_and_global_edits_never_supersede_each_other():
-    """The ordering partitions by profile target: a scoped nickname can
-    neither supersede nor replay-overwrite the global display name, and
-    another scope's label is independent too."""
+async def test_a_nickname_and_the_persons_own_name_never_supersede_each_other():
     store = _FailOnceStore()
     services = _services(store)
     await _person(services)
     await _operator(services)
-    # Leave a scoped op INCOMPLETE, then rename globally — the global
-    # edit is a different profile target, so it completes and wins ITS name.
     pending = await _apply(services, store, _operation(op_id="generated-op-1"))
     assert pending.status is OutcomeStatus.UNAVAILABLE
-    latest = await store.latest_profile_operation(PERSON)
-    assert latest is None  # the scoped op never claims the global ordering
     await store.set_display_name(person_id=PERSON, display_name="Generated Renamed")
     # The scoped replay still owns its own scope and finishes.
     finished = await services.scoped_profile.reconcile()

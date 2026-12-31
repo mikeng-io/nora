@@ -69,6 +69,7 @@ class Someone:
         status, body = await self.browser.step("set-up-passkey", secret=self.secret, name=name)
         if status == 200:
             self.ceremony, self.options = body["ceremony"], body["options"]
+            assert self.options["user"]["displayName"] == name.strip()
             self.made = self.device.create(self.options)
         return status, body
 

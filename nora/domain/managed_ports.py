@@ -8,7 +8,7 @@ from collections.abc import Collection, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol, runtime_checkable
+from typing import Protocol, runtime_checkable
 
 from nora.domain.access_contract import (
     MANAGEMENT_ACTIONS,
@@ -285,11 +285,9 @@ class BindingStore(PersonDirectory, FirstAccountStore, Protocol):
         ...
 
     async def latest_profile_operation(
-        self, person_id: str, *, scope: Scope | None = None
+        self, person_id: str, *, scope: Scope,
     ) -> OperationRecord | None:
-        """Only the latest intent for a target may replay. Scope None selects the global name so
-        a nickname edit cannot supersede a global or sibling name.
-        """
+        """The newest nickname asked for in `scope`: only the latest may replay."""
         ...
 
     async def set_scoped_name(
@@ -392,7 +390,7 @@ class IdentityRegistry(Protocol):
     hold and whether they are suspended is the binding store's to say."""
 
     async def ensure_identity(
-        self, *, external_id: str, traits: dict[str, Any]
+        self, *, external_id: str,
     ) -> tuple[Outcome, str | None]:
         """Create by external id and resolve conflicts by read-back because a failed create
         cannot attest to the existing identity.
@@ -403,23 +401,9 @@ class IdentityRegistry(Protocol):
         """Whether the service answers, whatever it holds."""
         ...
 
-    async def identity_traits(
-        self, *, external_id: str
-    ) -> tuple[Outcome, dict[str, Any] | None]:
-        """Read retained traits even for inactive identities."""
-        ...
-
     async def let_in_again(self, *, external_id: str) -> Outcome:
         """End every session the identity has and make sure that it can sign in. One the service
         never had needs neither."""
-        ...
-
-    async def set_display_name(
-        self, *, external_id: str, display_name: str
-    ) -> Outcome:
-        """Patch only display_name to preserve credentials and unrelated traits. Distinguish
-        absence from inability to confirm the write.
-        """
         ...
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:

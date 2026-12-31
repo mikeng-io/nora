@@ -41,10 +41,10 @@ class _ForeignOnCreate(FakeAdmissionKratos):
             "traits": {"display_name": "Generated", "social": True},
         }
 
-    async def create(self, *, external_id, traits, owner):
+    async def create(self, *, external_id, owner):
         self.identities.setdefault(external_id, dict(self.foreign))
         return await super().create(
-            external_id=external_id, traits=traits, owner=owner)
+            external_id=external_id, owner=owner)
 
 
 class _DropFirstCorrelate(FakeBindingStore):
@@ -151,7 +151,7 @@ async def test_an_owned_create_recovers_under_a_new_service_and_stays_single(
     ada = await store.person("ada")
     assert ada is not None and ada.kratos_identity_id == created["id"]
     assert set(identities) == {"ada", "listed_only", "miles"}
-    assert identities["miles"]["traits"] == {"display_name": "Miles"}
+    assert not identities["miles"]["traits"]
     assert await store.social_choices(("miles",)) == {"miles": False}
     replay = await resumed.apply(identity_path, policy_path)
     assert replay.status is OutcomeStatus.COMPLETE
@@ -205,15 +205,12 @@ async def test_resume_refuses_a_collision_without_this_imports_marker(
 @pytest.mark.parametrize("target,mutate", [
     ("ada", lambda record: record.update({"id": "kratos-foreign"})),
     ("ada", lambda record: record.pop("metadata_admin", None)),
-    ("ada", lambda record: record["traits"].update(
-        {"display_name": "Generated Other"})),
-], ids=["id-mismatch", "marker-dropped", "name-drift"])
+], ids=["id-mismatch", "marker-dropped"])
 async def test_readback_fails_closed_when_the_owned_record_drifted(
     tmp_path, target, mutate,
 ):
     """Between correlate and read-back the record can drift — a different
-    id, lost evidence or edited initial traits all fail
-    closed instead of releasing the holds."""
+    id or lost evidence fails closed instead of releasing the holds."""
     kratos = FakeAdmissionKratos()
     store = _Tamper(kratos, target, mutate)
     statements = FakeStatementRecord()
@@ -240,9 +237,9 @@ async def test_a_create_response_without_the_marker_fails_closed(tmp_path):
     fails closed instead of correlating a record it cannot later prove."""
 
     class _DropMarkerEcho(FakeAdmissionKratos):
-        async def create(self, *, external_id, traits, owner):
+        async def create(self, *, external_id, owner):
             outcome, view = await super().create(
-                external_id=external_id, traits=traits, owner=owner)
+                external_id=external_id, owner=owner)
             if view is not None:
                 view = AdmissionIdentity(
                     kratos_identity_id=view.kratos_identity_id, external_id=view.external_id,
@@ -296,12 +293,11 @@ async def test_owned_recovery_refuses_a_different_external_person():
 
     marker = admission_marker(import_id="generated-import", effect_sha256="generated-effect")
     kratos = WrongExternal()
-    traits = {"display_name": "Generated", "social": False}
     created, original = await kratos.create(
-        external_id="generated-person", traits=traits, owner=marker)
+        external_id="generated-person", owner=marker)
     assert created.status is OutcomeStatus.COMPLETE and original is not None
     outcome, recovered = await ensure_owned(
-        kratos, external_id="generated-person", traits=traits, marker=marker)
+        kratos, external_id="generated-person", marker=marker)
     assert outcome.status is OutcomeStatus.DENIED
     assert recovered is None
     assert len(kratos.identities) == 1

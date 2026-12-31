@@ -7,7 +7,6 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable, Mapping, Sequence
 from contextlib import AbstractAsyncContextManager, nullcontext
 from datetime import datetime
-from typing import Any
 
 from nora.domain.access_contract import (
     Action,
@@ -469,24 +468,14 @@ class FileIdentityRegistry:
     checks are managed-mode facts and file mode must not pretend them."""
 
     async def ensure_identity(
-        self, *, external_id: str, traits: dict[str, Any]
+        self, *, external_id: str,
     ) -> tuple[Outcome, str | None]:
         return denied(_OPERATOR_MAINTAINED), None
 
     async def reachable(self) -> bool:
         return False
 
-    async def identity_traits(
-        self, *, external_id: str
-    ) -> tuple[Outcome, dict[str, Any] | None]:
-        return denied(_OPERATOR_MAINTAINED), None
-
     async def let_in_again(self, *, external_id: str) -> Outcome:
-        return denied(_OPERATOR_MAINTAINED)
-
-    async def set_display_name(
-        self, *, external_id: str, display_name: str
-    ) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:

@@ -165,7 +165,7 @@ async def test_the_doors_own_process_signs_somebody_in_inside_discord_from_its_s
             managed = world.process.parts.shared.managed
             person = f"inside-{uuid.uuid4().hex[:8]}"
             _, identity = await managed.registry.ensure_identity(
-                external_id=person, traits={"display_name": "Inside"})
+                external_id=person)
             await managed.bindings.register(
                 person=ManagedPerson(person, PersonLifecycle.ACTIVE, display_name="Inside",
                                      kratos_identity_id=identity),

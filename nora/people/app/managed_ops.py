@@ -186,11 +186,8 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
         if payload.brought_by is not None:
             snap["brought_by"] = payload.brought_by
     elif isinstance(payload, ProfileEdit):
-        if payload.display_name is not None:
-            snap["display_name"] = payload.display_name
-        if payload.scope is not None:
-            snap["profile_scope"] = _scope_snapshot(payload.scope)
-            snap["nickname"] = payload.nickname
+        snap["profile_scope"] = _scope_snapshot(payload.scope)
+        snap["nickname"] = payload.nickname
     if op.target.account is not None:
         snap["account"] = _ident_snapshot(op.target.account)
     if op.target.person_id is not None:

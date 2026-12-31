@@ -61,7 +61,7 @@ async def world(request: pytest.FixtureRequest) -> AsyncIterator[_World]:
 
         async def admit(person: str) -> None:
             outcome, identity = await admin.create_identity(
-                external_id=person, traits={"display_name": person},
+                external_id=person,
             )
             assert outcome.status is OutcomeStatus.COMPLETE and identity is not None
 

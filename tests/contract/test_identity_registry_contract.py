@@ -1,8 +1,4 @@
-"""The `IdentityRegistry` contract, shared by the Kratos adapter and the fake.
-
-`identity_traits` is `complete` with the traits, `denied` when the identity is absent and
-`unavailable` when the service cannot answer. `ensure_identity` again answers by read-back.
-"""
+"""The `IdentityRegistry` contract, shared by the Kratos adapter and the fake."""
 
 from urllib.parse import unquote
 
@@ -60,8 +56,6 @@ async def registry(request, aiohttp_server):
                     for entry in patch:
                         if entry["path"] == "/state":
                             ident["state"] = entry["value"]
-                        elif entry["path"].startswith("/traits/"):
-                            ident["traits"][entry["path"].rsplit("/", 1)[-1]] = entry["value"]
                     return web.json_response(ident)
             return web.json_response({"error": "absent"}, status=404)
         return web.json_response({"error": "absent"}, status=404)
@@ -75,24 +69,6 @@ async def registry(request, aiohttp_server):
     )
     yield reg, lambda down: state.update(fail=down)
     await session.close()
-
-
-async def test_identity_traits_reads_back_what_registration_recorded(registry):
-    reg, _ = registry
-    outcome, kratos_identity_id = await reg.ensure_identity(
-        external_id="generated-person",
-        traits={"display_name": "Generated", "social": True},
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id
-    outcome, traits = await reg.identity_traits(external_id="generated-person")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits == {"display_name": "Generated", "social": True}
-
-
-async def test_identity_traits_for_an_absent_identity_is_denied(registry):
-    reg, _ = registry
-    outcome, traits = await reg.identity_traits(external_id="generated-absent")
-    assert outcome.status is OutcomeStatus.DENIED and traits is None
 
 
 async def test_it_is_reachable_while_it_answers_whoever_it_does_not_know(registry):
@@ -111,74 +87,11 @@ async def test_letting_somebody_in_again_who_never_signed_in_is_complete(registr
         OutcomeStatus.UNAVAILABLE)
 
 
-async def test_identity_traits_is_unavailable_when_the_service_cannot_answer(registry):
+async def test_making_an_identity_again_answers_with_the_one_that_is_there(registry):
     reg, down = registry
-    outcome, _ = await reg.ensure_identity(
-        external_id="generated-person", traits={"social": True}
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE
+    made, first = await reg.ensure_identity(external_id="generated-person")
+    again, second = await reg.ensure_identity(external_id="generated-person")
+    assert made.status is again.status is OutcomeStatus.COMPLETE and first == second is not None
     down(True)
-    outcome, traits = await reg.identity_traits(external_id="generated-person")
-    assert outcome.status is OutcomeStatus.UNAVAILABLE and traits is None
-    down(False)
-    outcome, traits = await reg.identity_traits(external_id="generated-person")
-    assert outcome.status is OutcomeStatus.COMPLETE and traits is not None
-
-
-async def test_set_display_name_patches_only_the_name_trait(registry):
-    """`set_display_name` writes `/traits/display_name` and nothing else —
-    the social preference, labels, state and the identity record itself
-    survive, and the answer is read back before `complete`."""
-    reg, _ = registry
-    outcome, _ = await reg.ensure_identity(
-        external_id="generated-person",
-        traits={"display_name": "Generated Old", "social": False,
-                "labels": {"generated": "label"}},
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE
-    outcome = await reg.set_display_name(
-        external_id="generated-person", display_name="Generated New")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    outcome, traits = await reg.identity_traits(external_id="generated-person")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits == {"display_name": "Generated New", "social": False,
-                      "labels": {"generated": "label"}}
-
-
-async def test_set_display_name_on_an_absent_identity_is_denied(registry):
-    reg, _ = registry
-    outcome = await reg.set_display_name(
-        external_id="generated-absent", display_name="Generated")
-    assert outcome.status is OutcomeStatus.DENIED
-
-
-async def test_set_display_name_is_unavailable_when_the_service_cannot_answer(registry):
-    reg, down = registry
-    await reg.ensure_identity(
-        external_id="generated-person", traits={"display_name": "Generated"})
-    down(True)
-    outcome = await reg.set_display_name(
-        external_id="generated-person", display_name="Generated New")
-    assert outcome.status is OutcomeStatus.UNAVAILABLE
-    down(False)
-    outcome, traits = await reg.identity_traits(external_id="generated-person")
-    assert traits is not None and traits["display_name"] == "Generated"
-
-
-async def test_an_ensure_identity_retry_keeps_the_recorded_traits(registry):
-    """A registration retry resolves the external-id conflict by
-    read-back — never by overwriting the stored preference."""
-    reg, _ = registry
-    outcome, _ = await reg.ensure_identity(
-        external_id="generated-person",
-        traits={"display_name": "Generated", "social": True},
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE
-    outcome, kratos_identity_id = await reg.ensure_identity(
-        external_id="generated-person",
-        traits={"display_name": "Changed", "social": False},
-    )
-    assert outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id
-    outcome, traits = await reg.identity_traits(external_id="generated-person")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits == {"display_name": "Generated", "social": True}
+    outcome, none = await reg.ensure_identity(external_id="generated-person")
+    assert outcome.status is OutcomeStatus.UNAVAILABLE and none is None

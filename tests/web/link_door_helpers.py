@@ -151,7 +151,7 @@ class LinkWorld:
             account=ManagedAccount(account_id, person, identifiers[0].platform,
                                    frozenset(identifiers), AccountState.BOUND, label=label))
         assert written.status is OutcomeStatus.COMPLETE
-        await self.registry.ensure_identity(external_id=person, traits={})
+        await self.registry.ensure_identity(external_id=person)
         return account_id
 
     async def sign_in(

@@ -77,7 +77,7 @@ async def _admit(door: Door, ory: Any, user_id: int) -> str:
     person = f"telegram-{uuid.uuid4().hex[:8]}"
     async with aiohttp.ClientSession() as http:
         _, identity = await KratosClient(http, ory.kratos_admin).create_identity(
-            external_id=person, traits={"display_name": "Telegram Person"})
+            external_id=person)
     assert identity is not None
     managed: Any = door.process.parts.shared.managed
     registered = await managed.bindings.register(

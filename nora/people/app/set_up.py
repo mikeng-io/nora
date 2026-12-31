@@ -111,11 +111,10 @@ class SetUp:
         if not await self._links.opens(secret):
             return denied("closed"), None
         person_id = f"person_{uuid.uuid4().hex[:20]}"
-        outcome, kratos_id = await self._registry.ensure_identity(
-            external_id=person_id, traits={"display_name": name})
+        outcome, kratos_id = await self._registry.ensure_identity(external_id=person_id)
         if kratos_id is None:
             return unavailable(outcome.detail), None
-        outcome, opened = await self._proofs.open_new(person_id, "passkey")
+        outcome, opened = await self._proofs.open_new(person_id, "passkey", label=name)
         options = None if opened is None or opened.options is None else options_for(
             opened.options, origin=self._origin)
         if opened is None or options is None:

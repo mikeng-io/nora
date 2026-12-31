@@ -29,7 +29,6 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema_recognition import PERSON_CONSENT
 from nora.people.wire import managed_services, take_facts_from_sign_in
 from nora.policy import Policy
-from tests.integration.managed_ory import made_inactive
 from tests.integration.managed_ory import ory as ory
 
 HELD = {
@@ -57,11 +56,10 @@ async def test_the_facts_come_over_once_and_kratos_keeps_every_identity_as_it_wa
         services = managed_services(policy=Policy(conversations=()), **reaching(managed))
         try:
             for person, (traits, active) in HELD.items():
-                made, _ = await kratos.create_identity(
-                    external_id=person, traits=traits)
-                assert made.status is OutcomeStatus.COMPLETE
-                if not active:
-                    await made_inactive(http, ory.kratos_admin, person)
+                async with http.post(f"{ory.kratos_admin}/admin/identities", json={
+                        "schema_id": "nora_identity", "external_id": person, "traits": traits,
+                        "state": "active" if active else "inactive"}) as made:
+                    assert made.status == 201
                 await services.bindings.register(
                     person=ManagedPerson(person, PersonLifecycle.ACTIVE),
                     account=ManagedAccount(
