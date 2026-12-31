@@ -72,6 +72,12 @@ class _UnreadError(Exception):
 _Told = tuple[list[PersonActivity], bool]
 
 
+def _last_seen_before(shown: ShownActivity, since: datetime) -> bool:
+    """Whether nobody saw it go on in the window: telling it would give away who hides since."""
+    return (shown.coverage not in (None, "covered") and shown.last_confirmed_at is not None
+            and shown.last_confirmed_at < since)
+
+
 class ActivityReads:
     """What somebody hides, what could not be read and an account that is not linked are one and
     the same here: that person is left out and the page is not complete."""
@@ -120,6 +126,8 @@ class ActivityReads:
                 one: [] for one in watched if kind is None}
             for entry in told["timeline"]:
                 shown = self._entry(entry)
+                if _last_seen_before(shown, since):
+                    continue
                 if kind in (None, shown.kind):
                     held.setdefault((entry["person"], entry["source"]), []).append(shown)
             return ([PersonActivity(one, names[one], source, tuple(done))

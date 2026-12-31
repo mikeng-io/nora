@@ -108,6 +108,17 @@ async def _played(page: Page) -> None:
                                 for second in range(1, 482, 60)))
 
 
+async def _feed_quiet_but_b_played(page: Page, why: str) -> None:
+    """`a` and `c` do nothing for 18 minutes; `b` plays for eight, and then hides or is unread."""
+    for second in range(1, 1082, 60):
+        await page.world.feed(*(observation(person, second, source="steam") for person in "ac"))
+        if second <= 481:
+            await page.world.feed(observation("b", second, GAME, source="steam"))
+        elif why == "hidden":
+            await page.world.feed(
+                observation("b", second, visibility="private_hidden", source="steam"))
+
+
 async def test_the_units_people_are_told_of_and_nobody_from_outside(page: Page) -> None:
     await _played(page)
     for asked in ("", window(0, 480)):
@@ -163,6 +174,24 @@ async def test_a_quiet_window_tells_of_whoever_was_watched(page: Page, why: str)
     assert [(item["person"]["id"], item["activities"]) for item in body["payload"]["items"]] == [
         ("a", []), ("c", [])]
     assert (await page.ask("a", "north&person=b" + quiet))[0] == 503  # nobody asked about at all
+
+
+@pytest.mark.parametrize("why", ["unlinked", "hidden", "unread"])
+async def test_what_was_last_seen_before_the_window_does_not_give_away_who_hides(
+    page: Page, why: str,
+) -> None:
+    await _feed_quiet_but_b_played(page, why)
+    if why == "unlinked":
+        del page.bindings.accounts["steam-b"]
+        del page.bindings.owners[Identifier("steam", "steam_id", "b")]
+    later = window(660, 1080)
+    status, body = await page.ask("a", "north" + later)
+    assert (status, body["payload"]["complete"]) == (200, False), body
+    assert [(item["person"]["id"], item["activities"]) for item in body["payload"]["items"]] == [
+        ("a", []), ("c", [])]
+    assert (await page.ask("a", "north&person=b" + later))[0] == 503
+    if why != "unlinked":  # while it was seen, it is told
+        assert "b" in await page.people("a", "north" + window(60, 480))
 
 
 async def test_whoever_leaves_the_unit_is_told_nothing_more_of_it(page: Page) -> None:
