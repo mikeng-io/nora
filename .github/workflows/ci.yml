@@ -64,8 +64,10 @@ jobs:
         id: checkout
         timeout-minutes: 1
         continue-on-error: true
-        with:
+        with: &whole
           fetch-depth: 0
+          # Every commit, and an old file's text only when something asks for it.
+          filter: blob:none
           persist-credentials: false
       - &end_stopped
         name: End the fetch that a stopped checkout leaves running
@@ -77,9 +79,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: steps.checkout.outcome != 'success'
         timeout-minutes: 2
-        with:
-          fetch-depth: 0
-          persist-credentials: false
+        with: *whole
       - id: plan
         env:
           GH_TOKEN: ${{ github.token }}
@@ -112,7 +112,8 @@ jobs:
     needs: classify
     if: ${{ !cancelled() && inputs.level != 'named' && (needs.classify.result != 'success' || fromJSON(needs.classify.outputs.plan)['contracts']) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    # Its work takes three and a half minutes, and its two checkouts may take three.
+    timeout-minutes: 7
     permissions:
       contents: read
       actions: read
@@ -265,24 +266,9 @@ jobs:
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
-      - &blobless
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        id: checkout
-        timeout-minutes: 1
-        continue-on-error: true
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
+      - *checkout
       - *end_stopped
-      - &blobless_again
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.checkout.outcome != 'success'
-        timeout-minutes: 2
-        with:
-          persist-credentials: false
-          fetch-depth: 0
-          filter: blob:none
+      - *checkout_again
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         run: bash scripts/ci-apt-baseline.sh
@@ -493,9 +479,9 @@ jobs:
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
-      - *blobless
+      - *checkout
       - *end_stopped
-      - *blobless_again
+      - *checkout_again
       - uses: ./.github/actions/setup-ci-images
       - name: Configure baseline apt indexes
         if: github.event_name == 'workflow_dispatch'
@@ -636,9 +622,9 @@ jobs:
     env:
       NORA_TEST_MAX_WORKERS: '4'
     steps:
-      - *blobless
+      - *checkout
       - *end_stopped
-      - *blobless_again
+      - *checkout_again
       - uses: ./.github/actions/setup-ci-images
       - uses: ./.github/actions/setup-python-env
       - name: Match the audited Periphery Compose CLI

@@ -204,7 +204,7 @@ def test_automatic_backend_is_bounded_and_full_acceptance_is_manual():
         "path": "backend-results/",
     }
     assert not any(s.get('run') == 'uv run python -m scripts.ci_plan release' for s in steps)
-    assert workflow['jobs']['contracts']['timeout-minutes'] == 5
+    assert workflow['jobs']['contracts']['timeout-minutes'] == 7
     # A failed first download is made good by the second, which has no such leave.
     assert [s.get('id') for s in steps if s.get('continue-on-error', False)] == ['checkout']
 
@@ -366,6 +366,15 @@ def test_the_complete_jobs_that_take_the_whole_history_leave_old_file_texts_out(
                     if step.get("uses", "").startswith("actions/checkout@"))
     history = {"fetch-depth": 0, "filter": "blob:none"} if whole else {}
     assert checkout["with"] == history | {"persist-credentials": False}
+
+
+def test_no_job_of_the_checks_takes_the_whole_history_with_every_old_text():
+    whole = {name: step["with"].get("filter") for name, job in _workflow_jobs("ci.yml").items()
+             for step in job.get("steps", [])
+             if step.get("uses", "").startswith("actions/checkout@")
+             and step["with"].get("fetch-depth") == 0}
+    assert {"classify", "contracts", "graph-reader-pins", "codeql-python"} <= set(whole)
+    assert set(whole.values()) == {"blob:none"}
 
 
 def test_portal_static_retries_once_and_night_keeps_zero_retries():

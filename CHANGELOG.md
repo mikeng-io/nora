@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.113](https://github.com/mikeng-io/nora/compare/v8.0.112...v8.0.113) (2026-12-31)
+
+
+### Bug Fixes
+
+* **ci:** one dropped connection no longer stops a release ([beb1ccc](https://github.com/mikeng-io/nora/commit/beb1ccce884d449dfa587f1c2fbef49825a55c2b))
+
 ## [8.0.112](https://github.com/mikeng-io/nora/compare/v8.0.111...v8.0.112) (2026-12-31)
 
 
