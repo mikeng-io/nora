@@ -130,10 +130,11 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
 - **The OAuth grant decides the client class.** Nora derives the class from the grant the
   issuer reports at approval, never from what the client calls itself: a device-authorization
   client with no return address is the [command line](clients.md#the-command-line); an
-  authorization-code client with PKCE and exact registered return addresses is an
-  [MCP client](clients.md#mcp). Any client registered for both grants, or for another grant, is
-  refused. Both the approval and every token carry the class, the audit log names the client,
-  and a missing or unknown class is refused at the door.
+  authorization-code client with PKCE and exact registered return addresses, that is not an
+  [app](#apps) the instance names, is an [MCP client](clients.md#mcp). Any client registered
+  for both grants, or for another grant besides renewing its own token, is refused. Both the
+  approval and every token carry the class, the audit log names the client, and a missing or
+  unknown class is refused at the door.
 - **The approval decides who is asking.** A client sign-in speaks for the person who
   approved it and for nobody else. What a client says of itself when it registers, its name
   included, is its own claim: the approval shows it as such, and it decides nothing.
@@ -142,9 +143,11 @@ Nora's to say, from the [session](../web/sign-in.md#the-session).
   Approving it needs [fresh proof](../web/sign-in.md#fresh-proof) and shows the client class,
   the claimed name, and the operation kinds asked for. For the command line, the person types
   the code their own terminal shows, so a code from someone else's is not approved by mistake;
-  naming no kinds leaves every non-fresh-proof kind the person may submit. For an MCP client,
-  the page shows the verified return host and warns that answers leave Nora to an outside model;
-  only kinds explicitly opened to MCP may be granted, and naming none permits reads alone.
+  the page warns that this sign-in reads everything the person can (private rooms and locations
+  included) and is for their own terminal rather than an outside model, and naming no kinds
+  leaves every non-fresh-proof kind the person may submit. For an MCP client, the page shows
+  the registered return host and warns that answers leave Nora to an outside model; only kinds
+  explicitly opened to MCP may be granted, and naming none permits reads alone.
 - **A token is bound to the Nora that issued it.** It names her as its audience, and no
   other Nora accepts it. The door asks the issuer about it on every request, so a token
   that was ended is refused on the next one.

@@ -73,8 +73,15 @@ read by code ([linking](linking.md#carrying-a-code)).
 
 - **From a group room** a request reaches only that room's own unit. The pass is shown
   nothing of another unit, so no answer can tell one group about another.
-- **From the sender's direct room** it reaches everything they may administer, because
-  nobody else reads the answer.
+- **From the sender's direct room** on a chat account it reaches everything they may
+  administer, because nobody else reads the answer.
+- **Never from the [portal room](direct-messages.md#the-portal-room).** Neither the browser
+  (which has the [control panel](../web/control-panel.md) with
+  [fresh proof](../web/sign-in.md#fresh-proof)) nor a
+  [client sign-in](../api/callers.md#client-sign-in) has a platform authenticating an account
+  for that message. A marked request sent there is refused and directs the person to the
+  control panel; a message from a client sign-in records its origin so Nora enforces this when
+  she takes it up.
 - **From a room she is not registered in** it can only register that room. A unit the
   sender may not administer is answered like one that does not exist, and no unit is
   listed.

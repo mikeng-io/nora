@@ -42,9 +42,11 @@ which imports nothing of Nora's.
 - **Role follows the door and credential.** The engine holds no authorization or egress rules.
   Nora's door decides what a request sees and may do from the credential and
   [client class](callers.md#client-sign-in) behind it.
-- **Outside models always carry an MCP grant.** An outside model or agent calling Nora through
-  either skin — the MCP server or the command line — authenticates with an MCP grant, never a
-  person's unrestricted command-line sign-in or the operator credential.
+- **Outside models connect through the MCP server.** Whoever holds a person's command-line
+  sign-in acts with that person's full read access — Nora cannot tell a person typing in a
+  terminal from a process running there — so a person keeps their command-line sign-in for
+  their own terminal and scripts, and connects outside models through the MCP server with an
+  MCP grant.
 
 ## The portal
 
@@ -81,7 +83,8 @@ small set of host commands for when she is stopped or must not be needed.
 - **No fresh proof or chat administration on a client sign-in.** On the public door, acts
   needing [fresh proof](../web/sign-in.md#fresh-proof) are refused (do them in the portal, or as
   the operator on the private door), and marked [chat
-  administration](../identity/administration.md) is never carried out from a client sign-in.
+  administration](../identity/administration.md#where-it-is-asked) is never carried out from the
+  portal room.
 - **Output for people and scripts.** Human-readable by default and the contract's own JSON on
   request, so a script reads the exact shape the portal does. Credentials submitted at the host
   are read from standard input ([credentials](../system/connections.md#credentials)).

@@ -145,7 +145,8 @@ holds each one's shape.
 - For an [MCP client](clients.md#mcp), reads are closed unless opened and follow non-private
   views: in `system`, only the everyone-signed-in view of `health` (no administrator reasons,
   no `interruptions`, and neither the location nor online-activity parts), `installations`
-  without other agents, `tools`, and `skills` (authored, plus learned only at MCP clearance);
+  without other agents, `tools`, and `skills` (authored, plus learned only within the person's
+  clearance, narrowed by the MCP limits);
   `setups`, `queues`, `own-credentials` and process-changing operations stay closed. In `files`,
   MCP receives only metadata-stripped copies and never original video ([custody](../media/custody.md));
   `references` stay person-only and picture `marks` stay browser-session-only
@@ -218,8 +219,8 @@ where it lands, never from the operation.
   themselves. Each operation kind declares whether an [MCP client](clients.md#mcp) may be
   granted it; silence means no, and `message`, `approval`, `pick`, `forget`, `correction`,
   `name_own_face`, `refuse_name`, `remove_reference` and all of `management` stay closed to MCP.
-  Marked [chat administration](../identity/administration.md) is never carried out from a
-  [client sign-in](callers.md#client-sign-in). A [service](callers.md#her-services) submits only events of its own source
+  Marked [chat administration](../identity/administration.md#where-it-is-asked) is never carried
+  out from the portal room. A [service](callers.md#her-services) submits only events of its own source
   and never a person's kind: its event names the platform account that acted, and Nora
   resolves who that is. A correction is the operator's alone: it retires a
   [lesson](../cognition/learning.md), and is recorded as theirs.
