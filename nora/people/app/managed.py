@@ -66,10 +66,7 @@ from nora.people.app.managed_ops import (
     _step_done,
     end_every_sign_in,
 )
-from nora.people.app.managed_profile import (
-    ProfileService,
-    ScopedProfileService,
-)
+from nora.people.app.managed_profile import ScopedProfileService
 from nora.people.app.presence_identity import ManagedPresenceAccounts
 from nora.people.app.registry_inside import SignsFromInside
 from nora.people.app.registry_steps import RegistryChanges
@@ -125,7 +122,6 @@ class ManagedServices:
         self.publication = LinkPublicationService(
             bindings, statements, self.authority, registry, links, unlinked,
         )
-        self.profile = ProfileService(bindings, registry, self.publication)
         self.scoped_profile = ScopedProfileService(bindings, self.authority)
         # Consumer reads use these same authorities; managed reads never fall back to files.
         self.access = access or IdentityAccess(
@@ -146,7 +142,7 @@ class ManagedServices:
         """Resume each journal owner independently; an outage leaves its holds intact."""
         finished: list[OperationRecord] = []
         # The authority publishes, which brings in force every change of the registry as well.
-        for service in (self.publication, self.authority, self.profile, self.scoped_profile,
+        for service in (self.publication, self.authority, self.scoped_profile,
                         self.signs_from_inside,
                         *((self._client_sign_ins,) if self._client_sign_ins else ())):
             try:
@@ -437,9 +433,7 @@ class RegistrationService:
             )
         if outcome.status is OutcomeStatus.COMPLETE and "kratos" in record.steps:
             outcome, kratos_identity_id = await self._registry.ensure_identity(
-                # Ownership is external_id, never a descriptive trait.
-                external_id=person.person_id, traits={"display_name": person.display_name},
-            )
+                external_id=person.person_id)
             if outcome.status is OutcomeStatus.COMPLETE and kratos_identity_id:
                 await self._mark(record, "kratos")
                 outcome = await self._run_binding(

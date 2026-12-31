@@ -94,8 +94,7 @@ async def _background_identity_case():
                 frozenset({Identifier("signal", "phone", phones[i])}),
                 AccountState.BOUND), membership=ManagedMembership(
                     person, scope, MembershipState.MEMBER, "generated"))
-        await registry.ensure_identity(external_id=person, traits={
-            "display_name": f"Generated Global {i}", "social": True})
+        await registry.ensure_identity(external_id=person)
         await bindings.set_scoped_name(person_id=person,
             scope=other_unit if i == 2 else _M_UNIT,
             nickname=f"Generated Unit Name {i}", operation_id=f"generated-profile-name-{i}")
@@ -145,7 +144,7 @@ async def test_lineage_snapshot_answers_while_a_writer_holds_the_mutation_lock(c
         account=ManagedAccount("generated-l360", _M_PERSON, "life360",
             frozenset({Identifier("life360", "member_id", "generated-member")}),
             AccountState.BOUND))
-    await registry.ensure_identity(external_id=_M_PERSON, traits={"display_name": "Generated"})
+    await registry.ensure_identity(external_id=_M_PERSON)
     statements = FakeStatementRecord()
     services = ManagedServices(
         bindings, statements, FakeGrantStore(),

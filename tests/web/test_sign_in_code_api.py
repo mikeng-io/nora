@@ -140,7 +140,7 @@ async def _make_world(
             state=AccountState.BOUND,
         ),
     )
-    await registry.ensure_identity(external_id="person-a", traits={"display_name": "Alpha"})
+    await registry.ensure_identity(external_id="person-a")
     authority.admitted.add("person-a")
 
     sign_in = CodeSignIn(

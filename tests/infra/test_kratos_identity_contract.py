@@ -94,7 +94,7 @@ async def test_create_cannot_correlate_the_person_to_a_foreign_response(api):
     client, state = api
     state["body"] = {"id": state["identity"], "external_id": "another-person",
                      "state": "active", "traits": {}}
-    outcome, identity = await client.create_identity(external_id=state["external"], traits={})
+    outcome, identity = await client.create_identity(external_id=state["external"])
     assert outcome.status is OutcomeStatus.UNAVAILABLE and identity is None
 
 
@@ -105,7 +105,7 @@ async def test_create_writes_admin_metadata_and_the_read_surfaces_it(api):
     marker = {"nora_admission": {
         "import_id": "file-admission:generated", "effect_sha256": "generated-effect"}}
     outcome, identity = await client.create_identity(
-        external_id=state["external"], traits={}, metadata_admin=marker)
+        external_id=state["external"], metadata_admin=marker)
     assert outcome.status is OutcomeStatus.COMPLETE
     assert state["supplied"].get("metadata_admin") == marker
     assert identity is not None and identity.metadata_admin == marker
@@ -125,7 +125,7 @@ async def test_admission_seam_moves_the_marker_as_typed_values(api):
     marker = {"nora_admission": {
         "import_id": "file-admission:generated", "effect_sha256": "generated-effect"}}
     outcome, view = await admission.create(
-        external_id=state["external"], traits={}, owner=marker)
+        external_id=state["external"], owner=marker)
     assert outcome.status is OutcomeStatus.COMPLETE
     assert state["supplied"].get("metadata_admin") == marker
     assert view is not None and view.metadata_admin == marker

@@ -152,7 +152,7 @@ async def test_lineage_folds_retired_subject_without_rewriting_provenance(
         display_name="Generated Survivor"), account=ManagedAccount(str(uuid4()), survivor,
         "signal", frozenset({Identifier("signal", "uuid", "generated-survivor-account")}),
         AccountState.BOUND))
-    await case.registry.ensure_identity(external_id=survivor, traits={})
+    await case.registry.ensure_identity(external_id=survivor)
     entry = LineageEntry(kind="presence", subject=PERSON)
     original = entry.to_json()
     await case.bindings.consolidate(survivor=survivor, former=PERSON)

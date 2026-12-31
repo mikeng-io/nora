@@ -94,7 +94,7 @@ async def world() -> _World:
                 account_id=account_id, person_id=ADA, platform="signal",
                 identifiers=frozenset({Identifier("signal", "uuid", value)}),
                 state=AccountState.BOUND))
-    await made.registry.ensure_identity(external_id=ADA, traits={"social": True})
+    await made.registry.ensure_identity(external_id=ADA)
     return made
 
 

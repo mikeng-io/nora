@@ -127,8 +127,14 @@ class KratosProofAuthority(ProofAuthority):
                 await self._end_quietly(token)
 
     async def open_new(
-        self, person_id: str, kind: ProofKind,
+        self, person_id: str, kind: ProofKind, *, label: str,
     ) -> tuple[Outcome, ProofCeremony | None]:
+        outcome, found = await self.client.proofs(person_id)
+        if found is None:
+            return outcome, None
+        told = await self.client.set_label(found.kratos_identity_id, label)
+        if told.status is not OutcomeStatus.COMPLETE:
+            return told, None
         async with self._briefly(person_id) as (outcome, token):
             if token is None:
                 return outcome, None

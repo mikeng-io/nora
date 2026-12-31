@@ -97,7 +97,7 @@ async def _person(store, registry, person_id, ident, extra_idents=()):
         account=account, membership=None,
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    await registry.ensure_identity(external_id=person_id, traits={})
+    await registry.ensure_identity(external_id=person_id)
 
 
 def _auth(account, *, method, proof_issuer, purpose="session", binding=None,

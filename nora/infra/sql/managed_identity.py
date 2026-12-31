@@ -752,7 +752,7 @@ class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts, SqlSocialChoices):
             return tuple(_operation_from(r) for r in rows)
 
     async def latest_profile_operation(
-        self, person_id: str, *, scope: Scope | None = None
+        self, person_id: str, *, scope: Scope,
     ) -> OperationRecord | None:
         return await stored_latest_profile_operation(self._reads, person_id, scope=scope)
 

@@ -105,7 +105,7 @@ async def test_the_running_process_gives_kratos_the_accounts_that_sign_people_in
     person, account = f"generated-{uuid.uuid4().hex[:8]}", str(uuid.uuid4().int)[:18]
     async with aiohttp.ClientSession() as http:
         _, identity = await KratosClient(http, ory.kratos_admin).create_identity(
-            external_id=person, traits={"display_name": person})
+            external_id=person)
         assert identity is not None
         engine = create_sql_engine(clean_pg_url)
         try:

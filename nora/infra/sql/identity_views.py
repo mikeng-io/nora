@@ -152,25 +152,15 @@ async def stored_bound_accounts(
 
 
 async def stored_latest_profile_operation(
-    engine: AsyncEngine, person_id: str, *, scope: Scope | None = None,
+    engine: AsyncEngine, person_id: str, *, scope: Scope,
 ) -> OperationRecord | None:
-    """The newest change of a person's name: the global one, or the one for `scope`."""
+    """The newest nickname asked for a person in `scope`."""
     where = [
         MANAGED_OPERATION.c.kind == "update_profile",
         MANAGED_OPERATION.c.snapshot["target_person"].astext == person_id,
+        MANAGED_OPERATION.c.snapshot["profile_scope"]["kind"].astext == scope.kind.value,
+        MANAGED_OPERATION.c.snapshot["profile_scope"]["id"].astext == scope.id,
     ]
-    if scope is None:
-        # The holder's global edit carries no profile_scope — a scoped
-        # nickname never orders against it.
-        where.append(
-            ~MANAGED_OPERATION.c.snapshot.has_key("profile_scope"))
-    else:
-        where += [
-            MANAGED_OPERATION.c.snapshot["profile_scope"]["kind"].astext
-            == scope.kind.value,
-            MANAGED_OPERATION.c.snapshot["profile_scope"]["id"].astext
-            == scope.id,
-        ]
     async with engine.connect() as conn:
         row = (
             await conn.execute(

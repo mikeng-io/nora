@@ -53,21 +53,21 @@ def test_request_uses_the_authenticated_actor_and_typed_domain_effect():
     assert operation.observed_revisions["ownership"] == "o-1"
 
 
-def test_profile_request_binds_the_actual_name_without_accepting_a_field_only_effect():
+def test_a_nickname_request_binds_the_actual_name_in_its_scope_alone():
+    scope = {"kind": "unit", "id": "synthetic-unit"}
     body = {
         "operation_id": "synthetic-profile", "kind": "update_profile",
         "target": {"kind": "person", "person_id": HOLDER.person_id},
-        "payload": {"display_name": "Generated name"},
+        "payload": {"nickname": "Generated name", "scope": scope},
         "observed_revisions": {"identity": "i-1", "authority": "a-1"},
     }
-    operation = decode(body)
-    assert operation.payload.display_name == "Generated name"
-    body["payload"] = {"fields": ["display_name"]}
-    with pytest.raises(ManagementRequestError):
-        decode(body)
-    body["payload"] = {"display_name": True}
-    with pytest.raises(ManagementRequestError):
-        decode(body)
+    operation = decode(body, OPERATOR)
+    assert (operation.payload.nickname, operation.payload.scope) == (
+        "Generated name", OPERATOR.scope)
+    for refused in ({"nickname": True, "scope": scope}, {"nickname": "Generated name"},
+                    {"display_name": "Generated name"}):
+        with pytest.raises(ManagementRequestError):
+            decode({**body, "payload": refused}, OPERATOR)
 
 
 @pytest.mark.parametrize("sources,accepted", [({"signal"}, True), ({"discord"}, False)])

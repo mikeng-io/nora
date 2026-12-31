@@ -36,7 +36,6 @@ async def check_clients(kratos_url: str, keto_read: str, keto_write: str) -> Non
         keto = KetoClient(session, keto_read, keto_write)
         created, identity = await kratos.create_identity(
             external_id=external,
-            traits={"display_name": "Generated contract person"},
         )
         if created.status is not OutcomeStatus.COMPLETE or identity is None:
             raise AssertionError("create identity")

@@ -62,7 +62,7 @@ class FirstWorld(LinkWorld):
         else:
             self.bindings.people[person] = ManagedPerson(
                 person, PersonLifecycle.ACTIVE, display_name=named)
-        await self.registry.ensure_identity(external_id=person, traits={})
+        await self.registry.ensure_identity(external_id=person)
         if manages:
             await self.manage(person)
         return await self.sign_in(person, None, passkey=True)

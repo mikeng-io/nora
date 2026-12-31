@@ -113,14 +113,14 @@ class World:
     services: ManagedServices
     codes: FakeSignInCodes
 
-    async def person(self) -> tuple[str, Browser]:
+    async def person(self, called: str = "") -> tuple[str, Browser]:
         """Somebody Nora knows, signed in by code a moment ago, and their browser."""
         name = f"person_{uuid.uuid4().hex[:12]}"
         _, identity = await self.admin.create_identity(
-            external_id=name, traits={"display_name": name, "social": True})
+            external_id=name)
         assert identity is not None
         await self.bindings.register(
-            person=ManagedPerson(name, PersonLifecycle.ACTIVE,
+            person=ManagedPerson(name, PersonLifecycle.ACTIVE, display_name=called,
                                  kratos_identity_id=identity.kratos_identity_id),
             account=self._account(name, name))
         return name, await self.by_code(name)

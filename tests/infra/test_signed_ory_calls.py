@@ -92,7 +92,7 @@ def test_the_stand_in_escapes_a_sent_path_once_more_as_the_gateway_says_it_does(
 
 CALLS: dict[str, Callable[[Any, str], Awaitable[Any]]] = {
     "an identity made": lambda s, at: KratosClient(s, at).create_identity(
-        external_id=ODD, traits={"display_name": "é"}),
+        external_id=ODD),
     "an identity read": lambda s, at: KratosClient(s, at).get_by_external_id(ODD),
     "an identity changed": lambda s, at: KratosClient(s, at).activate(kratos_identity_id=ODD),
     "sessions listed": lambda s, at: KratosClient(s, at).list_sessions(

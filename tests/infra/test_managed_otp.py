@@ -34,7 +34,7 @@ async def world(pg_module_url, tmp_path):
     await bindings.register(person=ManagedPerson("generated-person", PersonLifecycle.ACTIVE),
         account=ManagedAccount("generated-account", "generated-person", "signal",
                                frozenset({PHONE, ACI}), AccountState.BOUND))
-    await registry.ensure_identity(external_id="generated-person", traits={})
+    await registry.ensure_identity(external_id="generated-person")
     identity = tmp_path / "identity.toml"
     identity.write_text('''
 [persons.file_only]
@@ -171,7 +171,7 @@ async def test_whatsapp_proof_keeps_provider_ownership_with_the_same_number(worl
     await bindings.register(person=ManagedPerson(person, PersonLifecycle.ACTIVE),
         account=ManagedAccount("generated-whatsapp-account", person, "whatsapp",
                                frozenset({phone}), AccountState.BOUND))
-    await registry.ensure_identity(external_id="generated-whatsapp-person", traits={})
+    await registry.ensure_identity(external_id="generated-whatsapp-person")
     identities = OtpIdentities(load_persons(tmp_path / "identity.toml"), bindings)
     recipient = await identities.resolve("whatsapp", PHONE.value)
     assert recipient.account.person_id == "generated-whatsapp-person"

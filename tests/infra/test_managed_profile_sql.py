@@ -1,19 +1,12 @@
-"""The profile update on real PostgreSQL — the `managed_person.display_name`
-projection persists, the journal row survives a "restart" (a freshly
-constructed service over a new engine), and `reconcile` finishes exactly
-the recorded effect. Kratos stays a fake here — no real Ory service exists
-in this checkout — so the registry proves the projection ordering, not
-Kratos itself.
-"""
+"""A nickname in one scope on real PostgreSQL: it persists beside the person's own name, and one
+that was cut off is finished by a service started afterwards on the same database."""
 
 from dataclasses import replace
-from datetime import UTC, datetime
 from uuid import uuid4
 
 import pytest
 
 from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
-from nora.domain.authentication import AccountAuthentication, SessionBinding
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
     AccountState,
@@ -65,12 +58,6 @@ async def store(database):
         await engine.dispose()
 
 
-def _services(store, registry):
-    return ManagedServices(
-        store, SqlStatementRecord(store._engine), FakeGrantStore(),
-        FakeTopologySource(), registry, FakeLinkRequests())
-
-
 async def _enroll(store, registry):
     outcome = await store.register(
         person=ManagedPerson(PERSON, PersonLifecycle.ACTIVE,
@@ -79,87 +66,9 @@ async def _enroll(store, registry):
                                frozenset({ACCT}), AccountState.BOUND))
     assert outcome.status is OutcomeStatus.COMPLETE
     outcome, kratos_identity_id = await registry.ensure_identity(
-        external_id=PERSON,
-        traits={"display_name": OLDER_NAME, "social": False})
+        external_id=PERSON)
     assert outcome.status is OutcomeStatus.COMPLETE
     await store.correlate_kratos(person_id=PERSON, kratos_identity_id=kratos_identity_id)
-
-
-async def _authentication(store):
-    record = await store.record_for(account=ACCT)
-    person = await store.person(record.person_id)
-    return AccountAuthentication(
-        issuer="generated-portal", session_id="generated-session",
-        account=ACCT, method="discord_oauth",
-        proof_issuer="generated-client", authenticated_at=datetime.now(UTC),
-        purpose="session",
-        binding=SessionBinding(person.person_id, str(person.revision),
-                               record.account_id, str(record.revision)))
-
-
-async def test_the_projected_name_persists_and_reads_back(store):
-    registry = FakeIdentityRegistry()
-    services = _services(store, registry)
-    await _enroll(store, registry)
-    before = await store.person(PERSON)
-
-    outcome = await services.profile.update_display_name(
-        await _authentication(store),
-        operation_id="generated-sql-op-1", display_name=NEW_NAME)
-    assert outcome.status is OutcomeStatus.COMPLETE
-
-    person = await store.person(PERSON)
-    assert person is not None and person.display_name == NEW_NAME
-    assert person.revision == before.revision
-    assert registry.identities[PERSON]["traits"]["social"] is False
-    # The private consumer reads the same persisted projection.
-    ref = await services.access.person_ref(PERSON)
-    assert ref is not None and ref.name == NEW_NAME
-
-
-async def test_a_reconstructed_service_resumes_the_journaled_update(
-    store, database
-):
-    registry = FakeIdentityRegistry()
-    services = _services(store, registry)
-    await _enroll(store, registry)
-
-    # The kratos step lands, the projection dies — a crash-shaped fault.
-    original = SqlBindingStore.set_display_name
-    calls = {"n": 0}
-
-    async def fail_once(self, **kwargs):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise RuntimeError("generated projection outage")
-        return await original(self, **kwargs)
-
-    try:
-        SqlBindingStore.set_display_name = fail_once
-        outcome = await services.profile.update_display_name(
-            await _authentication(store),
-            operation_id="generated-sql-op-2", display_name=NEW_NAME)
-    finally:
-        SqlBindingStore.set_display_name = original
-    assert outcome.status is OutcomeStatus.INCOMPLETE
-    record = await store.operation("generated-sql-op-2")
-    assert record is not None and record.steps["kratos"] == "done"
-    assert registry.identities[PERSON]["traits"]["display_name"] == NEW_NAME
-    assert (await store.person(PERSON)).display_name == OLDER_NAME
-
-    # A "restarted" service — new engine, new store, same database —
-    # resumes the journaled effect, nothing else.
-    engine2 = create_sql_engine(database)
-    try:
-        recovered = _services(SqlBindingStore(engine2), registry)
-        finished = await recovered.profile.reconcile()
-    finally:
-        await engine2.dispose()
-    assert [row.operation_id for row in finished] == ["generated-sql-op-2"]
-    person = await store.person(PERSON)
-    assert person is not None and person.display_name == NEW_NAME
-    record = await store.operation("generated-sql-op-2")
-    assert record.state is OperationJournalState.COMPLETE
 
 
 ROOM = Scope(ScopeKind.ROOM, "generated-sql-room")
@@ -215,15 +124,13 @@ async def test_a_scoped_nickname_persists_without_touching_the_global_name(
         _profile_op(str(person.revision)))
     assert outcome.status is OutcomeStatus.COMPLETE
 
-    # The row is (canonical person, exact scope) metadata; the global
-    # projection and the Kratos trait are untouched by the local edit.
+    # The row is (canonical person, exact scope); the person's own name stays as it was.
     assert await store.scoped_name_for(person_id=PERSON, scope=ROOM) == NICK
     assert await store.scoped_name_for(
         person_id=PERSON,
         scope=Scope(ScopeKind.UNIT, "generated-sql-unit")) is None
     person = await store.person(PERSON)
     assert person is not None and person.display_name == OLDER_NAME
-    assert registry.identities[PERSON]["traits"]["display_name"] == OLDER_NAME
     ref = await services.access.person_ref(PERSON, scope=ROOM)
     assert ref is not None and ref.name == NICK
     record = await store.operation("generated-sql-op-3")

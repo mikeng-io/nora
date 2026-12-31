@@ -70,7 +70,7 @@ async def test_a_completed_replay_is_a_historical_receipt_with_no_effects(
     await store.record_operation(OperationRecord(
         "grant-9", "grant_access", OperationJournalState.COMPLETE,
         MappingProxyType({}), snapshot=MappingProxyType({"kind": "grant_access"})))
-    registry.identities["miles"]["traits"]["display_name"] = "Changed Later"
+    await store.set_display_name(person_id="miles", display_name="Changed Later")
     room_a = ResourceAddress(ResourceKind.GROUP_ROOM, room_scope_id("signal", "generated-room-a"))
     await statements.change(
         add=(Statement(Identity("late-joiner"), Action.SPEAK, room_a, Effect.ALLOW, authored()),),

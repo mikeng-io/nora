@@ -93,7 +93,7 @@ async def _person(store, registry, person_id, ident, scope=None):
         account=account, membership=membership,
     )
     assert outcome.status is OutcomeStatus.COMPLETE
-    await registry.ensure_identity(external_id=person_id, traits={})
+    await registry.ensure_identity(external_id=person_id)
 
 
 def _actor(side, person):

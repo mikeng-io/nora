@@ -94,7 +94,6 @@ from nora.people.app.identity_resolution import IdentityResolver as IdentityReso
 from nora.people.app.link_notices import LinkNotices as LinkNotices
 from nora.people.app.managed import ManagedServices as ManagedServices
 from nora.people.app.managed_authority import AuthorityService as AuthorityService
-from nora.people.app.managed_profile import ProfileService as ProfileService
 from nora.people.app.management_invocation import HumanManagement as HumanManagement
 from nora.people.app.management_reach import Reach as Reach
 from nora.people.app.management_reach import looks_after_instance as looks_after_instance

@@ -271,8 +271,9 @@ async def test_apply_imports_people_accounts_aliases_and_grants(tmp_path, graph)
     assert await store.canonical_person("miles_old") == "miles"
     only = await store.person("listed_only")
     assert only is not None and not await store.accounts_for("listed_only")
-    _, traits = await registry.identity_traits(external_id="miles")
-    assert traits == {"display_name": "Miles"}
+    miles = await store.person("miles")
+    assert miles is not None and miles.display_name == "Miles"
+    assert not registry.identities["miles"]["traits"]
     assert await store.social_choices(("ada", "miles")) == {"ada": True, "miles": False}
 
     policy = load_policy(policy_path)

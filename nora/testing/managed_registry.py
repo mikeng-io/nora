@@ -50,7 +50,7 @@ class FakeIdentityRegistry(IdentityRegistry):
         self._counter = 0
 
     async def ensure_identity(
-        self, *, external_id: str, traits: dict[str, Any]
+        self, *, external_id: str,
     ) -> tuple[Outcome, str | None]:
         if self.down:
             return unavailable_outcome(), None
@@ -60,22 +60,12 @@ class FakeIdentityRegistry(IdentityRegistry):
         self._counter += 1
         kratos_identity_id = f"kratos-{self._counter}"
         self.identities[external_id] = {
-            "id": kratos_identity_id, "state": "active", "traits": dict(traits),
+            "id": kratos_identity_id, "state": "active",
         }
         return complete(), kratos_identity_id
 
     async def reachable(self) -> bool:
         return not self.down
-
-    async def identity_traits(
-        self, *, external_id: str
-    ) -> tuple[Outcome, dict[str, Any] | None]:
-        if self.down:
-            return unavailable_outcome(), None
-        ident = self.identities.get(external_id)
-        if ident is None:
-            return denied("absent"), None
-        return complete(), dict(ident["traits"])
 
     async def let_in_again(self, *, external_id: str) -> Outcome:
         if self.down:
@@ -83,17 +73,6 @@ class FakeIdentityRegistry(IdentityRegistry):
         self.sessions.pop(external_id, None)
         if external_id in self.identities:
             self.identities[external_id]["state"] = "active"
-        return complete()
-
-    async def set_display_name(
-        self, *, external_id: str, display_name: str
-    ) -> Outcome:
-        if self.down:
-            return unavailable_outcome()
-        ident = self.identities.get(external_id)
-        if ident is None:
-            return denied("absent")
-        ident["traits"]["display_name"] = display_name
         return complete()
 
     async def drop_sessions(self, *, external_id: str) -> Outcome:

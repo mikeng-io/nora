@@ -29,7 +29,7 @@ class AdmissionKratos(Protocol):
     by `external_id`. Values only; every remote answer is an `Outcome`."""
 
     async def create(
-        self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any],
+        self, *, external_id: str, owner: dict[str, Any],
     ) -> tuple[Outcome, AdmissionIdentity | None]:
         """Write the identity with `owner` as its admin metadata.
         `denied("external-id-conflict")` when another record already holds
@@ -68,14 +68,12 @@ def identity_owned(view: AdmissionIdentity, marker: dict[str, Any]) -> bool:
 
 
 async def ensure_owned(
-    kratos: AdmissionKratos, *, external_id: str, traits: dict[str, Any],
-    marker: dict[str, Any],
+    kratos: AdmissionKratos, *, external_id: str, marker: dict[str, Any],
 ) -> tuple[Outcome, str | None]:
     """Create the identity carrying `marker`, or recover the SAME owned
     record a crash left un-correlated. A collision whose read-back lacks
     this import's marker is foreign: refused, never adopted or altered."""
-    outcome, view = await kratos.create(
-        external_id=external_id, traits=traits, owner=marker)
+    outcome, view = await kratos.create(external_id=external_id, owner=marker)
     if view is not None:
         if view.external_id != external_id or not identity_owned(view, marker):
             return unavailable("owner-evidence-mismatch"), None

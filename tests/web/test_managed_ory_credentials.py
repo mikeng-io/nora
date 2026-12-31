@@ -146,7 +146,7 @@ async def test_ory_admin_keys_ride_only_their_private_calls(tmp_path):
                   room_address("signal", "generated-room-a")),),
         registry,
     )
-    await services.registry.identity_traits(external_id="generated-person")
+    await services.registry.drop_sessions(external_id="generated-person")
     assert len(session.seen) == 2
     for _method, url, headers in session.seen:
         expected = KRATOS_KEY if ":4434" in url else KETO_KEY
@@ -172,7 +172,7 @@ async def test_ory_admin_keys_never_reach_an_outcome(tmp_path):
                 registry,
             ),
             await services.grants.rebuild(registry, ()),
-            await services.registry.identity_traits(external_id="generated-person"),
+            await services.registry.drop_sessions(external_id="generated-person"),
         ]
         for result in results:
             for sentinel in SENTINELS:

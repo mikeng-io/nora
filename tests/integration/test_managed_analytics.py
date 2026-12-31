@@ -271,9 +271,8 @@ async def test_managed_daemon_factory_uses_real_private_ory_and_a_fresh_engine(
     async with ClientSession() as session:
         services = managed_services(managed=managed, session=session,
             policy=env.policy, engine=engine, credentials={})
-        for i, person in enumerate(env.case.people):
-            outcome, remote = await services.registry.ensure_identity(external_id=person,
-                traits={"display_name": f"Generated Analytics Identity {i}"})
+        for person in env.case.people:
+            outcome, remote = await services.registry.ensure_identity(external_id=person)
             assert outcome.status is OutcomeStatus.COMPLETE and remote
             assert (await services.bindings.correlate_kratos(
                 person_id=person, kratos_identity_id=remote)).status is OutcomeStatus.COMPLETE
