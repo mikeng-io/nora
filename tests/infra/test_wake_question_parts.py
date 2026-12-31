@@ -70,7 +70,12 @@ class _Clock:
 
     def ends(self, part: str) -> None:
         """All the time that `part` has is over, by enough for a clock that has run for months."""
-        self.now = self.start + wake_questions._PARTS[part] * (self.until - self.start) + 1e-3
+        self.passes(wake_questions._PARTS[part])
+        self.now += 1e-3
+
+    def passes(self, share: float) -> None:
+        """This much of the time of all parts is over."""
+        self.now = self.start + share * (self.until - self.start)
 
 
 def _at(
@@ -126,6 +131,14 @@ async def test_a_part_that_is_slow_or_fails_loses_only_what_it_alone_finds(
     assert result.shown & FOUND == FOUND - LOST[part]
     assert whole.shown - result.shown <= LOST[part] | {f"{key}-message" for key in LOST[part]}
     assert result.agenda_stimuli == whole.agenda_stimuli and tuple(begun) == PARTS
+
+
+async def test_a_first_part_that_is_held_up_for_long_costs_the_others_nothing(home, monkeypatch):
+    await _each_found_by_one(home)
+    clock = _Clock(monkeypatch)
+    _at(monkeypatch, "questions", does="SELECT 1", meanwhile=lambda: clock.passes(0.45))
+    result = await _wake(home)
+    assert result.cause is None and result.shown >= FOUND
 
 
 @pytest.mark.parametrize(("before", "part", "lost"), [
