@@ -286,14 +286,10 @@ async def test_an_unknown_account_and_a_suspended_person_are_refused_alike(world
     assert await world.sign_in.provide()
     assert await world.as_account(_account()) == REFUSED
 
-    # Suspended in Nora's store alone, and then in Kratos too.
+    # Suspended in Nora's record alone: Kratos still knows them and signs them in.
     await world.bindings.set_lifecycle(person_id=name, lifecycle=PersonLifecycle.SUSPENDED)
     assert await world.as_account(account) == REFUSED
     assert await world.sessions(name) == 0
-    _, identity = await world.admin.get_by_external_id(name)
-    assert identity is not None
-    await world.admin.set_state(kratos_identity_id=identity.kratos_identity_id, active=False)
-    assert await world.as_account(account) == REFUSED
 
 
 async def test_an_answer_counts_once_and_only_in_the_browser_that_asked(world: _World) -> None:

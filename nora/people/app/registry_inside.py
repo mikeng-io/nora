@@ -19,7 +19,6 @@ from nora.domain.access_contract import (
 from nora.domain.api import OperationOutcome
 from nora.domain.authentication import RoomAuthentication
 from nora.domain.managed import OperationJournalState, OperationRecord, Verdict
-from nora.domain.managed_ports import IdentityRegistry
 from nora.domain.registry_rows import (
     RegistryRecord,
     RegistryRefusedError,
@@ -74,8 +73,8 @@ class SaidInside:
 class SignsFromInside:
     """Registers what waits, once there is a sign. Without a record nothing waits."""
 
-    def __init__(self, changes: RegistryChanges, identities: IdentityRegistry) -> None:
-        self._changes, self._identities = changes, identities
+    def __init__(self, changes: RegistryChanges) -> None:
+        self._changes = changes
 
     async def said_inside(
         self, authentication: RoomAuthentication, said: SaidInside,
@@ -103,8 +102,7 @@ class SignsFromInside:
         self, held: RegistryTransaction, authentication: RoomAuthentication, said: SaidInside,
         key: str,
     ) -> InsideAnswer:
-        verified = await AccountSessions(self._changes.bindings, self._identities).check(
-            authentication)
+        verified = await AccountSessions(self._changes.bindings).check(authentication)
         if verified.principal is None:
             return (InsideAnswer(OperationOutcome.UNAVAILABLE)
                     if verified.verdict is Verdict.UNAVAILABLE

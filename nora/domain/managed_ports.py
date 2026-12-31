@@ -23,7 +23,6 @@ from nora.domain.account_linking import ConsentProof, PendingLink
 from nora.domain.first_account import FirstAccountStore
 from nora.domain.identity import BoundAccount, Identifier
 from nora.domain.managed import (
-    CheckResult,
     CollectionSnapshot,
     DiscoveryCapabilities,
     ManagedAccount,
@@ -389,9 +388,8 @@ class TopologySource(Protocol):
 
 @runtime_checkable
 class IdentityRegistry(Protocol):
-    """Kratos owns identity lifecycle and session teardown. Keep platform identifiers in the
-    binding store because traits cannot establish account ownership.
-    """
+    """The sign-in service's identities and their sessions. Who somebody is, which accounts they
+    hold and whether they are suspended is the binding store's to say."""
 
     async def ensure_identity(
         self, *, external_id: str, traits: dict[str, Any]
@@ -401,18 +399,9 @@ class IdentityRegistry(Protocol):
         """
         ...
 
-    async def identity_state(self, *, external_id: str) -> CheckResult:
-        """`allowed` while the identity is active, `denied` when inactive
-        (state=inactive gates real session checks in v26.2.0), `unknown` —
-        `CheckResult(UNKNOWN_SCOPE)` — when absent."""
+    async def reachable(self) -> bool:
+        """Whether the service answers, whatever it holds."""
         ...
-
-    async def identity_states(
-        self, people: Mapping[str, str | None],
-    ) -> dict[str, CheckResult]:
-        """`identity_state` of each person, named with the id the service gave their identity
-        where it is known, so that a service that can answers for all of them at once."""
-        return {person: await self.identity_state(external_id=person) for person in people}
 
     async def identity_traits(
         self, *, external_id: str
@@ -420,9 +409,9 @@ class IdentityRegistry(Protocol):
         """Read retained traits even for inactive identities."""
         ...
 
-    async def set_state(
-        self, *, external_id: str, active: bool
-    ) -> Outcome:
+    async def let_in_again(self, *, external_id: str) -> Outcome:
+        """End every session the identity has and make sure that it can sign in. One the service
+        never had needs neither."""
         ...
 
     async def set_display_name(

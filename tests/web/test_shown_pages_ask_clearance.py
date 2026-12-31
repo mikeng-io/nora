@@ -56,7 +56,6 @@ from nora.people.app.presence_identity import ManagedPresenceAccounts
 from nora.people.domain.people_in_reach import KnownPerson, ListedPeople
 from nora.persons import Persons
 from nora.policy import Policy
-from nora.testing.managed_registry import FakeIdentityRegistry
 from tests.infra.test_retrieval_scope import Scenario
 from tests.web.own_pages import own_chat_tools, own_lineage
 from tests.web.past_days_world import NOW, ROOM, ROOM_SCOPE, UNIT, World, build_world, hour
@@ -506,10 +505,10 @@ async def test_where_no_circle_can_be_read_at_all_the_places_of_the_unit_are_sti
 ) -> None:
     """An installation that asks nobody where people are has nothing that was not read. One where
     a room tells locations all the same is not wired, and never says that nobody is anywhere."""
-    w, registry = shown.world, FakeIdentityRegistry()
+    w = shown.world
     access = IdentityAccess(
         bindings=w.bindings, authority=w.authority, topology=w.topology)
-    for ask in (ManagedPresenceAccounts(w.bindings, registry).current_circles,
+    for ask in (ManagedPresenceAccounts(w.bindings).current_circles,
                 access.current_circles):
         with pytest.raises(NoCircleSourceError) as none:
             await ask()

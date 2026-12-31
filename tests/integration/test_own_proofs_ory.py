@@ -586,7 +586,6 @@ async def test_what_an_identity_set_up_before_it_was_linked_counts_for_nothing(
     device = await add_passkey(before)
     name, browser = await world.person()
     await world.bindings.consolidate(survivor=name, former=former)
-    await world.services.registry.set_state(external_id=former, active=False)
     assert await browser.proofs() == []
     assert (await sign_in_with(world.stranger(), device))[0] == 401
     await world.allow(name)
@@ -606,12 +605,9 @@ async def test_unlinking_somebody_suspended_leaves_no_proof_for_when_they_are_ba
     second = await world.second_account(name)
     device = await add_passkey(await world.through(name))
     await world.lifecycle(name, active=False)
-    # Kratos opens no session for somebody suspended, so nothing can take the passkey yet.
-    assert (await world.unlink(name)).status is OutcomeStatus.INCOMPLETE
+    assert (await world.unlink(name)).status is OutcomeStatus.COMPLETE
     await world.lifecycle(name, active=True)
     assert (await sign_in_with(world.stranger(), device))[0] == 401
-    (finished,) = await world.services.reconcile()
-    assert finished.outcome == "complete"
     assert await (await world.through(name, second)).proofs() == []
 
 

@@ -298,11 +298,9 @@ async def test_the_second_model_is_there_once_it_answered_a_check(new: Door) -> 
     assert await told() == left
 
 
-async def test_only_a_passkey_that_works_is_one(new: Door) -> None:
+async def test_a_second_factor_is_no_passkey(new: Door) -> None:
     held = new.world.proofs.by_holder["first"]
     held[:] = [replace(held[0], kind="second_factor")]
-    assert (await new.states())["passkey"] == "open"
-    held[:] = [replace(_passkey("first"), usable=False)]
     assert (await new.states())["passkey"] == "open"
 
 

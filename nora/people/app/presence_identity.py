@@ -4,8 +4,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Collection
 from contextlib import asynccontextmanager
 from typing import TypeVar
 
-from nora.domain.managed import PersonLifecycle, Verdict
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed import PersonLifecycle
+from nora.domain.managed_ports import BindingStore
 from nora.domain.presence_circles import (
     CircleObservation,
     CircleObservations,
@@ -25,12 +25,11 @@ class ManagedPresenceAccounts:
     """Resolve provider member IDs without registration, grants or file fallback."""
 
     def __init__(
-        self, bindings: BindingStore, registry: IdentityRegistry,
+        self, bindings: BindingStore,
         observations: CircleObservations | None = None,
         record: CircleRecord | None = None,
     ) -> None:
         self._bindings = bindings
-        self._registry = registry
         self._observations = observations
         self._record = record
 
@@ -41,12 +40,8 @@ class ManagedPresenceAccounts:
         person = await self._bindings.canonical_person(account.person_id)
         if person is None or await self._bindings.identity_held(person):
             return None
-        if await self._bindings.person_lifecycle(person) is not PersonLifecycle.ACTIVE:
-            return None
-        state = await self._registry.identity_state(external_id=person)
-        if state.verdict is Verdict.UNAVAILABLE:
-            raise RuntimeError("managed presence identity is unavailable")
-        return person if state.verdict is Verdict.ALLOWED else None
+        active = await self._bindings.person_lifecycle(person) is PersonLifecycle.ACTIVE
+        return person if active else None
 
     @asynccontextmanager
     async def recording(self, member_id: str) -> AsyncIterator[str | None]:
@@ -122,26 +117,14 @@ class ManagedPresenceAccounts:
             for circle in observations}
 
     async def _owners(self, member_ids: Collection[str]) -> dict[str, str]:
-        """The active person behind each account that has one; asked again if any changed."""
-        for _ in range(2):
-            held = {identifier.value: account.person_id
-                    for account in await self._bindings.accounts_on("life360")
-                    for identifier in account.identifiers
-                    if identifier.kind == "member_id" and identifier.value in member_ids}
-            standings = await self._bindings.standings_of(set(held.values()))
-            usable = {s.person.person_id: s.person.kratos_identity_id
-                      for s in standings.values() if s.usable}
-            states = await self._registry.identity_states(usable)
-            if any(state.verdict is Verdict.UNAVAILABLE for state in states.values()):
-                raise RuntimeError("managed presence identity is unavailable")
-            after = await self._bindings.standings_of(usable)
-            if all(person in after and after[person].person.person_id == person
-                   for person in usable):
-                owners = {member: standings[person].person.person_id
-                          for member, person in held.items() if person in standings}
-                return {member: person for member, person in owners.items()
-                        if person in states and states[person].verdict is Verdict.ALLOWED}
-        raise RuntimeError("managed presence identity changed during resolution")
+        """The active person behind each account that has one."""
+        held = {identifier.value: account.person_id
+                for account in await self._bindings.accounts_on("life360")
+                for identifier in account.identifiers
+                if identifier.kind == "member_id" and identifier.value in member_ids}
+        standings = await self._bindings.standings_of(set(held.values()))
+        return {member: standings[person].person.person_id for member, person in held.items()
+                if person in standings and standings[person].usable}
 
     async def circles_or_none(self) -> dict[str, frozenset[str]] | None:
         """`current_circles`, none where there is no source of them, and None where unread."""

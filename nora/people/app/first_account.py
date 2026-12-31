@@ -33,11 +33,10 @@ from nora.domain.managed import (
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
-    Verdict,
     complete,
     denied,
 )
-from nora.domain.managed_ports import BindingStore, IdentityRegistry
+from nora.domain.managed_ports import BindingStore
 from nora.people.app.link_publication import LinkPublicationService
 from nora.people.app.managed_ops import MEMBER_BY_HAND, _ident_from, _ident_snapshot
 from nora.people.domain.first_account import (
@@ -132,12 +131,11 @@ class FirstAccounts:
     """Who waits, the codes their chats are given, and the claim."""
 
     def __init__(
-        self, bindings: BindingStore, registry: IdentityRegistry,
+        self, bindings: BindingStore,
         publication: LinkPublicationService, checks: FirstAccountChecks, *, key: bytes,
         lifetime: timedelta, clock: Callable[[], datetime],
     ) -> None:
         self._bindings = bindings
-        self._registry = registry
         self._publication = publication
         self._checks = checks
         self._key = key
@@ -346,11 +344,6 @@ class FirstAccounts:
         if person is None or await self._bindings.identity_held(holder):
             raise UnreadError("holder-unread")
         if person.lifecycle is not PersonLifecycle.ACTIVE:
-            return True
-        state = await self._registry.identity_state(external_id=holder)
-        if state.verdict is Verdict.UNAVAILABLE:
-            raise UnreadError("holder-unread")
-        if state.verdict is Verdict.DENIED:
             return True
         ids = await self._ids(holder)
         return any(

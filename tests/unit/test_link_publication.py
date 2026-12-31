@@ -239,7 +239,7 @@ async def test_commit_publishes_alias_consolidation_and_normalized_authority():
     assert Statement(Identity(PERSON_A), Action.VIEW, ROOM_ADDR, Effect.ALLOW, authored()) in held
     assert Statement(Identity(PERSON_A), Action.SPEAK, UNIT_ADDR, Effect.DENY, authored()) in held
     assert (await authority.check(scope=ROOM, person_id=PERSON_A, permit="view")).allowed
-    assert (await registry.identity_state(external_id=PERSON_B)).verdict is Verdict.DENIED
+    assert registry.sessions.get(PERSON_B, 0) == 0  # who they were is signed in nowhere
     assert not await store.identity_held(PERSON_A) and not await store.identity_held(PERSON_B)
     record = await store.operation(_journal_id("synthetic-request"))
     assert record is not None and record.state is OperationJournalState.COMPLETE
@@ -339,7 +339,7 @@ async def test_suspended_holder_denies_and_suspension_mid_commit_stays_held():
     await _approved(svc, links)
     await store.set_lifecycle(person_id=PERSON_B, lifecycle=PersonLifecycle.SUSPENDED)
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
-    assert outcome.status is OutcomeStatus.DENIED
+    assert (outcome.status, outcome.detail) == (OutcomeStatus.DENIED, "person-suspended")
     assert not store.aliases
 
 
@@ -373,10 +373,10 @@ class _Outage:
 async def test_kratos_outage_mid_commit_stays_incomplete_held_and_resumable():
     store, statements, grants, topology, registry, links, _authority, svc = await _linked_world()
     await _approved(svc, links)
-    svc._registry = _Outage(registry, {"set_state"})
+    svc._registry = _Outage(registry, {"drop_sessions"})
     outcome = await svc.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert outcome.status is OutcomeStatus.UNAVAILABLE
-    # Consolidated, but the retire step could not confirm — both people stay
+    # Consolidated, but the end of the sessions could not be confirmed — both people stay
     # held so identity resolution and checks answer unavailable, not pass.
     assert await store.canonical_person(PERSON_B) == PERSON_A
     assert await store.identity_held(PERSON_A) and await store.identity_held(PERSON_B)
@@ -390,7 +390,7 @@ async def test_kratos_outage_mid_commit_stays_incomplete_held_and_resumable():
     assert [r.operation_id for r in finished] == [_journal_id("synthetic-request")]
     assert not await store.identity_held(PERSON_A)
     assert (await links.get("synthetic-request")).state is LinkState.COMMITTED
-    assert (await registry.identity_state(external_id=PERSON_B)).verdict is Verdict.DENIED
+    assert registry.sessions.get(PERSON_B, 0) == 0
 
 
 async def test_backend_outage_leaves_recorded_steps_resumable_after_restart():
@@ -765,19 +765,18 @@ async def test_concurrent_competing_link_commits_resolve_to_one_winner():
     assert states.count(LinkState.COMMITTED) == 1
 
 
-async def test_missing_retiring_kratos_identity_never_counts_as_confirmed_revocation():
+async def test_a_link_finishes_for_a_former_id_kratos_does_not_know():
     store, statements, _grants, _topology, registry, links, authority, svc = await _linked_world()
     await _approved(svc, links)
     interrupted = LinkPublicationService(store, statements, authority,
-                                          _Outage(registry, {"set_state"}), links)
+                                          _Outage(registry, {"drop_sessions"}), links)
     result = await interrupted.commit("synthetic-request", now=NOW + timedelta(seconds=3))
     assert result.status is OutcomeStatus.UNAVAILABLE
     registry.identities.pop(PERSON_B)
-    assert await svc.reconcile() == ()
-    assert (await links.get("synthetic-request")).state is LinkState.COMMITTING
-    assert await store.identity_held(PERSON_A)
-    record = await store.operation(_journal_id("synthetic-request"))
-    assert record.state is not OperationJournalState.COMPLETE
+    (finished,) = await svc.reconcile()
+    assert finished.state is OperationJournalState.COMPLETE
+    assert (await links.get("synthetic-request")).state is LinkState.COMMITTED
+    assert not await store.identity_held(PERSON_A)
 
 
 async def test_interrupted_preparation_preserves_another_operations_hold_and_remains_retryable():

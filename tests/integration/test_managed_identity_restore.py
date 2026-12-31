@@ -95,7 +95,7 @@ def _manifest(directory):
 
 
 async def _restored_readback(world, services, ids):
-    sessions = AccountSessions(services.bindings, services.registry)
+    sessions = AccountSessions(services.bindings)
     survivor, second, discord, telegram, operator = ids
     for account in (SIG_A1, DISC, TG):
         assert (await services.bindings.record_for(account=account)).person_id == survivor
@@ -103,9 +103,7 @@ async def _restored_readback(world, services, ids):
     assert (await services.bindings.record_for(account=OP)).person_id == operator
     for former in (second, discord, telegram):
         assert await services.bindings.canonical_person(former) == survivor
-        state = await services.registry.identity_state(external_id=former)
-        assert state.verdict is Verdict.DENIED
-    assert (await services.registry.identity_state(external_id=survivor)).verdict is Verdict.ALLOWED
+    assert (await services.registry.identity_traits(external_id=survivor))[1] is not None
     for scope, allowed in ((ROOM_A, True), (ROOM_B, True), (ROOM_C, False)):
         assert (await services.authority.check(
             scope=scope, person_id=survivor, permit="view")).allowed is allowed

@@ -44,7 +44,7 @@ def _held(external_id: str, found: KratosProofs) -> dict[str, tuple[HeldProof, s
     def _proof(proof_id: str, kind: ProofKind, maker: str | None, at: datetime) -> HeldProof:
         note = notes.get(proof_id, {})
         return HeldProof(proof_id, kind, note.get("label") or maker, at, note.get("account"),
-                         external_id, found.active)
+                         external_id)
 
     held: dict[str, tuple[HeldProof, str | None]] = {}
     for passkey in found.passkeys:

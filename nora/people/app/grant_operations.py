@@ -255,7 +255,7 @@ class GrantOperations:
         self._topology = services.topology
         self._authority = services.authority
         self._human = HumanManagement(
-            services.bindings, services.registry, services.registration, services.authority,
+            services.bindings, services.registration, services.authority,
             services.scoped_profile)
         self._sessions = sessions
         self._proofs = services.proofs
@@ -362,7 +362,7 @@ class GrantOperations:
         outcome, strong = await self._sessions.strong_proofs(external_id=person)
         if outcome.status is OutcomeStatus.DENIED:
             return False
-        return None if strong is None else bool(strong.kinds)
+        return None if strong is None else bool(strong)
 
     def _replayed(self, record: OperationRecord, asked: StatementAsked) -> ManagementOperation:
         """The record this id already has, or a conflict when it was for another effect."""

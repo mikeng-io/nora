@@ -43,7 +43,6 @@ from nora.domain.managed import (
     check_denied,
     denied,
     room_scope_id,
-    unknown_scope,
 )
 from nora.domain.managed_ports import (
     BindingStore,
@@ -474,15 +473,15 @@ class FileIdentityRegistry:
     ) -> tuple[Outcome, str | None]:
         return denied(_OPERATOR_MAINTAINED), None
 
-    async def identity_state(self, *, external_id: str) -> CheckResult:
-        return unknown_scope("file mode holds no identity record")
+    async def reachable(self) -> bool:
+        return False
 
     async def identity_traits(
         self, *, external_id: str
     ) -> tuple[Outcome, dict[str, Any] | None]:
         return denied(_OPERATOR_MAINTAINED), None
 
-    async def set_state(self, *, external_id: str, active: bool) -> Outcome:
+    async def let_in_again(self, *, external_id: str) -> Outcome:
         return denied(_OPERATOR_MAINTAINED)
 
     async def set_display_name(

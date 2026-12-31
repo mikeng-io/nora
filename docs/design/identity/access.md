@@ -290,6 +290,7 @@ owed, and *unavailable* when a store could not be reached and nothing committed.
 An explicit refusal and an inability to check are different, and neither
 authorises. An unreachable authority is unavailable, never an implicit grant.
 What Nora holds changes in one transaction: people, accounts, member lists, statements, the tree and suspension together,
-or none of them. The sign-in service and the issuer are not in it. What they have to do, such as ending a session,
-is written down in that transaction as owed, and tried until it is read back. Nothing waits for it: every door already
-goes by Nora's record, which refuses.
+or none of them. The sign-in service and the issuer are not in it. What they have to do, such as ending a session
+that an unlinked account opened, is written down in that transaction as owed, and tried until it is read back. Nothing
+waits for it: every door already goes by Nora's record, which refuses. Only [letting somebody in
+again](identity.md#lifecycle) waits, because from then on that record refuses no more.

@@ -99,7 +99,7 @@ class LinkWorld:
             return person_id in self.said_no
 
         self.holder = HolderLinkService(
-            self.bindings, self.registry, self.links, self.services.publication,
+            self.bindings, self.links, self.services.publication,
             self.services.registration, clock=self.now, code_key=code_key,
             first_accounts=FirstAccountChecks(self.statements, said_no, self._talked))
         self.portal = PortalLinks(
@@ -168,7 +168,7 @@ class LinkWorld:
         if passkey:
             self.sessions.strong[person] = frozenset({"passkey"})
         if identifier is not None:
-            recorded = await AccountSessions(self.bindings, self.registry).check(
+            recorded = await AccountSessions(self.bindings).check(
                 AccountAuthentication(
                     issuer="kratos", session_id=session_id, account=identifier,
                     method=_METHOD[identifier.platform], proof_issuer="synthetic",

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 
-from nora.domain.authentication import PersonSession, StrongProofs
+from nora.domain.authentication import PersonSession
 from nora.domain.managed import Outcome, complete, denied, unavailable
 
 
@@ -14,7 +14,6 @@ class FakeSessionAuthority:
     def __init__(self) -> None:
         self.by_token: dict[str, PersonSession] = {}
         self.admitted: set[str] = set()
-        self.suspended: set[str] = set()
         self.strong: dict[str, frozenset[str]] = {}
         self.down = False
 
@@ -32,7 +31,7 @@ class FakeSessionAuthority:
         if self.down:
             return unavailable("down"), None
         session = self.by_token.get(session_token)
-        if session is None or not session.active or session.external_id in self.suspended:
+        if session is None or not session.active:
             return denied("unauthenticated"), None
         return complete(), session
 
@@ -57,10 +56,9 @@ class FakeSessionAuthority:
 
     async def strong_proofs(
         self, *, external_id: str,
-    ) -> tuple[Outcome, StrongProofs | None]:
+    ) -> tuple[Outcome, frozenset[str] | None]:
         if self.down:
             return unavailable("down"), None
         if external_id not in self.admitted:
             return denied("absent"), None
-        return complete(), StrongProofs(
-            self.strong.get(external_id, frozenset()), active=external_id not in self.suspended)
+        return complete(), self.strong.get(external_id, frozenset())

@@ -1,9 +1,8 @@
 """Play an invented story into a subject: people talk, send pictures and go about, each at the
 story's own time and by the entrance the running Nora has for it, and Nora lives beside them.
 
-Time moves as it does for her. Between two events it jumps from one thing she does by herself to
-the next; while she answers it runs at the clock's own pace, so what people write meanwhile
-reaches her while she is still at it.
+Between two events time jumps from one thing she does by herself to the next. While she answers it
+runs at its own pace, so what people write reaches her meanwhile, a reply to her words too.
 """
 
 from __future__ import annotations
@@ -36,6 +35,8 @@ from nora.subject.story import Event, Story, given
 from nora.subject.story_places import Looks, Whereabouts
 from nora.subject.story_private import PrivateRooms
 from nora.subject.story_readback import (
+    Called,
+    called_forth,
     require_as_played,
     require_nothing_later,
     what_she_did,
@@ -53,6 +54,10 @@ from nora.subject.window_run import RecordedWake, has_poller_tick, left_undone, 
 from nora.subject.write_clock import prepare_story_write_clock
 
 _READING_SECONDS = 180.0
+#: How often to look for a reply while she answers: none is due within a minute of her words.
+_LISTEN_SECONDS = 20.0
+#: So that people and Nora do not talk for ever.
+_MOST_REPLIES = 50
 
 
 @dataclass(frozen=True, slots=True)
@@ -74,6 +79,8 @@ class Lived:
     sent: tuple[dict[str, Any], ...] = ()
     plans: tuple[dict[str, Any], ...] = ()
     notes: tuple[dict[str, Any], ...] = ()
+    #: The replies said in this part, each with the message of Nora's that called it forth.
+    replies: tuple[dict[str, Any], ...] = ()
 
 
 @dataclass
@@ -155,6 +162,8 @@ class StoryPlayer:
         self._answering: set[asyncio.Task[None]] = set()
         self._tally = _Tally()
         self._folds: list[int] = []
+        #: The replies said in this part. The record may not hold the last of them yet.
+        self._replied: list[str] = []
 
     async def play(self, until: datetime) -> Lived:
         since = self._clock()
@@ -185,7 +194,6 @@ class StoryPlayer:
                     await self._fold(at_ms)
                 else:
                     await self._say(event)
-            await self._settle(None)
             await self._live_until(until, ends=True)
             with self._tally.timed("search_index"):  # once, and not in every copy of this state
                 await self._index()
@@ -196,12 +204,17 @@ class StoryPlayer:
         with self._tally.timed("readback"):
             await self._require_whole(until)
             did = await what_she_did(self._engine, self._story, before)
+            called = await self._called(until)
         tally = self._tally
         return Lived(
             since=since, until=until, said=len(said), looks=tally.looks,
             folds=tally.folds, admitted=tuple(tally.admitted),
             private_turns=tuple(tally.private_turns),
             wakes=tuple(tally.wakes.values()), **did,
+            replies=tuple({
+                "id": one.event.id, "room": one.event.room, "who": one.event.who,
+                "at_ms": one.event.stamp_ms, "to": {"at_ms": one.to_ms, "text": one.to_text},
+            } for one in called),
             seconds={phase: round(s, 3) for phase, s in tally.seconds.items()})
 
     async def _require_whole(self, until: datetime) -> None:
@@ -245,28 +258,54 @@ class StoryPlayer:
                     await self._deps.blobs.put(data=held_picture(event)[1])
 
     async def _live_until(self, at: datetime, *, ends: bool = False) -> None:
-        """Let Nora do what is due before `at`, or, until the part `ends`, answer beyond it."""
-        await self._settle(at)
+        """Let Nora do what is due before `at`, and say each reply that she calls forth."""
+        while (reply := await self._live_on(at, ends=ends)) is not None:
+            if len(self._replied) == _MOST_REPLIES:
+                raise EvidenceError(f"story: more than {_MOST_REPLIES} replies in one part")
+            self._replied.append(reply.id)
+            await self._say(reply)
+
+    async def _live_on(self, before: datetime, *, ends: bool) -> Event | None:
+        """Live until then, or to an earlier reply; where the part `ends`, answer beyond it."""
+        reply = await self._settle(before, ends=ends)
+        at, ends = (before, ends) if reply is None else (reply.at, False)
         if self._answering or (self._clock() >= at and not ends):
             await self._look_until(at)
-            return
+            return reply
         config = self._driver.subject.cfg.cognition
         if not ends and not has_poller_tick(self._origin, self._ticked, at, config.tick_seconds):
             self._clock.begin_window(at)
             await self._look_until(at)
             self._advance(at, "story")
-            return
+            return reply
         with self._tally.timed("search_index"):
             await self._index()
         looking = self._tally.seconds["places"]
         with self._tally.timed("by_herself"):
             run = await run_window(
                 self._driver, self._clock, since=self._origin, until=at, advance=self._advance,
-                timeout_seconds=self._window_seconds, on_the_way=self._look_until, goes_on=True)
+                timeout_seconds=self._window_seconds, on_the_way=self._look_until, goes_on=True,
+                nearer=self._nearer if self._story.replies else None)
         # The looks on the way have a phase of their own.
         self._tally.seconds["by_herself"] -= self._tally.seconds["places"] - looking
         self._tally.wakes |= {wake.pass_id: wake for wake in run.wakes}
-        self._ticked = at
+        reply = await self._due(before)
+        self._ticked = at if reply is None else reply.at
+        return reply
+
+    async def _due(self, before: datetime) -> Event | None:
+        """The next reply that is still to be said and has its time before then."""
+        return next((one.event for one in await self._called(before)
+                     if one.event.id not in self._replied), None)
+
+    async def _called(self, before: datetime) -> tuple[Called, ...]:
+        """This part's replies up to then. Those of an earlier time were said by the part before."""
+        return await called_forth(
+            self._engine, self._story, since_ms=self._ms(self._since), until_ms=self._ms(before))
+
+    async def _nearer(self, until: datetime) -> datetime:
+        reply = await self._due(until)
+        return until if reply is None else reply.at
 
     async def _look_until(self, at: datetime) -> None:
         """Each look of the collector up to `at`, at its own time."""
@@ -299,13 +338,21 @@ class StoryPlayer:
         while embed is not None and await embed.run_once():
             pass
 
-    async def _settle(self, at: datetime | None) -> None:
-        """Wait for her answers, but not past `at` on her own clock."""
+    async def _settle(self, before: datetime, *, ends: bool) -> Event | None:
+        """Wait for her answers until then on her clock, or for all; a reply due earlier ends it."""
         with self._tally.timed("answers"):
-            while self._answering and (at is None or self._clock() < at):
-                left = None if at is None else (at - self._clock()).total_seconds()
+            while True:
+                reply = await self._due(before)
+                at = before if reply is None else reply.at
+                left = (at - self._clock()).total_seconds()
+                if not self._answering or (left <= 0 and (reply is not None or not ends)):
+                    return reply
+                waits = [left] if left > 0 else []
+                if self._story.replies:
+                    waits.append(_LISTEN_SECONDS)
                 done, self._answering = await asyncio.wait(
-                    self._answering, timeout=left, return_when=asyncio.FIRST_COMPLETED)
+                    self._answering, timeout=min(waits, default=None),
+                    return_when=asyncio.FIRST_COMPLETED)
                 for task in done:
                     task.result()
 

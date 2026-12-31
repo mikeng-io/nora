@@ -5,6 +5,7 @@ import json
 import time
 from collections import Counter
 from dataclasses import replace
+from functools import partial
 from urllib.parse import urlsplit
 from uuid import uuid4
 
@@ -135,7 +136,6 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
             assert snapshot.members[location.room_scope.id] == frozenset(ids)
             assert snapshot.circles == (frozenset(ids),)
             assert measurements["lineage"]["ory_http"].get("keto:POST", 0) > 0
-            assert measurements["first-scoped-read"]["ory_http"].get("kratos:GET", 0) > 0
             room = Room(platform="signal", conversation_id="generated-location-room",
                 access=services.access, roster_source=FakeRosterSource(groups={
                     "generated-location-room": (frozenset({"+85290000140"}),)}))
@@ -154,9 +154,8 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                 # Provisional regression budget measured at cbc71af — upper bound, not a target.
                 for label, key, bound in (
                         ("first-scoped-read", "SELECT", 2433),
-                        ("first-scoped-read", "kratos:GET", 128), ("lineage", "SELECT", 2051),
-                        ("lineage", "kratos:GET", 128), ("lineage", "keto:POST", 128),
-                        ("where-is-tool", "SELECT", 6678), ("where-is-tool", "kratos:GET", 512)):
+                        ("lineage", "SELECT", 2051), ("lineage", "keto:POST", 128),
+                        ("where-is-tool", "SELECT", 6678)):
                     bucket = "sql" if key == "SELECT" else "ory_http"
                     actual = measurements[label][bucket].get(key, 0)
                     assert actual <= bound, (label, key, actual, bound)
@@ -188,9 +187,10 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
             assert held["status"] == "unavailable" and "lat" not in held
             await services.bindings.release_identity_hold(person_id=PERSON,
                 operation_id="generated-cost-concurrent-hold")
-            await services.registry.set_state(external_id=ids[-1], active=False)
-            inactive = await measure("remote-inactive", refs)
-            assert {ref.person_id for _, ref in inactive} == set(ids[:-1])
+            stands = partial(services.bindings.set_lifecycle, person_id=ids[-1])
+            await stands(lifecycle=PersonLifecycle.SUSPENDED)
+            suspended = await measure("suspended", refs)
+            assert {ref.person_id for _, ref in suspended} == set(ids[:-1])
             unavailable = True
             with pytest.raises(CircleUnavailableError):
                 await refs()
@@ -198,8 +198,9 @@ async def test_current_reads_measure_real_requests_and_recheck_remote_lifecycle(
                 "status"
             ] == "unavailable"
             unavailable = False
-            await services.registry.set_state(external_id=ids[-1], active=True)
+            await stands(lifecycle=PersonLifecycle.ACTIVE)
             assert {ref.person_id for _, ref in await measure("recovered", refs)} == set(ids)
+            assert "kratos" not in str(measurements)  # who is suspended is Nora's own record
         finally:
             sa.event.remove(case.engine.sync_engine, "before_cursor_execute", on_sql)
         print("CURRENT_CIRCLE_COST " + json.dumps({"population": population,

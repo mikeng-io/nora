@@ -21,7 +21,7 @@ from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.schema import SOURCE_HEALTH
 from nora.obs.metrics import Metrics
 from nora.people import AccountSessions, CodeSignIn, FreshProof, OwnProofs
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry
+from nora.testing.managed import FakeBindingStore
 from nora.testing.proof_authority import FakeProofAuthority
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.session_opener import FakeSessionOpener
@@ -73,7 +73,7 @@ async def door(
         Identifier("signal", "phone", KNOWN), SessionBinding("ada", "0", "acct-ada", "0"))})
     sign_in = CodeSignIn(
         codes=codes, opener=FakeSessionOpener(sessions),
-        account_sessions=AccountSessions(bindings, FakeIdentityRegistry()),
+        account_sessions=AccountSessions(bindings),
         platforms=[name for name, platform in cfg.platforms if platform.enabled],
         well=RecordedHealth(recorded_parts(cfg), SqlHealthHistory(engine)).platforms_well,
         well_for_seconds=0)

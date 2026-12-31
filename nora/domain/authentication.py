@@ -263,7 +263,7 @@ class SessionCodes:
 class HeldProof:
     """One strong proof a person has set up. `label` is their own word for it, else what holds
     it where its maker says; `account` is the one it was added through, None when unknown.
-    `holder` is the identity that has it, and `usable` whether that one is active."""
+    `holder` is the identity that has it."""
 
     id: str
     kind: ProofKind
@@ -271,7 +271,6 @@ class HeldProof:
     added_at: datetime
     account: str | None = None
     holder: str = ""
-    usable: bool = True
 
 
 @dataclass(frozen=True)
@@ -283,12 +282,3 @@ class ProofCeremony:
     options: Mapping[str, Any] | None = field(default=None, repr=False)
     secret: str | None = field(default=None, repr=False)
     qr: str | None = field(default=None, repr=False)
-
-
-@dataclass(frozen=True)
-class StrongProofs:
-    """The kinds of strong proof one identity has set up: `passkey`, `second_factor`, or the
-    authority's own name for one no step here takes. An inactive identity signs nobody in."""
-
-    kinds: frozenset[str] = frozenset()
-    active: bool = True

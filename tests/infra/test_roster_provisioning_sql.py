@@ -59,7 +59,7 @@ def services(engine, registry, grants):
     graph = ManagedServices(SqlBindingStore(engine), SqlStatementRecord(engine), grants,
         FakeTopologySource(units={UNIT.id}),
         registry, SqlLinkRequests(engine))
-    return graph, RosterProvisioning(graph.bindings, registry, graph.topology,
+    return graph, RosterProvisioning(graph.bindings, graph.topology,
                                      graph.registration, graph.authority)
 
 

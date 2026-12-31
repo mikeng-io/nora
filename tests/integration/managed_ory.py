@@ -19,6 +19,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Literal
 
+import aiohttp
 import pytest
 from sqlalchemy.engine import make_url
 
@@ -285,3 +286,13 @@ def hydra_service(told: Mapping[str, str] | None = None) -> Iterator[_Hydra]:
     with _started(_HYDRA, environment=environment, ports={4444: public_port}) as hydra:
         _wait_ready(hydra)
         yield _Hydra(admin_url=hydra.url(4445), public_url=public_url, container=hydra.container)
+
+
+async def made_inactive(http: aiohttp.ClientSession, admin_url: str, external_id: str) -> None:
+    """Leave somebody's identity as a release that suspended people at Kratos left it."""
+    at = f"{admin_url}/admin/identities"
+    async with http.get(f"{at}/by/external/{external_id}") as read:
+        identity = (await read.json())["id"]
+    change = [{"op": "replace", "path": "/state", "value": "inactive"}]
+    async with http.patch(f"{at}/{identity}", json=change) as changed:
+        assert (await changed.json())["state"] == "inactive"

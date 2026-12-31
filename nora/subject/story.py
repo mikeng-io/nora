@@ -1,8 +1,8 @@
 """An invented story: its form, checked whole before anything of it is played.
 
-A story is a directory. Only `story.yaml`, `events.jsonl` and the picture files the events name
-are opened here. What the directory holds for its readers, such as which event belongs to which
-case, has no reader in this code.
+A story is a directory. Only `story.yaml`, `events.jsonl`, `replies.yaml` where there is one and
+the picture files the events name are opened here. What the directory holds for its readers, such
+as which event belongs to which case, has no reader in this code.
 """
 
 from __future__ import annotations
@@ -110,6 +110,28 @@ class Event:
         return self.kind in ("message", "picture")
 
 
+@dataclass(frozen=True, slots=True)
+class Reply:
+    """What somebody says when Nora has written of something in a room, once in a life."""
+
+    id: str
+    room: str
+    who: str
+    after_ms: int
+    text: str
+    #: Nora's message holds at least one of each group; small letters.
+    words: tuple[tuple[str, ...], ...]
+    #: When Nora's message was written, not when it is answered: from the first, before the second.
+    since: datetime | None = None
+    until: datetime | None = None
+
+    def answers(self, text: str, at_ms: int) -> bool:
+        said = text.casefold()
+        return ((self.since is None or at_ms >= self.since.timestamp() * 1000)
+                and (self.until is None or at_ms < self.until.timestamp() * 1000)
+                and all(any(word in said for word in group) for group in self.words))
+
+
 @dataclass(frozen=True)
 class Story:
     directory: Path
@@ -120,6 +142,7 @@ class Story:
     rooms: Mapping[str, Room]
     decisions: Mapping[str, Decision]
     events: tuple[Event, ...]
+    replies: tuple[Reply, ...] = ()
     #: What the outside world answers, as its file says it; empty where there is none.
     outside: bytes = field(default=b"", repr=False)
     #: Over every byte that is played. Each was read once, and is played from here.
@@ -423,6 +446,50 @@ class _Events:
         return replace(event, places=places, until=until)
 
 
+def _reply(raw: Any, where: str, rooms: Mapping[str, Room]) -> Reply:
+    _need(isinstance(raw, dict), where, "must be a mapping")
+    row = _table({"from": None, "until": None} | raw, (
+        "id", "room", "words", "who", "after_minutes", "text", "from", "until"), where)
+    _need(isinstance(row["id"], str) and bool(_ID.fullmatch(row["id"])), where,
+          "id must be letters, digits, - and _")
+    where = f"{where} ({row['id']})"
+    room = rooms.get(row["room"]) if isinstance(row["room"], str) else None
+    if room is None:
+        raise StoryError(f"{where}: {row['room']!r} is not among the rooms")
+    _need(row["who"] in room.people, where, f"{row['who']!r} is not in {room.key}")
+    _need(type(row["after_minutes"]) is int and row["after_minutes"] > 0,
+          f"{where}.after_minutes", "must be a whole number of minutes, at least 1")
+    groups = row["words"]
+    _need(isinstance(groups, list) and bool(groups)
+          and all(isinstance(group, list) and group for group in groups), f"{where}.words",
+          "must be one or more groups, each a list of words")
+    since, until = (None if row[key] is None else _instant(row[key], f"{where}.{key}")
+                    for key in ("from", "until"))
+    _need(since is None or until is None or since < until, f"{where}.until", "must be after from")
+    return Reply(
+        row["id"], room.key, row["who"], row["after_minutes"] * 60_000,
+        _text(row["text"], f"{where}.text"),
+        tuple(tuple(_text(word, f"{where}.words").casefold() for word in group)
+              for group in groups), since, until)
+
+
+def _replies(
+    raw: bytes, rooms: Mapping[str, Room], events: tuple[Event, ...],
+) -> tuple[Reply, ...]:
+    try:
+        rows = yaml.safe_load(raw)
+    except yaml.YAMLError:
+        raise StoryError("replies.yaml cannot be read as text") from None
+    _need(isinstance(rows, list) and bool(rows), "replies.yaml", "must be a list of replies")
+    replies = tuple(_reply(row, f"replies.yaml entry {number}", rooms)
+                    for number, row in enumerate(rows, 1))
+    taken = {event.id for event in events}
+    for reply in replies:
+        _need(reply.id not in taken, f"replies.yaml ({reply.id})", "the id is used twice")
+        taken.add(reply.id)
+    return replies
+
+
 def _played(path: Path) -> bytes:
     try:
         return path.read_bytes()
@@ -455,7 +522,10 @@ def load_story(
     events = _Events(directory, people, rooms, ends).read(text.splitlines())
     digest = hashlib.sha256()
     answers = outside(directory) if outside is not None else b""
-    for part in (head, lines, *(event.file for event in events if event.file), answers):
+    path = directory / "replies.yaml"
+    replied = (_played(path),) if path.exists() else ()
+    for part in (head, lines, *(event.file for event in events if event.file), answers, *replied):
         digest.update(hashlib.sha256(part).digest())
-    return Story(directory, name, starts, ends, people, rooms, decisions, events, answers,
+    return Story(directory, name, starts, ends, people, rooms, decisions, events,
+                 _replies(*replied, rooms, events) if replied else (), answers,
                  digest.hexdigest())

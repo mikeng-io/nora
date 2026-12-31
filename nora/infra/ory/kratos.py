@@ -1,15 +1,11 @@
 """The pinned Kratos v26.2.0 admin surface Nora uses (`identity.md`).
 
-Kratos owns identity lifecycle (`state` gates sessions); Nora's store owns platform accounts.
-Traits are descriptive only (`deploy/ory/kratos/identity.schema.json`), never ownership evidence.
-`external_id` is the correlation key: creates use canonical `person_id`, and a 409
-resolves by read-back (`GET /admin/identities/by/external/{id}`).
+An identity here is active unless an earlier release made it inactive: Nora's record alone says who
+is suspended. `external_id` is the canonical `person_id`, and a 409 on it resolves by read-back.
 """
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
@@ -19,16 +15,11 @@ from yarl import URL
 
 from nora.domain.authentication import SessionProof
 from nora.domain.managed import (
-    CheckResult,
     Outcome,
     OutcomeStatus,
-    Verdict,
-    check_denied,
-    check_unavailable,
     complete,
     denied,
     unavailable,
-    unknown_scope,
 )
 from nora.infra.ory.http import HttpStatus, OrySession, request
 
@@ -219,12 +210,6 @@ def _parse_session_token(body: Any) -> str | None:
     return None
 
 
-def _state(identity: KratosIdentity) -> CheckResult:
-    if identity.state == "active":
-        return CheckResult(Verdict.ALLOWED)
-    return check_denied(f"state:{identity.state}")
-
-
 def _path(base: str, *segments: str) -> URL:
     url = URL(base)
     encoded = "/".join(quote(segment, safe="").replace(".", "%2E") for segment in segments)
@@ -246,7 +231,7 @@ class KratosClient:
 
     async def create_identity(
         self, *, external_id: str, traits: dict[str, Any],
-        metadata_admin: dict[str, Any] | None = None, active: bool = True,
+        metadata_admin: dict[str, Any] | None = None,
     ) -> tuple[Outcome, KratosIdentity | None]:
         """Report creation conflicts for caller read-back. Include administrative metadata at
         creation because holder-editable traits cannot establish it.
@@ -255,7 +240,6 @@ class KratosClient:
             "schema_id": self.schema_id,
             "traits": traits,
             "external_id": external_id,
-            "state": "active" if active else "inactive",
         }
         if metadata_admin is not None:
             body["metadata_admin"] = metadata_admin
@@ -318,51 +302,14 @@ class KratosClient:
             return denied("absent"), None
         return unavailable(result.detail), None
 
-    async def state_of(self, external_id: str) -> CheckResult:
-        """Whether the identity is ACTIVE — `denied` for the inactive state
-        (a real gate in v26.2.0) and `unknown` for absence, so a suspended
-        person is never confused with a missing one."""
-        outcome, identity = await self.get_by_external_id(external_id)
-        if identity is None:
-            if outcome.detail == "absent":
-                return unknown_scope("identity-absent")
-            return check_unavailable(outcome.detail)
-        return _state(identity)
-
-    async def states_of(self, people: Mapping[str, str | None]) -> dict[str, CheckResult]:
-        """`state_of` each person named with the id their identity had when it was recorded: one
-        `GET /admin/identities?ids=…` for all. Whoever it does not answer for is asked alone."""
-        known = {kratos_id: person for person, kratos_id in people.items() if kratos_id}
-        found: dict[str, CheckResult] = {}
-        if len(known) > 1:  # ponytail: the service takes 500 ids at most; more fail and ask alone
-            result = await request(
-                self.session, "GET",
-                _path(self.admin_url, "admin", "identities").with_query(
-                    [("ids", kratos_id) for kratos_id in sorted(known)]),
-                api_key=self.api_key, timeout_seconds=self.timeout_seconds,
-                expected={200: HttpStatus.OK})
-            listed = result.body if result.status is HttpStatus.OK else ()
-            for identity in map(_parse_identity, listed if isinstance(listed, list) else ()):
-                # Only one that still answers to this very person says anything about them.
-                if identity is not None and identity.external_id is not None and known.get(
-                        identity.kratos_identity_id) == identity.external_id:
-                    found[identity.external_id] = _state(identity)
-        left = [person for person in people if person not in found]
-        found.update(zip(left, await asyncio.gather(*map(self.state_of, left)), strict=True))
-        return found
-
-    async def set_state(self, *, kratos_identity_id: str, active: bool) -> Outcome:
-        """`PATCH /admin/identities/{id}` — JSON-patch `state`."""
+    async def activate(self, *, kratos_identity_id: str) -> Outcome:
+        """`PATCH /admin/identities/{id}`: let an identity that is inactive sign in again."""
         result = await request(
             self.session,
             "PATCH",
             _path(self.admin_url, "admin", "identities", kratos_identity_id),
             json_body=[
-                {
-                    "op": "replace",
-                    "path": "/state",
-                    "value": "active" if active else "inactive",
-                }
+                {"op": "replace", "path": "/state", "value": "active"}
             ],
             api_key=self.api_key,
             timeout_seconds=self.timeout_seconds,
@@ -371,7 +318,7 @@ class KratosClient:
         if result.status is HttpStatus.OK:
             identity = _parse_identity(result.body)
             if (identity is None or identity.kratos_identity_id != kratos_identity_id
-                    or identity.state != ("active" if active else "inactive")):
+                    or identity.state != "active"):
                 return unavailable("state-readback-mismatch")
             return complete()
         if result.status is HttpStatus.ABSENT:
@@ -553,7 +500,7 @@ class KratosPublicClient:
             parsed = _parse_session(result.body)
             if parsed is None:
                 return unavailable("malformed-body"), None
-            if not parsed.active or parsed.identity.state != "active":
+            if not parsed.active:
                 return denied("inactive"), None
             return complete(), parsed
         if result.status is HttpStatus.DENIED:

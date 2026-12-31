@@ -313,7 +313,7 @@ async def test_ory_boot_probes_receive_resolved_private_credentials(
         return web.json_response({"results": [{"allowed": False}], "relation_tuples": []})
 
     app = web.Application()
-    app.router.add_get("/admin/identities/by/external/boot-probe", kratos)
+    app.router.add_get("/admin/identities/by/external/readiness-probe", kratos)
     app.router.add_post("/relation-tuples/batch/check", keto)
     app.router.add_get("/relation-tuples", keto)
     server = await aiohttp_server(app)
@@ -375,7 +375,7 @@ async def test_selected_backend_refuses_unavailable_ory_instead_of_borrowing_fil
         return web.json_response({"results": [{"allowed": False}], "relation_tuples": []})
 
     app = web.Application()
-    app.router.add_get("/admin/identities/by/external/boot-probe", kratos)
+    app.router.add_get("/admin/identities/by/external/readiness-probe", kratos)
     app.router.add_post("/relation-tuples/batch/check", keto)
     app.router.add_get("/relation-tuples", keto)
     server = await aiohttp_server(app)

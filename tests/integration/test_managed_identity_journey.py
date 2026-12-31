@@ -181,9 +181,9 @@ class _World:
         self.sender = sender
         self.adapter = adapter
         self.otp = otp
-        self.account_sessions = AccountSessions(services.bindings, services.registry)
+        self.account_sessions = AccountSessions(services.bindings)
         self.human = HumanManagement(
-            services.bindings, services.registry, services.registration, services.authority,
+            services.bindings, services.registration, services.authority,
             services.scoped_profile)
         self.sessions: dict[str, object] = {}
         self.evidence: list[dict] = []
@@ -262,7 +262,7 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
             # whole-second `authenticated_at` must sit inside [created, now].
             now = [datetime.now(UTC).replace(microsecond=0)]
             holder = HolderLinkService(
-                services.bindings, services.registry, services.links,
+                services.bindings, services.links,
                 services.publication, services.registration,
                 signal_delivery=delivery, clock=lambda: now[0])
             consent = SignalLinkConsent(
@@ -272,7 +272,7 @@ async def world(pg_module_url, ory, aiohttp_client, tmp_path):
             doctrine = build_test_doctrine_store()
             otp = RequestThenSend(
                 store=SqlOtpStore(engine), persons=Persons(by_person={}, index={}),
-                bindings=services.bindings, registry=services.registry,
+                bindings=services.bindings,
                 adapters={"signal": adapter}, records=FakeRecordStore(),
                 doctrine_store=doctrine, canary="generated-canary",
                 metrics=Metrics(), secret=b"generated-otp-key",
@@ -459,11 +459,9 @@ async def _link_first_pair(world, a1, a2, disc, tg, op):
     assert decided.outcome.status is DONE, decided
     assert decided.state is LinkState.COMMITTED
 
-    # Bindings, canonical redirect, live Keto and retired Kratos agree.
+    # Bindings, canonical redirect, and live Keto agree.
     assert (await services.bindings.record_for(account=DISC)).person_id == survivor
     assert await services.bindings.canonical_person(loser) == survivor
-    retired = await services.registry.identity_state(external_id=loser)
-    assert retired.verdict is Verdict.DENIED
     recorded = await services.statements.all_statements()
     room_c_stmts = {
         (st.subject, st.effect, st.action) for st in recorded if st.resource == room_c_addr
@@ -566,7 +564,6 @@ async def _link_additional_account(world, account, former, survivor):
         assert decided.state is LinkState.COMMITTED
     assert await world.person_id(account) == survivor
     assert await services.bindings.canonical_person(former) == survivor
-    assert (await services.registry.identity_state(external_id=former)).verdict is Verdict.DENIED
     assert await world.check(account) is Verdict.DENIED
     assert await world.check(SIG_A1) is Verdict.DENIED
 

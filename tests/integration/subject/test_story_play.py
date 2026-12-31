@@ -79,7 +79,7 @@ async def empty(clean_pg_url, pg_template, tmp_path):
         await admin.dispose()
 
 
-def _cases(tmp_path, *, k=1, live_until=None, events=None):
+def _cases(tmp_path, *, k=1, live_until=None, events=None, replies=None):
     """The sample's cases as `evals story` writes them: the part that lives, and the one tried."""
     told = write_pair(tmp_path / "told")
     if live_until is not None:
@@ -90,6 +90,8 @@ def _cases(tmp_path, *, k=1, live_until=None, events=None):
         lines = [json.loads(line) for line in (told / "events.jsonl").read_text().splitlines()]
         (told / "events.jsonl").write_text("".join(
             json.dumps(row) + "\n" for row in events({row["id"]: row for row in lines})))
+    if replies is not None:
+        (told / "replies.yaml").write_text(yaml.safe_dump(replies))
     story = load_story(told, outside=outside_bytes)
     (tmp_path / "identity.toml").write_text(identity_toml(story))
     cases = []

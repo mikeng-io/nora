@@ -49,7 +49,7 @@ phone = "+85290000102"
 
     def service(store):
         return RequestThenSend(store=store, persons=load_persons(identity),
-            bindings=bindings, registry=registry, adapters={"signal": adapter}, records=records,
+            bindings=bindings, adapters={"signal": adapter}, records=records,
             doctrine_store=DoctrineStore(doctrine, canary="CANARY-1", display_name="Nora",
                                          metrics=metrics), canary="CANARY-1", metrics=metrics,
             secret=b"generated-otp-storage-key", ttl=timedelta(minutes=5), max_attempts=3,
@@ -86,9 +86,9 @@ async def test_managed_account_proof_survives_a_new_store_and_is_spent_once(worl
         await other.dispose()
 
 
-@pytest.mark.parametrize("failure", ["revision", "owner", "revoked", "suspended", "inactive"])
+@pytest.mark.parametrize("failure", ["revision", "owner", "revoked", "suspended"])
 async def test_delivered_proof_does_not_follow_a_changed_binding_or_lifecycle(world, failure):
-    service, _, _, _, bindings, registry = world
+    service, _, _, _, bindings, _ = world
     challenge, code = await issue(world)
     account = bindings.accounts["generated-account"]
     if failure == "revision":
@@ -97,23 +97,27 @@ async def test_delivered_proof_does_not_follow_a_changed_binding_or_lifecycle(wo
         bindings.accounts[account.account_id] = replace(account, person_id="another-person")
     elif failure == "revoked":
         await bindings.revoke_binding(account=PHONE)
-    elif failure == "suspended":
+    else:
         await bindings.set_lifecycle(person_id="generated-person",
                                       lifecycle=PersonLifecycle.SUSPENDED)
-    else:
-        await registry.set_state(external_id="generated-person", active=False)
     result = await service.verify_account(challenge_id=challenge, code=code, purpose="sign_in")
     assert result is None
 
 
-@pytest.mark.parametrize("failure", ["registry", "hold"])
-async def test_unreadable_identity_is_unavailable_instead_of_a_valid_code_proof(world, failure):
-    service, _, _, _, bindings, registry = world
+async def test_no_code_is_sent_to_somebody_suspended_whatever_kratos_says(world):
+    service, _, _, adapter, bindings, registry = world
+    await bindings.set_lifecycle(person_id="generated-person", lifecycle=PersonLifecycle.SUSPENDED)
+    await service.request(identifier=PHONE.value, platform="signal", purpose="sign_in")
+    assert registry.identities["generated-person"]["state"] == "active" and not adapter.sent
+    await bindings.set_lifecycle(person_id="generated-person", lifecycle=PersonLifecycle.ACTIVE)
+    registry.down = True
+    await issue(world)
+
+
+async def test_an_identity_on_hold_is_unavailable_instead_of_a_valid_code_proof(world):
+    service, _, _, _, bindings, _ = world
     challenge, code = await issue(world)
-    if failure == "registry":
-        registry.down = True
-    else:
-        await bindings.hold_identity(person_id="generated-person", operation_id="generated-link")
+    await bindings.hold_identity(person_id="generated-person", operation_id="generated-link")
     with pytest.raises(OtpUnavailableError):
         await service.verify_account(challenge_id=challenge, code=code, purpose="sign_in")
 
@@ -168,7 +172,7 @@ async def test_whatsapp_proof_keeps_provider_ownership_with_the_same_number(worl
         account=ManagedAccount("generated-whatsapp-account", person, "whatsapp",
                                frozenset({phone}), AccountState.BOUND))
     await registry.ensure_identity(external_id="generated-whatsapp-person", traits={})
-    identities = OtpIdentities(load_persons(tmp_path / "identity.toml"), bindings, registry)
+    identities = OtpIdentities(load_persons(tmp_path / "identity.toml"), bindings)
     recipient = await identities.resolve("whatsapp", PHONE.value)
     assert recipient.account.person_id == "generated-whatsapp-person"
     assert direct_account_target(recipient.account).conversation_id == "85290000101@s.whatsapp.net"

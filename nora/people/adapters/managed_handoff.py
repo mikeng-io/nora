@@ -80,10 +80,9 @@ class KratosAdmission:
 
     async def create(
         self, *, external_id: str, traits: dict[str, Any], owner: dict[str, Any],
-        active: bool = True,
     ) -> tuple[Outcome, AdmissionIdentity | None]:
         outcome, identity = await self._client.create_identity(
-            external_id=external_id, traits=traits, metadata_admin=owner, active=active)
+            external_id=external_id, traits=traits, metadata_admin=owner)
         return outcome, _view(identity)
 
     async def read(

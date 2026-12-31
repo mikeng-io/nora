@@ -21,15 +21,10 @@ from nora.domain.account_linking import (
 )
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
-    CheckResult,
     Outcome,
-    allowed,
-    check_denied,
-    check_unavailable,
     complete,
     denied,
     unavailable,
-    unknown_scope,
 )
 from nora.domain.managed_ports import IdentityRegistry, LinkRequestStore
 from nora.domain.management import (
@@ -46,7 +41,7 @@ def unavailable_outcome() -> Outcome:
 
 class FakeIdentityRegistry(IdentityRegistry):
     """In-memory Kratos records keyed by `external_id` — same rules: one
-    identity per external id, `active` gates state, `down` is the outage."""
+    identity per external id, `down` is the outage."""
 
     def __init__(self) -> None:
         self.identities: dict[str, dict[str, Any]] = {}
@@ -69,13 +64,8 @@ class FakeIdentityRegistry(IdentityRegistry):
         }
         return complete(), kratos_identity_id
 
-    async def identity_state(self, *, external_id: str) -> CheckResult:
-        if self.down:
-            return check_unavailable("down")
-        ident = self.identities.get(external_id)
-        if ident is None:
-            return unknown_scope("absent")
-        return allowed() if ident["state"] == "active" else check_denied("inactive")
+    async def reachable(self) -> bool:
+        return not self.down
 
     async def identity_traits(
         self, *, external_id: str
@@ -87,13 +77,12 @@ class FakeIdentityRegistry(IdentityRegistry):
             return denied("absent"), None
         return complete(), dict(ident["traits"])
 
-    async def set_state(self, *, external_id: str, active: bool) -> Outcome:
+    async def let_in_again(self, *, external_id: str) -> Outcome:
         if self.down:
             return unavailable_outcome()
-        ident = self.identities.get(external_id)
-        if ident is None:
-            return denied("absent")
-        ident["state"] = "active" if active else "inactive"
+        self.sessions.pop(external_id, None)
+        if external_id in self.identities:
+            self.identities[external_id]["state"] = "active"
         return complete()
 
     async def set_display_name(

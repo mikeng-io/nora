@@ -13,7 +13,6 @@ from nora.domain.authentication import (
     IssuedToken,
     OpenedSession,
     PersonSession,
-    StrongProofs,
 )
 from nora.domain.managed import Outcome
 from nora.domain.otp_account import VerifiedAccountCode
@@ -49,8 +48,10 @@ class SessionAuthority(Protocol):
 
     async def strong_proofs(
         self, *, external_id: str,
-    ) -> tuple[Outcome, StrongProofs | None]:
-        """What the identity with `external_id` has set up. One nobody holds is denied."""
+    ) -> tuple[Outcome, frozenset[str] | None]:
+        """The kinds of strong proof the identity with `external_id` has set up: `passkey`,
+        `second_factor`, or the service's own name for one no step here takes. One nobody holds
+        is denied."""
         ...
 
 
@@ -114,7 +115,7 @@ class SessionOpener(Protocol):
     async def open_session(
         self, *, external_id: str
     ) -> tuple[Outcome, OpenedSession | None]:
-        """Open a live session for the active identity with `external_id`."""
+        """Open a live session for the identity with `external_id`; the caller says who may."""
         ...
 
     async def end_session(self, session_token: str) -> Outcome:
