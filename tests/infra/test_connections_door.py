@@ -301,7 +301,7 @@ async def test_the_door_as_it_is_built_opens_to_manage_credentials_and_to_nothin
         routes=public_routes(**given),
         operations=public_operations(
             **given, statements=FakeStatementRecord(), fresh_proof_seconds=300,
-            documents=SimpleNamespace(), relinks=relinks),
+            documents=SimpleNamespace(), document_readers=SimpleNamespace(), relinks=relinks),
         metrics=world.metrics, bindings=world.bindings, sessions=world.sessions))
 
     async def _told(person: str) -> tuple[str, ...]:
