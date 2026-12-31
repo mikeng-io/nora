@@ -39,6 +39,7 @@ from evals.projection import UNSETTLED_SPANS, TrialProjection, project
 from evals.projection_schema import EvidenceItem
 from evals.receipt import (
     MEDIA_INPUT_UNREACHABLE,
+    PLAYED_NOT_JUDGED,
     IndexCoverage,
     ReplaySource,
     checkpoint_source,
@@ -53,14 +54,21 @@ from evals.receipt import (
 from evals.replay_stimulus import read_replay
 from evals.rollup import roll_up
 from evals.rubrics import REGISTRY, Rubric, load_rubrics, rubric_for
-from evals.trial_setup import PreparedCase, write_seed
+from evals.story_stimulus import (
+    run_story_stimulus,
+    story_files,
+    story_media,
+    story_of,
+    story_overrides,
+    story_phases,
+)
+from evals.trial_setup import PreparedCase, applications, write_seed
 from nora.domain.computer import is_eval_computer_scope
 from nora.domain.run_budget import RunBudget, RunBudgetError, active_run_budget
 from nora.subject.bridge_stubs import (
     BridgeStubs,
     GuildChannels,
     discord_channels,
-    stub_services,
 )
 from nora.subject.computer_dependency import EvalComputer
 from nora.subject.decoder_admission import PinnedDecoders
@@ -93,6 +101,7 @@ from nora.subject.sandbox_registration import (
     verify_saved_database_revision,
 )
 from nora.subject.sandbox_trial import verify_trial_cut
+from nora.subject.story_play import prepare_story_database
 from nora.subject.transport import held_states
 from nora.subject.window_mark import NOT_REPLAYED_KINDS
 from nora.subject.window_run import unit_room_scope
@@ -139,6 +148,7 @@ class Trial:
     window: bool = False  #: A unit-window trial: a world gap alone neither decides nor voids it.
     case_id: str | None = None
     checkpoint: dict[str, Any] | None = None  #: The replay checkpoint the trial started from.
+    phases: dict[str, float] | None = None  #: Seconds of each phase of a trial on a story.
 
 
 def _judge_unavailable(judged: tuple[JudgeResult, ...]) -> str | None:
@@ -189,40 +199,6 @@ def _require(case: Case, subject: Subject) -> None:
     features.update(dict.fromkeys(surface_tool_names(subject, engagement=True), True))
     if any(not features.get(name, False) for name in case.requires):
         raise EvidenceError("case requires an unknown or unavailable feature")
-
-
-def _applications(
-    case: Case, cfg: Any, bridge: BridgeStubs,
-    model: Callable[..., Awaitable[web.StreamResponse]] | None,
-) -> tuple[dict[str, web.Application], Any]:
-    """Every service binding of one trial: the world, the bridge stubs and the model."""
-    platforms = {f"platforms.{name}.base_url": name for name in type(cfg.platforms).model_fields
-                 if getattr(cfg.platforms, name).enabled}
-    playback = case.world.http.playback()
-    case.world.http.request_log = playback.request_log
-    served: dict[str, str] = {}
-    for path, service in playback.bindings.items():
-        if path in platforms:
-            if service in served:
-                raise ValueError("a world service serves one platform")
-            served[service] = platforms[path]
-
-    def recorded(platform: str, app: web.Application) -> None:
-        direct = getattr(cfg.platforms, platform).mode == "direct"
-        bridge.add_routes(platform, app, direct=direct, recorded=True)
-
-    apps = playback.applications(
-        before=lambda service, app: (recorded(served[service], app)
-                                     if service in served else None))
-    stub_services(cfg, bridge, apps, situation.LIVE_HANDLE_STANDINS)
-    model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
-    if model is not None:
-        llm = web.Application()
-        llm.router.add_post("/v1/chat/completions", model)
-        apps.update(dict.fromkeys(model_paths, llm))
-    elif set(model_paths).intersection(apps):
-        raise EvidenceError("live model routes cannot bind to a recorded service")
-    return apps, playback
 
 
 class Runner:
@@ -387,16 +363,21 @@ class Runner:
                 if (trial.verdict != ERROR and trial.unmeasured is None
                         and media_gap(case, coverage)):
                     trial = replace(trial, verdict=UNKNOWN, unmeasured=MEDIA_INPUT_UNREACHABLE)
+                if (trial.verdict == PASS and trial.unmeasured is None and not case.expect
+                        and story_of(case) is not None):
+                    trial = replace(trial, unmeasured=PLAYED_NOT_JUDGED)
                 skipped = tuple(dict.fromkeys((*declared_skipped, *not_replayed_kinds(events))))
                 trial = replace(trial, index_coverage=coverage, not_replayed=skipped)
                 result_payload: dict[str, Any] = {"verdict": trial.verdict, "error": trial.error}
+                if trial.unmeasured == PLAYED_NOT_JUDGED:
+                    result_payload["unmeasured"] = trial.unmeasured
                 if skipped:
                     result_payload["not_replayed"] = list(skipped)
                 evidence.result(result_payload)
                 return replace(trial, case_id=evidence.case_id, usage=wire_usage(events),
                                replays=replay_sources(events),
                                subject_served_models=tuple(sorted(m for m in served if m)),
-                               checkpoint=checkpoint_source(events))
+                               checkpoint=checkpoint_source(events), phases=story_phases(events))
         finally:
             active_run_budget.reset(token)
 
@@ -427,7 +408,9 @@ class Runner:
         cut = start = datetime.fromtimestamp(case.anchor.before_ms / 1000, UTC)
         room = (case.anchor.platform, case.anchor.conversation_id)
         channels = self._discord_channels
-        bridge = BridgeStubs(case.world.transports, case.world.handles, channels)
+        story = story_of(case)
+        bridge = BridgeStubs(
+            case.world.transports, case.world.handles, channels, files=story_files(story))
         templates = self._registered_templates or RegisteredTemplates(
             stack, revocation_authority_url=self._revocation_authority_url)
         if self.prepared is not None:
@@ -441,7 +424,7 @@ class Runner:
                        "revocation_seconds": time.monotonic() - started}
         elif self.saved_database is not None:
             source = self.saved_database
-            restore = (checkpoint_start(self.source_url, case)
+            restore = (checkpoint_start(self.source_url, case, live=self.model_gateway is not None)
                        if case.from_checkpoint is not None else nullcontext(start))
             if case.from_checkpoint is not None:
                 source = checkpoint_database(case.from_checkpoint)
@@ -490,7 +473,8 @@ class Runner:
         spec = replace(
             self.spec, database_url=url, workdir=Path(workdir), room=room,
             now=None, start=start, semantic_clock=None,
-            overrides={**overrides, **bridge.overrides(), "obs.metrics.port": 0},
+            overrides={**overrides, **bridge.overrides(), **story_overrides(story),
+                       "obs.metrics.port": 0},
         )
         return spec, bridge, rubrics, start, startup
 
@@ -518,6 +502,8 @@ class Runner:
     ) -> AsyncIterator[tuple[Subject, SemanticClock, str, Any, tuple[int, int] | None]]:
         if self.prepared is None:
             await prepare_trial_write_clock(spec.database_url)
+        if story_of(case) is not None:
+            await prepare_story_database(spec.database_url)
         cfg = build_config(replace(spec, environment=IsolatedServices(
             database_url=spec.database_url, applications={},
             revocation_authority_url=self._revocation_authority_url)))
@@ -527,34 +513,36 @@ class Runner:
             self.embedder.verify(cfg.memory.index)
         # Media bytes are read only to embed them; absent custody leaves media unreachable.
         custody = (SandboxMediaCustody.configured(cfg.media, cfg.credentials)
-                   if self.embedder is not None and self.embedder.upstream else None)
+                   if self.embedder is not None and self.embedder.upstream
+                   and story_of(case) is None else None)  # A story brings its own.
         if custody is not None and (evidence := current()) is not None:
             evidence.protect_credentials((os.environ[USER_ENV], os.environ[PASSWORD_ENV]))
-        apps, playback = _applications(case, cfg, bridge, None if gateway else self.model)
+        apps, playback = applications(case, cfg, bridge, None if gateway else self.model)
         computer = None
         if "computer" in case.requires and self.computer_scope is not None:
             computer = await EvalComputer.from_config(self.computer_scope, cfg)
         environment = IsolatedServices(
             database_url=spec.database_url, applications=apps, redis=True, promote_denials=True,
-            revocation_authority_url=self._revocation_authority_url,
-            model_gateway=gateway, embedder=self.embedder, computer=computer,
-            url_world=playback.url_world,
+            revocation_authority_url=self._revocation_authority_url, model_gateway=gateway,
+            embedder=self.embedder, computer=computer, url_world=playback.url_world,
             media_custody_url=custody.url if custody is not None else None)
         playback.bind(environment)
         bridge.environment = environment
-        async with aclosing(custody) if custody is not None else nullcontext(), environment:
-            clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
-                                  stepped=bool(case.stimuli and case.stimuli[0].from_saved))
-            subject = await obtain(replace(
-                spec, environment=environment, start=None, semantic_clock=clock))
-            _require(case, subject)
-            if self.prepared is None:
-                seed_cursor = await write_seed(case, subject, cut)
-                with clock.held():
-                    await self._index_restored(subject, custody)
-            else:
-                seed_cursor = self.prepared.replay()
-            yield subject, clock, policy, playback, seed_cursor
+        with story_media(story_of(case), self._decoders):
+            async with aclosing(custody) if custody is not None else nullcontext(), environment:
+                clock = SemanticClock(self.prepared.clock_start if self.prepared else cut,
+                                      stepped=bool(case.stimuli and case.stimuli[0].from_saved))
+                playback.url_world.run_on(clock)
+                subject = await obtain(replace(
+                    spec, environment=environment, start=None, semantic_clock=clock))
+                _require(case, subject)
+                if self.prepared is None:
+                    seed_cursor = await write_seed(case, subject, cut)
+                    with clock.held():
+                        await self._index_restored(subject, custody)
+                else:
+                    seed_cursor = self.prepared.replay()
+                yield subject, clock, policy, playback, seed_cursor
 
     async def _compose(
         self, case: Case, spec: SubjectSpec, bridge: BridgeStubs,
@@ -596,10 +584,12 @@ class Runner:
         window = any(s.from_saved for s in case.stimuli)
         verdict = roll_up(whole_trial(rows), checked, judged, window=window)
         failed = evidence is not None and model_error(evidence.since(cursor))
-        if self.write_checkpoints:
+        if self.write_checkpoints or story_of(case) is not None:
             await save_trial_checkpoint(self.source_url, self.build_sha, case, spec.database_url,
                                         clock(), passed=verdict == PASS and not failed,
-                                        replace_existing=self.resave_checkpoints)
+                                        replace_existing=self.resave_checkpoints,
+                                        offline=story_of(case) is not None
+                                        and self.model_gateway is None)
         return Trial(verdict, tuple(cast(TrialProjection, row.projection) for row in rows),
                      checked, judged, window=window, unmeasured=next((
                          c.reason for c in checked if c.verdict == verdict == UNKNOWN), None))
@@ -622,7 +612,7 @@ class Runner:
             scope = effect_scope(driver.subject)
             trial_cursor = evidence.cursor()
             for index, stimulus in enumerate(case.stimuli):
-                is_window = stimulus.window is not None
+                is_window = stimulus.spans
                 seconds = (wait_bound(driver.subject, stimulus.wait) if stimulus.wait
                            else wait_bound(driver.subject, "window") if is_window
                            else self.wait_seconds)
@@ -716,10 +706,14 @@ class Runner:
         if stimulus.reflection is not None:
             return None, await windows.run_recorded_reflection(
                 case, driver, stimulus, clock, _sibling(self.source_url, self.saved_database or ""))
+        advance_fn = partial(_record_cadence_advance, clock, stimulus.id)
+        if stimulus.story is not None:
+            return None, await run_story_stimulus(
+                case, driver, stimulus, clock, advance=advance_fn, timeout_seconds=seconds,
+                pictures_read=self.model_gateway is not None)
         if stimulus.window is not None:
             if self.saved_database is None:
                 raise EvidenceError("window stimuli require a saved database")
-            advance_fn = partial(_record_cadence_advance, clock, stimulus.id)
             return None, await windows.run_window_stimulus(
                 case, driver, stimulus, index, graph, clock,
                 advance=advance_fn, timeout_seconds=seconds,

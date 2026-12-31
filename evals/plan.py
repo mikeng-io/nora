@@ -26,6 +26,7 @@ from evals.arm import PlannedArm, arm_options, planned_arm, with_model
 from evals.case import Anchor, Bind, Case, Corpus, load_corpus, load_suites, select_cases
 from evals.checkpoint import verify_replay_sources
 from evals.judge_lock import JudgeLock, LockError, file_digest, load_lock, lock_hash
+from evals.story_stimulus import verify_stories
 from nora.domain.models import PersonRef
 from nora.subject.case_identity import case_rooms
 from nora.subject.embedder_dependency import EmbedderDependency
@@ -305,7 +306,7 @@ def _selection(
             file_sha = None if matches_repo_blob(path, root, subject_sha, digest) else digest
             planned.append(PlannedCorpus(corpus=corpus.corpus, k=k, bind=corpus.defaults.bind,
                                          cases=sorted(map(case_version, cases)), sha256=file_sha))
-            estimate += k * sum(sum(stimulus.message is not None or stimulus.advance is not None
+            estimate += k * sum(sum(bool(stimulus.message or stimulus.advance or stimulus.story)
                                     for stimulus in case.stimuli)
                                 + sum(row.judge is not None for row in case.expect)
                                 for case in cases)
@@ -419,6 +420,7 @@ def plan_main(
                 for case in discovered[selection.corpus][0].cases
                 if case_version(case) in selection.cases
             ]
+            verify_stories(case for _, case in selected)
             saved = args.source_url
             if args.saved_database is not None:
                 await verify_replay_sources(

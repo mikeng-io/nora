@@ -43,7 +43,7 @@ class AdmissionIdentity:
                 raise ValueError("admission requires a selected identity backend")
             access = IdentityAccess.for_files(persons, policy)
         self._access = access
-        self._units = frozenset(policy.units())
+        self._policy = policy
         self._rooms = LiveSequence(policy.rooms)  # Re-read: a room's location can turn off.
         self._nora_accounts = frozenset(nora_accounts)
         self._file_circles = LiveSequence(
@@ -54,7 +54,8 @@ class AdmissionIdentity:
         )
 
     def resolve_admission_unit(self, ref: str) -> str | None:
-        return ref if ref in self._units else None
+        """Any unit named now, also one without a room: a private chat is none of its rooms."""
+        return ref if ref in self._policy.named_units() else None
 
     async def room(
         self, ref: str, unit: str, *, platform: str | None = None,

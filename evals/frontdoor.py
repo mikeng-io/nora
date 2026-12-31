@@ -109,10 +109,14 @@ def binding(admitted: Admitted | None, settled: Settled) -> dict[str, str | tupl
     bound: dict[str, str | tuple[str, ...]] = {}
     if admitted is not None:
         bound["nora.bridge.event_id"] = str(admitted.event["id"])
+    if events := settled.receipt.get("events"):
+        bound["nora.bridge.event_id"] = tuple(map(str, events))
     if "wake" in settled.receipt:
         # `nora.tag_id` is the wake trace root's pass id, `wake.pass_id` its agent span's.
         bound["nora.tag_id"] = bound["wake.pass_id"] = str(settled.receipt["wake"])
-    if window_passes := settled.receipt.get("window_passes"):
+    # A private turn has no event of a bridge; its own tag names its trace.
+    if window_passes := [*settled.receipt.get("window_passes", ()),
+                         *settled.receipt.get("private_turns", ())]:
         passes = tuple(str(pass_id) for pass_id in window_passes)
         bound["nora.tag_id"] = bound["wake.pass_id"] = passes
     if "pass" in settled.receipt:
