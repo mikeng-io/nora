@@ -266,7 +266,8 @@ class ClearedReaders:
 
     async def _still_uses(self, person: str, rooms: Iterable[_Room]) -> frozenset[RoomKey]:
         """Those of these rooms that name nobody and they may still use; raises when unread."""
-        rooms = tuple(rooms)
+        if not (rooms := tuple(rooms)):
+            return frozenset()
         # They may look at one that anyone may look at, and speak where nobody is named.
         answers = await self._access.permitted_each([
             (room.facts.platform, room.facts.primary_id or min(room.facts.ids),

@@ -308,8 +308,6 @@ class IdentityAccess:
             holder = await self._portal_person(sender_id)
             if holder is None:
                 return None
-            if self._persons is not None:
-                return self._persons.by_person[holder]
             return await self.person_ref(holder, scope=scope)
         if self._persons is not None:
             return self._persons.resolve(platform, sender_id)
@@ -580,39 +578,25 @@ class IdentityAccess:
         self, *, platform: str, conversation_id: str,
         person_id: str | None, permit: Action | str = "speak",
     ) -> CheckResult:
-        """Check room access for both resolved and unresolved senders against the selected
-        backend."""
+        """Check room access of a resolved or unresolved sender against the selected backend."""
+        return (await self.permitted_each(
+            [(platform, conversation_id, Action(permit))], person_id=person_id))[0]
+
+    async def permitted_each(
+        self, rooms: Sequence[tuple[str, str, Action]], *, person_id: str | None,
+    ) -> Sequence[CheckResult]:
+        """`permitted` for each `(platform, conversation id, action)`, managed in one question."""
         await self.refresh_aliases()
         if self._policy is not None:
             persons = cast(Persons, self._persons)
             canonical = persons.subject_id_for(person_id) if person_id is not None else None
-            permit_name = permit.value if isinstance(permit, Action) else permit
-            return self._policy.check_room(
-                platform, conversation_id, canonical, permit_name,
-                suspended=canonical is not None and persons.is_suspended(canonical),
-            )
-        scope = Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id))
-        return await self._authority.check(
-            scope=scope, person_id=person_id, permit=permit
-        )
-
-    async def permitted_each(
-        self, rooms: Sequence[tuple[str, str, Action]], *, person_id: str,
-    ) -> tuple[CheckResult, ...]:
-        """`permitted` of one person for each `(platform, conversation id, action)`, managed ones
-        in one question."""
-        if self._policy is not None:
-            return tuple([await self.permitted(
-                platform=platform, conversation_id=conversation_id, person_id=person_id,
-                permit=permit) for platform, conversation_id, permit in rooms])
-        if not rooms:
-            return ()
-        await self.refresh_aliases()
-        results: tuple[CheckResult, ...] = await self._authority.check_many(tuple(
-            AccessQuestion(Scope(ScopeKind.ROOM, room_scope_id(platform, conversation_id)),
-                           person_id, permit)
-            for platform, conversation_id, permit in rooms))
-        return results
+            suspended = canonical is not None and persons.is_suspended(canonical)
+            return [self._policy.check_room(platform, room, canonical, permit.value,
+                                            suspended=suspended)
+                    for platform, room, permit in rooms]
+        return cast(Sequence[CheckResult], await self._authority.check_many(tuple(
+            AccessQuestion(Scope(ScopeKind.ROOM, room_scope_id(platform, room)), person_id, permit)
+            for platform, room, permit in rooms)))
 
     async def scope_admitted(
         self, platform: str, conversation_id: str
