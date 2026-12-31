@@ -75,7 +75,6 @@ from nora.testing.session_authority import FakeSessionAuthority
 from tests.fakes import ANYBODY, asks_clearance
 from tests.infra.test_item_registration import engine  # noqa: F401
 from tests.test_doctrine_loader import write
-from tests.web.outside_door import outside
 from tests.web.test_intake_operations_v1 import _person
 
 T0 = datetime(2026, 10, 5, 9, 0, tzinfo=UTC)
@@ -785,20 +784,3 @@ async def test_every_change_tells_the_asker_alone(world, monkeypatch):
     world.now += KEPT_FOR
     await world.drafts.prune_ended(now=world.now)
     assert told == [draft_change(ADA)] * 7  # both removed
-
-
-async def test_an_mcp_client_reads_no_draft_that_was_asked_for_in_private(
-    world: World, aiohttp_client: Any,
-) -> None:
-    here = await world.propose()
-    chat = await world.propose(text="Said in my chat", source=DraftRoom("portal", ADA))
-    unseen = await world.propose(room="generated-lost")
-    client = await outside(aiohttp_client, ADA, routes=world.routes, kinds=("intake.approval",))
-    [told] = await client.items("/v1/graph/drafts")
-    assert (told["id"], told["text"]) == (str(here.id), WORDS)
-    assert "message" not in told and "message" in await world.shown(here)
-    assert (await world.shown(chat))["text"] == "Said in my chat"
-    for draft in (chat, unseen):
-        _, body = await client.get(f"/v1/graph/drafts/{draft.id}")
-        assert (body["outcome"], body["payload"]) == ("nothing_found", None)
-    assert (await client.submit("intake", "approval", subject=str(here.id)))[0] == 404

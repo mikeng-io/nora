@@ -13,6 +13,8 @@ links:
   - {to: docs/design/api/conventions.md, rel: uses}
   - {to: docs/design/web/sign-in.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/obs/audit-log.md, rel: uses}
+  - {to: docs/design/principles.md, rel: uses}
 ---
 
 # Derived clients

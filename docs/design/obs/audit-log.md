@@ -9,6 +9,7 @@ owns:
 area: obs
 links:
   - {to: docs/design/obs/README.md, rel: uses}
+  - {to: docs/design/api/clients.md, rel: uses}
   - {to: docs/design/api/conventions.md, rel: uses}
   - {to: docs/design/cognition/acts.md, rel: uses}
   - {to: docs/design/cognition/boundaries.md, rel: uses}
