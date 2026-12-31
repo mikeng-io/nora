@@ -154,15 +154,15 @@ async def admission_facts(engine: AsyncEngine) -> AdmissionRows:
 
 async def publish_held_person(
     engine: AsyncEngine, *, person: ManagedPerson,
-    accounts: tuple[ManagedAccount, ...], operation_id: str,
+    accounts: tuple[ManagedAccount, ...], operation_id: str, social: bool,
 ) -> Outcome:
-    """Publish person, accounts and holds together because a partial import could expose an
-    unprotected identity.
+    """Publish person, their social choice, accounts and holds together because a partial
+    import could expose an unprotected identity.
     """
     if not operation_id.strip():
         raise ManagedError("an identity hold requires an owning operation")
     async with engine.begin() as conn:
-        await _insert_person(conn, person)
+        await _insert_person(conn, person, social=social)
         for account in accounts:
             await _bind_account(conn, person=person, account=account)
         await conn.execute(pg_insert(MANAGED_IDENTITY_HOLD).values(

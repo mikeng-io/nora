@@ -19,7 +19,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.presence import PresenceStore
 from nora.infra.sql.rollups import RecordMark
-from nora.infra.sql.schema import PRESENCE_FIXES
+from nora.infra.sql.schema import PERSON_CONSENT, PRESENCE_FIXES
 from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.app.managed import ManagedServices
@@ -144,6 +144,12 @@ async def test_selected_analytics_folds_recorded_circles_without_file_authority(
             set(case.people))
 
 
+async def _forget_choice(engine, person):
+    """The person's choice cannot be told: none is on record."""
+    async with engine.begin() as conn:
+        await conn.execute(sa.delete(PERSON_CONSENT).where(PERSON_CONSENT.c.person_id == person))
+
+
 async def test_managed_analytics_invalidates_outage_and_recovers_current_members(
     social, example_config, clean_pg_url, tmp_path,
 ):
@@ -153,14 +159,15 @@ async def test_managed_analytics_invalidates_outage_and_recovers_current_members
     deps = build_rollup(env.cfg, access=env.case.access, policy=env.policy, engine=engine)
     await deps.refresh_identity()
     assert len(deps.subjects) == 3
-    env.case.registry.down = True
+    await _forget_choice(engine, env.case.people[0])
     with pytest.raises(SocialPreferenceUnavailableError):
         await deps.refresh_identity()
     with pytest.raises(RuntimeError, match="projection is unavailable"):
         tuple(deps.subjects)
     with pytest.raises(RuntimeError, match="projection is unavailable"):
         tuple(deps.units)
-    env.case.registry.down = False
+    await env.case.bindings.set_social(
+        env.case.people[:1], reading=True, set_by="fixture")
     await deps.refresh_identity()
     assert len(deps.subjects) == 3
     from tests.unit.test_scoped_engagement_names import _M_ROOM
@@ -195,11 +202,11 @@ async def test_composed_analytics_social_reads_obey_current_opt_out(
     reads = deps.runner._units
     visible = await reads._posted([person], mark)
     assert len(visible.items) == 1 and visible.items[0].person_id == person
-    env.case.registry.identities[person]["traits"]["social"] = False
+    await env.case.bindings.set_social((person,), reading=False, set_by=person)
     hidden = await reads._posted([person], mark)
     assert not hidden.items
     assert not hidden.observed_from
-    env.case.registry.identities[person]["traits"]["social"] = True
+    await env.case.bindings.set_social((person,), reading=True, set_by=person)
     assert len((await reads._posted([person], mark)).items) == 1
 
 
@@ -224,7 +231,7 @@ async def test_daemon_refresh_refusal_keeps_watermark_and_health_honest(
     client = await aiohttp_client(daemon._metrics_app(deps))
     good = await client.get("/health")
     assert good.status == 200 and (await good.json())["subjects"] == 3
-    env.case.registry.down = True
+    await _forget_choice(engine, env.case.people[0])
     clock[0] += 30
     await daemon._tick(deps, last, first)
     assert await SqlRollupStore(engine).current_build() == before
@@ -233,7 +240,8 @@ async def test_daemon_refresh_refusal_keeps_watermark_and_health_honest(
     refused = await client.get("/health")
     assert refused.status == 503
     assert (await refused.json())["subjects"] is None
-    env.case.registry.down = False
+    await env.case.bindings.set_social(
+        env.case.people[:1], reading=True, set_by="fixture")
     await daemon._tick(deps, last, first)
     assert (await client.get("/health")).status == 200
     assert all(value == clock[0] for value in last.values())
@@ -255,15 +263,18 @@ async def test_managed_daemon_factory_uses_real_private_ory_and_a_fresh_engine(
         keto_write_url=ory.keto_write, timeout_seconds=15)
     cfg = env.cfg.model_copy(update={"identity": env.cfg.identity.model_copy(
         update={"managed": managed})})
+    await _forget_choice(engine, env.case.people[0])
     with pytest.raises(AnalyticsStartupError, match="authority failed"):
         async with open_rollup(cfg):
-            pytest.fail("missing managed identities cannot borrow file people")
+            pytest.fail("somebody whose choice is unknown was counted")
+    await env.case.bindings.set_social(
+        env.case.people[:1], reading=True, set_by="fixture")
     async with ClientSession() as session:
         services = managed_services(managed=managed, session=session,
             policy=env.policy, engine=engine, credentials={})
         for i, person in enumerate(env.case.people):
             outcome, remote = await services.registry.ensure_identity(external_id=person,
-                traits={"display_name": f"Generated Analytics Identity {i}", "social": True})
+                traits={"display_name": f"Generated Analytics Identity {i}"})
             assert outcome.status is OutcomeStatus.COMPLETE and remote
             assert (await services.bindings.correlate_kratos(
                 person_id=person, kratos_identity_id=remote)).status is OutcomeStatus.COMPLETE
@@ -353,7 +364,7 @@ async def test_analytics_rechecks_consent_after_the_sql_social_read(
         async def posted(self, **kwargs):
             read = await super().posted(**kwargs)
             self.read_count = len(read.items)
-            env.case.registry.identities[person]["traits"]["social"] = False
+            await env.case.bindings.set_social((person,), reading=False, set_by=person)
             return read
 
     source = RevokeOnRead(engine)

@@ -43,10 +43,10 @@ class AdmissionProbe(Protocol):
 
     async def publish_held_person(
         self, *, person: ManagedPerson, accounts: tuple[ManagedAccount, ...],
-        operation_id: str,
+        operation_id: str, social: bool,
     ) -> Outcome:
-        """Commit the person, possibly empty accounts and hold together so no partial or unprotected
-        person becomes visible."""
+        """Commit the person, their social choice, possibly empty accounts and hold together so no
+        partial or unprotected person becomes visible."""
 
     async def complete_import(
         self, record: OperationRecord, *, person_ids: tuple[str, ...]

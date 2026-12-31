@@ -1,7 +1,7 @@
 """Social reading in a Nora whose people are held by the managed identity service.
 
-Built by the real `build_dependencies` over Postgres; one local HTTP server stands in for the
-Ory listeners and holds each person's choice. `policy.toml` names nobody."""
+Built by the real `build_dependencies` over Postgres, which holds each person's choice; one local
+HTTP server stands in for the Ory listeners. `policy.toml` names nobody."""
 
 # ruff: noqa: F811 - pytest resolves imported fixtures by name.
 
@@ -10,15 +10,19 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
+from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 import pytest
+import sqlalchemy as sa
 from aiohttp import web
 from aiohttp.test_utils import TestServer
 from sqlalchemy.ext.asyncio import create_async_engine
 
 from nora.app.composition import Dependencies, build_dependencies
+from nora.app.composition_stores import identity_backend
+from nora.app.startup import StartupError
 from nora.config.identity import IdentityBackendConfig, ManagedOryConfig
 from nora.domain.identity import Identifier
 from nora.domain.managed import (
@@ -33,7 +37,10 @@ from nora.domain.managed import (
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.social_stream import Account, Member, SocialItem
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
+from nora.infra.sql.schema_recognition import PERSON_CONSENT
 from nora.infra.sql.social_choice_store import SqlSocialChoiceStore
+from nora.obs.metrics import Metrics
+from nora.policy import load_policy
 from tests.builders import override_config
 from tests.test_composition import cfg, owned_dependencies  # noqa: F401
 
@@ -47,43 +54,55 @@ POLICY = (
 
 
 @dataclass
-class Choices:
-    """What the identity service holds: who lets their posts be read, and whether it answers."""
+class SignIn:
+    """The sign-in service: what it holds of whom, whom it was asked about, and whether it
+    answers for anybody it knows."""
 
     social: dict[str, bool] = field(default_factory=dict)
+    asked: list[str] = field(default_factory=list)
     down: bool = False
-    #: People whose own choice cannot be read while the others' can.
-    unreadable: set[str] = field(default_factory=set)
 
-    def app(self) -> web.Application:
-        async def identity(request: web.Request) -> web.Response:
-            person = request.match_info["id"]
-            if self.down or person in self.unreadable:
-                return web.json_response({}, status=503)
-            if person not in self.social:
-                return web.json_response({}, status=404)
-            return web.json_response({
-                "id": f"kratos-{person}", "external_id": person, "state": "active",
-                "traits": {"display_name": person, "social": self.social[person]}})
 
-        async def denied(request: web.Request) -> web.Response:
-            asked = (await request.json())["tuples"]
-            return web.json_response({"results": [{"allowed": False} for _ in asked]})
+def _ory(sign_in: SignIn) -> web.Application:
+    async def identity(request: web.Request) -> web.Response:
+        person = request.match_info["id"]
+        sign_in.asked.append(person)
+        if person not in sign_in.social:
+            return web.json_response({}, status=404)
+        if sign_in.down:
+            return web.json_response({}, status=503)
+        return web.json_response({
+            "id": f"kratos-{person}", "external_id": person, "state": "active",
+            "traits": {"display_name": person, "social": sign_in.social[person]}})
 
-        async def no_entries(request: web.Request) -> web.Response:
-            return web.json_response({"relation_tuples": []})
+    async def denied(request: web.Request) -> web.Response:
+        tuples = (await request.json())["tuples"]
+        return web.json_response({"results": [{"allowed": False} for _ in tuples]})
 
-        app = web.Application()
-        app.router.add_get("/admin/identities/by/external/{id}", identity)
-        app.router.add_post("/relation-tuples/batch/check", denied)
-        app.router.add_get("/relation-tuples", no_entries)
-        return app
+    async def no_entries(request: web.Request) -> web.Response:
+        return web.json_response({"relation_tuples": []})
+
+    app = web.Application()
+    app.router.add_get("/admin/identities/by/external/{id}", identity)
+    app.router.add_post("/relation-tuples/batch/check", denied)
+    app.router.add_get("/relation-tuples", no_entries)
+    return app
 
 
 @dataclass
 class Managed:
     deps: Dependencies
-    choices: Choices
+    sign_in: SignIn
+    cfg: Any
+
+    async def choose(self, person: str, *, reading: bool) -> None:
+        await self.deps.managed_services.bindings.set_social(
+            (person,), reading=reading, set_by=person)
+
+    async def forget_choice(self, person: str) -> None:
+        async with self.deps.social_poller._store._engine.begin() as conn:
+            await conn.execute(sa.delete(PERSON_CONSENT).where(
+                PERSON_CONSENT.c.person_id == person))
 
     async def collected(self) -> Any:
         """Whom the composed collector would poll, asked as its tick asks."""
@@ -105,15 +124,16 @@ class Managed:
 @pytest.fixture
 async def managed(cfg, tmp_path) -> AsyncIterator[Managed]:
     (tmp_path / "policy.toml").write_text(POLICY)
-    choices = Choices(social={READER: True, OTHER: True})
-    async with TestServer(choices.app()) as server:
+    sign_in = SignIn()
+    async with TestServer(_ory(sign_in)) as server:
         url = str(server.make_url("")).rstrip("/")
-        deps = await build_dependencies(override_config(cfg, {
+        made = override_config(cfg, {
             "identity": IdentityBackendConfig(backend="managed", managed=ManagedOryConfig(
                 kratos_admin_url=url, kratos_public_url=url,
                 keto_read_url=url, keto_write_url=url)),
             "social.instagram.enabled": True, "social.poll.enabled": True,
-        }))
+        })
+        deps = await build_dependencies(made)
         room = Scope(ScopeKind.ROOM, room_scope_id("signal", "generated-room"))
         for person, igid in IGIDS.items():
             await deps.managed_services.bindings.register(
@@ -129,7 +149,8 @@ async def managed(cfg, tmp_path) -> AsyncIterator[Managed]:
                            media=()),
                 person=person, origin="poll", seen_at=SEEN, media_ref="a" * 64)
         try:
-            yield Managed(deps, choices)
+            sign_in.asked.clear()
+            yield Managed(deps, sign_in, made)
         finally:
             await deps.managed_session.close()
 
@@ -138,18 +159,19 @@ def _member(person: str) -> Member:
     return Member(person=person, account=Account(id=IGIDS[person]))
 
 
-async def test_the_collector_sees_the_people_the_identity_service_holds(managed: Managed) -> None:
+async def test_the_collector_sees_the_people_of_noras_record(managed: Managed) -> None:
     assert await managed.collected() == (_member(OTHER), _member(READER))
     # Their pictures are looked at on their unit's budget; a person of no unit is never looked at.
     assert await managed.deps.social_perception._units_of(READER) == ("generated-unit",)
     for name, store in managed.stores().items():
         assert await managed.captions(store, READER) == {f"by {READER}"}, name
+    assert managed.sign_in.asked == [], "the sign-in service is asked nothing about it"
 
 
 async def test_somebody_who_turned_reading_off_is_neither_collected_nor_read(
     managed: Managed,
 ) -> None:
-    managed.choices.social[READER] = False
+    await managed.choose(READER, reading=False)
     assert await managed.collected() == (_member(OTHER),)
     for name, store in managed.stores().items():
         assert await managed.captions(store, READER, OTHER) == {f"by {OTHER}"}, name
@@ -157,18 +179,43 @@ async def test_somebody_who_turned_reading_off_is_neither_collected_nor_read(
         assert [item.person for item in waiting] == [OTHER], name
 
 
-async def test_an_identity_service_that_cannot_answer_reads_nobody_and_says_so(
+async def test_choices_that_are_not_on_record_read_nobody_and_say_so(
     managed: Managed,
 ) -> None:
-    managed.choices.down = True
+    for person in IGIDS:
+        await managed.forget_choice(person)
     assert await managed.collected() is None  # unreadable, never «nobody»
     for store in managed.stores().values():
         with pytest.raises(RuntimeError, match="no poster's choice could be read"):
             await managed.captions(store, READER)
 
 
+async def test_a_start_takes_the_choices_over_first_or_does_not_start(
+    managed: Managed, tmp_path: Path,
+) -> None:
+    for person in IGIDS:
+        await managed.forget_choice(person)
+    managed.sign_in.social = {READER: False, OTHER: True}
+    managed.sign_in.down = True
+
+    async def start(**how: Any) -> None:
+        wired = await identity_backend(
+            load_policy(tmp_path / "policy.toml"), managed.cfg, Metrics(), None, **how)
+        await wired.managed.session.close()
+        await wired.database.engine.dispose()
+
+    with pytest.raises(StartupError, match="was not taken over"):
+        await start(record=True)
+    managed.sign_in.down = False
+    await start(record=False)  # another process leaves it to her
+    assert await managed.collected() is None  # nobody was guessed
+
+    await start(record=True)
+    assert await managed.collected() == (_member(OTHER),)
+
+
 async def test_a_reading_of_somebody_who_is_off_wakes_nobody(managed: Managed) -> None:
-    managed.choices.social[READER] = False
+    await managed.choose(READER, reading=False)
     store = managed.stores()["collector"]
     for person, igid in IGIDS.items():
         await store.record_perception(
@@ -185,11 +232,11 @@ async def test_a_reading_nobody_may_raise_yet_is_not_recorded_and_so_is_read_aga
     reading = {"network": "instagram", "item_id": IGIDS[READER], "person": READER,
                "units": ("generated-unit",), "origin": "poll", "outcome": "ok", "calls": 1,
                "at": SEEN}
-    managed.choices.unreadable.add(READER)
+    await managed.forget_choice(READER)
     with pytest.raises(RuntimeError, match="choice could not be read"):
         await store.record_perception(**reading)
 
-    managed.choices.unreadable.clear()
+    await managed.choose(READER, reading=True)
     waiting = await store.unperceived(since=SEEN, limit=10)
     assert READER in {item.person for item in waiting}
     await store.record_perception(**reading)

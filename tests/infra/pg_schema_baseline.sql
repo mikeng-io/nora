@@ -1944,7 +1944,7 @@ CONSTRAINT ck_otp_challenge_expiry CHECK ((expires_at > issued_at)),
 CONSTRAINT ck_otp_challenge_platform CHECK (((platform = ANY (ARRAY['signal'::text, 'whatsapp'::text])) OR ((purpose = 'adopt'::text) AND (platform = ANY (ARRAY['discord'::text, 'instagram'::text, 'telegram'::text]))))),
 CONSTRAINT ck_otp_challenge_purpose CHECK ((purpose = ANY (ARRAY['sign_in'::text, 'adopt'::text])))
 CONSTRAINT ck_otp_claim_code_hash CHECK ((code_hash ~ '^[0-9a-f]{64}$'::text))
-CONSTRAINT ck_person_consent_consent CHECK ((consent = 'recognition'::text)),
+CONSTRAINT ck_person_consent_consent CHECK ((consent = ANY (ARRAY['recognition'::text, 'social'::text]))),
 CONSTRAINT ck_person_consent_ids CHECK (((length(person_id) > 0) AND (length(set_by) > 0))),
 CONSTRAINT ck_person_consent_state CHECK ((state = ANY (ARRAY['off'::text, 'on'::text])))
 CONSTRAINT ck_place_operation_actor CHECK ((length(actor) > 0)),

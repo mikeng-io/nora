@@ -89,9 +89,8 @@ async def _assert_imported_mapping(services, persons):
             assert len(observed_ids) == 1
     assert len(await services.bindings.accounts_for("miles")) == 3
     assert await services.bindings.canonical_person("miles_old") == "miles"
-    outcome, traits = await services.registry.identity_traits(external_id="miles")
-    assert outcome.status is OutcomeStatus.COMPLETE
-    assert traits is not None and traits["social"] is False
+    assert await services.bindings.social_choices(persons.by_person) == {
+        person: person != "miles" for person in persons.by_person}
     for platform, room, person, expected in (
         ("signal", "generated-room-a", "miles", Verdict.ALLOWED),
         ("signal", "generated-room-a", "ada", Verdict.DENIED),

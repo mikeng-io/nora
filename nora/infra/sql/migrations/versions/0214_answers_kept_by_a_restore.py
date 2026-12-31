@@ -19,6 +19,9 @@ def upgrade() -> None:
     op.execute("""
         DO $$ BEGIN
             IF to_regclass('public.person_consent_kept') IS NOT NULL THEN
+                -- What waits may be a consent that only a later migration allows and checks.
+                ALTER TABLE person_consent
+                    DROP CONSTRAINT IF EXISTS ck_person_consent_consent;
                 INSERT INTO person_consent (person_id, consent, state, set_by, set_at)
                     SELECT person_id, consent, state, set_by, set_at FROM person_consent_kept
                     ON CONFLICT (person_id, consent) DO UPDATE SET state = excluded.state,

@@ -53,7 +53,7 @@ from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeClaim, FakeMemoryOperations
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
 from tests.fakes import nobody_is_linked
@@ -92,8 +92,7 @@ def claims_reader(
 ) -> SqlSubjectClaims:
     """The claims read over the people and statements of a test's own services, where nobody is
     linked to anybody Nora knew of before."""
-    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology,
-                            registry=FakeIdentityRegistry())
+    access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
     access.acquaintance_links = nobody_is_linked
     return subject_claims(engine, access, LineagePolicy(rooms=ROOMS, _access=access))
 

@@ -41,10 +41,13 @@ def _said(server: PostgresContainer, *rows: tuple[str, str, str]) -> None:
     engine.dispose()
 
 
-def _read(server: PostgresContainer) -> dict[str, tuple[str, str]]:
+def _read(
+    server: PostgresContainer, consent: str = "recognition",
+) -> dict[str, tuple[str, str]]:
     engine = sa.create_engine(server.get_connection_url())
     with engine.connect() as conn:
-        rows = conn.execute(sa.select(PERSON_CONSENT)).all()
+        rows = conn.execute(
+            sa.select(PERSON_CONSENT).where(PERSON_CONSENT.c.consent == consent)).all()
     engine.dispose()
     return {row.person_id: (row.state, row.set_by) for row in rows}
 
@@ -196,6 +199,91 @@ def test_answers_wait_for_their_table_where_the_dump_is_older_than_it(
     assert sa.inspect(engine).get_table_names().count("person_consent_kept") == 0
     engine.dispose()
     assert _read(server) == {"ada": ("off", "ada"), "bea": ("on", "bea")}
+
+
+def _social(server: PostgresContainer, **states: str) -> None:
+    engine = sa.create_engine(server.get_connection_url())
+    with engine.begin() as conn:
+        for person, state in states.items():
+            conn.execute(sa.insert(PERSON_CONSENT).values(
+                person_id=person, consent="social", state=state, set_by=person))
+    engine.dispose()
+
+
+_ONLY_RECOGNITION = (
+    "ALTER TABLE person_consent DROP CONSTRAINT ck_person_consent_consent",
+    "ALTER TABLE person_consent ADD CONSTRAINT ck_person_consent_consent "
+    "CHECK (consent = 'recognition')")
+
+
+def test_a_social_choice_is_kept_by_a_restore_of_a_dump_that_knows_none(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    _sql(server, *_ONLY_RECOGNITION)
+    older = _dumped(server, tmp_path / "older.dump")
+    engine = sa.create_engine(server.get_connection_url())
+    social = importlib.import_module("nora.infra.sql.migrations.versions.0249_social_choice")
+
+    def migrated() -> None:
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            social.upgrade()
+
+    migrated()
+    _social(server, ada="on", bea="off")
+    engine.dispose()
+    _restore(server, older, tmp_path)
+    migrated()  # as the next start does
+    engine.dispose()
+    assert _read(server, "social") == {"ada": ("on", "ada"), "bea": ("off", "bea")}
+    assert _read(server)["dee"] == ("off", "dee")
+
+
+def test_a_social_choice_waits_with_the_rest_where_the_dump_is_older_than_every_answer(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    _sql(server, "DROP TABLE person_consent")
+    older = _dumped(server, tmp_path / "older.dump")
+    engine = sa.create_engine(server.get_connection_url())
+    PERSON_CONSENT.create(engine)
+    _social(server, ada="off")
+    engine.dispose()
+    _restore(server, older, tmp_path)
+    PERSON_CONSENT.create(engine)
+    _sql(server, *_ONLY_RECOGNITION)  # what the migrations have made by then
+    for name in ("0214_answers_kept_by_a_restore", "0249_social_choice"):
+        step = importlib.import_module(f"nora.infra.sql.migrations.versions.{name}")
+        with engine.begin() as conn, Operations.context(MigrationContext.configure(conn)):
+            step.upgrade()
+    engine.dispose()
+    assert _read(server, "social") == {"ada": ("off", "ada")}
+
+
+@pytest.mark.parametrize("knows", [True, False])
+def test_lost_answers_leave_nobodys_social_accounts_read(
+    server: PostgresContainer, dump: Path, tmp_path: Path, knows: bool,
+) -> None:
+    """A no given after the dump is as lost as one to being recognised."""
+    if knows:
+        _social(server, ada="on", bea="off")
+    else:
+        _sql(server, *_ONLY_RECOGNITION)
+    known = _dumped(server, tmp_path / "known.dump")
+    _docker(server, "dropdb", "-U", "nora", "--force", "nora")
+    _restore(server, known, tmp_path)
+    said = _read(server, "social")
+    assert said["ada"] == ("off", "operator") and {state for state, _ in said.values()} == {"off"}
+    assert said["bea"] == ("off", "bea" if knows else "operator")
+    assert _read(server)["ada"] == ("off", "operator")
+
+
+def test_a_social_no_of_somebody_the_dump_does_not_know_stops_no_restore(
+    server: PostgresContainer, dump: Path, tmp_path: Path,
+) -> None:
+    """She has a new id when she is registered again, and `members` says nothing of this choice."""
+    _sql(server, "INSERT INTO managed_person (person_id) VALUES ('eve')")
+    _social(server, eve="off")
+    _restore(server, dump, tmp_path)
+    assert _read(server, "social") == {"eve": ("off", "eve")}
 
 
 def test_a_restore_that_fails_changes_nothing_and_the_next_one_keeps_the_no(

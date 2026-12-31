@@ -59,7 +59,7 @@ from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.policy import Conversation, Policy
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
 from nora.testing.room_slots import FakeRoomSlots
 from nora.testing.session_authority import FakeSessionAuthority
@@ -118,8 +118,7 @@ async def _access(bindings: FakeBindingStore) -> tuple[IdentityAccess, FakeGrant
         *(Statement(Identity(who), Action.DIRECT, ResourceAddress(ResourceKind.UNIT, UNIT),
                     Effect.ALLOW, authored()) for who in (PERSON, OTHER))))
     await authority.publish()
-    return IdentityAccess(bindings=bindings, authority=authority, topology=topology,
-                          registry=FakeIdentityRegistry()), grants
+    return IdentityAccess(bindings=bindings, authority=authority, topology=topology), grants
 
 
 class Acts(Echo):

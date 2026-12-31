@@ -327,7 +327,7 @@ class FakeAdmissionProbe:
 
     async def publish_held_person(
         self, *, person: ManagedPerson, accounts: tuple[ManagedAccount, ...],
-        operation_id: str,
+        operation_id: str, social: bool,
     ) -> Outcome:
         store = self._store
         store._up()
@@ -336,8 +336,10 @@ class FakeAdmissionProbe:
         # One durable commit, modelled: the store writes land on snapshots
         # and any failure — a foreign claim or the injected hold outage —
         # restores them, so no part of the person survives a failed commit.
-        saved = (dict(store.people), dict(store.accounts), dict(store.owners))
+        saved = (dict(store.people), dict(store.accounts), dict(store.owners), dict(store.social))
         try:
+            if person.person_id not in store.people:
+                store.social.setdefault(person.person_id, social)
             if not accounts:
                 store.people.setdefault(person.person_id, person)
             for account in accounts:
@@ -347,7 +349,7 @@ class FakeAdmissionProbe:
             if self.fail_hold:
                 raise RuntimeError("injected hold failure")
         except Exception:
-            store.people, store.accounts, store.owners = saved
+            store.people, store.accounts, store.owners, store.social = saved
             raise
         store.identity_holds.add((person.person_id, operation_id))
         return complete()

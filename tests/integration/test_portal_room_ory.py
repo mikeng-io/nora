@@ -26,7 +26,7 @@ from nora.infra.sql.managed_identity import SqlBindingStore
 from nora.infra.sql.statement_record import SqlStatementRecord
 from nora.people.adapters.keto_grant_store import KetoGrantStore
 from nora.people.app.managed_authority import AuthorityService
-from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeTopologySource
 from tests.integration.managed_ory import keto_module as keto_module
 from tests.unit.test_portal_room import (
     ADA,
@@ -69,8 +69,7 @@ async def test_only_the_holder_allowed_direct_reaches_their_portal_room_in_keto(
             read_url, write_url = keto_module
             grants = KetoGrantStore(KetoClient(http, read_url=read_url, write_url=write_url))
             authority = AuthorityService(bindings, statements, grants, topology)
-            access = IdentityAccess(bindings=bindings, authority=authority, topology=topology,
-                                    registry=FakeIdentityRegistry())
+            access = IdentityAccess(bindings=bindings, authority=authority, topology=topology)
             await assert_managed_portal_access(SimpleNamespace(
                 statements=statements, authority=authority, access=access))
     finally:

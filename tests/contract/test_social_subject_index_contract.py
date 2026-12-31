@@ -62,7 +62,7 @@ def _persons_arm(tmp_path) -> PersonsSubjectIndex:
 
 
 async def _managed_arm() -> tuple[ManagedSubjectIndex, FakeBindingStore]:
-    bindings, registry = FakeBindingStore(), FakeIdentityRegistry()
+    bindings = FakeBindingStore()
     room = {unit: Scope(ScopeKind.ROOM, room_scope_id("signal", chat))
             for unit, chat in (("u1", "g"), ("u2", "h"))}
     for person, igid, unit in (("jordan", _JORDAN, "u1"), ("sam", _SAM, None),
@@ -74,13 +74,12 @@ async def _managed_arm() -> tuple[ManagedSubjectIndex, FakeBindingStore]:
                 frozenset({Identifier("instagram", "igid", igid)}), AccountState.BOUND),
             membership=None if unit is None else ManagedMembership(
                 person, room[unit], MembershipState.MEMBER, "generated"))
-        await registry.ensure_identity(
-            external_id=person, traits={"display_name": person, "social": person != "kim"})
+        bindings.social[person] = person != "kim"
     topology = FakeTopologySource(
         rooms={scope.id: (unit, False) for unit, scope in room.items()},
         units=("u1", "u2", "u3"))
     services = ManagedServices(bindings, FakeStatementRecord(), FakeGrantStore(), topology,
-                               registry, FakeLinkRequests())
+                               FakeIdentityRegistry(), FakeLinkRequests())
     return ManagedSubjectIndex(services.access), bindings
 
 

@@ -71,6 +71,7 @@ from nora.infra.sql.managed_rows import (
     _operation_from,
     _person_from,
 )
+from nora.infra.sql.managed_social import SqlSocialChoices
 from nora.infra.sql.schema_managed import (
     MANAGED_ACCOUNT,
     MANAGED_ALIAS,
@@ -92,7 +93,7 @@ MembershipLeft = Callable[[AsyncConnection, str, Scope], Awaitable[None]]
 Linked = Callable[[AsyncConnection, str], Awaitable[None]]
 
 
-class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts):
+class SqlBindingStore(SqlClientSignIns, SqlFirstAccounts, SqlSocialChoices):
     """PostgreSQL `BindingStore` — see the module docstring for the rules it
     enforces. `nora.testing.managed.FakeBindingStore` is the second
     implementation; `tests/contract/` is the one suite both pass."""

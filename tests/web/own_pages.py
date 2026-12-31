@@ -25,7 +25,6 @@ from nora.domain.lineage import PORTAL, RoomFacts
 from nora.domain.live import LiveSequence
 from nora.obs.metrics import Metrics
 from nora.persons import Life360Membership
-from nora.testing.managed_registry import FakeIdentityRegistry
 
 Circles = Callable[[], Awaitable[Mapping[str, frozenset[str]]]]
 
@@ -59,7 +58,7 @@ def own_lineage(
     """`rooms` has each group room as it is now: its address, its unit and whether location is on
     there; `chats_in` is the unit that holds everybody's web chat, if any does."""
     access = IdentityAccess(
-        bindings=bindings, authority=authority, topology=topology, registry=FakeIdentityRegistry(),
+        bindings=bindings, authority=authority, topology=topology,
         presence_accounts=Accounts(circles))
     return LineagePolicy(
         _access=access,

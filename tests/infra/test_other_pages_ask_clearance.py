@@ -438,7 +438,7 @@ async def test_a_post_and_a_change_of_one_are_for_those_of_the_units_rooms(world
     assert [await seen(who) for who in PEOPLE] == [({"post"}, True)] * 3
     world.move({FRIENDS: (ANNA, BEN), GAMES: (ANNA, BEN)})
     assert await seen(CARL) == (set(), False) and await seen(ANNA) == ({"post"}, True)
-    await world.access._registry.set_social(external_id=BEN, enabled=False)
+    await world.access._bindings.set_social((BEN,), reading=False, set_by=BEN)
     assert (await seen(ANNA))[0] == set(), "Ben lets none be read"
     await _keep(world, {"a-post-of-bens": CASES["a-post-of-bens"]})
     assert await _held(world, ANNA) == set() == await _told(world, ANNA, CLAIM)

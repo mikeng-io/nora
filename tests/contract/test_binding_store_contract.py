@@ -71,6 +71,8 @@ class _Store(Protocol):
     async def identifiers_of(self, person_ids: Any) -> Any: ...
     async def set_lifecycle(self, **kw: Any) -> Any: ...
     async def set_display_name(self, **kw: Any) -> Any: ...
+    async def social_choices(self, person_ids: Any) -> dict[str, bool]: ...
+    async def set_social(self, person_ids: Any, *, reading: bool, set_by: str) -> None: ...
     async def person_lifecycle(self, person_id: str) -> Any: ...
     async def set_membership(self, **kw: Any) -> Any: ...
     async def drop_membership_support(self, **kw: Any) -> Any: ...
@@ -289,6 +291,30 @@ async def test_display_name_projects_descriptively_without_a_revision(store: _St
         person_id=PERSON, display_name="Generated New")).status is OutcomeStatus.COMPLETE
     assert (await store.set_display_name(
         person_id="generated-absent", display_name="Generated")).status is OutcomeStatus.DENIED
+
+
+async def test_registering_records_the_social_choice_and_again_keeps_what_was_chosen(
+    store: _Store,
+):
+    person, account = _person(), _account(ACCOUNT_1)
+    await store.register(person=person, account=account)
+    assert await store.social_choices((PERSON, "nobody")) == {PERSON: True}
+    await store.set_social((PERSON,), reading=False, set_by=PERSON)
+    await store.register(person=person, account=account)
+    assert await store.social_choices((PERSON,)) == {PERSON: False}
+
+
+async def test_a_social_choice_stays_with_its_id_through_a_link(store: _Store):
+    await store.register(person=_person(), account=_account(ACCOUNT_1))
+    await store.register(
+        person=_person("generated-former"),
+        account=_account(None, "generated-former", frozenset({PHONE})))
+    await store.set_social(("generated-former",), reading=False, set_by="generated-former")
+    await store.consolidate(survivor=PERSON, former="generated-former")
+    both = (PERSON, "generated-former")
+    assert await store.social_choices(both) == {PERSON: True, "generated-former": False}
+    await store.set_social(both, reading=True, set_by=PERSON)
+    assert await store.social_choices(both) == dict.fromkeys(both, True)
 
 
 async def test_latest_profile_operation_is_the_newest_journaled_intent(store: _Store):

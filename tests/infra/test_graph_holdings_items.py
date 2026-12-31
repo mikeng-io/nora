@@ -97,10 +97,9 @@ async def media(scenario: Any, key: str, native: int, *, room: str = ROOM,
 
 
 async def social_on(door: Door, *people: str) -> None:
-    """Each of `people` has social reading on, as their identity's traits say."""
-    registry = door.graph.engine._access.access._registry
-    for person in people:
-        await registry.ensure_identity(external_id=person, traits={"social": True})
+    """Each of `people` has social reading on, as their record says."""
+    await door.graph.engine._access.access._bindings.set_social(
+        people, reading=True, set_by="fixture")
 
 
 async def every_form(door: Door, scenario: Any) -> dict[str, str]:

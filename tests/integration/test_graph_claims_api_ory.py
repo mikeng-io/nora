@@ -59,7 +59,7 @@ from nora.memory import wire as memory_wire
 from nora.obs.health import serve
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService, KetoGrantStore
-from nora.testing.managed import FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from tests.fakes import nobody_is_linked
 from tests.integration.managed_ory import _docker, ory_stack
@@ -585,7 +585,6 @@ async def test_graph_claims_isolation_masking_and_fail_closed_with_real_ory(
                     bindings=bindings,
                     authority=authority,
                     topology=topology,
-                    registry=FakeIdentityRegistry(),
                 )
                 access.acquaintance_links = nobody_is_linked
                 lineage = LineagePolicy(

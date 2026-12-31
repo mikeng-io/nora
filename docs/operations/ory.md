@@ -410,8 +410,8 @@ foreign and refused untouched, and neither `external_id` equality nor
 holder-editable traits substitute for it. It marks which command created the
 identity; it never decides account ownership.
 
-The managed identity schema carries descriptive traits only — a display name, the
-social-memory opt-out and the non-matchable labels — because a
+The managed identity schema carries descriptive traits only — a display name and the
+non-matchable labels — because a
 platform-originated identity may have no email, password or OIDC credential at
 all. The declared schema source lives at
 `deploy/ory/kratos/identity.schema.json`: credentialless, closed to additional
@@ -420,20 +420,18 @@ is manufactured to satisfy a schema; batch upsert is
 not part of this integration. The only credential Nora attaches is a platform account that
 [signs its person in](#signing-in-with-discord).
 
-The `social` trait is the managed source for the social opt-out file mode
-declares on an identity block. Registration writes `social = true` explicitly —
-the existing file default — so a new identity never relies on a reader
-inferring an absent value, and a registration retry reads the identity back
-rather than overwriting a stored preference. The read folds the canonical
-identity with every retired identity an alias preserves: an opt-out recorded on
-either independently registered identity applies after linking, and a retired
-(inactive) identity's traits still answer without reactivation. An identity
-whose trait is absent or malformed is unavailable to the reader — never
-inferred enabled. Background evidence reads and input assembly consult this
-same preference, including retained batches and retired identities. A changed
-preference after evidence reads prevents that input from reaching a model.
-No path grants authority to clear another holder's preference. The holder's own change
-patches `/traits/social`: off on the canonical identity, on under every retired one too.
+The [social opt-out](../design/identity/identity.md#social-consent) is no trait: Nora holds it in the table
+`person_consent`, one row for each id, and never reads or writes it here. The schema still allows a `social` trait,
+because identities made by an earlier release carry one.
+
+When Nora starts she looks for ids that have no answer in her record. For each she reads the identity here once and takes
+its `social` trait, its name if she has none for the person, and an `inactive` state as a suspension; she changes nothing
+here. While Kratos is away she does not start and tries again, and until an id has an answer every other process treats
+its choice as unknown. An id without a readable answer here stays unknown until its holder chooses. The log line
+`person facts` says how many were taken and how many stay without one.
+
+An earlier release that runs again reads and writes the trait, so it does not know a choice made since the update. A
+choice made while it runs is brought into Nora's record at the next start of a later one.
 
 Identity `state` is `active` or `inactive`. The v26.2.0 specification text
 claims the value "has currently no effect", but the v26.2.0 source enforces it:

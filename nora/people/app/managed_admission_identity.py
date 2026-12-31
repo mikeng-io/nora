@@ -101,15 +101,3 @@ async def ensure_owned(
     if view.state != identity_state(active):
         return unavailable(f"identity-state:{view.state}"), None
     return complete("read-back"), view.kratos_identity_id
-
-
-def initial_traits_match(
-    view: AdmissionIdentity, *, display_name: str, social: bool
-) -> bool:
-    """The intended initial descriptive values landed exactly — `social`
-    compared by identity so a missing or non-boolean value fails closed
-    rather than inferring a permissive default."""
-    return (
-        view.traits.get("display_name") == display_name
-        and view.traits.get("social") is social
-    )

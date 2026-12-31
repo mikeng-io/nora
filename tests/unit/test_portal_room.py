@@ -316,7 +316,7 @@ async def test_a_managed_portal_read_reads_its_own_room_and_asks_nothing_of_it(t
     counting = _Counting(services.authority)
     access = IdentityAccess(
         bindings=services.bindings, authority=counting, topology=FileTopologySource(
-            write_policy(tmp_path)), registry=services.registry)
+            write_policy(tmp_path)))
     lineage = LineagePolicy.from_policy(write_policy(tmp_path), access=access, mode="on")
 
     group = await lineage.read_room(platform="signal", conversation_id=GROUP)

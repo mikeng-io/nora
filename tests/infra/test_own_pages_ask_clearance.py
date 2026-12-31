@@ -170,11 +170,11 @@ async def test_the_you_page_and_the_private_chat_give_one_answer(world) -> None:
 
 async def test_a_post_of_somebody_who_lets_none_be_read_is_told_by_neither(world) -> None:
     await _keep(world, {key: CASES[key] for key in ("a-post-of-bens", "said-in-friends")})
-    await world.access._registry.set_social(external_id=BEN, enabled=False)
+    await world.access._bindings.set_social((BEN,), reading=False, set_by=BEN)
     for who in PEOPLE:
         assert [claim["id"] for claim in await world.page(who)] == ["said-in-friends"]
         assert await world.chat(who) == {"said-in-friends"}
-    world.access._registry.down = True
+    world.access._bindings.down = True
     with pytest.raises(RetrievalUnavailableError):
         await world.page(ANNA)
 

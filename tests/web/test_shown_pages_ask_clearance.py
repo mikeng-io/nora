@@ -508,7 +508,7 @@ async def test_where_no_circle_can_be_read_at_all_the_places_of_the_unit_are_sti
     a room tells locations all the same is not wired, and never says that nobody is anywhere."""
     w, registry = shown.world, FakeIdentityRegistry()
     access = IdentityAccess(
-        bindings=w.bindings, authority=w.authority, topology=w.topology, registry=registry)
+        bindings=w.bindings, authority=w.authority, topology=w.topology)
     for ask in (ManagedPresenceAccounts(w.bindings, registry).current_circles,
                 access.current_circles):
         with pytest.raises(NoCircleSourceError) as none:

@@ -36,7 +36,7 @@ from nora.people import AuthorityService
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
 from nora.testing.grant_store import FakeGrantStore
-from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
+from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.records import FakeRosterSource
 from nora.testing.statement_record import FakeStatementRecord
 
@@ -54,7 +54,7 @@ EVERYBODY = [(person,) for person in ROOMS]
 async def _access(
     action: Action = Action.SPEAK, *, social_off: str = "",
 ) -> tuple[IdentityAccess, FakeGrantStore]:
-    bindings, grants, registry = FakeBindingStore(), FakeGrantStore(), FakeIdentityRegistry()
+    bindings, grants = FakeBindingStore(), FakeGrantStore()
     topology = FakeTopologySource(
         rooms={CLOSED: "friends", OPEN: "friends", ELSEWHERE: "others"},
         units={"friends", "others"})
@@ -66,8 +66,7 @@ async def _access(
         bindings.accounts[person] = ManagedAccount(
             person, person, platform, frozenset({known_by}), AccountState.BOUND)
         bindings.owners[known_by] = person
-        await registry.ensure_identity(
-            external_id=person, traits={"social": person != social_off})
+        bindings.social[person] = person != social_off
         for room in rooms:
             await bindings.set_membership(
                 person_id=person, scope=Scope(ScopeKind.ROOM, room), member=True, source="sync")
@@ -76,7 +75,7 @@ async def _access(
     await grants.rebuild(
         await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
     return IdentityAccess(
-        bindings=bindings, topology=topology, registry=registry,
+        bindings=bindings, topology=topology,
         authority=AuthorityService(bindings, FakeStatementRecord(), grants, topology)), grants
 
 
@@ -110,7 +109,7 @@ async def test_whoever_could_not_sign_in_here_is_not_let_in() -> None:
 async def test_whoever_turned_social_reading_off_is_not_let_in_nor_is_anybody_on_a_doubt() -> None:
     access, _ = await _access(social_off="ada")
     assert await access.let_in(EVERYBODY, "friends", ways_in=BY_CODE) == {("bea",)}
-    del access._registry.identities["bea"]  # type: ignore[attr-defined]
+    del access._bindings.social["bea"]  # type: ignore[attr-defined]
     with pytest.raises(RuntimeError, match="choice could not be read"):
         await access.let_in(EVERYBODY, "friends", ways_in=BY_CODE)
 
