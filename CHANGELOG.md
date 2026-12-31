@@ -1,5 +1,23 @@
 # Changelog
 
+## [8.0.117](https://github.com/mikeng-io/nora/compare/v8.0.116...v8.0.117) (2026-12-31)
+
+
+### Features
+
+* **api:** the contract says who may send each kind where they differ ([e300968](https://github.com/mikeng-io/nora/commit/e30096835ed57202c643a6dba0ffcc2e54981392))
+* **api:** the operator manages settings, connections, prices and features at the private door ([e009e4c](https://github.com/mikeng-io/nora/commit/e009e4cb2729d4a643b28022efc03479068a1a99))
+* **cli:** offer Nora's API to outside models with `nora mcp` ([d6aa1e3](https://github.com/mikeng-io/nora/commit/d6aa1e309cb2bb8789cf984dff885150ba2d558e))
+
+
+### Bug Fixes
+
+* **clearance:** a named link is not typed words, and closed talks take no place in a search ([6fd5164](https://github.com/mikeng-io/nora/commit/6fd5164f5ac7b2b61c11e55b19d830070d278225))
+* **cli:** bound what waits in `nora mcp` and refuse what is no contract ([0588119](https://github.com/mikeng-io/nora/commit/058811991cec81241402587e35bc179d83edb70d))
+* **memory:** a word that nobody said hides no row of a search ([e133836](https://github.com/mikeng-io/nora/commit/e133836c677abc381ee486965e8edc62b2258230))
+* **memory:** weigh words in the talks as they are really kept ([bcd08e8](https://github.com/mikeng-io/nora/commit/bcd08e8f5c93701a7ab86ad414e1bbe287c3baed))
+* **security:** only the main process writes in the operator's name ([8e7dadb](https://github.com/mikeng-io/nora/commit/8e7dadb861d66fbc73b6429be14df60d12bf8bdd))
+
 ## [8.0.116](https://github.com/mikeng-io/nora/compare/v8.0.115...v8.0.116) (2026-12-31)
 
 
