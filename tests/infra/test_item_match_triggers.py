@@ -88,6 +88,9 @@ class _Rooms:
     def units(self) -> tuple[str, ...]:
         return (_UNIT,)
 
+    def tells_across_rooms(self, unit: str) -> bool:
+        return Policy(self.rooms()).tells_across_rooms(unit)
+
 
 def _persons(*, social: bool = True) -> Persons:
     return Persons(

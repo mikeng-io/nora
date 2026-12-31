@@ -93,7 +93,8 @@ def _server(guild: str) -> str:
 def _units(policy: Policy) -> Iterable[UnitRow]:
     declared = policy.declared_units or {room.unit for room in policy.conversations}
     primary = policy.registry.primary_unit()
-    return (UnitRow(key, policy._unit_names.get(key), unit_address(key) == primary)
+    return (UnitRow(key, policy._unit_names.get(key), unit_address(key) == primary,
+                    policy.tells_across_rooms(key))
             for key in declared)
 
 

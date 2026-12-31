@@ -217,7 +217,7 @@ ENGINE_SQL_OWNERS = (
     # Of rows already admitted: whether each says anything, the one row it only holds and the
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)
-       for name in ("_stands", "_body", "_worded", "_picture", "says_something",
+       for name in ("_stands", "_newest", "_worded", "_picture", "says_something",
                     "_alone", "_held_alone", "_saying_nothing", "_silent", "note_edge_ids")}
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn

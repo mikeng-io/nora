@@ -105,6 +105,7 @@ RULE_TESTS = {
     "R-211": "test_somebody_the_map_does_not_show_reads_as_somebody_unknown",
     "R-212": "test_a_broken_gif_sends_nothing_to_whatsapp",
     "R-213": "test_another_room_cannot_use_it",
+    "R-214": "test_a_colleague_who_was_not_there_may_be_told_only_where_the_unit_is_set_so",
     "R-215": "test_no_client_of_two_grants_and_no_way_back_smuggled_in_is_approvable",
     "R-216": "test_an_mcp_clients_token_reaches_nothing_that_is_not_opened_to_it",
     "R-217": "test_what_administers_is_refused_in_the_portal_room_and_no_model_reads_it",

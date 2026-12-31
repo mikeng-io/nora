@@ -54,6 +54,7 @@ from nora.infra.sql.record_insert import (
     publish_portal_line,
     record_insert_values,
     resolve_live_mentions,
+    typed,
 )
 from nora.infra.sql.schema import (
     MESSAGE_DELETE,
@@ -87,7 +88,7 @@ def _latest_edit(*, edits_before: int | None = None, known_before: int | None = 
     stmt = sa.select(
         MESSAGE_EDIT.c.ts, MESSAGE_EDIT.c.body, MESSAGE_EDIT.c.raw_json,
         MESSAGE_EDIT.c.mentions_json, MESSAGE_EDIT.c.mention_persons_json,
-        MESSAGE_EDIT.c.lineage, MESSAGE_EDIT.c.exposure,
+        MESSAGE_EDIT.c.lineage, MESSAGE_EDIT.c.exposure, MESSAGE_EDIT.c.typed_words,
     ).where(
         MESSAGE_EDIT.c.message_id == MESSAGES.c.id,
         graph_visible(MESSAGE_EDIT, unit=MESSAGES.c.unit),
@@ -719,8 +720,7 @@ class SqlRecordStore:
             ts=message.timestamp,
             body=message.body,
             raw_json=recorded_edit_raw_json(message),
-            mentions_json=raw_mentions,
-            mention_persons_json=mentions,
+            mentions_json=raw_mentions, mention_persons_json=mentions, typed_words=typed(message),
         )
         async with self._engine.begin() as conn:
             from nora.infra.sql.observations import relink_arriving_targets

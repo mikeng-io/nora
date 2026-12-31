@@ -38,6 +38,7 @@ from nora.memory.adapters.query_engine_held import (
     held_join,
     held_place,
 )
+from nora.memory.adapters.query_engine_told import lineage_now
 from nora.memory.adapters.sighting_limits import sighting_revoked
 from nora.memory.domain.graph import Kind
 from nora.memory.domain.query_engine import GraphReadTime
@@ -517,6 +518,7 @@ def _live_rows(
         before = int(event_ceiling.timestamp() * 1000) if event_ceiling else None
         latest = _latest_edit(edits_before=before)
         source_table = table.outerjoin(latest, sa.true())
+        image = image.op("||")(sa.func.jsonb_build_object("lineage", lineage_now(event_ceiling)))
         updated = sa.func.jsonb_build_object("current_body", latest.c.body, type_=JSONB)
         safe = sa.and_(
             latest.c.ts.is_not(None),
@@ -540,10 +542,11 @@ def _live_rows(
 def live_fields(source: str, table: sa.Table, clock: Any = None) -> dict[str, Any]:
     """What a row's limits, kind, state and times are read from, by name; `clock` (NULL live)
     marks touched exchanges and open spans."""
-    fields = {name: table.c[name] for name in (*_PLANES, *_EXTRA_SCOPE.get(source, ()))
-              if name in table.c}
+    fields: dict[str, Any] = {name: table.c[name] for name in (
+        *_PLANES, *_EXTRA_SCOPE.get(source, ())) if name in table.c}
     if source == "entity":
         fields["possible_successor"] = _entity_has_successor(table)
+    fields |= {"lineage": lineage_now(clock)} if source == "messages" else {}
     if source == "graph_exchange":
         fields["aggregate_unavailable"] = sa.func.nora_exchange_revoked(
             table.c.unit, sa.func.to_jsonb(table.c.members))

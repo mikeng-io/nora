@@ -55,6 +55,8 @@ MESSAGES = sa.Table(
     # The canonical person who held a direct line's address when it was written; NULL on a
     # group line and on a direct line whose holder was unknown, which no person then reads.
     sa.Column("direct_owner", sa.Text, nullable=True),
+    # Whether it is nothing but what a person typed in a group (`record_insert.typed`).
+    sa.Column("typed_words", sa.Boolean, nullable=False, server_default=sa.false()),
     sa.CheckConstraint("conversation_type IN ('group','dm')"),
     # An uncertain send may have landed and cannot safely be retried.
     sa.CheckConstraint(
@@ -94,6 +96,8 @@ MESSAGE_EDIT = sa.Table(
         server_default=sa.text("now()::text"),
     ),
     recorded_at(),
+    # As on `messages`, of this wording.
+    sa.Column("typed_words", sa.Boolean, nullable=False, server_default=sa.false()),
 )
 
 #: The fold's read: the newest edit of each message. Ascending on purpose —

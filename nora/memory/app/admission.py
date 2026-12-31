@@ -16,7 +16,7 @@ from nora.agent.egress import (
 )
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
-from nora.domain.lineage import split_room
+from nora.domain.lineage import SAID, split_room
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -439,11 +439,16 @@ class AdmissionService:
             row = part.row
             rooms = {r for r in (row.origin_room, *(e.origin for e in row.lineage.entries())) if r}
             texts = await self._store.repeated(context, shown, part, rooms)
-            readers = await self._identity.clearances(row.unit, rooms) if texts else []
-            told = [text for text in texts if _narrowed(row, [text]) != row and not (
+            readers = [replace(one, told=frozenset()) for one in await self._identity.clearances(
+                row.unit, rooms)] if texts else []
+            bare = replace(row, lineage=row.lineage.plain())
+            told = [text for text in texts if _narrowed(bare, [text]) != bare and not (
                 text.exposure == "external" and any(one.permits(
                     row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
                     source=text.table or text.kind, record=text.id) for one in readers))]
+            if told or any(source.subject != SAID for text in texts
+                           for source in row_lineage(text, unit_pass=True).entries()):
+                row = bare  # It is not known to rest on words alone.
             if told:  # An intention may still be delivered.
                 row = (replace(row, exposure="internal") if row.kind == "intention"
                        else _narrowed(row, told))

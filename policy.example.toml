@@ -167,5 +167,7 @@ persons  = "*"               # Anyone in this chat, including senders Nora canno
 name = "The family"         # Optional: what people are shown. Without it the key is, as "Family".
 primary = true              # Required with several units and a [dm] or [admin] listing.
 direct_tools = []           # Tool servers available to direct rooms in this unit.
+# tells_across_rooms = true  # Nora may tell everybody in the unit what people typed in any of its group
+#                            # rooms, also those who are not in that room. Off unless set.
 
 [units.nora]

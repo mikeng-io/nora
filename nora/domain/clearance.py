@@ -9,6 +9,7 @@ from dataclasses import dataclass, field, replace
 from typing import Any
 
 from nora.domain.acquaintances import Before, closed_to
+from nora.domain.graph_registration import MAY_BE_WORDS
 from nora.domain.lineage import (
     ACQUAINTANCE,
     FACE,
@@ -22,6 +23,8 @@ from nora.domain.lineage import (
     LineageEntry,
     RenderRoom,
     RoomFacts,
+    message,
+    said,
     unresolved,
 )
 
@@ -66,6 +69,9 @@ class Clearance:
     #: Those of `rooms` that are open because anyone may look there: their own words are, and
     #: neither what is the unit's nor where somebody is.
     open_to_anyone: frozenset[str] = frozenset()
+    #: References of the unit's groups where the unit lets Nora tell here what is said in them: each
+    #: reader is known and in it. Nobody may look there for that, so they are no part of `rooms`.
+    told: frozenset[str] = frozenset()
 
     @property
     def location_unread(self) -> bool:
@@ -117,7 +123,7 @@ class Clearance:
             return self.names(origin)
         rooms = {room for room in (origin, *(e.origin for e in entries)) if room is not None}
         if not rooms <= self.rooms:
-            return False
+            return self._tells(entries, origin, source)
         located = [e.subject or "" for e in entries if e.kind == PRESENCE]
         if not all(located) or not self.locates(located):
             return False
@@ -128,6 +134,18 @@ class Clearance:
                 or source in _GIVEN_TO_THE_UNIT)) or (
                     source == "presence_places" and self.told_here)
         return all(self._entry(entry, origin) for entry in entries)
+
+    @property
+    def tellable(self) -> frozenset[LineageEntry]:
+        """Each source that what is told here may have: words of a group of the unit, or anything
+        said in this very place."""
+        return frozenset((*map(said, self.told | self.here), *map(message, self.here)))
+
+    def _tells(
+        self, entries: tuple[LineageEntry, ...], origin: str | None, source: str,
+    ) -> bool:
+        return bool(self.told and entries) and source in MAY_BE_WORDS and (
+            origin is None or origin in self.told | self.here) and self.tellable.issuperset(entries)
 
     def _entry(self, entry: LineageEntry, origin: str | None) -> bool:
         if entry.kind == PRESENCE:
@@ -171,6 +189,11 @@ def _open_to(target: RenderRoom, unit: str, readers: frozenset[str]) -> frozense
 
 def _references(rooms: Iterable[RoomFacts]) -> frozenset[str]:
     return frozenset(reference for room in rooms for reference in room.references)
+
+
+def _across(target: RenderRoom, unit: str, opened: bool) -> frozenset[str]:
+    return _references(room for room in _groups(target, unit)
+                       if room.tells_across_rooms) if opened else frozenset()
 
 
 def _told(
@@ -240,7 +263,7 @@ def for_room(target: RenderRoom) -> Clearance:
         located[0] & _known(room, target) for room in groups)
     return Clearance(
         here.references, _references(open_) | anyone, unit=unit, groups=_references(groups),
-        open_to_anyone=anyone,
+        open_to_anyone=anyone, told=_across(target, here.unit, unit),
         located=located, told_here=told_here, aliases=target.aliases, before=before_in(target),
         could_tell=_could_tell(target, tells),
         unread=target.unknown_members or live is None or not live.available or live.degraded
@@ -255,6 +278,7 @@ def for_oneself(target: RenderRoom, identity: str, own: frozenset[str]) -> Clear
     mine = tuple(room for room in groups if identity in _known(room, target))
     return Clearance(own, own | _references(mine) | anyone, unit=bool(mine),
                      located=_told(target, mine), open_to_anyone=anyone,
+                     told=_across(target, unit, bool(mine)),
                      groups=_references(groups if mine else ()), oneself=identity,
                      unread=target.unknown_members, could_tell=_could_tell(target, mine),
                      aliases=target.aliases,

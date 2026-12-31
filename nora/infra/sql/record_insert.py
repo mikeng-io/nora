@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.actions import NeverSentError
 from nora.domain.changes import line_change
-from nora.domain.external_files import external_files_json
+from nora.domain.external_files import external_files_json, file_refs_in
 from nora.domain.lineage import PORTAL
 from nora.domain.media import media_json
 from nora.domain.models import (
@@ -28,6 +28,13 @@ MentionResolver = Callable[[str, str], Awaitable[PersonRef | None]]
 #: (platform, address) to the canonical person who holds that direct address, or None.
 DirectOwnerResolver = Callable[[str, str], Awaitable[str | None]]
 log = logging.getLogger("nora.infra.sql.audit")
+
+
+def typed(message: NormalizedMessage) -> bool:
+    """Whether a message, or the new wording of one, is nothing but what a person typed in a group:
+    only its parser can say so, and a file, a link to one or a voice is more than that."""
+    return (message.typed_words and message.conversation_type == "group" and not message.voice
+            and not message.media and not message.media_blobs and not file_refs_in(message.body))
 
 
 def record_insert_values(
@@ -53,6 +60,7 @@ def record_insert_values(
         "platform_message_id": message.message_id or None,
         "mentions_json": mentions_json(message.mentions),
         "mention_persons_json": resolved_mentions,
+        "typed_words": not is_nora and typed(message),
     }
 
 
