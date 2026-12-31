@@ -4,33 +4,39 @@ is proved against the real Hydra."""
 
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import threading
 import time
-from collections.abc import Iterator
-from contextlib import contextmanager
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import replace
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
+from uuid import UUID
 
 import pytest
 from aiohttp import web
 from aiohttp.test_utils import TestClient, TestServer
 
-from nora.app.api import build_public_door
+from nora.app.api import build_public_door, grantable_kinds
 from nora.clients.login import _file_for, _save, run_logout, signed_in_token
-from nora.domain.api import Caller, CallerKind
-from nora.domain.authentication import App, Approval, ConsentRequest
+from nora.conversation.adapters.portal_message import SendMessageOperation
+from nora.domain.api import Caller, CallerKind, ContractName
+from nora.domain.audit_log import Ending, Entry, keep_audit_log
+from nora.domain.authentication import App, Approval, ClientClass, ConsentRequest
 from nora.domain.managed import (
     ManagedPerson,
     Outcome,
     OutcomeStatus,
     PersonLifecycle,
     complete,
+    denied,
+    unavailable,
 )
 from nora.infra.ory.hydra import HydraClient, _asked_of, _parse_consent
 from nora.obs.metrics import Metrics
@@ -39,20 +45,32 @@ from nora.people.app.client_sign_in import (
     DEVICE_GRANT,
     HandOff,
     approvable,
+    asked_kinds,
     decide_consent,
     describe_consent,
     is_app,
+    return_host,
 )
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
-from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY
+from nora.web.v1 import CALLER_KEY, COOKIE_AUTH_KEY, OperationKindSpec, OperationRoute
 from tests.ports import lease_port
 
 COMMAND_LINE = ConsentRequest(
     request_id="consent-1", subject="person_alpha", client_id="cli-1",
     client_name="nora command line", scopes=("offline_access",), audience=("https://nora.example",),
-    grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False)
+    grant_types=(DEVICE_GRANT, "refresh_token"), public=True, own_lifespans=False,
+    begun_by="device")
+BACK = "https://model.example/back"
+MCP = ConsentRequest(
+    request_id="consent-3", subject="person_alpha", client_id="mcp-1", client_name="A model",
+    scopes=("offline_access",), audience=("https://nora.example",),
+    grant_types=("authorization_code", "refresh_token"), redirect_uris=(BACK,), public=True,
+    own_lifespans=False, response_types=("code",), sent_back_to=BACK, proof_key=True,
+    begun_by="code", names_return=True)
+GRANTABLE = {ClientClass.COMMAND_LINE: frozenset({"intake.message", "files.publish"}),
+             ClientClass.MCP: frozenset({"intake.message"})}
 
 
 async def _in_a_unit(_person: str) -> bool:
@@ -66,12 +84,100 @@ async def _in_a_unit(_person: str) -> bool:
     {"own_lifespans": True},
     {"grant_types": ("authorization_code", "refresh_token")},
     {"grant_types": (DEVICE_GRANT, "client_credentials")},
+    {"grant_types": (DEVICE_GRANT, "authorization_code", "refresh_token")},
+    {"names_return": True},  # smuggled into this request, though none is registered
+    {"begun_by": "code"},
+    {"begun_by": None},
 ])
-def test_only_a_public_device_client_of_default_lifetimes_is_approvable(
+def test_only_a_public_device_client_with_no_way_back_is_the_command_line(
     change: dict[str, object],
 ) -> None:
-    assert approvable(COMMAND_LINE)
-    assert not approvable(replace(COMMAND_LINE, **change))  # type: ignore[arg-type]
+    assert approvable(COMMAND_LINE) is ClientClass.COMMAND_LINE
+    assert approvable(replace(COMMAND_LINE, **change)) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.parametrize("change", [
+    {"public": False},
+    {"token_lifetime": timedelta(hours=1)},
+    {"own_lifespans": True},
+    {"proof_key": False},
+    {"begun_by": "device"},
+    {"begun_by": None},
+    {"response_types": ("code", "id_token")},
+    {"response_types": ()},
+    {"grant_types": ("authorization_code", DEVICE_GRANT, "refresh_token")},
+    {"grant_types": ("authorization_code", "client_credentials")},
+    {"grant_types": ("refresh_token",)},
+    {"redirect_uris": ()},
+    {"sent_back_to": None},
+    {"sent_back_to": "https://model.example/elsewhere"},
+    {"redirect_uris": (BACK, "https://*.example/back")},
+])
+def test_only_a_public_pkce_client_back_at_an_address_it_registered_is_an_mcp_client(
+    change: dict[str, object],
+) -> None:
+    assert approvable(MCP) is ClientClass.MCP
+    assert approvable(replace(MCP, **change)) is None  # type: ignore[arg-type]
+
+
+def test_a_named_app_is_never_approved_as_a_client() -> None:
+    assert approvable(replace(MCP, client_id=APP.client_id), (APP,)) is None
+    assert approvable(MCP, (APP,)) is ClientClass.MCP
+
+
+@pytest.mark.parametrize(("address", "host"), [
+    ("https://model.example/back", "model.example"),
+    ("https://Model.example:8443/back?a=b", "model.example:8443"),
+    ("http://localhost:7777/cb", "localhost:7777"),
+    ("http://127.0.0.1:7777/cb", "127.0.0.1:7777"),
+    ("http://[::1]:7777/cb", "[::1]:7777"),
+    ("http://model.example/back", None),
+    ("https://*.example/back", None),
+    ("https://model.example/*", None),
+    ("https://nora.example@evil.example/", None),
+    ("https://evil.example\\@model.example/", None),
+    ("https://model.example/back#x", None),
+    ("https://model.example:port/", None),
+    ("https://m\u043edel.example/", None),  # a letter that only looks like the one
+    ("model://back", None), ("javascript:alert(1)", None), ("/back", None), ("", None),
+])
+def test_an_address_a_client_is_sent_back_to_names_one_host_a_person_can_read(
+    address: str, host: str | None,
+) -> None:
+    assert return_host(address) == host
+
+
+@pytest.mark.parametrize(("asked", "client_class", "kinds"), [
+    ((), ClientClass.COMMAND_LINE, None),
+    ((), ClientClass.MCP, set()),
+    (("intake.message",), ClientClass.COMMAND_LINE, {"intake.message"}),
+    (("intake.message",), ClientClass.MCP, {"intake.message"}),
+    (("intake.message", "files.publish"), ClientClass.MCP, {"intake.message"}),
+    # One that asked for something and may have none of it does not get everything instead.
+    (("files.invented",), ClientClass.COMMAND_LINE, set()),
+])
+def test_naming_no_kinds_is_everything_for_the_command_line_and_reads_alone_for_mcp(
+    asked: tuple[str, ...], client_class: ClientClass, kinds: set[str] | None,
+) -> None:
+    request = replace(MCP, scopes=("offline_access", *asked))
+    assert asked_kinds(request, client_class, GRANTABLE) == kinds
+
+
+def _kind(kind: str, **more: Any) -> OperationKindSpec:
+    return OperationKindSpec(kind, SendMessageOperation, **more)
+
+
+def test_a_kind_is_granted_to_mcp_only_where_it_says_so_and_needs_no_fresh_proof() -> None:
+    both = frozenset({CallerKind.PERSON, CallerKind.MCP})
+    route = OperationRoute(
+        contract=ContractName.INTAKE, stable_name="made_up", callers=frozenset({CallerKind.PERSON}),
+        kinds=(_kind("silent"), _kind("opened", callers=both), _kind("proved", fresh_proof=True),
+               _kind("both", callers=both, fresh_proof=True)),
+        result_type=SendMessageOperation, submit_handler=_never, get_handler=_never,
+        fresh_proof=_never)
+    assert grantable_kinds((route,)) == {
+        ClientClass.COMMAND_LINE: {"intake.silent", "intake.opened"},
+        ClientClass.MCP: {"intake.opened"}}
 
 
 @contextmanager
@@ -202,44 +308,172 @@ def test_no_sign_in_is_answered_without_creating_or_locking_anything(
         sealed.chmod(0o700)
 
 
+async def _never(*_: object) -> Any:
+    raise AssertionError("nothing asks this")
+
+
 class _Waiting:
     """An issuer holding one approvable request, which counts its approvals."""
 
-    approvals = 0
+    def __init__(self, asked: ConsentRequest = COMMAND_LINE,
+                 answer: Outcome | None = None) -> None:
+        self.asked, self.answer = asked, answer or complete()
+        self.given: list[Approval] = []
+
+    @property
+    def approvals(self) -> int:
+        return len(self.given)
 
     async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
-        return complete(), COMMAND_LINE
+        return complete(), self.asked
 
-    async def accept_consent(self, **_: object) -> tuple[Outcome, str]:
-        self.approvals += 1
-        return complete(), "https://issuer.example/next"
+    async def accept_consent(self, *, approval: Approval, **_: object) -> tuple[Outcome, str]:
+        self.given.append(approval)
+        return self.answer, "https://issuer.example/next"
+
+
+ALPHA = Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1")
+
+
+async def _decided(issuer: _Waiting, kinds: frozenset[str] | None = None,
+                   apps: tuple[App, ...] = ()) -> HandOff:
+    async def fresh(_caller: Caller) -> None:
+        return None
+
+    bindings = FakeBindingStore()
+    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
+    return await decide_consent(
+        ALPHA, challenge="c", client_id=issuer.asked.client_id, approve=True, issuer=issuer,  # type: ignore[arg-type]
+        audience="https://nora.example", missing_step=fresh, bindings=bindings, kinds=kinds,
+        apps=apps, grantable=GRANTABLE)
+
+
+@pytest.mark.parametrize(("asked", "named", "kinds"), [
+    (COMMAND_LINE, None, None), (MCP, None, frozenset()),
+    (COMMAND_LINE, frozenset({"files.publish"}), frozenset({"files.publish"})),
+    (MCP, frozenset({"intake.message"}), frozenset({"intake.message"})),
+])
+async def test_an_approval_keeps_the_class_and_the_kinds_the_person_gave(
+    asked: ConsentRequest, named: frozenset[str] | None, kinds: frozenset[str] | None,
+) -> None:
+    issuer = _Waiting(asked)
+    assert (await _decided(issuer, named)).outcome.status is OutcomeStatus.COMPLETE
+    [given] = issuer.given
+    assert (given.client_class, given.kinds) == (approvable(asked), kinds)
+
+
+@pytest.mark.parametrize(("asked", "named", "apps"), [
+    (MCP, frozenset({"files.publish"}), False),  # one the person may do, not opened to MCP
+    (COMMAND_LINE, frozenset({"files.invented"}), False),
+    (replace(COMMAND_LINE, names_return=True), None, False),
+    (replace(MCP, audience=()), None, False),
+    (replace(MCP, audience=(), resources=("https://other.example/",)), None, False),
+    (replace(MCP, audience=("https://other.example",), resources=("https://nora.example",)),
+     None, False),
+    (MCP, None, True),
+])
+async def test_what_may_not_be_approved_is_refused_and_nothing_is_recorded(
+    asked: ConsentRequest, named: frozenset[str] | None, apps: bool,
+) -> None:
+    issuer = _Waiting(asked)
+    entry = (replace(APP, client_id=asked.client_id),) if apps else ()
+    assert (await _decided(issuer, named, entry)).outcome.status is OutcomeStatus.DENIED
+    assert issuer.given == []
+
+
+async def test_an_mcp_client_names_this_nora_as_the_server_it_is_for() -> None:
+    issuer = _Waiting(replace(MCP, audience=(), resources=("https://nora.example/",)))
+    assert (await _decided(issuer)).outcome.status is OutcomeStatus.COMPLETE
+
+
+@pytest.mark.parametrize(("client_id", "named"), [
+    (str(UUID(int=7)), (str(UUID(int=7)), None)),
+    ("mcp-1", (None, "mcp-1"))])
+@pytest.mark.parametrize(("answer", "ended"), [
+    (complete(), ("success", None)), (unavailable("away"), ("unknown", "unconfirmed")),
+    (denied("refused"), None)])
+async def test_the_audit_log_names_the_client_that_was_approved(
+    client_id: str, named: tuple[str | None, str | None], answer: Outcome,
+    ended: tuple[str, str | None] | None,
+) -> None:
+    kept: list[Entry] = []
+
+    class Keeper:
+        def add(self, entry: Entry) -> None:
+            kept.append(entry)
+
+        def end(self, entry: Entry, ending: Ending) -> None:
+            raise AssertionError("it is over at once")
+
+    async def approving() -> None:  # of its own, so that no later test keeps a log
+        keep_audit_log(Keeper())
+        await _decided(_Waiting(replace(MCP, client_id=client_id), answer))
+
+    await asyncio.create_task(approving())
+    assert [(e.kind.name, e.actor, e.person, (e.object_id and str(e.object_id), e.target),
+             e.ending and (e.ending.status, e.ending.reason)) for e in kept] == (
+        [] if ended is None else [("sign_in.client_approved", "person", "person_alpha", named,
+                                   ended)])
+
+
+@pytest.mark.parametrize(("asked", "told"), [
+    (replace(COMMAND_LINE, client_name="Nora <official>"), {
+        "client": {"id": "cli-1", "name": "Nora <official>"}, "client_class": "command_line",
+        "return_host": None, "kinds": None, "scopes": ["offline_access"]}),
+    (replace(MCP, scopes=("offline_access", "intake.message", "files.publish")), {
+        "client": {"id": "mcp-1", "name": "A model"}, "client_class": "mcp",
+        "return_host": "model.example", "kinds": ["intake.message"],
+        "scopes": ["offline_access", "intake.message", "files.publish"]}),
+    (replace(COMMAND_LINE, names_return=True), None),
+    (replace(MCP, audience=()), None),  # it names no Nora, so nobody is asked about it
+])
+async def test_the_page_is_told_the_class_the_claimed_name_the_kinds_and_where_answers_go(
+    asked: ConsentRequest, told: dict[str, object] | None,
+) -> None:
+    async with _hand_offs(_Waiting(asked)) as post:
+        assert await post("consent", {}) == (
+            (200, told) if told is not None else (403, {"error": "refused"}))
+
+
+Post = Callable[[str, dict[str, object]], Awaitable[tuple[int, dict[str, Any]]]]
+
+
+@asynccontextmanager
+async def _hand_offs(
+    issuer: _Waiting, issuer_url: str = "https://issuer.example", apps: tuple[App, ...] = (),
+) -> AsyncIterator[Post]:
+    """The hand-offs as the portal's page posts them, where no proof can be checked."""
+    portal = "https://portal.example"
+
+    @web.middleware
+    async def signed_in(request: web.Request, handler: Any) -> web.StreamResponse:
+        request[CALLER_KEY], request[COOKIE_AUTH_KEY] = ALPHA, True
+        return await handler(request)
+
+    bindings = FakeBindingStore()
+    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
+    app = web.Application(middlewares=[signed_in])
+    register_issuer_hand_offs(
+        app, issuer=issuer, portal_origin=portal, issuer_url=issuer_url,  # type: ignore[arg-type]
+        audience="https://nora.example", bindings=bindings, grantable=GRANTABLE, apps=apps,
+        in_a_unit=_in_a_unit, fresh_proof=FreshProof(
+            bindings=bindings, sessions=FakeSessionAuthority(),
+            statements=FakeStatementRecord(), window=timedelta(minutes=5)))
+    async with TestClient(TestServer(app)) as client:
+        async def post(step: str, body: dict[str, object]) -> tuple[int, dict[str, Any]]:
+            answer = await client.post(f"/v1/sign-in/issuer/{step}", headers={"Origin": portal},
+                                       json={"challenge": "c", **body})
+            return answer.status, await answer.json()
+
+        yield post
 
 
 async def test_an_approval_whose_fresh_proof_cannot_be_checked_is_unavailable_and_approves_nothing(
 ) -> None:
-    issuer, portal = _Waiting(), "https://portal.example"
-    caller = Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1")
-
-    @web.middleware
-    async def signed_in(request: web.Request, handler: Any) -> web.StreamResponse:
-        request[CALLER_KEY], request[COOKIE_AUTH_KEY] = caller, True
-        return await handler(request)
-
-    # Nobody has a session here, so whether the proof is fresh is unknown.
-    bindings = FakeBindingStore()
-    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
-    fresh_proof = FreshProof(bindings=bindings, sessions=FakeSessionAuthority(),
-                             statements=FakeStatementRecord(),
-                             window=timedelta(minutes=5))
-    app = web.Application(middlewares=[signed_in])
-    register_issuer_hand_offs(app, issuer=issuer, fresh_proof=fresh_proof,  # type: ignore[arg-type]
-                              portal_origin=portal, audience="https://nora.example",
-                              issuer_url="https://issuer.example", bindings=bindings)
-    async with TestClient(TestServer(app)) as client:
-        answer = await client.post(
-            "/v1/sign-in/issuer/decision", headers={"Origin": portal},
-            json={"challenge": "c", "client_id": COMMAND_LINE.client_id, "approve": True})
-        assert (answer.status, await answer.json()) == (503, {"error": "unavailable"})
+    issuer = _Waiting()
+    async with _hand_offs(issuer) as post:
+        assert await post("decision", {"client_id": COMMAND_LINE.client_id, "approve": True}) == (
+            503, {"error": "unavailable"})
     assert issuer.approvals == 0
 
 
@@ -261,35 +495,14 @@ async def test_a_way_on_is_given_only_to_the_issuer_the_settings_name(
     step: str, body: dict[str, object], leads_to: str, given: bool,
 ) -> None:
     class Leading(_Waiting):
-        async def consent_request(self, *, challenge: str) -> tuple[Outcome, ConsentRequest]:
-            return complete(), ASKED_BY_APP if step == "consent" else COMMAND_LINE
-
         async def lead(self, **_: object) -> tuple[Outcome, str]:
             return complete(), leads_to
 
         accept_login = accept_code = accept_app = refuse_consent = lead
 
-    @web.middleware
-    async def signed_in(request: web.Request, handler: Any) -> web.StreamResponse:
-        request[CALLER_KEY] = Caller(kind=CallerKind.PERSON, person_id="person_alpha",
-                                     session_id="sess-1")
-        request[COOKIE_AUTH_KEY] = True
-        return await handler(request)
-
-    bindings = FakeBindingStore()
-    bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
-    app = web.Application(middlewares=[signed_in])
-    register_issuer_hand_offs(
-        app, issuer=Leading(), portal_origin="https://portal.example",  # type: ignore[arg-type]
-        issuer_url="https://auth.example/", audience="https://portal.example",
-        bindings=bindings, apps=(APP,), in_a_unit=_in_a_unit, fresh_proof=FreshProof(
-            bindings=bindings, sessions=FakeSessionAuthority(),
-            statements=FakeStatementRecord(), window=timedelta(minutes=5)))
-    async with TestClient(TestServer(app)) as client:
-        answer = await client.post(
-            f"/v1/sign-in/issuer/{step}", headers={"Origin": "https://portal.example"},
-            json={"challenge": "c", **body})
-        assert (answer.status, await answer.json()) == (
+    issuer = Leading(ASKED_BY_APP if step == "consent" else COMMAND_LINE)
+    async with _hand_offs(issuer, "https://auth.example/", (APP,)) as post:
+        assert await post(step, body) == (
             (200, {"redirect_to": leads_to}) if given else (503, {"error": "unavailable"}))
 
 
@@ -303,23 +516,17 @@ def test_a_public_door_with_an_issuer_needs_a_fresh_proof_window() -> None:
 
 
 async def test_an_ending_while_the_proof_is_checked_outdates_the_approval() -> None:
-    bindings, given = FakeBindingStore(), []
+    bindings, issuer = FakeBindingStore(), _Waiting()
     bindings.people["person_alpha"] = ManagedPerson("person_alpha", PersonLifecycle.ACTIVE)
-
-    class Recording(_Waiting):
-        async def accept_consent(self, *, approval: Approval, **_: object) -> tuple[Outcome, str]:
-            given.append(approval)
-            return complete(), "https://issuer.example/next"
 
     async def ended_meanwhile(_caller: Caller) -> None:
         await bindings.end_client_sign_ins("person_alpha")
 
     await decide_consent(
-        Caller(kind=CallerKind.PERSON, person_id="person_alpha", session_id="sess-1"),
-        challenge="c", client_id=COMMAND_LINE.client_id, approve=True,
-        issuer=Recording(),  # type: ignore[arg-type]
+        ALPHA, challenge="c", client_id=COMMAND_LINE.client_id, approve=True,
+        issuer=issuer,  # type: ignore[arg-type]
         audience="https://nora.example", missing_step=ended_meanwhile, bindings=bindings)
-    assert [a.ended for a in given] == [0]
+    assert [a.ended for a in issuer.given] == [0]
     assert await bindings.client_sign_ins_ended("person_alpha") == 1
 
 
@@ -353,7 +560,7 @@ ASKED_BY_APP = ConsentRequest(
 def test_only_a_request_that_is_the_entry_exactly_is_the_app(change: dict[str, object]) -> None:
     assert is_app(ASKED_BY_APP, APP)
     assert not is_app(replace(ASKED_BY_APP, **change), APP)  # type: ignore[arg-type]
-    assert not approvable(ASKED_BY_APP) and not is_app(COMMAND_LINE, APP)
+    assert approvable(ASKED_BY_APP, (APP,)) is None and not is_app(COMMAND_LINE, APP)
 
 
 @pytest.mark.parametrize(("stated", "lifetime"), [
@@ -393,6 +600,27 @@ def test_a_request_that_says_two_things_or_hides_one_has_not_said_it(query: str)
 
     assert said("redirect_uri={back}&{key}") == (APP.redirect_url, True)
     assert said(query) != (APP.redirect_url, True)
+
+
+@pytest.mark.parametrize(("path", "query", "begun"), [
+    ("/oauth2/device/verify", "client_id=c", ("device", False)),
+    # The issuer passes on what a link to it held.
+    ("/oauth2/device/verify", "client_id=c&redirect_uri=https%3A%2F%2Fevil", ("device", True)),
+    ("/oauth2/device/verify", "redirect_uri=a&redirect_uri=b", ("device", True)),
+    ("/oauth2/device/verify", "redirect_uri=", ("device", True)),
+    ("/oauth2/device/verify", "request_uri=https%3A%2F%2Fevil.example", ("device", True)),
+    ("/oauth2/device/verify", "request=e30.e30.", ("device", True)),
+    ("/oauth2/auth", "redirect_uri=a", ("code", True)),
+    ("/oauth2/auth", "", ("code", False)),
+    ("/oauth2/elsewhere", "", (None, False)),
+])
+def test_a_request_says_by_which_grant_it_began_and_whether_it_names_a_way_back(
+    path: str, query: str, begun: tuple[str | None, bool],
+) -> None:
+    asked = _parse_consent({
+        "consent_request_id": "c", "subject": "person_alpha", "client": {"client_id": "c"},
+        "request_url": f"https://nora.example{path}?{query}"})
+    assert asked is not None and (asked.begun_by, asked.names_return) == begun
 
 
 @pytest.mark.parametrize(("status", "read_as"), [

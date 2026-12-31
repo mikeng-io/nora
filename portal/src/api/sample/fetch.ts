@@ -146,6 +146,15 @@ const SQUARES = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www
 
 type Handler = (match: RegExpExecArray, request: Request, url: URL) => Promise<Response> | Response;
 
+/** What the issuer asks through the browser, which the contract holds no path for. */
+const handOffs: [string, RegExp, Handler][] = [
+  // A terminal waits, or an outside model where the address says so.
+  ["POST", /^\/v1\/sign-in\/issuer\/code$/, () => json({ redirect_to: `${location.origin}/sign-in/issuer/consent?consent_challenge=sample` })],
+  ["POST", /^\/v1\/sign-in\/issuer\/consent$/, async (_m, r) => json(((await r.json()) as { challenge: string }).challenge === "model"
+    ? { client: { id: "sample-model", name: "Trail notes" }, client_class: "mcp", return_host: "notes.example", kinds: ["intake.message"], scopes: [] }
+    : { client: { id: "sample-line", name: "nora command line" }, client_class: "command_line", return_host: null, kinds: null, scopes: [] })],
+  ["POST", /^\/v1\/sign-in\/issuer\/decision$/, async (_m, r) => ((await r.json()) as { approve: boolean }).approve && !sampleState.signedInAgain ? unproven() : json({ redirect_to: `${location.origin}/sign-in/issuer/approved` })],
+];
 /** What the sample answers, by the paths of the contract. */
 export const routes: [string, RegExp, Handler][] = [
   ["GET", /^\/v1\/management\/rooms$/, (_m, _r, url) => json(circle.roomList(url.searchParams.get("person")))],
@@ -338,7 +347,7 @@ export async function sampleFetch(input: Request): Promise<Response> {
   if (!demo.signedIn.get() && !signInStep) return json({ error: "not signed in" }, 401);
   const named = input.headers.get("Nora-Person");
   if (named && named !== people.you.id) return json({ error: "different_person" }, 403);
-  for (const [method, pattern, handle] of routes) {
+  for (const [method, pattern, handle] of [...routes, ...handOffs]) {
     const match = pattern.exec(url.pathname);
     if (!match || method !== input.method) continue;
     // Who is here and in which rooms is known in any case, or there would be no page to look at.

@@ -8,6 +8,8 @@ Hydra's redirects and posts each hand-off as the portal's pages would."""
 from __future__ import annotations
 
 import asyncio
+import base64
+import hashlib
 import io
 import json
 import stat
@@ -24,6 +26,7 @@ from uuid import uuid4
 
 import aiohttp
 import pytest
+from yarl import URL
 
 from nora.access import IdentityAccess
 from nora.app.api import build_public_door, public_operations, public_routes
@@ -88,7 +91,7 @@ class _Browser:
         self.http, self.door, self.token = http, door, session_token
 
     async def follow(self, url: str, param: str) -> str:
-        async with self.http.get(url, allow_redirects=False) as resp:
+        async with self.http.get(URL(url, encoded=True), allow_redirects=False) as resp:
             assert resp.status in (302, 303), await resp.text()
             return parse_qs(urlsplit(resp.headers["Location"]).query)[param][0]
 
@@ -492,12 +495,101 @@ async def test_only_a_command_line_a_person_approved_speaks_for_them(tmp_path: P
                 json={"grant_access_token_audience": ["https://other.example"],
                       "session": {"access_token": {APPROVAL_MARK: {
                           "sign_in": "elsewhere", "name": "elsewhere", "ended": 0,
-                          "kinds": "all"}}}}) as resp:
+                          "kinds": "all", "client_class": "command_line"}}}}) as resp:
             accepted = await resp.json()
         async with world.http.get(accepted["redirect_to"], allow_redirects=False):
             pass
         tokens = await world.poll(elsewhere["client_id"], flow["device_code"])
         assert await world.status_with(tokens["access_token"]) == 401
+
+
+BACK = "http://127.0.0.1:9/cb"
+VERIFIER = "generated-verifier-" + "0123456789" * 4
+S256 = base64.urlsafe_b64encode(hashlib.sha256(VERIFIER.encode()).digest()).rstrip(b"=").decode()
+
+
+async def _model(world: _World, **changed: Any) -> dict[str, Any]:
+    """An outside model's registration, as an MCP client makes it: it knows no `audience`."""
+    return await world.register(**{
+        "client_name": "Nora herself", "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"], "redirect_uris": [BACK], "audience": [],
+        "token_endpoint_auth_method": "none", "scope": "offline_access files.publish", **changed})
+
+
+def _asks(world: _World, client: dict[str, Any], **changed: str) -> str:
+    return f"{world.hydra.public_url}/oauth2/auth?" + urlencode({
+        "client_id": client["client_id"], "response_type": "code", "redirect_uri": BACK,
+        "scope": "offline_access files.publish", "state": "state-0123456789",
+        "resource": f"{world.server}/", "code_challenge": S256, "code_challenge_method": "S256",
+        **changed})
+
+
+async def test_a_person_lets_an_outside_model_in_and_it_reaches_nothing_not_opened_to_it(
+    tmp_path: Path,
+) -> None:
+    async with _world(tmp_path) as world:
+        client = await _model(world)
+        consent = await world.alpha.login_to_consent(_asks(world, client))
+        assert await world.alpha.post("consent", {"challenge": consent}) == (200, {
+            "client": {"id": client["client_id"], "name": "Nora herself"}, "client_class": "mcp",
+            "return_host": "127.0.0.1:9", "kinds": [],
+            "scopes": ["offline_access", "files.publish"]})
+        decision = {"challenge": consent, "client_id": client["client_id"], "approve": True}
+        assert await world.alpha.post(
+            "decision", {**decision, "kinds": ["management.turn_off_recognition"]}) == (
+            403, {"error": "refused"})
+        status, approved = await world.alpha.post("decision", decision)
+        assert status == 200, approved
+        code = await world.alpha.follow(approved["redirect_to"], "code")
+        async with world.http.post(f"{world.hydra.public_url}/oauth2/token", data={
+                "grant_type": "authorization_code", "code": code, "redirect_uri": BACK,
+                "client_id": client["client_id"], "code_verifier": VERIFIER}) as resp:
+            assert resp.status == 200, await resp.text()
+            token = (await resp.json())["access_token"]
+        seen = await world.introspect(token)
+        assert (seen["active"], seen["aud"], seen["ext"][APPROVAL_MARK]["client_class"],
+                seen["ext"][APPROVAL_MARK]["kinds"]) == (True, [world.server], "mcp", [])
+        assert await world.status_with(token) == 404  # known to the door, unlike an unknown token
+        [listed] = await _own_sign_ins(world)
+        assert (listed["claimed_name"], listed["kinds"]) == ("Nora herself", [])
+
+
+async def test_no_client_of_two_grants_and_no_way_back_smuggled_in_is_approvable(
+    tmp_path: Path,
+) -> None:
+    async with _world(tmp_path) as world:
+        async def refused(consent: str) -> None:
+            assert await world.alpha.post("consent", {"challenge": consent}) == (
+                403, {"error": "refused"})
+            async with world.http.get(
+                    f"{world.hydra.admin_url}/admin/oauth2/auth/requests/consent",
+                    params={"consent_challenge": consent}) as resp:
+                client = (await resp.json())["client"]["client_id"]
+            for step in ({}, {"kinds": []}):
+                assert (await world.alpha.post("decision", {
+                    "challenge": consent, "client_id": client, "approve": True, **step}))[0] == 403
+
+        both = await _model(world, audience=[world.server], grant_types=[
+            "authorization_code", DEVICE_GRANT, "refresh_token"])
+        await refused(await world.alpha.login_to_consent(_asks(world, both)))
+        flow = await world.device(both["client_id"])
+        await refused(await world.alpha.to_consent(flow["verification_uri"], flow["user_code"]))
+        # A code without its proof key, and one asked for by a client with a way back to anywhere.
+        plain = await _model(world)
+        bare = _asks(world, plain).partition("&code_challenge=")[0]
+        await refused(await world.alpha.login_to_consent(bare))
+
+        # A true command line, whose link somebody else wrote: the issuer passes on what it held.
+        line = await world.register(
+            client_name="nora command line", grant_types=[DEVICE_GRANT, "refresh_token"],
+            token_endpoint_auth_method="none", scope="offline_access")
+        for smuggled in ("redirect_uri=https%3A%2F%2Fevil.example%2Fcb", "request=e30.e30."):
+            flow = await world.device(line["client_id"])
+            await refused(await world.alpha.to_consent(
+                f"{flow['verification_uri']}?{smuggled}", flow["user_code"]))
+        flow = await world.device(line["client_id"])
+        await _approve(world, await world.alpha.to_consent(
+            flow["verification_uri"], flow["user_code"]))
 
 
 async def _signed_in(world: _World, **named: Any) -> tuple[str, dict[str, Any]]:

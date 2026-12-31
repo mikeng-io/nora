@@ -56,6 +56,7 @@ from nora.media.wire import portal_custody
 from nora.memory.adapters.act_store import SqlActStore
 from nora.memory.app.acts import ActEnvelope
 from nora.obs.metrics import Metrics
+from nora.people import RoomManagement
 from nora.persons import Persons
 from nora.platform.portal import PortalSurface
 from nora.policy import Conversation, Policy
@@ -241,6 +242,7 @@ def process(world: World, model: Echo, *, acts: Any = None, bridge: SqlBridgeSto
         room_policy=world.policy, tool_registry=registry,
         portal_lines=lines or SqlTranscriptHistory(world.engine), graph=graph,
         asked_about=asked_about, holds=SqlRoomHolds(world.engine),
+        room_commands=RoomManagement(None),
         media_join=MediaJoin(
             store=media, screen=lambda _: None, metrics=metrics) if media else None)
     ingest = IngestPipeline(

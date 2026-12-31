@@ -43,7 +43,7 @@ def test_contract_and_outcome_vocabularies_match_design() -> None:
         "computer",
     }
     assert set(READ_OUTCOMES) == {"ok", "nothing_found", "unavailable"}
-    assert [c.value for c in CallerKind] == ["operator", "person", "service"]
+    assert [c.value for c in CallerKind] == ["operator", "person", "service", "mcp"]
     assert [s.value for s in ScopeKind] == ["installation", "self"]
 
 
@@ -64,6 +64,17 @@ def test_caller_carries_person_id_exact_to_person_kind() -> None:
         Caller(kind=CallerKind.OPERATOR, person_id="person_a")
     with pytest.raises(ValueError, match="session_id"):
         Caller(kind=CallerKind.OPERATOR, session_id="sess-1")
+
+
+def test_an_mcp_caller_is_a_client_sign_in_that_names_its_kinds() -> None:
+    whole = {"person_id": "person_a", "client_sign_in_id": "one", "kinds": frozenset[str]()}
+    caller = Caller(CallerKind.MCP, **whole)  # type: ignore[arg-type]
+    assert not caller.may_submit(ContractName.INTAKE, "message")
+    assert caller.actor != Caller(CallerKind.PERSON, person_id="person_a").actor
+    for change in ({"person_id": None}, {"client_sign_in_id": None, "kinds": None},
+                   {"kinds": None}, {"session_id": "sess-1"}):
+        with pytest.raises(ValueError):
+            Caller(CallerKind.MCP, **{**whole, **change})  # type: ignore[arg-type]
 
 
 def test_read_invariants_require_payload_iff_ok_and_failed_sources_for_unavailable() -> None:

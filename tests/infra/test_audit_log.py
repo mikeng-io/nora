@@ -35,6 +35,7 @@ from nora.memory.app.act_scope import act_pass
 from nora.memory.domain.acts import ActAuthority
 from nora.memory.domain.admission_proposals import PassContext
 from nora.obs.metrics import Metrics
+from nora.people.domain.audit_kinds import CLIENT_APPROVED
 from nora.testing.scripted_agent import ScriptedTurn
 from tests.fakes import SkippedTime
 from tests.infra.test_a_unit_that_is_off import named
@@ -323,6 +324,22 @@ async def test_what_belongs_to_no_unit_is_told_to_who_looks_after_the_instance(l
         ("pass.answer", None), ("garden.watered", None)]
     assert len((await logged.reads.logged_entry(OPERATOR, entries[0].id))[1]) == 1
     assert not logged.lost() and not logged.lost("audit_log_whole")
+
+
+async def test_a_client_somebody_allowed_is_told_to_them_alone(logged):
+    client = UUID(int=7)
+    await logged.run("INSERT INTO managed_person (person_id) VALUES ('alice'), ('bob')")
+    happened(CLIENT_APPROVED, actor="person", person="alice", object_id=client)
+    alice = Viewer(person="alice")
+    [entry] = await logged.seen(alice)
+    assert (entry.kind, entry.actor, entry.status, entry.targets) == (
+        "sign_in.client_approved", "person", "success", (str(client),))
+    assert await logged.reads.logged_entry(alice, entry.id) is not None
+    everything = Viewer(frozenset({"ours", "theirs"}), instance=True, person="bob")
+    for other in (everything, OPERATOR, Viewer(person="nobody"), Viewer()):
+        assert await logged.seen(other) == []
+        assert await logged.reads.logged_entry(other, entry.id) is None
+    assert not logged.lost()
 
 
 async def test_an_entry_stays_with_the_unit_its_room_was_in(logged):

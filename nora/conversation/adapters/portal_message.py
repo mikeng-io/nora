@@ -236,7 +236,8 @@ def message_operations_route(
             actor=_person(request.caller), operation_id=body.id, text=body.text,
             reply_to=None if reply is None else (reply.message_id, reply.part),
             about=None if body.about is None else AboutReference(body.about.kind, body.about.id),
-            attachments=tuple(AttachedFile(f.key, f.name, f.voice) for f in body.attachments))
+            attachments=tuple(AttachedFile(f.key, f.name, f.voice) for f in body.attachments),
+            client_sign_in=request.caller.client_sign_in_id)
         payload = _to_item(answer.payload) if answer.payload is not None else None
         return OperationAnswer(
             outcome=answer.outcome, payload=payload, observed_at=answer.observed_at,
