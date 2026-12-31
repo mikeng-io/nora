@@ -9,7 +9,17 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Literal
 
-from nora.domain.lineage import PRESENCE, ROW, SOCIAL, Lineage, LineageEntry, message, unresolved
+from nora.domain.lineage import (
+    MESSAGE,
+    PRESENCE,
+    ROW,
+    SOCIAL,
+    Lineage,
+    LineageEntry,
+    message,
+    said,
+    unresolved,
+)
 
 Exposure = Literal["external", "location", "internal", "operator"]
 SourceKind = Literal["page", "account", "place"]
@@ -24,6 +34,9 @@ _DONE_THERE = frozenset({
     "nora_act_outcome", "graph_deed", "intention_stop", "platform_observation",
     "platform_object_state",
 })
+#: What is words by itself, and what Nora writes with each of its sources.
+SAID_THERE = frozenset({"messages", "graph_exchange"})
+MADE_OF_SOURCES = frozenset({"claim", "intention", "entity", "edge"})
 _POSTS = frozenset({"social_item", "social_item_count", "social_item_state", "social_poll"})
 _ROOMLESS_WITHOUT_LIMITS = frozenset({
     "claim", "entity", "intention", "claim_support", "lesson_tally", "intention_verdict",
@@ -51,6 +64,11 @@ def source_lineage(
     subject: str | None = None, is_dm: bool = False, has_place_tag: bool = False,
 ) -> Lineage:
     """Resolve the limits carried by a graph source."""
+    if source in SAID_THERE and origin is not None and not is_dm and all(
+            e.kind == MESSAGE and e.origin is not None for e in lineage.entries()):
+        return Lineage.of({ROW: map(said, (origin, *(e.origin or "" for e in lineage.entries())))})
+    if source not in MADE_OF_SOURCES:
+        lineage = lineage.plain()
     done_there = source in _DONE_THERE and origin is not None and not lineage.sections
     if (source in _SPEECH or done_there) and (not is_dm or unit_pass):
         entry = unresolved(origin) if is_dm or origin is None else message(origin)

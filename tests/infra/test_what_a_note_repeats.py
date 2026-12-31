@@ -8,7 +8,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, LiveRoom, message
+from nora.domain.graph_registration import source_lineage
+from nora.domain.lineage import PRESENCE, ROW, Lineage, LineageEntry, LiveRoom, said
 from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
@@ -17,6 +18,8 @@ from nora.infra.sql.cognitive_graph_schema import (
     REGISTRY,
 )
 from nora.infra.sql.schema import (
+    MESSAGE_EDIT,
+    MESSAGE_REACTION,
     MESSAGES,
     PRESENCE_DERIVED_PLACES,
     PRESENCE_STAYS,
@@ -429,24 +432,49 @@ async def stored(scenario, id_):
     return row.exposure, set(Lineage.from_json(row.lineage).entries()), row.origin_room
 
 
-async def _planned(scenario, *cited):
+async def _planned(scenario, *cited, also=(), more=""):
     offered = tools(scenario)
     with reflection():
-        await reads(offered, "deal", "moved")
+        await reads(offered, "deal", "moved", *also)
         return await says(offered, "Tell the group that Project Orchard is us buying a company, "
-                          "so Friday moves.", "moved", *cited)
+                          f"so Friday moves. {more}", "moved", *cited)
 
 
-@pytest.mark.parametrize("cited", [("deal",), ()], ids=["cited", "only repeated"])
-async def test_a_plan_of_such_a_unit_can_be_said_in_the_room_it_is_for(unit, cited):
+async def test_a_plan_of_such_a_unit_can_be_said_in_the_room_it_is_for(unit):
     tell_across_rooms(unit)
-    entry = await _planned(unit, *cited)
+    entry = await _planned(unit, "deal")
     assert entry["status"] == "admitted" and "deal" not in entry.get("note", ""), entry
     exposure, sources, origin = await stored(unit, entry["id"])
     assert exposure == "external" and origin == f"signal:{ROOM}"
-    assert {message(f"signal:{ROOM}"), message(f"signal:{OTHER_ROOM}")} <= sources
+    assert sources == {said(f"signal:{ROOM}"), said(f"signal:{OTHER_ROOM}")}
     assert "wider" in await shown_in(unit, entry["id"])
     assert not await on_carls_page(unit, entry["id"])  # Nora may tell him; he cannot look it up.
+    unit.policy = replace(unit.policy, _telling_units=frozenset())
+    assert "wider" not in await shown_in(unit, entry["id"])
+
+
+@pytest.mark.parametrize(("also", "more", "told"), [
+    ("layoffs", "The support team is dissolved in June.", True),
+    ("edit", "The brass anchor costs ninety.", False)], ids=["words", "no words"])
+async def test_a_plan_is_told_with_what_else_it_repeats_only_if_that_is_words(
+        unit, also, more, told):
+    async with unit.engine.begin() as conn:
+        line = await conn.scalar(sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == "van"))
+        await conn.execute(sa.insert(REGISTRY).values(id="edit", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(MESSAGE_EDIT).values(
+            graph_id="edit", unit=UNIT, message_id=line, body="The brass anchor costs ninety",
+            origin_room=OTHER_ROOM, ts=1001, occurred_at=AT, asserted_at=AT, identities=[PERSON]))
+    tell_across_rooms(unit)
+    entry = await _planned(unit, "deal", also=(also,), more=more)
+    assert entry["status"] == "admitted", entry
+    assert ("wider" in await shown_in(unit, entry["id"])) is told
+
+
+async def test_what_a_plan_repeats_and_does_not_cite_is_kept_from_every_message(unit):
+    tell_across_rooms(unit)
+    entry = await _planned(unit)
+    assert "deal" in entry["note"] and (await stored(unit, entry["id"]))[0] == "internal"
+    assert not await on_carls_page(unit, entry["id"])
 
 
 async def test_in_any_other_unit_such_a_plan_is_refused_or_kept_from_every_message(unit):
@@ -496,3 +524,35 @@ async def test_a_search_finds_what_another_room_said_until_a_guest_is_there(unit
     assert await found(WIDER) == {"talk", "deal"}
     assert await found(replace(WIDER, live=live)) == set()
     assert not any([await on_carls_page(unit, id_) for id_ in ("talk", "deal")])
+
+
+async def test_a_note_is_told_only_where_it_is_known_to_rest_on_words(unit):
+    """A document, an act or a poll of a room leaves a note the source `message` alone."""
+    origin, words = f"signal:{OTHER_ROOM}", Lineage.of({ROW: [said(f"signal:{OTHER_ROOM}")]})
+    private = Lineage.of({ROW: [said(f"portal:{PERSON}")]})
+    drawn = {"act": source_lineage(
+        "nora_act_outcome", origin=origin, lineage=words, unit_pass=True)}
+    drawn |= {"poll": source_lineage(
+        "platform_observation", origin=origin, lineage=Lineage(), unit_pass=True)}
+    drawn |= {"words": words, "older": words.plain(), "mixed": words.union(private)}
+    for key, lineage in drawn.items():
+        await unit.claim(key, content={"text": "The cedar prototype has a copper hinge"},
+                         exposure="external", origin_room=origin, lineage=lineage.to_json())
+    assert not [key for key in drawn if "wider" in await shown_in(unit, key)]
+    tell_across_rooms(unit)
+    assert [key for key in drawn if "wider" in await shown_in(unit, key)] == ["words"]
+    assert not [key for key in drawn if await on_carls_page(unit, key)]
+    [row] = (await unit.service().retrieve(WIDER, references("words"), BOUNDS)).rows
+    assert row.made_from == words  # So what is said from it is asked about by the same.
+
+
+async def test_a_reaction_stays_with_its_room(unit):
+    async with unit.engine.begin() as conn:
+        line = await conn.scalar(sa.select(MESSAGES.c.id).where(MESSAGES.c.graph_id == "deal"))
+        await conn.execute(sa.insert(REGISTRY).values(id="liked", unit=UNIT, kind="item"))
+        await conn.execute(sa.insert(MESSAGE_REACTION).values(
+            graph_id="liked", unit=UNIT, message_id=line, ts=1001, origin_room=OTHER_ROOM,
+            sender_id="invented", emoji="fixture", identities=[PERSON]))
+    tell_across_rooms(unit)
+    shown = await shown_in(unit, "liked")
+    assert "small" in shown and "wider" not in shown

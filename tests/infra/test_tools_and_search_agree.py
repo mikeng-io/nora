@@ -13,7 +13,7 @@ import pytest
 import sqlalchemy as sa
 
 from nora.domain.identity import room_handle
-from nora.domain.lineage import LiveRoom, message
+from nora.domain.lineage import LiveRoom, said
 from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT, REGISTRY
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.record_store import SqlRecordStore
@@ -108,7 +108,7 @@ async def test_what_a_search_or_a_read_shows_is_from_where_each_row_is(world) ->
             answer = await world.ask(GAMES, tool, **asked)
             found, seen = looked_up({G}), before_the_model()
         assert SAID[F] in str(answer), answer
-        assert found is not None and set(found.entries()) == {message(F)}
+        assert found is not None and set(found.entries()) == {said(F)}
         assert seen is not None and not seen.untold
 
 

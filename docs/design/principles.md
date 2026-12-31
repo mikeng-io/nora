@@ -54,12 +54,9 @@ app, documents and jobs. Other documents say how; none may say otherwise.
     group where somebody of the unit tells where they are (12). What Nora makes herself is the unit's
     only when all of its sources are.
 
-    A unit may be set to **tell across its rooms**; none is unless somebody sets it. What is said in its
-    groups, and what Nora concludes from that, is then open to the unit too, and she may tell it unasked:
-    a workplace, say, where a colleague should hear what was agreed in a room they were not in.
-    She tells it; nobody can look it up: no page, transcript, file or list of rooms opens for it. A document
-    stays with its room, with whatever was made from reading it, until somebody shares it.
-    Every other principle holds as it stands.
+    A unit may be set to **tell across its rooms**, such as a workplace; none is unless somebody sets it.
+    There Nora may also tell all of the unit what is known to rest on words said in its groups and on nothing
+    else. Nobody can look it up for that. A guest closes the room where she would tell it, not the one it came from.
 
 ## What may cross, and only when somebody asks
 
@@ -90,8 +87,6 @@ before anything is shown:
 
 > Is everybody here among the people of each source?
 
-- In a unit that tells across its rooms, all of the unit counts among the people of each group for
-  its words (10).
 - Yes: it may be used. No: it reads as a record that does not exist. When it could not be decided,
   because a list could not be read, Nora could not look there, and that is never *nothing*. It closes
   only what depends on that list.

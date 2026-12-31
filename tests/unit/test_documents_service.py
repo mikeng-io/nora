@@ -20,9 +20,7 @@ from nora.app.documents_service import DocumentService
 from nora.documents import catalog_prompt
 from nora.documents.check import Checked, Finding
 from nora.domain.documents import RevisionIn, RevisionOutcome, RoomKey
-from nora.domain.lineage import document, room_key
 from nora.domain.media import MediaObject
-from nora.memory import before_the_model, gathering
 from nora.policy import Conversation, Policy
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore
 from nora.testing.documents import FakeDocumentReaders, named_in
@@ -405,16 +403,6 @@ async def test_a_room_reads_its_own_document_at_the_current_revision() -> None:
     assert read.status == "ok" and read.revision == 2 and read.title == "v2"
     assert read.spec is not None and read.spec["root"]["props"]["title"] == "v2"
     assert read.url == ""
-
-
-async def test_a_pass_that_read_a_document_knows_that_it_was_one() -> None:
-    svc, _ = _service()
-    made = await _publish(svc, _doc())
-    with gathering(None):
-        read = await svc.read(platform=ROOM[0], conversation_id=ROOM[1],
-                              document_id=made.document_id, person_id="ken")
-        [shown] = before_the_model().records
-    assert read.status == "ok" and document(room_key(*ROOM)) in set(shown.entries())
 
 
 async def test_another_rooms_document_reads_exactly_like_an_unknown_one() -> None:

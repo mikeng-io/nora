@@ -60,12 +60,10 @@ Who may know what is decided by the [golden principles](../principles.md), with 
   such place shows in none, though a pass over the unit still reads it. A row with no origin
   room belongs to the unit and says so by the sources it names: it shows in every room of the
   unit those allow. A row with an origin room and no stated source has that room for its
-  source. In a unit that [tells across its rooms](../principles.md#who-may-know-what) a row drawn from
-  the talk of its groups may show in each of them. What crosses because somebody asked is a
+  source. What crosses because somebody asked is a
   [document](../documents/lifecycle.md#owner-and-audience) shared with the unit, a
   [relay](../identity/rooms.md#addressing-and-relay) and a matter changed on request, below.
-- **Exposure**: external rows may reach a room through the guards. An intention that repeats what its room may not
-  know is internal; one that repeats what may only be told there stays external and takes the other room as a source. Location rows
+- **Exposure**: external rows may reach a room through the guards. Location rows
   may reach a place where [location is on](../principles.md#what-may-cross-and-only-when-somebody-asks) for everybody they rest on, a private chat
   included. Shown elsewhere they read as rows that do not exist; a pass that shows nobody reads them. Nora reads
   internal rows without sharing them, but for the account of a

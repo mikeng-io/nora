@@ -17,7 +17,6 @@ from ..domain.acquaintances import (
 from ..domain.clearance import before_in
 from ..domain.lineage import (
     ACQUAINTANCE,
-    DOCUMENT,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -119,7 +118,6 @@ def _acquaintance(entry: LineageEntry, target: RenderRoom) -> bool:
 #: keeps it in the rooms named by the row and the entry.
 PREDICATES: Mapping[str, Callable[[LineageEntry, RenderRoom], bool]] = {
     MESSAGE: _message,
-    DOCUMENT: _message,
     PRESENCE: _presence,
     FACE: _face,
     SOCIAL: _listed,

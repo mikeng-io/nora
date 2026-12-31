@@ -15,8 +15,8 @@ from nora.agent.egress import (
     scan_reply,
 )
 from nora.agent.security import looks_like_coordinate
-from nora.domain.clearance import Clearance
 from nora.domain.doctrine_check import LawRule
+from nora.domain.graph_registration import SAID_THERE
 from nora.domain.lineage import PORTAL, split_room
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
@@ -438,16 +438,19 @@ class AdmissionService:
             row = part.row
             rooms = {r for r in (row.origin_room, *(e.origin for e in row.lineage.entries())) if r}
             texts = await self._store.repeated(context, shown, part, rooms)
-            readers = await self._identity.clearances(row.unit, rooms) if texts else []
-            told = [text for text in texts if _narrowed(row, [text]) != row
-                    and not _open_to(text, (one.looking() for one in readers))]
-            # What may only be told there is a source of the row, so no page shows what it repeats.
-            kept_back = [text for text in told if not _open_to(text, readers)]
-            if told:
-                row = (_narrowed(row, told) if row.kind != "intention"
-                       else replace(row, exposure="internal") if kept_back  # It may still be sent.
-                       else replace(_narrowed(row, told), origin_room=row.origin_room))
-                repeats.update(text.id for text in kept_back)
+            readers = [replace(one, told=frozenset()) for one in await self._identity.clearances(
+                row.unit, rooms)] if texts else []
+            bare = replace(row, lineage=row.lineage.plain())
+            told = [text for text in texts if _narrowed(bare, [text]) != bare and not (
+                text.exposure == "external" and any(one.permits(
+                    row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
+                    source=text.table or text.kind, record=text.id) for one in readers))]
+            if told or not {text.table for text in texts} <= SAID_THERE:
+                row = bare  # It is not known to rest on words alone.
+            if told:  # An intention may still be delivered.
+                row = (replace(row, exposure="internal") if row.kind == "intention"
+                       else _narrowed(row, told))
+                repeats.update(text.id for text in told)
             kept.append(replace(part, row=row))
         return replace(kept[0], topics=tuple(kept[1:topics]),
                        deliveries=tuple(kept[topics:])), tuple(sorted(repeats))
@@ -781,12 +784,6 @@ def _text(value: object, field: str = "") -> Iterable[tuple[str, str]]:
             yield field, f"{value[0]}, {value[1]}"
         for inner in value:
             yield from _text(inner, field)
-
-
-def _open_to(text: RowFacts, readers: Iterable[Clearance]) -> bool:
-    return text.exposure == "external" and any(one.permits(
-        row_lineage(text, unit_pass=True).to_json(), origin=text.origin_room,
-        source=text.table or text.kind, record=text.id) for one in readers)
 
 
 def _narrowed(row: RowFacts, told: Iterable[RowFacts]) -> RowFacts:

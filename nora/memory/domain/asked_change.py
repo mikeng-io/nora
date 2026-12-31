@@ -58,6 +58,6 @@ def keeps_scope(row: RowFacts, base: RowFacts) -> bool:
         unit_pass=False,
         subject=base.identities[0] if len(base.identities) == 1 else None,
         has_place_tag=base.has_place_tag,
-    ).union(Lineage.of({ROW: (message(base.origin_room),)}))
+    ).plain().union(Lineage.of({ROW: (message(base.origin_room),)}))
     return (row.origin_room == base.origin_room and row.exposure == base.exposure
             and held.union(row.lineage) == held)

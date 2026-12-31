@@ -53,6 +53,8 @@ __all__ = [
 #: here has no predicate, and `nora.agent.lineage` denies it outside its
 #: origin room.
 MESSAGE = "message"
+#: Where another kind has its subject: this `message` is known to be words (`said`).
+SAID = "said"
 PRESENCE = "presence"
 FACE = "face"
 SOCIAL = "social"
@@ -61,11 +63,8 @@ PERCEPTION = "perception"
 #: The row tells something of the person `subject`, whom Nora knew of before they joined. It limits
 #: who is shown the row and says nothing of where it is from, so it is no source by itself.
 ACQUAINTANCE = "acquaintance"
-#: The row was made with a document of the room `origin` in view. As `message`, but for a unit that
-#: tells across its rooms: a document stays with its room there too.
-DOCUMENT = "document"
 KINDS: frozenset[str] = frozenset({
-    MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION, ACQUAINTANCE, DOCUMENT,
+    MESSAGE, PRESENCE, FACE, SOCIAL, PLAY, PERCEPTION, ACQUAINTANCE,
 })
 
 #: A citation code could not resolve. Deliberately NOT in `KINDS`: it is an
@@ -134,6 +133,9 @@ class LineageEntry:
 def _canonical(entries: Iterable[LineageEntry]) -> tuple[LineageEntry, ...]:
     """Canonicalize sets so equivalent rows compare and serialize identically."""
     unique = {e._key(): e for e in entries}
+    for entry in tuple(unique.values()):  # One not known to be words takes the known one in.
+        if entry.kind == MESSAGE and entry.subject is None:
+            unique.pop(replace(entry, subject=SAID)._key(), None)
     return tuple(unique[k] for k in sorted(unique))
 
 
@@ -174,6 +176,12 @@ class Lineage:
             for name, entries in lineage.sections:
                 merged.setdefault(name, []).extend(entries)
         return Lineage.of(merged)
+
+    def plain(self) -> Lineage:
+        """The same sources, none of them known to be words: all that is asked but for telling."""
+        return Lineage.of({name: [
+            replace(e, subject=None) if e.kind == MESSAGE else e for e in entries
+        ] for name, entries in self.sections})
 
     def to_json(self) -> list[Any] | dict[str, Any]:
         """The array for a row-level set (the only section is `ROW`), the
@@ -245,9 +253,10 @@ def message(room: str) -> LineageEntry:
     return LineageEntry(kind=MESSAGE, subject=None, origin=room)
 
 
-def document(room: str) -> LineageEntry:
-    """`document:<room>`: the row rests on a document of `room`, a room key."""
-    return LineageEntry(kind=DOCUMENT, origin=room)
+def said(room: str) -> LineageEntry:
+    """As `message`, and known to be words said there. What was done, seen or kept in a room is
+    `message` too, so only this lets a unit that tells across its rooms tell it."""
+    return LineageEntry(kind=MESSAGE, subject=SAID, origin=room)
 
 
 def unresolved(origin: str | None) -> LineageEntry:

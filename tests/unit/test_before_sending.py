@@ -22,23 +22,27 @@ from nora.app.compute_poller import ComputeJobPoller
 from nora.app.fire import FAILED_ERROR, SENT, WAITS
 from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.compute import ComputeJobState, job_sources
-from nora.domain.documents import shown_sources
 from nora.domain.lineage import (
     ACQUAINTANCE,
+    FACE,
     PLAY,
     PORTAL,
+    PRESENCE,
     ROW,
     SOCIAL,
     Lineage,
     LineageEntry,
     message,
 )
+from nora.domain.lineage import said as spoken
 from nora.domain.models import ConversationTarget, PersonRef
 from nora.domain.ports import JobResult, JobStatus, OutboundAttachment, OutboundQuote
 from nora.engagement.slots import ConversationSlots
 from nora.memory import (
     ActAuthority,
     act_event,
+    gathering,
+    looked_into,
     note_beside,
     note_looked_up,
     note_sources,
@@ -446,17 +450,23 @@ async def test_a_place_that_is_no_listed_room_gets_nothing():
         assert await world.sending.there("signal", "unlisted", sources) == "closed"
 
 
-async def test_a_unit_that_tells_across_its_rooms_sends_words_there_and_no_document():
-    world, read = World(telling=frozenset({"unit"})), shown_sources(("signal", GAMES), None)
-    spoken = [message(G).to_json()]
-    assert await World().sending.there("signal", FRIENDS, _from(G)) == "closed"
-    assert await world.sending.there("signal", FRIENDS, _from(G)) == "open"
-    for sources in (read, shown_sources(("signal", GAMES), spoken)):
-        assert await world.sending.there("signal", FRIENDS, sources) == "closed"
-    assert await world.sending.there("signal", GAMES, shown_sources(("signal", GAMES), spoken)) == (
-        "open")
+async def test_a_unit_that_tells_across_its_rooms_sends_words_there_and_nothing_else():
+    world, words = World(telling=frozenset({"unit"})), Lineage.of({ROW: [spoken(G)]})
+    assert await World().sending.there("signal", FRIENDS, words) == "closed"
+    assert await world.sending.there("signal", FRIENDS, words) == "open"
+    # What came from Games in any other way, a document say, is not known to be words.
+    assert await world.sending.there("signal", FRIENDS, words, _from(G)) == "closed"
     world.joins("a stranger", FRIENDS)
-    assert await world.sending.there("signal", FRIENDS, _from(G)) == "closed"
+    assert await world.sending.there("signal", FRIENDS, words) == "closed"
+
+
+@pytest.mark.parametrize("kind", [PRESENCE, FACE, PLAY, SOCIAL])
+async def test_what_a_pass_was_shown_beside_its_question_is_never_taken_for_words(kind):
+    world = World(telling=frozenset({"unit"}))
+    with gathering(G):
+        note_sources(Lineage.of({ROW: [LineageEntry(kind, ANNA, G)]}))
+        kept = looked_into()
+    assert await world.sending.there("signal", FRIENDS, kept) == "closed"
 
 
 @pytest.mark.parametrize(("change", "outcome", "said"), [

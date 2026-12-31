@@ -16,7 +16,7 @@ from nora.domain.documents import (
     DocumentReaders,
     DocumentStore,
     DocumentSummary,
-    shown_sources,
+    joined_sources,
 )
 from nora.domain.documents_context import (
     DOCUMENTS_SHOWN,
@@ -24,6 +24,7 @@ from nora.domain.documents_context import (
     DocumentLine,
     DocumentsView,
 )
+from nora.domain.lineage import Lineage
 from nora.obs.metrics import Metrics
 
 log = logging.getLogger("nora.documents.context")
@@ -117,7 +118,7 @@ class DocumentsContextReader:
             ),
             put_away=tuple(_line(d) for d in away),  # bounded by the read's own limit
             sources=tuple(
-                shown_sources((d.platform, d.conversation_id), *d.sources)
+                Lineage.from_json(joined_sources((d.platform, d.conversation_id), *d.sources))
                 for d in (*found[: self._shown], *away)),
         )
 

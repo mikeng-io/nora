@@ -10,7 +10,6 @@ from dataclasses import dataclass, field
 
 from nora.domain.lineage import (
     ACQUAINTANCE,
-    DOCUMENT,
     FACE,
     MESSAGE,
     PERCEPTION,
@@ -21,6 +20,7 @@ from nora.domain.lineage import (
     Lineage,
     LineageEntry,
     message,
+    said,
     unresolved,
 )
 
@@ -143,8 +143,6 @@ def _rooms(entries: frozenset[LineageEntry], room: str | None) -> frozenset[Line
     for entry in Lineage.of({ROW: entries}).entries():
         if entry.kind in _OF_A_PERSON or (entry.kind in (FACE, PERCEPTION) and entry.reads):
             found |= {message(entry.origin)} if entry.origin is not None else set()
-        elif entry.kind == DOCUMENT:
-            found.add(entry)
         elif entry.kind in (MESSAGE, FACE) and entry.origin is not None:
             found.add(message(entry.origin))
         elif entry.kind != ACQUAINTANCE:  # That one says of whom, and never from where.
@@ -155,7 +153,8 @@ def _rooms(entries: frozenset[LineageEntry], room: str | None) -> frozenset[Line
 def looking() -> Callable[[], Lineage | None]:
     """How to ask, from anywhere and also once it has ended, what this pass was shown so far."""
     held = _looked.get()
-    return lambda: None if held is None else Lineage.of({ROW: held.entries})
+    # What is made of it, a document, a file or a job, is not words, whatever it was made from.
+    return lambda: None if held is None else Lineage.of({ROW: held.entries}).plain()
 
 
 def looked_into() -> Lineage | None:
@@ -185,6 +184,7 @@ def looked_up(asked_in: Collection[str] = ()) -> Lineage | None:
     held = _looked.get()
     if held is None:
         return None
-    here = {message(room) for room in (held.room, *asked_in) if room is not None}
+    here = {source(room) for room in (held.room, *asked_in) if room is not None
+            for source in (message, said)}
     return Lineage.of({ROW: frozenset[LineageEntry]().union(*(
         _sources(lineage, held.room) for lineage in held.looked_up)) - here})

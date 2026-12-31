@@ -15,7 +15,7 @@ from nora.agent.social_read import location_shown
 from nora.domain.documents import handle_of
 from nora.domain.graph_registration import identities_column, source_lineage
 from nora.domain.identity import room_handle, sender_handle
-from nora.domain.lineage import ROW, Lineage, document, message
+from nora.domain.lineage import ROW, Lineage, message, said
 from nora.domain.prompt import clip, evidence_time
 from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, NORA_PASS_OUTPUT
 from nora.infra.sql.cognitive_graph_store import content_digest
@@ -386,8 +386,7 @@ async def _document_entries(
         document_id, _, description = row.text.partition(" ")
         told[row.graph_id] = {
             "result": f"Your document {handle_of(UUID(document_id))} {description}",
-            "lineage": Lineage.from_json(row.lineage, origin=row.origin_room).union(
-                Lineage.of({ROW: (document(row.origin_room),)})).to_json(),
+            "lineage": row.lineage,
         } if clearance is not None and clearance.permits(
             row.lineage, origin=row.origin_room, source="document_revision") else None
     return told
@@ -562,7 +561,7 @@ def _made_from(row: GraphRow, image: Mapping[str, Any]) -> Lineage | None:
     names = row.kind == "edge" or image.get("pointer_kind") is not None
     if names and not lineage.sections:
         return Lineage.of({ROW: ()})  # Whom or what it only names is no secret here.
-    if origin is not None:
+    if origin is not None and said(origin) not in set(lineage.entries()):
         lineage = lineage.union(Lineage.of({ROW: (message(origin),)}))
     people = image.get("identities") or ()
     return source_lineage(

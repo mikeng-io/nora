@@ -159,8 +159,8 @@ Nora's own words keep to the key.
 
 `tells_across_rooms = true` in a unit's table lets Nora tell everybody in that unit what is said in any
 of its group rooms, also people who are not in the room; it suits a workplace. It is off unless set, and
-reloads live. A guest in a room closes it there, and private chats, other units, whereabouts, documents and
-the pages of the web app are as without it ([principle 10](../design/principles.md#who-may-know-what)).
+reloads live. A guest in a room closes it there. Everything but words stays as without it, and so does what
+the web app shows ([principle 10](../design/principles.md#who-may-know-what)).
 
 Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
 identity's access. The change reloads live. Its accounts still resolve, and

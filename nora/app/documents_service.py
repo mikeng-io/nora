@@ -30,9 +30,8 @@ from nora.domain.documents import (
     handle_of,
     is_handle,
     joined_sources,
-    shown_sources,
 )
-from nora.domain.lineage import room_key
+from nora.domain.lineage import Lineage, room_key
 from nora.domain.ports import MediaObjectStore, RecordStore
 from nora.domain.quote_window import nothing_closed
 from nora.memory import ActAuthority, EffectRecorder, Outcome, looked_into, note_sources
@@ -269,7 +268,7 @@ class DocumentService:
             ) for said in (current.text, marks_apart(current.spec))):
                 return None
         room = (current.summary.platform, current.summary.conversation_id)
-        note_sources(shown_sources(room, *current.summary.sources))
+        note_sources(Lineage.from_json(joined_sources(room, *current.summary.sources)))
         return current
 
     async def read(
