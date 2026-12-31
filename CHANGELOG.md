@@ -1,5 +1,17 @@
 # Changelog
 
+## [8.0.106](https://github.com/mikeng-io/nora/compare/v8.0.105...v8.0.106) (2026-12-31)
+
+
+### Features
+
+* **access:** answer access from Nora's record too, and compare it with Keto ([d9f274f](https://github.com/mikeng-io/nora/commit/d9f274f8723b57604cd8d1be447977274c2e3c4e))
+
+
+### Bug Fixes
+
+* **access:** answer of one moment, whoever somebody has become since ([6d6254f](https://github.com/mikeng-io/nora/commit/6d6254f3f40a106d07fde63a3370414db78953eb))
+
 ## [8.0.105](https://github.com/mikeng-io/nora/compare/v8.0.104...v8.0.105) (2026-12-31)
 
 
