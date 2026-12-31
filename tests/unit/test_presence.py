@@ -260,6 +260,14 @@ async def test_a_network_with_no_adapter_is_not_running(policy):
     assert "WhatsApp is not running in this deployment" in body
 
 
+async def test_nora_does_not_call_the_web_app_down_while_somebody_writes_there(policy):
+    reader = PresenceReader(policy=policy, adapters=_adapters())
+    presence = await reader.read(platform="portal", conversation_id="ben", direct=True)
+
+    assert presence.here_state == "up"
+    assert "running" not in (said := render_presence(presence).body.text) and "portal" not in said
+
+
 async def test_health_is_read_on_every_turn_never_cached(policy):
     """A cached «up» is how she promises a send that then fails."""
     discord = _Scripted("discord")

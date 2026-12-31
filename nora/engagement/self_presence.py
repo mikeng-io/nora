@@ -9,7 +9,7 @@ import logging
 from collections.abc import Awaitable, Callable, Mapping, Set
 from typing import Any, Protocol
 
-from nora.domain.lineage import room_key
+from nora.domain.lineage import PORTAL, room_key
 from nora.domain.ports import AdapterHealth, Roster, RosterSource
 from nora.domain.self_presence import (
     KnownRoom,
@@ -173,6 +173,8 @@ class PresenceReader:
 
     async def state(self, network: str) -> TransportState:
         """Read current network health within a deadline for both presence and send admission."""
+        if network == PORTAL:
+            return "up"  # This process serves it, so there is no connection to lose.
         adapter = self._adapters.get(network)
         if adapter is None:
             return "not_running"
