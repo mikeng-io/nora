@@ -31,6 +31,7 @@ from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_ports import AdmissionResult, Stored, Unavailable
 from nora.memory.domain.admission_proposals import PassContext, Proposal
 from nora.memory.domain.audit_kinds import PASS_KINDS, TOOL_USE, pass_end, tool_end
+from nora.memory.domain.authored_output import authored_text
 from nora.memory.domain.threads import thread_address
 
 
@@ -107,6 +108,8 @@ class ActPass:
     answered: str | None = None
     commit_refused: bool = False
     vetoed: bool = False
+    #: What a pass nobody called wrote and sent to nobody, which is why it stayed silent if it did.
+    unsent: str = ""
     #: By its id: each call that runs, whether the tool is her own, since when, and what it brings.
     running_tools: dict[str, tuple[dict[str, Any], bool, float, set[Lineage]]] = field(
         default_factory=dict)
@@ -561,8 +564,14 @@ async def record_interrupted_pass_tools() -> None:
 
 
 async def record_pass_expression(raw: object) -> None:
+    """Keep the words of a pass beside what it sent. Only a called pass may still deliver them: any
+    other keeps them for its silence, or the next pass takes them for something it said."""
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
+        context = active.authority.pass_context
+        if context is not None and context.occasion == "proactive":
+            active.unsent = " ".join(text.strip() for text in authored_text(raw)).strip()
+            return
         await active.envelope.record_expression(active.authority, raw)
 
 
@@ -636,6 +645,8 @@ async def record_pass_silence(*, reason: str | None = None) -> None:
     note_pass_end("silent")
     active = _active_pass.get()
     if active is not None and active.envelope is not None:
+        if reason is None and active.unsent:
+            reason = f"“{active.unsent}”"  # quoted, so it is never read as one of code's reasons
         await active.envelope.record_silence(active.authority, reason=reason)
 
 

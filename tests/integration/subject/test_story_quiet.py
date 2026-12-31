@@ -14,6 +14,7 @@ from evals.runner_cli import _offline_reflection_stub
 from nora.app.bridge_queue import WorkRunner
 from nora.app.quiet_look import QuietLooks
 from nora.domain.engagement import QUIET_LOOK
+from nora.infra.sql.cognitive_graph_schema import NORA_PASS_OUTPUT
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
 from nora.subject.story_quiet import QuietRooms
@@ -162,3 +163,42 @@ async def test_a_look_that_the_real_clock_opened_is_an_error(
     with evidence_run(tmp_path):
         trial = await runner.run(lived)
     assert trial.verdict == ERROR and "taken before their time" in str(trial.error)
+
+
+async def test_what_a_look_wrote_and_did_not_send_is_told_to_the_next_as_why_it_was_silent(
+    empty, clean_pg_url, tmp_path, example_config_path,
+):
+    """Every turn of this model ends in the loose words «Nothing to write.». The private message is
+    a call, whose loose words are delivered; the two looks are not."""
+    shown = []
+
+    async def model(request):
+        shown.append(_shown(await request.json()))
+        return await _offline_reflection_stub(request)
+
+    story, (lived, _) = _cases(tmp_path, events=_talk)
+    runner = _runner(tmp_path, story, clean_pg_url, empty, model, example_config_path,
+                     **{"engagement.queue.look_when_quiet": True})
+    with evidence_run(tmp_path):
+        trial = await runner.run(lived)
+    assert trial.verdict == PASS, trial.error
+    engine = create_sql_engine(str(sa.make_url(clean_pg_url).set(
+        database=checkpoint_database(lived.stimuli[-1].checkpoint),
+    ).render_as_string(hide_password=False)))
+    out = NORA_PASS_OUTPUT.c
+    try:
+        async with engine.connect() as conn:
+            kept = [(row.occasion, row.output_kind, row.content, row.silence_reason)
+                    for row in await conn.execute(sa.select(
+                        out.occasion, out.output_kind, out.content, out.silence_reason).where(
+                            out.output_kind.in_(("expression", "silence"))))]
+    finally:
+        await engine.dispose()
+    uncalled = [row[1:] for row in kept if row[0] == "proactive"]
+    assert uncalled and set(map(str, uncalled)) == {
+        str(("silence", None, "“Nothing to write.”"))}
+    called = [row[1:] for row in kept if row[0] == "called"]
+    assert called and all(row == ("expression", ["Nothing to write."], None) for row in called)
+    [later] = [text for text in shown if "Nobody has called you" in text and "here now" in text]
+    assert "Silent because “Nothing to write.” At 2026-11-20T10:02" in later
+    assert "Decision expression. Nothing to write. At 2026-11-20T10:02" not in later

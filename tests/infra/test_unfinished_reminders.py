@@ -18,7 +18,7 @@ from nora.infra.sql.cognitive_graph_schema import (
     NORA_PASS_OUTPUT,
 )
 from nora.infra.sql.graph_stimuli import SqlGraphStimuli
-from nora.memory import record_pass_tool
+from nora.memory import RECHECK_UNAVAILABLE, record_pass_expression, record_pass_tool
 from nora.memory.adapters.memory_intake import SqlMemoryIntake
 from nora.memory.adapters.proactive_claims import SqlProactiveClaims
 from nora.obs.metrics import Metrics
@@ -348,3 +348,25 @@ async def test_a_part_names_the_plan_whose_turn_never_ended_or_was_given_up(scen
 
     assert await _owed(scenario, minutes=60) == [
         f"proactive {state}: scheduled, taken up {NOW.isoformat()}"]
+
+
+@pytest.mark.parametrize("words", ["No need to say it.", RECHECK_UNAVAILABLE])
+@pytest.mark.parametrize("sends", [False, True])
+async def test_loose_words_of_a_due_plan_are_why_it_was_silent_and_never_something_said(
+    scenario, words, sends,
+):
+    """Not even words that are the name of a reason of code's give the plan back."""
+    class EndsInProse(ScriptedRunner):
+        async def invoke(self, **call):
+            ended = await super().invoke(**call)
+            await record_pass_expression([{"role": "assistant", "content": [{"text": words}]}])
+            return ended
+
+    await seed_due(scenario)
+    worker, sender, _ = setup(scenario, EndsInProse((_SEND,) if sends else ()))
+    await worker.poll()
+    outputs = (await _rows(scenario.engine, NORA_PASS_OUTPUT)).values()
+    kept = {row["output_kind"]: row["silence_reason"] for row in outputs}
+    assert "expression" not in kept and len(sender.sent) == sends
+    assert kept.get("silence") == (None if sends else f"“{words}”")
+    assert [row["state"] for row in await claim_rows(scenario)] == ["closed"]
