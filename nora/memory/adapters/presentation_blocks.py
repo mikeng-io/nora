@@ -37,8 +37,8 @@ def _graph_block(
     if status == "unavailable":
         body = ""
     elif status != "partial":
-        # That a block is empty is told only where nothing was left to look at.
-        status = "" if body else "partial" if result.limits else "empty"
+        # That a block is empty is told only where there is no more than is shown.
+        status = "" if body or result.limits else "empty"
     if status:
         attrs += (("status", status),)
     if result.limits:
@@ -123,8 +123,7 @@ class GraphPresentationBlocks:
         empty = not shown and result.status not in ("unavailable", "partial")
         return _graph_block(
             result, "\n".join(elements), name="profiles",
-            attrs=(("status", "partial" if result.limits else "empty"),)
-            if empty and elements else (),
+            attrs=(("status", "empty"),) if empty and elements and not result.limits else (),
         ), tuple(shown)
 
     def matters_block(self, matters: Sequence[OpenMatter], *, read: bool) -> ContextBlock:

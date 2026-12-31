@@ -562,7 +562,6 @@ async def test_sparse_above_budget_vector_at_tenfold_history(scenario, record_pr
     assert "idx_graph_search_embedding_256" in read["indexes"], read
     assert read["temp_read"] == read["temp_written"] == 0, read
     if read["ids"] != ["fixture-guess:1"]:
-        assert read["status"] == "partial", read
         assert read["stop"] == {"operation": "vector", "bound": "candidates"}, read
 
 

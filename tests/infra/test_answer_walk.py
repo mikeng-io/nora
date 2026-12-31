@@ -375,6 +375,21 @@ async def test_a_full_read_does_not_hide_that_something_was_not_read(scenario):
     assert (answer.status, answer.cause) == ("partial", "aggregate_input_revoked")
 
 
+async def test_a_row_with_too_many_links_still_says_that_one_of_them_was_taken_back(scenario):
+    await scenario.claim("busy")
+    await scenario.exchange("taken-back", "Unlike")
+    await write_edge(scenario, "busy", "taken-back", "about", id="a-first")
+    for n in range(32):  # One link more than is read of it.
+        await scenario.claim(f"other-{n:02d}")
+        await write_edge(scenario, "busy", f"other-{n:02d}", "about")
+    async with scenario.engine.begin() as conn:
+        await conn.execute(sa.update(MESSAGES).where(
+            MESSAGES.c.graph_id == "taken-back-message").values(hidden_at=1))
+    answer = await _answer(scenario, "busy", query="", bounds=replace(BOUNDS, rows=8, fan_out=1))
+    assert {row.edge_cause for row in answer.rows} == {"aggregate_input_revoked, edges_limit"}
+    assert answer.cause == "aggregate_input_revoked" and "edges_limit" in answer.limits
+
+
 async def test_a_hub_leads_to_its_newest_and_leaves_room_for_the_links_of_others(scenario):
     for hub in ("hub", "small"):
         await scenario.entity(hub)

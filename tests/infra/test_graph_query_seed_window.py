@@ -12,7 +12,12 @@ from nora.infra.sql.cognitive_graph_schema import CLAIM, GRAPH_EXCHANGE, GRAPH_S
 from nora.infra.sql.schema import MESSAGES
 from nora.memory import wire
 from nora.memory.adapters.query_engine_matches import exact_matches
-from nora.memory.domain.query_engine import GraphReadBudget, GraphReadTime, SeedWindow
+from nora.memory.domain.query_engine import (
+    REVISIONS_UNREAD,
+    GraphReadBudget,
+    GraphReadTime,
+    SeedWindow,
+)
 from nora.memory.domain.retrieval import RetrievalAnchors, RetrievalBounds
 from tests.fixtures.graph_query_measurements import _statement_count
 from tests.infra.test_item_registration import _registration
@@ -231,3 +236,19 @@ async def test_unscoped_seed_requires_raw_stream_to_fit_window_budget(
     result = await search()
     assert result.status == "unavailable" and not result.values
     assert "all_rooms" in result.cause
+
+
+async def test_a_search_of_the_newest_alone_still_tells_of_the_row_it_could_not_follow(
+    scenario, monkeypatch,
+):
+    monkeypatch.setattr("nora.memory.adapters.query_engine_search.LEXICAL_SCOPE_ROWS", 3)
+    await _items(scenario, ("inside", "beside"), RECENT)
+    await scenario.claim("first", asserted_at=RECENT, content={"text": QUERY})
+    for before, after in (("first", "second"), ("second", "third")):
+        await scenario.graph.revise(CLAIM, claim_values(
+            after, replaces=before, asserted_at=RECENT, content={"text": QUERY}))
+    budget = GraphReadBudget(20, 128, 1, 20, 20, 12)
+    async with _engine(scenario).open_audience(READ, frozenset(), TIME, budget) as read:
+        found = await read.lexical(QUERY)
+    assert found.reasons == ("lexical_breadth", REVISIONS_UNREAD), found
+    assert found.status == "partial"

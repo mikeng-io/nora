@@ -152,11 +152,12 @@ revisions or sources unrelated to the request.
 
 ### More is not unread
 
-Why a read ended is one of two things, and one list in code says which. Both are told where both hold.
+Why a read ended is one of two things, and one list in code says which. A single operation and a whole read answer alike:
+the two have a place each, neither hides the other, and only the second makes an answer partial.
 
 - **There is more than fits.** A bound was reached; what is given is right. The read is ok and names its limit.
 - **Something was not read** that should have been: a failed statement, time that ran out, a source that is away, a row nobody could
-  look up or follow to its current version. The read is partial and names the cause, or unavailable where nothing can be trusted.
+  look up, or follow to its current version within its revision hops. The read is partial and names the cause, or unavailable where nothing can be trusted.
   A reason that is not on the list counts here.
 - Where a bound makes an answer wrong and not only short, it is no mere limit: a count says *at least*, and *nothing found* is said
   only where all was looked through.

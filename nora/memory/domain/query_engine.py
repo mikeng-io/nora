@@ -19,11 +19,10 @@ if TYPE_CHECKING:
     from nora.memory.domain.retrieval import ReadingRoom
 
 ReadAuthority = Literal["audience", "subject", "member", "mechanical", "operator"]
-#: `partial` is one operation that names its `stop`; `told_apart` says what that means to a reader.
+#: Partial and unavailable name their `cause`. A bound that was reached is a `stop`, beside any.
 ReadStatus = Literal["ok", "partial", "unavailable"]
 ReadOperation = Literal["open", "revisions", "edges", "lexical", "vector", "range", "page"]
-ReadBound = Literal["anchors", "candidates", "revision_hops", "edges", "rows", "time",
-                    "breadth"]
+ReadBound = Literal["anchors", "candidates", "edges", "rows", "breadth"]
 #: `shape` is what a row is, when and whose, without its words: a member's range asks for it.
 ReadProjection = Literal["structure", "shape", "content"]
 OutsideSeedWindow = Literal["none", "witness", "unproved"]
@@ -109,9 +108,8 @@ LIMITS = frozenset({
     # A block's own places, and what a pass is told to start from.
     "claims_rows", "profile_evidence_limit", "standing_limit",
     "anchor_secondary_bound", "anchor_links_bound", "review_target_bound",
-    # Where an operation stopped. Past the revisions it may follow, nobody knows which one stands.
     *(GraphStop(operation, bound).cause for operation in get_args(ReadOperation)
-      for bound in get_args(ReadBound) if bound not in ("revision_hops", "time")),
+      for bound in get_args(ReadBound)),
 })
 
 
@@ -129,8 +127,11 @@ def ending_note(limits: Iterable[str], cause: str | None) -> str:
 
 
 _Row = TypeVar("_Row")
+_Other = TypeVar("_Other")
 
 
+#: A row was left out because past the revisions a read may follow nobody knows which one stands.
+REVISIONS_UNREAD = "revisions_revision_hops"
 #: A row was left out because nobody could look which acquaintance is whom.
 LINKS_UNREAD = "acquaintance_links_unread"
 
@@ -142,15 +143,29 @@ ROW_UNAVAILABLE = ("aggregate_after_clock", "aggregate_input_revoked", LINKS_UNR
 class GraphReadResult(Generic[_Row]):
     status: ReadStatus
     values: tuple[_Row, ...] = ()
+    #: A bound that was reached: there is more than fits.
     stop: GraphStop | None = None
+    #: What was not read. It says nothing of `stop`, nor `stop` of it: both are told.
     cause: str | None = None
     outside_seed_window: OutsideSeedWindow = "none"
 
     def __post_init__(self) -> None:
-        if (self.status == "partial") != (self.stop is not None):
-            raise ValueError("a partial graph read names its stopping bound")
-        if (self.status == "unavailable") != (self.cause is not None):
-            raise ValueError("an unavailable graph read names its cause")
+        if (self.status == "ok") != (self.cause is None):
+            raise ValueError("a graph read that is not ok names its cause, and only that one")
+
+    @property
+    def reasons(self) -> tuple[str, ...]:
+        """Why these are not all, as `told_apart` takes them."""
+        return tuple(filter(None, (self.stop.cause if self.stop else None, self.cause)))
+
+    @property
+    def whole(self) -> bool:
+        """These are all: nothing was left unread and no bound was reached."""
+        return not self.reasons
+
+    def carrying(self, values: tuple[_Other, ...]) -> GraphReadResult[_Other]:
+        """What was made of these rows, which ended as they did."""
+        return GraphReadResult(self.status, values, self.stop, self.cause)
 
     @property
     def rows_withheld(self) -> bool:

@@ -721,7 +721,7 @@ async def reach_anchor(
     reached = dict(walk.take(found))
     if anchor not in reached:
         # A bound that stopped the walk to the anchor leaves it unknown, not absent.
-        raise Unsettled if found.status == "partial" else NotVisible
+        raise NotVisible if found.whole else Unsettled
     opened = walk.take(await read.open_rows((reached[anchor].graph_id,)))
     if len(opened) != 1 or await thread_of(read, opened[0], now) is None:
         raise NotVisible

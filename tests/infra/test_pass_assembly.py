@@ -719,7 +719,26 @@ async def test_situations_take_no_place_from_a_profile_or_the_lessons(scenario):
     # Only the block whose claims were cut says so.
     assert blocks.find("profiles").get("cause") is None
     assert blocks.find("lessons").get("cause") is None
-    assert blocks.find("intentions_and_situations").get("cause") == "claims_rows"
+    full = blocks.find("intentions_and_situations")
+    assert "claims_rows" in full.get("limit") and full.get("status") is full.get("cause") is None
+
+
+async def test_a_claim_whose_link_was_past_the_bound_is_not_merely_more_than_fits(scenario):
+    """Its situations are read, and no block can tell whose they are: that is lost, not full."""
+    data = await _called(scenario)
+    for number in range(30):
+        await scenario.item(f"item-{number}")
+    for index in range(30):
+        await scenario.claim(f"situation-{index}", part="situation", exposure="external")
+        # The links are read in the order of their ids, and these come after all the others.
+        await write_edge(scenario, f"situation-{index}", "room-here", "about", id=f"z-{index}")
+        for number in range(30):
+            await write_edge(scenario, f"situation-{index}", f"item-{number}", "cites")
+    blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
+    block = blocks.find("intentions_and_situations")
+    assert not (block.text or "").strip()
+    assert {"edges_limit", "claims_rows"} <= {*block.get("limit").split(", ")}
+    assert (block.get("status"), block.get("cause")) == ("partial", "claim_links_unread")
 
 
 async def test_one_persons_many_facts_leave_places_for_another(scenario):
@@ -732,7 +751,8 @@ async def test_one_persons_many_facts_leave_places_for_another(scenario):
     await write_edge(scenario, "others-only-fact", "person-other", "about")
     blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
     assert "others-only-fact" in "".join(blocks.find("profiles").itertext())
-    assert blocks.find("profiles").get("cause") == "claims_rows"
+    full = blocks.find("profiles")
+    assert full.get("limit") == "claims_rows" and full.get("status") is full.get("cause") is None
 
 
 async def test_an_old_fact_keeps_its_place_before_newer_habits(scenario):
@@ -788,4 +808,4 @@ async def test_facts_leave_places_for_traits_and_a_persons_situations_for_the_ro
     blocks = _elements(await _assembler(scenario).assemble("called", data, _floor(), SCOPE, NOW))
     assert "old-trait" in "".join(blocks.find("profiles").itertext())
     standing = blocks.find("intentions_and_situations")
-    assert "room-situation" in standing.text and standing.get("cause") != "claims_rows"
+    assert "room-situation" in standing.text and "claims_rows" not in standing.get("limit", "")

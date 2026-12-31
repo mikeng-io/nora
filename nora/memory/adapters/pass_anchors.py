@@ -207,6 +207,7 @@ class SqlPassAnchors:
                     standing = standing[:declaration.window[2]]
                     wake_standing = tuple(standing)
                 seeds = replace(seeds, ids=tuple(dict.fromkeys((*seeds.ids, *standing))))
+                left_out = read.left_out
             names.update(people)
             names.update(companions)
             if seeds.unshown_witness is not None:
@@ -258,7 +259,8 @@ class SqlPassAnchors:
             review_evidence=seeds.review_evidence,
             review_next=seeds.review_next,
             required_since=seeds.required_since,
-            partial=seeds.partial, wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
+            partial=(*seeds.partial, *((left_out,) if left_out else ())),
+            wake_anchors=wake_anchors, whole_unit=authority.whole_unit,
             standing=wake_standing, standing_cut=standing_cut,
             witness_gone=witness_gone, stimulus_heads=seeds.stimulus_heads, matters=seeds.matters,
             unreadable=seeds.unreadable, unknown_members=audience.target.unknown_members,
@@ -483,10 +485,8 @@ class _AnchorQueries:
         remaining = max(0, cap - len(claimed))
         extra = await self._read.open_rows(secondary[:remaining]) if remaining else None
         if extra is not None:
-            rows = extra.values if extra.status == "partial" else _opened(extra)
-            visible.update((row.graph_id, row) for row in rows)
-        truncated = len(secondary) > remaining or (extra is not None and extra.status == "partial")
-        return visible, truncated
+            visible.update((row.graph_id, row) for row in _opened(extra))
+        return visible, len(secondary) > remaining
 
     async def _resolve_heads(
         self, keys: tuple[str, ...], visible: dict[str, GraphRow],
@@ -563,7 +563,7 @@ class _AnchorQueries:
         if not refs:
             return frozenset(), False
         links, ends = await self._read.edge_batch(refs)
-        if links.status == "partial" and len(refs) > 1:
+        if links.stop and len(refs) > 1:
             half = len(refs) // 2
             first, first_cut = await self._touched_intentions(refs[:half])
             second, second_cut = await self._touched_intentions(refs[half:])
@@ -572,7 +572,7 @@ class _AnchorQueries:
             _records(links)
         return frozenset(
             key for key, row in ends.items() if row.kind == "intention" and row.state == "open"
-        ), links.status == "partial"
+        ), links.stop is not None
 
     async def review(self, data: ReviewInput, now: datetime) -> _Seeds:
         selected = await review_anchors(self._read, data, now, self._scope)
@@ -671,7 +671,7 @@ def _live(result: GraphReadResult[GraphRow]) -> tuple[GraphRow, ...]:
 
 
 def _records(result: GraphReadResult[_Row]) -> tuple[_Row, ...]:
-    if result.status != "ok":
+    if not result.whole:
         cause = "anchor_read_failed" if result.cause == "statement_failed" else result.cause
         raise RetrievalUnavailableError(cause or "anchor_read_bound")
     return result.values

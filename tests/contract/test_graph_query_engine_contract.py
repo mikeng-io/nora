@@ -13,6 +13,7 @@ from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.graph_revocations import _graph_keys, read_revocations_in
 from nora.infra.sql.schema import MESSAGES, ROW_HISTORY
 from nora.memory import (
+    REVISIONS_UNREAD,
     EntityGraphKey,
     GraphReadBudget,
     GraphReadTime,
@@ -190,8 +191,8 @@ async def test_window_bounds(query_backend, scenario):
         assert selected.status == "ok"
         assert [row.graph_id for row in selected.values] == ["existing"]
         exhausted = await read.open_rows(("existing", "future", "unexamined"))
-        assert exhausted.status == "partial"
-        assert exhausted.stop == GraphStop("open", "anchors")
+        assert (exhausted.status, exhausted.stop) == ("ok", GraphStop("open", "anchors"))
+        assert selected.whole and not exhausted.whole
         empty = await read.open_rows(("missing",))
         assert (empty.status, empty.values) == ("ok", ())
 
@@ -249,9 +250,13 @@ async def test_exact_revision(query_backend, scenario):
     budget = replace(_BUDGET, revision_hops=1)
     async with query_backend.open_audience(READ, frozenset(), GraphReadTime(cut), budget) as read:
         incomplete = await read.resolve_rows(("predecessor", "beside"))
-        assert incomplete.status == "partial"
-        assert incomplete.stop == GraphStop("revisions", "revision_hops")
+        assert (incomplete.status, incomplete.cause) == ("partial", REVISIONS_UNREAD)
+        assert incomplete.stop is None, "nobody knows which one stands: that is no bound"
         assert [row.graph_id for row in incomplete.values] == ["beside"], "only its own row is cut"
+    async with query_backend.open_audience(
+            READ, frozenset(), GraphReadTime(cut), replace(budget, anchors=1)) as read:
+        both = await read.resolve_rows(("predecessor", "beside"))
+        assert both.reasons == ("revisions_anchors", REVISIONS_UNREAD)
 
 
 async def _put_item(scenario, backend, key, *, person=PERSON, room=ROOM, at=None, text=""):
@@ -283,7 +288,7 @@ async def test_newer_items_of_a_room_are_counted_for_each_time_and_no_further_th
     async with query_backend.open_audience(READ, frozenset(), GraphReadTime(until), cap) as read:
         stopped = await read.newer_items(ROOM, (AT, last), until)
         assert (stopped.status, stopped.values, stopped.stop) == (
-            "partial", (None, 2), GraphStop("range", "candidates"))
+            "ok", (None, 2), GraphStop("range", "candidates"))
 
 
 async def test_later_evidence(query_backend, scenario):

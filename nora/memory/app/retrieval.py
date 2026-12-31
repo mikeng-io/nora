@@ -256,11 +256,7 @@ class RetrievalService:
         ).ended_by(
             "aggregate_input_revoked" if matches.unavailable_inputs else None,
             *edge_causes(rows), *walk.reasons, *(fresh.reasons if fresh else ()), left_out,
-            matches.cause,
-            # What was counted to its end is only more than fits; otherwise the count may be wrong.
-            None if coverage != "partial" else "rows" if matches.count_complete
-            else None if left_out else "exact_scan_unfinished",
-            "rows" if matches.filtered_overflow else None,
+            *matches.reasons,
         )
 
     async def read_claims(
@@ -349,5 +345,10 @@ async def _load_claims(
         "ok", bounds, (*rows, *(row for row in evidence if row.kind == "item")),
         new_count=len(rows), cut=claims.cut,
     ).ended_by(
+        # One whose link to whom it is about was past the bound is read, and yet shown nowhere.
+        "claim_links_unread" if any(
+            "edges_limit" in (row.edge_cause or "")
+            and set(subjects).isdisjoint(edge.target for edge in row.edges) for row in rows
+        ) else None,
         *claims.reasons, "profile_evidence_limit" if len(evidence_ids) > bounds.rows else None,
         *edge_causes((*rows, *evidence)))

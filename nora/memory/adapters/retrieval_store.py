@@ -35,8 +35,10 @@ from nora.memory.domain.query_engine import (
     SeedWindow,
 )
 from nora.memory.domain.retrieval import (
+    DEEDS_UNREAD,
     NEAR_ROWS,
     RETRIEVAL_TIMEOUT_SECONDS,
+    SETTLED_UNREAD,
     Candidates,
     FreshCandidates,
     ReaderAuthority,
@@ -137,12 +139,11 @@ class _EngineRetrieval:
                 )
             ranked: tuple[GraphRow, ...] = ()
             near: tuple[GraphRow, ...] = ()
-            cause = None
+            whole, cause = True, None
             if request.query and complete:
                 ranked, whole = await ranked_matches(
                     self._read, request, limit, titles=self._titles)
                 near, cause = await self._near(request, vector, (*exact, *ranked))
-                cause = cause or (None if whole else "lexical_breadth")
         except GraphReadError as exc:
             raise RetrievalUnavailableError("search_scan_unavailable") from exc
         except (sa.exc.SQLAlchemyError, TimeoutError) as exc:
@@ -168,9 +169,12 @@ class _EngineRetrieval:
             complete and not self.left_out and (count is None or returned_exact == count),
             complete and not self.left_out,
             bool(raw) and not derived,
-            filtered and not request.exact_terms and (not complete or count != returned_exact),
             unavailable_inputs=unavailable,
-            near=tuple(row.graph_id for row in near), cause=cause,
+            near=tuple(row.graph_id for row in near), reasons=tuple(filter(None, (
+                cause, None if whole else "lexical_breadth",
+                # By time the newest come first, so past the end of that scan are only older ones.
+                None if complete else "rows" if request.only_time else "exact_scan_unfinished",
+                "rows" if count is not None and count > returned_exact else None))),
         )
 
     async def _near(
@@ -224,7 +228,7 @@ class _EngineRetrieval:
                         break
                     after = page[-1]
         except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
-            return Candidates(reasons=("settled_read_unavailable",))
+            return Candidates(reasons=(SETTLED_UNREAD,))
         return Candidates(tuple(settled[:SETTLED_LIMIT]))
 
     async def recent_deeds(self) -> Candidates:
@@ -253,7 +257,7 @@ class _EngineRetrieval:
                         break
                     after = page[-1]
         except (GraphReadError, sa.exc.SQLAlchemyError, TimeoutError):
-            return Candidates(reasons=("deed_read_unavailable",))
+            return Candidates(reasons=(DEEDS_UNREAD,))
         return Candidates(tuple(deeds[:DEED_LIMIT]))
 
     async def claim_seeds(self, subjects: tuple[str, ...]) -> Candidates:
@@ -428,4 +432,4 @@ class _EngineRetrieval:
 def _reasons(result: GraphReadResult) -> tuple[str, ...]:
     if result.status == "unavailable":
         raise RetrievalUnavailableError(result.cause or "graph_read_unavailable")
-    return (result.stop.cause,) if result.stop else ()
+    return result.reasons

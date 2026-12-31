@@ -177,8 +177,8 @@ Declared bounds are ceilings, never targets: a read may stop short of them.
 
 Retrieval runs on the engine's cost and past-time rules
 ([query engine](query-engine.md#cost)): its anchors, candidates, revision
-hops, frontier edges, evidence rows, returned rows and time are its budget,
-and a step that stops at a bound before it has seen every matching row names its limit
+hops, frontier edges, evidence rows, returned rows and time are its budget.
+A step that is full names its limit, and one out of time or hops what it did not read
 ([more is not unread](query-engine.md#more-is-not-unread)).
 
 ## Rules

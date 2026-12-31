@@ -16,6 +16,7 @@ from nora.memory import (
     EXACT_VECTOR_SCOPE_ROWS,
     LEXICAL_SCOPE_ROWS,
     NEWER_ITEMS,
+    REVISIONS_UNREAD,
     EdgeType,
     EntityGraphKey,
     GraphReadBudget,
@@ -299,9 +300,9 @@ class _FakeGraphRead:
         picked = values[: self._budget.rows]
         if cap is not None and candidate_count > cap:
             bound: ReadBound = "anchors" if cap == self._budget.anchors else "candidates"
-            return GraphReadResult("partial", picked, GraphStop(operation, bound))
+            return GraphReadResult("ok", picked, GraphStop(operation, bound))
         if len(values) > self._budget.rows:
-            return GraphReadResult("partial", picked, GraphStop(operation, "rows"))
+            return GraphReadResult("ok", picked, GraphStop(operation, "rows"))
         return GraphReadResult("ok", picked)
 
     async def open_rows(
@@ -363,15 +364,13 @@ class _FakeGraphRead:
                 retain_inactive_anchor and row.graph_id == key and row.state in {"ended", "retired"}
             ):
                 picked[row.graph_id] = replace(row, image=None)
-        if cut:
-            return GraphReadResult("partial", tuple(picked.values())[: self._budget.rows],
-                                   GraphStop("revisions", "revision_hops"))
-        return self._result(
+        result = self._result(
             tuple(picked.values()),
             "revisions",
             cap=cap,
             candidate_count=len(graph_ids),
         )
+        return replace(result, status="partial", cause=REVISIONS_UNREAD) if cut else result
 
     async def edges(
         self,
@@ -395,7 +394,7 @@ class _FakeGraphRead:
                 linked.append(key)
         result = await self.open_rows(tuple(linked[:cap]))
         if result.status == "ok" and (len(linked) > cap or len(endpoints) > cap):
-            return GraphReadResult("partial", result.values, GraphStop("edges", "edges"))
+            return GraphReadResult("ok", result.values, GraphStop("edges", "edges"))
         return result
 
     async def lexical(self, query: str) -> GraphReadResult[GraphRow]:
@@ -455,11 +454,11 @@ class _FakeGraphRead:
         if operation == "vector":
             values = rows[:self._budget.rows]
             if len(candidates) > cap and len(values) < self._budget.rows:
-                return GraphReadResult("partial", values, GraphStop("vector", "candidates"))
+                return GraphReadResult("ok", values, GraphStop("vector", "candidates"))
             return GraphReadResult("ok", values)
         values = rows[:self._budget.rows]
         if len(candidates) > cap:
-            return GraphReadResult("partial", values, GraphStop("lexical", "breadth"))
+            return GraphReadResult("ok", values, GraphStop("lexical", "breadth"))
         return GraphReadResult("ok", values)
 
     async def message_keys(self, ids: tuple[int, ...]) -> GraphReadResult[MessageGraphKey]:
@@ -560,7 +559,7 @@ class _FakeGraphRead:
 
         totals = tuple(map(newer, since))
         if None in totals:
-            return GraphReadResult("partial", totals, GraphStop("range", "candidates"))
+            return GraphReadResult("ok", totals, GraphStop("range", "candidates"))
         return self._result(totals, "range")
 
 

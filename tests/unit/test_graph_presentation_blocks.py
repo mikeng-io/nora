@@ -76,8 +76,8 @@ def test_a_full_block_names_its_limit_and_an_empty_one_is_not_called_empty_for_i
     blocks = GraphPresentationBlocks(NOW, GROUP, DM_ROOMS)
     full = RetrievalResult("nothing_found", BOUNDS, (CLAIM,)).ended_by("rows")
     assert blocks.related_block(full, full.rows).attrs == (("limit", "rows"),)
-    # The read has rows, and none of them is for this block.
-    assert blocks.lessons_block(full, ()).attrs == (("status", "partial"), ("limit", "rows"))
+    # The read has rows, and none of them is for this block: it lost nothing, and is not empty.
+    assert blocks.lessons_block(full, ()).attrs == (("limit", "rows"),)
     whole = RetrievalResult("ok", BOUNDS, (CLAIM,))
     assert blocks.related_block(whole, whole.rows).attrs == ()
     assert blocks.lessons_block(whole, ()).attrs == (("status", "empty"),)

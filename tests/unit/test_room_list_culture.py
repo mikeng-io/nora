@@ -22,6 +22,7 @@ from nora.agent.tool_deps import (
     TurnDeps,
 )
 from nora.agent.tools import build_tools
+from nora.conversation.adapters.tools.rooms import _culture_preview
 from nora.domain.lineage import ROW, Lineage, RoomFacts, message, room_key
 from nora.domain.models import PersonRef
 from nora.domain.ports import AdapterHealth
@@ -29,6 +30,7 @@ from nora.engagement.self_presence import PresenceReader
 from nora.memory import ActAuthority, act_event, before_the_model, internal_corpus, looked_up
 from nora.memory.adapters.presentation_blocks import GraphPresentationBlocks, ProfileRead
 from nora.memory.domain.presentations import EntityAnchor, Profile
+from nora.memory.domain.retrieval import EvidenceHandle
 from nora.obs.metrics import Metrics
 from nora.persons import load_persons
 from nora.policy import load_policy
@@ -204,3 +206,16 @@ async def test_room_list_marks_every_undisclosed_culture_preview_claim(
     assert recorded_internal is marked_internal
     if origin_room == GROUP_KEY:
         assert "From a private conversation" not in entry["culture"]["summary"]
+
+
+def test_a_preview_that_shows_nothing_of_a_full_read_does_not_say_all_is_well():
+    row = replace(CLAIM, evidence=(EvidenceHandle("gone", deleted_source=True),))
+
+    def preview(*limits):
+        profile = Profile(None, (("trait", (row,)),), "ok", limits, None)
+        read = ProfileRead(EntityAnchor("room-anchor", GROUP_KEY, "room"), profile, None)
+        return _culture_preview(read, content_checks=True, location=True)
+
+    assert preview()["status"] == "nothing_found"
+    assert preview("claims_rows") == {
+        "status": "partial", "note": "There is more than is shown (claims_rows)."}

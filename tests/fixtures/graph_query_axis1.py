@@ -138,9 +138,7 @@ async def axis1_search_requests(world, cases, *, above_budget=False, check_linke
     async def sparse():
         async with engine.open_audience(READ, frozenset(), time, _SEARCH_BUDGET) as read:
             result = await read.vector(_VECTOR, "fixture-model")
-        assert result.status == "partial" or (
-            result.status == "ok" and len(result.values) == _SEARCH_BUDGET.rows
-        ), result
+        assert result.stop or len(result.values) == _SEARCH_BUDGET.rows, result
         return {"status": result.status, "stop": asdict(result.stop) if result.stop else None}
 
     async def common():
@@ -148,7 +146,7 @@ async def axis1_search_requests(world, cases, *, above_budget=False, check_linke
             result = await read.lexical(COMMON_REVIEW_TERM)
         assert result.status in ("ok", "partial")
         if above_budget:
-            assert result.status == "partial" and result.stop == GraphStop("lexical", "breadth")
+            assert result.stop == GraphStop("lexical", "breadth")
         assert tuple(row.graph_id for row in result.values) == repeated
         return {"status": result.status, "stop": asdict(result.stop) if result.stop else None}
 

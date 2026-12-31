@@ -556,8 +556,9 @@ def _culture_preview(read, *, content_checks: bool, location: bool) -> dict[str,
                 mark = f"{marker}. {DO_NOT_SHARE}" if marker else DO_NOT_SHARE
                 summary = f"{summary} ({mark})"
             return {**result, "part": part, "summary": summary}
-    if profile.status == "ok" and not profile.limits:  # nothing cited is shown, so nothing is found
-        return {"status": "nothing_found", "note": _PROFILE_NOTES["nothing_found"]}
+    if profile.status == "ok":  # nothing cited is shown, so nothing is found
+        return {**result, "status": "partial"} if profile.limits else {
+            "status": "nothing_found", "note": _PROFILE_NOTES["nothing_found"]}
     return result
 
 

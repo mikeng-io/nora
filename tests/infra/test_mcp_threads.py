@@ -41,5 +41,5 @@ async def test_an_mcp_client_is_not_told_that_there_are_more_deeds_than_were_rea
     for name, engine in (("own", graph), ("outside", OutsideGraph(graph))):
         async with engine.open_member(UNIT, A, GraphReadTime(now), budget) as member:
             read[name] = await member.deed_accounts((keys["revised"],))
-    assert (read["own"].status, len(read["own"].values)) == ("partial", 1)
-    assert (read["outside"].status, read["outside"].values) == ("ok", ())
+    assert (read["own"].reasons, len(read["own"].values)) == (("range_candidates",), 1)
+    assert (read["outside"].reasons, read["outside"].values) == ((), ())

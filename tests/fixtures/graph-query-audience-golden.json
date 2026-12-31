@@ -78,7 +78,7 @@
     ]
   },
   "visible-evidence": {
-    "status": "partial",
+    "status": "ok",
     "limits": [
       "depth"
     ],

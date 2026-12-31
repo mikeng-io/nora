@@ -131,7 +131,7 @@ async def _review_page(
             ids = await lesson_evidence_ids(read._conn, read.unit, id_, now)
             found = await read.open_rows(ids, projection="structure")
             fact_cap = 1 + _LESSON_VERDICT_CAP
-        partial.extend(filter(None, (found.cause, found.stop.cause if found.stop else None)))
+        partial.extend(found.reasons)
         covering = found.values[:fact_cap]
         since = min(since or now, *(row.event_time or now for row in (target, *covering)))
         due.append(id_)

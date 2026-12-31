@@ -162,6 +162,7 @@ async def _transcript_search__query(c):
             "nora.tool.status": status, "nora.transcript_search.matches": matches,
         })
         _record(c.metrics, "transcript_search", status, matches=matches)
+        ended = ending_note(filter(None, (result.get("limit"),)), result.get("cause"))
         asked = _asked_about(c.words, content_checks=c.content_checks)
         if status == "unavailable":
             note = (
@@ -169,17 +170,16 @@ async def _transcript_search__query(c):
                 "and never say nobody said it."
             )
         elif status == "partial":
-            note = (
-                "The record could not be looked through to its end, so this is only part of it. "
-                "Say what you found or couldn't check, never that nobody said it."
-            )
+            note = " ".join(filter(None, (ended, (
+                "This is only part of the record. Say what you found or couldn't check, "
+                "never that nobody said it."))))
         elif status == "nothing_found":
             note = (
                 "I did not find those words in the recorded history I can read. Do not put "
                 "them in anyone's mouth; say you did not find them, not that they were never said."
             )
         else:
-            note = ending_note((result["limit"],), None) if result.get("limit") else None
+            note = ended or None
         payload = {"status": status, **asked}
         if hits:
             payload["said_by"] = hits

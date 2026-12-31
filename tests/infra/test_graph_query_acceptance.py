@@ -97,13 +97,13 @@ async def _real_lexical_scope(scenario, searchable, record_property, *, prefligh
         "long": "shared orchard delivery note exceptional explanatory wording "
                 "with several paragraphs about astronomical calibration and instruments",
     }
-    expected = "ok" if searchable <= LEXICAL_SCOPE_ROWS else "partial"
+    expected = () if searchable <= LEXICAL_SCOPE_ROWS else ("lexical_breadth",)
     time = GraphReadTime(AT, event_ceiling=AT, seed_window=SeedWindow(AT - timedelta(days=180), AT))
 
     async def lexical(term, ids):
         async with graph.open_audience(READ, frozenset(), time, budget) as read:
             result = await read.lexical(term)
-        assert result.status == expected
+        assert (result.status, result.reasons) == ("ok", expected)
         assert tuple(row.graph_id for row in result.values) == ids
 
     cases = {}
@@ -198,7 +198,7 @@ async def test_axis1_unceiled_lexical_uses_newest_sample(scenario, record_proper
         assert "measure-lexical" not in expected
         await read()
     record_property("unceiled_newest_sample", json.dumps({
-        "status": "partial", "cause": "lexical_breadth", "oracle": expected,
+        "status": "ok", "stop": "lexical_breadth", "oracle": expected,
     }))
 
 

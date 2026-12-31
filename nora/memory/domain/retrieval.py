@@ -319,13 +319,15 @@ class SearchMatches:
     exact_complete: bool
     count_complete: bool
     raw_fallback: bool
-    filtered_overflow: bool = False
     unavailable_inputs: bool = False
     #: Rows alike in meaning that no word matched: near, and no answer until whoever asked says so.
     near: tuple[str, ...] = ()
-    #: Why the query was asked in part: without its meaning, or its words in the newest rows alone.
-    cause: str | None = None
+    #: Why these are not all, as `told_apart` takes them.
+    reasons: tuple[str, ...] = ()
 
+
+#: The newest of what is settled, or of the deeds, was not read.
+SETTLED_UNREAD, DEEDS_UNREAD = "settled_read_unavailable", "deed_read_unavailable"
 
 #: Causes of an unavailable read that say who may read could not be told, not that nobody may.
 ACCESS_UNREAD = frozenset({"access_view_unavailable", "anchor_identity_unavailable"})

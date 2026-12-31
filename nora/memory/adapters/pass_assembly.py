@@ -29,9 +29,12 @@ from nora.memory.domain.pass_inputs import (
     pass_query,
 )
 from nora.memory.domain.presentations import EntityAnchor, lessons, profile, related
+from nora.memory.domain.query_engine import LINKS_UNREAD
 from nora.memory.domain.retrieval import (
     ACCESS_UNREAD,
+    DEEDS_UNREAD,
     RETRIEVAL_TIMEOUT_SECONDS,
+    SETTLED_UNREAD,
     ReadingRoom,
     RetrievalAnchors,
     RetrievalBounds,
@@ -340,9 +343,11 @@ def _presentation_order(
             # A wake reads its intentions apart from the walk: the walk's own limits say
             # nothing about them, only whether that read was cut or a row did not come back.
             missing = not {row.graph_id for row in result.rows}.issuperset(seeds.standing)
-            full = seeds.standing_cut or (missing and "rows" in result.limits)
             standing = replace(standing, limits=(), cause=None).ended_by(
-                "standing_limit" if full else "standing_unread" if missing else None,
+                "standing_limit" if seeds.standing_cut else None,
+                *(("standing_unread", result.cause) if missing else (
+                    cause for cause in (SETTLED_UNREAD, DEEDS_UNREAD, LINKS_UNREAD)
+                    if cause in (result.cause or ""))),
                 *edge_causes(standing.rows))
         situations = claims.of_share("situations")
         if situations.status == "unavailable" and result.status != "unavailable":

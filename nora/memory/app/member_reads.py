@@ -68,7 +68,7 @@ class Walk:
     def take(self, result: GraphReadResult[T]) -> tuple[T, ...]:
         if result.status == "unavailable" and not result.rows_withheld:
             raise Unsettled
-        if result.status != "ok":
+        if not result.whole:
             self.complete = False
         return result.values
 

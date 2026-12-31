@@ -268,21 +268,20 @@ class GraphReadTools:
                     reading, concerns, time, budget, consume_request_snapshot=True, held=held,
                 ) as read:
                     exact, count, scan_complete, missing = await exact_matches(read, anchors, 21)
-                    scan_complete = scan_complete and not read.left_out
                     selected = exact[: bounds.rows]
                     rows = await load_selected(
                         read, {row.graph_id: 0 for row in selected}, frozenset(),
                         fan_out=bounds.fan_out,
                     )
-            output_complete = scan_complete and count <= bounds.rows
+            output_complete = scan_complete and not read.left_out and count <= bounds.rows
             result = RetrievalResult(
                 "unavailable" if missing and not rows else "ok", bounds, rows,
-                cause="aggregate_input_revoked" if missing else read.left_out,
+                cause="aggregate_input_revoked" if missing else None,
                 match_count=count if output_complete else None,
                 match_count_at_least=None if output_complete else count,
                 coverage="complete" if output_complete else "partial",
-            ).ended_by("rows" if count > bounds.rows else None,
-                       None if scan_complete or read.left_out else "exact_scan_unfinished")
+            ).ended_by("rows" if count > bounds.rows else None, read.left_out,
+                       None if scan_complete else "exact_scan_unfinished")
         except (RetrievalUnavailableError, sa.exc.SQLAlchemyError, OSError) as exc:
             cause = str(exc) if isinstance(exc, RetrievalUnavailableError) else "statement_failed"
             if cause == "snapshot_unavailable":
@@ -305,6 +304,7 @@ class GraphReadTools:
         payload: dict[str, object] = {
             "status": result.status,
             "limit": ", ".join(result.limits) or None,
+            "cause": result.cause,
             "coverage": result.coverage,
             "match_count": result.match_count,
             "match_count_at_least": result.match_count_at_least,
@@ -321,7 +321,7 @@ class GraphReadTools:
             reading, concerns, time, GraphReadBudget(1, 16, 8, 8, 1, 12), held=held,
         ) as read:
             result = await read.entity_keys((("identity", identity),))
-        if result.status != "ok":
+        if not result.whole:
             raise RetrievalUnavailableError(result.cause or "identity_pointer_bound")
         return result.values[0].graph_id if result.values else None
 

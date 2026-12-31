@@ -146,8 +146,10 @@ class _Asked:
         """The rows of a read, and among the causes why they are not all it was to read."""
         if found.status == "unavailable":
             self.missed()
+        elif found.cause:
+            self.causes[found.cause] = None
         # That a search for the nearest finds more than it brings is no lack.
-        elif found.stop and found.stop.operation not in ("lexical", "vector"):
+        if found.stop and found.stop.operation not in ("lexical", "vector"):
             self.causes[found.stop.cause] = None
         return found.values
 
