@@ -26,7 +26,7 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
 | part | can | cannot |
 |---|---|---|
 | **public door** | seal, add a candidate, ask for a connection, read the record | open or read a sealed row, change or remove one, put one in use, say whose account a service has, record what became of what it asked |
-| **main process** | seal and add a candidate the operator gives at the private door, open, put a candidate in use, remove, lock anew under another master key | rewrite a sealed value, change or remove a line of the record |
+| **main process** | open, seal and add a candidate, put a candidate in use, remove, lock anew under another master key | change a sealed value where it stands, change or remove a line of the record |
 | **a bridge or another process** | be handed its own value by the main process | reach any of the tables |
 | **a copy of the database** | show which services there are, who changed what, and how long each value is | open a value |
 | **a copy of the database and the master key of its time** | open every value in it | |
@@ -43,9 +43,18 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
 - **The door asks and records no end.** It keeps the operations on people itself, so it may write in that journal. One on a
   connection it can only add as asked, by a function with that one right, and the database refuses it every other change
   there. No other process may write in the journal at all. The main process takes from the row what is wanted, and whose account it is from the service alone.
+- **The main process is trusted with every credential.** It opens them all, and by adding one, putting it in use and removing
+  the other it can also put a value of its own in the place of any. Its rights do not prevent that: they only make what
+  is added a candidate first and leave a line for each step. It adds one because it serves the private door, where the
+  operator gives it. That stays inside the same boundary: whoever holds the main process already has every value and
+  decides which one each process is handed.
+- **Nobody else writes in the operator's name.** What the operator asks at the private door is carried out on the
+  strength of the name in its row, and the public door and the bridges may write in some of the same tables. The
+  database refuses every login but the main process's and the owner's a row that names the operator, and any change
+  to one.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
 - **That a chat platform keeps its account** is too: it compares what the platform answered before it puts a candidate in use.
-  The door can add a candidate for any service, and so can the main process.
+  The door can add a candidate for any service.
 - **The file of the master key** is refused where its group or others may touch it. Whoever is that user, or root, on
   the host reads it.
 
@@ -60,7 +69,7 @@ A value given under the old half after the third step would never open once the 
 
 ## What it does not hold off
 
-- **A false line in the record.** The door and the main process each say for whom they act. The database adds the
+- **A false line in the record.** The door and the main process each say for whom they act, though the door never for the operator. The database adds the
   time and its own user, which neither can write, so a line shows which of the two wrote it.
 - **An old row put back whole** by the tables' owner or a superuser. It is bound to its version and opens again.
 - **A blocked place.** One candidate waits at a time, so a door that is taken over can fill the place until the main process

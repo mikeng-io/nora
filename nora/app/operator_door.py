@@ -15,7 +15,6 @@ from nora.app.connection_operations import connection_operations_route
 from nora.app.connections_api import Connections, connections_route, door_connections
 from nora.app.feature_api import feature_operations_route
 from nora.app.operator_caller import OPERATOR_ALONE, operator_holds
-from nora.app.operator_plan import operator_admission
 from nora.app.prices_api import DoorPrices, price_operations_route, prices_route
 from nora.app.settings_api import DoorSettings, settings_routes
 from nora.app.settings_operations_api import setting_operations_route
@@ -81,9 +80,8 @@ def operator_parts(
         setup=Setup.from_config(
             cfg, policy, health, SqlSetupReads(engine), features=features, names=names),
         lessons=lessons, units=policy.named_units,
-        corrections=LessonCorrections(
-            lessons=lessons, admission=operator_admission(engine, policy),
-            units=policy.named_units))
+        corrections=memory.wire.lesson_corrections(
+            engine, policy, access, timezone=cfg.cognition.timezone))
 
 
 def operator_routes(parts: OperatorParts) -> tuple[CollectionRoute[Any], ...]:

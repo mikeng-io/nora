@@ -17,7 +17,11 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 import tomlkit
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.trace import SpanKind
 
+from nora.access import IdentityAccess
 from nora.app.api import (
     build_private_door,
     build_public_door,
@@ -50,8 +54,10 @@ from nora.infra.sql.connections import ConnectionDesk
 from nora.infra.sql.credentials import CredentialCustody
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.setting_requests import SqlSettingRequests
+from nora.obs import tracing
 from nora.obs.metrics import Metrics
 from nora.obs.tracing import root_span
+from nora.persons import Persons
 from nora.platform.registry import AdapterRegistry
 from nora.testing import FakeRecordStore
 from nora.web.v1.services import Services, issue_service_credential
@@ -145,9 +151,18 @@ def _write_custody(path: Path, key_file: Path, public_key: str) -> None:
 
 
 @pytest.fixture
+def server_spans(exported_spans: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """`exported_spans`, with those that the doors open for each request they serve."""
+    provider = TracerProvider(sampler=tracing.build_sampler())
+    provider.add_span_processor(SimpleSpanProcessor(exported_spans))
+    monkeypatch.setattr(tracing.trace, "get_tracer_provider", lambda: provider)
+    return exported_spans
+
+
+@pytest.fixture
 async def nora(
-    clean_pg_url: str, aiohttp_client: Any, tmp_path: Path, example_config_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
+    server_spans: Any, clean_pg_url: str, aiohttp_client: Any, tmp_path: Path,
+    example_config_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> AsyncIterator[Nora]:
     monkeypatch.setenv("GENERATED_KEY", "generated")
     path, key_file = example_config_path, tmp_path / "master"
@@ -163,7 +178,8 @@ async def nora(
     with own_logins(clean_pg_url) as logins:
         main, door = (create_sql_engine(logins[name]) for name in ("main", "door"))
         parts: Any = operator_parts(
-            cfg, main, policy=world.policy, access=SimpleNamespace(person=world.bindings.person))
+            cfg, main, policy=world.policy, access=IdentityAccess.for_files(
+                Persons({}, {}), world.policy))
         known = tuple(replace(one, connects=one.id in ("telegram", "tavily"), part=None)
                       for one in parts.connections.services(None))
         parts = replace(parts, connections=replace(
@@ -289,7 +305,7 @@ async def test_prices_and_features_are_changed_and_taken_back_by_the_operator(
 
 
 async def test_a_credential_is_sealed_at_the_private_door_and_its_value_is_nowhere_else(
-    nora: Nora, caplog: pytest.LogCaptureFixture, exported_spans: Any,
+    nora: Nora, caplog: pytest.LogCaptureFixture, server_spans: Any,
 ) -> None:
     marker, answers = "log-marker-73be", []
     caplog.set_level(logging.DEBUG, logger="sqlalchemy")
@@ -322,9 +338,13 @@ async def test_a_credential_is_sealed_at_the_private_door_and_its_value_is_nowhe
         "SELECT tablename FROM pg_tables WHERE schemaname = 'public'")]
     rows = "\n".join([str(row[0]) for table in tables
                       for row in await nora.sql(f'SELECT t::text FROM "{table}" t')])  # noqa: S608
+    finished = server_spans.get_finished_spans()
+    assert len([span for span in finished if span.kind is SpanKind.SERVER
+                and OPERATIONS in str(dict(span.attributes))
+                and "POST" in str(dict(span.attributes))]) == 3  # each that carried a value
     spans = "\n".join(f"{span.name} {dict(span.attributes)} {span.status.description} "
                       f"{[(event.name, dict(event.attributes)) for event in span.events]}"
-                      for span in exported_spans.get_finished_spans())
+                      for span in finished)
     logs = "\n".join([caplog.text, *(repr(vars(record)) for record in caplog.records)])
     # Each place holds something of what went on, so an empty one hides nothing.
     for name, place, sign in (("answers", repr(answers), "tavily"),

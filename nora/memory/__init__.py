@@ -106,6 +106,8 @@ from nora.memory.domain.intention_operations import (
 )
 from nora.memory.domain.lessons import HeldLesson as HeldLesson
 from nora.memory.domain.lessons import Lessons as Lessons
+from nora.memory.domain.lessons import lesson_revision as lesson_revision
+from nora.memory.domain.lessons import retirement_id as retirement_id
 from nora.memory.domain.member_scope import MemberScope as MemberScope
 from nora.memory.domain.member_scope import room_refs as room_refs
 from nora.memory.domain.operations import ClaimActing as ClaimActing
@@ -246,10 +248,8 @@ def __getattr__(name: str) -> Any:
         return getattr(import_module(".adapters.intake_api", __name__), name)
     if name in ("lessons_route", "correction_operations_route"):
         return getattr(import_module(".adapters.lessons_api", __name__), name)
-    if name in ("LessonCorrections", "retire_lesson"):
+    if name == "LessonCorrections":
         return getattr(import_module(".app.corrections", __name__), name)
-    if name == "AdmissionService":
-        return getattr(import_module(".app.admission", __name__), name)
     if name == "SubjectClaimsRead":
         return getattr(import_module(".app.subject_claims", __name__), name)
     raise AttributeError(name)

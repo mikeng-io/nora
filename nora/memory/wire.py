@@ -37,12 +37,14 @@ from nora.memory.adapters.graph_state import entity_anchor_aliases as entity_anc
 from nora.memory.adapters.graph_state import unit_edges as unit_edges
 from nora.memory.adapters.graph_store import SqlCognitiveGraph
 from nora.memory.adapters.learned_skills import SqlLearnedSkills
+from nora.memory.adapters.lesson_corrections import SqlLessonRetiring
 from nora.memory.adapters.lessons import SqlLessons as SqlLessons
 from nora.memory.adapters.matters import SqlMattersToJoin as SqlMattersToJoin
 from nora.memory.adapters.matters import hang as hang
 from nora.memory.adapters.matters import unhang as unhang
 from nora.memory.adapters.memory_intake import (
     SqlMemoryIntake,
+    SqlOperationRecords,
 )
 from nora.memory.adapters.memory_intake import (
     raise_dispute_dependency as raise_dispute_dependency,
@@ -110,6 +112,7 @@ from nora.memory.app.admission import AdmissionService
 from nora.memory.app.admission_identity import AdmissionIdentity
 from nora.memory.app.asked_about import AskedAboutRows
 from nora.memory.app.condition_matcher import DeliveryAudiences
+from nora.memory.app.corrections import LessonCorrections
 from nora.memory.app.delivery_arbitration import DeliveryArbitration
 from nora.memory.app.events import IntentionEvents, PlaceNames
 from nora.memory.app.graph_clock import GraphClock
@@ -304,6 +307,18 @@ def memory_intake(
         engine, item_registration, SqlCognitiveGraph(engine),
         support=claim_support(engine, timezone=timezone),
     )
+
+
+def lesson_corrections(
+    engine: AsyncEngine, policy: Policy, access: IdentityAccess, *, timezone: str = ZONE,
+) -> LessonCorrections:
+    """The operator's corrections of what was learned in the units that are on."""
+    rows = SqlAdmissionRows(engine, AdmissionIdentity(None, policy, access=access))
+    writes = SqlGraphWriteEngine(
+        engine, SqlCognitiveGraph(engine), support=claim_support(engine, timezone=timezone))
+    return LessonCorrections(
+        store=SqlOperationRecords(engine),
+        retiring=SqlLessonRetiring(engine, rows, writes), units=policy.named_units)
 
 
 def thread_stops(engine: AsyncEngine, registration: SqlItemRegistration) -> SqlThreadStops:

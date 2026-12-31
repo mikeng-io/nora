@@ -7,11 +7,12 @@ from collections.abc import Sequence
 from uuid import uuid4
 
 import nora.memory as memory
-from nora.app.operator_plan import operator_admission
+from nora.access import IdentityAccess
 from nora.domain.doctrine_check import Tension
 from nora.domain.prompt import one_line
 from nora.infra.sql.engine import create_readonly_sql_engine, create_sql_engine
-from nora.memory import HeldLesson, Refusal, Unavailable
+from nora.memory import HeldLesson
+from nora.persons import Persons
 from nora.policy import Policy
 
 
@@ -67,15 +68,19 @@ async def retire_lesson(
         if not apply:
             print(f"Would retire {graph_id} in {lesson.unit}; nothing written.")
             return 0
-        outcome = await memory.retire_lesson(
-            operator_admission(engine, policy), lesson, operation=uuid4())
+        operation = uuid4()
+        done = await memory.wire.lesson_corrections(
+            engine, policy, IdentityAccess.for_files(Persons({}, {}), policy),
+        ).correct(operation, unit=lesson.unit, subject=lesson.id,
+                  revision=memory.lesson_revision(lesson))
     finally:
         await engine.dispose()
-    if isinstance(outcome, Refusal):
-        raise GraphLessonError(f"graph lesson retirement refused: {outcome.reason}")
-    if isinstance(outcome, Unavailable):
-        raise GraphLessonError("graph lesson retirement unavailable")
-    print(json.dumps({"status": "ok", "id": outcome.id, "base": graph_id, "why": why}))
+    if done.payload is None:
+        raise GraphLessonError(f"graph lesson retirement {done.outcome.value}")
+    if done.payload.reason is not None:
+        raise GraphLessonError(f"graph lesson retirement refused: {done.payload.reason}")
+    print(json.dumps({"status": "ok", "id": memory.retirement_id(operation), "base": graph_id,
+                      "why": why}))
     return 0
 
 

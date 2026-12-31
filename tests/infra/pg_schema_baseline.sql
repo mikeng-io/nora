@@ -65,6 +65,7 @@ $$;
 $$;
 $$;
 $$;
+$$;
 $_$;
 $_$;
 $_$;
@@ -1316,7 +1317,11 @@ AND NOT nora_graph_revoked(p_unit, p_id, p_source, p_image->>'id')
 AND NOT nora_graph_revoked(s.unit, place.graph_id)
 AND NOT nora_media_revoked(p_unit, image->>'sha256');
 AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(current_user, 'nora_credential_opener', 'MEMBER')
 AND NOT pg_catalog.pg_has_role(current_user, (
+AND NOT pg_catalog.pg_has_role(current_user, (
+AND NOT pg_catalog.pg_has_role(session_user, 'nora_credential_opener', 'MEMBER')
+AND NOT pg_catalog.pg_has_role(session_user, current_user, 'MEMBER') THEN
 AND OLD.status IS NOT NULL
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_daybook') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR a.rooms ? touch.room)))
 AND b.created_at <= p_at AND b.status <> 'abandoned' AND ((p_family IS NULL OR p_family = 'rollup_response') AND EXISTS (SELECT FROM touches touch WHERE (touch.ts IS NULL OR (a.valid_from_ms <= touch.ts AND touch.ts <= a.valid_to_ms)) AND (touch.room IS NULL OR concat(a.platform, ':', a.conversation_id) = touch.room)))
@@ -1435,6 +1440,7 @@ AS $$
 AS $$
 AS $$
 AS $$
+AS $$
 AS $_$
 AS $_$
 AS $_$
@@ -1444,6 +1450,7 @@ AS $_$
 AS $_$
 AS $_$
 AS $_$
+BEGIN
 BEGIN
 BEGIN
 BEGIN
@@ -1845,10 +1852,11 @@ CONSTRAINT ck_media_item_graph_state CHECK ((state = ANY (ARRAY['live'::text, 't
 CONSTRAINT ck_media_item_visual CHECK ((split_part(media_type, '/'::text, 1) = ANY (ARRAY['image'::text, 'video'::text])))
 CONSTRAINT ck_memory_operation_digest CHECK ((digest ~ '^[0-9a-f]{64}$'::text)),
 CONSTRAINT ck_memory_operation_ids CHECK (((length(actor) > 0) AND (length(unit) > 0) AND (length(subject) > 0))),
-CONSTRAINT ck_memory_operation_kind CHECK ((kind = ANY (ARRAY['dispute'::text, 'forget'::text, 'stop'::text]))),
+CONSTRAINT ck_memory_operation_kind CHECK ((kind = ANY (ARRAY['dispute'::text, 'forget'::text, 'stop'::text, 'correction'::text]))),
 CONSTRAINT ck_memory_operation_outcome CHECK ((outcome = ANY (ARRAY['complete'::text, 'rejected'::text]))),
 CONSTRAINT ck_memory_operation_outcome_reason CHECK ((((outcome = 'complete'::text) AND (reason IS NULL)) OR ((outcome = 'rejected'::text) AND (reason IS NOT NULL)))),
-CONSTRAINT ck_memory_operation_reason CHECK (((reason IS NULL) OR ((kind <> 'stop'::text) AND (reason = 'no_such_claim'::text)) OR ((kind = 'stop'::text) AND (reason = ANY (ARRAY['no_such_thread'::text, 'already_ended'::text, 'owed_to_someone_else'::text, 'owed_to_no_one_person'::text, 'being_delivered'::text])))))
+CONSTRAINT ck_memory_operation_reason CHECK (((reason IS NULL) OR ((kind = ANY (ARRAY['dispute'::text, 'forget'::text])) AND (reason = 'no_such_claim'::text)) OR ((kind = 'stop'::text) AND (reason = ANY (ARRAY['no_such_thread'::text, 'already_ended'::text, 'owed_to_someone_else'::text, 'owed_to_no_one_person'::text, 'being_delivered'::text]))) OR ((kind = 'correction'::text) AND (reason = ANY (ARRAY['no_such_lesson'::text, 'stale_revision'::text]))))),
+CONSTRAINT ck_memory_operation_revision CHECK (((revision IS NOT NULL) = (NOT (reason IS DISTINCT FROM 'stale_revision'::text))))
 CONSTRAINT ck_message_delete_graph_basis CHECK ((basis = 'observed'::text)),
 CONSTRAINT ck_message_delete_graph_confidence CHECK (((confidence IS NULL) OR (confidence = ANY (ARRAY['low'::text, 'medium'::text, 'high'::text])))),
 CONSTRAINT ck_message_delete_graph_exposure CHECK ((exposure = ANY (ARRAY['external'::text, 'location'::text, 'internal'::text, 'operator'::text]))),
@@ -2285,6 +2293,7 @@ CREATE FUNCTION public.nora_media_reading_of(p_object jsonb) RETURNS jsonb
 CREATE FUNCTION public.nora_media_reading_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_media_revocation_search_sync() RETURNS trigger
 CREATE FUNCTION public.nora_media_revoked(p_unit text, p_sha text) RETURNS boolean
+CREATE FUNCTION public.nora_operator_is_mains() RETURNS trigger
 CREATE FUNCTION public.nora_refuse_act_mutation() RETURNS trigger
 CREATE FUNCTION public.nora_rollup_input_revoked() RETURNS trigger
 CREATE FUNCTION public.nora_row_history() RETURNS trigger
@@ -2907,6 +2916,11 @@ CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.unit_place FO
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.video_readings FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_row_history_truncate BEFORE TRUNCATE ON public.watch_result FOR EACH STATEMENT EXECUTE FUNCTION public.nora_row_history_refuse_truncate();
 CREATE TRIGGER nora_source_health_stretch AFTER INSERT ON public.source_health FOR EACH ROW WHEN ((current_setting('nora.row_history'::text, true) IS DISTINCT FROM 'off'::text)) EXECUTE FUNCTION public.nora_source_health_stretch();
+CREATE TRIGGER operator_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.credential_event FOR EACH ROW EXECUTE FUNCTION public.nora_operator_is_mains('process');
+CREATE TRIGGER operator_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.feature_change FOR EACH ROW EXECUTE FUNCTION public.nora_operator_is_mains('person_id');
+CREATE TRIGGER operator_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.managed_operation FOR EACH ROW EXECUTE FUNCTION public.nora_operator_is_mains('actor');
+CREATE TRIGGER operator_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.memory_operation FOR EACH ROW EXECUTE FUNCTION public.nora_operator_is_mains('actor');
+CREATE TRIGGER operator_is_mains BEFORE INSERT OR DELETE OR UPDATE ON public.setting_request FOR EACH ROW EXECUTE FUNCTION public.nora_operator_is_mains('person_id');
 CREATE TRIGGER rollup_input_forgotten AFTER INSERT OR UPDATE OF state, targets ON public.forget_request FOR EACH ROW WHEN ((new.state = 'live'::text)) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_message_hidden AFTER UPDATE OF hidden_at, state ON public.messages FOR EACH ROW WHEN ((((new.hidden_at IS NOT NULL) AND (old.hidden_at IS DISTINCT FROM new.hidden_at)) OR ((new.state = 'hidden'::text) AND (old.state IS DISTINCT FROM new.state)))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
 CREATE TRIGGER rollup_message_hidden_on_insert AFTER INSERT ON public.messages FOR EACH ROW WHEN (((new.hidden_at IS NOT NULL) OR (new.state = 'hidden'::text))) EXECUTE FUNCTION public.nora_rollup_input_revoked();
@@ -3050,10 +3064,13 @@ END
 END
 END
 END
+END
 END $$;
 END $$;
 END $$;
 END AS parent_kind,
+END IF;
+END IF;
 END IF;
 END IF;
 END IF;
@@ -3221,6 +3238,7 @@ FROM unnest(fields) WITH ORDINALITY AS f(field, ord)
 FROM unnest(words) word)
 FULL JOIN (SELECT * FROM new_rows LIMIT 10000) n USING (unit, id)
 IF ((TG_OP <> 'DELETE' AND NEW.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect'))
+IF ((TG_OP <> 'DELETE' AND pg_catalog.to_jsonb(NEW) ->> TG_ARGV[0] = 'operator:host')
 IF (NEW.id, NEW.kind, NEW.cause, NEW.actor, NEW.service_instance_id, NEW.unit_id, NEW.room_id,
 IF (SELECT count(*) = 1 AND min(near.outcome) = p_outcome FROM (
 IF (old_id, OLD.unit) IS DISTINCT FROM (new_id, new_unit) THEN
@@ -3304,6 +3322,7 @@ IF p_keys IS NULL THEN
 IF p_kind IS NULL OR p_kind NOT IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect') THEN
 IF p_native_message IS NOT NULL THEN
 IF p_outcome = newest.outcome AND p_at - newest.until_ms <= 300000 THEN
+IF p_person = 'operator:host'
 IF p_source = 'activity_event' AND image->>'event' <> 'milestone' THEN
 IF p_source = 'nora_act_outcome' THEN image := nora_document_image(p_unit, p_id); ELSIF p_source IN ('presence_stays', 'presence_trips', 'rollup_colocation', 'rollup_outing') THEN
 IF p_source IS DISTINCT FROM 'graph_exchange' THEN
@@ -3394,6 +3413,7 @@ JOIN messages r ON (r.platform, r.conversation_id, r.quoted_ts) =
 JOIN public.managed_account account ON ((((account.account_id)::text = (said.snapshot ->> 'account_id'::text)) AND (account.person_id = (said.snapshot ->> 'person_id'::text)) AND (account.state = 'bound'::text))))
 JOIN public.managed_identifier held ON ((held.account_id = account.account_id)))
 JOIN public.resource r ON ((r.kind = 'instance'::text)))
+LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
 LANGUAGE plpgsql
@@ -3592,6 +3612,7 @@ ON CONFLICT DO NOTHING;
 ON CONFLICT DO NOTHING;
 OR (NEW.status, NEW.status_code, NEW.error_type, NEW.ended_at, NEW.duration_ms)
 OR (TG_OP <> 'INSERT' AND OLD.kind IN ('give_credential', 'accept_account', 'leave_connecting', 'pause_connection', 'resume_connection', 'disconnect')))
+OR (TG_OP <> 'INSERT' AND pg_catalog.to_jsonb(OLD) ->> TG_ARGV[0] = 'operator:host'))
 OR (p_state = 'retired' AND p_part = 'situation'))
 OR EXISTS (SELECT FROM edge e
 OR EXISTS (SELECT FROM forget_request
@@ -3661,7 +3682,9 @@ PERFORM set_config('nora.row_history', 'off', true);
 PERFORM set_config('nora.row_history', coalesce(history_setting, ''), true);
 RAISE EXCEPTION 'another login wrote this'
 RAISE EXCEPTION 'another login wrote this'
+RAISE EXCEPTION 'the main process alone asks for the operator'
 RAISE EXCEPTION 'the main process alone records what became of a connection'
+RAISE EXCEPTION 'the main process alone writes what the operator did'
 RAISE EXCEPTION 'this entry has no %', TG_TABLE_NAME
 RAISE EXCEPTION 'this kind is not asked of a connection'
 RAISE EXCEPTION 'this run is of another login'
@@ -3671,6 +3694,7 @@ RAISE EXCEPTION USING
 RAISE EXCEPTION USING
 RAISE EXCEPTION USING MESSAGE = 'TRUNCATE ' || TG_TABLE_NAME
 RAISE EXCEPTION USING MESSAGE = TG_TABLE_NAME || ' is append-only',
+RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
 RETURN FOUND;
 RETURN NEW;
@@ -3840,6 +3864,7 @@ SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 SELECT pg_get_userbyid(relowner) FROM pg_catalog.pg_class WHERE oid = TG_RELID);
 SELECT place.label FROM presence_derived_places place
 SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
+SELECT relowner FROM pg_catalog.pg_class WHERE oid = TG_RELID), 'MEMBER') THEN
 SELECT rpad(lpad(to_hex(floor(extract(epoch FROM greatest(moment, 'epoch')) * 1000)::bigint),
 SELECT run[2] WHERE run[1] IS NULL
 SELECT s.outcome, s.until_ms FROM source_health_stretch s
@@ -4003,6 +4028,8 @@ UPDATE registry SET table_name = candidates[1]
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE row_history SET superseded_at = at, superseded_by = version_id
 UPDATE source_health_stretch SET until_ms = p_at WHERE id = newest.id;
+USING ERRCODE = 'insufficient_privilege';
+USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'insufficient_privilege';
 USING ERRCODE = 'integrity_constraint_violation';
@@ -6363,6 +6390,7 @@ revision bigint,
 revision integer DEFAULT 1 NOT NULL,
 revision integer NOT NULL,
 revision integer,
+revision text,
 revision_id text,
 revision_scope text,
 revision_scope text,

@@ -90,7 +90,8 @@ class FeatureItem(BaseModel):
 
     id: FeatureName
     on: bool
-    changed_by: PersonRef | None = Field(description="Null while it was never switched.")
+    changed_by: PersonRef | None = Field(
+        description="Null where it was done at the host, and while it was never switched.")
     changed_at: datetime | None
 
 

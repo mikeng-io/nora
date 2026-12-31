@@ -78,21 +78,16 @@ class Written:
                                   **({"back": "yes"} if back else {})})
 
 
-def operator_admission(engine: AsyncEngine, policy: Policy) -> memory.AdmissionService:
-    """The admission of what the operator changes, who is held to no doctrine and speaks nowhere."""
-    admission: memory.AdmissionService = memory.wire.admission(
-        engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
-        content_checks=False,
-        room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
-    return admission
-
-
 async def write_change(
     engine: AsyncEngine, policy: Policy, unit: str, change: Proposal, shown: Iterable[str],
 ) -> tuple[str | None, str]:
     """Admit one change as the operator's: the id of the new row when it was, and what became of
     it."""
-    [outcome] = (await operator_admission(engine, policy).admit(
+    admission = memory.wire.admission(
+        engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
+        content_checks=False,
+        room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
+    [outcome] = (await admission.admit(
         (change,), operator_pass(unit, uuid4()), shown)).outcomes
     if isinstance(outcome, Refusal):
         return None, f"refused: {outcome.reason}"

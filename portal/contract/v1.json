@@ -1547,7 +1547,7 @@
         "type": "null"
        }
       ],
-      "description": "Null where the host's file holds it."
+      "description": "Null where the operator gave it at the host or the host's file holds it."
      },
      "since": {
       "anyOf": [
@@ -2625,7 +2625,7 @@
         "type": "null"
        }
       ],
-      "description": "Null while it was never switched."
+      "description": "Null where it was done at the host, and while it was never switched."
      },
      "id": {
       "const": "gallery",

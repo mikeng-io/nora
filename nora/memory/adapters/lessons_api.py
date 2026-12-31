@@ -5,9 +5,9 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Callable, Collection
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
-from typing import Annotated, Any, Literal
-from uuid import UUID
+from typing import Annotated, Any, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,7 +17,6 @@ from nora.domain.api import (
     ContractName,
     InvalidCursorError,
     OperationAnswer,
-    OperationOutcome,
     OperationRequest,
     Page,
     Read,
@@ -28,23 +27,24 @@ from nora.domain.api import (
     decode_cursor,
     encode_cursor,
 )
+from nora.domain.managed import OPERATOR_ACTOR
 from nora.domain.values import now_utc
 from nora.memory.adapters.api import ClaimListParams
 from nora.memory.adapters.intake_api import _ClaimOperation
 from nora.memory.app.corrections import LessonCorrections
 from nora.memory.domain.lessons import (
-    CorrectionRefusal,
     HeldLesson,
     Lessons,
     LessonState,
     lesson_revision,
 )
+from nora.memory.domain.operations import CorrectionRefusal, MemoryOperationRecord
 from nora.memory.domain.skill_admission import skill_content
 from nora.web.v1 import CollectionRoute, OperationKindSpec, OperationRoute
 
 log = logging.getLogger("nora.memory.lessons_api")
 
-_LESSONS, _CORRECTIONS = "graph.lessons", "intake.corrections"
+_LESSONS = "graph.lessons"
 _SCOPE = Scope(kind=ScopeKind.INSTALLATION)
 _OPERATOR = frozenset({CallerKind.OPERATOR})
 
@@ -106,10 +106,17 @@ class CorrectionItem(BaseModel):
     outcome: Literal["complete", "rejected"]
     reason: CorrectionRefusal | None = Field(
         default=None, description="Why nothing was retired. `no_such_lesson`: none of this id "
-        "holds in the unit now. `stale_revision`: it changed since it was read.")
+        "held in the unit. `stale_revision`: it had changed since it was read.")
     revision: str | None = Field(
-        default=None, description="With `stale_revision`, the one now.")
-    recorded_at: datetime | None = Field(default=None, description="Null where it was refused.")
+        default=None, description="With `stale_revision`, the one there was when it was refused.")
+    recorded_at: datetime
+
+
+def _correction(record: MemoryOperationRecord | None) -> CorrectionItem | None:
+    return None if record is None else CorrectionItem.model_validate({
+        "id": str(record.id), "kind": record.kind, "unit": record.unit,
+        "subject": record.subject, "outcome": record.outcome, "reason": record.reason,
+        "revision": record.revision, "recorded_at": record.recorded_at})
 
 
 def _item(held: HeldLesson) -> LessonItem:
@@ -187,29 +194,17 @@ def correction_operations_route(corrections: LessonCorrections) -> OperationRout
         body = request.payload
         if not isinstance(body, CorrectionOperation):
             raise TypeError("unexpected correction payload")
-        done = await corrections.correct(
+        answer = await corrections.correct(
             body.id, unit=body.unit, subject=body.subject, revision=body.revision)
-        told = done.outcome in (OperationOutcome.COMPLETE, OperationOutcome.REJECTED)
-        return OperationAnswer(
-            outcome=done.outcome, observed_at=datetime.now(UTC), source=_CORRECTIONS,
-            scope=_SCOPE, complete=told, failed_sources=() if told else (_CORRECTIONS,),
-            payload=None if not told else CorrectionItem.model_validate({
-                "id": str(body.id), "kind": body.kind, "unit": body.unit,
-                "subject": body.subject, "outcome": done.outcome.value, "reason": done.reason,
-                "revision": done.revision, "recorded_at": done.recorded_at}))
+        told: OperationAnswer[CorrectionItem] = replace(
+            cast("Any", answer), payload=_correction(answer.payload), scope=_SCOPE)
+        return told
 
-    async def _get(request: ReadRequest) -> Read[Any]:
-        try:
-            asked = UUID(request.item_id or "")
-        except ValueError:  # another kind's id on the shared path
-            asked = None
-        done = None if asked is None else await corrections.recorded(asked)
-        return Read(
-            outcome=ReadOutcome.NOTHING_FOUND if done is None else ReadOutcome.OK,
-            payload=None if done is None else CorrectionItem(
-                id=str(asked), kind="correction", unit=done.unit, subject=done.subject,
-                outcome="complete", recorded_at=done.recorded_at),
-            observed_at=datetime.now(UTC), source=_CORRECTIONS, scope=_SCOPE)
+    async def _get(request: ReadRequest) -> Read[CorrectionItem]:
+        read = await corrections.get_operation(OPERATOR_ACTOR, operation_id=request.item_id or "")
+        told: Read[CorrectionItem] = replace(
+            cast("Any", read), payload=_correction(read.payload), scope=_SCOPE)
+        return told
 
     return OperationRoute(
         contract=ContractName.INTAKE, stable_name="correction_operations", callers=_OPERATOR,

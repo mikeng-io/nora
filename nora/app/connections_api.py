@@ -83,7 +83,8 @@ class CredentialInUse(BaseModel):
 
     since: datetime | None = Field(
         description="Since when it is in use. Null where the host's file holds it.")
-    by: PersonRef | None = Field(description="Null where the host's file holds it.")
+    by: PersonRef | None = Field(
+        description="Null where the operator gave it at the host or the host's file holds it.")
 
 
 class OutsideConnection(BaseModel):

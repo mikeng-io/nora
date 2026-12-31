@@ -12,7 +12,6 @@ from typing import Any, Literal, Protocol
 from uuid import UUID
 
 LessonState = Literal["live", "retired"]
-CorrectionRefusal = Literal["no_such_lesson", "stale_revision", "operation_conflict"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -38,17 +37,8 @@ def lesson_revision(one: HeldLesson) -> str:
     return hashlib.sha256(json.dumps(told, sort_keys=True).encode()).hexdigest()[:32]
 
 
-@dataclass(frozen=True, slots=True)
-class Retirement:
-    """That the operator retired `subject`, recorded in the graph by the operation that did."""
-
-    unit: str
-    subject: str
-    recorded_at: datetime
-
-
 class Lessons(Protocol):
-    """Each raises when the graph cannot be read."""
+    """It raises when the graph cannot be read."""
 
     async def lessons(
         self, units: Collection[str], *, state: LessonState | None = None, id_: str | None = None,
@@ -58,12 +48,7 @@ class Lessons(Protocol):
         both the live and the retired."""
         ...
 
-    async def retirement(self, operation: UUID) -> Retirement | None:
-        """What the operator's `operation` retired; None where it retired nothing."""
-        ...
-
 
 def retirement_id(operation: UUID) -> str:
-    """The id of the row by which `operation` retires a lesson. The row is the operation's record
-    too, so there is never one without the other."""
+    """The id of the row by which the operator's `operation` retires a lesson."""
     return f"claim:{operation.hex}"

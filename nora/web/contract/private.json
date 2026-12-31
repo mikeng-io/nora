@@ -401,22 +401,13 @@
        }
       ],
       "default": null,
-      "description": "Why nothing was retired. `no_such_lesson`: none of this id holds in the unit now. `stale_revision`: it changed since it was read.",
+      "description": "Why nothing was retired. `no_such_lesson`: none of this id held in the unit. `stale_revision`: it had changed since it was read.",
       "title": "Reason"
      },
      "recorded_at": {
-      "anyOf": [
-       {
-        "format": "date-time",
-        "type": "string"
-       },
-       {
-        "type": "null"
-       }
-      ],
-      "default": null,
-      "description": "Null where it was refused.",
-      "title": "Recorded At"
+      "format": "date-time",
+      "title": "Recorded At",
+      "type": "string"
      },
      "revision": {
       "anyOf": [
@@ -428,7 +419,7 @@
        }
       ],
       "default": null,
-      "description": "With `stale_revision`, the one now.",
+      "description": "With `stale_revision`, the one there was when it was refused.",
       "title": "Revision"
      },
      "subject": {
@@ -445,7 +436,8 @@
      "kind",
      "unit",
      "subject",
-     "outcome"
+     "outcome",
+     "recorded_at"
     ],
     "title": "CorrectionItem",
     "type": "object"
@@ -489,7 +481,7 @@
         "type": "null"
        }
       ],
-      "description": "Null where the host's file holds it."
+      "description": "Null where the operator gave it at the host or the host's file holds it."
      },
      "since": {
       "anyOf": [
@@ -624,7 +616,7 @@
         "type": "null"
        }
       ],
-      "description": "Null while it was never switched."
+      "description": "Null where it was done at the host, and while it was never switched."
      },
      "id": {
       "const": "gallery",
