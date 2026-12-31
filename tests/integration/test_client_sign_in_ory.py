@@ -31,7 +31,8 @@ from yarl import URL
 from nora.access import IdentityAccess
 from nora.app.api import build_public_door, public_operations, public_routes
 from nora.clients import run_get, run_login, run_logout, signed_in_token
-from nora.clients.login import _file_for, _unregister
+from nora.clients.issuer import unregister
+from nora.clients.login import COMMAND_LINE_SIGN_INS as KEPT
 from nora.domain.api import SESSION_COOKIE_NAME
 from nora.domain.authentication import App
 from nora.domain.identity import Identifier
@@ -170,8 +171,9 @@ class _World:
 
 @asynccontextmanager
 async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PORTAL,
-                 told: dict[str, str] | None = None) -> AsyncIterator[_World]:
-    """`told` is what a release tells Hydra where a test plays the hosts of its addresses."""
+                 told: dict[str, str] | None = None, routes: tuple[Any, ...] = (),
+                 operations: tuple[Any, ...] = ()) -> AsyncIterator[_World]:
+    """`told` is what a release tells Hydra; `routes` and `operations` are served beside Nora's."""
     cfg_dir = tmp_path / "kratos-cfg"
     _write_test_kratos_config(cfg_dir)
     with kratos_service(config_dir=cfg_dir) as kratos, hydra_service(told) as hydra:
@@ -205,10 +207,11 @@ async def _world(tmp_path: Path, apps: tuple[App, ...] = (), *, portal: str = PO
 
             def door(fresh_seconds: float) -> Any:
                 return build_public_door(
-                    routes=public_routes(bindings=bindings, sessions=sessions, issuer=issuer),
-                    operations=public_operations(
+                    routes=(*routes, *public_routes(
+                        bindings=bindings, sessions=sessions, issuer=issuer)),
+                    operations=(*operations, *public_operations(
                         bindings=bindings, sessions=sessions, issuer=issuer,
-                        statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds),
+                        statements=FakeStatementRecord(), fresh_proof_seconds=fresh_seconds)),
                     metrics=Metrics(), bindings=bindings, sessions=sessions,
                     portal_origin=portal, issuer=issuer, apps=apps,
                     in_a_unit=access.in_a_unit,
@@ -303,7 +306,7 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
             assert done.status in (302, 303)
         assert await login == 0, output.getvalue()
 
-        kept = _file_for(world.server)
+        kept = KEPT.file_for(world.server)
         assert stat.S_IMODE(kept.stat().st_mode) == 0o600
         token, why, _ = signed_in_token(world.server)
         assert token is not None and token.startswith("ory_at_") and why is None
@@ -347,7 +350,7 @@ async def test_a_person_signs_the_command_line_in_from_the_browser_and_out_again
             await _nora_login(world)
             record = json.loads(kept.read_text())
             if already_removed:
-                assert _unregister(record, 10) == 204
+                assert unregister(record, 10) == 204
             else:
                 kept.write_text(json.dumps({**record, "registration_access_token": "invented"}))
             out = io.StringIO()
