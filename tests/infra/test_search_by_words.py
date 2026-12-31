@@ -9,12 +9,19 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.lineage import ROW, Lineage, LineageEntry, message
+from nora.domain.lineage import ROW, Lineage, LineageEntry, message, said
 from nora.domain.media import MediaObject
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
+from nora.domain.models import DeliveryStatus, NormalizedMessage
+from nora.infra.sql.cognitive_graph_schema import GRAPH_EXCHANGE, GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.graph_words import words_of
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.infra.test_graph_read_tools import specs
@@ -69,6 +76,28 @@ async def test_a_rare_word_counts_for_more_than_three_common_ones(scenario, sear
     assert (await searched(scenario, "ben game friday harmonica"))[0] == "claim:rare"
 
 
+@pytest.mark.parametrize("typed", [False, True], ids=["as most are", "typed by a person"])
+async def test_a_rare_word_counts_for_more_among_talks_as_the_record_keeps_them(scenario, typed):
+    store = SqlRecordStore(scenario.engine, registration=SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons),
+        RuntimeRevisions({}, scenario.policy, scenario.persons)))
+    for day in range(1, 31):
+        at = AT - timedelta(days=day)
+        await store.append(message=NormalizedMessage(
+            platform="signal", conversation_id=ROOM, conversation_type="group",
+            sender_id="fixture-account", sender_name="Ben", message_id=f"day-{day}",
+            timestamp=int(at.timestamp() * 1000), typed_words=typed, raw={},
+            body=f"Ben and May: game on Friday {day}",
+        ), is_nora=False, person_id=PERSON, delivery_status=DeliveryStatus.SENT)
+    async with scenario.engine.connect() as conn:
+        x = GRAPH_EXCHANGE.c
+        kept = (await conn.execute(sa.select(x.lineage).where(x.state == "live"))).scalars().all()
+    assert kept == [[said(HERE).to_json()] if typed else {}] * 30
+    await _claim(scenario, "claim:common", "Ben game Friday")
+    await _claim(scenario, "claim:rare", "Tom sold the harmonica")
+    assert (await _tool(scenario, "ben game friday harmonica"))[0] == "claim:rare"
+
+
 @pytest.mark.parametrize("searched", [_tool, _gathered])
 @pytest.mark.parametrize("query", [
     "獅子山", "上次去獅子山影嘅相喺邊", "邊個話 Tracy 去獅子山", "貓"])
@@ -119,6 +148,31 @@ async def test_a_question_whose_other_words_nobody_said_still_finds_by_common_on
         await scenario.exchange(f"talk:cake-{turn}", f"Mia brought cake {turn}")
     await _claim(scenario, "claim:cake", "Mia brought cake")
     assert "claim:cake" in await _tool(scenario, "mia brought cake xylophone")
+
+
+@pytest.mark.parametrize("searched", [_tool, _gathered])
+@pytest.mark.parametrize(("query", "said"), [
+    ("約行山", "星期日行山"), ("今晚食飯", "今晚加班"),
+    ("violin harmonica", "Tom sold the violin")])
+async def test_a_word_that_nobody_said_hides_no_row_with_one_that_was(
+        scenario, searched, query, said):
+    """Cutting a text without spaces makes words of its own, 約行 and 晚食, which nobody said."""
+    await _everyday(scenario, 30)
+    for turn in range(10):
+        await scenario.exchange(f"talk:said-{turn}", f"{said} {turn}")
+    await _claim(scenario, "claim:said", said)
+    assert set(await searched(scenario, query)) >= {
+        "claim:said", *(f"talk:said-{turn}" for turn in range(10))}
+
+
+async def test_everyday_words_alone_are_not_enough_beside_a_rarer_one_that_was_said(scenario):
+    await _everyday(scenario, 30)
+    for turn in range(10):
+        await scenario.exchange(f"talk:cake-{turn}", f"Mia brought cake {turn}")
+    await scenario.exchange("talk:rare", "a harmonica")
+    await _claim(scenario, "claim:everyday", "Ben game Friday")
+    await _claim(scenario, "claim:often", "a cake")
+    assert await _tool(scenario, "friday cake harmonica") == ["talk:rare"]
 
 
 async def test_a_rare_word_after_hundreds_of_common_ones_is_still_asked_for(scenario):

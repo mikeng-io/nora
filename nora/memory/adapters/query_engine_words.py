@@ -20,7 +20,8 @@ _MOST, _DAMPED = 1.2, 0.75
 #: A word below this part of the weightiest one that was said is left out: it is in so many talks
 #: that it says nothing beside the others.
 _COMMON = 0.25
-#: What a row must hold to be found, as a part of the weightiest word asked for.
+#: What a row must hold to be found, as a part of the weightiest word asked for that was said. One
+#: that nobody said only adds to a score: cutting a text without spaces makes such words.
 _FOUND = 0.5
 #: How many different words of a query are looked up, in the order they come, and how many of those
 #: that were ever said are then asked for, the rarest.
@@ -126,9 +127,10 @@ def _weighed(words: Any, keys: Any, talk: Any) -> tuple[Any, Any]:
     w = weighed.c
     noise = sa.select(sa.func.coalesce(
         _COMMON * sa.func.max(w.weight).filter(w.known), 0)).scalar_subquery()
-    asked = _cte(sa.select(w.word, w.weight).where(
+    asked = _cte(sa.select(w.word, w.weight, w.known).where(
         w.weight >= noise, sa.or_(~w.known, w.place <= _ASKED)), "asked_words")
-    return asked, sa.select(_FOUND * sa.func.max(w.weight)).scalar_subquery()
+    return asked, sa.select(sa.func.coalesce(
+        _FOUND * sa.func.max(asked.c.weight).filter(asked.c.known), 0)).scalar_subquery()
 
 
 def _with_word(keys: Any) -> sa.Select[Any]:
