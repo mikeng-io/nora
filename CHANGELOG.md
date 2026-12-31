@@ -1,5 +1,27 @@
 # Changelog
 
+## [8.0.120](https://github.com/mikeng-io/nora/compare/v8.0.119...v8.0.120) (2026-12-31)
+
+
+### Features
+
+* **engagement:** look once at a room that went quiet ([11877d3](https://github.com/mikeng-io/nora/commit/11877d3ddd495e35cf7ca977c9039588ca968c17))
+
+
+### Bug Fixes
+
+* **engagement:** a quiet look asks both permissions and stays inside ([5edab49](https://github.com/mikeng-io/nora/commit/5edab49c024b166ebbae08f50d57f719cec9c530))
+* **engagement:** a quiet look has no asker and sees a call made by an edit ([f3a33ee](https://github.com/mikeng-io/nora/commit/f3a33ee12e78e1102e74572d2393ed7339bf2531))
+* **engagement:** declare the hold's question on the room hold's protocol ([575dba1](https://github.com/mikeng-io/nora/commit/575dba112e2a1e9c598bf375476f85dd505cbec5))
+* **evals:** a story misses no look at a quiet room ([6875252](https://github.com/mikeng-io/nora/commit/687525284d7f80e8b798d21739d9920208ee98f3))
+* **memory:** a silence on record outweighs a call that sent nothing ([876a12f](https://github.com/mikeng-io/nora/commit/876a12f28c8c2bb691a5a989560e57c06cf21839))
+* **memory:** words nobody was sent are why a pass was silent ([208a595](https://github.com/mikeng-io/nora/commit/208a5955e0189c0b8cf74dd2e142dd049a0d7fd4))
+
+
+### Performance
+
+* **engagement:** a quiet look reads a fixed stretch of the queue ([6d012c6](https://github.com/mikeng-io/nora/commit/6d012c6128de43c7037189b914c5db62d1445564))
+
 ## [8.0.119](https://github.com/mikeng-io/nora/compare/v8.0.118...v8.0.119) (2026-12-31)
 
 
