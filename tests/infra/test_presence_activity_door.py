@@ -35,6 +35,7 @@ class Page:
     world: World
     bindings: Any
     views: Any
+    graph: Any
     client: Any = None
     viewer: str = "a"
 
@@ -76,11 +77,11 @@ async def page(clean_pg_url: str, aiohttp_client: Any) -> AsyncIterator[Page]:
                 units=frozenset(mine.values()), rooms=frozenset(mine), direct_units=frozenset(),
                 room_units=MappingProxyType(mine))
 
-        made = Page(world, bindings, access._authority)
+        graph = memory.wire.graph_query_engine(engine, access, lineage, viewer_access=viewed)
+        made = Page(world, bindings, access._authority, graph)
         reads = ActivityReads(
             readings=DigitalActivity(
-                world.store, access, memory.wire.graph_query_engine(
-                    engine, access, lineage, viewer_access=viewed), names=("steam",)),
+                world.store, access, graph, names=("steam",)),
             bindings=bindings, whose=OwnPages(access, lineage).whose, screen=lambda _: None,
             clock=lambda: world.now)
 
@@ -154,3 +155,21 @@ async def test_whoever_leaves_the_unit_is_told_nothing_more_of_it(page: Page) ->
     page.views.down = False
     page.views._policy = None  # and now nobody may
     assert (await page.ask("a", "north"))[1]["outcome"] == "nothing_found"
+
+
+async def test_the_graph_itself_gives_a_member_no_session_of_a_unit_they_are_not_in(
+    page: Page,
+) -> None:
+    await _played(page)
+
+    async def sessions(viewer: str, unit: str) -> set[str]:
+        """Whoever's sessions a read asked about everybody gives, whoever asked it."""
+        async with page.graph.open_member(
+            unit, viewer, memory.GraphReadTime(page.world.now),
+            memory.GraphReadBudget(128, 128, 1, 128, 128, 10),
+        ) as read:
+            return {row.image["person_id"] async for row in read.activity_rows(
+                frozenset("abc"), at(0), at(480))}
+
+    assert await sessions("a", "north") == {"a", "b", "c"}
+    assert await sessions("b", "south") == await sessions("d", "north") == set()
