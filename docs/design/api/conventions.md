@@ -267,8 +267,8 @@ a process serves, never written by hand.
   for an [MCP client](clients.md#mcp) the public door serves only the filtered document opened
   to MCP and its grant.
 - What OpenAPI has no word for is said on each route in a field that begins with `x-nora-`: the
-  contract, the collection, the operation kinds and those *unsupported*, who may call it,
-  whether a kind needs [fresh proof](../web/sign-in.md#fresh-proof), whether a route, field or
+  contract, the collection, the operation kinds and those *unsupported*, who may call it and,
+  where its kinds are not all for the same callers, who may send each, whether a kind needs [fresh proof](../web/sign-in.md#fresh-proof), whether a route, field or
   kind is opened to MCP, what sort of route it is and the outcomes it may have. A Python
   server's shared types write them (`web/`); one in another language writes the same. A kind
   bound to a run has a required field `run`.

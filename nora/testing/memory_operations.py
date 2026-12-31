@@ -79,7 +79,7 @@ class FakeMemoryOperations:
         record = MemoryOperationRecord(
             actor=op.actor, id=op.id, kind=op.kind, unit=op.unit, subject=op.subject,
             digest=op.digest, outcome=op.outcome, reason=op.reason,
-            recorded_at=datetime.now(UTC),
+            recorded_at=datetime.now(UTC), revision=op.revision,
         )
         self.records[(op.actor, op.id)] = record
         return MemoryOperationWrite("written", record)

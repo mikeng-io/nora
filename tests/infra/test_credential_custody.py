@@ -307,12 +307,19 @@ async def test_the_door_adds_a_candidate_and_reads_no_row(world: World) -> None:
         await _refused(world.door_login, statement)
 
 
-async def test_the_main_process_rewrites_no_sealed_value_and_adds_none(world: World) -> None:
+async def test_the_main_process_rewrites_no_sealed_value_and_adds_only_a_candidate(
+    world: World,
+) -> None:
     await world.in_use(VALUE)
+    await world.give("next-token", door=CredentialDoor(
+        world.main_login, instance="nora", key=world.key.public_half))
+    assert [row.state for row in await world.sql(
+        "SELECT state FROM credential ORDER BY state")] == ["active", "candidate"]
+    assert await world.used() == VALUE
     for statement in (
         "UPDATE credential SET sealed_value = ''", "UPDATE credential SET operation_id = ''",
         "INSERT INTO credential (service, name, sealed_value, sealed_data_key, master_key_id, "
-        "operation_id) VALUES ('telegram', 'x', '', '', '', '')",
+        "operation_id, state) VALUES ('telegram', 'x', '', '', '', '', 'active')",
     ):
         await _refused(world.main_login, statement)
 

@@ -81,6 +81,11 @@ class Outcome:
     detail: str = ""
 
 
+#: Whom an operation is recorded for that the operator asked for at the private door. No person's
+#: id holds a colon, so nobody can be taken for them.
+OPERATOR_ACTOR = "operator:host"
+
+
 def complete(detail: str = "") -> Outcome:
     return Outcome(OutcomeStatus.COMPLETE, detail)
 

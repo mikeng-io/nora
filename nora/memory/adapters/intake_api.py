@@ -27,11 +27,11 @@ from nora.memory.app.stops import ThreadStops
 from nora.memory.app.subject_claims import DEFAULT_READ_TIMEOUT_SECONDS, ViewerAccess
 from nora.memory.domain.operations import (
     ClaimActing,
-    MemoryOperationKind,
     MemoryOperationOutcome,
     MemoryOperationRecord,
     MemoryOperations,
-    MemoryRejectionReason,
+    PersonOperationKind,
+    PersonRejectionReason,
     ThreadStopping,
 )
 from nora.web.v1 import FreshProofCheck, OperationKindSpec, OperationRoute
@@ -91,18 +91,19 @@ class IntakeOperationItem(BaseModel):
     """One recorded dispute, forget or stop: echoed ids, its outcome and why it applied nothing."""
 
     id: str
-    kind: MemoryOperationKind
+    kind: PersonOperationKind
     unit: str
     subject: str
     outcome: MemoryOperationOutcome
-    reason: MemoryRejectionReason | None = None
+    reason: PersonRejectionReason | None = None
     recorded_at: datetime
 
 
 def _to_item(record: MemoryOperationRecord) -> IntakeOperationItem:
     return IntakeOperationItem(
-        id=str(record.id), kind=record.kind, unit=record.unit, subject=record.subject,
-        outcome=record.outcome, reason=record.reason, recorded_at=record.recorded_at,
+        id=str(record.id), kind=cast("PersonOperationKind", record.kind), unit=record.unit,
+        subject=record.subject, outcome=record.outcome,
+        reason=cast("PersonRejectionReason | None", record.reason), recorded_at=record.recorded_at,
     )
 
 

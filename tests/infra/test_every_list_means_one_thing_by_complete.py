@@ -15,7 +15,8 @@ from types import SimpleNamespace
 from typing import Any
 from uuid import uuid4
 
-from nora.app.api import build_public_door, private_routes, public_routes
+from nora.app.api import build_private_door, build_public_door, private_routes, public_routes
+from nora.app.operator_door import OperatorParts, operator_routes
 from nora.app.public_door import may_speak
 from nora.app.settings_api import DoorSettings
 from nora.app.usage_api import PassesQuery, UsageReads
@@ -40,6 +41,7 @@ from nora.media.domain.attachments import FileKey, FilePage, FilePlace, SentFile
 from nora.media.domain.gallery import MediumKey, PostMedium
 from nora.memory import OfferReads, SqlOfferHolders
 from nora.memory.app.member_posts import PostPeople, SeenPosts
+from nora.memory.wire import SqlLessons
 from nora.music.app.reads import MusicReads
 from nora.music.domain.model import StoredSong
 from nora.obs.metrics import Metrics
@@ -263,6 +265,17 @@ async def _holdings(env: dict[str, Any]) -> list[Page]:
         page = await door.payload(limit=1, until=_iso(NOW), **ask)
         return page["complete"], page["next_cursor"]
     return await _follow(fetch)
+
+
+async def _lessons(env: dict[str, Any]) -> list[Page]:
+    scenario = env["scenario"]
+    for n in range(3):
+        await scenario.claim(f"walk-lesson-{n}", part="lesson", content=f"Generated habit {n}")
+    parts = OperatorParts(lessons=SqlLessons(scenario.engine), units=scenario.policy.named_units)
+    client = await env["aiohttp_client"](build_private_door(
+        routes=operator_routes(parts), metrics=Metrics(), token="generated"))  # noqa: S106
+    return await _follow(_over_http(
+        client, f"/v1/graph/lessons?unit={UNIT}&limit=1", {"Authorization": "Bearer generated"}))
 
 
 class _Played:
@@ -517,6 +530,7 @@ WALKED: dict[Key, Callable[[dict[str, Any]], Awaitable[list[Page]]]] = {
     ("graph", "threads"): _threads,
     ("graph", "holdings"): _holdings,
     ("graph", "drafts"): _drafts,
+    ("graph", "lessons"): _lessons,
     ("graph", "offers"): _offers,
     ("music", "songs"): _songs,
     ("presence", "stays"): partial(_past_day, collection="stays"),

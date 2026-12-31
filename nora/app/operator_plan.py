@@ -18,7 +18,7 @@ from nora.agent.egress import LeakGuard
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
 from nora.engagement.slots import ConversationSlots
-from nora.memory import PassContext, Proposal, Refusal, Revise, Unavailable
+from nora.memory import Proposal, Refusal, Revise, Unavailable, operator_pass
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -87,11 +87,8 @@ async def write_change(
         engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
         content_checks=False,
         room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
-    context = PassContext(
-        unit, None, False, "operator", "operator", f"operator:{uuid4()}",
-        "", "", "", "", "", "", "", "",
-    )
-    [outcome] = (await admission.admit((change,), context, shown)).outcomes
+    [outcome] = (await admission.admit(
+        (change,), operator_pass(unit, uuid4()), shown)).outcomes
     if isinstance(outcome, Refusal):
         return None, f"refused: {outcome.reason}"
     if isinstance(outcome, Unavailable):

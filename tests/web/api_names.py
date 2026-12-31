@@ -80,7 +80,7 @@ STANDARDS: dict[str, tuple[frozenset[str], frozenset[str]]] = {
 #: pull request that builds it.
 NOT_BUILT: frozenset[str] = frozenset({
     "collection computer/files", "collection computer/terminals",
-    "collection graph/lessons", "collection graph/rooms", "collection graph/situations",
+    "collection graph/rooms", "collection graph/situations",
     "collection intake/unplaced-events",
     "collection presence/activity",
     "collection sources/comments", "collection sources/follow-requests",
@@ -89,7 +89,7 @@ NOT_BUILT: frozenset[str] = frozenset({
     "collection voice/venue-sessions",
     "kind computer/browse", "kind computer/cancel", "kind computer/edit", "kind computer/import",
     "kind computer/run", "kind computer/write",
-    "kind intake/correction", "kind intake/reading", "kind intake/roster_observation",
+    "kind intake/reading", "kind intake/roster_observation",
     "kind management/mark_agent", "kind management/register", "kind management/rename_room",
     "kind management/set_nickname", "kind management/suspend", "kind management/unmark_agent",
     "kind sources/engage", "kind sources/publish", "kind sources/refresh", "kind sources/relate",
