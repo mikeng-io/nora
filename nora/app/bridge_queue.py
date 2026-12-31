@@ -29,7 +29,6 @@ from nora.app.bridge_payloads import (
 )
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
-from nora.domain.engagement import QUIET_LOOK
 from nora.domain.lineage import PORTAL
 from nora.domain.observations import SourceScope
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
@@ -82,9 +81,8 @@ _COMPREHEND_KINDS = frozenset({
 })
 _SPEAK_KINDS = frozenset({"turn"})
 
-#: (kinds, the portal's rows alone or without them, workers): two of each — one suspended turn
-#: can occupy at most one speak worker, and one slow ingest at most one comprehend worker. Portal
-#: turns, which anyone signed in can queue, have a worker of their own and never take another's.
+#: (kinds, the portal's rows alone or without them, workers): a suspended turn or slow ingest takes
+#: one of two. Portal turns, and looks (`quiet_look.lanes`), have their own and take no other's.
 _LANES: tuple[tuple[frozenset[str], bool | None, int], ...] = (
     (_COMPREHEND_KINDS, None, 2),
     (_SPEAK_KINDS, False, 2),
@@ -182,10 +180,8 @@ class WorkRunner:
                  observations: Any = None,
                  onboarding: Any = None, access: Any = None, room_command: Any = None,
                  live_platforms: Callable[[], frozenset[str]] | None = None,
-                 portal: Any = None, nudges: LoopNudges | None = None,
-                 looks: quiet_look.QuietLooks | None = None) -> None:
-        self._looks = looks  # None: she looks at no room that went quiet
-        self._nudges = nudges or LoopNudges()
+                 portal: Any = None, nudges: LoopNudges | None = None, looks: Any = None) -> None:
+        self._nudges, self._looks = nudges or LoopNudges(), looks  # `QuietLooks`, when on
         self._store, self._portal = store, portal  # `PortalTurns`: a portal turn's own steps
         self._live_platforms = live_platforms  # claim only live platforms' rows
         self._ingest = ingest
@@ -216,7 +212,8 @@ class WorkRunner:
 
     async def run(self) -> None:
         lanes = [asyncio.ensure_future(self._claim_loop(kinds, portal))
-                 for kinds, portal, workers in _LANES for _ in range(workers)]
+                 for kinds, portal, workers in (*_LANES, *quiet_look.lanes(self._looks))
+                 for _ in range(workers)]
         try:
             await asyncio.gather(*lanes)
         except BaseException:
@@ -379,17 +376,16 @@ class WorkRunner:
     async def _dispatch(self, work: Any, key: tuple[str, str]) -> None:
         if work.kind == "ingest":
             await self._run_ingest(work)
+        elif work.kind == "quiet_look":
+            await quiet_look.run(self, work, key)
         elif work.kind == "turn":
             if work.platform == PORTAL and not await self._portal.ready(self, work):
                 return
             hold = await self._slots.try_acquire(key)
-            look = work.payload.get("occasion") == QUIET_LOOK
             if hold is None:
-                if not look:
-                    self._slots.make_way(key)
+                quiet_look.make_way(self._looks, key)
                 await self._repark(work, seconds=2, waiting_for="speaking_slot_busy")
                 return
-            hold.gives_way = look
             try:
                 await hold.run(self._held_turn(work, key))
             except HoldLost:
@@ -403,8 +399,7 @@ class WorkRunner:
         elif work.kind == "receipt":
             await self._run_receipt(work)
         else:
-            await self._finish(work, "failed_retained",
-                               {"reason": f"unhandled kind {work.kind}"})
+            await self._finish(work, "failed_retained", {"reason": f"unhandled kind {work.kind}"})
 
     async def _held_turn(self, work: Any, key: tuple[str, str]) -> None:
         """A turn's steps under the room's hold; a portal turn first reads the files sent to it."""
@@ -866,20 +861,12 @@ class WorkRunner:
         again = turn_access.owed_again(work)
         if turn_access.has_acted(work, prior):
             await turn_access.end_mark(self, work)
-            await self._finish(
-                work, "uncertain",
-                {"reason": "prior attempt started an action"})
+            await self._finish(work, "uncertain", {"reason": "prior attempt started an action"})
             return
         # A portal turn is owed: every recorded message has one, so nothing debounces or drops it.
-        # Nor does anything a look, which nobody asked for and which keeps no call out.
-        request = turn_access.request_of(work)
         persisted = (work.result or {}).get("admission") or (
-            {"verdict": "RUN_NOW"}
-            if work.platform == PORTAL or request.occasion == QUIET_LOOK else None)
-        if request.occasion == QUIET_LOOK:
-            if (looking := await quiet_look.taken(self, work, request)) is None:
-                return
-            request = looking
+            {"verdict": "RUN_NOW"} if work.platform == PORTAL else None)
+        request = turn_access.request_of(work)
         adapter = self._adapters.get(work.platform)
         bound = (adapter.bind_owner(owner)
                  if adapter is not None and hasattr(adapter, "bind_owner")
@@ -929,6 +916,19 @@ class WorkRunner:
         await self._finish(work, state, result, again_in=pause)
 
     # ---- deferred kinds -----------------------------------------------------
+
+    def _current_room(self, work: Any, absorbed: bool) -> tuple[Any, str | None]:
+        """Require current admission in the original unit so old data cannot follow a move."""
+        if not absorbed or self._allowlist is None:
+            return None, "room not absorbed"
+        room = self._allowlist.conversation(work.platform, work.conversation_id)
+        if room is None:
+            return None, "room not listed"
+        if not room.absorbed:
+            return None, "room not absorbed"
+        if room.unit != work.payload.get("unit"):
+            return None, "unit binding moved"
+        return room, None
 
     async def _run_stimulus(self, work: Any) -> None:
         await self._finish(work, "intentional_skip", {"reason": "stimulus off"})

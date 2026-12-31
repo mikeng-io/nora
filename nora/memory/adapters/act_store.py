@@ -613,7 +613,7 @@ async def publish_pass(
                 deed_id, folded = result
                 # What people said in a room that went quiet waits for reflection already, so a look
                 # that said nothing to it adds nothing.
-                in_vain = look and folded.outcome != "answered" and folded.handoff_note_id is None
+                in_vain = look and folded.outcome != "answered"
                 if folded.occasion != "wake" and not in_vain:
                     stimulus = GraphStimulus(
                         unit, "leftovers", deed_id, now, "engagement",

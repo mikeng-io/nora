@@ -6,9 +6,10 @@ import uuid
 from typing import Any
 
 from nora.app.bridge_payloads import _decision_dict
-from nora.domain.engagement import QUIET_LOOK, EngageDecision
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.lineage import PORTAL
 from nora.domain.models import NormalizedMessage
+from nora.domain.ports import EngageDecision
 from nora.platform.bridge.rehydrate import message_to_dict
 
 #: A portal message is said to Nora alone: it is always answered.
@@ -62,9 +63,9 @@ async def enqueue_downstream(
                 **downstream,
             })
     elif looks is not None and (due_at := looks.owed(message, decision)) is not None:
-        # Of no event: the message's own work is over, and this may never be done.
+        # Once for each message, by the table's own key.
         await store.enqueue_work(
-            conn, event_id=None, kind="turn", ordinal=2, platform=work.platform,
+            conn, event_id=envelope.event_id, kind=QUIET_LOOK, ordinal=0, platform=work.platform,
             account_key=work.account_key, conversation_id=work.conversation_id, due_at=due_at,
             payload={**turn_payload(
                 tag_id=uuid.uuid4().hex[:12], message=message, row_id=row_id, decision=decision,

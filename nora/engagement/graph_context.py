@@ -65,15 +65,13 @@ class EngagementGraph:
         self, pass_name: EngagementPass, ctx: TagContext, *, floor: Sequence[ContextBlock],
         unit: str | None, display_name: str, now: datetime, header: str,
         row_id: int | None = None, room: Room | None = None,
-        show_nora_profile: bool = True, words: str | None = None,
+        show_nora_profile: bool = True,
     ) -> tuple[list[dict[str, Any]], str, frozenset[str]]:
-        """`words`: what the graph is searched for, where that is more than the message."""
         msg = ctx.message
         scope = PassScope(ReadingRoom(msg.platform, msg.conversation_id), unit or "",
                           nora_name=display_name, show_nora_profile=show_nora_profile)
         with span("agent.prefill", **{"nora.tag_id": ctx.tag_id}):
-            assembled = await self._assemble(
-                pass_name, ctx, floor, scope, now, row_id, room, words or msg.body)
+            assembled = await self._assemble(pass_name, ctx, floor, scope, now, row_id, room)
             annotate(**{
                 "nora.prefill.blocks_declared": len(assembled.blocks),
                 "nora.prefill.blocks_rendered": ",".join(
@@ -99,7 +97,6 @@ class EngagementGraph:
     async def _assemble(
         self, pass_name: EngagementPass, ctx: TagContext, floor: Sequence[ContextBlock],
         scope: PassScope, now: datetime, row_id: int | None, room: Room | None,
-        words: str,
     ) -> AssembledPass:
         if self._assembler is None:
             return _unavailable(floor, "graph_reader_unavailable")
@@ -113,11 +110,11 @@ class EngagementGraph:
                     if scope.unit and room is not None:
                         live = (await room.scope()).live()
                         scope = replace(scope, room=replace(scope.room, live=live))
-                    data = await self._inputs(pass_name, ctx, scope, row_id, words)
+                    data = await self._inputs(pass_name, ctx, scope, row_id)
                 except Exception:
                     log.warning("Engagement anchors unavailable", exc_info=True)
                     scope = replace(scope, anchor_failure="message_anchor_read_failed")
-                    event = AnchorItem(None, words)
+                    event = AnchorItem(None, ctx.words or ctx.message.body)
                     if pass_name == _PROACTIVE:
                         data = ProactiveInput(None, event)
                     else:
@@ -128,7 +125,6 @@ class EngagementGraph:
 
     async def _inputs(
         self, pass_name: EngagementPass, ctx: TagContext, scope: PassScope, row_id: int | None,
-        words: str,
     ) -> CalledInput | ProactiveInput:
         msg = ctx.message
         if pass_name == _PROACTIVE:
@@ -154,7 +150,7 @@ class EngagementGraph:
         trigger_graph_id = ids.get(row_id) if row_id is not None else None
         await record_pass_started_by(trigger_graph_id)
         return CalledInput(
-            AnchorItem(trigger_graph_id, words,
+            AnchorItem(trigger_graph_id, ctx.words or msg.body,
                        tuple(dict.fromkeys(people))),
             ids.get(quote_id) if quote_id is not None else None,
             _asked_row(ctx),

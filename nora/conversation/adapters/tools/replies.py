@@ -15,7 +15,6 @@ from nora.agent.toolkit.results import (
     NO_LONGER_ALLOWED,
     NOBODY_WAITS,
     NOT_FOR_ALL_HERE,
-    SPOKEN_SINCE,
     _record,
     _send_status,
     send_message_text,
@@ -23,11 +22,10 @@ from nora.agent.toolkit.results import (
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
 from nora.conversation.adapters.tools.cards import with_cards
 from nora.conversation.adapters.tools.shared import platform_message_id_of
-from nora.domain.engagement import WENT_ON
 from nora.domain.ports import (
     OutboundQuote,
 )
-from nora.memory import ACTED_INSTEAD, STOPPED
+from nora.memory import ACTED_INSTEAD, STOPPED, active_act_authority
 from nora.obs.tracing import span
 
 log = logging.getLogger("nora.tools")
@@ -350,8 +348,11 @@ def _make_message_send(deps):
                     _record(deps.metrics, "message_send", result["status"], chars=len(text or ""))
                     return result
                 note_text = cleaned
-        result = await dispatch(
-            text, room, reply_to, media, reaction, caption, heads_up, record)
+        if note_text and text is media is reaction is caption is None and _is_look():
+            result = {"status": "ok", "note": "Nothing was sent, and the turn is over."}
+        else:
+            result = await dispatch(
+                text, room, reply_to, media, reaction, caption, heads_up, record)
         if result.get("status") == HELD and (note := _HELD_NOTES.get(deps.deliverer.last_outcome)):
             result = {"status": HELD, "note": note}
         if (result.get("status") in ("refused", "unavailable")
@@ -401,6 +402,13 @@ def _make_message_send(deps):
     return message_send if carded is None else carded
 
 
+def _is_look() -> bool:
+    """Whether a room that went quiet opened the pass: nobody is owed an answer."""
+    authority = active_act_authority()
+    context = authority.pass_context if authority is not None else None
+    return context is not None and context.look
+
+
 _HELD_NOTES = {
     STOPPED: "A person stopped the matter this message is for, so nothing was sent. "
              "Do not send it again or in other words.",
@@ -411,8 +419,7 @@ _NOT_TAKEN = (
     "reword it. You may try once more with the same words."
 )
 #: Who it would answer, or who would hear it, keeps it back for the rest of the turn.
-_MAY_NOT = {
-    NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE, WENT_ON: SPOKEN_SINCE}
+_MAY_NOT = {NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE}
 #: What kept a message back when no guard judged its words.
 _NOT_SENT = {
     "send_failed": _NOT_TAKEN,

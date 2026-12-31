@@ -26,9 +26,10 @@ from nora.agent.registry import ToolRegistry
 from nora.agent.reply_access import Pause, ReplyAccess
 from nora.agent.room import Room, trigger_message_ids
 from nora.agent.surface import ToolSurface, quiet_look_tools, turn_reach
+from nora.domain import audience as audience_names
 from nora.domain.blocks import ContextBlock
 from nora.domain.decision_log import DecisionLogRecorder
-from nora.domain.engagement import QUIET_LOOK, WENT_ON
+from nora.domain.engagement import QUIET_LOOK, QuietLook
 from nora.domain.external_files import render_file_links
 from nora.domain.framing import LOOK_HEADER, TAG_HEADER
 from nora.domain.lineage import PORTAL
@@ -95,7 +96,8 @@ class _TurnState:
     handle: deliver.DeliveryHandle | None = None
     trace: TagTrace | None = None
     convo: Any = None
-    went_on: bool = False  # the room spoke while a look ran, so the look said nothing
+    #: Why a look ended in silence, "" where nothing says it; None for any other end.
+    silence: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -124,7 +126,7 @@ def _turn_failure_reason(
 
 async def _settle_turn_pass(
     *, failure_reason: str | None, handle: deliver.DeliveryHandle | None,
-    act_scope: ExitStack, tag_id: str, put_off: bool, went_on: bool = False,
+    act_scope: ExitStack, tag_id: str, put_off: bool, silence: str | None = None,
 ) -> None:
     ended_as = None
     try:
@@ -132,8 +134,8 @@ async def _settle_turn_pass(
             ended_as = "cancelled" if failure_reason == "cancelled" else "access_unread"
         elif failure_reason is not None:
             await record_pass_failure(reason=failure_reason)
-        elif went_on:
-            await record_pass_silence(reason=WENT_ON)
+        elif silence is not None:
+            await record_pass_silence(reason=silence or None)
         elif handle is not None and not handle.deliverer.called:
             await record_pass_silence()
     except (Exception, asyncio.CancelledError):
@@ -156,6 +158,11 @@ def _outcome_label(trace: TagTrace | None) -> str:
             f"{sorted(_ENGAGEMENT_METRIC_OUTCOMES)}, got {label!r}"
         )
     return label
+
+
+def _audience(request: EngagementRequest) -> str:
+    """Whose turn it is in the metrics: a look answers nobody."""
+    return audience_names.PROACTIVE if isinstance(request, QuietLook) else audience_names.TAG
 
 
 def _room_attributes(message: NormalizedMessage) -> dict[str, str]:
@@ -220,7 +227,6 @@ class EngagementPipeline:
         self._access = access or IdentityAccess.for_files(persons, policy)
         self._doctrine_store, self._context = doctrine_store, context_assembler
         self._runner, self._tool_registry = runner, tool_registry
-        # The same model, which may end a turn without a call.
         self._look_runner = look_runner or runner
         # Admission to the room does not imply access to every MCP server.
         self._policy = policy
@@ -259,7 +265,7 @@ class EngagementPipeline:
     async def called_pass_prompt(
         self, ctx: TagContext, *, floor: Sequence[ContextBlock],
         display_name: str, now: datetime, header: str,
-        row_id: int | None = None, room: Room | None = None, words: str | None = None,
+        row_id: int | None = None, room: Room | None = None,
     ) -> tuple[list[dict[str, Any]], str, frozenset[str]]:
         """Render the called pass from assembled context identically for live and
         replay callers."""
@@ -270,7 +276,7 @@ class EngagementPipeline:
         return await self._graph.prompt(
             "called", ctx, floor=floor, unit=convo.unit if convo else None,
             display_name=display_name, now=now, header=header,
-            row_id=row_id, room=room, words=words,
+            row_id=row_id, room=room,
         )
 
     def _adapter_for(self, platform: str) -> Any:
@@ -342,7 +348,7 @@ class EngagementPipeline:
         with span(
             "engagement",
             **{TRACE_KIND: "generation", "nora.loop": "engagement",
-               "nora.pass_kind": "tag" if request.look is None else QUIET_LOOK,
+               "nora.pass_kind": request.occasion if isinstance(request, QuietLook) else "tag",
                "nora.tag_id": request.tag_id, "nora.platform": message.platform,
                **_room_attributes(message), "nora.bridge.event_id": event_id},
         ):
@@ -388,9 +394,9 @@ class EngagementPipeline:
 
     def _begin_indicator(self, request: EngagementRequest, adapter: Any = None,
                          again: bool = False) -> Indicator | None:
-        """Start progress feedback where reactions are on and shown, and somebody waits."""
-        if (request.look is not None or not self._reactions
-                or request.message.platform in _WITHOUT_REACTIONS):
+        """Start progress feedback only when reactions are enabled, on a platform that has them."""
+        if (not self._reactions or request.message.platform in _WITHOUT_REACTIONS
+                or isinstance(request, QuietLook)):  # nobody waits
             return None
         return indicate.begin(
             adapter=adapter or self._adapter_for(request.message.platform),
@@ -452,10 +458,11 @@ class EngagementPipeline:
                 await self._run_room_command(request, identity, indicator,
                                              adapter=adapter, disposition=disposition)
             else:
+                look = isinstance(request, QuietLook)  # it answers nobody, and runs once
                 again = RunAgain(
-                    ReplyAccess.of_sender(self._access, request.message, self._metrics,
-                                          pause=self._pause),
-                    durable=disposition is not None,
+                    ReplyAccess.of_sender(None if look else self._access, request.message,
+                                          self._metrics, pause=self._pause),
+                    durable=disposition is not None and not look,
                     keeps_lines=request.message.platform == PORTAL, note=note)
                 await self._run_turn(request, identity, indicator, adapter=adapter,
                                      disposition=disposition, again=again,
@@ -498,14 +505,15 @@ class EngagementPipeline:
         )
         doctrine = self._doctrine_store.get(applies_to="tag")
         acts = getattr(self._record_store, "delivery_acts", None)
-        look = request.look
+        look = isinstance(request, QuietLook)
         # Whoever spoke last asked for nothing: a look acts in nobody's name.
-        caller = ctx.tagger if look is None else None
+        caller = None if look else ctx.tagger
+        if isinstance(request, QuietLook):
+            ctx = dataclasses.replace(ctx, words=request.words)
         if acts is not None:
             act_scope.enter_context(acts.pass_scope(
-                dataclasses.replace(ctx, tagger=caller),
-                "called" if look is None else "proactive",
-                getattr(self._runner, "model_id", ""), doctrine.sha256, look=look is not None,
+                dataclasses.replace(ctx, tagger=caller), "proactive" if look else "called",
+                getattr(self._runner, "model_id", ""), doctrine.sha256, look=look,
             ))
         log.info(
             "tag start (tag_id=%s conversation_id=%s sender_id=%s person_id=%s "
@@ -516,7 +524,7 @@ class EngagementPipeline:
         convo = self._policy.conversation(msg.platform, msg.conversation_id)
         state.convo = convo
         allowed_mcp, grant, occasion = turn_reach(msg, convo)
-        if look is not None:
+        if look:
             allowed_mcp = frozenset()
         # Default to withholding location data unless this conversation is trusted.
         location_trusted = convo.location if convo is not None else False
@@ -529,7 +537,7 @@ class EngagementPipeline:
             budgets=self._tool_registry.budgets(allowed_mcp=allowed_mcp),
             terminal=self._tool_registry.terminal_tools(), metrics=self._metrics,
             param_names=self._tool_registry.param_names_in(msg.platform),
-            audience=look_stage.audience_of(request), here=shown_room(ctx),
+            audience=_audience(request), here=shown_room(ctx),
             cacheable_tools=self._tool_registry.cacheable_tools(),
             tool_call_log_store=self._tool_call_log_store,
             reasoning_strip_store=self._reasoning_strip_store,
@@ -540,7 +548,7 @@ class EngagementPipeline:
                 content_checks=self._tool_registry.content_checks,
             ),
             # Abstain outside narrow matches rather than steering an unrelated request.
-            forced_first_tool=route_intent(msg.body) if look is None else None,
+            forced_first_tool=None if look else route_intent(msg.body),
             # Settle progress on delivery because the final model call may finish much later.
             on_delivered=indicate.DeliverySettler(indicator=indicator, spawn=self._spawn),
             content_checks=self._tool_registry.content_checks,
@@ -556,19 +564,17 @@ class EngagementPipeline:
                 ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
             ),
         )
-        again.permit.still_open = here = partial(self._sending.here, room)
-        if look is not None:
-            again.permit.still_open = partial(look_stage.may_send, look, here)
+        again.permit.still_open = partial(self._sending.here, room)
         registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
         surface = registry.surface(
             defer=self._defer_tools, occasion=occasion,
-            grant=grant if look is None else quiet_look_tools(),
+            grant=quiet_look_tools() if look else grant,
             store=self._tool_store(msg), conversation_id=msg.conversation_id,
             conversation_type=msg.conversation_type, persons=self._access.persons_view(),
             deliverer=handle.deliverer, room=room, question=render_file_links(msg.body),
             message=msg, context_window=self._context_window, metrics=self._metrics,
             transcript=ctx.transcript, engagement=True, allowed_mcp=allowed_mcp,
-            location_trusted=location_trusted, fire_turn=look is not None,
+            location_trusted=location_trusted, fire_turn=look,
             # Share the link carrier so delivery can restore links earned by this turn's tools.
             links=handle.links,
         )
@@ -581,8 +587,7 @@ class EngagementPipeline:
         )
         pre_fill, tag_message, shown = await self.called_pass_prompt(
             ctx, floor=floor, display_name=self._display_name, now=now,
-            header=TAG_HEADER if look is None else LOOK_HEADER, row_id=request.message_row_id,
-            room=room, words=look.words if look is not None else None,
+            header=LOOK_HEADER if look else TAG_HEADER, row_id=request.message_row_id, room=room,
         )
         seed_pass_shown(shown)
         return _PreparedTurn(
@@ -661,26 +666,6 @@ class EngagementPipeline:
             return
         state.completed = True
 
-    async def _complete_look(
-        self, *, request: EngagementRequest, handle: deliver.DeliveryHandle, ok: bool,
-        stop_reason: str | None, trace: TagTrace, disposition: dict[str, str] | None,
-        state: _TurnState,
-    ) -> None:
-        end = look_stage.ended(handle, ok=ok, stop_reason=stop_reason, trace=trace)
-        state.delivered = state.completed = handle.deliverer.delivered
-        state.failure_reason, state.went_on = end.failure, end.went_on
-        if ok or state.delivered:  # a failed run's trace says already how it failed
-            trace = dataclasses.replace(trace, outcome=end.outcome)
-        state.trace = trace
-        if self._decisions is not None:
-            await self._decisions.record(
-                writer="proactive_act", platform=request.message.platform,
-                conversation_id=request.message.conversation_id, verdict=end.verdict,
-                reason=WENT_ON if end.went_on else _outcome_label(trace),
-            )
-        if disposition is not None:
-            disposition["value"] = "message_send" if state.delivered else end.outcome
-
     async def _finish_turn(
         self, *, request: EngagementRequest, indicator: Indicator | None,
         disposition: dict[str, str] | None, again: RunAgain, act_scope: ExitStack,
@@ -691,7 +676,7 @@ class EngagementPipeline:
         again.end(disposition, state.llm_elapsed / self._timeout_seconds)
         await _settle_turn_pass(
             failure_reason=state.failure_reason, handle=state.handle, put_off=again.put_off,
-            act_scope=act_scope, tag_id=request.tag_id, went_on=state.went_on,
+            act_scope=act_scope, tag_id=request.tag_id, silence=state.silence,
         )
         if not again.permit.refused and (state.delivered or disposition is None):
             indicate.resolve(indicator=indicator, delivered=state.delivered, spawn=self._spawn)
@@ -705,18 +690,17 @@ class EngagementPipeline:
                 sent_message_ids=state.handle.deliverer.sent_message_ids if state.handle else (),
                 timeout_seconds=10, logger=log, tag_id=request.tag_id, metrics=self._metrics,
                 outcome_metric_label=_outcome_label(trace),
-                extra_fields=None if request.look is None else {"occasion": QUIET_LOOK},
+                extra_fields={"occasion": QUIET_LOOK} if isinstance(request, QuietLook) else None,
             )
         messages = state.handle.deliverer.delivered_count if state.handle is not None else 0
-        if request.look is None:
+        if not isinstance(request, QuietLook):
             self._metrics.observe("nora_tag_latency_seconds", total)
             self._metrics.observe("nora_overhead_seconds", max(0.0, total - state.llm_elapsed))
             # One observation per admitted tag, silent turns included as 0.
             self._metrics.observe("nora_messages_per_tag", float(messages))
         outcome_label = _outcome_label(trace)
         self._metrics.inc(
-            "nora_engagement_outcomes_total", outcome=outcome_label,
-            audience=look_stage.audience_of(request),
+            "nora_engagement_outcomes_total", outcome=outcome_label, audience=_audience(request),
         )
         annotate(**{
             "nora.outcome": outcome_label, "nora.delivered": state.delivered,
@@ -753,7 +737,7 @@ class EngagementPipeline:
                 **{"nora.tag_id": request.tag_id, "nora.doctrine_sha256": setup.doctrine.sha256},
             ):
                 ok, llm_elapsed, stop_reason, final_text, trace = await invoke.run(
-                    runner=self._runner if request.look is None else self._look_runner,
+                    runner=self._look_runner if isinstance(request, QuietLook) else self._runner,
                     doctrine=setup.doctrine, tools=setup.surface.tools,
                     pre_fill=setup.pre_fill, guard=setup.handle.guard,
                     tool_call_log=setup.handle.tool_call_log,
@@ -761,21 +745,17 @@ class EngagementPipeline:
                     tool_hooks=(*setup.surface.hooks, *steps), tag_message=setup.tag_message,
                     limits=setup.surface.limits(self._limits), ctx=setup.ctx,
                     timeout_seconds=self._timeout_seconds, metrics=self._metrics,
-                    audience=look_stage.audience_of(request), answer_owed=request.occasion == "tag",
+                    audience=_audience(request), answer_owed=request.occasion == "tag",
                 )
                 state.llm_elapsed, state.stop_reason, state.trace = llm_elapsed, stop_reason, trace
                 # Attribute the stop reason to invocation because the turn can still recover.
                 annotate(**{"nora.invoke_ok": ok, "nora.stop_reason": stop_reason or ""})
-            if request.look is not None:
-                await self._complete_look(
-                    request=request, handle=setup.handle, ok=ok, stop_reason=stop_reason,
-                    trace=trace, disposition=disposition, state=state,
-                )
-            else:
-                await self._complete_turn(
-                    request=request, handle=setup.handle, ok=ok, stop_reason=stop_reason,
-                    final_text=final_text, trace=trace, disposition=disposition, state=state,
-                )
+            complete = (partial(look_stage.complete, self._decisions)
+                        if isinstance(request, QuietLook) else self._complete_turn)
+            await complete(
+                request=request, handle=setup.handle, ok=ok, stop_reason=stop_reason,
+                final_text=final_text, trace=trace, disposition=disposition, state=state,
+            )
         except BaseException as exc:
             again.cut_off = cancelled = isinstance(exc, asyncio.CancelledError)
             state.failure_reason = "cancelled" if cancelled else "handler_error"
@@ -784,11 +764,11 @@ class EngagementPipeline:
             log.exception("tag pipeline failed (tag=%s); staying silent", request.tag_id)
             self._metrics.inc(
                 "nora_silent_failures_total", reason="handler_error",
-                platform=msg.platform, audience=look_stage.audience_of(request),
+                platform=msg.platform, audience=_audience(request),
             )
             if self._decisions is not None:
                 await self._decisions.record(
-                    writer="tag" if request.look is None else "proactive_act",
+                    writer="proactive_act" if isinstance(request, QuietLook) else "tag",
                     platform=msg.platform, conversation_id=msg.conversation_id,
                     verdict="failed", reason="handler_error",
                 )

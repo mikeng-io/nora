@@ -40,7 +40,8 @@ class RoomHold:
         self._valid_until = 0.0
         self._task: asyncio.Task[Any] | None = None
         self.ended = self.lost = self.spoke = False
-        self.gives_way = False  # what runs under it ends when a turn that is owed wants the room
+        #: Asked just before each thing leaves, where what runs here may speak only while it is so.
+        self.still: Callable[[], Awaitable[bool]] | None = None
 
     async def take(self, replaces: str | None) -> bool:
         if self._holds is None:
@@ -217,12 +218,6 @@ class ConversationSlots:
         if hold is None:
             await self.release_and_dispatch(key)
         return hold
-
-    def make_way(self, key: Key) -> None:
-        """End what holds the room here, where it gives way and has said nothing."""
-        hold = self._in_flight.get(self.key(key))
-        if hold is not None and hold.gives_way and not hold.spoke:
-            hold.lose()
 
     def enqueue(self, key: Key, factory: Factory) -> None:
         self._queues.enqueue(self.key(key), factory)

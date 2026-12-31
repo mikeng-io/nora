@@ -19,8 +19,6 @@ from nora.domain.computer import OpResult as OpResult
 from nora.domain.computer import RunResult as RunResult
 from nora.domain.computer import StateResult as StateResult
 from nora.domain.decision_log import DecisionRow as DecisionRow
-from nora.domain.engagement import EngageDecision as EngageDecision
-from nora.domain.engagement import EngagementRequest as EngagementRequest
 from nora.domain.external_files import ExternalFile as ExternalFile
 from nora.domain.external_files import ExternalFileRef as ExternalFileRef
 from nora.domain.external_files import FileBytes as FileBytes
@@ -193,6 +191,30 @@ class AdapterHealth:
     set_aside: int | None = None
     set_aside_oldest_seconds: float | None = None
     signed_out: bool = False  # Her account there stays shut until a person mends it.
+
+
+@dataclass(frozen=True)
+class EngageDecision:
+    """Keep rationale and threshold with confidence for prefill. Only engage admits
+    explicit engagement. Ambient records the room grant."""
+
+    engage: bool
+    reason: str
+    rationale: str | None = None
+    confidence: float | None = None
+    threshold: float | None = None
+    allow_episode: bool = False
+    ambient: bool = False
+
+
+@dataclass(frozen=True)
+class EngagementRequest:
+    message: NormalizedMessage
+    decision: EngageDecision
+    tag_id: str
+    # Recovery is occasion-specific. An ordinary tag can recover its draft.
+    occasion: str = "tag"
+    message_row_id: int | None = None
 
 
 @dataclass(frozen=True)

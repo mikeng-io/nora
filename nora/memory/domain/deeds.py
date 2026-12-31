@@ -102,6 +102,7 @@ def _is_plain_local_reply(call: dict[str, Any]) -> bool:
         and call.get("status") in ("ok", "success")
         and not args.get("room")
         and not args.get("heads_up")
+        and any(args.get(said) for said in ("text", "media", "reaction"))  # else a private note
     )
 
 
