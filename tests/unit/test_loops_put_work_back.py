@@ -21,7 +21,7 @@ from nora.memory import DueIntention, ProactiveClaim, WakeClaim, WakeClosed, Wak
 from nora.obs.metrics import Metrics
 from nora.policy import permissive_policy
 from nora.testing import FakeComputeBackend, FakeComputeJobStore
-from tests.fakes import HeldLoopTime, settle
+from tests.fakes import ANYBODY, HeldLoopTime, settle
 from tests.unit.test_compute_poller import _pending_job
 
 NOW = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
@@ -208,6 +208,7 @@ async def _jobs(nudges, slots, speak):
     backend.set_result(job_id="handle-1", polls_before_done=0,
                        result=JobResult(status=JobStatus.SUCCEEDED, summary="done"))
     return ComputeJobPoller(
+        sending=ANYBODY,
         policy=permissive_policy(), store=store, backends={"subagent": backend}, speak=speak,
         slots=slots, metrics=Metrics(), tick_seconds=10, clock=lambda: NOW, nudges=nudges)
 
@@ -261,6 +262,7 @@ async def test_busy_rooms_cause_no_more_provider_polls_than_the_loops_own_interv
                 if room.startswith("busy"):
                     await slots.try_acquire(("signal", room))
             poller = ComputeJobPoller(
+                sending=ANYBODY,
                 policy=permissive_policy(), store=store, backends={"subagent": provider},
                 speak=None, slots=slots, metrics=Metrics(), tick_seconds=10, clock=clock,
                 nudges=nudges)

@@ -47,6 +47,7 @@ from nora.people.adapters.file_backend import FileTopologySource
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import load_policy
 from nora.testing import FakeDocumentStore
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -622,6 +623,7 @@ async def _seed_planted_world(
             bindings=bindings,
             sessions=sessions,
             documents=FakeDocumentStore(),
+            document_readers=FakeDocumentReaders(),
             topology=topology,
             authority=authority,
             room_label=functools.partial(room_label, policy),
@@ -730,6 +732,7 @@ async def test_contract_document_matches_router_for_management_reads(
             bindings=bindings,
             sessions=sessions,
             documents=FakeDocumentStore(),
+            document_readers=FakeDocumentReaders(),
             topology=topology,
             authority=authority,
             room_label=lambda _p, _c: "Room One",

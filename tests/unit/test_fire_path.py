@@ -42,7 +42,7 @@ from nora.testing import (
 )
 from nora.testing.records import FakeRecordStore
 from nora.testing.tag_traces import FakeTagTraceStore
-from tests.fakes import SkippedTime
+from tests.fakes import ANYBODY, SkippedTime
 
 T0 = datetime(2026, 8, 8, 19, 0, tzinfo=UTC)
 
@@ -99,7 +99,7 @@ def fire_path(
     because this test never calls `run()` — `build_context` touches none of
     them. Everything `build_context` DOES touch is real."""
     return FirePath(
-        persons=persons, records=record_store,
+        sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
@@ -190,7 +190,7 @@ async def test_build_context_chases_an_unresolved_quote_within_the_window(
         quote=Quote(author_id="x", text="", quoted_ts=5),
     ))
     path = FirePath(
-        persons=persons, records=record_store,
+        sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
         runner=None, adapters={}, registry=None,                 # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
@@ -341,7 +341,7 @@ def _fire_path(
     if event_registry is not None:
         extra["event_registry"] = event_registry
     return FirePath(
-        persons=persons,
+        sending=ANYBODY, persons=persons,
         records=records if records is not None else FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics, runner=runner,
         tag_trace_store=tag_trace_store,
@@ -958,7 +958,7 @@ async def test_a_quiet_proactive_turn_is_silent_not_a_failure(
     runner = FakeAgentRunner(_send_turns("the tag runner must not run"))
     proactive_runner = FakeAgentRunner([ScriptedTurn(final_text="nothing to add")])
     path = FirePath(
-        persons=persons, records=FakeRecordStore(),
+        sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics, runner=runner,
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
@@ -985,7 +985,7 @@ async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
 ) -> None:
     adapter = _FireAdapter()
     path = FirePath(
-        persons=persons, records=FakeRecordStore(),
+        sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
         adapters={"signal": adapter}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
@@ -1005,7 +1005,7 @@ async def test_a_proactive_turn_that_speaks_is_sent_and_counted(
 def _intent_path(persons, doctrine_store, metrics):
     records = FakeRecordStore()
     path = FirePath(
-        persons=persons, records=records,
+        sending=ANYBODY, persons=persons, records=records,
         doctrine_store=doctrine_store, metrics=metrics, runner=FakeAgentRunner([]),
         adapters={"signal": _FireAdapter()}, registry=ToolRegistry(),
         canary="test-canary", display_name="Nora", ai_peer="nora",
@@ -1044,7 +1044,7 @@ async def test_a_proactive_decline_is_readable_as_a_determination(
 ) -> None:
     """The determination records the substance of a decline alongside its count."""
     path = FirePath(
-        persons=persons, records=FakeRecordStore(),
+        sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
@@ -1076,7 +1076,7 @@ async def test_a_proactive_send_is_readable_as_a_determination(
     """The other half: a spoke determination reaches the same sink, so the two
     outcomes are counted AND read in one place rather than one each."""
     path = FirePath(
-        persons=persons, records=FakeRecordStore(),
+        sending=ANYBODY, persons=persons, records=FakeRecordStore(),
         doctrine_store=doctrine_store, metrics=metrics,
         runner=FakeAgentRunner([]), adapters={"signal": _FireAdapter()},
         registry=ToolRegistry(), canary="test-canary", display_name="Nora",
@@ -1238,7 +1238,7 @@ def _decision_policy() -> Policy:
 
 def test_a_fire_path_turn_is_never_spoken(caplog):
     """Deferred work stays in text even when the original request was spoken."""
-    message = fire_module._synthetic_message(
+    message = fire_module.as_message(
         Event(
             platform="discord", conversation_id="111/222",
             conversation_type="group", person_id="miles",
@@ -1250,7 +1250,7 @@ def test_a_fire_path_turn_is_never_spoken(caplog):
 
     assert message.voice is False
     assert message.target().voice is False, (
-        "a fire-path reply is posted, never spoken — see _synthetic_message"
+        "a fire-path reply is posted, never spoken — see as_message"
     )
 
 
@@ -1271,7 +1271,7 @@ async def test_a_fire_turn_reads_presence_for_the_occasions_room(
             return Presence(platform=platform, label="Friends", here_state="up")
 
     path = FirePath(
-        persons=persons, records=record_store,
+        sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
@@ -1390,7 +1390,7 @@ async def test_a_proactive_act_is_withheld_when_a_required_check_fails(
                      ("sends", "ok"), ("findings", "ok")),
         )
     path = FirePath(
-        persons=persons, records=record_store,
+        sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
@@ -1430,7 +1430,7 @@ async def test_a_proactive_act_runs_when_only_optional_display_coverage_fails(
                      ("findings", "unavailable"), ("ledger", "unavailable")),
         )
     path = FirePath(
-        persons=persons, records=record_store,
+        sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
         runner=None, registry=ToolRegistry(),                   # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",
@@ -1461,7 +1461,7 @@ async def test_a_proactive_act_is_withheld_when_the_whole_read_failed(
             unit="u1", status="unavailable", as_of_ms=1, sources=(),
         )
     path = FirePath(
-        persons=persons, records=record_store,
+        sending=ANYBODY, persons=persons, records=record_store,
         doctrine_store=doctrine_store, metrics=metrics,
         runner=None, adapters={}, registry=None,                # type: ignore[arg-type]
         canary="test-canary", display_name="Nora",

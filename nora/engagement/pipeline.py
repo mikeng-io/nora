@@ -13,10 +13,12 @@ import time
 from collections.abc import Awaitable, Callable, Coroutine, Mapping, Sequence
 from contextlib import ExitStack
 from datetime import datetime
+from functools import partial
 from typing import Any
 
 from nora.access import IdentityAccess
 from nora.agent import step_watch
+from nora.agent.before_sending import BeforeSending
 from nora.agent.clock import local_now
 from nora.agent.intent_router import route_intent
 from nora.agent.prefill import engagement_floor, shown_room
@@ -204,10 +206,11 @@ class EngagementPipeline:
         room_commands: Any = None,
         portal_lines: Any = None,
         pause: Pause = asyncio.sleep,
+        sending: BeforeSending,
     ) -> None:
         # Replies must leave on the originating platform.
         self._adapters = adapters
-        self._pause = pause
+        self._pause, self._sending = pause, sending
         self._record_store, self._persons = record_store, persons
         self._portal_lines = portal_lines
         self._access = access or IdentityAccess.for_files(persons, policy)
@@ -539,6 +542,7 @@ class EngagementPipeline:
                 ctx.transcript, sender_id=msg.sender_id, timestamp=msg.timestamp,
             ),
         )
+        again.permit.still_open = partial(self._sending.here, room)
         registry = self._tool_registry if grant is None else self._tool_registry.for_talk()
         surface = registry.surface(
             defer=self._defer_tools, occasion=occasion, grant=grant,

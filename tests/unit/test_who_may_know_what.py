@@ -13,7 +13,7 @@ from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.domain.acquaintances import AcquaintanceLink
-from nora.domain.clearance import for_oneself, for_room
+from nora.domain.clearance import for_oneself, for_room, people_of
 from nora.domain.graph_registration import source_lineage
 from nora.domain.lineage import (
     PORTAL,
@@ -125,6 +125,23 @@ def _said(room: str, *, dm: bool = False) -> dict[str, Any]:
         "how people talk in Games", "a place saved for the unit", "a member's post"])
 async def test_the_example_of_the_principles_holds(known, rooms) -> None:
     assert await _open_to(**known) == rooms
+
+
+@pytest.mark.parametrize("source", [
+    "nora_act_outcome", "graph_deed", "intention_stop", "platform_observation",
+    "platform_object_state"])
+async def test_what_is_concluded_from_what_was_done_in_a_room_is_as_open_as_that(source) -> None:
+    def of(**stated: Any) -> Lineage:
+        return source_lineage(source, **{
+            "origin": G, "lineage": Lineage(), "unit_pass": False, **stated})
+
+    assert await _open_to(origin=G, source=source) == THOSE_OF_GAMES
+    assert await _open_to(origin=G, lineage=of()) == THOSE_OF_GAMES
+    assert await _open_to(lineage=of(unit_pass=True)) == THOSE_OF_GAMES
+    # In a private chat it is its holder's, and what already names its sources keeps them.
+    assert await _open_to(origin=A, lineage=of(origin=A, is_dm=True)) == ANNAS_OWN
+    assert await _open_to(origin=G, lineage=of(lineage=_from(F, G))) == THOSE_OF_GAMES
+    assert await _open_to(lineage=of(origin=None, unit_pass=True)) == set()
 
 
 @pytest.mark.parametrize("source", ["messages", "claim", "graph_exchange", "graph_deed"])
@@ -582,3 +599,12 @@ async def test_nobody_present_reads_the_shared_rooms_and_no_private_chat() -> No
                   {"origin": F, "lineage": Lineage.of({ROW: [unresolved(None)]})},
                   {"lineage": Lineage.of({ROW: [unresolved(None)]})}):
         assert not _shown(target, scope, **known)
+
+
+def test_the_people_of_a_unit_are_whom_its_own_groups_name() -> None:
+    def room(platform: str, unit: str, person: str) -> RoomFacts:
+        return RoomFacts(platform, frozenset({person}), unit, frozenset({person}))
+
+    rooms = (room("signal", UNIT, ANNA), room("signal", "other", BEN), room(PORTAL, UNIT, CARL),
+             RoomFacts("signal", frozenset({"anybody"}), UNIT, None))
+    assert people_of(RenderRoom(None, rooms=rooms), UNIT) == {ANNA}

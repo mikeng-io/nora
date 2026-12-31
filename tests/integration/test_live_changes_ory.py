@@ -44,6 +44,7 @@ from nora.testing.session_authority import FakeSessionAuthority
 from tests.infra.test_live_changes_pg import OftenChecked
 from tests.integration.managed_ory import _docker, ory_stack
 from tests.integration.test_presence_positions_ory import _register_person
+from tests.web.document_readers import managed_readers
 
 pytestmark = pytest.mark.integration
 
@@ -126,7 +127,8 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
     engine = create_sql_engine(clean_pg_url)
     store = SqlDocumentStore(engine)
     policy = Policy(conversations=tuple(
-        Conversation(platform=room[0], ids=frozenset({room[1]}), persons=None, unit="family")
+        Conversation(platform=room[0], ids=frozenset({room[1]}), persons=None, unit="family",
+                     primary_id=room[1])
         for room in (ROOM_A, ROOM_B, ROOM_OPEN, ROOM_LEFT)
     ))
     try:
@@ -145,6 +147,9 @@ async def test_live_changes_against_kratos_keto_and_postgres(clean_pg_url: str) 
                 door = build_public_door(
                     routes=public_routes(bindings=services.bindings, sessions=sessions,
                                          documents=store, topology=services.topology,
+                                         document_readers=managed_readers(
+                                             bindings=services.bindings, topology=services.topology,
+                                             authority=services.authority, policy=policy),
                                          authority=services.authority),
                     metrics=Metrics(), bindings=services.bindings, sessions=sessions,
                     changes=live_changes(database_url=clean_pg_url, topology=services.topology,

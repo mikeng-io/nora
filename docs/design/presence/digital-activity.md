@@ -128,8 +128,8 @@ platforms are connected, paired cleanly with Cognitive Graph retrieval:
 
 | tool | answers | time semantics | backing |
 |---|---|---|---|
-| **`activity_read`** | what room members are doing **right now** across all wired sources | live | operational live head (with optional paced refresh), per-source health and visibility preserved |
-| **`activity_query`** | what a person or room was doing at a **timestamp or time range** — complete chronological timeline | historical | activity-session aggregates, discrete milestone items and operational source coverage over the requested window |
+| **`activity_read`** | what one person, or everybody of the unit, is doing **right now** across all wired sources | live | operational live head (with optional paced refresh), per-source health and visibility preserved |
+| **`activity_query`** | what one person, or everybody of the unit, was doing at a **timestamp or time range** — complete chronological timeline | historical | activity-session aggregates, discrete milestone items and operational source coverage over the requested window |
 | **`graph_search` / `graph_read`** | broader memory, patterns, claims, intentions and entity neighbourhoods (for example, play sessions and conversations about a game) | historical | Cognitive Graph retrieval ([retrieval](../cognition/retrieval.md)) |
 
 **Scoped resolution and disclosure rules**
@@ -145,10 +145,10 @@ platforms are connected, paired cleanly with Cognitive Graph retrieval:
   `unavailable`) appear only for resolved, authorised subjects within the
   caller's scope.
 - **Room and DM boundaries.** What was played is [the unit's](../principles.md#who-may-know-what), and
-  no location switch applies to it. A remembered session, alone or together, is told wherever
-  everybody is known and in the unit, a private chat included, and nowhere while a guest is there.
-  The two activity tools and the pass-floor context are stricter: they name only who is in the
-  reading room, for they answer who of those present is, or was, at it.
+  no location switch applies to it. What somebody plays now, and a remembered session, alone or
+  together, are told wherever everybody is known and in the unit, a private chat included, and
+  nowhere while a guest is there; whose it is need not be there. The pass-floor context is
+  stricter: it names only who is in the reading room, for it says what those present are doing.
 - **Explicit coverage on timeline queries.** `activity_query` reports per-source
   coverage across the queried interval so an uncollected window or collector
   outage reads as `partial` or `unavailable`, never as "did nothing".

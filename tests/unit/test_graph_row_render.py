@@ -9,8 +9,8 @@ import pytest
 from nora.agent.egress import scan_outside
 from nora.domain.graph_registration import InputScope, inherited_scope, may_disclose
 from nora.domain.identity import room_handle
-from nora.domain.lineage import PORTAL, Lineage, RoomFacts
-from nora.memory import ActAuthority
+from nora.domain.lineage import PORTAL, ROW, Lineage, RoomFacts, message
+from nora.memory import ActAuthority, before_the_model
 from nora.memory.adapters.graph_row_render import (
     _claim,
     render_graph_row,
@@ -217,6 +217,18 @@ def test_a_reference_from_another_dm_is_marked_and_kept_internal() -> None:
         line = render_graph_row(row, now=NOW, reading_room=DM, dm_rooms=DM_ROOMS)
         assert "(Generated private reason)." in line
         assert "Generated private reason" not in internal_corpus()
+
+
+def test_what_a_row_refers_to_says_where_it_is_from_as_the_row_does() -> None:
+    of_the_row, of_its_reason = (Lineage.of({ROW: (message(f"signal:{room}"),)})
+                                 for room in ("one", "two"))
+    reference = RetrievedReference(
+        "rests on", "reason", {"text": "a reason"}, exposure="external", made_from=of_its_reason)
+    row = replace(CLAIM, exposure="external", references=(reference,), made_from=of_the_row)
+    with act_event("generated-room", ActAuthority(GROUP.unit)):
+        render_graph_row(row, **RENDER)
+        seen = before_the_model()
+    assert seen is not None and {of_the_row, of_its_reason} <= seen.records
 
 
 def test_deleted_evidence_renders_as_a_deleted_source() -> None:

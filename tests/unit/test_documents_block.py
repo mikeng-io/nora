@@ -23,6 +23,7 @@ from nora.engagement.documents_context import DocumentsContextReader
 from nora.language.documents_render import render_documents
 from nora.obs.metrics import Metrics
 from nora.testing import FakeDocumentStore
+from nora.testing.documents import FakeDocumentReaders
 
 NOW = datetime(2026, 10, 1, 12, tzinfo=UTC)
 ROOM = ("signal", "g-docs")
@@ -64,7 +65,9 @@ def _reader(store, *, now=NOW, **kw):
             frozenset({"g-docs", ALIAS}) if cid in {"g-docs", ALIAS} else frozenset({cid})
         ),
         clock=lambda: now, metrics=kw.pop("metrics", Metrics()),
-        rooms_of=kw.pop("rooms_of", _names(ROOM)), timeout=kw.pop("timeout", 60.0), **kw,
+        readers=FakeDocumentReaders(
+            kw.pop("rooms_of", _names(ROOM, (ROOM[0], ALIAS))), kept={ROOM}),
+        timeout=kw.pop("timeout", 60.0), **kw,
     )
 
 

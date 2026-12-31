@@ -15,7 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from nora.domain.graph_registration import Exposure, InputScope, aggregate_graph_id
 from nora.domain.graph_stimuli import GraphStimulus
-from nora.domain.lineage import PORTAL, Lineage, room_key, split_room
+from nora.domain.lineage import PORTAL, ROW, Lineage, message, room_key, split_room
 from nora.domain.spoken import call_hold
 from nora.infra.sql.cognitive_graph_schema import (
     EDGE,
@@ -213,7 +213,7 @@ class SqlActStore:
     async def append_pass(
         self, authority: ActAuthority, kind: str, content: list[str] | dict[str, Any] | None,
         *, ordinal: int | None = None, silence_reason: str | None = None,
-        recheck_reason: str | None = None,
+        recheck_reason: str | None = None, sources: Lineage | None = None,
     ) -> None:
         context = authority.pass_context
         if context is None:
@@ -223,7 +223,7 @@ class SqlActStore:
                 return
             at = await self._append_in(
                 conn, authority, kind, content, ordinal=ordinal,
-                silence_reason=silence_reason, recheck_reason=recheck_reason,
+                silence_reason=silence_reason, recheck_reason=recheck_reason, sources=sources,
             )
             if context.occasion in _RECOVERED:
                 await queue_recovery(conn, context.unit, context.pass_id, False, at)
@@ -232,6 +232,7 @@ class SqlActStore:
         self, conn: AsyncConnection, authority: ActAuthority, kind: str,
         content: list[str] | dict[str, Any] | None, *, ordinal: int | None = None,
         silence_reason: str | None = None, recheck_reason: str | None = None,
+        sources: Lineage | None = None,
     ) -> datetime:
         context = authority.pass_context
         if context is None:
@@ -246,6 +247,11 @@ class SqlActStore:
             identities=(authority.identity,), room=context.room, key=(row_id,),
         )
         planes.update(_stamp(context))
+        if sources is not None and context.room is not None:
+            # A row of a pass over the whole unit names no room and is open to no reader already:
+            # the rooms of one call would open it where the rest of that pass may not be known.
+            planes["lineage"] = sources.union(
+                Lineage.of({ROW: (message(context.room),)})).to_json()
         await conn.execute(
             insert(table).values(
                 **planes, id=row_id, output_kind=kind, content=content,

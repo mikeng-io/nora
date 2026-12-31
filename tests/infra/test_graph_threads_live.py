@@ -40,7 +40,8 @@ _MS = 1_795_000_000_127
 
 def _turn(message: NormalizedMessage, tag: str) -> SimpleNamespace:
     """What a turn hands its pass scope: the message, its tag and who spoke."""
-    return SimpleNamespace(message=message, tag_id=tag, tagger=SimpleNamespace(person_id=A))
+    return SimpleNamespace(message=message, tag_id=tag, tagger=SimpleNamespace(person_id=A),
+                           documents=None, subagents=None, computer=None, asked_about=None)
 
 
 async def test_a_live_conversation_shows_as_a_thread_with_its_ending_and_account(scenario):

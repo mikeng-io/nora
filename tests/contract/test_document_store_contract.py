@@ -15,11 +15,17 @@ from nora.domain.documents import DocumentExistsError, RevisionIn, handle_of, is
 from nora.infra.sql.documents import SqlDocumentStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.testing import FakeDocumentStore
+from nora.testing.documents import named_in
 
 SHA_A = "a" * 64
 SHA_B = "b" * 64
 ROOM = ("signal", "room-1")
 OTHER_ROOM = ("signal", "room-2")
+
+
+def _as(person: str, rooms: frozenset[tuple[str, str]]):
+    """`person` named by `rooms`; the other rooms here name nobody."""
+    return named_in(person, rooms, kept={ROOM, OTHER_ROOM} - rooms)
 
 
 def _rev(title: str = "Weekend", sha: str = SHA_A, **overrides: Any) -> RevisionIn:
@@ -158,15 +164,14 @@ async def test_two_revisions_from_the_same_base_leave_exactly_one_winner(store):
     assert len(await store.history(document_id=doc_id)) == 2
 
 
-async def test_a_creator_sees_their_own_document_with_no_rooms_at_all(store):
+async def test_whoever_asked_for_a_document_reads_it_in_a_room_that_names_nobody(store):
     doc_id = await _make(store, created_by="ken", room=OTHER_ROOM)
-    page = await store.list_visible(person_id="ken", rooms=frozenset(), limit=10, offset=0)
+    page = await store.page_visible(reader=_as("ken", frozenset()), limit=10)
     assert [d.id for d in page.items] == [doc_id]
     assert (
         await store.get_visible(
             document_id=doc_id,
-            person_id="ken",
-            rooms=frozenset(),
+            reader=_as("ken", frozenset()),
         )
     ) is not None
 
@@ -177,34 +182,26 @@ async def test_a_person_the_room_names_sees_it_and_nobody_else_does(store):
     assert (
         await store.get_visible(
             document_id=doc_id,
-            person_id="mei",
-            rooms=mei_rooms,
+            reader=_as("mei", mei_rooms),
         )
     ) is not None
     # Not in the room, not the creator: the same answer as "no such document".
     assert (
         await store.get_visible(
             document_id=doc_id,
-            person_id="jo",
-            rooms=frozenset({OTHER_ROOM}),
+            reader=_as("jo", frozenset({OTHER_ROOM})),
         )
         is None
     )
     assert (
         await store.get_visible(
             document_id=doc_id,
-            person_id="jo",
-            rooms=frozenset(),
+            reader=_as("jo", frozenset()),
         )
         is None
     )
-    page = await store.list_visible(
-        person_id="jo",
-        rooms=frozenset({OTHER_ROOM}),
-        limit=10,
-        offset=0,
-    )
-    assert page.items == () and page.total == 0
+    page = await store.page_visible(reader=_as("jo", frozenset({OTHER_ROOM})), limit=10)
+    assert page.items == ()
 
 
 async def test_the_same_conversation_id_on_another_platform_is_another_room(store):
@@ -212,8 +209,7 @@ async def test_the_same_conversation_id_on_another_platform_is_another_room(stor
     assert (
         await store.get_visible(
             document_id=doc_id,
-            person_id="mei",
-            rooms=frozenset({("discord", "room-1")}),
+            reader=_as("mei", frozenset({("discord", "room-1")})),
         )
         is None
     )
@@ -225,15 +221,12 @@ async def test_a_listing_shows_the_current_revision_newest_first_and_pages(store
     c = await _make(store, title="c")
     await store.add_revision(document_id=a, base_revision=1, revision=_rev("a2", SHA_B))
     rooms = frozenset({ROOM})
-    page = await store.list_visible(person_id="mei", rooms=rooms, limit=10, offset=0)
+    page = await store.page_visible(reader=_as("mei", rooms), limit=10)
     assert [d.title for d in page.items] == ["a2", "c", "b"]
-    assert page.total == 3
     assert [d.revision for d in page.items] == [2, 1, 1]
     assert page.items[0].created_at < page.items[0].updated_at
-    second = await store.list_visible(person_id="mei", rooms=rooms, limit=2, offset=2)
-    assert [d.id for d in second.items] == [b] and second.total == 3
-    none = await store.list_visible(person_id="mei", rooms=rooms, limit=0, offset=0)
-    assert none.items == () and none.total == 3
+    none = await store.page_visible(reader=_as("mei", rooms), limit=0)
+    assert none.items == ()
     assert {a, b, c} == {d.id for d in page.items}
 
 
@@ -246,26 +239,6 @@ async def test_a_naive_clock_never_leaves_the_store(store):
     got = await store.get(document_id=doc_id)
     for stamp in (got.summary.created_at, got.summary.updated_at):
         assert stamp.tzinfo is not None
-
-
-async def test_a_page_past_the_end_or_out_of_bounds_is_an_empty_page_on_both_stores(store):
-    # A 30-digit `page` would reach the SQL store as an OFFSET it cannot take; both
-    # implementations clamp it.
-    await _make(store)
-    rooms = frozenset({ROOM})
-    for limit, offset in ((10, 10**30), (10, 2**63), (10**9, 0), (-5, 0), (10, -7)):
-        page = await store.list_visible(person_id="mei", rooms=rooms, limit=limit, offset=offset)
-        assert page.total == 1
-    far = await store.list_visible(person_id="mei", rooms=rooms, limit=10, offset=10**30)
-    assert far.items == ()
-    assert (
-        len((await store.list_visible(person_id="mei", rooms=rooms, limit=10**9, offset=0)).items)
-        == 1
-    )
-    assert (
-        len((await store.list_visible(person_id="mei", rooms=rooms, limit=10, offset=-7)).items)
-        == 1
-    )
 
 
 async def test_the_table_refuses_a_bad_media_element_and_an_oversized_spec(
@@ -336,7 +309,7 @@ async def test_list_room_is_this_rooms_documents_newest_revision_first(store):
     await asyncio.sleep(0.02)
     await _revise(store, first, base=1, title="First, revised")  # now the newest touch
     got = await store.list_room(platform="signal", conversation_ids=frozenset({"room-1"}), limit=5,
-    person_id="reader", rooms=frozenset({ROOM}))
+    reader=_as("reader", frozenset({ROOM})))
     assert [d.id for d in got] == [first, second]
     assert got[0].title == "First, revised" and got[0].revision == 2
     assert got[1].title == "Second" and got[1].revision == 1
@@ -347,7 +320,7 @@ async def test_list_room_never_returns_another_rooms_document_whoever_made_it(st
     await _make(store, created_by="ken", room=OTHER_ROOM, title="Elsewhere")
     await _make(store, created_by="ken", room=("discord", "room-1"), title="Other platform")
     got = await store.list_room(platform="signal", conversation_ids=frozenset({"room-1"}), limit=5,
-    person_id="reader", rooms=frozenset({ROOM}))
+    reader=_as("reader", frozenset({ROOM})))
     assert [d.id for d in got] == [mine]
 
 
@@ -357,7 +330,7 @@ async def test_list_room_reads_every_id_a_room_answers_to(store):
     b = await _make(store, room=("signal", "room-1-alias"), title="B")
     got = await store.list_room(
         platform="signal", conversation_ids=frozenset({"room-1", "room-1-alias"}), limit=5,
-        person_id="reader", rooms=frozenset({ROOM, ("signal", "room-1-alias")})
+        reader=_as("reader", frozenset({ROOM, ("signal", "room-1-alias")}))
     )
     assert {d.id for d in got} == {a, b}
 
@@ -368,11 +341,11 @@ async def test_list_room_is_bounded_by_its_limit_and_empty_for_nothing(store):
         await asyncio.sleep(0.01)
     ids = frozenset({"room-1"})
     assert len(await store.list_room(platform="signal", conversation_ids=ids, limit=3,
-    person_id="reader", rooms=frozenset({ROOM}))) == 3
+    reader=_as("reader", frozenset({ROOM})))) == 3
     assert await store.list_room(platform="signal", conversation_ids=ids, limit=0,
-    person_id="reader", rooms=frozenset({ROOM})) == ()
+    reader=_as("reader", frozenset({ROOM}))) == ()
     assert await store.list_room(platform="signal", conversation_ids=frozenset(), limit=5,
-    person_id="reader", rooms=frozenset({ROOM})) == ()
+    reader=_as("reader", frozenset({ROOM}))) == ()
 
 
 # --------------------------------------------------------------------- the link's handle
@@ -397,7 +370,7 @@ async def test_a_handle_resolves_the_current_revision_of_a_document_the_person_r
     doc = await _make_id(store, _with_prefix("a"), title="First")
     await _revise(store, doc, base=1, title="Second")
     got = await store.get_visible_by_handle(
-        handle=handle_of(doc), person_id="ken", rooms=frozenset()
+        handle=handle_of(doc), reader=_as("ken", frozenset())
     )
     assert got is not None and got.summary.id == doc
     assert got.summary.revision == 2 and got.summary.title == "Second"
@@ -410,13 +383,13 @@ async def test_a_handle_is_chosen_among_what_the_person_may_read_only(store):
     theirs = await _make_id(store, _with_prefix("2"), created_by="mei", room=OTHER_ROOM)
     handle = handle_of(mine)
     assert handle == handle_of(theirs)
-    ken = await store.get_visible_by_handle(handle=handle, person_id="ken", rooms=frozenset())
-    mei = await store.get_visible_by_handle(handle=handle, person_id="mei", rooms=frozenset())
+    ken = await store.get_visible_by_handle(handle=handle, reader=_as("ken", frozenset()))
+    mei = await store.get_visible_by_handle(handle=handle, reader=_as("mei", frozenset()))
     assert ken is not None and ken.summary.id == mine
     assert mei is not None and mei.summary.id == theirs
     # Somebody who reads neither learns nothing: the same None as no such handle.
-    nobody = await store.get_visible_by_handle(handle=handle, person_id="zoe", rooms=frozenset())
-    nothing = await store.get_visible_by_handle(handle="f" * 12, person_id="zoe", rooms=frozenset())
+    nobody = await store.get_visible_by_handle(handle=handle, reader=_as("zoe", frozenset()))
+    nothing = await store.get_visible_by_handle(handle="f" * 12, reader=_as("zoe", frozenset()))
     assert nobody is None and nothing is None
 
 
@@ -425,7 +398,7 @@ async def test_a_handle_two_readable_documents_share_is_refused_never_picked(sto
     await _make_id(store, _with_prefix("2"), created_by="mei", room=ROOM)
     # Ken reads both (a room that names him, and he made one): ambiguous, so none.
     got = await store.get_visible_by_handle(
-        handle=PREFIX, person_id="ken", rooms=frozenset({ROOM})
+        handle=PREFIX, reader=_as("ken", frozenset({ROOM}))
     )
     assert got is None
 
@@ -433,10 +406,10 @@ async def test_a_handle_two_readable_documents_share_is_refused_never_picked(sto
 async def test_a_handle_in_a_room_the_person_no_longer_reads_is_not_found(store):
     doc = await _make_id(store, _with_prefix("3"), created_by="mei", room=ROOM)
     assert (await store.get_visible_by_handle(
-        handle=handle_of(doc), person_id="ken", rooms=frozenset({ROOM})
+        handle=handle_of(doc), reader=_as("ken", frozenset({ROOM}))
     )) is not None
     assert (await store.get_visible_by_handle(
-        handle=handle_of(doc), person_id="ken", rooms=frozenset()
+        handle=handle_of(doc), reader=_as("ken", frozenset())
     )) is None
 
 
@@ -450,7 +423,7 @@ async def test_a_handle_in_a_room_the_person_no_longer_reads_is_not_found(store)
 async def test_what_is_not_a_handle_never_reaches_the_query_and_matches_nothing(store, bad):
     await _make_id(store, _with_prefix("4"), created_by="ken")
     assert not is_handle(bad)
-    got = await store.get_visible_by_handle(handle=bad, person_id="ken", rooms=frozenset())
+    got = await store.get_visible_by_handle(handle=bad, reader=_as("ken", frozenset()))
     assert got is None
 
 
@@ -464,18 +437,16 @@ async def test_an_archived_document_leaves_the_default_list_and_shows_under_arch
     shelved = await _make(store, title="shelved")
     assert await store.set_state(document_id=shelved, state="archived", set_by="mei")
     rooms = frozenset({ROOM})
-    default = await store.list_visible(person_id="mei", rooms=rooms, limit=10, offset=0)
-    assert [d.id for d in default.items] == [kept] and default.total == 1
-    archived = await store.list_visible(
-        person_id="mei", rooms=rooms, limit=10, offset=0, state="archived"
-    )
-    assert [d.id for d in archived.items] == [shelved] and archived.total == 1
+    default = await store.page_visible(reader=_as("mei", rooms), limit=10)
+    assert [d.id for d in default.items] == [kept]
+    archived = await store.page_visible(reader=_as("mei", rooms), limit=10, state="archived")
+    assert [d.id for d in archived.items] == [shelved]
     assert archived.items[0].state == "archived"
     # Still opens by its link: the detail and the handle find it.
-    got = await store.get_visible(document_id=shelved, person_id="mei", rooms=rooms)
+    got = await store.get_visible(document_id=shelved, reader=_as("mei", rooms))
     assert got is not None and got.summary.state == "archived"
     assert (
-        await store.get_visible_by_handle(handle=handle_of(shelved), person_id="mei", rooms=rooms)
+        await store.get_visible_by_handle(handle=handle_of(shelved), reader=_as("mei", rooms))
     ) is not None
 
 
@@ -484,19 +455,17 @@ async def test_a_deleted_document_is_in_no_list_and_reads_like_an_unknown_id(sto
     assert await store.set_state(document_id=gone, state="deleted", set_by="ken")
     rooms = frozenset({ROOM})
     for state in ("active", "archived"):
-        page = await store.list_visible(
-            person_id="ken", rooms=rooms, limit=10, offset=0, state=state
-        )
-        assert page.items == () and page.total == 0
+        page = await store.page_visible(reader=_as("ken", rooms), limit=10, state=state)
+        assert page.items == ()
     # The creator, a room member, by id and by handle: all the same None as a miss.
-    assert await store.get_visible(document_id=gone, person_id="ken", rooms=frozenset()) is None
-    assert await store.get_visible(document_id=gone, person_id="mei", rooms=rooms) is None
+    assert await store.get_visible(document_id=gone, reader=_as("ken", frozenset())) is None
+    assert await store.get_visible(document_id=gone, reader=_as("mei", rooms)) is None
     assert (
-        await store.get_visible_by_handle(handle=handle_of(gone), person_id="ken", rooms=rooms)
+        await store.get_visible_by_handle(handle=handle_of(gone), reader=_as("ken", rooms))
     ) is None
     assert await store.list_room(
         platform="signal", conversation_ids=frozenset({"room-1"}), limit=5,
-        person_id="reader", rooms=frozenset({ROOM})
+        reader=_as("reader", frozenset({ROOM}))
     ) == ()
     # Nothing was erased: the service's own read still finds it, with every revision.
     raw = await store.get(document_id=gone)
@@ -518,12 +487,12 @@ async def test_restore_returns_a_document_to_every_read_and_lets_it_be_revised(s
     rooms = frozenset({ROOM})
     for state in ("archived", "deleted", "active"):
         assert await store.set_state(document_id=doc, state=state, set_by="mei")
-    page = await store.list_visible(person_id="mei", rooms=rooms, limit=10, offset=0)
+    page = await store.page_visible(reader=_as("mei", rooms), limit=10)
     assert [d.id for d in page.items] == [doc] and page.items[0].state == "active"
-    assert await store.get_visible(document_id=doc, person_id="mei", rooms=rooms) is not None
+    assert await store.get_visible(document_id=doc, reader=_as("mei", rooms)) is not None
     assert [d.id for d in await store.list_room(
         platform="signal", conversation_ids=frozenset({"room-1"}), limit=5,
-        person_id="reader", rooms=frozenset({ROOM})
+        reader=_as("reader", frozenset({ROOM}))
     )] == [doc]
     out = await store.add_revision(document_id=doc, base_revision=1, revision=_rev("v2"))
     assert out.status == "ok" and out.document.summary.revision == 2
@@ -539,11 +508,11 @@ async def test_list_room_applies_the_visibility_before_the_limit(store):
         await _make(store, created_by="ken", title=f"Theirs {n}")
     ids = frozenset({"room-1"})
     got = await store.list_room(
-        platform="signal", conversation_ids=ids, limit=3, person_id="mei", rooms=frozenset(),
+        platform="signal", conversation_ids=ids, limit=3, reader=_as("mei", frozenset()),
     )
     assert [d.id for d in got] == [mine]
     named = await store.list_room(
-        platform="signal", conversation_ids=ids, limit=3, person_id="mei", rooms=frozenset({ROOM}),
+        platform="signal", conversation_ids=ids, limit=3, reader=_as("mei", frozenset({ROOM})),
     )
     assert len(named) == 3 and mine not in {d.id for d in named}
 
@@ -555,7 +524,7 @@ async def test_list_room_leaves_out_archived_and_deleted_documents(store):
     await store.set_state(document_id=archived, state="archived", set_by="ken")
     await store.set_state(document_id=deleted, state="deleted", set_by="ken")
     got = await store.list_room(platform="signal", conversation_ids=frozenset({"room-1"}), limit=5,
-    person_id="reader", rooms=frozenset({ROOM}))
+    reader=_as("reader", frozenset({ROOM})))
     assert [d.id for d in got] == [live]
 
 
@@ -734,10 +703,9 @@ async def _make_text(store, *, title, text, created_by="ken", room=ROOM) -> UUID
 
 
 async def _found(store, query, *, person="mei", rooms=frozenset({ROOM}), state="active"):
-    page = await store.list_visible(
-        person_id=person, rooms=rooms, limit=50, offset=0, state=state, query=query
-    )
-    return {d.id for d in page.items}, page.total
+    page = await store.page_visible(
+        reader=_as(person, rooms), limit=50, state=state, query=query)
+    return {d.id for d in page.items}, len(page.items)
 
 
 async def test_a_search_matches_the_current_titles_and_texts_ignoring_case(store):
@@ -808,16 +776,6 @@ async def test_a_search_never_matches_a_document_the_person_may_not_read(store):
     assert found == {mine, own_elsewhere} and total == 2 and elsewhere not in found
     # Nobody in no room, who made nothing, finds anything.
     assert await _found(store, "vault", person="stranger", rooms=frozenset()) == (set(), 0)
-
-
-async def test_a_search_pages_and_counts_its_matches(store):
-    made = [await _make_text(store, title=f"Trip {i}", text="beach") for i in range(5)]
-    await _make_text(store, title="Work", text="spreadsheet")
-    page = await store.list_visible(
-        person_id="mei", rooms=frozenset({ROOM}), limit=2, offset=2, query="beach"
-    )
-    assert page.total == 5 and len(page.items) == 2
-    assert {d.id for d in page.items} <= set(made)
 
 
 # ------------------------------------------- who wrote the state

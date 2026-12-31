@@ -20,6 +20,7 @@ from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.web.document_readers import managed_readers
 from tests.web.test_documents_api_v1 import HEADERS_A, TOKEN_A, _publish, _register, _rev
 
 GUILD = "100000000000000777"
@@ -66,7 +67,10 @@ async def test_documents_list_is_unavailable_while_a_declared_space_cannot_be_li
                            created_by="bob", revision=_rev(f"doc in {room}"))
     app = build_public_door(
         routes=public_routes(bindings=bindings, sessions=sessions, documents=store,
-                             topology=topology, authority=authority),
+                             topology=topology, authority=authority,
+                             document_readers=managed_readers(
+                                 bindings=bindings, topology=topology, authority=authority,
+                                 policy=policy)),
         metrics=Metrics(), bindings=bindings, sessions=sessions,
     )
     client = await aiohttp_client(app)

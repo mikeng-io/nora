@@ -30,6 +30,8 @@ except in a room that names nobody.
   registered person who asked for it, for as long as they may use that room, and it is
   not shared. Nothing is made there for someone Nora does not know. A room whose
   people could not be read is unavailable, never taken for an open one.
+- On a person's own pages a document is read as it is in its own room, so a source that could not
+  be placed closes it to nobody who may read that room's documents.
 - **It stays with the unit it was made in.** A room that moves to another unit or is retired
   takes no document with it: its documents are unavailable and their sharing has ended, and only
   the same room back in the same unit opens them again, unshared.
@@ -62,6 +64,8 @@ Rooms are kept apart when a document is written and whenever it is read.
   its brief. It is written only if each of those rooms names everyone who may read the document
   now: its room's people, the rest of the unit if it is shared, or the one person who
   keeps it in an open room. It is the test a [message's row](../cognition/boundaries.md#scope) passes.
+- What a pass was shown without looking for it passes on only the rooms it is from; what the pass
+  looked up itself passes on every limit it has, such as whose whereabouts it tells.
 - **The test is made again on every read**, for the current text, its history, search and media alike. Someone who joins the
   room later, or reads after an old revision is restored, never opens another room's words that
   way: a revision they may not read makes the document one they may not read. A check that cannot

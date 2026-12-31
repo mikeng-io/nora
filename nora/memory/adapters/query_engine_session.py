@@ -113,6 +113,7 @@ class SqlGraphRead:
         self._closed = False
         self._room_key_ready: bool | None = None
         self._social: dict[str, bool] = {}
+        self._clearance = audience.scope.clearance if audience is not None else None
         self.room_sightings = RoomSightings.heard_by(conn, unit, audience)
         self._reuse: RetrievalReadReuse | None = None
         self._links_missed = 0  # Rows left out while nobody could look who is whom.
@@ -135,8 +136,7 @@ class SqlGraphRead:
         """A row grounded in a private chat shows only in its holder's own ones."""
         if self._audience is None:
             return False
-        clearance = self._audience.scope.clearance
-        return clearance is None or clearance.names(origin)
+        return self._clearance is None or self._clearance.names(origin)
 
     def close(self) -> None:
         self._closed = True

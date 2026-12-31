@@ -58,6 +58,8 @@ DOCUMENT_REVISION = sa.Table(
     ),
     sa.Column("written_by", sa.Text, nullable=False),
     _recorded_at(),
+    # What it was made from (`nora.domain.lineage`); null is not known.
+    sa.Column("sources", pg.JSONB(none_as_null=True), nullable=True),
     sa.PrimaryKeyConstraint("document_id", "revision", name="pk_document_revision"),
     sa.CheckConstraint("revision >= 1", name="ck_document_revision_positive"),
     sa.CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="ck_document_revision_sha256"),
@@ -70,6 +72,10 @@ DOCUMENT_REVISION = sa.Table(
     ),
     sa.CheckConstraint(
         "octet_length(spec::text) <= 1048576", name="ck_document_revision_spec_size",
+    ),
+    sa.CheckConstraint(
+        "sources IS NULL OR jsonb_typeof(sources) = 'array'", name="ck_document_revision_sources",
+        postgresql_not_valid=True,
     ),
 )
 

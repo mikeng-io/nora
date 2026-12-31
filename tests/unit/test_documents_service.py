@@ -16,13 +16,14 @@ from uuid import UUID, uuid4
 import pytest
 
 from nora.app import documents_service as service_module
-from nora.app.documents_service import DocumentService, rooms_named
+from nora.app.documents_service import DocumentService
 from nora.documents import catalog_prompt
 from nora.documents.check import Checked, Finding
 from nora.domain.documents import RevisionIn, RevisionOutcome, RoomKey
 from nora.domain.media import MediaObject
 from nora.policy import Conversation, Policy
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore
+from nora.testing.documents import FakeDocumentReaders, named_in
 from tests.fakes import answering
 
 ROOM = ("signal", "room-1")
@@ -109,6 +110,17 @@ def _image(code: str) -> dict[str, Any]:
     return {"type": "Image", "props": {"media": code, "alt": "the door"}}
 
 
+def named_by(policy: Policy, person: str) -> frozenset[RoomKey]:
+    """The rooms that name one person, under every id."""
+    return frozenset((room.platform, cid) for room in policy.rooms()
+                     if room.persons is not None and person in room.persons for cid in room.ids)
+
+
+async def _of_ken(store: FakeDocumentStore) -> Any:
+    return (await store.page_visible(
+        reader=named_in("ken", {ROOM}, kept={OTHER}), limit=10)).items
+
+
 def _service(
     *,
     rooms: dict[str, list[list[str]]] | None = None,
@@ -122,14 +134,16 @@ def _service(
     new_id: Callable[[], UUID] = uuid4,
     places: Any = None,
     rooms_of: Callable[[str], Awaitable[frozenset[RoomKey]]] | None = None,
-    shared_room: Callable[[str, str, str], bool] | None = None,
+    shared: Callable[[str, RoomKey], bool] = lambda _unit, _room: True,
 ) -> tuple[DocumentService, FakeDocumentStore]:
     store = store or FakeDocumentStore()
     async def named_by_policy(person_id: str) -> frozenset[RoomKey]:
-        return rooms_named(_policy(), person_id)
+        return named_by(_policy(), person_id)
     svc = DocumentService(
-        rooms_of=rooms_of if rooms_of is not None else named_by_policy,
-        store=store, shared_room=None if shared_room is None else answering(shared_room),
+        readers=FakeDocumentReaders(
+            rooms_of or named_by_policy, shared=shared,
+            kept={("signal", "open"), OTHER, ("signal", "room-1-alias")}),
+        store=store,
         records=_Transcript(rooms or {}, fail=fail_rows, history=history, filler=filler),  # type: ignore[arg-type]
         media=FakeMediaObjectStore(objs, fail=fail_media), media_window=50,
         room_ids=lambda platform, cid: (
@@ -188,9 +202,7 @@ async def test_a_refused_document_stores_nothing_and_carries_its_findings() -> N
     result = await _publish(svc, _doc({"type": "Section", "props": {"className": "x"}}))
     assert result.status == "refused"
     assert result.findings and result.findings[0].rule == "additionalProperties"
-    assert (
-        await store.list_visible(person_id="ken", rooms=frozenset(), limit=10, offset=0)
-    ).total == 0
+    assert await _of_ken(store) == ()
 
 
 async def test_a_checker_that_fails_is_unavailable_and_stores_nothing(monkeypatch) -> None:
@@ -202,9 +214,7 @@ async def test_a_checker_that_fails_is_unavailable_and_stores_nothing(monkeypatc
     svc, store = _service()
     result = await _publish(svc, _doc())
     assert result.status == "unavailable" and "not saved" in result.note
-    assert (
-        await store.list_visible(person_id="ken", rooms=frozenset(), limit=10, offset=0)
-    ).total == 0
+    assert await _of_ken(store) == ()
 
 
 async def test_a_store_that_is_down_is_unavailable_not_ok() -> None:
@@ -234,9 +244,7 @@ async def test_a_photo_from_another_room_is_unknown_here() -> None:
     assert result.status == "refused"
     assert [f.rule for f in result.findings] == ["media_unknown"]
     assert result.findings[0].path == "/root/children/0/props/media"
-    assert (
-        await store.list_visible(person_id="ken", rooms=frozenset(), limit=10, offset=0)
-    ).total == 0
+    assert await _of_ken(store) == ()
     # And the same code resolves in the room it was sent to.
     there, _ = _service(rooms={"room-2": [[PHOTO]]})
     assert (await _publish(there, _doc(_image("a3f2c1")), room=OTHER)).status == "ok"
@@ -302,17 +310,13 @@ async def test_a_room_that_cannot_be_read_is_unavailable_never_a_guess() -> None
     svc, store = _service(rooms={"room-1": [[PHOTO]]}, fail_rows=True)
     result = await _publish(svc, _doc(_image("a3f2c1")))
     assert result.status == "unavailable"
-    assert (
-        await store.list_visible(person_id="ken", rooms=frozenset(), limit=10, offset=0)
-    ).total == 0
+    assert await _of_ken(store) == ()
     down, dstore = _service(rooms={"room-1": [[PHOTO]]}, fail_media=False)
     down._media = FakeMediaObjectStore(fail=True)
     # An index that cannot be read is "could not check", never "no such picture", and
     # never a reason to trust the room's rows alone: nothing is saved.
     assert (await _publish(down, _doc(_image("a3f2c1")))).status == "unavailable"
-    assert (
-        await dstore.list_visible(person_id="ken", rooms=frozenset(), limit=10, offset=0)
-    ).total == 0
+    assert await _of_ken(dstore) == ()
 
 
 async def test_a_photo_older_than_the_window_but_inside_90_days_resolves() -> None:
@@ -536,8 +540,8 @@ async def test_only_a_known_person_can_publish() -> None:
         written_by="tag:1",
     )
     assert result.status == "refused" and result.findings[0].rule == "unknown_person"
-    page = await store.list_visible(person_id="100200300", rooms=frozenset(), limit=10, offset=0)
-    assert page.total == 0
+    page = await store.page_visible(reader=named_in("100200300", {ROOM}), limit=10)
+    assert page.items == ()
 
 
 async def test_a_malformed_picture_entry_is_not_a_picture() -> None:
@@ -549,7 +553,7 @@ async def test_a_malformed_picture_entry_is_not_a_picture() -> None:
     assert [f.rule for f in result.findings] == ["media_unknown"]
 
 
-# ----------------------------------------------------------------- rooms_named
+# ----------------------------------------------------------------- the rooms
 def _policy() -> Policy:
     return Policy(
         conversations=(
@@ -563,29 +567,6 @@ def _policy() -> Policy:
             Conversation(platform="signal", ids=frozenset({"room-3"}), persons=frozenset({"jo"})),
         )
     )
-
-
-def test_rooms_named_lists_every_id_of_every_room_that_names_the_person() -> None:
-    assert rooms_named(_policy(), "ken") == frozenset(
-        {
-            ("signal", "room-1"),
-            ("signal", "room-1-old"),
-            ("discord", "d-1"),
-        }
-    )
-    assert rooms_named(_policy(), "mei") == frozenset(
-        {("signal", "room-1"), ("signal", "room-1-old")}
-    )
-
-
-def test_a_room_that_admits_everyone_names_nobody() -> None:
-    assert ("signal", "open") not in rooms_named(_policy(), "ken")
-    assert rooms_named(_policy(), "nobody") == frozenset()
-
-
-@pytest.mark.parametrize("person", ["", "KEN", "ken "])
-def test_a_person_id_is_matched_exactly(person: str) -> None:
-    assert rooms_named(_policy(), person) == frozenset()
 
 
 async def test_with_a_public_url_the_link_is_the_origin_and_the_handle_never_the_uuid() -> None:
@@ -626,9 +607,8 @@ async def test_a_new_document_never_takes_a_handle_its_room_already_reads() -> N
     assert made.status == "ok" and made.document_id == fresh
 
 
-async def test_a_clash_in_another_room_is_none_of_this_rooms_business() -> None:
-    # The guard looks at what THIS room can read; another room's document does not make
-    # the link ambiguous for anyone here, so the first id drawn is kept.
+async def test_a_new_document_takes_no_handle_of_another_rooms_document_either() -> None:
+    # Somebody may be in both rooms, or join the other one later.
     elsewhere = UUID("0123456789ab" + "0" * 20)
     first = UUID("0123456789ab" + "f" * 20)
     draws = iter([first, UUID("fedcba987654" + "1" * 20)])
@@ -643,7 +623,7 @@ async def test_a_clash_in_another_room_is_none_of_this_rooms_business() -> None:
         ),
     )
     made = await _publish(svc, _doc(title="new"))
-    assert made.status == "ok" and made.document_id == first
+    assert made.status == "ok" and made.document_id not in (first, elsewhere)
 
 
 # ------------------------------------------------------------------- lifecycle

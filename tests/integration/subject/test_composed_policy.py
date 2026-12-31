@@ -118,7 +118,8 @@ async def test_subject_uses_composed_policy_with_real_guild_directory(
                 room = Room(platform="discord", conversation_id=spec.room[1], access=deps.access,
                             roster_source=deps.engagement._rosters["discord"])
                 search = _make_member_search(SimpleNamespace(
-                    room=room, metrics=deps.metrics, content_checks=True,
+                    room=room, bound_conversation_id=room.conversation_id, metrics=deps.metrics,
+                    content_checks=True,
                 ))
                 assert (await search("Ada Example"))["status"] == "ok"
             await subject.aclose()

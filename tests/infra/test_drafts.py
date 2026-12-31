@@ -24,6 +24,7 @@ from sqlalchemy.exc import IntegrityError
 
 from nora.access import IdentityAccess
 from nora.agent.delivery_acts import DeliveryActs
+from nora.agent.lineage import LineagePolicy
 from nora.agent.relay import UNSENT, Relay
 from nora.app.api import build_public_door
 from nora.app.draft_send import DraftSender
@@ -51,7 +52,7 @@ from nora.domain.access_contract import (
 from nora.domain.api import OperationOutcome
 from nora.domain.changes import draft_change
 from nora.domain.identity import room_handle
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, message
 from nora.domain.managed import room_scope_id
 from nora.domain.models import PersonRef
 from nora.domain.ports import SendResult
@@ -69,9 +70,10 @@ from nora.policy import Conversation, Policy
 from nora.testing.fakes import FakeAdapter
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
-from nora.testing.records import FakeRecordStore
+from nora.testing.records import FakeRecordStore, FakeRosterSource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.fakes import ANYBODY, asks_clearance
 from tests.infra.test_item_registration import engine  # noqa: F401
 from tests.test_doctrine_loader import write
 from tests.web.test_intake_operations_v1 import _person
@@ -81,6 +83,8 @@ ADA, BEN, OLD_ADA = "generated-ada", "generated-ben", "generated-ada-before"
 TOKENS = {who: f"synthetic-draft-token-{n}" for n, who in enumerate((ADA, BEN, OLD_ADA))}
 UNIT, HERE, THERE = "generated-unit", "generated-here", "generated-there"
 WORDS = "The generated dinner moves to eight"
+#: What she had looked up for a draft: something said in the room it was asked in.
+HEARD_HERE = [message("signal:generated-here").to_json()]
 LEAK = "Generated words with CANARY-1 in them"
 SCREENED = "generated-screened"
 OPERATIONS = "/v1/intake/operations"
@@ -159,8 +163,10 @@ class World:
         self.policy = Policy(rooms, dm_persons=frozenset({ADA}), _primary=UNIT,
                              _by_id={("signal", r.primary_id): r for r in rooms})
         people = (ADA, BEN) if merged else (ADA, BEN, OLD_ADA)
+        self.sending: Any = ANYBODY
         self.access = IdentityAccess.for_files(
-            Persons({p: PersonRef(p, p.title()) for p in people}, {},
+            Persons({p: PersonRef(p, p.title()) for p in people},
+                    {("signal", p): p for p in people},
                     _subject_aliases={OLD_ADA: ADA} if merged else {}), self.policy)
 
     async def check(self, **asked: Any) -> Any:
@@ -183,6 +189,7 @@ class World:
             return self.spoke
 
         return Relay(policy=self.policy, access=self.access, slots=self.slots, transport=_state,
+                     sending=self.sending,
                      speak=_speak, occasion_for=lambda **asked: asked, drafts=self.drafts)
 
     async def say(self) -> None:
@@ -193,10 +200,11 @@ class World:
             metrics=self.metrics, content_checks=True, clock=self.clock).send_approved()
 
     async def propose(self, asker: str = ADA, text: str = WORDS, room: str = THERE,
-                      source: DraftRoom | None = None, message: int | None = None) -> Draft:
+                      source: DraftRoom | None = None, message: int | None = None,
+                      sources: Any = ()) -> Draft:
         return await self.drafts.add(NewDraft(
             asker, asker.title(), source or DraftRoom("signal", HERE), DraftRoom("signal", room),
-            text, message), now=self.now)
+            text, message, sources if sources is None else list(sources)), now=self.now)
 
     async def ask(
         self, method: str, path: str, who: str = ADA, body: Any = None,
@@ -391,6 +399,45 @@ async def test_what_a_guard_refuses_is_not_said_and_the_asker_is_told(world, wor
     assert world.heard() == [] and world.records.rows == []
     shown = await world.shown(draft)
     assert (shown["state"], shown["reason"]) == ("refused", "guard")
+
+
+def _asks(world: World, there: tuple[str, ...], *, fail: bool = False) -> None:
+    """The real question, with these accounts in the room the draft is for."""
+    world.sending = asks_clearance(SimpleNamespace(access=world.access, rosters={
+        "signal": FakeRosterSource(
+            groups={THERE: tuple(frozenset({who}) for who in there)}, fail=fail)}),
+        LineagePolicy.from_policy(world.policy, access=world.access))
+
+
+async def test_an_approved_draft_is_asked_about_with_the_people_of_that_day(world):
+    for there, state in (((ADA, BEN), "sent"), ((ADA, BEN, "generated-guest"), "refused")):
+        draft = await world.propose(text=f"{WORDS} {state}", sources=HEARD_HERE)
+        world.now += timedelta(hours=23)
+        await world.approve(draft)
+        _asks(world, there)
+        await world.say()
+        assert (await world.shown(draft))["state"] == state
+    assert [text for _, text in world.heard()] == [f"{ADA.title()}: {WORDS} sent"]
+
+
+async def test_a_draft_waits_while_nobody_can_tell_who_is_there(world):
+    draft = await world.propose(sources=HEARD_HERE)
+    await world.approve(draft)
+    _asks(world, (ADA, BEN), fail=True)
+    await world.say()
+    assert world.heard() == [] and (await world.shown(draft))["state"] == "approved"
+    _asks(world, (ADA, BEN))
+    await world.say()
+    assert (await world.shown(draft))["state"] == "sent"
+
+
+async def test_a_draft_that_does_not_say_what_it_rests_on_is_not_sent(world):
+    for sources, state in ((None, "refused"), ((), "sent")):
+        draft = await world.propose(text=f"{WORDS} {state}", sources=sources)
+        await world.approve(draft)
+        _asks(world, (ADA, BEN))
+        await world.say()
+        assert (await world.shown(draft))["state"] == state
 
 
 async def test_words_the_screen_holds_back_are_neither_shown_nor_approved(world):

@@ -1,4 +1,4 @@
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from dataclasses import dataclass
 from hashlib import blake2b
 from typing import Any
@@ -7,9 +7,9 @@ from nora.agent.egress import LeakGuard, scan_reply
 from nora.app.startup import StartupError
 from nora.documents.adapters.tools import build as _build
 from nora.documents.adapters.tools import room_document_read as room_document_read
-from nora.documents.app.asked_about import AskedAboutDocuments, NamedRooms
-from nora.domain.documents import DocumentStore
-from nora.domain.lineage import PORTAL
+from nora.documents.app.asked_about import AskedAboutDocuments
+from nora.documents.app.readers import ClearedReaders as ClearedReaders
+from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.infra.sql.documents import SqlDocumentStore
 
 """Compose this area's tool adapters from shared dependencies."""
@@ -23,9 +23,9 @@ def tool_specs(deps):
 
 
 def asked_about(
-    store: DocumentStore, *, named_rooms: NamedRooms, screen: Callable[[str], str | None],
+    store: DocumentStore, *, readers: DocumentReaders, screen: Callable[[str], str | None],
 ) -> AskedAboutDocuments:
-    return AskedAboutDocuments(store=store, named_rooms=named_rooms, screen=screen)
+    return AskedAboutDocuments(store=store, readers=readers, screen=screen)
 
 
 @dataclass(frozen=True)
@@ -41,7 +41,6 @@ def stores(engine) -> StoresWiring:
 @dataclass(frozen=True)
 class GroundWiring:
     cognition_context_screen: Any
-    cognition_shared_document_room: Any
 
 
 def context_screen(
@@ -68,37 +67,15 @@ def context_screen(
     return screen
 
 
-def shared_document_room(
-    *, allowlist: Any, access: Any,
-) -> Callable[[str, str, str], Awaitable[bool]]:
-    """A room the unit's own identified persons share, for document reads. Raises when who the
-    room is for cannot be told."""
-    async def shared(unit: str, platform: str, cid: str) -> bool:
-        if platform == PORTAL:
-            return False  # its person's alone, never shared
-        await allowlist.refresh()  # access asks by the tree of now, so its unit is of now too
-        c = allowlist.conversation(platform, cid)
-        if c is None or c.unit != unit:
-            return False
-        (people,) = await access.audiences([(platform, cid)])
-        # The file can list somebody identity.toml does not have; managed names only identities.
-        return bool(people) and (
-            not access.is_file_backend or people <= access.persons_view().by_person.keys())
-    return shared
-
-
-def ground(allowlist, cfg, content_checks, doctrine_store, access) -> GroundWiring:
+def ground(cfg, content_checks, doctrine_store) -> GroundWiring:
     _require_a_sendable_public_url(cfg.documents.public_url, content_checks=content_checks)
     cognition_context_screen = context_screen(
         content_checks=content_checks,
         doctrine_store=doctrine_store,
         canary=cfg.doctrine.canary,
     )
-    cognition_shared_document_room = shared_document_room(
-        allowlist=allowlist, access=access)
     return GroundWiring(
         cognition_context_screen=cognition_context_screen,
-        cognition_shared_document_room=cognition_shared_document_room,
     )
 
 

@@ -14,8 +14,10 @@ from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
+from nora.agent.lineage import LineagePolicy
 from nora.agent.prefill import engagement_floor
 from nora.domain.compute import ComputeJob, ComputeJobState
+from nora.domain.lineage import RoomFacts
 from nora.domain.models import NormalizedMessage, PersonRef, TagContext
 from nora.domain.ports import EngageDecision, EngagementRequest
 from nora.domain.subagent import SUBAGENT_KIND
@@ -33,10 +35,11 @@ from nora.language.subagents_render import render_subagents
 from nora.obs.metrics import Metrics
 from nora.persons import Persons
 from nora.testing import FakeComputeJobStore, FakeRecordStore
-from tests.fakes import SkippedTime
+from tests.fakes import SkippedTime, opens
 
 NOW = datetime(2026, 10, 5, 12, tzinfo=UTC)
 ROOM = ("signal", "g-sub")
+HERE = opens("signal:g-sub", "signal:g-other")
 DOC = "11111111-1111-1111-1111-111111111111"
 KEN, MEI = "ken", "mei"
 
@@ -121,6 +124,7 @@ def _reader(store, *, worker=None, metrics=None, documents=None, **kw) -> Subage
 async def _body(store, *, viewer: str | None = KEN, **kw) -> str:
     view = await _reader(store, **kw).read(
         platform=ROOM[0], conversation_id=ROOM[1], person_id=viewer,
+        clearance=HERE,
     )
     block = render_subagents(view)
     return "" if block is None else block.body.text
@@ -265,6 +269,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
         by_person=people,
         index={("signal", "sender-ken"): KEN, ("signal", "sender-mei"): MEI},
     )
+    here = RoomFacts(ROOM[0], frozenset({ROOM[1]}), "unit", None, primary_id=ROOM[1])
     shown: dict[str, str] = {}
     for sender in ("sender-ken", "sender-mei"):
         msg = NormalizedMessage(
@@ -274,6 +279,7 @@ async def test_a_tag_turn_titles_the_document_for_its_tagger_and_not_for_another
         assembler = TranscriptInjection(
             record_store=FakeRecordStore(), persons=persons,
             context_window=10, metrics=Metrics(), subagents=reader,
+            lineage=LineagePolicy(rooms=(here,), _by_id={ROOM: here}),
         )
         ctx = await assembler.assemble(request=EngagementRequest(
             message=msg, decision=EngageDecision(engage=True, reason="trigger_text"),
@@ -339,7 +345,7 @@ async def test_at_most_five_rows_and_the_rest_are_counted():
 async def test_a_capped_read_says_at_least():
     jobs = [_job(task=f"job {n}", minutes=10 + n) for n in range(8)]
     view = await _reader(await _store(*jobs), rows=6).read(
-        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN)
+        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN, clearance=HERE)
     assert view.omitted_at_least and view.omitted == 1
     assert render_subagents(view).body.text.splitlines()[-1].startswith("at least 1 more job")
 
@@ -365,6 +371,7 @@ async def test_a_report_is_cut_to_its_opening_on_one_line_and_escaped():
     job = _job(state=ComputeJobState.DONE, finished_minutes=5, result_report=report)
     view = await _reader(await _store(job)).read(
         platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN,
+        clearance=HERE,
     )
     prompt = _prefill(view)
     body = prompt.split("<subagents ", 1)[1].split(">\n", 1)[1].split("\n</subagents>", 1)[0]
@@ -405,7 +412,7 @@ async def test_a_store_that_is_down_is_no_block_a_counted_error_never_a_raise():
 
     metrics = Metrics()
     assert await _reader(Down(), metrics=metrics).read(
-        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN) is None
+        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN, clearance=HERE) is None
     assert metrics.get("nora_errors_total", stage="subagents_context", platform="signal") == 1
 
 
@@ -415,7 +422,7 @@ async def test_a_store_slower_than_the_bound_is_no_block_not_a_stalled_turn():
             await asyncio.sleep(5)
 
     assert await _reader(Slow(), timeout=0.05).read(
-        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN) is None
+        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN, clearance=HERE) is None
 
 
 def test_the_fire_path_is_never_given_the_reader():
@@ -437,13 +444,14 @@ async def test_a_line_is_led_by_the_title_and_an_old_row_falls_back_to_its_objec
 
 async def test_a_store_that_leaks_another_rooms_row_still_shows_none_of_it():
     class Leaky(FakeComputeJobStore):
-        async def room_jobs(self, *, platform, conversation_id, kind, limit):
+        async def room_jobs(self, **_):
             return list(self._jobs.values())  # no room filter at all
 
     store = Leaky()
     await store.create(_job(task="mine"))
     await store.create(_job(task="other room", room=("signal", "g-other")))
-    view = await _reader(store).read(platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN)
+    view = await _reader(store).read(
+        platform=ROOM[0], conversation_id=ROOM[1], person_id=KEN, clearance=HERE)
     body = render_subagents(view).body.text
     assert 'description "mine"' in body
     assert "other room" not in body and len(body.splitlines()) == 1

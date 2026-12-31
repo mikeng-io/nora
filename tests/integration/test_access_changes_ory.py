@@ -50,6 +50,7 @@ from tests.infra.test_live_changes_pg import OftenChecked
 from tests.integration.managed_ory import ory_stack
 from tests.integration.test_live_changes_ory import _addr, _rev
 from tests.integration.test_presence_positions_ory import _register_person
+from tests.web.document_readers import managed_readers
 
 pytestmark = pytest.mark.integration
 
@@ -69,7 +70,8 @@ CONTENT = [(name, "content_changed") for name, _ in ACCESS]
 
 def _policy(rooms: tuple[tuple[str, str], ...]) -> Policy:
     return Policy(conversations=tuple(
-        Conversation(platform=room[0], ids=frozenset({room[1]}), persons=None, unit="family")
+        Conversation(platform=room[0], ids=frozenset({room[1]}), persons=None, unit="family",
+                     primary_id=room[1])
         for room in rooms))
 
 
@@ -157,6 +159,9 @@ async def test_every_way_a_room_stops_naming_a_person_is_one_access_changed(
                 door = build_public_door(
                     routes=public_routes(bindings=services.bindings, sessions=sessions,
                                          documents=store, topology=services.topology,
+                                         document_readers=managed_readers(
+                                             bindings=services.bindings, topology=services.topology,
+                                             authority=services.authority, policy=_policy(ROOMS)),
                                          authority=services.authority, room_label=_label),
                     metrics=Metrics(), bindings=services.bindings, sessions=sessions,
                     changes=changes,
@@ -255,14 +260,14 @@ async def _journey(http: aiohttp.ClientSession, base: str, store: SqlDocumentSto
     assert await found(retract) == ACCESS
     after = await rooms_read()  # a read after the notice shows only the new state
     assert others[RETRACTED] not in after
-    assert own in after and after[own] is None  # the maker still reads it, with no room
+    assert own not in after  # who asked for it stops with everybody else
     assert await found(deny) == ACCESS
     assert await found(roster_departure) == ACCESS
     assert await found(opened_to_anyone) == ACCESS
     assert await found(gained) == CONTENT
     assert await found(removed_from_registry) == ACCESS
     final = await rooms_read()
-    assert set(final) == {own, others[KEPT], others[GAINED]}
+    assert set(final) == {others[KEPT], others[GAINED]}
 
     await services.bindings.set_lifecycle(person_id="alice", lifecycle=PersonLifecycle.SUSPENDED)
     await _publish(services, release=(_allow(Identity("alice"), KEPT),))  # a loss, unsent

@@ -101,7 +101,7 @@ ENGINE_SQL_OWNERS = (
             "_changed_after",
         )
     }
-    # The limits of a member's rows, what many share once; each class then passes the member rule.
+    # The limits of a member's rows, what many share once; each class is then asked about once.
     | {("nora.memory.adapters.query_engine_classes", name)
        for name in ("_path", "read_classed_rows")}
     # The content of rows already admitted, by the same projections of their tables.
@@ -207,7 +207,7 @@ ENGINE_SQL_OWNERS = (
     # Each id is then admitted like any other: by the search, or as a version of a shown entity.
     | {("nora.memory.adapters.query_engine_entities", name)
        for name in ("nearest_entities", "versions_of", "notes_about")}
-    # The member's holdings range, each row admitted under the member rule on the same snapshot;
+    # The member's holdings range, each row admitted by their clearance on the same snapshot;
     # of admitted rows' messages only whose each is, that it stands and which pictures it
     # carried; and what the pictures of the messages a claim cites show.
     | {("nora.memory.adapters.query_engine_holdings", name)

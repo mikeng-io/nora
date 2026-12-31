@@ -36,6 +36,7 @@ from nora.domain.computer_sessions import (
 from nora.domain.models import (
     strip_mention_placeholders,
 )
+from nora.memory import looked_into
 from nora.obs.logging import current_tag_id
 from nora.obs.tracing import current_span_ids
 
@@ -460,6 +461,7 @@ def _cctx__computer_queued__decorate(c):
                 "fire": bool(c.fire_turn),
                 "relay": bool(c.relay_turn),
                 "worker": c.subagent_job or "",
+                **({"sources": seen.to_json()} if (seen := looked_into()) else {}),
                 # A background pass reads its own result; no room is told.
                 **({"deliver": "job"} if c.dream_adaptor else {}),
             }

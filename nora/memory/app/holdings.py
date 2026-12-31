@@ -56,7 +56,6 @@ from nora.memory.domain.holdings import (
     sent_as,
     window,
 )
-from nora.memory.domain.member_scope import place_room
 from nora.memory.domain.query_engine import (
     LINKS_UNREAD,
     GraphEdge,
@@ -380,11 +379,11 @@ class HoldingReads:
         # Only a shared room the viewer may view now is named, under the rooms list's id.
         rooms: dict[str, NamedRoom] = {}
         for ref in {row.origin_room for row in rows if row.origin_room}:
-            place = place_room(read.scope, ref)
-            if place is None or place[1] is not None or place[0] not in read.scope.rooms:
+            key = read.scope.known.get(ref)
+            if key is None or key not in read.scope.viewed:
                 continue
             named = self._guard.room(ref, read.snapshot.rooms, self._room_label)
-            rooms[ref] = NamedRoom(room_handle(place[0]), named.name if named else None)
+            rooms[ref] = NamedRoom(room_handle(key), named.name if named else None)
         return rooms
 
     def _render(

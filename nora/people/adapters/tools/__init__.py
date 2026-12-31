@@ -5,9 +5,11 @@ from typing import Literal
 
 from nora.agent.room import who_is_meant
 from nora.agent.toolkit.results import _record, _record_room
-from nora.agent.toolkit.rooms import _asked_about, _miss
+from nora.agent.toolkit.rooms import _asked_about, _miss, note_this_room
 from nora.agent.toolkit.spec import _spec
+from nora.domain.lineage import PLAY, ROW, Lineage, LineageEntry
 from nora.domain.time_text import read_time
+from nora.memory import note_beside, note_sources
 
 from .membership import _make_member_update as _make_member_update
 from .recognition import _make_recognition_cancel as _make_recognition_cancel
@@ -27,6 +29,7 @@ def _make_member_list(deps):
         spoken lately are still here, and people named in a message may not be.
 
         Returns `status`: ok (`members`) or unavailable (`note`)."""
+        note_this_room(deps)
         view = await room.members()
         if not view.available:
             _record_room(metrics, "member_list", "unavailable")
@@ -74,6 +77,7 @@ def _make_member_search(deps):
             name: The name, nickname or @username exactly as it appeared in
                 the message.
         """
+        note_this_room(deps)
         view = await room.scope()
         if not view.available:
             _record_room(metrics, "member_search", "unavailable")
@@ -118,35 +122,28 @@ def _activity_tools(deps):
             return result
 
         unavailable = {"status": "unavailable", "note": "Activity could not be checked."}
-        missing = {"status": "nothing_found", "note": "No matching member here."}
+        missing = {"status": "nothing_found", "note": "No matching person is known here."}
+        note_beside()  # Until somebody is found, it tells nothing of anybody.
         try:
-            view = await deps.room.scope()
-            if not view.available or view.degraded:
+            open_ = await deps.whose_is_open(PLAY)
+            if open_ is None:
                 return finish(unavailable)
-            refs = view.people
-            if deps.conversation_type == "dm":
-                asker = deps.room.tagger
-                refs = tuple(p for p in refs if asker and p.person_id == asker.person_id)
-            if names is not None:
-                refs = tuple(p for name in names for p in who_is_meant(refs, name))
-            people = {ref.person_id: ref.name for ref in refs}
+            asked = [open_.people] if names is None else [
+                who_is_meant(open_.people, name) for name in names]
+            people = {ref.person_id: ref.name for found in asked for ref in found}
+            unread = open_.clearance.unread and (names is None or not all(asked))
             if not people:
-                return finish(missing)
+                return finish(unavailable if unread else missing)
             activity = getattr(deps.rooms, "activity", None)
-            unit = deps._unit()
-            if not unit or not activity:
+            if not activity:
                 return finish(unavailable)
-            admitted = await activity.room_members(
-                deps.room.platform, deps.bound_conversation_id, unit,
-            )
-            people = {key: name for key, name in people.items() if key in admitted}
-            if not people:
-                return finish(missing)
+            note_sources(Lineage.of({ROW: (LineageEntry(PLAY, person) for person in people)}))
+            more = " Not everybody could be checked." if unread else ""
             now = deps.now_fn()
             if tool == "activity_read":
                 if what not in ("online", "playing", "voice", "all") or deps.historical:
                     return finish(unavailable)
-                rows = await activity.live(unit, people, now)
+                rows = await activity.live(open_.unit, people, now)
                 if not rows:
                     return finish(unavailable)
                 if what in ("playing", "voice"):
@@ -161,7 +158,7 @@ def _activity_tools(deps):
                     ) else "ok",
                     "people": rows,
                     "note": "Live only. Hidden, unavailable and unlinked states are unknown. "
-                            "Voice membership does not establish availability.",
+                            "Voice membership does not establish availability." + more,
                 })
             if at is not None and interval is None:
                 start = end = read_time(at)
@@ -172,10 +169,11 @@ def _activity_tools(deps):
                 return finish(unavailable)
             if start is None or end is None or not start <= end <= now:
                 return finish(unavailable)
-            return finish(await activity.timeline(
-                unit, people, now, deps.room.platform, deps.bound_conversation_id, start, end,
-                historical=deps.historical,
-            ))
+            told = await activity.timeline(
+                open_.unit, people, now, deps.room.platform, deps.bound_conversation_id, start, end,
+                live=(await deps.room.scope()).live(), historical=deps.historical,
+            )
+            return finish({**told, "note": f"{told.get('note', '')}{more}".strip()})
         except Exception:
             log.exception("Activity lookup failed")
             return finish(unavailable)
@@ -186,7 +184,7 @@ def _activity_tools(deps):
     ) -> dict:
         """Read live availability, play and voice by source when someone asks who is active.
 
-        Check named room members or everyone here. Direct conversations cover only the asker."""
+        Check the people you name, or everyone known here when you name nobody."""
         return await run("activity_read", names, what=what)
 
     async def activity_query(
@@ -195,7 +193,7 @@ def _activity_tools(deps):
         """Read sessions, milestones and coverage when someone asks about past activity.
 
         Use one timestamp or an interval of two timestamps in chronological order.
-        Check named members or everyone here. Direct conversations cover only the asker."""
+        Check the people you name, or everyone known here when you name nobody."""
         return await run("activity_query", names, at=at, interval=interval)
 
     return activity_read, activity_query

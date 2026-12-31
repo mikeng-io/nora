@@ -1,4 +1,4 @@
-"""Run digital sources and serve the room's admitted heads and timeline."""
+"""Run digital sources and serve the heads and timeline of given people of one unit."""
 
 import asyncio
 import logging
@@ -84,12 +84,6 @@ class DigitalActivity:
             if outcome := round_outcome(answers):
                 await written_in_time(self._store.record_source(source.source, outcome),
                                       f"activity.{source.source}")
-
-    async def room_members(self, platform: str, room: str, unit: str) -> set[str]:
-        """Intersect live membership with the same room authority the graph uses."""
-        if self._store.registration.scope.room_unit(platform, room) != unit:
-            return set()
-        return {ref.person_id for ref in await self._access.room_refs(platform, room)}
 
     async def _links(self, unit: str, people: Mapping[str, str]) -> dict[tuple[str, str], set[str]]:
         links = {}
@@ -205,8 +199,10 @@ class DigitalActivity:
         start: datetime,
         end: datetime,
         *,
+        live: LiveRoom,
         historical: bool = False,
     ) -> dict[str, Any]:
+        """What `people` did, as whoever is in the `room` now, by `live`, may be told of it."""
         links = await self._links(unit, people)
         if end - start > timedelta(days=7):
             return {"status": "unavailable", "note": "Ask for at most seven days at a time."}
@@ -249,10 +245,10 @@ class DigitalActivity:
             for session in (Session(**raw) for raw in head["sessions"])
             if session.settled
         }
-        reading = memory.ReadingRoom(platform, room, LiveRoom(subjects), expected_unit=unit)
+        reading = memory.ReadingRoom(platform, room, live, expected_unit=unit)
         async with self._graph.open_audience(
             reading,
-            frozenset(),
+            subjects,
             memory.GraphReadTime(now, system_at=now if historical else None),
             memory.GraphReadBudget(128, 128, 1, 128, 128, 10),
         ) as read:

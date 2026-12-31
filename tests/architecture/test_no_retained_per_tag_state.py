@@ -42,6 +42,7 @@ from nora.persons import Persons
 from nora.policy import permissive_policy
 from nora.tag import Debounce
 from nora.testing import FakeRecordStore
+from tests.fakes import ANYBODY
 
 
 class _FakeAdapter:
@@ -105,7 +106,7 @@ def _build_pipeline() -> tuple[EngagementPipeline, BackgroundTasks]:
         record_store=record_store, persons=persons, context_window=10, metrics=metrics,
     )
     pipeline = EngagementPipeline(
-        adapters={"signal": _FakeAdapter()},
+        sending=ANYBODY, adapters={"signal": _FakeAdapter()},
         record_store=record_store, persons=persons,
         doctrine_store=_FakeDoctrineStore(), context_assembler=assembler,
         runner=_ReplyingRunner(), tool_registry=ToolRegistry(),

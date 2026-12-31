@@ -28,7 +28,12 @@ from nora.app.composition_platforms import (
     signal_link_consent,
     signal_link_delivery,
 )
-from nora.app.composition_recognition import close_lines, room_picture_names, with_member_lists
+from nora.app.composition_recognition import (
+    close_lines,
+    people_there,
+    room_picture_names,
+    with_member_lists,
+)
 from nora.app.composition_runtime import tasks
 from nora.app.composition_social import inbox
 from nora.app.composition_stores import (
@@ -94,7 +99,7 @@ class ContentVoiceWiring:
     documents_store: Any
     route_client: Any
     cognition_context_screen: Any
-    cognition_shared_document_room: Any
+    document_readers: Any
     document_service: Any
     documents_context: Any
     subagents_context: Any
@@ -221,14 +226,16 @@ def compose_content_and_voice(
     documents_store = documents_area.wire.stores(engine=core.engine).documents_store
     route_client = location_area.wire.route(cfg=cfg).route_client
     ground = documents_area.wire.ground(
-        access=core.access, allowlist=core.allowlist, cfg=cfg,
-        content_checks=content_checks, doctrine_store=lambda: refs.doctrine_store,
+        cfg=cfg, content_checks=content_checks, doctrine_store=lambda: refs.doctrine_store,
     )
+    document_readers = documents_area.wire.ClearedReaders(core.access, people_area.wire.lineage(
+        core.allowlist, cfg, core.persons_view, access=core.access,
+    ).lineage, refresh=core.allowlist.refresh)
     doc_service = documents_service_wiring(
-        access=core.access, managed=core.managed.services, allowlist=core.allowlist,
+        access=core.access, allowlist=core.allowlist,
         record_store=core.record_store, cfg=cfg, clock=clock,
         cognition_context_screen=ground.cognition_context_screen,
-        cognition_shared_document_room=ground.cognition_shared_document_room,
+        readers=document_readers,
         content_checks=content_checks, documents_store=documents_store, engine=core.engine,
         media_objects=media_objects, metrics=metrics, persons=core.persons_view,
         route_client=route_client,
@@ -266,7 +273,7 @@ def compose_content_and_voice(
     return ContentVoiceWiring(
         media_objects=media_objects, documents_store=documents_store, route_client=route_client,
         cognition_context_screen=ground.cognition_context_screen,
-        cognition_shared_document_room=ground.cognition_shared_document_room,
+        document_readers=document_readers,
         document_service=doc_service.document_service,
         documents_context=doc_service.documents_context, subagents_context=subagents_ctx,
         media_join=media_join, quote_window=quote_window, decision_log=decision_log,
@@ -352,6 +359,8 @@ async def compose_platforms_and_models(
             core.allowlist, cfg, core.persons_view, access=core.access,
         ).lineage,
     )
+    content.document_readers.who_is_there = people_there(
+        core.access, rosters, plat_adapters.registry)
     m_runner = build_runner(
         cfg=cfg, metrics=metrics, models=models, tier=m_lane.tier,
         learned=memory_area.wire.learned_skills(core.engine, core.access, lineage),

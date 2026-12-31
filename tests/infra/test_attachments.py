@@ -22,8 +22,9 @@ from nora.domain.acquaintances import AcquaintanceLink
 from nora.domain.api import ContractName, decode_cursor, encode_cursor
 from nora.domain.blobs import PIECE_BYTES
 from nora.domain.changes import Change, ChangeKind, export_change, media_lost
+from nora.domain.clearance import for_oneself
 from nora.domain.computer_exports import ComputerExport
-from nora.domain.lineage import PORTAL
+from nora.domain.lineage import PORTAL, RenderRoom, RoomFacts
 from nora.domain.managed import PersonLifecycle, check_unavailable
 from nora.domain.media import MediaBlob
 from nora.domain.models import NormalizedMessage
@@ -655,11 +656,17 @@ async def test_a_file_nora_made_tells_its_room_and_one_she_keeps_tells_nobody(
 
 def test_only_who_may_see_a_room_or_holds_a_direct_one_is_told() -> None:
     def view(rooms: set[str], *, direct: bool, unit: str = "u1") -> AttachmentsView:
+        known = {"telegram:-100": "telegram:-100", "telegram:-200": "telegram:-100",
+                 "signal:SAME": "signal:SAME", "telegram:SAME": "telegram:SAME"}
+        shared = tuple(RoomFacts(
+            key.partition(":")[0], frozenset(ref for ref, of in known.items() if of == key), unit,
+            frozenset({"p1"} if key in rooms else ())) for key in sorted(set(known.values())))
+        # That a room may be named to somebody does not tell them of what changed in it.
         return attachments_view(HoldingsView({unit: MemberScope(
-            unit=unit, viewer="p1", viewer_ids=frozenset({"p1", "p1-before"}),
-            rooms=frozenset(rooms), direct=direct,
-            known={"telegram:-100": "telegram:-100", "telegram:-200": "telegram:-100",
-                   "signal:SAME": "signal:SAME", "telegram:SAME": "telegram:SAME"})}))
+            unit=unit, viewer_ids=frozenset({"p1", "p1-before"}), viewed=frozenset(known.values()),
+            known=known, clearance=for_oneself(
+                RenderRoom(RoomFacts("", frozenset(), unit, frozenset()), rooms=shared),
+                "p1", frozenset({"portal:p1"} if direct else ())))}))
 
     seen = view({"telegram:-100", "signal:SAME"}, direct=True)
     assert all(map(seen.sees, (

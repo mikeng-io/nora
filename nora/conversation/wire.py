@@ -85,7 +85,8 @@ class RelayWiring:
 
 
 async def relay(
-    access, allowlist, cfg, content_checks, engine, metrics, presence_reader, slots, fire_path
+    access, allowlist, cfg, content_checks, engine, metrics, presence_reader, slots, fire_path,
+    sending,
 ) -> RelayWiring:
     # Relay through a destination fire turn so the message follows the normal links and is audited
     # where it lands. The fire path dependency is circular.
@@ -101,6 +102,7 @@ async def relay(
     relay = Relay(
         policy=allowlist,
         access=access,
+        sending=sending,
         speak=_relay_speak,
         slots=slots,
         occasion_for=relay_occasion,

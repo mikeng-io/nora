@@ -1,11 +1,10 @@
 """Content and presentation rules for selected graph rows."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from datetime import datetime
 from typing import Any
 
-from nora.agent.social_read import location_shown
-from nora.domain.lineage import Lineage, RenderRoom
+from nora.domain.lineage import Lineage
 from nora.memory.domain.authored_output import shown_tool_call
 from nora.memory.domain.registration import ROLLUP_CONTENT_FIELDS, SEARCHABLE_SOURCES
 from nora.memory.domain.retrieval import RetrievalScope
@@ -40,8 +39,9 @@ def _instant(value: str | None) -> datetime | None:
 
 
 def _content(
-    source: str, image: Mapping[str, Any], target: RenderRoom | None, call_bytes: int,
+    source: str, image: Mapping[str, Any], located: Callable[[str], bool] | None, call_bytes: int,
 ) -> object:
+    """`located`: of whom a place may be told here. None is a unit read, which no room sees."""
     if source in ROLLUP_CONTENT_FIELDS:
         kind = _ROLLUP_KINDS.get(source, source.removeprefix("rollup_"))
         return {
@@ -83,7 +83,7 @@ def _content(
             **{key: image[key] for key in ("sighted", "faces") if image.get(key)},
         }
     if source == "social_item":
-        return _social_content(image, target)
+        return _social_content(image, located)
     if source == "nora_pass_output":
         output = {key: image[key] for key in (
             "output_kind", "content", "silence_reason", "recheck_reason", "authority_intention",
@@ -130,13 +130,14 @@ def _content(
     return {name: image[name] for name in SEARCHABLE_SOURCES.get(source, ()) if name in image}
 
 
-def _social_content(image: Mapping[str, Any], target: RenderRoom | None) -> dict[str, object]:
-    """`target` None is a unit read: no room sees it, and a citing row keeps the place limit."""
+def _social_content(
+    image: Mapping[str, Any], located: Callable[[str], bool] | None,
+) -> dict[str, object]:
     kind = image.get("source_kind")
     content: dict[str, object] = {"kind": kind}
     content.update({key: image[key] for key in ("caption", "alt_text") if image.get(key)})
     if ((place := image.get("location")) and (person := image.get("person"))
-            and (target is None or location_shown(person, target))):
+            and (located is None or located(person))):
         content["location"] = place
     if media := image.get("media"):
         unread = ("not read yet" if image.get("media_outcome") in (None, "capped")

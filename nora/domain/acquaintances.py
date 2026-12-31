@@ -1,5 +1,5 @@
 """What was held of somebody before they joined, and which readers it is closed to
-(docs/design/principles.md, 13). It decides nothing alone: Clearance and the member rule ask it."""
+(docs/design/principles.md, 13). It decides nothing alone: Clearance asks it."""
 
 from __future__ import annotations
 

@@ -72,7 +72,7 @@ async def test_a_zero_fire_budget_times_out_before_settlement_starts() -> None:
             cast(Any, None), {"signal": cast(Any, adapter)}, {}, None,
         )),
         agent, cast(Any, None), cast(Any, claims), AsyncMock(spec=ActEnvelope),
-        cast(Any, None), lambda: datetime.now(UTC),
+        cast(Any, None), lambda: datetime.now(UTC), cast(Any, None),
     )
     now = datetime.now(UTC)
     claim = ProactiveClaim(
@@ -95,7 +95,7 @@ async def test_unreadable_owed_words_leave_the_occurrence_to_be_tried_again() ->
     authority = ActAuthority("generated-unit", intention="generated-intention")
     admission = _ReplyAdmission(
         recheck, acts, authority, ConversationTarget("signal", "generated-room", "group"),
-        lambda: datetime.now(UTC), "generated-occurrence", AsyncMock(return_value=True),
+        lambda: datetime.now(UTC), "generated-occurrence", AsyncMock(return_value="open"),
     )
     with act_event("generated-pass", authority):
         assert await admission.allowed()

@@ -19,6 +19,7 @@ from nora.location import wire as location_wire
 from nora.memory import wire as memory_wire
 from nora.obs.metrics import Metrics
 from nora.testing import FakeBlobStore, FakeMediaObjectStore
+from nora.testing.documents import FakeDocumentReaders
 from tests.builders import override_config
 from tests.fakes import answering
 from tests.integration.portal_world import GROUP, Custody
@@ -43,6 +44,7 @@ __all__ = ["web"]
 async def _carded(web) -> None:
     """Nora answers with a card that says something of the private chat."""
     web.more["cards"] = DocumentService(
+        readers=FakeDocumentReaders(),
         store=SqlDocumentStore(web.world.engine), records=web.world.record_store(),
         media=FakeMediaObjectStore(), media_window=60,
         room_ids=lambda _platform, cid: frozenset({cid}), is_person=answering(lambda _person: True))

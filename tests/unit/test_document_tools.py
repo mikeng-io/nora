@@ -29,6 +29,7 @@ from nora.domain.documents import handle_of
 from nora.domain.models import PersonRef
 from nora.obs.metrics import Metrics
 from nora.testing import FakeDocumentStore, FakeMediaObjectStore, FakeRosterSource
+from nora.testing.documents import FakeDocumentReaders, named_in
 from tests.fakes import SinkSender, answering
 
 MILES = PersonRef(person_id="miles", name="Miles Novak")
@@ -48,10 +49,15 @@ class _Persons:
         return None
 
 
+async def _of_miles(store: FakeDocumentStore) -> Any:
+    return await store.page_visible(reader=named_in("miles", {("signal", ROOM)}), limit=10)
+
+
 def _service(
     store: FakeDocumentStore | None = None, *, public_url: str = ""
 ) -> DocumentService:
     return DocumentService(
+        readers=FakeDocumentReaders(),
         store=store or FakeDocumentStore(),
         records=_Rows(),
         media=FakeMediaObjectStore((), fail=False),
@@ -113,9 +119,7 @@ async def test_a_good_spec_is_stored_and_answered_with_its_id_and_revision() -> 
     store = FakeDocumentStore()
     out = await _tools(_service(store))["document_publish"](spec=_doc())
     assert out["status"] == "ok" and out["revision"] == 1
-    stored = (
-        await store.list_visible(person_id="miles", rooms=frozenset(), limit=10, offset=0)
-    ).items
+    stored = (await _of_miles(store)).items
     assert [d.created_by for d in stored] == ["miles"]
     doc = await store.get(document_id=UUID(out["document_id"]))
     assert doc is not None and doc.written_by.startswith("tag:")
@@ -174,7 +178,7 @@ async def test_no_spec_answers_with_the_catalog_and_stores_nothing() -> None:
         out = await tools["document_publish"](spec=empty)
         assert out["status"] == "bad_arguments"
         assert "Page" in out["catalog"] and "Mermaid" in out["catalog"]
-    page = await store.list_visible(person_id="miles", rooms=frozenset(), limit=10, offset=0)
+    page = await _of_miles(store)
     assert page.items == ()
 
 
@@ -185,7 +189,7 @@ async def test_a_refused_spec_carries_its_findings_as_sentences_and_stores_nothi
     assert out["status"] == "bad_arguments"
     assert out["findings"] and all(isinstance(f, str) and f for f in out["findings"])
     assert "not tell anybody" in out["note"]
-    page = await store.list_visible(person_id="miles", rooms=frozenset(), limit=10, offset=0)
+    page = await _of_miles(store)
     assert page.items == ()
 
 
@@ -224,7 +228,7 @@ async def test_a_turn_nobody_asked_for_publishes_nothing() -> None:
         store = FakeDocumentStore()
         out = await _tools(_service(store), **kwargs)["document_publish"](spec=_doc())
         assert out["status"] == "unavailable", kwargs
-        page = await store.list_visible(person_id="miles", rooms=frozenset(), limit=10, offset=0)
+        page = await _of_miles(store)
         assert page.items == (), kwargs
 
 
@@ -348,9 +352,7 @@ async def test_unverified_save_withholds_link_and_never_rewrites(fault) -> None:
     out = await tools["document_publish"](spec=_doc())
     assert out["saved"] and not out["verified"] and "Saved, not verified" in out["note"]
     assert "url" not in out and "text" not in out and carrier.apply("Saved") == ("Saved", 0)
-    assert len((await store.list_visible(
-        person_id="miles", rooms=frozenset(), limit=10, offset=0,
-    )).items) == 1
+    assert len((await _of_miles(store)).items) == 1
 
 
 async def test_publish_and_revise_measure_the_readable_boundary() -> None:
@@ -456,6 +458,7 @@ async def _later_turn_block(store: FakeDocumentStore, conversation_id: str = ROO
     reader = DocumentsContextReader(
         store=store, room_ids=lambda platform, cid: frozenset({cid}),
         clock=lambda: datetime(2026, 10, 2, tzinfo=UTC), metrics=Metrics(), timeout=60,
+        readers=FakeDocumentReaders(),
     )
     block = render_documents(await reader.read(
         platform="signal", conversation_id=conversation_id, person_id="miles",
@@ -633,6 +636,7 @@ async def test_a_map_is_grounded_on_publish_and_the_model_never_reads_a_coordina
             return {"status": "ok", "name": name, "lat": 35.7148, "lng": 139.7967}
 
     service = DocumentService(
+        readers=FakeDocumentReaders(),
         store=FakeDocumentStore(), records=_Rows(),  # type: ignore[arg-type]
         media=FakeMediaObjectStore((), fail=False), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),
@@ -660,6 +664,7 @@ def _map_service(asked: list[str]) -> DocumentService:
             return {"status": "ok", "name": name, "lat": 22.3, "lng": 114.2}
 
     return DocumentService(
+        readers=FakeDocumentReaders(),
         store=FakeDocumentStore(), records=_Rows(),  # type: ignore[arg-type]
         media=FakeMediaObjectStore((), fail=False), media_window=50,
         room_ids=lambda platform, cid: frozenset({cid}),

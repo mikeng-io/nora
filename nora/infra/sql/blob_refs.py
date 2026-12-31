@@ -139,6 +139,8 @@ NOT_BLOB_KEYS: Mapping[tuple[str, str], str] = {
     ("intention", "lineage"): _LINEAGE,
     ("intention", "trigger"): "one delivery condition form, never blob custody",
     ("revision_blob", "sha256"): "the hash of a text body stored in the row itself",
+    ("document_revision", "sources"): _LINEAGE,
+    ("drafts", "sources"): _LINEAGE,
     ("document_revision", "sha256"): "the hash of the revision's own text",
     ("document_revision", "spec"): "a document's layout; its pictures are `media`",
     ("video_readings", "sha256"): "a reading cached by the bytes it read; it needs no bytes",

@@ -16,13 +16,14 @@ import nora.people as people_area
 from nora.app.audience import AudienceHistory
 from nora.conversation import about_names, about_reader
 from nora.domain.asked_about import AboutNames, AboutReads
-from nora.domain.documents import DocumentStore
+from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.people import AuthorityService, named_viewable_rooms, viewer_scopes
 
 
 def door_names(
-    *, graph: Any, documents: DocumentStore | None, bindings: BindingStore,
+    *, graph: Any, documents: DocumentStore | None, document_readers: DocumentReaders | None,
+    bindings: BindingStore,
     topology: TopologySource | None, authority: AuthorityService | None,
     primary_unit: Callable[[], str | None], screen: Callable[[str], str | None],
     people: Any = None, places: Any = None,
@@ -37,8 +38,8 @@ def door_names(
         owners["place"] = location_area.wire.asked_about(
             places, primary_unit=primary_unit, screen=screen).names
     if topology is not None and authority is not None:
-        rows, papers = _owners(graph, documents, bindings, topology, authority, primary_unit,
-                               screen)
+        rows, papers = _owners(graph, documents, document_readers, bindings, topology, authority,
+                               primary_unit, screen)
         owners |= {"thread": rows.names, "row": rows.names} if rows else {}
         owners |= {"document": papers.names} if papers else {}
     return about_names(owners)
@@ -61,8 +62,10 @@ def turn_reads(
         address = policy.registry.primary_unit()
         return None if address is None else unquote(address.key)
 
-    rows, papers = _owners(graph, documents, managed.bindings, managed.topology,
-                           managed.authority, primary_unit, screen)
+    rows, papers = _owners(
+        graph, documents, documents_area.wire.ClearedReaders(
+            access, lineage, refresh=policy.refresh), managed.bindings,
+        managed.topology, managed.authority, primary_unit, screen)
     people = people_area.wire.asked_about(
         people_area.wire.door_people(engine, managed, room_label=lambda _platform, _key: "").reach,
         primary_unit=primary_unit, screen=screen)
@@ -105,15 +108,14 @@ def map_reads(
 
 
 def _owners(
-    graph: Any, documents: DocumentStore | None, bindings: BindingStore,
-    topology: TopologySource, authority: AuthorityService,
+    graph: Any, documents: DocumentStore | None, readers: DocumentReaders | None,
+    bindings: BindingStore, topology: TopologySource, authority: AuthorityService,
     primary_unit: Callable[[], str | None], screen: Callable[[str], str | None],
 ) -> tuple[Any, Any]:
     """Memory's and documents' readers, each None without its store."""
     rows = None if graph is None else memory_area.wire.asked_about(
         graph, bindings=bindings, screen=screen, primary_unit=primary_unit,
         viewer_access=functools.partial(viewer_scopes, topology=topology, authority=authority))
-    papers = None if documents is None else documents_area.wire.asked_about(
-        documents, screen=screen, named_rooms=functools.partial(
-            named_viewable_rooms, topology=topology, authority=authority))
+    papers = None if documents is None or readers is None else documents_area.wire.asked_about(
+        documents, screen=screen, readers=readers)
     return rows, papers

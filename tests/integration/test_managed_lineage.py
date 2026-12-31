@@ -162,9 +162,7 @@ async def test_lineage_folds_retired_subject_without_rewriting_provenance(
     assert entry.to_json() == original
 
 
-
-
-async def test_tool_lineage_target_reads_current_selected_members(case, location, boundary):
+async def test_a_tools_clearance_reads_the_members_of_now(case, location, boundary):
     deps = replace(
         location.deps,
         collaborators=replace(
@@ -172,12 +170,10 @@ async def test_tool_lineage_target_reads_current_selected_members(case, location
             memory=replace(location.deps.collaborators.memory, lineage=boundary),
         ),
     )
-    result = await deps._lineage_target("generated-read")
-    assert result is not None
-    target, _, view = result
-    assert view.available and target.live.person_ids == frozenset({PERSON})
-    assert entry_permits(message("signal:generated-source-room"), target, origin=None)
+    cleared = await deps.clearance()
+    assert cleared is not None and not cleared.unread
+    assert cleared.permits(None, origin="signal:generated-source-room", source="messages")
     location.services.grants.down = True
-    result = await deps._lineage_target("generated-read")
-    assert result is not None
-    assert not entry_permits(message("signal:generated-source-room"), result[0], origin=None)
+    cleared = await deps.clearance()
+    assert cleared is not None and cleared.unread
+    assert not cleared.permits(None, origin="signal:generated-source-room", source="messages")

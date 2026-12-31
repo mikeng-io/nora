@@ -81,7 +81,8 @@ def _make_draft_create(deps):
             await relay.drafts.add(NewDraft(
                 asker=cleared.requester.person_id, said_as=cleared.requester.name,
                 source=DraftRoom(source.platform, source.primary_id),
-                room=DraftRoom(to.platform, to.primary_id), text=words, message=await _line()),
+                room=DraftRoom(to.platform, to.primary_id), text=words, message=await _line(),
+                sources=cleared.sources.to_json()),
                 now=deps.now_fn())
         except Exception as exc:  # noqa: BLE001 — never claimed as saved, and never logged
             log.error("draft_create failed: %s", type(exc).__name__)

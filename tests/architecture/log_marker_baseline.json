@@ -245,7 +245,7 @@
  "tests/unit/test_speech.py": 1,
  "tests/unit/test_sticker_reader.py": 1,
  "tests/unit/test_strands_reasoning_transport_contract.py": 1,
- "tests/unit/test_subagent_tools.py": 3,
+ "tests/unit/test_subagent_tools.py": 2,
  "tests/unit/test_subagent_worker.py": 2,
  "tests/unit/test_the_deterministic_evaluators.py": 4,
  "tests/unit/test_tool_catalogue.py": 2,

@@ -29,6 +29,7 @@ from nora.app.bridge_obligations import enqueue_portal_turn
 from nora.app.composition_asked_about import turn_reads
 from nora.conversation import SqlOwedTurns, SqlPortalLines, about_names, messages_route
 from nora.documents.app.asked_about import AskedAboutDocuments
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import (
     ANYONE,
     Action,
@@ -69,6 +70,7 @@ from nora.people import AuthorityService, named_viewable_rooms
 from nora.people.wire import door_people
 from nora.persons import Persons
 from nora.policy import Conversation, Policy
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeIdentityRegistry, FakeTopologySource
 from nora.testing.query_embedder import FakeQueryEmbedder
@@ -275,6 +277,7 @@ async def about(world, aiohttp_client, monkeypatch) -> About:
     app = build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, screen=screen, documents=documents,
+            document_readers=ClearedReaders(access, lineage),
             topology=topology, authority=authority, direct_access=world.access(),
             primary_unit=lambda: UNIT, transcript=transcript, places=places,
             people=door_people(world.engine, managed, room_label=lambda _platform, key: key),
@@ -513,8 +516,8 @@ async def test_a_row_revised_past_the_bound_loses_only_its_own_name(about):
 
 
 async def test_an_earlier_line_still_says_what_it_was_about(about):
-    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing the room
-    may not show keeps its name out of the prompt, though its reader sees it on the page."""
+    """«why?» about a matter, then «move it»: the second turn knows what `it` is. A thing that may
+    not be shown keeps its name out of the prompt."""
     shared = await about.document(f"Shared {SAID}", platform="signal", room=GROUP)
     await about.send({"kind": "row", "id": await _belief(about)})
     await about.send({"kind": "document", "id": shared}, text="Fixture and this?")
@@ -528,7 +531,7 @@ async def test_an_earlier_line_still_says_what_it_was_about(about):
     assert [(row.body, row.about) for row in ctx.transcript] == [
         ("Fixture why?", f"row: {SAID}"), ("Fixture and this?", "document"),
         ("Fixture and that?", "row"),        ("Fixture move it", None)]
-    assert names == [None, "Open words", f"Shared {SAID}", SAID] and ctx.asked_about is None
+    assert names == [None, None, f"Shared {SAID}", SAID] and ctx.asked_about is None
 
 
 @pytest.mark.parametrize(("title", "shown"), [
@@ -558,7 +561,8 @@ async def test_a_document_whose_room_was_lost_during_the_read_has_no_name(about)
         return frozenset({("signal", GROUP)}) if asked <= kept else frozenset()
 
     names = AskedAboutDocuments(
-        store=about.documents, named_rooms=rooms, screen=lambda _: None).names
+        store=about.documents, readers=FakeDocumentReaders(rooms),
+        screen=lambda _: None).names
     kept = 2
     assert await names(PERSON, frozenset({ref})) == {ref: SAID}
     kept, asked = 1, 0
@@ -570,7 +574,7 @@ async def test_the_documents_of_a_page_are_read_together(about):
     refs = frozenset(AboutReference("document", key) for key in keys)
 
     async def rooms(_viewer: str) -> frozenset[tuple[str, str]]:
-        return frozenset()
+        return frozenset({(PORTAL, PERSON)})
 
     statements: list[str] = []
     listen = (about.world.engine.sync_engine, "before_cursor_execute",
@@ -578,7 +582,8 @@ async def test_the_documents_of_a_page_are_read_together(about):
     sa.event.listen(*listen)
     try:
         found = await AskedAboutDocuments(
-            store=about.documents, named_rooms=rooms, screen=lambda _: None).names(PERSON, refs)
+            store=about.documents, readers=FakeDocumentReaders(rooms),
+            screen=lambda _: None).names(PERSON, refs)
     finally:
         sa.event.remove(*listen)
 
@@ -680,14 +685,15 @@ async def test_a_group_rooms_document_is_named_to_its_reader_and_does_not_cross_
     assert _head(prompt).startswith(UNAVAILABLE.format("document")) and SAID not in prompt
 
 
-async def test_what_the_person_may_see_and_the_room_may_not_show_is_named_and_unavailable(about):
-    """A room open to anybody has no list of who was party to it, so nothing of it crosses."""
+async def test_what_was_said_in_a_room_open_to_anybody_is_neither_named_nor_told(about):
+    """Such a room has no list of who was party to it, so nothing of it crosses, to a page or to
+    a turn."""
     key = await about.said("message:about", SAID, room=OPEN)
 
     await about.send({"kind": "row", "id": key})
     name, prompt = await about.name(), await about.prompt()
 
-    assert name == SAID
+    assert name is None
     assert _head(prompt).startswith(UNAVAILABLE.format("row")) and SAID not in prompt
 
 

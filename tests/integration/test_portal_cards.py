@@ -17,10 +17,12 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
+from nora.agent.lineage import LineagePolicy
 from nora.app.api import build_public_door, public_routes
 from nora.app.blobs_api import public_blobs
 from nora.app.documents_service import DocumentService
 from nora.conversation import CardPictureReads
+from nora.documents.wire import ClearedReaders
 from nora.domain.cards import encode_card_key
 from nora.domain.documents import RevisionIn
 from nora.domain.lineage import PORTAL
@@ -30,6 +32,7 @@ from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.obs.metrics import Metrics
 from nora.people import AuthorityService
 from nora.testing import FakeBlobStore, FakeMediaObjectStore
+from nora.testing.documents import FakeDocumentReaders
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
@@ -70,6 +73,7 @@ async def world(clean_pg_url, tmp_path, monkeypatch) -> AsyncIterator[World]:
 
 def _ground(world: World) -> DocumentService:
     return DocumentService(
+        readers=FakeDocumentReaders(),
         store=SqlDocumentStore(world.engine), records=world.record_store(),
         media=FakeMediaObjectStore(), media_window=60,
         room_ids=lambda _platform, cid: frozenset({cid}), is_person=answering(lambda _person: True))
@@ -116,14 +120,22 @@ async def _door(world: World, aiohttp_client: Any, *, screen: Any = lambda _text
         def __getattr__(self, name: str) -> Any:
             return getattr(IdentityAccess.for_files(world.persons, world.policy), name)
 
+    class Readers:
+        """Who may read a document, by that access."""
+
+        def __getattr__(self, name: str) -> Any:
+            return getattr(ClearedReaders(
+                Live(), LineagePolicy.from_policy(world.policy, access=Live())), name)
+
     app = build_public_door(
         routes=public_routes(
             bindings=bindings, sessions=sessions, documents=documents, topology=topology,
+            document_readers=Readers(),
             authority=authority, room_label=lambda _p, _c: "", direct_access=Live(),
             primary_unit=lambda: UNIT, transcript=rows, screen=screen),
         blobs=public_blobs(
             bindings=bindings, documents=documents, topology=topology, authority=authority,
-            blobs=blobs, card_pictures=CardPictureReads(
+            document_readers=Readers(), blobs=blobs, card_pictures=CardPictureReads(
                 access=Live(), primary_unit=lambda: UNIT, rows=rows, screen=screen,
                 blobs=blobs)),
         metrics=Metrics(), bindings=bindings, sessions=sessions)

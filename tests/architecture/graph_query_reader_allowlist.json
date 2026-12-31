@@ -3320,13 +3320,13 @@
   {
     "module": "nora.infra.sql.social_stream",
     "symbol": "SqlSocialStreamStore.items_of",
-    "fingerprint": "0e272891ef0396f84ca7",
+    "fingerprint": "068747a825fad920f963",
     "count": 1,
     "tables": "social_item",
     "purpose": "Subject/time/source; unplaced rows need an intake split if still required",
     "guard": "guarded",
-    "replaces": "821a5d4e592fbc127e38",
-    "replacement_reason": "The guarded social item carries its native unit for its media reading.",
+    "replaces": "0e272891ef0396f84ca7",
+    "replacement_reason": "Only the items of one unit are read.",
     "proof": "The guarded social item carries its native unit for its media reading."
   },
   {

@@ -47,7 +47,7 @@ _NO_PRODUCTION_CALLER: dict[tuple[str, str], _Pin] = {
             "The old web app's list was its only production caller. The door pages with a cursor "
             "instead. Tests read the store through it: move them, then remove it.",
         )
-        for key in (("computer_exports.py", "list_shared"), ("documents.py", "list_visible"))
+        for key in (("computer_exports.py", "list_shared"),)
     },
     **{
         ("audit_log_reads.py", name): _Pin(

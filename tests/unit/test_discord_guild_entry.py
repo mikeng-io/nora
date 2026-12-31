@@ -344,7 +344,7 @@ def _persons():
 
 
 from nora.app.composition_readers import scope_home_rooms, social_unit_rooms  # noqa: E402
-from nora.app.documents_service import room_label, rooms_named  # noqa: E402
+from nora.app.documents_service import room_label  # noqa: E402
 from nora.engagement.self_presence import PresenceReader  # noqa: E402
 
 
@@ -366,12 +366,11 @@ async def test_discovered_channels_are_unit_rooms_in_presence(tmp_path):
     }
 
 
-def test_rooms_named_and_room_label_reach_a_discovered_channel(tmp_path):
+def test_a_room_label_reaches_a_discovered_channel(tmp_path):
     policy = _policy(
         tmp_path, 'default = "deny"\n' + _friends_entry(persons='["miles"]'),
         DISCOVERED,
     )
-    assert ("discord", f"{GUILD}/{CHANNEL_B}") in rooms_named(policy, "miles")
     assert room_label(policy, "discord", f"{GUILD}/{CHANNEL_B}") == "discussion"
 
 

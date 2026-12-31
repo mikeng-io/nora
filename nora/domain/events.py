@@ -11,8 +11,9 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import TypeAlias
 
+from nora.domain.lineage import Lineage
 from nora.domain.media import MediaBlob
-from nora.domain.models import PersonRef
+from nora.domain.models import NormalizedMessage, PersonRef
 from nora.domain.ports import OutboundAttachment
 from nora.domain.reminders import Reminder
 
@@ -48,6 +49,19 @@ class Event:
     intent: str | None = None
     # The occasion grants the graph's intention write.
     commit_intentions: bool = False
+    # What it brings along was made from this, before the turn looked who is in the room.
+    sources: tuple[Lineage, ...] = ()
 
 
 EventFactory: TypeAlias = Callable[[Sequence[Reminder]], Event]
+
+
+def as_message(occasion: Event, ref: PersonRef | None) -> NormalizedMessage:
+    """Falsy sender_id and timestamp block reactions. Keep voice false for deferred text."""
+    return NormalizedMessage(
+        platform=occasion.platform, conversation_id=occasion.conversation_id,
+        conversation_type=occasion.conversation_type, sender_id="",
+        sender_name=ref.name if ref is not None else occasion.speaker,
+        # 0, not None, because the field is int.
+        timestamp=0, body=occasion.body, raw={},
+    )

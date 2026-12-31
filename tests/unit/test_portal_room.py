@@ -4,7 +4,7 @@ while they are allowed `direct`; listed nowhere, shared with nothing. Generated 
 from __future__ import annotations
 
 import itertools
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -15,10 +15,9 @@ import pytest
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
 from nora.agent.room import Room
-from nora.app.documents_service import rooms_named
 from nora.app.report import render_groups
 from nora.computer.wire import _computer_scope_resolver
-from nora.documents.wire import shared_document_room
+from nora.documents.wire import ClearedReaders
 from nora.domain.access_contract import (
     ANYONE,
     INSTANCE_ACTIONS,
@@ -31,7 +30,7 @@ from nora.domain.access_contract import (
     Statement,
     authored,
 )
-from nora.domain.documents import DocumentAuthority, DocumentSummary, may_read
+from nora.domain.documents import DocumentAuthority, DocumentSummary
 from nora.domain.identity import room_handle
 from nora.domain.lineage import PORTAL, split_room
 from nora.domain.managed import (
@@ -277,7 +276,17 @@ async def test_a_portal_address_is_its_canonical_active_person(access):
     assert [r.person_id for r in await access.room_refs(PORTAL, ADA)] == [ADA]
     assert await access.direct_addresses(PORTAL) == frozenset({ADA, BEN, ADMIN})
     assert await access.scope_admitted(PORTAL, ADA)
+    assert [await access.direct_holder(PORTAL, who) for who in (ADA, OLD, SUS, NOBODY)] == [
+        ADA, ADA, None, None]
     assert await access.resolve_account(PORTAL, ADA) is None  # the portal holds no account
+
+
+async def test_who_holds_a_web_chat_is_never_nobody_while_people_cannot_be_read():
+    services = managed_services()
+    services.bindings.down = True
+    for who in (ADA, OLD, SUS, NOBODY):
+        with pytest.raises(RuntimeError):
+            await services.access.direct_holder(PORTAL, who)
 
 
 async def test_a_portal_rooms_people_are_its_holder_with_no_roster_asked(access):
@@ -326,7 +335,7 @@ async def test_a_managed_portal_read_reads_its_own_room_and_asks_nothing_of_it(t
 
 async def listings(policy: Policy) -> tuple:
     """What lists or addresses rooms: the directory of rooms and units, `GET` rooms' scopes,
-    documents' viewer rooms, relay candidates, the bridge's rooms and `nora groups`."""
+    relay candidates, the bridge's rooms and `nora groups`."""
     groups = [SignalGroup(id=GROUP, name="Generated group", is_member=True, is_blocked=False,
                           members=())]
     return (
@@ -335,7 +344,6 @@ async def listings(policy: Policy) -> tuple:
         policy.home_rooms(),
         dict(unit_rooms(policy).unit_rooms),
         await FileTopologySource(policy).scopes(),
-        {person: rooms_named(policy, person) for person in (ADA, BEN, ADMIN)},
         tuple(c for c in policy.rooms() if c.unit == PRIMARY),
         render_groups(groups=groups, policy=policy, policy_path="p", base_url="u"),
     )
@@ -397,21 +405,22 @@ def test_no_workspace_is_ever_answered_for_a_portal_room(tmp_path):
     assert scope_for(PORTAL, ADA, "group") == ""
 
 
-async def test_a_document_filed_in_a_portal_room_is_seen_by_its_holder_alone(tmp_path):
-    policy, persons = write_policy(tmp_path), file_persons()
-    shared = shared_document_room(
-        allowlist=policy, access=IdentityAccess.for_files(persons, policy))
+async def test_a_document_filed_in_a_portal_room_is_seen_by_its_holder_alone(access, tmp_path):
+    readers = ClearedReaders(
+        access, LineagePolicy.from_policy(write_policy(tmp_path), access=access))
     filed = DocumentSummary(
         UUID(int=1), PORTAL, ADA, ADA, "Generated title", 1,
         datetime(2026, 12, 1, tzinfo=UTC), datetime(2026, 12, 1, tzinfo=UTC))
-    a_pass = DocumentAuthority(unit=PRIMARY, rooms=frozenset({(PORTAL, ADA)}), session_id=1)
+    over_the_unit = DocumentAuthority(
+        unit=PRIMARY, rooms=frozenset({(PORTAL, ADA)}), session_id=1, alone=True)
 
-    assert not await shared(PRIMARY, PORTAL, ADA)
-    assert may_read(filed, ADA, rooms_named(policy, ADA))
-    for other in (BEN, ADMIN):
-        assert not may_read(filed, other, rooms_named(policy, other))
-    assert not may_read(filed, a_pass, frozenset([
-        (p, c) for p, c in a_pass.rooms if await shared(a_pass.unit, p, c)]))
+    for who in (ADA, OLD):
+        assert (await readers.oneself(who)).may_read(filed)
+    for other in (BEN, ADMIN, SUS, NOBODY):
+        assert not (await readers.oneself(other)).may_read(filed)
+    assert not (await readers.in_room(PORTAL, ADA, over_the_unit)).may_read(filed)
+    over_her_chat = replace(over_the_unit, chat=(PORTAL, ADA))
+    assert (await readers.in_room(PORTAL, ADA, over_her_chat)).may_read(filed)
 
 
 async def test_a_write_names_the_portal_rooms_a_read_knows_and_no_others(access, tmp_path):

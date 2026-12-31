@@ -42,7 +42,8 @@ async def _plan(world, key: str, title: str, **fields) -> str:
     await world.scenario.claim(key, **{
         "part": "situation", "sort": "plan", "exposure": "external", "origin_room": GROUP_KEY,
         "title": title, "content": {"text": f"A note on: {title}"},
-        "asserted_at": NOW, **fields})
+        "asserted_at": NOW, "lineage": Lineage.of({ROW: (message(GROUP_KEY),)}).to_json(),
+        **fields})
     return key
 
 

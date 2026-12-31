@@ -56,6 +56,9 @@ COMPUTE_JOBS = sa.Table(
 
 # Declared after the table so the poller's pending() index binds its column.
 COMPUTE_JOBS_STATE_IDX = sa.Index("idx_compute_jobs_state", COMPUTE_JOBS.c.state)
+#: When a job ended; for one that is not finished, or says no end, when it was made.
+JOB_ENDED_AT = sa.func.coalesce(COMPUTE_JOBS.c.completed_at, COMPUTE_JOBS.c.created_at)
+COMPUTE_JOBS_ENDED_IDX = sa.Index("idx_compute_jobs_ended", JOB_ENDED_AT)
 
 # Lease ownership for an open compute job, kept separate from `compute_jobs` so
 # renewals do not append history versions. No FK: expired leases are deleted on recovery.

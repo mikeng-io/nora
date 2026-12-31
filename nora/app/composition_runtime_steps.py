@@ -37,6 +37,7 @@ from nora.app.composition_pipelines import (
 )
 from nora.app.composition_platforms import presence_preflight
 from nora.app.composition_proactive import build_proactive
+from nora.app.composition_recognition import before_sending
 from nora.app.composition_runtime import build_slots
 from nora.app.composition_social import expiry, poller, summons
 from nora.app.composition_steps import (
@@ -102,6 +103,7 @@ class CapabilitiesWiring:
     version_manifest: Any
     giphy_client: Any
     reaction_picker: Any
+    sending: Any
     relay: Any
     discord_presence: Any
     music_bridge: MusicBridges
@@ -233,10 +235,12 @@ async def compose_capabilities(
         cfg=cfg, content_checks=content_checks, doctrine_store=content.doctrine_store,
         metrics=metrics,
     )
+    sending = before_sending(
+        core.access, platforms.rosters, platforms.registry, platforms.lineage)
     relay = (await conversation_area.wire.relay(
         access=core.access, allowlist=core.allowlist, cfg=cfg, content_checks=content_checks,
         engine=core.engine, fire_path=lambda: refs.fire_path, metrics=metrics,
-        presence_reader=platforms.presence_reader, slots=slots,
+        presence_reader=platforms.presence_reader, slots=slots, sending=sending,
     )).relay
     v_platforms = voice_area.wire.platforms(
         _discord_bridge=core.discord_bridge, cfg=cfg, discord_control=core.discord_control,
@@ -277,7 +281,7 @@ async def compose_capabilities(
         compute_backends=compute_backends, video_desk=video_desk, computer_settings=comp_settings,
         computer_exports=comp_exports, mcp_tool_groups=agent_mcp.mcp_tool_groups,
         version_manifest=agent_mcp.version_manifest, giphy_client=conv_reactions.giphy_client,
-        reaction_picker=conv_reactions.reaction_picker, relay=relay,
+        reaction_picker=conv_reactions.reaction_picker, sending=sending, relay=relay,
         discord_presence=v_platforms.discord_presence, music_bridge=music_bridge,
         voice_presence=v_platforms.voice_presence, subagent_desk=subagent_desk,
         graph_assembler=graph_assembler, graph_reads=graph_reads, revisions=revisions,
@@ -359,7 +363,7 @@ def compose_agent_surface(
         room_commands=platforms.room_commands, rosters=platforms.rosters, runner=platforms.runner,
         slots=capabilities.slots, tag_trace_store=core.tag_trace_store, tier=platforms.tier,
         tool_call_log_store=core.tool_call_log_store, tool_registry=tool_registry,
-        engine=core.engine,
+        engine=core.engine, sending=capabilities.sending,
     ).engagement
     return AgentSurfaceWiring(
         tool_registry=tool_registry, subagent_backend=subagent_backend, engagement=engagement,
@@ -388,7 +392,7 @@ async def compose_fire_and_proactive(
         registry=platforms.registry, rosters=platforms.rosters, runner=platforms.runner,
         shared=platforms.action_state, slots=capabilities.slots,
         tag_trace_store=core.tag_trace_store, tool_call_log_store=core.tool_call_log_store,
-        tool_registry=agent.tool_registry,
+        tool_registry=agent.tool_registry, sending=capabilities.sending,
     ).fire_path
     refs.fire_path = fire_path
     proactive_poller = build_proactive(
@@ -404,7 +408,7 @@ async def compose_fire_and_proactive(
             platforms.limits, cfg.llm.defer_tools, cfg.heartbeat.timeout_seconds, metrics,
             capabilities.revisions, core.tool_call_log_store, core.reasoning_strip_store,
         ),
-        capabilities.graph_assembler,
+        capabilities.graph_assembler, capabilities.sending,
     )
     job_results = compute_poller(
         allowlist=core.allowlist, background=platforms.background, blobs=platforms.blobs,
@@ -412,7 +416,7 @@ async def compose_fire_and_proactive(
         compute_jobs=core.compute_jobs, document_service=content.document_service,
         fire_path=fire_path, media_objects=content.media_objects, metrics=metrics,
         slots=capabilities.slots, access=core.access, persons=core.persons_view,
-        nudges=nudges_of(core.engine),
+        nudges=nudges_of(core.engine), sending=capabilities.sending,
     )
     return FireWiring(
         fire_path=fire_path, proactive_poller=proactive_poller, job_results=job_results,

@@ -154,20 +154,19 @@ async def test_one_rooms_files_and_documents_are_read_by_its_id_and_a_lost_room_
     app, docs, *_ = await _setup_world(
         blob_store=files.blobs, exports=files.store, grant_store=grants)
     client = await aiohttp_client(app)
-    for title, by, room in (("ours", "bob", ROOM_A), ("mine elsewhere", "alice", ROOM_B)):
+    for title, by, room in (("ours", "bob", ROOM_A), ("asked elsewhere", "alice", ROOM_B)):
         await docs.create(document_id=uuid4(), platform=room[0], conversation_id=room[1],
                           created_by=by, revision=_rev(title))
     documents = "/v1/files/documents"
-    both = [d["title"] for d in (await _payload(client, documents))["items"]]
-    assert sorted(both) == ["mine elsewhere", "ours"]
+    assert [d["title"] for d in (await _payload(client, documents))["items"]] == ["ours"]
 
     ours, theirs = (room_ref(*room) for room in (ROOM_A, ROOM_B))
     search = {"collection": "documents", "words": "e", "room": theirs}
     for path in (LIST, documents):
         page = await _payload(client, f"{path}?room={ours}")
         assert [i["title"] for i in page["items"]] == ["ours"]
-        # A room of somebody else's, and one that does not exist, are the same miss: what the
-        # viewer made there themselves is in the whole list only.
+        # A room of somebody else's, what the viewer asked for there too, and one that does not
+        # exist are the same miss.
         unknown = await _refused(client, f"{path}?room=room:unknown")
         assert await _refused(client, f"{path}?room={theirs}") == unknown
     found = await client.post("/v1/files/queries", json=search, headers=HEADERS_A)

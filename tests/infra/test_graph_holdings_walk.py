@@ -21,15 +21,18 @@ from tests.infra.test_graph_holdings import (
 )
 from tests.infra.test_graph_holdings import door as door
 from tests.infra.test_graph_holdings import scenario as scenario
-from tests.infra.test_graph_threads import DM_A, DM_B
+from tests.infra.test_graph_threads import DM_A, DM_B, said_in
 from tests.infra.test_retrieval_scope import ROOM, UNIT
+
+#: What is of no room itself, and rests on words of the group room.
+HERE = Lineage.of({ROW: (message(said_in(ROOM)),)}).to_json()
 
 
 async def _bulk_claims(scenario: Any, keys: list[str], *, newest: timedelta,
                        mixed: bool = False, edges: bool = False) -> None:
     # Situations one second apart from `newest` back; a `mixed` one rests on B's direct room
     # too, so no member is shown it.
-    lineage = Lineage.of({ROW: (message(f"signal:{ROOM}"), message(f"signal:{DM_B}"))})
+    lineage = Lineage.of({ROW: (message(f"signal:{ROOM}"), message(said_in(DM_B)))})
     rows = [{
         "id": key, "unit": UNIT, "kind": "claim", "basis": "inferred", "reasoning": "told",
         "confidence": "high", "part": "situation", "content": {"text": key}, "state": "live",
@@ -107,10 +110,10 @@ async def test_a_cursor_walk_returns_each_row_once_across_rooms_and_equal_times(
     tie = ago(hours=3)
     keys = [
         await claim(scenario, "claim:tie-room", at=tie),
-        await claim(scenario, "claim:tie-roomless", room=None, at=tie),
+        await claim(scenario, "claim:tie-roomless", room=None, at=tie, lineage=HERE),
         await claim(scenario, "claim:tie-direct", room=DM_A, at=tie),
         await intention(scenario, "intention:tie-room", at=tie),
-        await intention(scenario, "intention:tie-roomless", room=None, at=tie),
+        await intention(scenario, "intention:tie-roomless", room=None, at=tie, lineage=HERE),
         await claim(scenario, "claim:newer", at=ago(hours=1)),
         await claim(scenario, "claim:older", at=ago(hours=6)),
     ]

@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from nora.agent.catalog.groups import TRANSCRIPT_READ_DEFAULT, TRANSCRIPT_READ_MAX
 from nora.agent.toolkit.clock import _HKT
 from nora.agent.toolkit.results import _memory_result, _record
-from nora.agent.toolkit.rooms import _asked_about, _name_rows
+from nora.agent.toolkit.rooms import _asked_about, _name_rows, note_this_room
 from nora.agent.toolkit.transcript import (
     _BEFORE_UNREADABLE,
     _REACTIONS_NOTE,
@@ -17,15 +17,17 @@ from nora.agent.toolkit.transcript import (
     _transcript_messages,
 )
 from nora.agent.turn_recording import record_requirement
-from nora.domain.lineage import message as message_lineage
 from nora.domain.lineage import (
+    ROW,
+    Lineage,
     room_key,
 )
+from nora.domain.lineage import message as message_lineage
 from nora.domain.media import TranscriptKind
 from nora.domain.observation_render import SourceEvent
 from nora.domain.observations import SourceScope
 from nora.domain.turn_record import DisclosureRequirement
-from nora.memory import remember_tool_words
+from nora.memory import note_beside, note_sources, remember_tool_words
 from nora.obs.tracing import annotate, span
 
 log = logging.getLogger("nora.tools")
@@ -90,6 +92,10 @@ def _make_transcript_read(deps):
         """
         from nora.conversation.adapters.tools.query import _make__room_source_events
 
+        if room is None:
+            note_this_room(deps)
+        else:
+            note_beside()  # Until that room is opened, nothing is told of it.
         if thread is not None:
             _record(deps.metrics, "transcript_read", "unavailable")
             return {"status": "unavailable", "messages": [], "note": "Thread history was retired."}
@@ -144,6 +150,9 @@ async def _transcript_search__query(c):
                 self_name=c.display_name,
             )
         status = result.get("status", "unavailable")
+        if c.room is not None:  # It searches the record of this room alone.
+            note_sources(Lineage.of({ROW: (
+                message_lineage(room_key(c.room.platform, c.bound_conversation_id)),)}))
         hits = [
             {"who": hit["who"], "line": _file_handles(hit["line"])}
             for hit in result.get("said_by", ())
@@ -193,6 +202,7 @@ async def _transcript_read__window(c):
     c.asked = TRANSCRIPT_READ_DEFAULT
     try:
         c.asked = max(1, min(int(c.limit), TRANSCRIPT_READ_MAX))
+        closed = await c.closed_lines()
         c.rows, c.older = await _read_window(
             c.store,
             conversation_id=c.bound_conversation_id,
@@ -200,8 +210,10 @@ async def _transcript_read__window(c):
             before_ts=c.before_ts,
             as_of_ms=c.as_of_ms,
             kind=c.kind,
-            closed=await c.closed_lines(),
+            closed=closed,
         )
+        if any(row.id in closed for row in c.rows):
+            raise LookupError("a line that is closed here was found")
         c.rows = await _name_rows(c.persons, c.room, c.rows, platform=c.room.platform,
                                   conversation_id=c.bound_conversation_id)
     except Exception:

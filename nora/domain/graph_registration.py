@@ -18,6 +18,12 @@ DEPLOYED_ROLLUP_PERSONS = frozenset({"rollup_colocation", "rollup_outing"})
 _SPEECH = frozenset({
     "messages", "message_edit", "message_reaction", "message_delete", "graph_exchange",
 })
+#: What Nora did, and what happened to the room itself. By itself it is open to who is in the room,
+#: so what is concluded from it is too.
+_DONE_THERE = frozenset({
+    "nora_act_outcome", "graph_deed", "intention_stop", "platform_observation",
+    "platform_object_state",
+})
 _POSTS = frozenset({"social_item", "social_item_count", "social_item_state", "social_poll"})
 _ROOMLESS_WITHOUT_LIMITS = frozenset({
     "claim", "entity", "intention", "claim_support", "lesson_tally", "intention_verdict",
@@ -45,7 +51,8 @@ def source_lineage(
     subject: str | None = None, is_dm: bool = False, has_place_tag: bool = False,
 ) -> Lineage:
     """Resolve the limits carried by a graph source."""
-    if source in _SPEECH and (not is_dm or unit_pass):
+    done_there = source in _DONE_THERE and origin is not None and not lineage.sections
+    if (source in _SPEECH or done_there) and (not is_dm or unit_pass):
         entry = unresolved(origin) if is_dm or origin is None else message(origin)
     elif (source in _POSTS or source == "presence_event") and (
         not unit_pass or subject is not None or origin is not None or lineage.sections

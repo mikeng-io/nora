@@ -12,6 +12,7 @@ from nora.infra.sql.social_stream import SqlSocialStreamStore
 from nora.memory.domain.pass_declarations import declaration
 from nora.memory.domain.retrieval import RetrievalAnchors
 from nora.subject.sandbox_apply_time import apply_time_receipt, measure_apply_times
+from tests.infra.social_units import give_posts_to
 from tests.infra.test_media_item_search import _append_scenario_visual
 from tests.infra.test_retrieval_scope import AT, PERSON, READ, ROOM, UNIT
 from tests.infra.test_retrieval_scope import scenario as scenario
@@ -265,8 +266,9 @@ async def test_a_videos_reading_shows_everywhere(scenario):
         [row] = [row for row in result.rows if row.graph_id == graph_id]
         assert row.content["description"] == description
 
-    [post] = await store.items_of(persons=[PERSON], start=datetime(2026, 1, 1, tzinfo=UTC),
-                                  end=after, limit=1)
+    await give_posts_to(engine, "club")
+    [post] = await store.items_of(unit="club", persons=[PERSON],
+                                  start=datetime(2026, 1, 1, tzinfo=UTC), end=after, limit=1)
     [reading] = post.perception
     assert reading.description == prefix + "…" and reading.caveat == caveat
     shown, _, _ = render_items([post], by="Fixture", place=False, now=after)

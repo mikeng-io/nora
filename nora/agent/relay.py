@@ -10,13 +10,15 @@ from dataclasses import dataclass
 from typing import Any
 
 from ..domain.identity import room_handle
-from ..domain.lineage import PORTAL, room_key
+from ..domain.lineage import PORTAL, ROW, Lineage, room_key, unresolved
 from ..domain.managed import Verdict
 from ..domain.models import PersonRef
 from ..domain.room_hold import HoldLost
 from ..domain.self_presence import KnownRoom, TransportState, platform_name
 from ..language.presence_render import state_phrase
+from ..memory import looked_up
 from ..policy import Conversation, Policy
+from .before_sending import BeforeSending
 from .egress import internal_span, kept_from, scan_reply
 from .markdown import render_markdown
 
@@ -37,6 +39,11 @@ def failed_as(outcome: str, kind: str, deliverer: Any) -> str:
     return UNSENT if unsent and outcome != "failed_timeout" else outcome
 
 
+def not_known(platform: str, conversation_id: str) -> Lineage:
+    """What does not say where it is from stays in the room it was made in."""
+    return Lineage.of({ROW: (unresolved(room_key(platform, conversation_id)),)})
+
+
 def _key(name: str) -> str:
     return " ".join(name.split()).casefold()
 
@@ -51,13 +58,14 @@ class Refusal:
 
 @dataclass(frozen=True)
 class Cleared:
-    """A relay every check that needs no transport allowed: both rooms, and the words under the
-    requester's name."""
+    """A relay every check that needs no transport allowed: both rooms, the words under the
+    requester's name, and what Nora looked up for them."""
 
     source: Conversation
     destination: Conversation
     requester: PersonRef
     outbound: str
+    sources: Lineage
 
 
 class Relay:
@@ -68,6 +76,7 @@ class Relay:
         *,
         policy: Policy,
         access: Any,
+        sending: BeforeSending,
         speak: Any = None,
         slots: Any = None,
         occasion_for: Any = None,
@@ -81,6 +90,7 @@ class Relay:
         self.drafts = drafts
         self._policy = policy
         self._access = access
+        self._sending = sending
         # Read current transport state within its deadline. Unknown cannot establish availability.
         self._transport = transport
         # Without destination speech, offline and eval calls return unavailable.
@@ -165,10 +175,11 @@ class Relay:
         from_conversation_id: str,
         draft: bool = False,
         asked: str = "",
+        sources: Lineage | None = None,
     ) -> Cleared | Refusal:
         """Check `requester` may say `text` in the named room of the source unit, whatever the
-        state of its platform. `draft`: they approve these words themselves; `asked` is the
-        message in which they asked for them."""
+        state of its platform. `draft`: they approve these words, asked for in the message `asked`.
+        `sources`: what Nora had looked up for words that were kept; None is what this pass did."""
         body = (text or "").strip()
         if (refused := self._refused_before(body, from_platform, draft)) is not None:
             return refused
@@ -241,7 +252,32 @@ class Relay:
                 "egress_blocked",
                 "There's something in that I can't repeat into another room. Say so.",
             )
-        return Cleared(source, destination, requester, outbound)
+        if sources is None:
+            sources = looked_up(frozenset(
+                {*source.ids, *(room_key(source.platform, ref) for ref in source.ids)}))
+        if sources is None:  # Nothing gathers it here, so it is not known.
+            sources = not_known(source.platform, source.primary_id)
+        refused = await self._not_open_there(destination, sources)
+        return refused or Cleared(source, destination, requester, outbound, sources)
+
+    async def _not_open_there(self, room: Conversation, sources: Lineage) -> Refusal | None:
+        """The refusal where somebody in `room` may not know `sources`, or nobody can tell."""
+        answer = await self._sending.there(room.platform, room.primary_id, sources)
+        if answer == "closed":
+            return self._refuse(
+                "not_open_there",
+                "Not everybody in that room may know what you looked up in this turn, so nothing "
+                "you write now can go there, however it is worded. Tell them they can say it "
+                "there themselves, or ask you again for a message that leaves it out.",
+            )
+        if answer == "unsure":
+            self._count("people_unread")
+            return Refusal("people_unread", {
+                "status": "unavailable",
+                "note": "I can't check right now who is in that room, so nothing was sent. "
+                        "Say it didn't go rather than guessing.",
+            })
+        return None
 
     def _held_back(self, words: str, room: Conversation, asked: str) -> str | None:
         """Why words Nora wrote may not be read by everyone in `room`, or None."""
@@ -289,14 +325,14 @@ class Relay:
 
     async def say_approved(
         self, *, room: str, text: str, requester: PersonRef, from_platform: str,
-        from_conversation_id: str, say: Callable[[Cleared], Awaitable[str]],
+        from_conversation_id: str, sources: Lineage, say: Callable[[Cleared], Awaitable[str]],
     ) -> str:
         """Relay words their requester approved: the same checks as `send`, made again now, then
         `say` in the destination's slot, with no model. What `say` returned, else why it was not
         asked: a refusal's code, `transport_down` or `busy`."""
         cleared = await self.clear_to_send(
             room=room, text=text, requester=requester, from_platform=from_platform,
-            from_conversation_id=from_conversation_id, draft=True)
+            from_conversation_id=from_conversation_id, draft=True, sources=sources)
         if isinstance(cleared, Refusal):
             return cleared.code
         destination = cleared.destination
@@ -369,6 +405,7 @@ class Relay:
                         requester=cleared.requester,
                         text=cleared.outbound,
                         from_platform=from_platform,
+                        sources=(cleared.sources,),
                     )
                 ))
             except HoldLost:

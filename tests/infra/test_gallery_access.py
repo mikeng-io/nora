@@ -294,8 +294,8 @@ REFUSED = [
 async def test_a_post_refused_by_any_rule_never_hides_what_is_older(
     world: GalleryWorld, end: Callable[[GalleryWorld], Awaitable[None]],
 ) -> None:
-    """The page's own query and memory's member rule must refuse the same posts: a page that ends
-    on a post only one of them lets through has no row its cursor may name."""
+    """The page's own query lets through no post that memory refuses: a page that ends on one
+    has no row its cursor may name."""
     await world.post("dinner")
     [old] = [await world.post("lunch", "bea", ago=2)]
     await world.copies()  # `_expired` ends the one picture that has a copy.

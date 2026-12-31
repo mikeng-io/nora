@@ -40,6 +40,7 @@ from nora.domain.computer_sessions import (
     shown_status,
 )
 from nora.infra.computer.browser_retrieval import http_url
+from nora.memory import note_rooms
 
 log = logging.getLogger("nora.tools")
 
@@ -89,6 +90,7 @@ async def _session_list_entries(
         if row.expired_at is not None:
             entry["stopped"] = age(row.expired_at, now)
         chosen.append(entry)
+        note_rooms(row_rooms(row))
     return chosen
 
 

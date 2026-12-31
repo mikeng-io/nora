@@ -30,6 +30,7 @@ from nora.engagement.slots import RoomHold
 from nora.persons import Persons
 from nora.platform.discord.channels import StaticChannelDirectory
 from nora.policy import Conversation, Policy
+from tests.fakes import ANYBODY
 
 MILES = PersonRef(person_id="miles_novak", name="Miles")
 ADA = PersonRef(person_id="ada", name="Ada")
@@ -117,7 +118,7 @@ def _reader(policy: Policy, **adapters) -> PresenceReader:
     )
 
 
-def _occasion_for(*, destination, requester, text, from_platform):
+def _occasion_for(*, destination, requester, text, from_platform, sources):
     """Stands in for `nora.app.fire.relay_occasion`, carrying only what these
     tests assert on."""
     return SimpleNamespace(
@@ -159,7 +160,7 @@ def _relay(policy: Policy, fire=None, slots=None, metrics=None, reader=None):
     slots = slots if slots is not None else _FakeSlots()
     reader = reader if reader is not None else _reader(policy)
     relay = Relay(
-        policy=policy, speak=fire.speak, slots=slots,
+        sending=ANYBODY, policy=policy, speak=fire.speak, slots=slots,
         access=_access(policy),
         occasion_for=_occasion_for, metrics=metrics, transport=reader.state,
     )
@@ -354,7 +355,7 @@ async def test_a_platform_with_no_adapter_is_unavailable_not_refused():
     were not allowed when the truth is that Nora could not."""
     relay, _f, _ = _relay(_policy(), fire=None)
     relay = Relay(
-        policy=_policy(), speak=None, slots=None, occasion_for=None,
+        sending=ANYBODY, policy=_policy(), speak=None, slots=None, occasion_for=None,
         access=_access(_policy()),
         transport=_reader(_policy()).state,
     )
@@ -532,7 +533,7 @@ async def test_every_non_ok_relay_outcome_carries_a_note():
                                       {"requester": ADA}),
         "refused/egress": (plain, {"text": "call him on +85290000101"}),
         "unavailable/no_adapter": (
-            Relay(policy=_policy(), speak=None, slots=None, occasion_for=None,
+            Relay(sending=ANYBODY, policy=_policy(), speak=None, slots=None, occasion_for=None,
                   access=_access(_policy()),
                   transport=_reader(_policy()).state), {}),
         "unavailable/transport_down": (

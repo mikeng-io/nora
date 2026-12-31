@@ -21,7 +21,7 @@ from nora.documents import documents_blob_route
 from nora.domain.api import Caller, Read
 from nora.domain.blobs import CheckedBlobs
 from nora.domain.computer_exports import ComputerExportStore
-from nora.domain.documents import DocumentStore
+from nora.domain.documents import DocumentReaders, DocumentStore
 from nora.domain.managed_ports import BindingStore, TopologySource
 from nora.music import DoorMusic, music_blob_route
 from nora.people import AuthorityService, named_viewable_rooms
@@ -53,7 +53,7 @@ def _files_blobs(
 def public_blobs(
     *,
     bindings: BindingStore,
-    documents: DocumentStore | None = None,
+    documents: DocumentStore | None = None, document_readers: DocumentReaders | None = None,
     topology: TopologySource | None = None,
     authority: AuthorityService | None = None,
     blobs: CheckedBlobs | None = None,
@@ -70,13 +70,14 @@ def public_blobs(
               gallery, attachments)
     if not any(dep is not None for dep in owners):
         return sounds
-    if documents is None or topology is None or authority is None:
-        raise ValueError("documents, topology and authority must be provided together")
+    if documents is None or document_readers is None or topology is None or authority is None:
+        raise ValueError(
+            "documents, document_readers, topology and authority must be provided together")
     named_rooms = functools.partial(
         named_viewable_rooms, topology=topology, authority=authority,
     )
     route = documents_blob_route(
-        store=documents, bindings=bindings, named_rooms=named_rooms, blobs=blobs,
+        store=documents, bindings=bindings, readers=document_readers, blobs=blobs,
     )
     others: list[tuple[Callable[[str], bool], BlobRoute]] = []
     if exports is not None:

@@ -8,7 +8,6 @@ from uuid import uuid4
 
 import pytest
 
-from nora.app.documents_service import rooms_named
 from nora.domain.documents import DocumentAuthority
 from nora.domain.identity import room_handle
 from nora.policy import Conversation, Policy
@@ -20,6 +19,7 @@ from tests.unit.test_documents_service import (
     _policy,
     _publish,
     _service,
+    named_by,
 )
 
 WILD = ("signal", "open")  # `persons = "*"` in `_policy()`: the room names nobody
@@ -89,7 +89,7 @@ async def test_a_person_a_listed_room_no_longer_names_cannot_read_its_document()
     )
 
     async def named(person_id: str) -> frozenset[tuple[str, str]]:
-        return rooms_named(narrowed, person_id)
+        return named_by(narrowed, person_id)
 
     svc, _ = _service(rooms_of=named)
     made = await _publish(svc, _doc(title="shared"), room=ROOM)
@@ -141,7 +141,7 @@ async def test_a_wildcard_room_document_cannot_have_its_state_changed_by_a_non_c
 async def test_a_pass_of_her_own_reads_no_identifier_joined_to_a_word_by_a_mark(
     written: str, status: str,
 ) -> None:
-    svc, _ = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    svc, _ = _service(shared=lambda unit, room: unit == "u" and room == ROOM)
     svc._content_checks = True
     made = await _publish(svc, _doc({"type": "Markdown", "props": {"text": written}}))
     grant = DocumentAuthority("u", frozenset({ROOM}), 42, ((7, *ROOM, "9pm"),))
@@ -152,7 +152,7 @@ async def test_a_pass_of_her_own_reads_no_identifier_joined_to_a_word_by_a_mark(
 
 async def test_autonomous_document_revision_preserves_creator_content_and_history():
 
-    svc, store = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    svc, store = _service(shared=lambda unit, room: unit == "u" and room == ROOM)
     made = await _publish(
         svc, _doc({"type": "Markdown", "props": {"text": "Meet 8pm. Keep this paragraph."}})
     )
@@ -205,7 +205,7 @@ async def test_autonomous_documents_deny_unknown_wildcard_foreign_and_nonagenda(
 ):
     from nora.domain.documents import handle_of
 
-    svc, store = _service(shared_room=lambda u, p, c: sharing and u == "u" and (p, c) == ROOM)
+    svc, store = _service(shared=lambda unit, room: sharing and unit == "u" and room == ROOM)
     made = await _publish(svc, _doc(title="Generated private title"))
     authority = DocumentAuthority(unit, granted, 42, ((7, *ROOM, "new text"),))
     for kwargs in ({"document_id": made.document_id}, {"handle": handle_of(made.document_id)}):
@@ -231,7 +231,7 @@ async def test_deferred_document_tools_read_then_revise_and_refuse_stale_read():
     from nora.agent.surface import deferred_surface
     from nora.documents.adapters.tools import session_tool_specs
 
-    svc, store = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    svc, store = _service(shared=lambda unit, room: unit == "u" and room == ROOM)
     made = await _publish(
         svc, _doc({"type": "Markdown", "props": {"text": "Meet 8pm. Other words."}})
     )
@@ -261,7 +261,7 @@ async def test_deferred_document_tools_read_then_revise_and_refuse_stale_read():
 )
 async def test_autonomous_document_revisions_fail_closed_on_unsupported_evidence(scenario):
 
-    svc, store = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    svc, store = _service(shared=lambda unit, room: unit == "u" and room == ROOM)
     made = await _publish(
         svc, _doc({"type": "Markdown", "props": {"text": "Meet 8pm. Keep this."}})
     )
@@ -306,7 +306,7 @@ async def test_reflection_reads_a_shared_room_document_by_its_room():
     """A background pass's room-bound `document_read` finds a document shared in that room."""
     from nora.documents.adapters.tools import room_document_read
 
-    svc, _ = _service(shared_room=lambda u, p, c: u == "u" and (p, c) == ROOM)
+    svc, _ = _service(shared=lambda unit, room: unit == "u" and room == ROOM)
     made = await _publish(svc, _doc({"type": "Markdown", "props": {"text": "Meet 8pm."}}))
     grant = DocumentAuthority("u", frozenset({ROOM}), 0, as_of_ms=2**62, read_only=True)
     spec = room_document_read(svc, grant, *ROOM)
