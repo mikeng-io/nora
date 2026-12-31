@@ -56,7 +56,7 @@
 | design | [design/documents/catalog.md](design/documents/catalog.md) | the document catalog, its closed vocabulary of blocks, how stored forms become blocks and the checking every document passes |
 | design | [design/documents/lifecycle.md](design/documents/lifecycle.md) | document publication, owner and audience, revisions and lifecycle |
 | design | [design/identity/README.md](design/identity/README.md) | identity and access, who Nora recognises, what they may do, and where she speaks with them |
-| design | [design/identity/access.md](design/identity/access.md) | the access contract, the store that evaluates it and the one management boundary that changes it |
+| design | [design/identity/access.md](design/identity/access.md) | the access contract, the one evaluator that answers from it and the one management boundary that changes it |
 | design | [design/identity/administration.md](design/identity/administration.md) | administering Nora from a chat: the marked request, what it may change and how a room joins |
 | design | [design/identity/direct-messages.md](design/identity/direct-messages.md) | a person's two private conversations with Nora, one across their linked accounts and one on her own surface |
 | design | [design/identity/identity.md](design/identity/identity.md) | identity, platform accounts and identifiers, and where each fact about them is held |
@@ -178,6 +178,7 @@
 | adr | [adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md](adr/0053-an-agent-is-an-instance-with-a-database-of-its-own.md) | An agent is an instance with a database, a sign-in and processes of its own; one host may hold several |
 | adr | [adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md](adr/0054-settings-rooms-and-outside-credentials-live-in-the-database.md) | Settings, rooms and outside credentials live in Nora's database and are changed while she runs |
 | adr | [adr/0055-everything-is-read-on-one-path-with-clearance-in-front.md](adr/0055-everything-is-read-on-one-path-with-clearance-in-front.md) | Everything Nora holds is read on one path, with Clearance in front of the search and asked again after it |
+| adr | [adr/0056-nora-answers-who-may-do-what-from-her-own-record-and-keto-goes.md](adr/0056-nora-answers-who-may-do-what-from-her-own-record-and-keto-goes.md) | Access is answered from Nora's own record by one evaluator; Ory Keto is removed, Kratos and Hydra stay |
 | adr | [adr/README.md](adr/README.md) | how decisions are recorded as ADRs and how they relate to the design |
 | guide | [guide/README.md](guide/README.md) | why Nora exists, what she is and is not, and the ideas she is built on |
 | guide | [guide/capabilities.md](guide/capabilities.md) | what Nora can do, in plain terms |

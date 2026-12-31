@@ -1,12 +1,12 @@
 ---
 class: design
-subject: the access contract, the store that evaluates it and the one management boundary that changes it
+subject: the access contract, the one evaluator that answers from it and the one management boundary that changes it
 owns:
   - admission
   - access model: "the one contract of who may do what: the resource registry and a set of statements, each allowing or denying a subject an action on a resource"
   - access statement: "a subject, an action, a resource and an effect, allow or deny, carrying its source as provenance"
   - access action: "one of the closed set of things a statement allows or denies: the access actions speak, view and direct, and the management actions manage members, manage grants, manage rooms, manage settings, manage credentials and delegate"
-  - grant store: "the store that holds the statements in force as grants and evaluates every access question"
+  - access evaluator: "the one part that answers whether somebody may do something, from the statements, the registry and who is suspended, as they stand at one moment; it keeps nothing of its own"
   - statement source: "how a statement came to be held: authored by someone with authority over it, or derived from one roster; it decides what a retraction removes and never changes a verdict"
   - who sees whom: "whom one person may be told exists: the active people on the member list of a room that person may view now, and themselves"
   - scoped authority
@@ -25,7 +25,8 @@ links:
 Access is one contract: the [resource registry](resources.md) and a set of
 **statements**, each allowing or denying a subject an action on a resource. A
 verdict for an active identity reads nothing else, so the same statements over the
-same registry always give the same answer.
+same registry always give the same answer. Access says what somebody may **do**. What they may be **told** is another
+question, which [Clearance](../system/read-path.md#two-questions) answers.
 
 | part | is |
 |---|---|
@@ -86,8 +87,8 @@ meaning: it decides what a retraction removes and it never changes a verdict.
 ### Only statements
 
 - **Membership is an observation, not access.** A roster says who is in a room; it
-  allows nothing by itself and is held with the account bindings, never in a grant
-  store. Onboarding a collection writes ordinary statements derived from that
+  allows nothing by itself and is held with the account bindings, never among the
+  statements. Onboarding a collection writes ordinary statements derived from that
   roster, and leaving it ends only those.
 - **Several sources may hold one statement.** It stays in force while any source
   holds it. Whoever holds the management action for it, within reach, retracts the
@@ -108,7 +109,7 @@ meaning: it decides what a retraction removes and it never changes a verdict.
   a server owner, a platform administrator or the holder of a platform role, and no
   statement names a role.
 - **The contract is closed.** A new action, subject or resource kind is a change to
-  the contract, in Nora's record and the grant store at once.
+  the contract, in the record and the evaluator at once.
 
 ### What a statement gates
 
@@ -148,7 +149,7 @@ a room's members.
 - **A new name or look** is told to whoever sees the person, and a room's new name to whoever may
   view the room.
 - **Whoever is suspended is seen by nobody**, and one that was linked is seen as the identity it
-  became. One whose change is unfinished is missing, and the list says that it is not complete.
+  became.
 
 ### Reading access
 
@@ -189,38 +190,25 @@ allow.
 - A retired resource under a live parent within reach is read with its statements,
   inert.
 
-## Two records, one meaning
+## One record, one answer
 
-Nora's record holds every statement with its sources. The **grant store**, Ory Keto,
-holds the declared permission model and evaluates it; Nora publishes to it the
-statements in force and the registry's containment. Each publish also marks whose
-answers it changes, so an answer read across it is asked again.
+Nora's database holds every statement with its sources, and the [registry](resources.md) holds the tree. The
+**access evaluator** answers every access question from them. It is code of Nora's own, with no store and no copy.
 
-- **The grant store can be rebuilt.** Emptied, it is filled again from Nora's record and
-  checked against the conformance set below. So it is never repaired by hand, and a
-  restored copy of it never brings back a withdrawn grant.
-- **Only a process that knows every room publishes.** A rebuild from half the rooms would
-  withdraw everybody's access to the other half. The running Nora goes by what she last saw of
-  a space's channels, also while its platform is away. Any other process publishes only while
-  it can list every declared space; else it records the change, answers that it is incomplete,
-  and the running Nora finishes it on her next pass. The same holds for what follows from
-  leaving a room.
-- **The tree is read from the record as the statements are.** A publish takes both anew, under
-  the lock that every change of access, membership or registry takes, so an old tree is never
-  published, whoever publishes. Where the tree or a statement gives somebody less than what is
-  published, their answers are unavailable from the moment it is recorded until a publish has
-  ended. What is only added waits for nothing: until it is published it is denied.
-- **An answer belongs to one tree.** Whoever asks, takes the lock of a change or lets somebody in
-  has the tree on record first. Where it moves on while a process asks, it asks once more, then says
-  that it cannot tell. So no answer joins one tree's rooms with another one's grants.
-- **The grant store holds no provenance.** Nora publishes one grant per statement in
-  force, and withdraws a grant only when its last source lets go.
-- **Every consumer asks the grant store's evaluator**: admission, tools, delivery, the
-  portal, presence and the bridges' admission projection. Nothing reads grants from a
-  file or from Nora's record beside it.
+- **An answer belongs to one moment.** Who somebody is, the statements and the tree are read as they stood together,
+  so no answer joins an old allow with a new deny, or one tree's rooms with another one's statements.
+- **A change is in force when it is recorded.** Nothing is published after it. What was taken away is refused at the
+  next question, in every process.
+- **Everything that decides asks the evaluator**: admission, tools, delivery, the portal, presence, the bridges'
+  admission projection and every management operation. A page may show statements; it judges none. A stricter question,
+  such as whether somebody holds any management action even where it is denied, is a question of the evaluator too.
+- **An answer may be kept only while the record stands as it was.** Each change of a statement, the tree or a suspension
+  moves a revision, and an answer from before it is asked again.
+- **A server whose channels cannot be told closes only itself.** Questions about its rooms are unavailable; those about
+  everything else are answered.
 - **One conformance set fixes the meaning.** Unresolved senders, *anyone*, denies,
   direct rooms and unregistered addresses, each with its expected verdict, run against
-  the evaluator. A model that answers differently fails the build.
+  the evaluator. An evaluator that answers differently fails the build.
 - **The first administrator is made out of band**, by the
   [set-up link](../system/connections.md#set-up-from-nothing) the host prints: ordinary
   statements for every management action, on the instance. They carry no speak or view;
@@ -230,6 +218,13 @@ answers it changes, so an answer read across it is asked again.
 - An instance that held people and grants in files is converted once into
   identities, bindings and statements. The same questions are asked before and after,
   and a different answer stops the conversion. There is no compatibility layer.
+
+**Why no permission engine beside it**, such as Ory Keto, OpenFGA or SpiceDB: each answers from relations in a store of its
+own. Nora's statements hang on her people, rooms and member lists and need a source and a history, so her record is needed in
+any case and the engine's store is a copy of it and of the tree. A copy needs publishing, a block until that is done, and proof that
+no answer came from two versions. As the only store it could not change together with a member list. A policy language inside
+Nora, such as Cedar, earns its place when others write policies; this contract is one closed table. **The reading that would reopen
+this**: several applications that must share these permissions, or an evaluator too slow at the size an instance has.
 
 ## Scoped authority
 
@@ -294,7 +289,7 @@ owed, and *unavailable* when a store could not be reached and nothing committed.
 
 An explicit refusal and an inability to check are different, and neither
 authorises. An unreachable authority is unavailable, never an implicit grant.
-Because the identity store, the binding store and the grant store do not share a
-transaction, the management service journals each change and resumes it at startup
-and periodically. Dependent access stays blocked until the stores agree, and
-success is claimed only on read-back.
+What Nora holds changes in one transaction: people, accounts, member lists, statements, the tree and suspension together,
+or none of them. The sign-in service and the issuer are not in it. What they have to do, such as ending a session,
+is written down in that transaction as owed, and tried until it is read back. Nothing waits for it: every door already
+goes by Nora's record, which refuses.

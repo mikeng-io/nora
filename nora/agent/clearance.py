@@ -13,6 +13,8 @@ from nora.agent.lineage import LineagePolicy, links_in
 from nora.agent.room import Room
 from nora.domain.clearance import Clearance, for_oneself, for_room
 from nora.domain.lineage import PORTAL, LiveRoom, RenderRoom, RoomFacts
+from nora.domain.managed import Verdict
+from nora.domain.management import Scope, ScopeKind
 from nora.persons import names_private_chat
 
 
@@ -38,6 +40,27 @@ class Readers:
         if target.room is None or target.room.platform != PORTAL:
             return target, for_room(target)
         return await self._own(target, target.room)
+
+    async def clearance_of(self, person: str, unit: str) -> tuple[RenderRoom, Clearance]:
+        """What one person may be shown of `unit` on a page they alone look at: what their
+        private chat with Nora may show them, where that is held in this unit."""
+        target = await self.lineage.read_unit(unit)
+        target = replace(target, rooms=tuple(r for r in target.rooms if not is_private(r)))
+        holder = await self._access.direct_holder(PORTAL, person)
+        if holder is None:  # Suspended, or nobody Nora knows.
+            target = replace(target, room=None, rooms=())
+            return target, for_room(target)
+        chat, own, unread = self.lineage.portal_room(holder), frozenset[str](), False
+        if chat is not None and chat.unit == unit:
+            may = await self._access.check(
+                scope=Scope(ScopeKind.UNIT, unit), person_id=holder, permit="direct")
+            unread = may.verdict not in (Verdict.ALLOWED, Verdict.DENIED)
+            if may.verdict is Verdict.ALLOWED:
+                former = {old for old, now in target.aliases.items() if now == holder}
+                own = replace(chat, ids=chat.ids | former | frozenset(
+                    self._access.former_ids_for(holder))).references
+        clearance = for_oneself(target, holder, own)
+        return target, replace(clearance, unread=clearance.unread or unread)
 
     async def _own(self, target: RenderRoom, here: RoomFacts) -> tuple[RenderRoom, Clearance]:
         """A web chat, which is its holder's under every id they had."""

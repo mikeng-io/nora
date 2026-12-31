@@ -74,7 +74,7 @@ flowchart TB
 | **public door** | Nora's API for people: sign-in, reads, operations and change notices | [callers](../api/callers.md#two-doors-one-api) |
 | **portal** | the pages, running wholly in the browser as a caller of the public door | [web](../web/README.md) |
 | **file server** | sending the portal's files and passing its calls on to the public door, from a network where it reaches nothing else | [web](../web/README.md#parts) |
-| **identity services** | sessions and credentials, who may do what, and client sign-ins | [identity](../identity/README.md), [sign-in](../web/sign-in.md) |
+| **identity services** | sessions and credentials, and client sign-ins | [identity](../identity/README.md), [sign-in](../web/sign-in.md) |
 | **position collector** | reading where people are, as the only holder of that provider's credentials | [presence](../presence/README.md) |
 | **social writer** | the one way to a like or another act on a social network: its own allowlist, ceilings and halt, kept through restarts; the platform's bridge performs it | [social actions](../social/actions.md) |
 | **analytics** | folding what was recorded into counts and baselines that can be recomputed | [observation](../cognition/observation.md#aggregates) |
@@ -146,7 +146,7 @@ or several side by side. Everything else on this page describes one instance.
 
 PostgreSQL and the object store cannot be rebuilt, so they are backed up together. The queue
 and the journals hold what is on its way to PostgreSQL, and search indexes and counts are
-rebuilt from it. The master key is backed up apart from both. The identity services keep sessions, credentials and permissions in
+rebuilt from it. The master key is backed up apart from both. The identity services keep sessions, credentials and client sign-ins in
 databases of their own on the same server.
 
 **The database holds one memory, the graph.** Tables of an earlier model of memory are no part of Nora: no process writes them and nothing

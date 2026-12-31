@@ -121,17 +121,23 @@ an account name reaches a person entry through its verified binding.
 
 | fact | held in |
 |---|---|
-| that an identity exists, its state, its credentials and its sessions | an Ory identity record, created with the canonical person id as its fixed correlation key |
-| which accounts it holds | Nora's verified binding store |
-| what it may do | [access](access.md) statements, in Nora's record and published to the grant store |
+| that an identity exists, its name, whether it is suspended, and what its holder chose | Nora's identity record |
+| which accounts it holds | Nora's verified binding store, in the same database |
+| what it may do | [access](access.md#one-record-one-answer) statements, in the same database |
+| its passkeys, second factor and sessions | the sign-in service, Ory Kratos, which knows the person only by canonical person id |
 | consent to a link | Nora's [bilateral link service](linking.md) |
 | a [client sign-in](../api/callers.md#client-sign-in): the client, the person's approval and its tokens | the issuer, Ory Hydra, which knows the person only by canonical person id |
 | the rooms and units themselves | the [resource registry](resources.md), from what administrators added and the platforms reported |
 
 - Each fact has that one writer. A store that cannot answer is unavailable: nothing
   falls back to a file, an earlier answer or a wider rule.
-- Identity records and account bindings store ids, never names; besides ids they
-  keep only consent state such as the social opt-out. Display names come from the
+- **Ory and Nora share an id and nothing else.** No fact about a person is held on both sides, so none can differ. The
+  sign-in service is told a label to show beside a passkey when one is made, and which Discord account
+  [signs whom in](../web/sign-in.md#at-a-platforms-own-sign-in); neither is ever read back as a fact about the person.
+- **Nora asks the sign-in service only who is signed in and how they proved it.** Taking in a message, remembering and
+  reaching a decision about access go on while it is away.
+- An identity record keeps the name given for the person and their consent, such as the social opt-out. Account bindings
+  store ids, never names. Platform names come from the
   cache and curated nicknames from that [list](#conversational-nicknames).
 - Each admitted identity is protected from its first durable publication; it is
   unavailable to dependent access until its registration is complete.
@@ -161,9 +167,10 @@ any room by asking Nora.
 Leaving a room or unit ends that membership, not the identity. Revoking a binding
 removes that account's ability to act as the identity. Suspending an identity is a
 separate authorised operation enforced at every entry point, including existing
-web sessions; a login-state change alone is not assumed to stop messages that
-arrive on another platform. Suspension is held with the identity and stands in front
-of every [access](access.md#evaluation) check. It refuses and takes nothing away: what
+web sessions. It is held in Nora's identity record alone, because a sign-in service cannot stop messages that
+arrive on a platform, and stands in front
+of every [access](access.md#evaluation) check. A session or client sign-in is nobody's from that moment, whatever its
+own service still says, and is then ended there too. It refuses and takes nothing away: what
 the identity was given stands, and is in force again when the suspension ends. A member
 list that no longer names it takes back its own, as from anybody; one that names it
 gives it nothing new meanwhile.

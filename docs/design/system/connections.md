@@ -147,8 +147,8 @@ answer without a shell.
   at once one succeeds, and the other changed nothing.
 - **Its secret is long and random and stays in the browser's part of the address**, which no server or proxy is sent. Nora keeps only
   its digest and takes few tries.
-- **That nobody looks after her is read from her own record**, never from the grant store. Where that cannot be read, or somebody ever held it,
-  the link opens nothing, and the operator at the host [names an administrator](../identity/access.md#two-records-one-meaning).
+- **That nobody looks after her is read from her own record**, never guessed. Where that cannot be read, or somebody ever held it,
+  the link opens nothing, and the operator at the host [names an administrator](../identity/access.md#one-record-one-answer).
 - **The address is there before the link.** A passkey needs `https`, or the machine itself, so the install asks for the
   address and says when nothing answers at it.
 - **Each step can wait.** What is still missing is said on the page with what it keeps from working. Without a model

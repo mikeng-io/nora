@@ -105,7 +105,7 @@ or grant, and [access](../identity/access.md) is never asked about it.
 
 A client other than the browser signs in with standard OAuth, against the Nora it talks
 to: the command line, an MCP client, and in future another agent. The **issuer** is Ory
-Hydra, beside Kratos and Keto. Each Nora runs her own, at her own public URL or [beside it](#the-issuers-address).
+Hydra, beside Kratos. Each Nora runs her own, at her own public URL or [beside it](#the-issuers-address).
 It holds the clients, the approvals and the tokens, and knows no person: who is asking is
 Nora's to say, from the [session](../web/sign-in.md#the-session).
 
