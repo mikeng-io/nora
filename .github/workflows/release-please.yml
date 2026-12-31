@@ -119,11 +119,17 @@ jobs:
       - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
         if: github.event_name != 'workflow_dispatch' || inputs.action == 'publish'
         id: release
-        with:
+        continue-on-error: true
+        with: &release
           token: ${{ steps.app.outputs.token }}
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
           skip-github-pull-request: true
+      # GitHub drops a connection now and then. Every run looks for the same unpublished release.
+      - name: Publish once more
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        if: steps.release.outcome == 'failure'
+        with: *release
       - name: Open or update the release PR from the complete unreleased range
         id: plan
         if: github.event_name != 'workflow_dispatch' || inputs.action == 'prepare'
@@ -234,6 +240,10 @@ jobs:
               --body "Generated release metadata from $source; required checks govern this merge."
           }
           # With its checks over it merges at once. While GitHub still works out the PR's state, it
-          # refuses the first try.
-          switch_on || { sleep 5; switch_on; }
+          # refuses the first try. A fault of GitHub's own has lasted longer than six seconds.
+          for pause in 5 10 15 0; do
+            if switch_on; then break; fi
+            [ "$pause" -gt 0 ] || exit 1
+            sleep "$pause"
+          done
           echo "pr=$number" >> "$GITHUB_OUTPUT"

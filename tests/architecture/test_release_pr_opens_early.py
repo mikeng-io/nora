@@ -53,6 +53,15 @@ def _push(repo, path: str) -> str:
     return source
 
 
+@pytest.fixture
+def no_wait(tmp_path, monkeypatch):
+    sleep = tmp_path / "no-wait/sleep"
+    sleep.parent.mkdir()
+    sleep.write_text("#!/bin/sh\n")
+    sleep.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{sleep.parent}{os.pathsep}{os.environ['PATH']}")
+
+
 def test_the_merge_waits_for_the_green_verdict_on_the_commit_under_it(repo, workflow_repo):
     source = _push(repo, "nora/a.py")
     early = _look(workflow_repo, later=True)
@@ -71,12 +80,22 @@ def test_the_merge_waits_for_the_green_verdict_on_the_commit_under_it(repo, work
     assert green["queued"] == [{"head": head, "source": source}]
 
 
-def test_a_first_refusal_does_not_leave_the_release_lying(repo, workflow_repo):
+@pytest.mark.parametrize("refusals", [1, 3])
+def test_a_few_refusals_do_not_leave_the_release_lying(repo, workflow_repo, no_wait, refusals):
     source = _push(repo, "nora/a.py")
     _look(workflow_repo, later=True)
-    state = _look(workflow_repo, refusals=1)
-    assert state["pr_calls"] == ["list", "view", "merge", "merge"]
+    state = _look(workflow_repo, refusals=refusals)
+    assert state["pr_calls"] == ["list", "view", *["merge"] * (refusals + 1)]
     assert state["queued"] == [{"head": _prepared(), "source": source}]
+
+
+def test_a_merge_that_github_keeps_refusing_ends_the_run_red(repo, workflow_repo, no_wait):
+    _push(repo, "nora/a.py")
+    _look(workflow_repo, later=True)
+    with pytest.raises(AssertionError, match="clean status"):
+        _look(workflow_repo, refusals=9)
+    state = json.loads(workflow_repo.read_text())
+    assert state["pr_calls"].count("merge") == 4 and "queued" not in state
 
 
 @pytest.mark.parametrize(
@@ -201,3 +220,13 @@ def test_the_workflow_writes_the_words_its_checks_look_for():
     step = next(s for s in release_workflow()["jobs"]["release-please"]["steps"]
                 if s.get("id") == "plan")
     assert step["env"]["EARLY"] == ci_turn.EARLY
+
+
+def test_publishing_gets_one_more_try_and_the_second_failure_counts():
+    steps = release_workflow()["jobs"]["release-please"]["steps"]
+    first = next(i for i, step in enumerate(steps) if step.get("id") == "release")
+    once, more = steps[first:first + 2]
+    assert once["continue-on-error"] is True
+    assert "continue-on-error" not in more
+    assert more["if"] == "steps.release.outcome == 'failure'"
+    assert (more["uses"], more["with"]) == (once["uses"], once["with"])

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -124,7 +125,9 @@ def test_shards_never_fail_fast_and_run_with_the_complete_shards_services():
     assert run["run"].rstrip().endswith('uv run python -m scripts.ci_plan affected shard "$SHARD"')
 
 
-def _services(tmp_path: Path, broken: str | None, **env: str) -> subprocess.CompletedProcess[str]:
+def _services(
+    tmp_path: Path, broken: str | None, tools: dict[str, str] | None = None, **env: str,
+) -> subprocess.CompletedProcess[str]:
     """Run the script with a stand-in for each of its tools, of which `broken` fails."""
     (tmp_path / "scripts").mkdir()
     (tmp_path / "bin").mkdir()
@@ -138,6 +141,9 @@ def _services(tmp_path: Path, broken: str | None, **env: str) -> subprocess.Comp
             (tmp_path / path).write_text(
                 '#!/bin/sh\necho ory spoke\n[ "$1" != compose ]\n')
         (tmp_path / path).chmod(0o755)
+    for name, text in {"sleep": "", **(tools or {})}.items():
+        (tmp_path / "bin" / name).write_text(f"#!/bin/sh\n{text}\n")
+        (tmp_path / "bin" / name).chmod(0o755)
     # The machine that runs this test has a plan of its own.
     inherited = {name: value for name, value in os.environ.items() if not name.startswith("SHARD")}
     return subprocess.run(  # noqa: S603 - this checkout's own script
@@ -154,6 +160,24 @@ def test_a_shard_starts_no_tests_when_a_service_is_missing(tmp_path, broken):
     assert run.returncode == (1 if broken else 0)
     assert run.stdout.count("FAILED") == (1 if broken else 0)
     assert f"{broken or 'ory'} spoke" in run.stdout
+
+
+@pytest.mark.parametrize("lost", [1, 2])
+@pytest.mark.parametrize("image", ["ffmpeg", "pgvector", "rustfs", "compose"])
+def test_one_lost_download_starts_the_tests_all_the_same_and_two_do_not(tmp_path, image, lost):
+    (tmp_path / ".github").mkdir()
+    shutil.copy(ROOT / ".github/ci-images.txt", tmp_path / ".github")
+    tries = tmp_path / "tries"
+    run = _services(tmp_path, None, {
+        "python3": 'echo "$4"',
+        "docker": f"""case "$*" in
+          *{image}*pull*|*pull*{image}*)
+            echo "$*" >> {tries}; [ "$(wc -l < {tries})" -gt {lost} ] ;;
+        esac""",
+    })
+    assert run.returncode == lost - 1, run.stdout + run.stderr
+    asked = tries.read_text().splitlines()
+    assert len(asked) == 2 and len(set(asked)) == 1
 
 
 @pytest.mark.parametrize(("shard", "asked"), [
