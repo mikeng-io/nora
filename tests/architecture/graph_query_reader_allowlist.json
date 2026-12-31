@@ -349,7 +349,7 @@
     "module": "nora.app.lessons_cli",
     "symbol": "retire_lesson",
     "fingerprint": "9a2b413399afffc53815",
-    "replaces": "cf76352b15e80371157f",
+    "replaces": "b36d2f0fa7a863989944",
     "replacement_reason": "The units are every one the policy names, so one with only a private chat is found; the statement and the tables read are unchanged.",
     "count": 1,
     "tables": "claim, R, F",
