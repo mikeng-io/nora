@@ -221,3 +221,4 @@
 | engineering | [engineering/room-addressing-verification.md](engineering/room-addressing-verification.md) | how room addressing is measured: the routing corpus, tool selection and the unit tests |
 | engineering | [engineering/security-triage.md](engineering/security-triage.md) | security scan scope, the code behind each trust boundary and how findings are tagged |
 | engineering | [engineering/test-selection.md](engineering/test-selection.md) | which tests run automatically on a change and which run on demand |
+| research | [research/README.md](research/README.md) | what Nora is used to find out, and what makes work a study and its answer a finding |

@@ -41,6 +41,7 @@ from nora.domain.management import (
     AccountObservation,
     AccountRegistration,
     Delegation,
+    LifecycleAction,
     Operation,
     ProfileEdit,
     RosterSync,
@@ -185,6 +186,8 @@ def _op_snapshot(op: Operation) -> MappingProxyType[str, Any]:
         snap["expected_person"] = payload.expected_person
         if payload.brought_by is not None:
             snap["brought_by"] = payload.brought_by
+    elif isinstance(payload, LifecycleAction):
+        snap["why"] = payload.reason
     elif isinstance(payload, ProfileEdit):
         snap["profile_scope"] = _scope_snapshot(payload.scope)
         snap["nickname"] = payload.nickname

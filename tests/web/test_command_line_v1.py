@@ -24,7 +24,7 @@ from nora.app import cli
 from nora.app.api import build_private_door, build_public_door
 from nora.clients import Contract
 from nora.clients.commands import choose_door
-from nora.clients.login import _save
+from nora.clients.login import COMMAND_LINE_SIGN_INS as KEPT
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -257,7 +257,7 @@ async def public(desk: Desk, aiohttp_server: Any) -> AsyncIterator[SimpleNamespa
 
 
 def _keep(server: str, token: str, name: str) -> None:
-    _save(server, {"server": server, "instance": name, "access_token": token,
+    KEPT.save(server, {"server": server, "instance": name, "access_token": token,
                    "expires_at": time.time() + 3600})
 
 

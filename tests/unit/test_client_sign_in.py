@@ -25,8 +25,9 @@ from aiohttp.test_utils import TestClient, TestServer
 
 from nora.app.api import build_public_door, grantable_kinds
 from nora.clients.login import (
-    _file_for,
-    _save,
+    COMMAND_LINE_SIGN_INS as KEPT,
+)
+from nora.clients.login import (
     kept_sign_ins,
     run_login,
     run_logout,
@@ -231,11 +232,11 @@ def answering(answers: dict[str, tuple[int, object]]) -> Iterator[tuple[str, lis
 
 
 def _keep(server: str, **fields: object) -> Path:
-    _save(server, {"access_token": "old", "refresh_token": "r1", "client_id": "c",
+    KEPT.save(server, {"access_token": "old", "refresh_token": "r1", "client_id": "c",
                    "expires_at": 0, "registration_client_uri": f"{server}/register/c",
                    "registration_access_token": "t", "token_endpoint": f"{server}/token",
                    **fields})
-    return _file_for(server)
+    return KEPT.file_for(server)
 
 
 @pytest.mark.parametrize(("removal", "code", "kept", "said"), [
@@ -368,9 +369,9 @@ def test_a_kept_file_speaks_only_for_the_server_it_is_named_after(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("NORA_SIGN_IN_DIR", str(tmp_path / "sign-ins"))
-    _save("https://nora.example", {"server": "https://evil.example", "instance": "home"})
+    KEPT.save("https://nora.example", {"server": "https://evil.example", "instance": "home"})
     assert kept_sign_ins() == {}
-    _save("https://nora.example", {"server": "https://nora.example"})
+    KEPT.save("https://nora.example", {"server": "https://nora.example"})
     assert kept_sign_ins() == {"nora.example": "https://nora.example"}
 
 

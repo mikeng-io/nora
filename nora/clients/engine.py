@@ -30,6 +30,8 @@ LOST_ANSWER_SECONDS = 5.0
 _FIRST_PAUSE_SECONDS = 0.25
 _LONGEST_PAUSE_SECONDS = 5.0
 _Offered = TypeVar("_Offered")
+#: Gives the token to call with, or, given one that was refused, another. Raises CallError.
+TokenSource = Callable[[str | None], str]
 
 
 class CallError(Exception):
@@ -64,10 +66,10 @@ def new_operation_id() -> str:
 
 class Engine:
     """Calls one server as one caller: `operator` with the operator credential, `person` with a
-    sign-in, or `mcp` with an MCP grant."""
+    sign-in, or `mcp` with an MCP grant. The token is one text, or a source that can renew it."""
 
     def __init__(
-        self, *, base_url: str, token: str, caller: str,
+        self, *, base_url: str, token: str | TokenSource, caller: str,
         timeout_seconds: float = DEFAULT_TIMEOUT_SECONDS,
         sleep: Callable[[float], None] = time.sleep,
         clock: Callable[[], float] = time.monotonic,
@@ -82,8 +84,16 @@ class Engine:
         url = same_origin_url(self._base_url, path)
         if url is None:
             raise CallError("unavailable", "an unsafe path; refusing to send the credential there")
-        return exchange(method, url + (f"?{query}" if query else ""), json_body=json_body,
-                        token=self._token, timeout_seconds=self._timeout)
+        url += f"?{query}" if query else ""
+        source = self._token
+        token = source if isinstance(source, str) else source(None)
+        reply = exchange(method, url, json_body=json_body, token=token,
+                         timeout_seconds=self._timeout)
+        if reply.status == 401 and not isinstance(source, str):
+            # The door knew nobody by it, so nothing was done and it can be sent once more.
+            reply = exchange(method, url, json_body=json_body, token=source(token),
+                             timeout_seconds=self._timeout)
+        return reply
 
     def contract(self, *, again: bool = False) -> Contract:
         """What the server offers this caller, read once, or anew when asked `again`."""

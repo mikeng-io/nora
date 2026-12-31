@@ -2,7 +2,7 @@
 
 from collections.abc import AsyncIterator, Collection
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
 Visibility = Literal["observed", "private_hidden", "unavailable", "not_linked"]
@@ -27,6 +27,8 @@ MIN_DURATION_SECONDS = 600
 COALESCE_GAP_SECONDS = 300
 MILESTONES_PER_HOUR = 8
 MAX_TITLE_CHARS = 120
+#: The longest stretch of the past that is asked about at once.
+MAX_WINDOW = timedelta(days=7)
 
 
 def clean_title(text: str) -> str:

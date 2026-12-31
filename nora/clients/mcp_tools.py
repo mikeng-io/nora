@@ -46,6 +46,19 @@ class Tool:
             raise CallError("wrong_use", f"{self.name} needs {', '.join(missing)}")
 
 
+def granted_contract(engine: Engine, *, again: bool = False) -> Contract:
+    """The contract as Nora opens it to `engine`'s credential, which must be an MCP grant."""
+    contract = engine.contract(again=again)
+    if contract.tells_of_others:
+        # Such a credential reads what an outside model may not, and the door would let it.
+        raise CallError("denied", "the credential is no MCP grant: Nora opens more to it than an "
+                                  "MCP client may reach; connect with an MCP grant")
+    if not contract.opens_any:
+        raise CallError("denied", "nothing shows that the credential is an MCP grant: the contract "
+                                  "opens no route to an MCP client")
+    return contract
+
+
 def tools_of(contract: Contract) -> dict[str, Tool]:
     """Every tool the contract opens, by name. A kind that needs fresh proof, is not offered or
     takes a credential is left out: no outside model can or may give those."""

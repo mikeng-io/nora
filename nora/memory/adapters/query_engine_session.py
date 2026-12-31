@@ -142,11 +142,14 @@ class SqlGraphRead:
         self._closed = True
         self._reuse = None
 
+    def _asks_about(self, people: frozenset[str]) -> bool:
+        return self._audience is not None and people <= self._audience.scope.audience
+
     async def activity_rows(
         self, people: frozenset[str], start: datetime, end: datetime,
     ) -> AsyncIterator[GraphRow]:
         """Seek keys by interval, then use normal audience and revocation admission."""
-        if self._closed or self._audience is None or not people <= self._audience.scope.audience:
+        if self._closed or not self._asks_about(people):
             raise GraphReadError("activity_scope_unavailable")
         s, e = SESSION.c, EVENT.c
         keys = sa.union_all(

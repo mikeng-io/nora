@@ -70,9 +70,9 @@ def at(seconds):
     return BASE + timedelta(seconds=seconds)
 
 
-def observation(person, second, *activities, visibility="observed", milestones=()):
+def observation(person, second, *activities, visibility="observed", milestones=(), source="ea"):
     return ActivityObservation(
-        "ea",
+        source,
         person,
         at(second),
         visibility,
@@ -83,16 +83,17 @@ def observation(person, second, *activities, visibility="observed", milestones=(
 
 
 class World:
-    def __init__(self, engine):
-        self.engine = engine
+    def __init__(self, engine, source="ea"):
+        self.engine, self.source = engine, source
         conversations = tuple(
             Conversation("signal", frozenset({key}), frozenset(ids), primary_id=key, unit=unit)
             for key, (unit, ids) in ROOMS.items()
         )
         policy = Policy(conversations, _by_id={("signal", c.primary_id): c for c in conversations})
+        self.policy = policy
         self.persons = Persons(
             {p: PersonRef(p, f"Member {p}") for p in "abcd"},
-            {(source, p): p for p in "abc" for source in ("signal", "ea")}
+            {(platform, p): p for p in "abc" for platform in ("signal", source)}
             | {("signal", DIRECT): "a"},
         )
         self.access = IdentityAccess.for_files(self.persons, policy)
@@ -107,12 +108,12 @@ class World:
         )
         self.store = SqlActivityStore(engine, registration)
         self.service = DigitalActivity(
-            self.store, self.access, self.graph, (FakeActivitySource("ea", ()),)
+            self.store, self.access, self.graph, (FakeActivitySource(source, ()),)
         )
 
     async def feed(self, *observations):
         self.now = max(self.now, *(o.observed_at for o in observations))
-        await self.service.collect(FakeActivitySource("ea", observations))
+        await self.service.collect(FakeActivitySource(self.source, observations))
 
     def tools(self, key, *, extra=""):
         unit, ids = ROOMS[key]
