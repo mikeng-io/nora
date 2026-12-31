@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from nora.app import config_cli, lessons_cli, report, upkeep_cli
+from nora.app.access_cli import add_access_subcommand
 from nora.app.api import PRIVATE_API_BASE_URL
 from nora.app.assess_run import AssessDisabledError
 from nora.app.assess_run import render as assess_render
@@ -66,6 +67,9 @@ from nora.secret import SecretError
 # recurring chore competing for SQLite's single writer, while this is one
 # operator-initiated read that should cover the whole retained backlog.
 DEFAULT_SCAN_LIMIT = 5000
+#: Commands that are given how to read the configuration and where the database is.
+_WITH_DATABASE = (add_access_subcommand, add_bridges_subcommand, add_registry_subcommand,
+                  add_set_up_subcommand)
 
 
 class CliError(Exception):
@@ -86,7 +90,7 @@ def add_subcommands(
 
     add_persons_subcommand(subparsers, parent, pending=cmd_pending, scan_limit=DEFAULT_SCAN_LIMIT)
     add_passkeys_subcommand(subparsers, parent)
-    for add in (add_bridges_subcommand, add_registry_subcommand, add_set_up_subcommand):
+    for add in _WITH_DATABASE:
         add(subparsers, parent, _config, _database_url)
 
     # Only the snapshot destination may be written. Keep the source engine read-only.

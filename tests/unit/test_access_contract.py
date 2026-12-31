@@ -31,6 +31,7 @@ from nora.domain.access_contract import (
     SourceKind,
     Statement,
     StatementRefusal,
+    StatementsByPlace,
     Verdict,
     derived_from,
     evaluate,
@@ -443,6 +444,21 @@ def test_the_conformance_cases_pass_on_the_domain_evaluator(
     held = expand(case.listings, case.registry).statements | set(case.statements)
     assert [s for s in held if refusal(s, case.registry) is not None] == []
     assert evaluate(case.question, held, case.registry) is case.expected
+
+
+def test_statements_kept_by_place_answer_as_all_of_them_do() -> None:
+    kept, asked = [], 0
+    for case in VERDICT_CASES:
+        held = expand(case.listings, case.registry).statements | set(case.statements)
+        by_place = StatementsByPlace(held)
+        for sender, action, one in itertools.product(
+                (None, ID_A, ID_B), Action, case.registry.registered()):
+            question = Question(sender, False, action, one.address)
+            asked += 1
+            if evaluate(question, by_place, case.registry) is not evaluate(
+                    question, held, case.registry):
+                kept.append((case.name, question))
+    assert asked > 10_000 and not kept
 
 
 def test_the_conformance_set_covers_the_design_and_the_proof() -> None:
