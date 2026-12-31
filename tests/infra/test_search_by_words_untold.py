@@ -3,6 +3,8 @@ what counts as found, and not in whether more lies outside the time that was sea
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+from dataclasses import replace
 from datetime import timedelta
 
 import pytest
@@ -10,20 +12,38 @@ import sqlalchemy as sa
 
 from nora.access import IdentityAccess
 from nora.agent.lineage import LineagePolicy
-from nora.domain.lineage import ROW, SOCIAL, Lineage, LineageEntry, message
+from nora.domain.acquaintances import Before
+from nora.domain.lineage import ROW, SOCIAL, Lineage, LineageEntry, LiveRoom, message
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     FORGET_REQUEST,
     GRAPH_DEED,
+    GRAPH_EXCHANGE,
     GRAPH_RESTORE_REVOCATION,
     REGISTRY,
 )
-from nora.infra.sql.schema import MESSAGES
+from nora.infra.sql.graph_exchanges import SqlExchanges
+from nora.infra.sql.schema import MESSAGE_EDIT, MESSAGES
 from nora.memory import GraphReadBudget, GraphReadTime, wire
+from nora.memory.adapters.query_engine_clock import clock_search
+from nora.memory.adapters.query_engine_search import _talks
 from nora.memory.domain.query_engine import SeedWindow
+from nora.memory.domain.retrieval import ReadingRoom
+from nora.policy import Policy
 from tests.infra.test_graph_read_tools import specs
-from tests.infra.test_retrieval_scope import AT, OTHER_ROOM, PERSON, READ, ROOM, SPOKEN, UNIT
+from tests.infra.test_retrieval_scope import (
+    AT,
+    DM,
+    OTHER,
+    OTHER_ROOM,
+    PERSON,
+    READ,
+    ROOM,
+    SPOKEN,
+    UNIT,
+)
 from tests.infra.test_retrieval_scope import scenario as scenario
+from tests.infra.test_what_a_note_repeats import tell_across_rooms
 
 HERE, ELSEWHERE = f"signal:{ROOM}", f"signal:{OTHER_ROOM}"
 SAID = "the violin"
@@ -192,3 +212,96 @@ async def test_only_what_may_be_told_changes_what_a_search_shows(scenario, close
         assert after == (["talk:old", "claim:b"], [], "none")
     else:
         assert after == before
+
+
+@pytest.fixture
+async def kept_talks(scenario):
+    """Talks as Nora's own writer keeps them. Ben is in both rooms, Ana in one of them, and Ana has
+    a private chat."""
+    scenario.policy = Policy(tuple(
+        replace(room, persons=frozenset({PERSON, OTHER})) if room.primary_id == OTHER_ROOM else room
+        for room in scenario.policy.rooms()))
+    for day, (name, room, more) in enumerate((
+        ("here", ROOM, {}), ("here typed", ROOM, {"typed_words": True}),
+        ("there", OTHER_ROOM, {}), ("there typed", OTHER_ROOM, {"typed_words": True}),
+        ("private", DM, {"dm": True, "person": OTHER}),
+        ("forgotten", ROOM, {}), ("in no room", ROOM, {}), ("corrected since", ROOM, {}),
+        ("partly of the private chat", ROOM, {"lineage": _from(message(f"signal:{DM}"))}),
+        ("of a place without a name", ROOM, {"lineage": _from(message(""))}),
+        ("for the operator", ROOM, {"exposure": "operator"}),
+        ("said later", ROOM, {"at": AT + timedelta(days=2)}),
+    )):
+        await scenario.item(name, name, room=room, origin_room=f"signal:{room}",
+                            **({"at": AT - timedelta(days=day)} | more))
+    x, m = GRAPH_EXCHANGE.c, MESSAGES.c
+    async with scenario.engine.begin() as conn:
+        await SqlExchanges().rebuild_exchanges(conn)
+        await conn.execute(sa.update(GRAPH_EXCHANGE).where(
+            x.members == ["in no room"]).values(origin_room=None))
+        await conn.execute(sa.insert(MESSAGE_EDIT).values(
+            message_id=sa.select(m.id).where(m.graph_id == "corrected since").scalar_subquery(),
+            ts=int((AT + timedelta(days=2)).timestamp() * 1000), body="corrected since"))
+    await _forget(scenario, "forgotten")
+    return scenario
+
+
+@asynccontextmanager
+async def _reading(scenario, reader, time):
+    """A read for `reader`, and by its id what each talk is called."""
+    access = IdentityAccess(file_persons=scenario.persons, file_policy=scenario.policy)
+    engine = wire.graph_query_engine(
+        scenario.engine, access, LineagePolicy.from_policy(scenario.policy, access=access))
+    x = GRAPH_EXCHANGE.c
+    async with engine.open_audience(
+        reader, frozenset(), time, GraphReadBudget(20, 128, 4, 20, 40, 12),
+    ) as read:
+        yield read, {row.graph_id: row.members[0] for row in await read._conn.execute(
+            sa.select(x.graph_id, x.members).where(x.state == "live"))}
+
+
+OPEN_HERE = {"here", "here typed"}
+OPEN_THERE = {"there", "there typed"}
+SINCE = {"corrected since", "said later"}
+BOTH = ReadingRoom("signal", OTHER_ROOM, LiveRoom(frozenset({PERSON, OTHER})))
+
+
+@pytest.mark.parametrize(("reader", "tells", "past", "counted"), [
+    (READ, False, False, OPEN_HERE | OPEN_THERE | SINCE),
+    (READ, False, True, OPEN_HERE | OPEN_THERE),
+    (replace(READ, live=LiveRoom(frozenset({PERSON}), unnamed=1)), False, False, OPEN_HERE | SINCE),
+    (BOTH, False, False, OPEN_THERE),
+    (BOTH, True, False, OPEN_THERE | {"here typed"}),
+    (ReadingRoom("signal", DM, LiveRoom(frozenset({OTHER}))), False, False,
+     OPEN_THERE | {"private"}),
+], ids=["a room", "a past clock", "with a guest", "a wider room", "where rooms are told across",
+        "a private chat"])
+async def test_words_are_weighed_in_exactly_the_talks_these_readers_may_read(
+        kept_talks, reader, tells, past, counted):
+    if tells:
+        tell_across_rooms(kept_talks)
+    ceiling = AT + timedelta(days=1) if past else None
+    time = GraphReadTime(AT + timedelta(days=3), event_ceiling=ceiling)
+    async with _reading(kept_talks, reader, time) as (read, names):
+        weighed = {names[row.graph_id] for row in await read._conn.execute(_talks(
+            UNIT, time, read._audience.scope, clock_search(UNIT, ceiling) if past else None))}
+        shown = await read.open_rows(tuple(names), projection="content")
+    # The check of each single record, which shares no condition with the search, says the same.
+    assert weighed == counted == {
+        names[row.graph_id] for row in shown.values if row.image is not None}
+
+
+async def test_no_talk_is_weighed_that_holds_what_was_held_of_a_reader_before(kept_talks):
+    time = GraphReadTime(AT + timedelta(days=3))
+    async with _reading(kept_talks, READ, time) as (read, names):
+        scope = read._audience.scope
+
+        async def weighed(before: Before) -> set[str]:
+            closed = replace(scope, clearance=replace(scope.clearance, before=before))
+            return {names[row.graph_id] for row in await read._conn.execute(
+                _talks(UNIT, time, closed, None))}
+
+        [here] = [key for key, name in names.items() if name == "here"]
+        every = OPEN_HERE | OPEN_THERE | SINCE
+        assert await weighed(Before(records=frozenset({here}))) == every - {"here"}
+        # Nobody could look which talks those are, so it may be any.
+        assert await weighed(Before(lines_unread=True)) == set()

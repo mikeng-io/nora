@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, aggregate_order_by
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 from nora.domain.graph_registration import MAY_BE_WORDS
+from nora.domain.lineage import SAID
 from nora.infra.sql.cognitive_graph_schema import CLAIM, EDGE, GRAPH_SEARCH
 from nora.infra.sql.graph_revocations import withdrawn_messages
 from nora.infra.sql.schema import EMBEDDING_INDEXED_DIMENSIONS
@@ -253,11 +254,15 @@ def _talks(
     if clock is not None:
         stream = stream.where(s.graph_id.not_in(sa.select(clock.rows.c.graph_id)))
     if audience is not None:
-        said = sa.func.jsonb_build_array(sa.func.jsonb_build_array("message", None, s.lineage_room))
+        # Stored without a source, or with its own room as the only one: open where the room is.
+        row = sa.func.jsonb_build_array
+        own = [row(row("message", known, s.lineage_room)) for known in (None, SAID)]
         lines_open = audience.clearance is not None and not audience.clearance.before.lines_unread
         stream = stream.where(
-            sa.true() if lines_open else sa.false(), s.lineage_room != "",
-            sa.or_(s.lineage == said, s.lineage == sa.func.jsonb_build_object("row", said)))
+            sa.true() if lines_open else sa.false(), s.origin_room.is_not(None),
+            sa.or_(s.lineage == sa.cast(sa.literal("{}"), JSONB), sa.and_(
+                s.lineage_room != "",
+                s.lineage.in_((*own, sa.func.jsonb_build_object("row", own[0]))))))
     return _newest(stream, audience, LEXICAL_SCOPE_ROWS, "talk_room_streams")
 
 

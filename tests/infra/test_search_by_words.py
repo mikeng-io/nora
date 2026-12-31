@@ -9,12 +9,19 @@ from datetime import timedelta
 import pytest
 import sqlalchemy as sa
 
-from nora.domain.lineage import ROW, Lineage, LineageEntry, message
+from nora.domain.lineage import ROW, Lineage, LineageEntry, message, said
 from nora.domain.media import MediaObject
-from nora.infra.sql.cognitive_graph_schema import GRAPH_SEARCH, MEDIA_ITEM
+from nora.domain.models import DeliveryStatus, NormalizedMessage
+from nora.infra.sql.cognitive_graph_schema import GRAPH_EXCHANGE, GRAPH_SEARCH, MEDIA_ITEM
 from nora.infra.sql.graph_words import words_of
+from nora.infra.sql.item_registration import (
+    RegistrationScope,
+    RuntimeRevisions,
+    SqlItemRegistration,
+)
 from nora.infra.sql.media_items import write_media_items
 from nora.infra.sql.media_objects import SqlMediaObjectStore
+from nora.infra.sql.record_store import SqlRecordStore
 from nora.memory.domain.retrieval import RetrievalAnchors
 from tests.fixtures.graph_query_called_oracle import check_seed_walk_budget
 from tests.infra.test_graph_read_tools import specs
@@ -67,6 +74,28 @@ async def test_a_rare_word_counts_for_more_than_three_common_ones(scenario, sear
     await _everyday(scenario)
     await _claim(scenario, "claim:rare", "Tom sold the harmonica")
     assert (await searched(scenario, "ben game friday harmonica"))[0] == "claim:rare"
+
+
+@pytest.mark.parametrize("typed", [False, True], ids=["as most are", "typed by a person"])
+async def test_a_rare_word_counts_for_more_among_talks_as_the_record_keeps_them(scenario, typed):
+    store = SqlRecordStore(scenario.engine, registration=SqlItemRegistration(
+        RegistrationScope(scenario.policy, scenario.persons),
+        RuntimeRevisions({}, scenario.policy, scenario.persons)))
+    for day in range(1, 31):
+        at = AT - timedelta(days=day)
+        await store.append(message=NormalizedMessage(
+            platform="signal", conversation_id=ROOM, conversation_type="group",
+            sender_id="fixture-account", sender_name="Ben", message_id=f"day-{day}",
+            timestamp=int(at.timestamp() * 1000), typed_words=typed, raw={},
+            body=f"Ben and May: game on Friday {day}",
+        ), is_nora=False, person_id=PERSON, delivery_status=DeliveryStatus.SENT)
+    async with scenario.engine.connect() as conn:
+        x = GRAPH_EXCHANGE.c
+        kept = (await conn.execute(sa.select(x.lineage).where(x.state == "live"))).scalars().all()
+    assert kept == [[said(HERE).to_json()] if typed else {}] * 30
+    await _claim(scenario, "claim:common", "Ben game Friday")
+    await _claim(scenario, "claim:rare", "Tom sold the harmonica")
+    assert (await _tool(scenario, "ben game friday harmonica"))[0] == "claim:rare"
 
 
 @pytest.mark.parametrize("searched", [_tool, _gathered])
