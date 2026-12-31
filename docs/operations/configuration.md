@@ -157,10 +157,11 @@ the same.
 unit's key made readable: `board-games` is "Board games". The name decides nothing, and
 Nora's own words keep to the key.
 
-`tells_across_rooms = true` in a unit's table lets Nora tell everybody in that unit what people wrote in any
+`tells_across_rooms = true` in a unit's table lets Nora tell everybody in that unit what people typed in any
 of its group rooms, also those who are not in the room; it suits a workplace. It is off unless set, and
-reloads live. A guest in a room closes it there. Everything else stays as without it, also a message with a picture, recording or file, and so does what
-the web app shows ([principle 10](../design/principles.md#who-may-know-what)).
+reloads live. A guest in a room closes it there. Everything else stays as without it, and so does what the
+web app shows ([principle 10](../design/principles.md#who-may-know-what)). WhatsApp and Instagram do not say
+what was typed, so nothing from there is told; nor is what was said before Nora began to mark it.
 
 Set `suspended = true` under `[persons.<id>]` in `identity.toml` to hold that
 identity's access. The change reloads live. Its accounts still resolve, and

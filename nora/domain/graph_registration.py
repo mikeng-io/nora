@@ -34,8 +34,8 @@ _DONE_THERE = frozenset({
     "nora_act_outcome", "graph_deed", "intention_stop", "platform_observation",
     "platform_object_state",
 })
-#: Records that may say of a source that it is words: a line or a talk as it is read, by who wrote
-#: it, and what Nora writes with each of its sources. "" is what goes into a message.
+#: Records that may say of a source that it is words: a message by its mark, a talk by those of all
+#: its messages, and what Nora writes with each of its sources. "" is what goes into a message.
 MAY_BE_WORDS = frozenset({
     "messages", "graph_exchange", "claim", "intention", "entity", "edge", ""})
 _POSTS = frozenset({"social_item", "social_item_count", "social_item_state", "social_poll"})

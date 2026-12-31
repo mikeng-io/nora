@@ -16,7 +16,6 @@ from nora.domain.lineage import (
     Lineage,
     LineageEntry,
     LiveRoom,
-    message,
     said,
     split_room,
 )
@@ -24,7 +23,6 @@ from nora.domain.models import PersonRef
 from nora.infra.sql.cognitive_graph_schema import (
     CLAIM,
     FORGET_REQUEST,
-    GRAPH_EXCHANGE,
     INTENTION,
     REGISTRY,
 )
@@ -109,7 +107,7 @@ async def unit(scenario):
         ("van", OTHER_ROOM, "The van leaves at 10:30"),
         ("lantern", ROOM, "I bring the brass lantern to the orchard meeting"),
     ):
-        await scenario.item(key, body, room=room)
+        await scenario.item(key, body, room=room, typed_words=True)
     await _stay(scenario, "48 Harbour Street")
     return scenario
 
@@ -517,7 +515,8 @@ async def test_a_place_in_a_plan_of_such_a_unit_is_still_kept_from_every_message
     LiveRoom(frozenset({PERSON, OTHER, CARL, "fixture-guest"}))],
     ids=["an unknown account", "somebody of no room of the unit"])
 async def test_a_search_finds_what_another_room_said_until_a_guest_is_there(unit, live):
-    await unit.exchange("talk", "The orchard costs nine thousand", room=OTHER_ROOM, lineage={})
+    await unit.exchange("talk", "The orchard costs nine thousand", room=OTHER_ROOM,
+                        lineage=Lineage.of({ROW: [said(f"signal:{OTHER_ROOM}")]}).to_json())
     now = datetime.now(UTC)
 
     async def found(room):
@@ -568,49 +567,3 @@ async def test_a_reaction_stays_with_its_room(unit):
     tell_across_rooms(unit)
     shown = await shown_in(unit, "liked")
     assert "small" in shown and "wider" not in shown
-
-
-#: A message that is not known to be what a person typed, by how its record says so.
-NO_WORDS = {
-    "hers": {"is_nora": 1, "delivery_status": "sent"},
-    "a picture": {"media_json": '[{"sha256": "a3f2c1", "media_type": "image/png"}]'},
-    "a file elsewhere": {"external_files_json": '[{"url": "https://files.example/plan"}]'},
-    "a file that was not kept": {"body": "[document] the invented terms"},
-    "a voice note": {"body": "[voice note a3f2c1] the terms",
-                     "media_json": '[{"sha256": "a3f2c1", "media_type": "audio/ogg"}]'},
-    "heard in a voice channel": {"raw_json": '{"voice": true, "tags_everyone": false}'},
-    "with a source of its own": {
-        "lineage": Lineage.of({ROW: [message(f"signal:{OTHER_ROOM}")]}).to_json()},
-}
-
-
-@pytest.mark.parametrize("what", [None, *NO_WORDS])
-async def test_only_what_a_person_wrote_is_told_and_only_a_talk_of_that_alone(unit, what):
-    body = "The lantern costs ninety"
-    for key, fields in (("plain", {}), ("other", NO_WORDS.get(what, {}))):
-        await unit.item(key, **{"body": body, "room": OTHER_ROOM, "sender_name": "Ben", **fields})
-    async with unit.engine.begin() as conn:
-        for id_, members in (("talk", ["plain", "other"]), ("typed", ["plain"])):
-            await conn.execute(sa.insert(REGISTRY).values(
-                id=id_, unit=UNIT, kind="aggregate", table_name="graph_exchange"))
-            await conn.execute(sa.insert(GRAPH_EXCHANGE).values(
-                graph_id=id_, unit=UNIT, platform="signal", conversation_id=OTHER_ROOM,
-                first_ts=1, first_id=len(members), last_ts=2, last_id=2, text=body, members=members,
-                kind="aggregate", basis="computed", writer="fixture", origin_room=OTHER_ROOM,
-                identities=[PERSON], exposure="external",
-                lineage=NO_WORDS.get(what, {}).get("lineage", {}) if id_ == "talk" else {},
-                occurred_at=AT, asserted_at=AT, valid_from=AT))
-    ids = ("plain", "typed", "other", "talk")
-    assert not [id_ for id_ in ids if "wider" in await shown_in(unit, id_)]
-    tell_across_rooms(unit)
-    told = {id_ for id_ in ids if "wider" in await shown_in(unit, id_)}
-    assert told == {"plain", "typed", *(() if what else ("other", "talk"))}
-    assert not [id_ for id_ in ids if "small" not in await shown_in(unit, id_)]
-    # A note keeps it: one that also rests on the other line is told only if that is words too.
-    offered = tools(unit)
-    with reflection():
-        await reads(offered, "plain", "other")
-        alone = await notes(offered, "They agreed what the lantern may cost", "plain")
-        both = await notes(offered, "They agreed on a price for it, all of them", "plain", "other")
-    assert "wider" in await shown_in(unit, alone["id"])
-    assert ("wider" in await shown_in(unit, both["id"])) is (what is None)

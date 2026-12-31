@@ -29,7 +29,9 @@ from nora.domain.lineage import (
     said,
     unresolved,
 )
-from nora.domain.models import PersonRef
+from nora.domain.media import MediaBlob, MediaRef
+from nora.domain.models import DeliveryStatus, NormalizedMessage, PersonRef
+from nora.infra.sql.record_insert import record_insert_values, typed
 from nora.infra.sql.schema import METADATA
 from nora.memory import gathering, looked_into, note_looked_up
 from nora.memory.app.pass_sources import looked_up
@@ -40,6 +42,7 @@ from nora.memory.domain.retrieval import RetrievalScope
 from nora.people.app.registry_from_file import rows_from_policy
 from nora.people.app.registry_policy import policy_from_rows
 from nora.persons import Persons
+from nora.platform.bridge.rehydrate import message_from_dict, message_to_dict
 from nora.policy import Conversation, Policy, load_policy
 
 ANNA, BEN, CARL, DORA = "anna", "ben", "carl", "dora"
@@ -239,6 +242,39 @@ async def test_a_search_for_whoever_is_here_looks_where_it_may_tell_from():
         scope = RetrievalScope(UNIT, HERE, False, frozenset(), frozenset(), None, {},
                                clearance=await _in(OFFICE, EVERYBODY, telling))
         assert (D in (scope.search_rooms or ())) is there
+
+
+_TYPED = NormalizedMessage("signal", DESK, "group", "invented", "Ben", 1, "at ten", {},
+                           typed_words=True)
+_IMAGE = MediaRef(platform_id="a", media_type="image/png")
+
+
+@pytest.mark.parametrize(("change", "marked"), [
+    ({}, True), ({"typed_words": False}, False), ({"conversation_type": "dm"}, False),
+    ({"voice": True}, False), ({"media": (_IMAGE,)}, False),
+    ({"media_blobs": (MediaBlob("a" * 64, "image/png", 1),)}, False),
+    ({"body": "https://docs.google.com/document/d/1AbCdEfGhIjKlMnOpQrStUvWxYz0123456789/edit"},
+     False),
+], ids=["typed", "its parser does not say so", "a private chat", "a voice", "a file",
+        "a file she holds", "a link to a file"])
+def test_a_message_is_marked_where_it_is_stored_and_only_if_it_is_words_alone(change, marked):
+    arrived = replace(_TYPED, **change)
+    over_the_bridge = replace(message_from_dict(message_to_dict(arrived)),
+                              media_blobs=arrived.media_blobs)
+    for one in (arrived, over_the_bridge):
+        assert typed(one) is marked
+        assert record_insert_values(one, False, DeliveryStatus.SENT, BEN, None)[
+            "typed_words"] is marked
+        assert not record_insert_values(one, True, DeliveryStatus.SENT, None, None)["typed_words"]
+
+
+def test_a_bridge_that_says_nothing_of_it_marks_nothing():
+    """WhatsApp's and Instagram's, and what an earlier release left in a queue."""
+    sent = message_to_dict(_TYPED)
+    assert sent.pop("typed_words") is True
+    assert not message_from_dict(sent).typed_words
+    assert not message_from_dict({**sent, "typed_words": "yes"}).typed_words
+    assert "typed_words" not in message_to_dict(replace(_TYPED, typed_words=False))
 
 
 def _file(tmp_path: Path, line: str) -> Policy:

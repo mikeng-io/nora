@@ -325,7 +325,7 @@ REVIEWED_OWNER_CHANGES: dict[Site, str] = {
     # The parent read is the same, after the lock of its room; word of a file the edit took off
     # follows the insert, and a bot's edit wakes nobody.
     Site("nora.infra.sql.record_store", "SqlRecordStore.append_edit",
-         "5dfd277b4e165e297d59"): "f5401789f8607ed8f709",
+         "5dfd277b4e165e297d59"): "85634e3c23a3a9345ac8",
     # The expiry read is the same; the absence written after it also stores its coverage.
     Site("nora.infra.sql.rollups", "SqlRollupStore.append_absence",
          "16ca47c22fabf9080526"): "727127a14e7f142e7a05",

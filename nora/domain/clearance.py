@@ -18,12 +18,13 @@ from nora.domain.lineage import (
     PLAY,
     PORTAL,
     PRESENCE,
-    SAID,
     SOCIAL,
     Lineage,
     LineageEntry,
     RenderRoom,
     RoomFacts,
+    message,
+    said,
     unresolved,
 )
 
@@ -134,15 +135,17 @@ class Clearance:
                     source == "presence_places" and self.told_here)
         return all(self._entry(entry, origin) for entry in entries)
 
+    @property
+    def tellable(self) -> frozenset[LineageEntry]:
+        """Each source that what is told here may have: words of a group of the unit, or anything
+        said in this very place."""
+        return frozenset((*map(said, self.told | self.here), *map(message, self.here)))
+
     def _tells(
         self, entries: tuple[LineageEntry, ...], origin: str | None, source: str,
     ) -> bool:
-        """Whether each source is known to be words said in a group of the unit, or is from here."""
-        open_ = self.told | self.here
         return bool(self.told and entries) and source in MAY_BE_WORDS and (
-            origin is None or origin in open_) and all(
-            e.kind == MESSAGE and e.origin in open_
-            and (e.subject == SAID or e.origin in self.here) for e in entries)
+            origin is None or origin in self.told | self.here) and self.tellable.issuperset(entries)
 
     def _entry(self, entry: LineageEntry, origin: str | None) -> bool:
         if entry.kind == PRESENCE:

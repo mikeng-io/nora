@@ -6788,6 +6788,8 @@ turned_off boolean DEFAULT false NOT NULL,
 turned_on boolean NOT NULL,
 type text NOT NULL,
 type text NOT NULL,
+typed_words boolean DEFAULT false NOT NULL,
+typed_words boolean DEFAULT false NOT NULL,
 u.id,
 unavailable_inputs jsonb NOT NULL
 unit text CONSTRAINT entity_unit_not_null1 NOT NULL,

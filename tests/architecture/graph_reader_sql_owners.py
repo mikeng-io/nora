@@ -34,8 +34,6 @@ ENGINE_SQL_OWNERS = (
     # Which first-hand rows a note repeats, of those its pass was shown: their ids alone leave the
     # read, no word, and only to narrow who may read the note.
     | {("nora.memory.adapters.first_hand", "repeated")}
-    # Whether people wrote all lines of a talk: part of the engine's own reads, a yes or no alone.
-    | {("nora.memory.adapters.first_hand", "lineage_of_words")}
     # Which of a person's shown claims hang under another shown one, by links they may see.
     | {("nora.memory.adapters.subject_claims", "_under"),
        ("nora.memory.adapters.subject_claims", "_links")}
@@ -219,7 +217,7 @@ ENGINE_SQL_OWNERS = (
     # Of rows already admitted: whether each says anything, the one row it only holds and the
     # lines of its newest claims. They answer ids alone, each then admitted like any other.
     | {("nora.memory.adapters.query_engine_told", name)
-       for name in ("_stands", "_body", "_worded", "_picture", "says_something",
+       for name in ("_stands", "_newest", "_worded", "_picture", "says_something",
                     "_alone", "_held_alone", "_saying_nothing", "_silent", "note_edge_ids")}
     # Past days on the portal's map: only the people, circles and units its targets name, which
     # the map read mints from who may see whom. `_trip` alone names a trip by its id, to learn

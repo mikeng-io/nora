@@ -96,9 +96,11 @@ search. It works inside the search all the same: it hands over conditions, and t
 - A group where [anyone may look](../principles.md#who-is-what) is open to every reader Nora knows who is not shut out of it, and opens
   its own words alone: whom it lets in is not in the unit for that, and hears nothing there of where somebody is.
 - In a unit that [tells across its rooms](../principles.md#who-may-know-what) Clearance also opens to Nora, for a room or a private
-  chat, what rests on nothing but what people wrote in the unit's groups. A source says so only where it is a message that a
-  person wrote, without a picture, recording or file, or a talk of such messages alone. A line of Nora's own, an act, a
-  document or an older note does not, and stays closed. One's own pages have none of it.
+  chat, what rests on nothing but what people typed in the unit's groups. That is marked **once, when a message arrives**: the
+  platform's bridge says that a person typed it, and Nora keeps that where it is a line of a group without a file. A
+  corrected message keeps the mark while its newest wording has it, a talk while each of its messages does, and what Nora
+  makes carries it on. No mark is made later, so whatever nobody marked stays closed. The search leaves the closed rows of such a
+  room out before it picks. One's own pages have none of it.
 - What was held about one of the readers [before they joined](../principles.md#what-is-held-of-somebody-who-was-not-there) is within
   no clearance that has them among its readers. Which acquaintance is whom, and which messages
   the closed notes cite, is read where the lists of people are read, once for every caller: code reads those ids alone, before

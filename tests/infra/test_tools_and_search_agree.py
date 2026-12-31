@@ -50,7 +50,8 @@ async def world(clean_pg_url) -> AsyncIterator[Any]:
         engine, world.access, world.lineage(), FakeQueryEmbedder(), None)
     for room, body in SAID.items():
         await world.db.item(f"said:{room}", body, unit="unit", room=room.partition(":")[2],
-                            origin_room=room, person=ANNA, at=NOW - timedelta(hours=1))
+                            origin_room=room, person=ANNA, at=NOW - timedelta(hours=1),
+                            typed_words=True)
     yield world
     await engine.dispose()
 

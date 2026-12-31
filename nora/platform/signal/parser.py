@@ -199,6 +199,18 @@ def _body_parts(data: dict, refs: tuple[MediaRef, ...]) -> list[str]:
     return parts
 
 
+#: What Signal says of a message that is only text. A preview shows the page of a link in the text.
+_OF_TEXT = frozenset({
+    "timestamp", "message", "expiresInSeconds", "groupInfo", "groupV2", "mentions", "quote",
+    "textStyles", "previews",
+})
+
+
+def _typed(data: dict) -> bool:
+    """Whether a message, which has something in it, holds nothing but a text."""
+    return _OF_TEXT.issuperset(key for key, value in data.items() if value)
+
+
 def _touch(data: dict) -> Touch | None:
     """Use the sender as deletion target author because Signal permits only self-deletion."""
     reaction = data.get("reaction")
@@ -303,6 +315,7 @@ def parse_event(event: dict, own_account: str) -> NormalizedMessage | None:
             # What the platform SAID. `media_blobs` — what Nora holds — is
             # filled in one stage later; this parser still downloads nothing.
             media=refs,
+            typed_words=_typed(data),
             edit_of=_edit_target(env),
         )
     except Exception:
