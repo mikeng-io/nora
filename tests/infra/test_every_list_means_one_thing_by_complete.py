@@ -376,7 +376,9 @@ class _Made:
                          made_at=ago(hours=n), open_until=NOW, state="waiting")
                    for n in (1, 2, 3))
 
-    async def page(self, _askers: Any, *, before: Any, limit: int) -> tuple[Draft, ...]:
+    async def page(
+        self, _askers: Any, *, before: Any, limit: int, within: Any = None,
+    ) -> tuple[Draft, ...]:
         left = [d for d in self.drafts if before is None or (d.made_at, d.id) < before]
         return tuple(left[:limit])
 
