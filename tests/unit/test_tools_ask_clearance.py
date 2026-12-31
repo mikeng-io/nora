@@ -119,7 +119,7 @@ class Tools(World):
         self.music = MusicBridges()
         #: Who asks in a group; in a private chat it is whose chat it is.
         self.asks: str | None = None
-        self.platform = "signal"
+        self.platform, self.unit = "signal", "unit"
 
     def lineage(self) -> LineagePolicy:
         policy = LineagePolicy.from_policy(self.policy, access=self.access)
@@ -150,7 +150,7 @@ class Tools(World):
                 conversation=ConversationDeps(rooms=reader, music=self.music),
                 location=self.whereabouts,
                 social_web=SocialWebDeps(social_items=self.posts, social_source=self.live),
-                runtime=RuntimeDeps(clock=lambda: NOW, subagent=desk, unit_for=lambda *_: "unit")),
+                runtime=RuntimeDeps(clock=lambda: NOW, subagent=desk, unit_for=lambda *_: self.unit)),
         ))}
 
     async def ask(self, place: str, tool: str, **asked: Any) -> dict[str, Any]:

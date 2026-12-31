@@ -104,6 +104,13 @@ async def test_a_list_of_people_that_was_not_read_is_no_answer_about_the_music()
     assert (await world.reads(ANNA))["status"] == "ok"
 
 
+async def test_a_chat_of_one_unit_tells_nothing_of_the_music_of_another() -> None:
+    world = Music()
+    world.unit = "another"
+    answer = await world.reads(GAMES)
+    assert answer["status"] == "unavailable" and "Song" not in str(answer)
+
+
 async def test_somebody_who_left_every_group_hears_of_it_no_more() -> None:
     world = Music(people={FRIENDS: {BEN}, GAMES: {BEN}})
     assert (await world.reads(ANNA))["status"] == "unavailable"
