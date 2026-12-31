@@ -228,6 +228,7 @@ class RetrievedRow:
     repeats: object = None
     pointer_kind: PointerKind | None = None
     support: RetrievedSupport | None = None
+    #: Up to `NEWER_ITEMS`; one more stands for all beyond.
     items_since: int | None = None
     items_since_cause: str | None = None
     lesson_tally: RetrievedLessonTally | None = None

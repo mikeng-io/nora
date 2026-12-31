@@ -177,7 +177,6 @@ ENGINE_SQL_OWNERS = (
             "enrichment_keys",
             "occurrence_counts",
             "delivery_keys",
-            "room_item_ids",
             "standing_candidates",
             "settled_candidates",
             "deed_candidates",

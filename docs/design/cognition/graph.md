@@ -269,10 +269,10 @@ presentation.
 - **Intentions and situations** — Nora's current position in a room: what she holds open, owes
   and has on offer, what was recently settled and how, her newest deeds, and the open
   [situations](claims.md#situations). A settled intention shows its content, what it rested
-  on, its ending and what closed it; how many are shown is bounded by count,
+  on, its ending and what closed it; they are bounded by count,
   newest first, never by age. It reads intentions and the reflection loop's claims,
-  showing each situation claim's age and how many items arrived since it was
-  asserted, so a stale claim reads as stale. Nothing writes it.
+  showing each situation claim's age and how many items arrived since, or that they
+  are more than a talk holds, so a stale claim reads as stale. Nothing writes it.
 - **lessons** — the claims about Nora's own practice in a unit; its learned
   skills render in the [skill catalogue](../agent/skills.md), not here.
 - **likes** — the claims about what people enjoy, for a fixed destination
