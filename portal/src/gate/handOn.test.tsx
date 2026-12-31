@@ -1,4 +1,4 @@
-// The way into an app: each page hands on what the issuer asks and goes on by itself. The issuer itself is not tried here.
+// The way into an app, and a client's that would act for somebody: each page hands on what the issuer asks. The issuer itself is not tried here.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -107,11 +107,96 @@ test.each([
   expect([left.mock.calls, document.activeElement?.textContent]).toEqual([[], refused]);
 });
 
-test("a client that a person would have to approve is not let through here, and is not called by the name it gave itself", async () => {
-  replies[CONSENT] = { body: { client: { id: "cli", name: "nora command line" }, scopes: ["offline_access"] } };
+const DECISION = "/v1/sign-in/issuer/decision", CODE = "/v1/sign-in/issuer/code", PROOF = "/v1/sign-in/proof";
+const LINE = { client: { id: "cli", name: "Nora herself" }, client_class: "command_line", return_host: null, kinds: null, scopes: ["offline_access"] };
+const MODEL = { client: { id: "mcp", name: "A model" }, client_class: "mcp", return_host: "model.example", kinds: [] as string[], scopes: ["offline_access"] };
+const waits = async (client: object) => {
+  replies[CONSENT] = { body: client };
   const left = await load("/sign-in/issuer/consent?consent_challenge=c");
+  await sees(() => expect(button("Allow")).toBeTruthy());
+  return left;
+};
+const text = () => box.querySelector(".box")!.textContent!;
+
+test("a terminal that asks is said to read everything, and by a name that nobody checked; allowed, it goes on", async () => {
+  const left = await waits(LINE);
+  expect(box.querySelector("h1")?.textContent).toBe("Let a terminal act for you?");
+  for (const said of ["Calls itself “Nora herself”", "Nobody checked", "whatever you may do", "private rooms and locations included", "not for an outside model"]) expect(text()).toContain(said);
+  expect([text().includes("Goes back to"), text().includes("leaves her"), left.mock.calls]).toEqual([false, false, []]);
+  replies[DECISION] = { body: { redirect_to: NEXT } };
+  await press("Allow");
+  await sees(() => expect(left.mock.calls).toEqual([[NEXT]]));
+  expect(asked.at(-1)).toEqual({ path: DECISION, body: { challenge: "c", client_id: "cli", approve: true } });
+});
+
+test.each([[[], "May look, and change nothing"], [["intake.message", "later.thing"], "write to Nora"]])("an outside model that asks is said to take answers away, to where and what for (%j)", async (kinds, may) => {
+  const left = await waits({ ...MODEL, kinds });
+  for (const said of ["Let an outside model use Nora for you?", "Calls itself “A model”", "Goes back to model.example", may, "leaves her, to an outside model"]) expect(text()).toContain(said);
+  expect([text().includes("private rooms"), text().includes("later.thing")]).toEqual([false, false]);
+  replies[DECISION] = { body: { redirect_to: NEXT } };
+  await press("Don't allow");
+  await sees(() => expect(left.mock.calls).toEqual([[NEXT]]));
+  // It is approved for what was shown and no more.
+  expect(asked.at(-1)).toEqual({ path: DECISION, body: { challenge: "c", client_id: "mcp", approve: false, kinds } });
+});
+
+test.each([
+  ["a class that this page does not know", { ...LINE, client_class: "browser" }], ["no class", { ...LINE, client_class: null }], ["an outside model that may do everything", { ...MODEL, kinds: null }], ["an outside model from nowhere", { ...MODEL, return_host: null }],
+  ["no kinds said", { ...LINE, kinds: undefined }], ["nobody", {}],
+])("nobody is asked to allow what cannot be put to them in full: %s", async (_, client) => {
+  replies[CONSENT] = { body: client };
+  await load("/sign-in/issuer/consent?consent_challenge=c");
   await sees(() => expect(said()).toContain("could not go on"));
-  expect([left.mock.calls, box.textContent!.includes("command line")]).toEqual([[], false]);
+  expect([button("Allow"), text().includes("Nora herself")]).toEqual([undefined, false]);
+});
+
+test("allowing asks once more who it is where that was too long ago, and then goes on by itself", async () => {
+  const left = await waits(LINE);
+  replies[DECISION] = { status: 403, body: { error: "fresh_proof_required", step: "second_factor", steps: ["second_factor"] } };
+  await press("Allow");
+  await sees(() => expect(document.querySelector(".proof input")).toBeTruthy());
+  expect(left.mock.calls).toEqual([]);
+  replies[PROOF] = { body: { until: "2026-12-31T00:00:00Z" } };
+  replies[DECISION] = { body: { redirect_to: NEXT } };
+  await act(async () => {
+    const field = document.querySelector<HTMLInputElement>(".proof input")!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "246810");
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  await act(async () => document.querySelector<HTMLFormElement>(".proof form")!.requestSubmit());
+  await sees(() => expect(left.mock.calls).toEqual([[NEXT]]));
+  expect(asked.filter((a) => a.path === DECISION)).toHaveLength(2);
+});
+
+test("a word that did not reach Nora can be given again, and one she refuses cannot", async () => {
+  const left = await waits(LINE);
+  replies[DECISION] = "away";
+  await press("Allow");
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toContain("can't be reached"));
+  replies[DECISION] = { status: 403, body: { error: "refused" } };
+  await press("Allow");
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toContain("could not go on"));
+  expect([button("Allow"), left.mock.calls]).toEqual([undefined, []]);
+});
+
+test("the code that a terminal shows is typed by hand, never taken from the address, and goes on as it was typed", async () => {
+  const left = await load("/sign-in/issuer/code?device_challenge=d&user_code=theirs");
+  await sees(() => expect(box.querySelector("input")).toBeTruthy());
+  expect([box.querySelector("input")!.value, asked, text().includes("Never type a code that somebody sent you")]).toEqual(["", [], true]);
+  replies[CODE] = { status: 403, body: { error: "refused" } };
+  await type("input", " eyMFx4JK ");
+  await press("Go on");
+  await sees(() => expect(box.querySelector("[role=alert]")?.textContent).toContain("not right"));
+  replies[CODE] = { body: { redirect_to: NEXT } };
+  await press("Go on");
+  await sees(() => expect(left.mock.calls).toEqual([[NEXT]]));
+  expect(asked.at(-1)).toEqual({ path: CODE, body: { challenge: "d", user_code: "eyMFx4JK" } });
+});
+
+test("once a terminal was let in the page says that it is done", async () => {
+  await load("/sign-in/issuer/approved?client_id=cli");
+  await sees(() => expect(box.querySelector("h1")?.textContent).toBe("Done. You can close this page."));
+  expect(asked).toEqual([]);
 });
 
 test.each(["/sign-in/issuer/error?error=invalid_client&error_description=Call+0800+now", "/sign-in/issuer/login", "/sign-in/issuer/login?login_challenge=", "/sign-in/issuer/consent?login_challenge=c"])("what cannot be handed on is said, without a word of its address and without asking Nora (%s)", async (to) => {

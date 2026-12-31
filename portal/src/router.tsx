@@ -1,7 +1,5 @@
-import { createRootRoute, createRoute, createRouter, lazyRouteComponent, notFound, Outlet, redirect, useParams } from "@tanstack/react-router";
-import { sampled } from "./api/demo";
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent, Outlet, redirect, useParams } from "@tanstack/react-router";
 import { CirclePage } from "./circle/CirclePage";
-import { Approve } from "./gate/Approve";
 import { HandOn } from "./gate/HandOn";
 import { Legal } from "./gate/Legal";
 import { forgetSecret } from "./gate/returned";
@@ -50,7 +48,7 @@ const root = createRootRoute({ staticData: { called: "lost.title" }, component: 
     came, so a name that is refused has to be given back empty: one that is only left out stays as it was written. */
 const texts = <K extends string>(...names: K[]) => (s: Record<string, unknown>) => Object.fromEntries(names.map((k) => [k, typeof s[k] === "string" ? s[k] : undefined])) as { [k in K]?: string };
 
-/* Without signing in: sign-in, approving a client, and the fixed legal text. */
+/* Without signing in: sign-in, what the issuer asks, and the fixed legal text. */
 const signIn = createRoute({
   getParentRoute: () => root,
   path: "/sign-in",
@@ -60,7 +58,7 @@ const signIn = createRoute({
     return <><Opened /><SignIn next={signIn.useSearch().next} /></>;
   },
 });
-/** Where the issuer sends the browser on somebody's way into an app: `login` and `consent` hand on what it asks, and any other step says that it came to nothing. */
+/** Where the issuer sends the browser on somebody's way into an app, or a client's of theirs: `login` and `consent` hand on what it asks, `code` takes what a terminal shows, `approved` ends that, and any other step says that it came to nothing. */
 const handOn = createRoute({
   getParentRoute: () => root,
   path: "/sign-in/issuer/$step",
@@ -70,8 +68,6 @@ const handOn = createRoute({
     return <><Opened /><HandOn key={step} step={step} search={search} /></>;
   },
 });
-/** What it asks for is invented, so outside the sample there is no such page. */
-const approve = createRoute({ getParentRoute: () => root, path: "/approve", staticData: { called: "you.clients" }, beforeLoad: () => { if (!sampled) throw notFound(); }, component: () => <><Opened /><Approve /></> });
 /** However it is left, the secret of its link does not outlast it. */
 const setUp = createRoute({ getParentRoute: () => root, path: "/set-up", staticData: { called: "signin.go" }, onLeave: forgetSecret, loader: () => Begin.preload?.(), component: () => <><Opened /><Begin /></> });
 const privacy = createRoute({ getParentRoute: () => root, path: "/privacy", staticData: { called: "legal.privacy" }, component: () => <><Opened /><Legal page="privacy" /></> });
@@ -253,7 +249,7 @@ const other = createRoute({
 });
 
 const routeTree = root.addChildren([
-  signIn, handOn, approve, setUp, privacy, terms,
+  signIn, handOn, setUp, privacy, terms,
   frame.addChildren([threads, thread, circle, graph, person, room, pictures, nora, music, documents, document_, file, you, settings, reference, panel, panelPage, panelItem, health, other]),
 ]);
 

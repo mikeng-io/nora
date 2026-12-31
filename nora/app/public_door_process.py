@@ -22,6 +22,7 @@ import sqlalchemy as sa
 from aiohttp import web
 from aiohttp.typedefs import Middleware
 
+from nora.app.audit_log import AuditLogRecord, start_audit_log
 from nora.app.public_door import (
     DoorParts,
     PublicDoorError,
@@ -29,6 +30,7 @@ from nora.app.public_door import (
     open_door_parts,
     public_door,
 )
+from nora.app.runtime import BackgroundTasks
 from nora.app.stopping import run_until_stopped
 from nora.config import ConfigError, load
 from nora.config.reload import POLL_SECONDS, ReloadFiles
@@ -252,10 +254,12 @@ class _Running:
     probe_engine: AsyncEngine
     parts: DoorParts
     runner: web.AppRunner
+    audit_log: AuditLogRecord
 
     def closes(self) -> tuple[Callable[[], Awaitable[None]], ...]:
-        """Streams with the listener, then what the parts built, then the pool, then readiness's."""
-        return (self.runner.cleanup, self.parts.aclose, self.engine.dispose,
+        """Streams with the listener, then what the parts built, then what is still to be entered in
+        the audit log, then the pool, then readiness's."""
+        return (self.runner.cleanup, self.parts.aclose, self.audit_log.close, self.engine.dispose,
                 self.probe_engine.dispose)
 
 
@@ -333,6 +337,9 @@ class PublicDoorProcess:
                 timeout=timeout,
             )
             app = with_health(public_door(parts), self.readiness)
+            # Before the listener, whose requests keep what is set here.
+            audit_log = start_audit_log(engine, parts.shared.metrics, BackgroundTasks().spawn,
+                                        service="public-door")
             await self.readiness.check()
             try:
                 runner = await serve(app, door.port, host=door.host)
@@ -344,7 +351,7 @@ class PublicDoorProcess:
                 await close_each((parts.aclose, *engines))
             raise
         self._running = _Running(engine=engine, probe_engine=probe_engine, parts=parts,
-                                 runner=runner)
+                                 runner=runner, audit_log=audit_log)
         log.info("public door listening on port %s", self.port)
 
     def _load_files(self, engine: AsyncEngine) -> ReloadFiles:
