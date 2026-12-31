@@ -51,11 +51,14 @@ same operations and the same checks as the page.
 - **The chat decides which player it is.** In a Discord room the music tools control
   [the voice channel's player](../voice/music.md); in every other chat they control the list of the
   chat's unit. So a pass never has two players to choose from.
-- A private chat stands for the only unit the person is in. When there are several, nothing is
-  changed and she says to ask in the group's own chat.
-- What she answers is heard by whoever is in that chat, so
-  [Clearance](../system/read-path.md#four-clearances) decides whether the list is told of or changed
-  there. While a [guest](../principles.md) is in the chat neither is done; the page is as before.
+- A private chat, and a room that belongs to no unit, stand for the only unit the person is in. When
+  there are several, nothing is changed and she says to ask in the group's own chat.
+- **Changing and telling are two questions.** [Access](../system/read-path.md) says who may change the list: anybody of
+  the unit, whoever else is in the chat. What she says of it is heard by everybody there, so
+  [Clearance](../system/read-path.md#four-clearances) says whether she may tell what plays, what comes next and who chose it.
+- While a [guest](../principles.md) is there, or nobody could tell who is, a change is made all the same. She
+  says only what the asker did, such as the song they named and that it was added, and never
+  what was playing or what follows. Asked what is on, she tells nothing.
 - She does it only when a person asks in that turn, never on her own.
 - What she adds is that person's song. Asked to stop, she pauses, so nobody's songs are lost.
 - **She cannot make a device sound.** While none plays, a song is still put on the list, and she says
