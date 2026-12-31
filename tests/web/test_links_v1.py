@@ -350,18 +350,26 @@ async def test_what_cannot_be_read_is_unavailable_and_never_empty(world):
     assert (await world.read(world.ada, LINKS))["outcome"] == "unavailable"
 
 
-async def test_approvals_given_while_kratos_is_away_are_carried_out_once_it_is_back(world):
+async def test_approvals_given_while_kratos_is_away_link_and_the_old_sign_in_ends_once_it_is_back(
+    world,
+):
     await _requested(world)
     await world.approve(world.ada)
     link = await world.open_link(world.ben)
+
+    def unfinished() -> list[Any]:
+        return [r for r in world.bindings.operations.values()
+                if r.state is not OperationJournalState.COMPLETE]
+
     world.registry.down = True
     answer = await world.do(world.ben, "approve_link", link["id"], revision=link["revision"])
-    assert answer["outcome"] == "incomplete" and await world.holder_of(BEN) == "ben"
+    assert answer["outcome"] == "incomplete" and await world.holder_of(BEN) == "ada"
     await world.services.reconcile()
-    assert await world.holder_of(BEN) == "ben"
+    assert unfinished() and "error" in await world.read(world.ben, ACCOUNTS)
     world.registry.down = False
     await world.services.reconcile()
-    assert await world.holder_of(BEN) == "ada"
+    assert not unfinished() and await world.holder_of(BEN) == "ada"
+    assert (await world.read(world.ben, ACCOUNTS)) == {"error": "unauthorized"}
 
 
 async def test_an_unlink_cut_off_half_way_is_incomplete_and_finished_later(world):

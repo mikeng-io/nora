@@ -112,6 +112,14 @@ what the outside world answers.
   positions that her own collector and analytics make stays and trips of. Her
   answers, reflections and proactive turns come when her own rules call for
   them; no case sets a route.
+- **People answer her.** A story may say who answers when a message that Nora
+  really sent in a room has certain words in it, after how many minutes, and what
+  they say. No model decides it, so the rule is the same for every arm. The reply
+  comes by the entrance of every message, also between the story's own, and she
+  may answer it in turn. Each is said once in a life, called forth by the first
+  message that fits. What has been said is read from the messages on record, so a
+  try goes on from what the lived part said, and no try sees another's. A reply
+  due at the end of a part or later belongs to the next part, if there is one.
 - **One state for every arm.** The story is lived once up to each time of
   decision and the state is kept as a replay checkpoint, named by the story, the
   time and the build. Every arm and every repeat goes on from a fresh copy of it
@@ -122,7 +130,8 @@ what the outside world answers.
   which case, and what is right) is never opened by what plays the story, and
   the notes on people are dropped on reading.
 - **Whole, or ERROR.** After each part the database is asked, not the calls that
-  wrote to it. The messages on record must be the ones played: in their order,
+  wrote to it. The messages on record must be the ones played, with every reply
+  that what Nora sent called forth by then and no other: in their order,
   each by who said it, in the same words, with the words of a voice message.
   Every position must be there and folded. Nothing that Nora's own rules owed by
   then may be undone: a reflection that was put back must have closed since, and
@@ -134,8 +143,8 @@ what the outside world answers.
 
 A case that expects nothing is «played, not judged» in the receipt: the story was
 played whole and she lived through it, and its behavior is UNMEASURED. What she
-did is in the evidence: what she wrote and in which room, her plans and
-notes, the tools she asked and what they answered, tokens, and seconds per phase.
+did is in the evidence: what she wrote and in which room, who answered which
+message of hers and when, her plans and notes, the tools she asked and what they answered, tokens, and seconds per phase.
 
 ## What the evidence must connect
 

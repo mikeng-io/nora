@@ -1,5 +1,21 @@
 # Changelog
 
+## [8.0.104](https://github.com/mikeng-io/nora/compare/v8.0.103...v8.0.104) (2026-12-31)
+
+
+### Features
+
+* **evals:** people in an invented story answer Nora ([f9f1735](https://github.com/mikeng-io/nora/commit/f9f17354a5dcc2b837659cbc8ec66a5c752dabfe))
+
+## [8.0.103](https://github.com/mikeng-io/nora/compare/v8.0.102...v8.0.103) (2026-12-31)
+
+
+### Bug Fixes
+
+* **conversation:** a refused message says what Nora can do instead ([05a832d](https://github.com/mikeng-io/nora/commit/05a832dc54f36eb0c8e61b826aec2c8adfe07f60))
+* **conversation:** one refusal sentence for every guard ([5cfcf79](https://github.com/mikeng-io/nora/commit/5cfcf7978e977b9979531e996db1e1a9f1dde471))
+* **people:** a no to social reading outlives a way back and a lost database ([e32862b](https://github.com/mikeng-io/nora/commit/e32862bfb1b50bde5800c272967538cbf283cb60))
+
 ## [8.0.102](https://github.com/mikeng-io/nora/compare/v8.0.101...v8.0.102) (2026-12-31)
 
 

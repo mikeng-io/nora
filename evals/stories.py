@@ -122,7 +122,8 @@ def story_main(argv: Sequence[str], *, root: Path = REPO) -> int:
     except (StoryError, OSError, ValueError) as exc:
         print(f"refusing the story: {exc}", file=sys.stderr)
         return 2
-    print(f"{story.name}: {len(story.said)} said, {len(story.spans)} whereabouts, "
+    print(f"{story.name}: {len(story.said)} said, {len(story.replies)} replies to Nora, "
+          f"{len(story.spans)} whereabouts, "
           f"{len(story.decisions)} decisions; sha256 {story.digest}")
     print(f"plan {EVERY!r}, or {' and '.join(map(repr, written))} apart, "
           f"with --corpora {args.out / 'corpora'}")

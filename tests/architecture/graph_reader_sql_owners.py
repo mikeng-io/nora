@@ -422,9 +422,12 @@ WRITE_SQL_OWNERS = {
     ("nora.subject.window_run", "left_undone"),
 } | {
     # An invented story's own trial, which began in an empty database: what stands there is held
-    # against the story, and what Nora did goes into the run's evidence. No row goes to a model.
+    # against the story, what Nora sent decides which replies of the story's people are due, and
+    # what she did goes into the run's evidence. No row goes to a model.
     ("nora.subject.story_readback", name)
-    for name in ("require_as_played", "require_nothing_later", "what_she_did", "_rows")
+    for name in (
+        "require_as_played", "require_nothing_later", "what_she_did", "_rows", "called_forth",
+    )
 } | {
     # Recognition's inputs: which social items a unit still holds bytes for, whether a person may
     # be named in one, and which sightings to hide or end. No row goes to a model.

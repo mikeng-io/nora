@@ -125,10 +125,13 @@ async def test_a_down_backend_is_unavailable_never_denied():
     assert outcome.status is OutcomeStatus.UNAVAILABLE
     bindings.down = False
 
+    # The sign-in service is asked for the new person alone: begun, said so, and ended later.
     registry.down = True
     outcome = await management.invoke(message, request)
-    assert outcome.status is OutcomeStatus.UNAVAILABLE
+    assert outcome.status is OutcomeStatus.INCOMPLETE
     assert not await _member_phone(bindings, OP_PERSON)
+    registry.down = False
+    assert (await management.invoke(message, request)).status is OutcomeStatus.COMPLETE
 
 
 async def test_the_tool_lands_the_same_effect_as_the_command():
