@@ -36,7 +36,7 @@ _WORDS_MOST = 12
 
 MEDIA_DESCRIPTION = (
     "The pictures and videos Nora holds in a unit, newest first, one row for each: those of posts, "
-    "by when each was posted, and those people sent in the rooms the caller is in now and in "
+    "by when each was posted, and those people sent in the rooms the caller may view now and in "
     "the caller's own web chat, by when each was sent. Those of one post or message keep "
     "its order. What was sent before the caller joined a room is among them; one of a message with "
     "a timer or that opens a single time is not, nor one its sender took off again. A page may "

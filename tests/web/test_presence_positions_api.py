@@ -578,11 +578,8 @@ async def test_access_drift_between_first_check_and_release(
         assert resp.status == 200
         assert body["outcome"] == "ok"
         returned = {item["person"]["id"] for item in body["payload"]["items"]}
-        assert "bob" not in returned
-        if drift == "retract_view":
-            assert returned == set()
-        else:
-            assert returned == {"alice"}
+        # Where she is herself is hers to see while any room is, and one where anyone may look is.
+        assert returned == {"alice"}
 
 
 async def test_source_failures_return_503_and_nothing_leaks_to_logs_metrics_or_traces(

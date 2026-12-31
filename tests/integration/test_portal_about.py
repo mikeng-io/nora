@@ -521,8 +521,8 @@ async def test_an_earlier_line_still_says_what_it_was_about(about):
     shared = await about.document(f"Shared {SAID}", platform="signal", room=GROUP)
     await about.send({"kind": "row", "id": await _belief(about)})
     await about.send({"kind": "document", "id": shared}, text="Fixture and this?")
-    anyone = await about.said("message:open", "Open words", room=OPEN)
-    await about.send({"kind": "row", "id": anyone}, text="Fixture and that?")
+    hidden = await about.said("message:hidden", "Hidden words", room=HIDDEN)
+    await about.send({"kind": "row", "id": hidden}, text="Fixture and that?")
     await about.send(text="Fixture move it")
 
     ctx, _ = await pass_inputs(about.world, asked_about=about.reader)
@@ -683,18 +683,6 @@ async def test_a_group_rooms_document_is_named_to_its_reader_and_does_not_cross_
 
     assert name == SAID
     assert _head(prompt).startswith(UNAVAILABLE.format("document")) and SAID not in prompt
-
-
-async def test_what_was_said_in_a_room_open_to_anybody_is_neither_named_nor_told(about):
-    """Such a room has no list of who was party to it, so nothing of it crosses, to a page or to
-    a turn."""
-    key = await about.said("message:about", SAID, room=OPEN)
-
-    await about.send({"kind": "row", "id": key})
-    name, prompt = await about.name(), await about.prompt()
-
-    assert name is None
-    assert _head(prompt).startswith(UNAVAILABLE.format("row")) and SAID not in prompt
 
 
 async def test_what_went_between_the_message_and_its_turn_is_unavailable(about):

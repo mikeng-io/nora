@@ -273,6 +273,9 @@ class RoomFacts:
     #: Its member list holds somebody who is nobody Nora knows, or was not counted. `persons` is
     #: then None, and `present` says who of the list is known.
     unnamed: bool = False
+    #: Where anyone may look, every identity Nora knows who may; None in any other room, and where
+    #: that could not be read.
+    anyone: frozenset[str] | None = None
 
     @property
     def in_room(self) -> frozenset[str]:
@@ -408,3 +411,5 @@ class LineageSnapshot:
     unnamed: frozenset[str] = frozenset()
     #: Who shares where they are could not be read, so `circles` is empty.
     circles_unread: bool = False
+    #: For each room where anyone may look, the known identities who may (`RoomFacts.anyone`).
+    anyone: Mapping[str, frozenset[str] | None] = field(default_factory=dict)

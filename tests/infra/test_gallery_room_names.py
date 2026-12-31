@@ -123,18 +123,17 @@ async def test_a_look_that_failed_is_not_nobody(world: RoomsWorld) -> None:
 
 
 @pytest.mark.parametrize("action", [Action.VIEW, Action.SPEAK])
-async def test_the_picture_of_a_room_that_was_opened_to_anyone_is_on_no_page_any_more(
+async def test_a_room_that_was_opened_to_anyone_shows_no_names_any_more(
     world: RoomsWorld, action: Action,
 ) -> None:
     key = await _sent(world, "bea")
     await _look(world)
     assert (await _told(world, key))[0] == ["Name of bea"]
-    topology = world.access._topology
+    topology, grants = world.access._topology, world.access._authority._grants
     address = await topology.address_of(Scope(ScopeKind.ROOM, room_scope_id(*ROOM)))
-    await world.access._authority._grants.rebuild(
-        await topology.registry(), [Statement(ANYONE, action, address, Effect.ALLOW)])
-    assert (await world.one(key))["outcome"] == "nothing_found"
-    assert (await world.marks(key))["outcome"] == "nothing_found"
+    await grants.rebuild(await topology.registry(), [
+        *grants._statements, Statement(ANYONE, action, address, Effect.ALLOW)])
+    assert await _told(world, key) == ([], False, [], False)
 
 
 async def test_not_me_takes_the_name_off_a_rooms_picture_and_tells_the_room(

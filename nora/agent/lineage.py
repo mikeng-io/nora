@@ -202,12 +202,16 @@ class LineagePolicy:
         mode: LineageMode = "off",
         content_checks: bool = True, access: Any = None,
     ) -> LineagePolicy:
+        listed = access.persons_view() if access is not None and access.is_file_backend else None
+
         def facts(c: Conversation) -> RoomFacts:
             return RoomFacts(
                 platform=c.platform, ids=c.ids, unit=c.unit,
                 persons=None if access is not None and not access.is_file_backend else c.persons,
                 location=c.location, label=c.label,
                 primary_id=c.primary_id,
+                anyone=None if listed is None or c.persons is not None else frozenset(
+                    person for person in listed.by_person if not listed.is_suspended(person)),
             )
 
         def portal(person: str) -> RoomFacts | None:
@@ -305,7 +309,8 @@ class LineagePolicy:
         snapshot = await self._access.lineage_snapshot(scopes)
         selected = tuple(replace(r, persons=snapshot.members[scope.id],
                                  present=snapshot.present[scope.id],
-                                 unnamed=scope.id in snapshot.unnamed)
+                                 unnamed=scope.id in snapshot.unnamed,
+                                 anyone=snapshot.anyone.get(scope.id))
                          for r, scope in zip(mine, scopes, strict=True))
         return RenderRoom(None, rooms=selected, circles=snapshot.circles,
                           aliases=snapshot.aliases,

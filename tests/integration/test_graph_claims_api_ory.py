@@ -421,6 +421,7 @@ async def _assert_claims_visibility_and_shaping(
         "claim-own-dm",
         "claim-coord",
         "claim-canary",
+        "claim-open",
         "claim-disputed",
     ]
     by_id = {item["id"]: item for item in items}
@@ -445,8 +446,10 @@ async def _assert_claims_visibility_and_shaping(
     # Doctrine canary withheld.
     assert by_id["claim-canary"]["text"] is None
 
-    # A suspended speaker is not named. What a room open to anyone let in is told in that room
-    # alone, as a private chat with Nora would have it: its people are nobody's by name.
+    # Alice is among the people of a room where anyone may look, as everybody Nora knows is.
+    assert by_id["claim-open"]["room"]["name"] == "Public"
+
+    # A suspended speaker is not named.
     [source] = by_id["claim-disputed"]["sources"]
     assert (source["text"], source["sent_by"]) == ("Group hello", None)
 

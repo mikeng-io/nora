@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import AsyncIterator, Iterable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from hashlib import sha256
 from types import SimpleNamespace
@@ -24,7 +24,7 @@ from nora.agent.own_pages import OwnPages
 from nora.agent.whereis import resolvable_places
 from nora.computer.app.export_reads import ExportReads
 from nora.conversation import LineFileReads
-from nora.domain.access_contract import Action, Effect, Identity, Statement, authored
+from nora.domain.access_contract import ANYONE, Action, Effect, Identity, Statement, authored
 from nora.domain.api import ReadOutcome
 from nora.domain.computer_exports import ComputerExport
 from nora.domain.computer_rooms import open_work, work_rooms
@@ -33,7 +33,7 @@ from nora.domain.managed import SourceObservation, check_unavailable, room_scope
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.presence import WireState
 from nora.domain.presence_circles import CircleUnavailableError, NoCircleSourceError
-from nora.domain.resource_registry import unit_address
+from nora.domain.resource_registry import room_address, unit_address
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.item_registration import serve_every_unit
@@ -65,7 +65,7 @@ pytestmark = pytest.mark.integration
 
 ALICE, BOB, CAROL = PEOPLE = "alice", "bob", "carol"
 ALL, OF_GAMES, NOBODY = frozenset(PEOPLE), frozenset({ALICE, BOB}), frozenset[str]()
-GAMES = ("signal", "room-games")
+GAMES, PLAZA = ("signal", "room-games"), ("signal", "room-plaza")
 F, G, CHAT = ":".join(ROOM), ":".join(GAMES), f"{PORTAL}:{ALICE}"
 A_MOMENT_AGO = NOW - timedelta(minutes=4)
 BUDGET = GraphReadBudget(
@@ -141,9 +141,11 @@ class Shown:
     circles_read_since: bool = False
     pages_circles_fail: CircleUnavailableError | None = None
     unlisted: frozenset[str] = frozenset()
+    files: set[str] = field(default_factory=set)
 
     async def sent(self, name: str, planes: dict[str, Any]) -> None:
         """A message of Alice's that carries one file of this name."""
+        self.files.add(name)
         await Scenario(self.world.engine, Persons({}, {}), Policy(())).item(
             _item(name), f"[{name}]", unit=UNIT, person=ALICE, at=NOW - timedelta(hours=1),
             exposure="external", delivery_status="sent", raw_json="{}", media_json=json.dumps([{
@@ -268,10 +270,10 @@ class Shown:
         async with engine.open_audience(
                 ReadingRoom(PORTAL, who, LiveRoom(frozenset({who}))), frozenset(),
                 GraphReadTime(NOW), BUDGET) as read:
-            opened = await read.open_rows(tuple(map(_item, FILES)))
+            opened = await read.open_rows(tuple(map(_item, self.files)))
         assert opened.status == "ok", opened
         rows = {row.graph_id for row in opened.values}
-        told = {name for name in FILES if _item(name) in rows}
+        told = {name for name in self.files if _item(name) in rows}
         reads = self.map()
         tools = own_chat_tools(lineage, who, presence=self.world.presence, map_reads=reads,
                                circles=(), clock=lambda: NOW)
@@ -409,6 +411,26 @@ async def test_after_a_change_among_the_people_each_page_still_answers_as_the_ch
 ) -> None:
     await _agree(shown, AS_IT_IS)
     await _agree(shown, {**AS_IT_IS, **await change(shown)})
+
+
+@pytest.mark.parametrize("shut_out", [False, True])
+async def test_a_room_where_anyone_may_look_shows_its_files_to_everybody_and_no_more(
+    shown: Shown, shut_out: bool,
+) -> None:
+    """Carol is in no other room now: she has its files and nothing of the unit, and not even those
+    while she is shut out of it."""
+    left = {**AS_IT_IS, **await _leaves(shown)}
+    await shown.world.opened(PLAZA, ALICE)
+    view = room_address(*PLAZA)
+    await shown.world.statements.change(operation_id=str(uuid4()), add=[
+        Statement(ANYONE, Action.VIEW, view, Effect.ALLOW, authored()),
+        *([Statement(Identity(CAROL), Action.VIEW, view, Effect.DENY, authored())]
+          if shut_out else ())])
+    await shown.world.authority.publish()
+    room = {"room": PLAZA[1], "origin_room": ":".join(PLAZA)}
+    for ending in _KINDS:
+        await shown.sent(f"sent-in-plaza.{ending}", room)
+    await _agree(shown, {**left, **_files("sent-in-plaza", OF_GAMES if shut_out else ALL)})
 
 
 async def _read(shown: Shown, who: str) -> dict[str, str]:
