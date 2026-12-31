@@ -18,7 +18,7 @@ from nora.agent.egress import LeakGuard
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.doctrine.loader import Doctrine
 from nora.engagement.slots import ConversationSlots
-from nora.memory import PassContext, Proposal, Refusal, Revise, Unavailable
+from nora.memory import Proposal, Refusal, Revise, Unavailable, operator_pass
 from nora.persons import Persons
 from nora.policy import Policy
 
@@ -78,20 +78,22 @@ class Written:
                                   **({"back": "yes"} if back else {})})
 
 
+def operator_admission(engine: AsyncEngine, policy: Policy) -> memory.AdmissionService:
+    """The admission of what the operator changes, who is held to no doctrine and speaks nowhere."""
+    admission: memory.AdmissionService = memory.wire.admission(
+        engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
+        content_checks=False,
+        room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
+    return admission
+
+
 async def write_change(
     engine: AsyncEngine, policy: Policy, unit: str, change: Proposal, shown: Iterable[str],
 ) -> tuple[str | None, str]:
     """Admit one change as the operator's: the id of the new row when it was, and what became of
     it."""
-    admission = memory.wire.admission(
-        engine, Persons({}, {}), policy, LeakGuard(Doctrine((), "", "", "", "", 0), ""),
-        content_checks=False,
-        room_slots=WakeRoomSlots(policy, ConversationSlots(maxlen=1, spawn=asyncio.create_task)))
-    context = PassContext(
-        unit, None, False, "operator", "operator", f"operator:{uuid4()}",
-        "", "", "", "", "", "", "", "",
-    )
-    [outcome] = (await admission.admit((change,), context, shown)).outcomes
+    [outcome] = (await operator_admission(engine, policy).admit(
+        (change,), operator_pass(unit, uuid4()), shown)).outcomes
     if isinstance(outcome, Refusal):
         return None, f"refused: {outcome.reason}"
     if isinstance(outcome, Unavailable):

@@ -17,6 +17,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from nora.app.connections_api import manages_credentials
 from nora.app.known_services import known_services
+from nora.app.operator_caller import PEOPLE_ALONE, who_did
 from nora.app.status_api import ByManagement, managed_read, read_of_held
 from nora.config.settings import SETTINGS, Reader, Setting, same
 from nora.domain.access_contract import Action
@@ -201,7 +202,7 @@ class DoorSettings:
         if not self.at_host:
             stored, who = await self.record.settings_now()
         started = await self.record.settings_at_start()
-        people = await self._people(one.by for one in who.values())
+        people = await who_did((one.by for one in who.values()), self.names)
         # The first look at the time zones reads the disk.
         items = await asyncio.to_thread(lambda: tuple(
             self._item(one, stored, started, who.get(one.name), people)
@@ -256,7 +257,7 @@ class DoorSettings:
         found = await self.record.configuration_changes(
             kinds=kinds, limit=limit + 1, before=_before(cursor))
         more, found = len(found) > limit, found[:limit]
-        people = await self._people(one.by for one in found)
+        people = await who_did((one.by for one in found), self.names)
         return Page(
             items=tuple(self._change(one, people) for one in found),
             # Only what the item tells: the operation's own id opens more than this list does.
@@ -269,7 +270,7 @@ class DoorSettings:
         if _CHANGE_ID.fullmatch(id_) is None:
             return None
         found = await self.record.configuration_changes(kinds=kinds, limit=1, only=id_)
-        people = await self._people(one.by for one in found)
+        people = await who_did((one.by for one in found), self.names)
         return next((self._change(one, people) for one in found), None)
 
     def _change(
@@ -282,11 +283,6 @@ class DoorSettings:
             "id": change_id(one), "change": one.of, "subject": one.name, "name": name,
             "before": one.before, "after": one.after, "at": one.at, "by": people.get(one.by),
             "outcome": one.outcome, "reason": one.reason})
-
-    async def _people(self, ids: Any) -> dict[str | None, PersonRef]:
-        asked = frozenset(one for one in ids if one is not None)
-        names = await self.names(asked)
-        return {one: PersonRef(id=one, name=names.get(one)) for one in asked}
 
 
 def _before(cursor: str | None) -> tuple[datetime, str] | None:
@@ -309,6 +305,7 @@ def _before(cursor: str | None) -> tuple[datetime, str] | None:
 def settings_routes(
     reads: DoorSettings, *, by_management: ByManagement,
     by_changes: Callable[..., Awaitable[tuple[Outcome, Any | None]]],
+    callers: frozenset[CallerKind] = PEOPLE_ALONE,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Declare the three reads. `by_management` says who may manage settings, and `by_changes`
     whose changes somebody is told, by `told_changes`; anybody else is answered as if there were
@@ -337,11 +334,10 @@ def settings_routes(
     async def _one_change(request: ReadRequest) -> Read[ConfigurationChangeItem]:
         return await _of_changes(request, lambda kinds: reads.change(kinds, request.item_id or ""))
 
-    people = frozenset({CallerKind.PERSON})
     return (
         CollectionRoute(
             contract=ContractName.MANAGEMENT, collection="settings", stable_name="settings",
-            summary="List how Nora is set.", item_type=SettingItem, callers=people,
+            summary="List how Nora is set.", item_type=SettingItem, callers=callers,
             list_handler=_settings,
             description="Every declared setting with its words, what it takes, its value, what "
             "runs and who changed it; for whoever may manage settings, and nothing found for "
@@ -351,7 +347,7 @@ def settings_routes(
             contract=ContractName.MANAGEMENT, collection="doctrine-layers",
             stable_name="doctrine_layers", item_name="doctrine layer",
             summary="Tell which version of each layer of her doctrine runs.",
-            item_type=DoctrineLayerItem, callers=people, list_handler=_layers,
+            item_type=DoctrineLayerItem, callers=callers, list_handler=_layers,
             description="Her character, law and practice by the version that runs, and nothing "
             "of what they say; for whoever may manage settings, and nothing found for anybody "
             "else. The answer is not complete where her last start recorded none.",
@@ -360,7 +356,7 @@ def settings_routes(
             contract=ContractName.MANAGEMENT, collection="configuration-changes",
             stable_name="configuration_changes", item_name="configuration change",
             summary="List what was changed of how Nora is set up.",
-            item_type=ConfigurationChangeItem, callers=people, list_handler=_changes, paged=True,
+            item_type=ConfigurationChangeItem, callers=callers, list_handler=_changes, paged=True,
             item_handler=_one_change,
             description="What was changed, when, by whom and how it ended, the latest first: "
             "settings and prices, from what to what, for whoever may manage settings, and "

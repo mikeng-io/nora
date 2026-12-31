@@ -26,7 +26,7 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
 | part | can | cannot |
 |---|---|---|
 | **public door** | seal, add a candidate, ask for a connection, read the record | open or read a sealed row, change or remove one, put one in use, say whose account a service has, record what became of what it asked |
-| **main process** | open, put a candidate in use, remove, lock anew under another master key | rewrite a sealed value, change or remove a line of the record |
+| **main process** | seal and add a candidate the operator gives at the private door, open, put a candidate in use, remove, lock anew under another master key | rewrite a sealed value, change or remove a line of the record |
 | **a bridge or another process** | be handed its own value by the main process | reach any of the tables |
 | **a copy of the database** | show which services there are, who changed what, and how long each value is | open a value |
 | **a copy of the database and the master key of its time** | open every value in it | |
@@ -45,7 +45,7 @@ the value. The library is `cryptography`; the parts are `nora/infra/credentials/
   there. No other process may write in the journal at all. The main process takes from the row what is wanted, and whose account it is from the service alone.
 - **That one value goes to one process** is the main process's own decision. The seal does not know who asks.
 - **That a chat platform keeps its account** is too: it compares what the platform answered before it puts a candidate in use.
-  The door can add a candidate for any service.
+  The door can add a candidate for any service, and so can the main process.
 - **The file of the master key** is refused where its group or others may touch it. Whoever is that user, or root, on
   the host reads it.
 

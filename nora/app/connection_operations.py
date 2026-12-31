@@ -23,10 +23,10 @@ from nora.app.connections_api import (
     open_attempt_for,
     revision_of,
 )
+from nora.app.operator_caller import asker, callers_by
 from nora.app.status_api import read_of_held, refused_to_manage
 from nora.domain.api import (
     Caller,
-    CallerKind,
     ContractName,
     OperationAnswer,
     OperationOutcome,
@@ -201,9 +201,10 @@ async def _refusal(
 
 
 def connection_operations_route(
-    connections: Connections, *, who: WhoConnects, fresh_proof: FreshProofCheck,
+    connections: Connections, *, who: WhoConnects, fresh_proof: FreshProofCheck | None,
 ) -> OperationRoute:
-    """Declare them beside people's kinds on `POST /v1/management/operations`."""
+    """Declare them beside people's kinds on `POST /v1/management/operations`; without
+    `fresh_proof` they are the operator's."""
 
     def _answer(
         outcome: OperationOutcome, payload: ConnectionChange | None = None,
@@ -230,7 +231,7 @@ def connection_operations_route(
         return None if refused is None else _answer(refused)
 
     async def _submit(request: OperationRequest) -> OperationAnswer[ConnectionChange]:
-        body, person = request.payload, request.caller.person_id
+        body, person = request.payload, asker(request.caller)
         if not isinstance(body, _Asked):
             raise TypeError("unexpected connection payload")
         refused, everything = await _asked_of(request.caller)
@@ -267,7 +268,7 @@ def connection_operations_route(
         facts, everything = await connections.reads.connection_facts(), held == "everything"
         for service in await connections.known():
             found = open_attempt_for(service, facts.get(service.id, ConnectionFacts()),
-                                     person=caller.person_id, everything=everything)
+                                     person=asker(caller), everything=everything)
             if found is not None and found.id == id_:
                 waits = everything and found.state == "answered"
                 return found if waits else replace(found, account=None)
@@ -277,7 +278,7 @@ def connection_operations_route(
         async def _one(held: Held) -> ConnectionChange | None:
             id_ = request.item_id or ""
             found = await connections.reads.attempt_of(id_)
-            if found is not None and found.person_id != request.caller.person_id:
+            if found is not None and found.person_id != asker(request.caller):
                 found = await _of_another(request.caller, id_, held)
             return None if found is None else _item(found)
 
@@ -286,8 +287,9 @@ def connection_operations_route(
 
     return OperationRoute(
         contract=ContractName.MANAGEMENT, stable_name="connection_operations",
-        callers=frozenset({CallerKind.PERSON}),
-        kinds=tuple(OperationKindSpec(kind, model, fresh_proof=True, refused_first=_refused_first)
-                    for kind, model in _MODELS),
+        callers=callers_by(fresh_proof),
+        kinds=tuple(OperationKindSpec(
+            kind, model, fresh_proof=fresh_proof is not None, refused_first=_refused_first)
+            for kind, model in _MODELS),
         result_type=ConnectionChange, submit_handler=_submit, get_handler=_get,
         fresh_proof=fresh_proof)

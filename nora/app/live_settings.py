@@ -19,7 +19,7 @@ from nora.app.settings_api import manages_settings
 from nora.app.status_api import ByManagement, refused_to_manage
 from nora.config.settings import SETTINGS, build, read_file
 from nora.domain.api import Caller, CallerKind, OperationOutcome
-from nora.domain.managed import OperationConflictError
+from nora.domain.managed import OPERATOR_ACTOR, OperationConflictError
 from nora.infra.sql.managed_operations import is_recorded
 from nora.infra.sql.setting_reads import SqlSettingReads
 from nora.infra.sql.setting_requests import Refusal, SettingRequest, SqlSettingRequests
@@ -65,8 +65,8 @@ class LiveSettings:
             self.start_again.set()
 
     def loop(self, engine: AsyncEngine, managed: Any) -> SettingsLoop:
-        """What keeps them. `managed` is None where people are in a file: nobody can ask at the
-        door then."""
+        """What keeps them. `managed` is None where people are in a file: only the
+        operator can ask then."""
         return SettingsLoop(engine, self._path, self, by_management=None if managed is None else (
             functools.partial(read_by_management, topology=managed.topology,
                               authority=managed.authority, manages=manages_settings)))
@@ -103,9 +103,9 @@ class SettingsLoop:
 
     async def once(self) -> bool:
         """Carry out the request that waits, and take up what is set. False when none waited."""
-        asked = None if self._by_management is None else await self._requests.take_request()
-        if asked is not None and self._by_management is not None:
-            await self._carry_out(asked, self._by_management)
+        asked = await self._requests.take_request()
+        if asked is not None:
+            await self._carry_out(asked)
         stored, _ = await self._reads.settings_now()
         if stored != self._taken_up:
             self._live.take_up(await asyncio.to_thread(self._built, stored))
@@ -117,7 +117,15 @@ class SettingsLoop:
             read_file(self._path), self._path.parent, stored,
             may_lack_model=not self._live.at_start["llm.model"]).config
 
-    async def _carry_out(self, asked: SettingRequest, by_management: ByManagement) -> None:
+    async def _refused(self, asked: SettingRequest) -> OperationOutcome | None:
+        if asked.person_id == OPERATOR_ACTOR:  # theirs by their credential, not by a statement
+            return None
+        if self._by_management is None:
+            return OperationOutcome.DENIED
+        return await refused_to_manage(
+            Caller(kind=CallerKind.PERSON, person_id=asked.person_id), self._by_management)
+
+    async def _carry_out(self, asked: SettingRequest) -> None:
         operation_id = _operation_id(asked)
         if await is_recorded(self._engine, operation_id):  # done, and the answer was not written
             await self._requests.answer_request(asked, "complete")
@@ -126,8 +134,7 @@ class SettingsLoop:
             await self._requests.answer_request(asked, "undone")
             return
         # The door asked before it recorded this; it is asked again where the effect applies.
-        caller = Caller(kind=CallerKind.PERSON, person_id=asked.person_id)
-        refused = await refused_to_manage(caller, by_management)
+        refused = await self._refused(asked)
         if refused is not None:
             await self._requests.answer_request(
                 asked, "denied" if refused is OperationOutcome.DENIED else "undone")

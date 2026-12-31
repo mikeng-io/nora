@@ -198,6 +198,7 @@ class Dependencies:
     slots: Any = None  # each room's one speaking slot
     job_results: Any = None  # the look for finished jobs, and the recovery of lost ones
     live_passes: Any = None  # the private door's line for live calls
+    operator: Any = None  # what the private door serves the operator of the whole instance
     custody: Any = None  # what was given to her to connect with, where that can be done
 
 

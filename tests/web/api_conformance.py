@@ -79,14 +79,14 @@ class Server:
 
     address: str
     document: Mapping[str, Any]
-    #: By caller kind, a credential registered here for everything the document describes.
+    #: By caller kind, one registered for all the document describes; the first a route admits asks.
     credentials: Mapping[str, str]
     #: Another caller's, registered for the same, and one that is good at another server only.
     other: str
     foreign: str
     #: By `contract.kind`.
     operations: Mapping[str, Sample] = field(default_factory=dict)
-    #: By `contract.collection`, the body of a query without its `collection`.
+    #: By `contract.collection`, a query's body without its `collection`; by path, a list's filters.
     queries: Mapping[str, Json] = field(default_factory=dict)
     narrow: Narrow | None = None
     #: By contract.
@@ -173,8 +173,8 @@ class _Examination:
                 return answer.status, None
 
     def _credential(self, entry: Entry) -> str | None:
-        return next((self._server.credentials[kind] for kind in entry.get("x-nora-callers", ())
-                     if kind in self._server.credentials), None)
+        return next((credential for kind, credential in self._server.credentials.items()
+                     if kind in entry.get("x-nora-callers", ())), None)
 
     async def _effects(self) -> int:
         return 0 if self._server.effects is None else await self._server.effects()
@@ -357,7 +357,9 @@ class _Examination:
             return
         if filters := sorted(set(asked) - {"cursor", "limit"}):
             self._unchecked(where, f"its filters are not tried: {', '.join(filters)}")
-        answer = await self._ask("GET", _filled(path), credential)
+        address = _filled(path.replace("{id}", str(uuid4())))
+        answer = await self._ask(
+            "GET", f"{address}?{urlencode(self._server.queries.get(path, {}))}", credential)
         if not self._fits(where, entry, answer):
             return
         if "{" in path:
@@ -381,8 +383,8 @@ class _Examination:
         if not items:
             self._unchecked(where, "the list is empty, so nothing is read by its id")
             return
-        named = items[0].get("id")
-        answer = await self._ask("GET", path.replace("{id}", str(named)), credential)
+        address = path.replace("{id}", str(named := items[0].get("id")))
+        answer = await self._ask("GET", address, credential)
         if self._fits(where, entry, answer) and (
                 (answer[1]["payload"] or {}).get("id", named) != named
                 or answer[1]["outcome"] != "ok"):
@@ -578,8 +580,7 @@ class _Examination:
             self._fault("conflict", ask.where, "another effect is `rejected` with a reason")
 
     async def _read_back(self, ask: _Operation, body: Json, first: Json) -> Json | None:
-        own = await ask.read(body["id"])
-        if not _tells(own, first["outcome"]):
+        if not _tells(own := await ask.read(body["id"]), first["outcome"]):
             self._fault("read-back", ask.where, "whoever sent it reads how it ended")
         if (await self._ask("GET", f"{ask.path}/{'x' * 129}", ask.credential))[0] != 400:
             self._fault("read-back", ask.where, "an id that is not of the documented form is 400")
@@ -599,10 +600,9 @@ class _Examination:
             return
         before = await self._effects()
         theirs = await ask.send(body, self._server.other)
-        counted = self._server.effects is not None
         if theirs is not None and (
                 theirs["outcome"] != "complete" or await ask.read(body["id"]) != record
-                or (counted and await self._effects() != before + 1)):
+                or (self._server.effects is not None and await self._effects() != before + 1)):
             self._fault("another caller", ask.where, "an identity is its caller's alone")
 
     async def _earlier_run(self, ask: _Operation, sample: Sample, entry: Entry) -> None:
@@ -760,8 +760,8 @@ class _Operation:
 
     async def send(self, body: Json, credential: str | None = None) -> Json | None:
         """How it ended; one that is pending is read back until it has, for `patience`."""
-        answer = await self.raw(body, credential)
-        if not self.examination._fits(self.where, self.entry, answer):
+        if not self.examination._fits(
+                self.where, self.entry, answer := await self.raw(body, credential)):
             return None
         said = _standing(answer[1])
         until = asyncio.get_running_loop().time() + self.examination._server.patience
