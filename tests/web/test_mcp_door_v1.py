@@ -4,12 +4,14 @@ of what is opened to it, that everything else is not found, and how what is open
 from __future__ import annotations
 
 import json
+import time
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from hashlib import sha256
 from io import BytesIO
 from types import SimpleNamespace
 from typing import Any, Literal
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 import pytest
@@ -38,6 +40,8 @@ from nora.domain.api import (
     Scope,
     ScopeKind,
 )
+from nora.domain.blobs import PIECE_BYTES, HeldBlob
+from nora.domain.computer_exports import file_names
 from nora.web.v1 import (
     BlobPayload,
     BlobRoute,
@@ -51,7 +55,7 @@ from nora.web.v1 import (
 )
 from nora.web.v1.outside import leaves_nothing_behind, no_mask
 from scripts.api_contract import read_part
-from tests.web.outside_door import OF_A_POINT, WHERE
+from tests.web.outside_door import LAT, LNG, OF_A_POINT, WHERE
 from tests.web.test_portal_contract import _every_route
 
 NOW = datetime(2027, 1, 1, 12, 0, tzinfo=UTC)
@@ -531,6 +535,42 @@ async def test_a_picture_with_words_written_into_it_does_not_leave(
     media_type: str, data: bytes, leaves: bool,
 ) -> None:
     assert await leaves_nothing_behind(media_type, Bytes(data), mask_coordinates) is leaves
+
+
+@pytest.mark.parametrize(("media_type", "start", "part", "end"), [
+    ("image/gif", b"GIF89a" + bytes(7) + b"\x21\xf9", b"\x01\x00", b"\x00\x3b"),
+    ("image/jpeg", b"\xff\xd8\xff\xda\x00\x02", b"\xff\x00", b"\xff\xd9"),
+    ("image/jpeg", b"\xff\xd8", b"\xff\xe0\x00\x02", b"\xff\xd9"),
+], ids=["gif blocks", "jpeg pixels", "jpeg parts"])
+async def test_a_picture_made_of_tiny_parts_holds_nobody_up(
+    media_type: str, start: bytes, part: bytes, end: bytes,
+) -> None:
+    data = start + part * ((PIECE_BYTES - len(start + end)) // len(part)) + end
+    picture = HeldBlob.checked(sha256(data).hexdigest(), data)
+    before = time.process_time()  # what it costs, and not how busy the machine is
+    assert await leaves_nothing_behind(media_type, picture, mask_coordinates)
+    assert time.process_time() - before < 0.5
+
+
+@pytest.mark.parametrize("title", [
+    f"{LAT:.4f}_{LNG:.4f}.png", f"{LAT:.4f}-{LNG:.4f}.png", f"{WHERE}.png",
+    f"碼頭 {LAT:.4f}_{LNG:.4f}", f"碼頭_{WHERE}", f"-{LAT:.4f}_-{LNG:.4f}"])
+async def test_neither_name_of_an_export_tells_where_it_is_from(
+    aiohttp_client: Any, title: str,
+) -> None:
+    small = Small()
+    filename, name = file_names(title, "/out/map.png")
+    small.named = {"filename": filename, "name": name, "attachment": True}
+    said = {}
+    for whose, caller in (("own", Caller(CallerKind.PERSON, person_id="alice")),
+                          ("client", _client())):
+        client = await aiohttp_client(small.door(caller))
+        async with client.get(f"/v1/files/blobs/{'0' * 64}", headers=AUTH) as response:
+            said[whose] = unquote(response.headers["Content-Disposition"])
+    for number in (f"{LAT:.4f}", f"{LNG:.4f}"):
+        assert number in said["own"]
+        assert number not in said["client"]
+    assert 'filename="file.png"' in said["client"]
 
 
 @pytest.mark.parametrize(("filename", "name", "told"), [

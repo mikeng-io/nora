@@ -61,7 +61,7 @@ _BLOB_HEADERS = {
 #: A download name that cannot break out of the header it is quoted in.
 _SAFE_FILENAME = re.compile(r"[A-Za-z0-9._-]{1,160}")
 _ENDING = re.compile(r"\.[A-Za-z][A-Za-z0-9]{0,7}\Z")
-#: What stands for the comma or the space between two numbers in a plain name.
+#: What stands for the comma or the space between two numbers in a file's name.
 _AS_SPACES = str.maketrans("_-", "  ")
 
 
@@ -102,13 +102,16 @@ class BlobPayload:
             raise ValueError("BlobPayload.name needs a filename beside it")
 
     def masked(self, mask: Mask) -> BlobPayload:
-        """The same, its name with each coordinate masked, also one whose signs a plain name lacks;
-        the plain name then says only what sort of file it is."""
+        """The same, both its names without a coordinate, also one written with `_` or `-` between
+        its numbers; the plain name then says only what sort of file it is."""
+        def told(said: str) -> str:
+            as_read = (kept := mask(said)).translate(_AS_SPACES)
+            return kept if (masked := mask(as_read)) == as_read else masked
+
         if self.filename is None:
             return self
-        name = None if self.name is None else mask(self.name)
-        as_read = {self.filename, self.filename.translate(_AS_SPACES)}
-        if name == self.name and all(mask(said) == said for said in as_read):
+        name = None if self.name is None else told(self.name)
+        if name == self.name and told(self.filename) == self.filename:
             return self
         ending = _ENDING.search(self.filename)
         return replace(self, filename="file" + (ending[0] if ending else ""), name=name)

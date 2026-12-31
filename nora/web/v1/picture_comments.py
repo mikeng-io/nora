@@ -18,38 +18,42 @@ class _Walk:
 
     def __init__(self, pieces: AsyncIterator[bytes]) -> None:
         self._pieces, self._held = pieces, b""
+        #: Where in what is held the walk stands: a step only moves it, as a copy at each step of
+        #: a picture made of tiny parts would take seconds.
+        self._at = 0
 
     async def _more(self) -> None:
         piece = await anext(self._pieces, None)
         if piece is None:
             raise _MalformedError
-        self._held += piece
+        self._held, self._at = self._held[self._at:] + piece, 0
 
     async def take(self, count: int) -> bytes:
-        while len(self._held) < count:
+        while len(self._held) - self._at < count:
             await self._more()
-        taken, self._held = self._held[:count], self._held[count:]
-        return taken
+        self._at += count
+        return self._held[self._at - count:self._at]
 
-    def back(self, taken: bytes) -> None:
-        self._held = taken + self._held
+    def back(self, count: int) -> None:
+        """Stand again before the last `count` bytes, of those taken last."""
+        self._at -= count
 
     async def number(self, size: int) -> int:
         return int.from_bytes(await self.take(size), "big")
 
     async def skip(self, count: int) -> None:
-        while len(self._held) < count:
-            count -= len(self._held)
-            self._held = b""
+        while (left := len(self._held) - self._at) < count:
+            count -= left
+            self._at = len(self._held)
             await self._more()
-        self._held = self._held[count:]
+        self._at += count
 
     async def past(self, mark: bytes) -> None:
         """Go to just after the next `mark`, one byte long."""
-        while (at := self._held.find(mark)) < 0:
-            self._held = b""
+        while (at := self._held.find(mark, self._at)) < 0:
+            self._at = len(self._held)
             await self._more()
-        self._held = self._held[at + 1:]
+        self._at = at + 1
 
 
 async def _in_png(walk: _Walk) -> bool:
@@ -114,7 +118,7 @@ async def _in_jpeg(walk: _Walk) -> bool:
             await walk.past(b"\xff")
             after = await walk.take(1)
             if after != b"\x00" and not b"\xd0" <= after <= b"\xd7":
-                walk.back(after)
+                walk.back(len(after))
                 break
 
 
