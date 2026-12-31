@@ -409,15 +409,7 @@ _NOT_TAKEN = (
     "reword it. You may try once more with the same words."
 )
 #: Who it would answer, or who would hear it, keeps it back for the rest of the turn.
-_MAY_NOT = {
-    NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE,
-    # One sentence whatever was hit: which words, or whose, would tell of what is kept back.
-    "egress_block": "Something in this message may not be told here: words of a plan or an unsent "
-                    "draft of yours, something from elsewhere, or a private number. Shortening or "
-                    "rewording it does not help. If all of it was said in this room, write it "
-                    "afresh from those messages. Otherwise leave out what is from elsewhere and "
-                    "ask your question without the reason.",
-}
+_MAY_NOT = {NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE}
 #: What kept a message back when no guard judged its words.
 _NOT_SENT = {
     "send_failed": _NOT_TAKEN,
@@ -439,7 +431,9 @@ def _text_result(status: str, outcome: str) -> dict:
         "status": status,
         "note": {
             HELD: "The message was held. Do not resend it.",
-            "refused": "A guard blocked the message. Do not repeat the same text.",
+            # The same words whatever was hit, so that a refusal tells nothing of it.
+            "refused": "A guard blocked the message. Answer only with shareable facts already "
+                       "stated in this room, or ask a neutral question without giving the reason.",
             "unavailable": "This pass cannot deliver a reply.",
         }[status],
     }

@@ -93,17 +93,17 @@ async def test_words_a_guard_stopped_are_still_said_to_be_the_reason(doctrine):
     assert answer["status"] == "refused" and "guard blocked" in answer["note"]
 
 
-async def test_what_may_not_be_told_is_refused_in_the_same_words_whatever_was_hit(doctrine):
+async def test_a_refusal_says_what_helps_in_the_same_words_whatever_was_hit(doctrine):
     async def refused(text: str) -> dict:
         return await _call(_tools(_deliverer(doctrine, _Answers())), "message_send", text=text)
 
-    number = await refused(f"Call {PHONE}")
+    instructions, number = await refused("CANARY-1"), await refused(f"Call {PHONE}")
     with act_event("pass-1", ActAuthority("unit")):
         remember_internal(KEPT, "claim:kept")
         kept = await refused(f"By the way: {KEPT}")
 
-    assert kept == number and kept["status"] == "refused"
-    assert "without the reason" in kept["note"]
+    assert instructions == number == kept
+    assert "without giving the reason" in kept["note"]
 
 
 class _ActsDown:
