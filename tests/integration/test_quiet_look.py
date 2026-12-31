@@ -65,13 +65,12 @@ async def world(clean_pg_url, tmp_path, monkeypatch) -> AsyncIterator[World]:
 
 
 class Looks(Echo):
-    """Says `said`, or nothing and ends in prose. `tool`: what it calls before that."""
+    """Says `said`, or sends nothing and ends in `prose`. `meanwhile` happens as it begins."""
 
-    def __init__(self, said: str | None = None, *, tool: str | None = None,
+    def __init__(self, said: str | None = None, *, prose: str = "I leave them to it.",
                  meanwhile: Callable[[], Any] | None = None, **kwargs: Any) -> None:
         super().__init__(**kwargs)
-        self.said, self.tool, self.meanwhile = said, tool, meanwhile
-        self.answers: list[Any] = []
+        self.said, self.prose, self.meanwhile = said, prose, meanwhile
         self.owed: list[bool] = []
 
     async def invoke(self, *, tools, guard, ctx, **kwargs):
@@ -88,7 +87,7 @@ class Looks(Echo):
         self.entered.set()
         if self.hold is not None:
             await self.hold.wait()
-        return "end_turn", "I leave them to it.", TagTrace(
+        return "end_turn", self.prose, TagTrace(
             tag_id=ctx.tag_id, conversation_id=ctx.message.conversation_id,
             messages=(), transcript=(), outcome=TOOL_DELIVERY_OUTCOME, created_at=0)
 
@@ -245,10 +244,10 @@ async def test_a_look_that_waits_ends_when_the_switch_or_the_permission_goes(wor
 
 
 async def test_no_look_when_nora_was_called_in_the_spell(world):
-    model = Looks()  # She leaves the call unanswered, so no words of hers end the spell.
+    model = Looks(prose="")
     room = _live(world, model)
     await room.say("nora what is new?")
-    assert model.invocations == 1
+    assert (model.invocations, room.nora.sink.sent) == (1, []), "she left it unanswered"
     await room.say("never mind")
     (look,) = await room.goes_quiet()
     assert look["result"]["admission"] == "no_quiet_spell" and model.invocations == 1

@@ -24,8 +24,8 @@ async def quiet_spell(
     m, w = MESSAGES.c, BRIDGE_WORK.c
     async with engine.connect() as conn:
         rows = (await conn.execute(sa.select(
-            m.id, m.ts, m.body, m.is_nora, (m.hidden_at.is_(None) & graph_visible(MESSAGES)).label(
-                "shown")).where(m.platform == platform, m.conversation_id == conversation_id)
+            m.id, m.ts, m.body,
+            (m.hidden_at.is_(None) & graph_visible(MESSAGES)).label("shown")).where(m.platform == platform, m.conversation_id == conversation_id)
             .order_by(m.id.desc()).limit(_LINES))).all()
         if not rows or rows[0].id != row_id or not rows[0].shown:
             return None
@@ -34,8 +34,6 @@ async def quiet_spell(
             if spell[-1].ts - row.ts >= gap_ms:
                 break
             spell.append(row)
-        if any(row.is_nora for row in spell):
-            return None
         looked = set(await conn.scalars(sa.select(w.payload["message_row_id"].as_integer()).where(
             w.platform == platform, w.account_key == account_key,
             w.conversation_id == conversation_id, w.kind == "turn",
