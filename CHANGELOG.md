@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.122](https://github.com/mikeng-io/nora/compare/v8.0.121...v8.0.122) (2026-12-31)
+
+
+### Features
+
+* **api:** open Nora's API to MCP clients with views that may leave her ([1c18dd4](https://github.com/mikeng-io/nora/commit/1c18dd420454f57ae5d2fdad7479fb078f8ec4b0))
+
+
+### Bug Fixes
+
+* **api:** neither name of a file sent to an MCP client holds a coordinate ([8e11624](https://github.com/mikeng-io/nora/commit/8e116246c10187900273b64cab216a7280005197))
+* **api:** no page, name or picture tells an MCP client of what is withheld ([03b9fb5](https://github.com/mikeng-io/nora/commit/03b9fb5b41f5e8a2485f4e95768d693dcf2b1328))
+
 ## [8.0.121](https://github.com/mikeng-io/nora/compare/v8.0.120...v8.0.121) (2026-12-31)
 
 
