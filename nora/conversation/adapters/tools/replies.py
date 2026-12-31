@@ -431,7 +431,9 @@ def _text_result(status: str, outcome: str) -> dict:
         "status": status,
         "note": {
             HELD: "The message was held. Do not resend it.",
-            "refused": "A guard blocked the message. Do not repeat the same text.",
+            # The same words whatever was hit, so that a refusal tells nothing of it.
+            "refused": "A guard blocked the message. Answer only with shareable facts already "
+                       "stated in this room, or ask a neutral question without giving the reason.",
             "unavailable": "This pass cannot deliver a reply.",
         }[status],
     }
