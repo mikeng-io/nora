@@ -26,6 +26,7 @@ from nora.infra.sql.health_history import SqlHealthHistory
 from nora.infra.sql.setup_reads import SqlSetupReads
 from nora.music.wire import person_names
 from nora.people import looks_after_primary, read_by_management
+from tests.process_logins import own_logins
 from tests.web.test_management_reach_api import World, _h, _seeded
 
 OPERATIONS = "/v1/management/operations"
@@ -67,9 +68,21 @@ class Door:
 async def door(
     clean_pg_url: str, aiohttp_client: Any, tmp_path: Path, example_config: Any,
 ) -> AsyncIterator[Door]:
+    with own_logins(clean_pg_url) as logins:
+        engine, its_own = create_sql_engine(clean_pg_url), create_sql_engine(logins["door"])
+        try:
+            yield await _open(engine, SqlFeatures(its_own), aiohttp_client, tmp_path,
+                              example_config)
+        finally:
+            for one in (its_own, engine):
+                await one.dispose()
+
+
+async def _open(
+    engine: Any, features: SqlFeatures, aiohttp_client: Any, tmp_path: Path, example_config: Any,
+) -> Door:
     world: World = await _seeded(tmp_path)
-    engine = create_sql_engine(clean_pg_url)
-    features, made = SqlFeatures(engine), Door(None, engine)
+    made = Door(None, engine)
 
     async def _missing(_caller: Any) -> MissingProof | None:
         return None if made.fresh["is"] else MissingProof(
@@ -88,10 +101,7 @@ async def door(
     made.client = await aiohttp_client(build_public_door(
         routes=routes, metrics=world.metrics, bindings=world.bindings, sessions=world.sessions,
         operations=operations))
-    try:
-        yield made
-    finally:
-        await engine.dispose()
+    return made
 
 
 async def test_the_gallery_is_off_until_it_is_switched_on_and_then_everybody_is_told(
