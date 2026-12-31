@@ -195,7 +195,8 @@ async def test_whereis_forces_a_live_refresh_before_reading(persons, store):
 
 
 @pytest.mark.parametrize(("age_ms", "driving", "asks"), [
-    (2 * 60_000, False, False), (4 * 60_000, False, True), (2 * 60_000, True, True)])
+    (2 * 60_000, False, False), (4 * 60_000, False, True), (2 * 60_000, True, True),
+    (2 * 60_000, None, True)])
 async def test_the_phone_is_asked_unless_somebody_still_was_seen_minutes_ago(
     persons, store, age_ms, driving, asks):
     """An unanswered ping costs the whole wait, so a fix this young answers by itself."""

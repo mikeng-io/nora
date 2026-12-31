@@ -83,7 +83,7 @@ _SPEED_FLOOR_KMH = 3.0
 # known position.
 STALE_AFTER_MS = 45 * 60_000
 
-# A phone that does not answer a ping costs the whole wait. Somebody who is not driving is still
+# A phone that does not answer a ping costs the whole wait. Somebody known not to drive is still
 # about where a fix this young says, and the answer gives its age.
 _FRESH_MS = 3 * 60_000
 _TZ = ZoneInfo("Asia/Hong_Kong")
@@ -96,7 +96,7 @@ def recorded_iso(ts_ms: int) -> str:
 
 def _fresh(fix: PresenceFix | None, now: int) -> bool:
     """Whether a stored fix answers without asking the phone."""
-    return fix is not None and not fix.is_driving and 0 <= now - fix.ts <= _FRESH_MS
+    return fix is not None and fix.is_driving is False and 0 <= now - fix.ts <= _FRESH_MS
 
 
 def movement_view(
@@ -323,7 +323,7 @@ class Whereis:
         refreshed = False
         if self._refresher is not None and not _fresh(fix, now):
             refreshed = await self._refresher.refresh(person_id=ref.person_id)
-            fix = await self._latest(ref, now) or fix
+            fix = await self._latest(ref, now)
         if fix is None:
             return self._unlocated(ref)
         note_whereabouts(ref.person_id)
