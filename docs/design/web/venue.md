@@ -2,7 +2,7 @@
 class: design
 subject: the venue, singing together in the portal, aligned by song position
 owns:
-  - venue: "a place of the portal where people sing or listen together over audio Nora's own connections carry"
+  - venue: "a part of the portal where people sing or listen together over audio Nora's own connections carry"
   - song position tag: "the position in the backing track stamped on each frame of a singer's voice, by which listeners place it instead of by arrival time"
 area: web
 links:
@@ -12,7 +12,7 @@ links:
 
 # The venue
 
-The venue is a place of the [portal](README.md) for karaoke and concerts.
+The venue is a part of the [portal](README.md) for karaoke and concerts.
 Nora owns the audio path here, which is why two problems that Discord's voice
 cannot solve become solvable.
 

@@ -303,7 +303,7 @@
 | PersonRef | the typed reference to a resolved identity that code passes instead of a raw platform id |  | [engineering/code-standards.md](engineering/code-standards.md) |
 | Petal Rule | petal means Nora and nothing else |  | [design/appearance/colour.md](design/appearance/colour.md) |
 | pick | a person's own explicit choice among an offer's options, recorded as their item |  | [design/web/cards.md](design/web/cards.md) |
-| picture place | a place of the desk that is a picture of what was read and fills the window: the map, the graph, the World and a call |  | [design/appearance/motion.md](design/appearance/motion.md) |
+| picture place | a place of the desk that is a picture and fills the window: the map, the graph, the World and a call |  | [design/appearance/motion.md](design/appearance/motion.md) |
 | place resolution |  |  | [design/location/README.md](design/location/README.md) |
 | placement | the class of a prompt statement, by what makes it true: law, seed, practice, capability or situation |  | [design/agent/doctrine.md](design/agent/doctrine.md) |
 | platform account | one provider-side registration with one or more typed identifiers, held by one identity |  | [design/identity/identity.md](design/identity/identity.md) |
@@ -473,7 +473,7 @@
 | unmapped sender | an account no identity holds, reported as a count and never an id, so its item stays unresolved with no person behind it |  | [design/identity/identity.md](design/identity/identity.md) |
 | urgent | a stimulus that needs a quicker look, decided by code from its structure, with one retained word cue: the wake evaluator considers its unit within a short quiet period, under the same brakes |  | [design/cognition/observation.md](design/cognition/observation.md) |
 | usage record | what one model call used: whose model, which one and how many tokens, held with the call's entry in the audit log, without a word of it |  | [design/obs/audit-log.md](design/obs/audit-log.md) |
-| venue | a place of the portal where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
+| venue | a part of the portal where people sing or listen together over audio Nora's own connections carry |  | [design/web/venue.md](design/web/venue.md) |
 | video desk | the spend gate that allows one clip per turn and a durable daily allowance per room before any provider call |  | [design/media/generation.md](design/media/generation.md) |
 | voice is a surface of its bound room |  |  | [design/voice/README.md](design/voice/README.md) |
 | wake gate |  |  | [design/voice/README.md](design/voice/README.md) |

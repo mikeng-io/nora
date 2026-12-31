@@ -2,7 +2,7 @@
 class: design
 subject: motion, how the desk confirms and its one thread lives, and how the stage lives
 owns:
-  - picture place: "a place of the desk that is a picture of what was read and fills the window: the map, the graph, the World and a call"
+  - picture place: "a place of the desk that is a picture and fills the window: the map, the graph, the World and a call"
   - scroll is the timeline: "each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page"
 area: appearance
 links:
