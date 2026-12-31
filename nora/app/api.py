@@ -16,20 +16,17 @@ from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
 from nora.app.composition_recognition import recognition_erasers
-from nora.app.connection_operations import connection_operations_route
-from nora.app.connections_api import Connections, manages_credentials
-from nora.app.feature_api import feature_operations_route
+from nora.app.connections_api import Connections
 from nora.app.herself_api import Herself, herself_routes
 from nora.app.installation_api import InstallationItem
-from nora.app.management_routes import management_routes, who_connects
+from nora.app.instance_operations import instance_operations
+from nora.app.management_routes import management_routes
 from nora.app.operator_door import OperatorParts, operator_operations, operator_routes
 from nora.app.own_credential_api import own_credentials_route
-from nora.app.prices_api import DoorPrices, price_operations_route
+from nora.app.prices_api import DoorPrices
 from nora.app.queues_api import queues_route
-from nora.app.relink_api import relink_operations_route
-from nora.app.set_up_steps_api import SetUpSteps, may_do, step_operations_route
-from nora.app.settings_api import DoorSettings, manages_settings
-from nora.app.settings_operations_api import setting_operations_route
+from nora.app.set_up_steps_api import SetUpSteps
+from nora.app.settings_api import DoorSettings
 from nora.app.setup_api import Setup
 from nora.app.status_api import RecordedHealth
 from nora.app.usage_api import UsageReads
@@ -140,14 +137,12 @@ from nora.people import (
     identify_operator,
     identify_person_token,
     links_route,
-    looks_after_primary,
     management_operations_route,
     named_viewable_rooms,
     one_question,
     proof_steps,
     proofs_route,
     provider_sign_in_steps,
-    read_by_management,
     register_issuer_hand_offs,
     resource_metadata,
     set_up_steps,
@@ -171,7 +166,7 @@ from nora.web.v1 import (
     build_service_door,
 )
 from nora.web.v1.changes import Clock
-from nora.web.v1.operations import FreshProofCheck, opened_to_mcp
+from nora.web.v1.operations import opened_to_mcp
 from nora.web.v1.services import Services
 
 log = logging.getLogger("nora.app.api")
@@ -566,43 +561,6 @@ def _member_graph_routes(
     return routes
 
 
-def _instance_operations(
-    relinks: SqlRelinks | None, features: SqlFeatures | None, settings: DoorSettings | None,
-    prices: DoorPrices | None, connections: Connections | None, steps: SetUpSteps | None,
-    topology: TopologySource, authority: AuthorityService, fresh_proof: FreshProofCheck,
-) -> list[OperationRoute]:
-    """What only whoever looks after the primary unit, or manages settings or credentials, may."""
-    theirs = functools.partial(read_by_management, topology=topology, authority=authority,
-                               manages=looks_after_primary)
-    of_settings = functools.partial(read_by_management, topology=topology, authority=authority,
-                                    manages=manages_settings)
-    of_credentials = functools.partial(read_by_management, topology=topology, authority=authority,
-                                       manages=manages_credentials)
-    routes = []
-    if relinks is not None:
-        routes.append(relink_operations_route(
-            relinks, fresh_proof=fresh_proof, by_management=of_credentials))
-    if features is not None:
-        routes.append(feature_operations_route(
-            features, fresh_proof=fresh_proof, by_management=theirs))
-    if connections is not None:
-        routes.append(connection_operations_route(
-            connections, who=who_connects(topology, authority), fresh_proof=fresh_proof))
-    if settings is not None:
-        routes.append(setting_operations_route(
-            settings.requests, at_host=settings.at_host, fresh_proof=fresh_proof,
-            by_management=of_settings))
-    if prices is not None:
-        routes.append(price_operations_route(
-            prices, fresh_proof=fresh_proof, by_management=of_settings))
-    if steps is not None:
-        routes.append(step_operations_route(
-            steps.record, fresh_proof=fresh_proof, by_management=lambda step: functools.partial(
-                read_by_management, topology=topology, authority=authority,
-                manages=may_do(step))))
-    return routes
-
-
 def public_operations(
     *,
     documents: DocumentStore | None = None, document_readers: DocumentReaders | None = None,
@@ -657,7 +615,7 @@ def public_operations(
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))
         if topology is not None and authority is not None:
-            routes += _instance_operations(
+            routes += instance_operations(
                 relinks, features, settings, prices, connections, steps, topology, authority,
                 fresh)
     elif notifications is not None:

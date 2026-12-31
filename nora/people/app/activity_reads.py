@@ -110,17 +110,22 @@ class ActivityReads:
         async def read(names: Mapping[str, str | None], at: datetime) -> _Told:
             told = await self._recorded.page_timeline(
                 unit, viewer, {one: one for one in names}, at, since, until)
-            if told["status"] == "unavailable":
+            coverage = told.get("coverage", ())
+            watched = [(part["person"], part["source"]) for part in coverage
+                       if part["coverage"] == "covered"]
+            # Its status is of everybody together; whoever was watched is told of all the same.
+            if told["status"] == "unavailable" and not watched:
                 raise _UnreadError
-            held: dict[tuple[str, str], list[ShownActivity]] = {}
+            held: dict[tuple[str, str], list[ShownActivity]] = {
+                one: [] for one in watched if kind is None}
             for entry in told["timeline"]:
                 shown = self._entry(entry)
                 if kind in (None, shown.kind):
                     held.setdefault((entry["person"], entry["source"]), []).append(shown)
             return ([PersonActivity(one, names[one], source, tuple(done))
                      for (one, source), done in held.items()],
-                    all(part["coverage"] == "covered" for part in told["coverage"])
-                    and {part["person"] for part in told["coverage"]} == names.keys())
+                    len(watched) == len(coverage)
+                    and {part["person"] for part in coverage} == names.keys())
 
         return await self._answer(viewer, unit, person, read)
 

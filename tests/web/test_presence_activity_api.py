@@ -179,7 +179,8 @@ async def test_the_past_is_told_with_what_is_known_of_each_end(world: World) -> 
         "coverage": [{"person": who, "source": "steam", "coverage": "covered"}
                      for who in ("alice", "bob")]}
     page = await world.page(PATH + WINDOW)
-    [item] = page["items"]
+    idle, item = page["items"]
+    assert (idle["person"]["id"], idle["activities"]) == ("alice", [])
     assert (page["complete"], item["availability"], item["observed_at"]) == (True, None, None)
     playing, milestone = item["activities"]
     assert (playing["kind"], playing["until"], playing["coverage"], playing["end_confirmed"]) == (
@@ -193,6 +194,28 @@ async def test_the_past_is_told_with_what_is_known_of_each_end(world: World) -> 
     # A day that isn't over is told until now.
     await world.page(f"{PATH}&since={SINCE}&until=2027-01-02T00:00:00Z")
     assert world.recorded.asked[-1][-1] == NOW
+
+
+async def test_a_quiet_window_leaves_out_only_whom_nobody_could_watch(world: World) -> None:
+    def told(alice: str, bob: str) -> dict[str, Any]:
+        return {"status": "unavailable", "timeline": [], "coverage": [
+            {"person": who, "source": "steam", "coverage": state}
+            for who, state in (("alice", alice), ("bob", bob))]}
+
+    answers = []
+    for why in ("not_linked", "unavailable", "partial"):
+        world.recorded.told = told("covered", why)
+        answers.append(await world.page(PATH + WINDOW))
+        world.recorded.told = told(why, why)
+        assert (await world.get(PATH + WINDOW))[0] == 503
+    assert all(one == answers[0] for one in answers)
+    [idle] = answers[0]["items"]
+    assert (idle["person"]["id"], idle["activities"], answers[0]["complete"]) == (
+        "alice", [], False)
+    world.recorded.told = told("covered", "covered") | {"status": "nothing_found"}
+    both = await world.page(PATH + WINDOW)
+    assert (len(both["items"]), both["complete"]) == (2, True)
+    assert (await world.page(f"{PATH}&kind=playing{WINDOW}"))["items"] == []  # as it is of now
 
 
 @pytest.mark.parametrize("asked", [

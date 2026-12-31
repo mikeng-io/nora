@@ -81,8 +81,10 @@ _DESCRIPTION = (
     "`person` keeps one person and `kind` one kind of activity. It is told to whoever is in the "
     "unit, as far as each person lets it be seen; somebody outside it and nobody at all answer the "
     "same, as nothing found. Who hides it, who has no account linked and whom nobody could ask "
-    "are not told apart: each is left out, and `complete` is false. Where nothing could be told of "
-    "anybody asked about it is `unavailable`, which never means that they did nothing.")
+    "are not told apart: each is left out, and `complete` is false. That is counted for each "
+    "platform: somebody told of from one and not from another leaves it false too. An item without "
+    "`activities` is of somebody who was watched there and did nothing. Where nothing could be "
+    "told of anybody asked about it is `unavailable`, which never means that they did nothing.")
 
 
 def _entry(shown: ShownActivity) -> ActivityEntry:

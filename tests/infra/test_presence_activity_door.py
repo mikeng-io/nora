@@ -146,6 +146,25 @@ async def test_an_outage_and_what_somebody_hides_are_never_told_as_nothing(page:
     assert (await page.ask("a", "north&person=a" + late))[0] == 503
 
 
+@pytest.mark.parametrize("why", ["unlinked", "hidden"])
+async def test_a_quiet_window_tells_of_whoever_was_watched(page: Page, why: str) -> None:
+    for second in range(1, 482, 60):
+        await page.world.feed(*(observation(person, second, source="steam") for person in "ac"))
+        if why == "hidden":
+            await page.world.feed(
+                observation("b", second, visibility="private_hidden", source="steam"))
+    if why == "unlinked":
+        del page.bindings.accounts["steam-b"]
+        del page.bindings.owners[Identifier("steam", "steam_id", "b")]
+    quiet = window(60, 480)
+    status, body = await page.ask("a", "north" + quiet)
+    assert (status, body["outcome"]) == (200, "ok"), body
+    assert body["payload"]["complete"] is False
+    assert [(item["person"]["id"], item["activities"]) for item in body["payload"]["items"]] == [
+        ("a", []), ("c", [])]
+    assert (await page.ask("a", "north&person=b" + quiet))[0] == 503  # nobody asked about at all
+
+
 async def test_whoever_leaves_the_unit_is_told_nothing_more_of_it(page: Page) -> None:
     await _played(page)
     assert "b" in await page.people("a", "north")
