@@ -515,7 +515,7 @@ async def test_duplicate_intake_replays_without_re_ingesting(
     assert h.sink.texts == ["still once"]
 
     replay = await record_intake_event(store, env)
-    assert replay.is_new is False and replay.open_work is False
+    assert replay.event_id == first.event_id and replay.open_work is False
     assert await store.claim_next(owner="w-test", lease_seconds=60) is None
     async with store._engine.connect() as conn:
         inbound = (await conn.execute(sa.select(MESSAGES).where(

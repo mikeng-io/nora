@@ -152,8 +152,8 @@ class SqlBridgeStore:
             BRIDGE_EVENT.c.id == (ref or event_id)))).scalar_one_or_none()
         if held is not None and held != source_digest:
             raise EventSourceConflictError(ref or event_id)
-        if ref is not None or held is not None:
-            return ref or event_id, False
+        if ref is not None:
+            return ref, False
         stmt = pg_insert(BRIDGE_EVENT).values(
             id=event_id, platform=platform, account_key=account_key,
             source_key=source_key, source_digest=source_digest, kind=kind,
@@ -162,23 +162,22 @@ class SqlBridgeStore:
             received_ms=received_ms, queued_ms=queued_ms,
             time_quality=time_quality, payload=payload,
             admission_rev=admission_rev,
-        ).on_conflict_do_nothing().returning(BRIDGE_EVENT.c.id)
-        inserted = (await conn.execute(stmt)).scalar_one_or_none()
-        if inserted is not None:
-            return inserted, True
-        existing = (await conn.execute(
+        ).on_conflict_do_nothing(
+            constraint="uq_bridge_event_source")
+        await conn.execute(stmt)
+        row = await conn.execute(
             sa.select(BRIDGE_EVENT.c.id).where(
                 BRIDGE_EVENT.c.platform == platform,
                 BRIDGE_EVENT.c.account_key == account_key,
-                BRIDGE_EVENT.c.source_digest == source_digest))).scalar_one_or_none()
-        if existing is None:
-            raise EventSourceConflictError(event_id)
+                BRIDGE_EVENT.c.source_digest == source_digest))
+        existing = row.scalar_one()
         if existing != event_id:
             # A different alias of the same canonical source (key rotation) —
             # map the new alias to the original id.
             await conn.execute(pg_insert(BRIDGE_EVENT_ALIAS).values(
                 event_id=event_id, event_ref=existing).on_conflict_do_nothing())
-        return existing, False
+            return existing, False
+        return existing, True
 
     @staticmethod
     async def _event_ref(conn: AsyncConnection, alias: str) -> str | None:
