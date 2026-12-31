@@ -61,17 +61,16 @@ WORDS: Mapping[str, Mapping[Language, Words]] = MappingProxyType({
         Words("第二個模型", "她學到的事由它核對過才會留下。不可以是她用來反思的模型。"),
         Words("第二个模型", "她学到的事由它核对过才会留下。不能是她用来反思的模型。")),
     "model_routes.judge.provider": _said(
-        Words("Judge's provider", "Where the model that judges her work runs. "
+        Words("Judge's provider", "Where the judge runs. "
               "Another one than her main model's counts once the model is named too."),
-        Words("評判模型的供應商", "評判她工作的模型在哪裏運行。"
+        Words("評判模型的供應商", "評判模型在哪裏運行。"
               "若與主要模型的供應商不同，填寫模型後才生效。"),
-        Words("评判模型的供应商", "评判她工作的模型在哪里运行。"
+        Words("评判模型的供应商", "评判模型在哪里运行。"
               "如果与主要模型的供应商不同，填写模型后才生效。")),
     "model_routes.judge.model": _said(
-        Words("Judge", "The model that judges her work. "
-              "It also checks what she learns where no second model is named."),
-        Words("評判模型", "評判她工作的模型。沒有填寫第二個模型時，也由它核對她學到的事。"),
-        Words("评判模型", "评判她工作的模型。没有填写第二个模型时，也由它核对她学到的事。")),
+        Words("Judge", "The model that checks what she learns where no second model is named."),
+        Words("評判模型", "沒有填寫第二個模型時，由它核對她學到的事。"),
+        Words("评判模型", "没有填写第二个模型时，由它核对她学到的事。")),
     "model_routes.dreamer.provider": _said(
         Words("Reflection's provider", "Where the model she reflects with runs. "
               "Another one than her main model's counts once the model is named too."),
@@ -85,17 +84,18 @@ WORDS: Mapping[str, Mapping[Language, Words]] = MappingProxyType({
         Words("反思", "回看說過的話並留下重要事情的模型。沒有填寫時使用主要模型。"),
         Words("反思", "回看说过的话并留下重要事情的模型。没有填写时使用主要模型。")),
     "model_routes.vision.provider": _said(
-        Words("Provider for pictures and sound", "Where pictures, sound and videos are sent. "
+        Words("Provider for pictures and sound", "Where pictures are sent to be looked at, "
+              "and sound and videos where she takes those. "
               "Another one than her main model's counts once the model is named too."),
-        Words("圖片和聲音的供應商", "圖片、聲音和影片會送到哪裏。"
+        Words("圖片和聲音的供應商", "圖片會送到哪裏處理；已開啟的聲音和影片也一樣。"
               "若與主要模型的供應商不同，填寫模型後才生效。"),
-        Words("图片和声音的供应商", "图片、声音和视频会送到哪里。"
+        Words("图片和声音的供应商", "图片会送到哪里处理；已开启的声音和视频也一样。"
               "如果与主要模型的供应商不同，填写模型后才生效。")),
     "model_routes.vision.model": _said(
-        Words("Pictures and sound", "One model for pictures, sound and videos. "
-              "It takes the place of the one for each."),
-        Words("圖片和聲音", "用同一個模型處理圖片、聲音和影片，取代各自的模型。"),
-        Words("图片和声音", "用同一个模型处理图片、声音和视频，取代各自的模型。")),
+        Words("Pictures and sound", "One model for pictures, and for sound and videos where she "
+              "takes those. It takes the place of the one for each."),
+        Words("圖片和聲音", "用同一個模型處理圖片，以及已開啟的聲音和影片，取代各自的模型。"),
+        Words("图片和声音", "用同一个模型处理图片，以及已开启的声音和视频，取代各自的模型。")),
     "media.describe.image.model": _said(
         Words("Looking at pictures", "The model that describes a picture to her."),
         Words("看圖片", "向她描述圖片的模型。"),

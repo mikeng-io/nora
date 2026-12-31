@@ -109,6 +109,11 @@ def with_judge(routes: dict[str, ModelRoute]) -> dict[str, ModelRoute]:
     return {**routes, "lesson_check": ModelRoute(provider=provider, model=model)}
 
 
+def same_model(one: str, other: str) -> bool:
+    """Whether two names are of one model: a provider of many puts the maker's before it."""
+    return one.rpartition("/")[2] == other.rpartition("/")[2]
+
+
 def provider_for(cfg: Any, purpose: str) -> ProviderConfig | None:
     """Return the declared ProviderConfig for `purpose`, or None when using legacy [llm]."""
     route = cfg.model_routes.get(purpose, ModelRoute())

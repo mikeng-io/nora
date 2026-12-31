@@ -588,6 +588,29 @@ async def test_where_the_file_holds_them_they_are_read_and_nothing_is_changed(
     await door.engine.dispose()
 
 
+async def test_a_route_that_is_still_in_the_file_is_told_as_the_hosts_until_it_is_stored(door):
+    name = "model_routes.dreamer.model"
+    async with door.engine.begin() as conn:
+        await conn.execute(sa.delete(SETTING).where(SETTING.c.name == name))
+    data = tomllib.loads(door.path.read_text("utf-8"))
+    data["model_routes"]["dreamer"] = {"model": "filed/dreams"}
+    door.path.write_text(tomlkit.dumps(data), "utf-8")
+    cfg = await asyncio.to_thread(load, door.path, require_secrets=False)
+
+    async def told() -> tuple[Any, ...]:
+        reads = DoorSettings(cfg, SqlSettingReads(door.engine), SqlSettingRequests(door.engine),
+                             person_names(door.world.bindings.person))
+        items = {item.id: item for item in (await reads.settings()).items}
+        assert not items["model_routes.dreamer.provider"].at_host
+        return items[name].value, items[name].at_host, items[name].standard
+
+    assert await told() == ("filed/dreams", True, False)
+    said = await door.ask("unitadmin", name, value="other/dreams", seen=None)
+    assert (said["outcome"], said["payload"]["reason"]) == ("rejected", "in_file")
+    await import_settings(door.engine, door.path, operation_id="brought-in", actor=None)
+    assert await told() == ("filed/dreams", False, False)
+
+
 async def test_the_door_as_it_is_built_opens_to_manage_settings_and_to_nothing_else(
     door, aiohttp_client, tmp_path,
 ):

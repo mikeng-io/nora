@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 
-from nora.app.composition_lesson_check import build_graph_lesson_check
+from nora.app.composition_lesson_check import build_graph_lesson_check, independent_judge_model
 from nora.app.startup import StartupError
 from nora.config import ConfigError, ModelRoute, load
 from nora.doctrine.loader import DoctrineStore
@@ -48,6 +48,20 @@ def test_graph_wake_refuses_the_same_resolved_model_with_legacy_lessons_on_or_of
     })
     checker = build_graph_lesson_check(configured, doctrine, instructions, client, metrics)
     assert checker is not None and checker.model == "configured-check"
+
+
+@pytest.mark.parametrize(("check", "dreams", "one"), [
+    ("openai/gpt-x", "gpt-x", True), ("gpt-x", "openai/gpt-x", True), ("a/gpt-x", "b/gpt-x", True),
+    ("openai/gpt-x", "openai/gpt-y", False), ("gpt-x", "gpt-x-mini", False),
+])
+def test_one_model_under_two_providers_does_not_check_itself(example_config, check, dreams, one):
+    cfg = example_config.model_copy(update={"model_routes": {
+        "lesson_check": ModelRoute(model=check), "dreamer": ModelRoute(model=dreams)}})
+    if one:
+        with pytest.raises(StartupError, match="requires an independent model"):
+            independent_judge_model(cfg)
+    else:
+        assert independent_judge_model(cfg) == check
 
 
 def test_config_loads_judge_model_and_refuses_the_retired_key(example_config_path, tmp_path):

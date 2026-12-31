@@ -32,7 +32,7 @@ from nora.config.common import (
     settings_unread,
 )
 from nora.config.models import BEDROCK, REASONING_EFFORTS, SETTABLE_ROUTES, ProviderConfig
-from nora.config.provider_catalog import CATALOG
+from nora.config.provider_catalog import offered
 from nora.config.root import Config
 from nora.config.runtime import StoreConfig as _StoreConfig
 from nora.config.settings_words import WORDS, Language, Words
@@ -117,6 +117,9 @@ class Setting:
     readers: tuple[Reader, ...] = ()
     #: The key of the file, or the other setting, that does its work while it is empty.
     falls_to: str = ""
+    #: Whether hosts had it in their file before it was declared. What the file says then holds
+    #: until a value is stored, or they would not start after an update that nobody looked at.
+    adopted: bool = False
 
     @property
     def words(self) -> Mapping[Language, Words]:
@@ -229,17 +232,19 @@ _DECLARED = (
     Setting("llm.reasoning_effort", "reasoning-effort", "agent", "thinks",
             one_of=lambda: REASONING_EFFORTS, more="costs"),
     Setting("model_routes.lesson_check.provider", "second-model-provider", "cognition", "thinks",
-            falls_to="model_routes.judge.provider"),
+            falls_to="model_routes.judge.provider", adopted=True),
     Setting("model_routes.lesson_check.model", "second-model", "cognition", "thinks", more="costs",
-            falls_to="model_routes.judge.model"),
-    Setting("model_routes.judge.provider", "judge-provider", "cognition", "thinks"),
+            falls_to="model_routes.judge.model", adopted=True),
+    Setting("model_routes.judge.provider", "judge-provider", "cognition", "thinks", adopted=True),
     Setting("model_routes.judge.model", "judge-model", "cognition", "thinks", more="costs",
-            falls_to="judge.model"),
-    Setting("model_routes.dreamer.provider", "reflection-provider", "cognition", "thinks"),
+            falls_to="judge.model", adopted=True),
+    Setting("model_routes.dreamer.provider", "reflection-provider", "cognition", "thinks",
+            adopted=True),
     Setting("model_routes.dreamer.model", "reflection-model", "cognition", "thinks", more="costs",
-            falls_to="dreamer.model"),
-    Setting("model_routes.vision.provider", "media-provider", "media", "thinks"),
-    Setting("model_routes.vision.model", "media-model", "media", "thinks", more="costs"),
+            falls_to="dreamer.model", adopted=True),
+    Setting("model_routes.vision.provider", "media-provider", "media", "thinks", adopted=True),
+    Setting("model_routes.vision.model", "media-model", "media", "thinks", more="costs",
+            adopted=True),
     Setting("media.describe.image.model", "picture-model", "media", "thinks", more="costs",
             falls_to="media.vision_model"),
     Setting("cognition.quiet_seconds", "quiet-before-reflection", "cognition", "thinks"),
@@ -311,18 +316,24 @@ def _merged(data: Mapping[str, Any], values: Mapping[str, Value | None]) -> dict
     return whole
 
 
+def still_in_file(data: Mapping[str, Any]) -> dict[str, Any]:
+    """What the file says of each setting that holds from there until it is stored."""
+    return {name: here for name, setting in SETTINGS.items()
+            if setting.adopted and (here := setting.in_file(data)) is not None}
+
+
 def _without_half_routes(
-    values: Mapping[str, Value | None], declared: object,
+    values: Mapping[str, Value | None], data: Mapping[str, Any], stored: Stored,
 ) -> dict[str, Value | None]:
-    """The values without the provider of each job that would go elsewhere and has no model yet."""
+    """The values without each stored provider of a job that would go elsewhere without a model."""
     # One is set after the other. A provider that nobody knows is left in, and refused.
-    whole = dict(values)
-    known = CATALOG.keys() | (declared.keys() if isinstance(declared, dict) else set())
+    whole, declared = dict(values), data.get("providers")
+    known = offered(data).keys() | (declared.keys() if isinstance(declared, dict) else set())
     main = whole.get("llm.provider") or ""
     for purpose in SETTABLE_ROUTES:  # the judge first, where the check of lessons goes without
         name = f"model_routes.{purpose}.provider"
         goes = (whole.get("model_routes.judge.provider") if purpose == "lesson_check" else "")
-        if (whole.get(name) in known and whole[name] != (goes or main)
+        if (name in stored and whole.get(name) in known and whole[name] != (goes or main)
                 and not whole.get(f"model_routes.{purpose}.model")):
             whole[name] = None
     return whole
@@ -348,13 +359,15 @@ def build(
     # Two values make a model: while one of them is missing she has none, not half of one.
     none = may_lack_model and stored is not None and lacks_model(data, held)
     context = {"base": base, _CONTEXT: unread, _NO_MODEL: none}
+    filed = {} if stored is None else still_in_file(data)
     while True:
-        whole = data if stored is None else _merged(data, _without_half_routes({
+        whole = data if stored is None else _merged(data, _without_half_routes({**filed, **{
             name: SETTINGS[name].shut if name in refused else value
-            for name, value in held.items()}, data.get("providers")) | (
-                {"llm.model": ""} if none else {}))
+            for name, value in held.items()}}, data, held) | ({"llm.model": ""} if none else {}))
         try:
-            return Built(Config.model_validate(whole, context=context), frozenset(refused))
+            built = Config.model_validate(whole, context=context)
+            built._still_in_file = filed
+            return Built(built, frozenset(refused))
         except ValidationError as exc:
             wrong = {".".join(map(str, error["loc"])) for error in exc.errors()}
             wrong &= held.keys() - refused
@@ -367,7 +380,8 @@ def in_two_places(data: Mapping[str, Any], stored: Stored) -> tuple[str, ...]:
     """The settings the file still gives another value than the one that holds without it."""
     return tuple(
         name for name, setting in SETTINGS.items()
-        if (here := setting.in_file(data)) is not None
+        if (name in stored or not setting.adopted)
+        and (here := setting.in_file(data)) is not None
         and not same(here, stored.get(name, setting.default)))
 
 
@@ -426,6 +440,9 @@ def read_config(path: Path, source: bytes | None, *, reads_settings: bool) -> Co
     if names := in_two_places(data, stored):
         raise ConfigError(two_places(names))
     built = build(data, base, stored, may_lack_model=new)
+    if filed := sorted(built.config.still_in_file.keys() - stored.keys()):
+        log.warning("config.toml still holds %s, which can be held in the database: the file's "
+                    "value holds until `nora settings import` stores it", ", ".join(filed))
     if not built.config.llm.model:
         log.warning("no model is set: she answers nobody until a provider and a model are")
     for name in sorted(built.refused):
@@ -507,6 +524,7 @@ __all__ = [
     "read_file",
     "same",
     "settings_unread",
+    "still_in_file",
     "two_places",
     "with_credentials",
 ]

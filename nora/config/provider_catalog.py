@@ -27,6 +27,24 @@ CATALOG: Mapping[str, ProviderConfig] = MappingProxyType({
 })
 
 
+def _bound(table: Mapping[str, Any]) -> Iterator[tuple[Any, str]]:
+    """Each variable of a key that the raw tables send to an address, with that address."""
+    for key in ("base_url", "url", "endpoint"):
+        if isinstance(address := table.get(key), str) and address:
+            yield table.get("api_key_env"), address.rstrip("/")
+    for below in table.values():
+        if isinstance(below, Mapping):
+            yield from _bound(below)
+
+
+def offered(data: Mapping[str, Any]) -> dict[str, ProviderConfig]:
+    """The catalogue without each provider whose key the file already sends somewhere else: who
+    may choose a provider could otherwise have the key of the host's own server sent to it."""
+    bound = tuple(_bound(data))
+    return {name: preset for name, preset in CATALOG.items() if all(
+        env != preset.api_key_env or address == preset.base_url for env, address in bound)}
+
+
 def _named(data: Mapping[str, Any]) -> Iterator[Any]:
     """The provider of each job in the raw tables."""
     def table(of: Any, key: str) -> Mapping[str, Any]:
@@ -38,9 +56,12 @@ def _named(data: Mapping[str, Any]) -> Iterator[Any]:
     return (job.get("provider") for job in jobs if isinstance(job, Mapping))
 
 
-def with_catalog(data: Mapping[str, Any]) -> dict[str, Any]:
-    """The raw tables with each provider of the catalogue that a job names. The others stay out:
-    an unused one is no part of a configuration, and asks for no key."""
+def with_catalog(
+    data: Mapping[str, Any], known: Mapping[str, ProviderConfig],
+) -> dict[str, Any]:
+    """The raw tables with each of the `known` providers that a job names. The others stay out:
+    an unused one is no part of a configuration, and asks for no key. One that the file has a
+    table for is the host's own choice, and is completed from the catalogue."""
     declared = data.get("providers", {})
     if not isinstance(declared, Mapping):  # the config model says what is wrong with it
         return dict(data)
@@ -51,6 +72,6 @@ def with_catalog(data: Mapping[str, Any]) -> dict[str, Any]:
         if isinstance(own, Mapping) and not {"base_url", "api", "region"} & own.keys():
             providers[name] = {**preset.model_dump(exclude_unset=True), **own}
     for name in _named(data):
-        if isinstance(name, str) and name in CATALOG and name not in providers:
-            providers[name] = CATALOG[name].model_dump(exclude_unset=True)
+        if isinstance(name, str) and name in known and name not in providers:
+            providers[name] = known[name].model_dump(exclude_unset=True)
     return {**data, "providers": providers} if providers else dict(data)

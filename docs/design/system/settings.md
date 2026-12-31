@@ -59,20 +59,21 @@ in the chat. Her site accounts belong to a sandbox the operator runs and looks a
 
 The **provider catalogue** (`nora/config/provider_catalog.py`) is the model providers a release knows by itself, each
 at its fixed address. A new instance chooses from it with nothing about models in the host's file. The file can say
-what else is sent to one, or add a provider of its own, and what it says of an address holds.
+what else is sent to one, or add a provider of its own, and what it says of an address holds. A provider whose key the file already sends to another address is not offered, so
+nobody who may choose a provider can have a key of the host's own server sent to it.
 
 | job | without a model of its own |
 |---|---|
 | **main model**: answers people | she answers nobody |
 | **second model**: checks what she learns | the judge does it |
-| **judge**: judges her work | the one the host's file names |
+| **judge**: checks it where there is no second model | the one the host's file names |
 | **reflection** | the main model |
-| **pictures, sound and video** | the model of each |
+| **pictures**, and sound and video where she takes those | the model of each |
 
 - **A job's provider and model are two settings, and count together.** One is set after the other, so a job stays where
   it is while it has another provider than the main model's and no model there.
 - **A provider that no job uses is no part of the configuration.** It can be given a key, and none is asked for it.
-- **She never checks what she learns with the model she reflects with.** A change that would make them one is refused.
+- **She never checks what she learns with the model she reflects with.** A change that would make them one is refused. One model under two providers is one.
 
 ## A change
 
@@ -111,6 +112,7 @@ like files; nothing reads it by itself.
 - **Few facts at the host.** Whatever stands in a file there can be changed only by somebody with a shell, and
   those who look after a Nora often have none.
 - **No setting in both places.** A file that overrides the page, or a page that overrides the file, leaves
-  somebody changing the one that does not count.
+  somebody changing the one that does not count. What becomes a setting while hosts have it in their file goes on
+  from there, is said to be the host's, and is a setting once it was brought in: an update stops nobody.
 - **Types and not a document.** One stored document of settings cannot be checked, compared or attributed
   a value at a time.

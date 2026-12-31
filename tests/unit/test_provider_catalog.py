@@ -137,7 +137,93 @@ def test_a_route_in_the_file_is_a_second_place_only_where_it_says_something_else
     held = {f"{DREAMS}.provider": "openai", f"{DREAMS}.model": "dreams"}
     assert in_two_places(data, held) == ()
     assert in_two_places(data, {**held, f"{DREAMS}.model": "other"}) == (f"{DREAMS}.model",)
-    assert in_two_places(data, {}) == (f"{DREAMS}.provider", f"{DREAMS}.model")
+    assert in_two_places(data, {}) == ()
+
+
+FILED = {"dreamer": {"provider": "house", "model": "dreams"},
+         "lesson_check": {"provider": "house", "model": "second"},
+         "vision": {"provider": "house", "model": "media"}}
+
+
+@pytest.fixture
+def updated(new, monkeypatch) -> tuple[Path, dict[str, Any]]:
+    """A host whose settings are in the database, and whose file routes jobs as it could before
+    that was a setting: its path, and what is stored."""
+    data = read_file(new)
+    data["providers"] = {"house": {"base_url": "http://house.invalid/v1", "api_key_env": "HOUSE"}}
+    data["model_routes"] = FILED
+    new.write_text(tomlkit.dumps(data), "utf-8")
+    held = {"llm.provider": "house", "llm.model": "talker", "media.describe.image.model": "eyes"}
+    monkeypatch.setenv("HOUSE", "generated")
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://generated@db/generated")
+    monkeypatch.setattr("nora.infra.sql.settings.read_settings", lambda url: held)
+    return new, held
+
+
+def test_a_host_that_routes_jobs_in_its_file_starts_after_the_update_and_is_told(updated, caplog):
+    path, _ = updated
+    cfg = load(path, starting=True)
+    assert {name: route.model_dump() for name, route in cfg.model_routes.items()} == FILED
+    [told] = [one.getMessage() for one in caplog.records if "settings import" in one.getMessage()]
+    assert all(f"model_routes.{name}.{part}" in told for name in FILED for part in FILED[name])
+    assert "house" not in told and "dreams" not in told
+
+
+@pytest.mark.parametrize("name", [f"{name}.{part}" for name in FILED for part in FILED[name]])
+def test_once_a_route_is_stored_another_one_in_the_file_stops_the_start(updated, caplog, name):
+    path, held = updated
+    job, part = name.split(".")
+    held[f"model_routes.{name}"] = FILED[job][part]
+    assert load(path).model_routes[job].model_dump() == FILED[job]
+    assert f"model_routes.{name}" not in caplog.text
+    held[f"model_routes.{name}"] = "openai" if part == "provider" else "other"
+    with pytest.raises(ConfigError, match=f"model_routes.{name}: take each out of the file"):
+        load(path)
+
+
+def test_a_route_in_the_file_that_was_refused_before_still_is(updated):
+    path, held = updated
+    data = read_file(path)
+    data["model_routes"] = {"dreamer": {"provider": "house"}}
+    path.write_text(tomlkit.dumps(data), "utf-8")
+    assert load(path, require_secrets=False).model_routes["dreamer"].provider == "house"
+    held["llm.provider"] = "openai"
+    with pytest.raises(ConfigError, match="a changed provider requires an explicit model"):
+        load(path, require_secrets=False)
+
+
+@pytest.mark.parametrize("table", [
+    {"llm": {"base_url": "https://proxy.example/v1", "api_key_env": "OPENAI_API_KEY"}},
+    {"providers": {"proxy": {
+        "base_url": "https://proxy.example/v1", "api_key_env": "OPENAI_API_KEY"}}},
+    {"image_gen": {"openai": {
+        "base_url": "https://proxy.example/v1", "api_key_env": "OPENAI_API_KEY"}}},
+], ids=["main", "provider", "pictures"])
+def test_a_key_the_host_sends_elsewhere_cannot_be_steered_to_the_provider_of_its_name(new, table):
+    data = read_file(new)
+    for name, more in table.items():
+        data[name] = {**data.get(name, {}), **more}
+    rows = {**MAIN, "media.describe.image.model": "eyes"}
+
+    def built(**stored: str) -> Config:
+        return build(data, new.parent, {**rows, **stored}, may_lack_model=True).config
+
+    with pytest.raises(ConfigError, match="unknown default model provider"):
+        built()
+    for part in ({}, {f"{DREAMS}.model": "dreams"}):  # with its model and before it
+        with pytest.raises(ConfigError, match="unknown model route provider"):
+            built(**{"llm.provider": "gemini", f"{DREAMS}.provider": "openai", **part})
+    cfg = built(**{"llm.provider": "gemini"})
+    assert "openai" not in cfg.known_providers and "openrouter" in cfg.known_providers
+    assert "models.openai" not in {one.id for one in known_services(cfg)}
+
+
+def test_a_key_that_the_file_sends_to_the_same_address_stays_with_its_provider(new):
+    data = read_file(new)
+    data["image_gen"] = {"openai": {
+        "base_url": "https://api.openai.com/v1/", "api_key_env": "OPENAI_API_KEY"}}
+    cfg = build(data, new.parent, {**MAIN, "media.describe.image.model": "eyes"}).config
+    assert cfg.llm.provider == "openai" and "openai" in cfg.providers
 
 
 def test_the_lesson_check_is_held_apart_from_the_reflection_by_what_each_really_runs(new):
@@ -146,7 +232,9 @@ def test_the_lesson_check_is_held_apart_from_the_reflection_by_what_each_really_
     rows = {**MAIN, "media.describe.image.model": "eyes"}
     for more, holds in (({}, False), ({f"{CHECK}.model": "second"}, True),
                         ({f"{DREAMS}.model": "dreams"}, True),
-                        ({f"{CHECK}.model": "one", f"{DREAMS}.model": "one"}, False)):
+                        ({f"{CHECK}.model": "one", f"{DREAMS}.model": "one"}, False),
+                        ({f"{CHECK}.provider": "openrouter", f"{CHECK}.model": "openai/talker"},
+                         False)):
         try:
             build(data, new.parent, {**rows, **more})
         except ConfigError as exc:

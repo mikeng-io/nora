@@ -90,6 +90,13 @@ To move an installation:
    there with the stored value does no harm. With another value the start is refused, and the
    message names the keys.
 
+The provider and model of `[model_routes.lesson_check]`, `[model_routes.judge]`,
+`[model_routes.dreamer]` and `[model_routes.vision]` are declared settings that a host may already
+have in its file. With `source = "database"` what the file says of one holds until a value of it is
+stored: the start logs a warning with its name, and the web app shows it as held at the host. To
+change it there, run `nora settings import` and take it out of the file. Once a value is stored,
+another one in the file refuses the start as for every setting.
+
 To go back, put the settings into the file again and set `source = "file"`.
 
 Whoever may manage settings then changes them through the API, with the `management` operations
@@ -768,6 +775,24 @@ by the minute of sound and by picture; `nora_call_host_tokens_total` counts what
 
 ## Model endpoints
 
+A release knows four providers by itself, so none of them needs a table:
+
+| name | address | variable of its key |
+|---|---|---|
+| `openai` | `https://api.openai.com/v1` | `OPENAI_API_KEY` |
+| `openrouter` | `https://openrouter.ai/api/v1` | `OPENROUTER_API_KEY` |
+| `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `GEMINI_API_KEY` |
+| `anthropic` | `https://api.anthropic.com/v1` | `ANTHROPIC_API_KEY` |
+
+Name one as `[llm] provider` or in a route, or choose it in the web app. A key is demanded only of
+one that is used. A `[providers.<name>]` table of the same name without `base_url`, `api` and
+`region` adds to it, such as `headers` or `accepts`; with any of them it stands alone. One is not
+offered while another table sends the variable of its key to another address, such as `[llm]` with
+`base_url` of a proxy and `api_key_env = "OPENAI_API_KEY"`: give the proxy's key a name of its own to
+use both.
+
+Every other provider has a table:
+
 ```toml
 [providers.primary]
 base_url = "https://gateway.example.invalid/v1"
@@ -805,12 +830,14 @@ provider. There is no fallback routing. `anthropic-messages`, `openai-responses`
 and `openresponses` are inactive format examples, not supported transports.
 
 Route purposes: tag, proactive, summons, browse, vision,
-speech_format, reaction, standing, lesson_check, dreamer,
-subagent, eval_judge. Image generation keeps its
+speech_format, reaction, standing, judge, lesson_check, dreamer,
+subagent, eval_judge. The judge does the lesson check where `lesson_check` leaves its provider or
+model open, and `[judge] model` where neither names one. The model of the lesson check has to differ
+from the one she reflects with, what stands before the last `/` of a name aside. Image generation keeps its
 existing OAuth provider lanes. Media describers (`[media.describe.<modality>]`)
 inherit `[model_routes.vision]` (or `[llm]`) when `provider` is empty, or select
 any declared `[providers.<name>]` whose `accepts` includes that modality;
-undeclared provider names are refused at start. Host model
+provider names that neither the file nor the release knows are refused at start. Host model
 measurement scripts accept `--config` to select the same purpose routes; explicit
 legacy endpoint flags remain available without that option.
 

@@ -6,7 +6,15 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
-from pydantic import ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    ConfigDict,
+    Field,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from nora.agent import no_model as nowhere
 from nora.config.api import ApiConfig, CardsConfig, check_cards, check_notices
@@ -35,6 +43,7 @@ from nora.config.models import (
     ProviderConfig,
     check_models_together,
     check_named_media_providers,
+    same_model,
     with_judge,
 )
 from nora.config.obs import (
@@ -55,7 +64,7 @@ from nora.config.plugins import (
     check_geocoder,
     lift_plugin_aliases,
 )
-from nora.config.provider_catalog import CATALOG, with_catalog
+from nora.config.provider_catalog import offered, with_catalog
 from nora.config.runtime import (
     AgentConfig,
     ComputeConfig,
@@ -90,10 +99,20 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     providers: dict[str, ProviderConfig] = Field(default_factory=dict)
     model_routes: dict[str, ModelRoute] = Field(default_factory=dict)
 
-    @model_validator(mode="before")
+    _offered: dict[str, ProviderConfig] = PrivateAttr(default_factory=dict)
+    #: What the file says of the settings that hold from there until they are stored.
+    _still_in_file: dict[str, Any] = PrivateAttr(default_factory=dict)
+
+    @model_validator(mode="wrap")
     @classmethod
-    def _catalogue(cls, data: object) -> object:
-        return with_catalog(data) if isinstance(data, Mapping) else data
+    def _catalogue(cls, data: Any, handler: ModelWrapValidatorHandler[Config]) -> Config:
+        if not isinstance(data, Mapping):
+            return handler(data)
+        # By the file's own tables: the main provider's address takes the place of `[llm]`'s later.
+        known = offered(data)
+        made = handler(with_catalog(data, known))
+        made._offered = known
+        return made
 
     @field_validator("model_routes")
     @classmethod
@@ -103,9 +122,13 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
     @property
     def known_providers(self) -> dict[str, ProviderConfig]:
         """Every provider that can be chosen: those of `providers`, which her jobs or the file
-        name, and then the rest of the release's catalogue."""
+        name, and then the rest of what the release offers here."""
         return {**self.providers, **{
-            name: preset for name, preset in CATALOG.items() if name not in self.providers}}
+            name: preset for name, preset in self._offered.items() if name not in self.providers}}
+
+    @property
+    def still_in_file(self) -> Mapping[str, Any]:
+        return self._still_in_file
 
     @property
     def active_plugins(self) -> tuple[Any, ...]:
@@ -343,9 +366,10 @@ class Config(OutsideKeys, hide_input_in_errors=True):  # it could hold a credent
         """Require a distinct model so the lesson writer cannot judge itself."""
         if settings_unread(info):
             return self
-        # Compared by configured name: two aliases for one model are not caught.
+        # Compared by name: two aliases for one model are not caught.
         judge = self.model_name("lesson_check", self.judge.model)
-        if self.lessons.enabled and judge == self.model_name("dreamer", self.dreamer_model()):
+        if self.lessons.enabled and same_model(
+                judge, self.model_name("dreamer", self.dreamer_model())):
             raise ValueError(
                 f"[judge] model resolves to {judge!r}, the Dreamer's own model: "
                 "the doctrine check must be a model other than the one writing lessons"

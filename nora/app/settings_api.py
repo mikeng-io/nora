@@ -215,14 +215,17 @@ class DoorSettings:
     ) -> SettingItem:
         ignored: Value | None = None
         default = one.unset(self.cfg)
-        held = one.of(self.cfg) if self.at_host else stored.get(one.name, default)
-        standard = same(held, default) if self.at_host else one.name not in stored
+        filed = None if one.name in stored else self.cfg.still_in_file.get(one.name)
+        at_host = self.at_host or filed is not None
+        held = (one.of(self.cfg) if self.at_host
+                else filed if filed is not None else stored.get(one.name, default))
+        standard = same(held, default) if at_host else one.name not in stored
         if not self.at_host and one.name in stored and not one.allows(stored[one.name]):
             ignored = stored[one.name]
             held = default if one.shut is None else one.shut
         # What counts at once is taken up by the running Nora within a second or so; the host's
         # file is read at a start alone.
-        applies = "next_start" if self.at_host else one.applies
+        applies = "next_start" if at_host else one.applies
         if not self.at_host and one.name in _MODEL and started is not None and not started.get(
                 "llm.model"):
             applies = "at_once"  # she runs without one, and starts again as soon as she has it
@@ -241,7 +244,7 @@ class DoorSettings:
             "standard": standard, "default": default, "applies": applies,
             "runs": ran if known and not same(ran, held) else None, "runs_known": known,
             "readers": list(one.readers),
-            "ignored": ignored, "more": one.more, "at_host": self.at_host,
+            "ignored": ignored, "more": one.more, "at_host": at_host,
             "changed_at": None if who is None else who.at,
             "changed_by": None if who is None else people.get(who.by)})
 
