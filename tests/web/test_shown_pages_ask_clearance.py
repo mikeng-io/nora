@@ -17,6 +17,7 @@ from uuid import uuid4
 import pytest
 import sqlalchemy as sa
 
+from nora.access import IdentityAccess
 from nora.agent.clearance import Readers
 from nora.agent.lineage import LineagePolicy
 from nora.agent.own_pages import OwnPages
@@ -31,6 +32,7 @@ from nora.domain.lineage import PORTAL, ROW, Lineage, LiveRoom, message
 from nora.domain.managed import SourceObservation, check_unavailable, room_scope_id
 from nora.domain.management import Scope, ScopeKind
 from nora.domain.presence import WireState
+from nora.domain.presence_circles import CircleUnavailableError, NoCircleSourceError
 from nora.domain.resource_registry import unit_address
 from nora.infra.sql.computer_exports import SqlComputerExportStore
 from nora.infra.sql.engine import create_sql_engine
@@ -50,9 +52,11 @@ from nora.memory.wire import SqlPastDays, graph_query_engine
 from nora.music import wire as music_wire
 from nora.music.domain.model import FoundTrack
 from nora.people import PeopleInReach
+from nora.people.app.presence_identity import ManagedPresenceAccounts
 from nora.people.domain.people_in_reach import KnownPerson, ListedPeople
 from nora.persons import Persons
 from nora.policy import Policy
+from nora.testing.managed_registry import FakeIdentityRegistry
 from tests.infra.test_retrieval_scope import Scenario
 from tests.web.own_pages import own_chat_tools, own_lineage
 from tests.web.past_days_world import NOW, ROOM, ROOM_SCOPE, UNIT, World, build_world, hour
@@ -135,6 +139,7 @@ class Shown:
     world: World
     circles_down: bool = False
     circles_read_since: bool = False
+    pages_circles_fail: CircleUnavailableError | None = None
 
     async def sent(self, name: str, planes: dict[str, Any]) -> None:
         """A message of Alice's that carries one file of this name."""
@@ -152,6 +157,8 @@ class Shown:
 
     async def current_circles(self) -> dict[str, frozenset[str]]:
         """What the pages ask for themselves, after their clearance."""
+        if self.pages_circles_fail is not None:
+            raise self.pages_circles_fail
         return dict(self.world.circles) if self.circles_read_since else await self.circles()
 
     @property
@@ -439,6 +446,39 @@ async def test_where_nobody_can_say_who_shares_only_what_tells_of_places_is_unav
     answers = await _read(shown, ALICE)
     assert {page for page, answer in answers.items() if answer is ReadOutcome.UNAVAILABLE} == {
         "map", "days", "places"}
+
+
+async def _in_no_group(shown: Shown) -> None:
+    for room in (ROOM, GAMES):
+        await _put(shown, room, BOB, CAROL)
+
+
+@pytest.mark.parametrize("change", [_location_off, _in_no_group])
+async def test_ones_own_places_are_never_missing_from_a_page_because_circles_were_not_read(
+    shown: Shown, change: Any,
+) -> None:
+    await change(shown)
+    assert {"where alice is", "where alice was", "place of the circle"} <= await shown.page(ALICE)
+    shown.pages_circles_fail = CircleUnavailableError("not read")
+    answers = await _read(shown, ALICE)
+    assert {answers[page] for page in ("map", "days", "places")} == {ReadOutcome.UNAVAILABLE}
+
+
+async def test_where_no_circle_can_be_read_at_all_the_places_of_the_unit_are_still_shown(
+    shown: Shown,
+) -> None:
+    """An installation that asks nobody where people are has nothing that was not read."""
+    w, registry = shown.world, FakeIdentityRegistry()
+    access = IdentityAccess(
+        bindings=w.bindings, authority=w.authority, topology=w.topology, registry=registry)
+    for ask in (ManagedPresenceAccounts(w.bindings, registry).current_circles,
+                access.current_circles):
+        with pytest.raises(NoCircleSourceError) as none:
+            await ask()
+    shown.pages_circles_fail = none.value
+    answers = await _read(shown, ALICE)
+    assert {answers[page] for page in ("map", "days", "places")} == {ReadOutcome.OK}
+    assert "place of the unit" in await shown.page(ALICE)
 
 
 async def test_a_page_of_forty_pictures_takes_as_many_statements_as_one_of_two(

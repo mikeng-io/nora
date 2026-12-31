@@ -21,7 +21,7 @@ from nora.domain.api import (
 )
 from nora.domain.managed_ports import BindingStore
 from nora.domain.presence import MemberPositionData, PositionTarget, PresencePositionsStore
-from nora.domain.presence_circles import CircleUnavailableError
+from nora.domain.presence_circles import NoCircleSourceError
 from nora.domain.values import now_utc
 from nora.location.domain.positions import (
     AdmittedPerson,
@@ -101,10 +101,7 @@ class PositionReads:
         viewer = next((c.oneself for c in held if c.oneself is not None), viewer)
         try:
             return Reach(viewer, clearances, await self._current_circles())
-        except CircleUnavailableError:
-            if any(clearance.located for clearance in held):
-                raise
-            # No circle is read here, and location is on nowhere.
+        except NoCircleSourceError:  # One that was not read is raised: one's own would be missing.
             return Reach(viewer, clearances, {})
 
     async def position_targets(

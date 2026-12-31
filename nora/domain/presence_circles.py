@@ -16,6 +16,10 @@ class CircleUnavailableError(RuntimeError):
     """Current provider membership could not be established."""
 
 
+class NoCircleSourceError(CircleUnavailableError):
+    """This installation has no source of circles, so there are none and none was left unread."""
+
+
 @dataclass(frozen=True)
 class CircleObservation:
     circle_id: str

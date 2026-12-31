@@ -12,6 +12,7 @@ from nora.domain.presence_circles import (
     CircleRecord,
     CircleSharers,
     CircleUnavailableError,
+    NoCircleSourceError,
 )
 from nora.persons import Life360Membership
 
@@ -78,7 +79,7 @@ class ManagedPresenceAccounts:
 
     async def _observe(self) -> tuple[CircleObservation, ...]:
         if self._observations is None:
-            raise CircleUnavailableError("current provider circle source is unavailable")
+            raise NoCircleSourceError("current provider circle source is unavailable")
         return await self._observations.read()
 
     async def _established(self, record: _Record, read: Awaitable[T]) -> T:
