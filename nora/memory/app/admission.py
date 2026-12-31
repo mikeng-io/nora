@@ -380,9 +380,7 @@ class AdmissionService:
                     return refusal, ()
             choice = await self._choose(
                 proposal, place, shown, rows, ResolvedReferences(rooms, identities), topics,
-                split_room(context.portal_room)[1]
-                if context.portal_room and context.occasion == "called" else None,
-            )
+                context.asker)
             if isinstance(choice, Refusal):
                 return choice, ()
             choice = await self._events.settle(choice, rows, identities)
