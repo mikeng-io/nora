@@ -48,6 +48,54 @@ WORDS: Mapping[str, Mapping[Language, Words]] = MappingProxyType({
               _efforts("不思考", "極少", "低", "中", "高", "很高", "最高")),
         Words("思考程度", "她回答前思考多少。越多越慢，费用也越高。",
               _efforts("不思考", "极少", "低", "中", "高", "很高", "最高"))),
+    "model_routes.lesson_check.provider": _said(
+        Words("Second model's provider", "Where the model that checks what she learns runs. "
+              "Another one than her main model's counts once the model is named too."),
+        Words("第二個模型的供應商", "核對她所學的模型在哪裏運行。"
+              "若與主要模型的供應商不同，填寫模型後才生效。"),
+        Words("第二个模型的供应商", "核对她所学的模型在哪里运行。"
+              "如果与主要模型的供应商不同，填写模型后才生效。")),
+    "model_routes.lesson_check.model": _said(
+        Words("Second model", "The model that checks what she learns before she keeps it. "
+              "It can't be the one she reflects with."),
+        Words("第二個模型", "她學到的事由它核對過才會留下。不可以是她用來反思的模型。"),
+        Words("第二个模型", "她学到的事由它核对过才会留下。不能是她用来反思的模型。")),
+    "model_routes.judge.provider": _said(
+        Words("Judge's provider", "Where the model that judges her work runs. "
+              "Another one than her main model's counts once the model is named too."),
+        Words("評判模型的供應商", "評判她工作的模型在哪裏運行。"
+              "若與主要模型的供應商不同，填寫模型後才生效。"),
+        Words("评判模型的供应商", "评判她工作的模型在哪里运行。"
+              "如果与主要模型的供应商不同，填写模型后才生效。")),
+    "model_routes.judge.model": _said(
+        Words("Judge", "The model that judges her work. "
+              "It also checks what she learns where no second model is named."),
+        Words("評判模型", "評判她工作的模型。沒有填寫第二個模型時，也由它核對她學到的事。"),
+        Words("评判模型", "评判她工作的模型。没有填写第二个模型时，也由它核对她学到的事。")),
+    "model_routes.dreamer.provider": _said(
+        Words("Reflection's provider", "Where the model she reflects with runs. "
+              "Another one than her main model's counts once the model is named too."),
+        Words("反思模型的供應商", "她用來反思的模型在哪裏運行。"
+              "若與主要模型的供應商不同，填寫模型後才生效。"),
+        Words("反思模型的供应商", "她用来反思的模型在哪里运行。"
+              "如果与主要模型的供应商不同，填写模型后才生效。")),
+    "model_routes.dreamer.model": _said(
+        Words("Reflecting", "The model that looks back at what was said and keeps what matters. "
+              "Without one it is her main model."),
+        Words("反思", "回看說過的話並留下重要事情的模型。沒有填寫時使用主要模型。"),
+        Words("反思", "回看说过的话并留下重要事情的模型。没有填写时使用主要模型。")),
+    "model_routes.vision.provider": _said(
+        Words("Provider for pictures and sound", "Where pictures, sound and videos are sent. "
+              "Another one than her main model's counts once the model is named too."),
+        Words("圖片和聲音的供應商", "圖片、聲音和影片會送到哪裏。"
+              "若與主要模型的供應商不同，填寫模型後才生效。"),
+        Words("图片和声音的供应商", "图片、声音和视频会送到哪里。"
+              "如果与主要模型的供应商不同，填写模型后才生效。")),
+    "model_routes.vision.model": _said(
+        Words("Pictures and sound", "One model for pictures, sound and videos. "
+              "It takes the place of the one for each."),
+        Words("圖片和聲音", "用同一個模型處理圖片、聲音和影片，取代各自的模型。"),
+        Words("图片和声音", "用同一个模型处理图片、声音和视频，取代各自的模型。")),
     "media.describe.image.model": _said(
         Words("Looking at pictures", "The model that describes a picture to her."),
         Words("看圖片", "向她描述圖片的模型。"),
@@ -112,9 +160,13 @@ def _in_each(en: str, hant: str, hans: str) -> Mapping[Language, str]:
 #: quote the file, so they are never told: a rule that is not here is one that nobody names.
 RULES: tuple[tuple[str, Mapping[Language, str]], ...] = (
     ("unknown default model provider", _in_each(
-        "The host's file has no provider of this name.",
-        "主機的設定檔沒有這個名稱的供應商。",
-        "主机的配置文件没有这个名称的供应商。")),
+        "There is no provider of this name.",
+        "沒有這個名稱的供應商。",
+        "没有这个名称的供应商。")),
+    ("unknown model route provider", _in_each(
+        "There is no provider of this name.",
+        "沒有這個名稱的供應商。",
+        "没有这个名称的供应商。")),
     ("llm requires provider or base_url", _in_each(
         "She needs a model provider.",
         "她需要一個模型供應商。",
@@ -148,6 +200,10 @@ RULES: tuple[tuple[str, Mapping[Language, str]], ...] = (
         "主機的設定檔開啟了一個需要閱讀社交網絡的平台。",
         "主机的配置文件开启了一个需要阅读社交网络的平台。")),
     ("other than the one writing lessons", _in_each(
+        "A model may not check what it wrote itself.",
+        "模型不可以檢查自己寫的內容。",
+        "模型不能检查自己写的内容。")),
+    ("requires an independent model from the wake", _in_each(
         "A model may not check what it wrote itself.",
         "模型不可以檢查自己寫的內容。",
         "模型不能检查自己写的内容。")),

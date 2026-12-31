@@ -30,6 +30,7 @@ from nora.app.settings_api import (
 )
 from nora.app.settings_operations_api import setting_operations_route
 from nora.config import load
+from nora.config.provider_catalog import CATALOG
 from nora.config.settings import SETTINGS
 from nora.domain.access_contract import Action
 from nora.domain.api import FreshProofStep, MissingProof, ProofWay, decode_cursor
@@ -191,7 +192,8 @@ async def test_every_setting_is_told_from_its_declaration_and_nothing_private_is
         assert item["runs_known"] is not bool(item["readers"]), item["id"]
         assert item["changed_at"] and item["changed_by"] is None  # imported at the host
     told = {item["id"]: item for item in items}
-    assert told["llm.provider"]["choices"] == ["second", "keyless"]
+    for name in ("llm.provider", "model_routes.lesson_check.provider"):
+        assert told[name]["choices"] == ["second", "keyless", *CATALOG], name
     assert told["llm.model"]["default"] is None and told["llm.model"]["choices"] is None
     assert told["cognition.quiet_seconds"]["least"] == 0
     assert "Asia/Kathmandu" in told["cognition.timezone"]["choices"]

@@ -21,7 +21,7 @@ const DONE: Record<Step["id"], () => boolean> = {
   second_model: () => !sampleState.lacksModel, group: () => standing.all.some((p) => p.kind === "unit" && !p.retired), account: () => works("chat"), own_account: () => sampleState.claimed,
   room: () => standing.all.some((p) => p.kind === "room" && !p.retired && !p.waiting), answer: () => !sampleState.anew || sampleState.answered,
 };
-export const steps = (): Whole<Step> => ({ complete: true, items: (Object.keys(KEEPS) as Step["id"][]).map((id) => { const done = DONE[id](); return { id, state: done ? "done" : aside.has(id) ? "aside" : "open", keeps: done ? [] : KEEPS[id], at_host: id === "second_model" }; }) });
+export const steps = (): Whole<Step> => ({ complete: true, items: (Object.keys(KEEPS) as Step["id"][]).map((id) => { const done = DONE[id](); return { id, state: done ? "done" : aside.has(id) ? "aside" : "open", keeps: done ? [] : KEEPS[id], at_host: false }; }) });
 export function putAside({ kind, subject }: PutAside) {
   if (kind === "put_aside_step") aside.add(subject);
   else aside.delete(subject);

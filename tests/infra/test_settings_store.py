@@ -37,6 +37,12 @@ GENERATED: dict[str, Any] = {
     "cognition.timezone": "Asia/Kathmandu", "cognition.quiet_seconds": 123.25,
     "heartbeat.enabled": True, "search.enabled": True, "search.provider": "exa",
     "social.enabled": True, "presence.enabled": True,
+    **{f"model_routes.{purpose}.provider": "second"
+       for purpose in ("lesson_check", "judge", "dreamer", "vision")},
+    "model_routes.lesson_check.model": "generated/checks",
+    "model_routes.judge.model": "generated/judges",
+    "model_routes.dreamer.model": "generated/dreams",
+    "model_routes.vision.model": "generated/media",
     "media.describe.image.model": "generated/eyes", "image_gen.enabled": True,
     "speech.stt.enabled": True, "speech.tts.enabled": True, "speech.tts.voice": "Generated",
 }
@@ -235,7 +241,9 @@ async def test_a_bedrock_provider_is_not_stored_where_there_is_no_aws_sign_in(
 
 
 async def test_a_model_that_would_judge_its_own_lessons_is_not_stored(engine, config_path):
-    _write(config_path, {"judge.model": "generated/judge", "dreamer.model": None})
+    routes = [name for name in SETTINGS if name.startswith("model_routes.")]
+    _write(config_path, {"judge.model": "generated/judge", "dreamer.model": None,
+                         **dict.fromkeys(routes)})
     await _import(engine, config_path)
     with pytest.raises(SettingRefusedError) as refused:
         await _change(engine, config_path, Change("llm.model", "generated/judge", GENERATED[

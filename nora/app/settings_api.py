@@ -229,7 +229,8 @@ class DoorSettings:
         known = not one.readers and (
             applies == "at_once" or (started is not None and one.name in started))
         ran = held if applies == "at_once" or started is None else started.get(one.name)
-        choices = (tuple(self.cfg.providers) if one.name == "llm.provider" else one.choices)
+        choices = one.choices or (
+            tuple(self.cfg.known_providers) if one.name.endswith(".provider") else ())
         return SettingItem.model_validate({
             "id": one.name, "slug": one.slug, "area": one.area, "kind": one.kind,
             "words": {language: {

@@ -31,7 +31,8 @@ from nora.config.common import (
     no_model,
     settings_unread,
 )
-from nora.config.models import BEDROCK, REASONING_EFFORTS, ProviderConfig
+from nora.config.models import BEDROCK, REASONING_EFFORTS, SETTABLE_ROUTES, ProviderConfig
+from nora.config.provider_catalog import CATALOG
 from nora.config.root import Config
 from nora.config.runtime import StoreConfig as _StoreConfig
 from nora.config.settings_words import WORDS, Language, Words
@@ -71,9 +72,20 @@ LONGEST_TEXT = 200
 def _at(cfg: Config, path: tuple[str, ...]) -> Value | None:
     found: Any = cfg
     for part in path:
-        found = getattr(found, part) if found is not None else None
+        if found is not None:
+            found = found.get(part) if isinstance(found, dict) else getattr(found, part)
     value: Value | None = found
     return value
+
+
+def _below(model: Any, part: str) -> tuple[Any, Any]:
+    """The type and default of what stands under a key of a table; None where it has no default."""
+    if get_origin(model) is dict:  # keyed by names, as `[model_routes]` is, with one type for all
+        kind = get_args(model)[1]
+        return kind, kind()
+    field = model.model_fields[part]
+    return field.annotation, (
+        None if field.is_required() else field.get_default(call_default_factory=True))
 
 
 @cache
@@ -103,7 +115,7 @@ class Setting:
     #: The other processes whose work goes by it, each from its own start. One that only shows it,
     #: as the public door shows her models, is not named.
     readers: tuple[Reader, ...] = ()
-    #: The key of the file that does its work while it is empty.
+    #: The key of the file, or the other setting, that does its work while it is empty.
     falls_to: str = ""
 
     @property
@@ -119,14 +131,14 @@ class Setting:
         """The config model's field and its default."""
         model: Any = Config
         default: Any = None
-        for part in self.path:
-            field: FieldInfo = model.model_fields[part]
-            if default is not None:
-                default = getattr(default, part)
-            elif not field.is_required():
-                default = field.get_default(call_default_factory=True)
-            model = field.annotation
-        return field, default
+        for part in self.path[:-1]:
+            held = getattr(default, part, None)
+            model, default = _below(model, part)
+            default = default if held is None else held
+        field: FieldInfo = model.model_fields[self.path[-1]]
+        if default is not None:
+            return field, getattr(default, self.path[-1])
+        return field, _below(model, self.path[-1])[1]
 
     @property
     def default(self) -> Value | None:
@@ -166,8 +178,10 @@ class Setting:
 
     def unset(self, cfg: Config) -> Value | None:
         """What holds while it is not set."""
-        return (_at(cfg, tuple(self.falls_to.split("."))) if self.falls_to else None
-                ) or self.default
+        other = SETTINGS.get(self.falls_to)
+        found = other.of(cfg) if other is not None else (
+            _at(cfg, tuple(self.falls_to.split("."))) if self.falls_to else None)
+        return found or self.default
 
     def allows(self, value: Value) -> bool:
         """Whether this release takes the value by itself, its bounds included."""
@@ -214,6 +228,18 @@ _DECLARED = (
     Setting("llm.model", "main-model", "agent", "thinks", more="costs"),
     Setting("llm.reasoning_effort", "reasoning-effort", "agent", "thinks",
             one_of=lambda: REASONING_EFFORTS, more="costs"),
+    Setting("model_routes.lesson_check.provider", "second-model-provider", "cognition", "thinks",
+            falls_to="model_routes.judge.provider"),
+    Setting("model_routes.lesson_check.model", "second-model", "cognition", "thinks", more="costs",
+            falls_to="model_routes.judge.model"),
+    Setting("model_routes.judge.provider", "judge-provider", "cognition", "thinks"),
+    Setting("model_routes.judge.model", "judge-model", "cognition", "thinks", more="costs",
+            falls_to="judge.model"),
+    Setting("model_routes.dreamer.provider", "reflection-provider", "cognition", "thinks"),
+    Setting("model_routes.dreamer.model", "reflection-model", "cognition", "thinks", more="costs",
+            falls_to="dreamer.model"),
+    Setting("model_routes.vision.provider", "media-provider", "media", "thinks"),
+    Setting("model_routes.vision.model", "media-model", "media", "thinks", more="costs"),
     Setting("media.describe.image.model", "picture-model", "media", "thinks", more="costs",
             falls_to="media.vision_model"),
     Setting("cognition.quiet_seconds", "quiet-before-reflection", "cognition", "thinks"),
@@ -261,12 +287,11 @@ def _put(data: dict[str, Any], path: tuple[str, ...], value: Value) -> None:
     # picture model named alone would switch picture reading off.
     model: Any = Config
     for part in path[:-1]:
-        field = model.model_fields[part]
+        model, default = _below(model, part)
         if part not in data:
-            default = None if field.is_required() else field.get_default(call_default_factory=True)
             data[part] = (default.model_dump(include=default.model_fields_set)
                           if isinstance(default, BaseModel) else {})
-        data, model = data[part], field.annotation
+        data = data[part]
         if not isinstance(data, dict):  # the config model says what is wrong with it
             return
     data[path[-1]] = value
@@ -283,6 +308,23 @@ def _merged(data: Mapping[str, Any], values: Mapping[str, Value | None]) -> dict
             table.pop(setting.path[-1], None)
         if (value := values.get(name)) is not None:
             _put(whole, setting.path, value)
+    return whole
+
+
+def _without_half_routes(
+    values: Mapping[str, Value | None], declared: object,
+) -> dict[str, Value | None]:
+    """The values without the provider of each job that would go elsewhere and has no model yet."""
+    # One is set after the other. A provider that nobody knows is left in, and refused.
+    whole = dict(values)
+    known = CATALOG.keys() | (declared.keys() if isinstance(declared, dict) else set())
+    main = whole.get("llm.provider") or ""
+    for purpose in SETTABLE_ROUTES:  # the judge first, where the check of lessons goes without
+        name = f"model_routes.{purpose}.provider"
+        goes = (whole.get("model_routes.judge.provider") if purpose == "lesson_check" else "")
+        if (whole.get(name) in known and whole[name] != (goes or main)
+                and not whole.get(f"model_routes.{purpose}.model")):
+            whole[name] = None
     return whole
 
 
@@ -307,9 +349,10 @@ def build(
     none = may_lack_model and stored is not None and lacks_model(data, held)
     context = {"base": base, _CONTEXT: unread, _NO_MODEL: none}
     while True:
-        whole = data if stored is None else _merged(data, {
+        whole = data if stored is None else _merged(data, _without_half_routes({
             name: SETTINGS[name].shut if name in refused else value
-            for name, value in held.items()} | ({"llm.model": ""} if none else {}))
+            for name, value in held.items()}, data.get("providers")) | (
+                {"llm.model": ""} if none else {}))
         try:
             return Built(Config.model_validate(whole, context=context), frozenset(refused))
         except ValidationError as exc:

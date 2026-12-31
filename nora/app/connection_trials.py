@@ -109,7 +109,7 @@ async def _model(cfg: Config, service: str, value: SecretValue) -> Tried:
     address, model = tried_model(cfg, service)
     address = address.rstrip("/")
     provider = next(
-        (p for name, p in cfg.providers.items() if model_service(name) == service), None)
+        (p for name, p in cfg.known_providers.items() if model_service(name) == service), None)
     headers = {**(provider.headers if provider else {}),
                "Authorization": f"Bearer {value.reveal()}"}
     if provider is not None and provider.session_header:

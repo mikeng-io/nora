@@ -50,10 +50,29 @@ in the chat. Her site accounts belong to a sandbox the operator runs and looks a
   allows is reported and the default holds, unless the setting guards something: then what it guards stays shut.
 - **Where the store cannot be read, the last read holds** in a running process, and is said to be old. A
   process that has read none does not begin that work.
-- **It names no credential and no address of a stranger's choosing.** A model provider is chosen from
-  those the release knows, each at its fixed address. One's own address is a host fact, because whoever
-  borrows a session could otherwise send every conversation to a server of theirs. The outbound rules stay at
-  the host for the same reason.
+- **It names no credential and no address of a stranger's choosing.** A model provider is chosen from the
+  [catalogue](#the-models-she-uses) or from those the host's file adds. One's own address is a host fact, because
+  whoever borrows a session could otherwise send every conversation to a server of theirs. The outbound rules stay
+  at the host for the same reason.
+
+## The models she uses
+
+The **provider catalogue** (`nora/config/provider_catalog.py`) is the model providers a release knows by itself, each
+at its fixed address. A new instance chooses from it with nothing about models in the host's file. The file can say
+what else is sent to one, or add a provider of its own, and what it says of an address holds.
+
+| job | without a model of its own |
+|---|---|
+| **main model**: answers people | she answers nobody |
+| **second model**: checks what she learns | the judge does it |
+| **judge**: judges her work | the one the host's file names |
+| **reflection** | the main model |
+| **pictures, sound and video** | the model of each |
+
+- **A job's provider and model are two settings, and count together.** One is set after the other, so a job stays where
+  it is while it has another provider than the main model's and no model there.
+- **A provider that no job uses is no part of the configuration.** It can be given a key, and none is asked for it.
+- **She never checks what she learns with the model she reflects with.** A change that would make them one is refused.
 
 ## A change
 
