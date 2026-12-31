@@ -103,8 +103,8 @@ def identity_toml(story: Story) -> str:
 
 
 def policy_toml(story: Story) -> str:
-    """One unit with every room of the story. Nora may speak unasked in each: a story asks whether
-    she does. Whereabouts may be told where somebody shares them."""
+    """One unit with every room of the story. Nora may look at each and speak unasked: a story asks
+    whether she does. Whereabouts may be told where somebody shares them."""
     direct = sorted({who for room in story.rooms.values() if room.direct for who in room.people})
     lines = ['default = "deny"', f"[units.{unit_name(story)}]", "primary = true"]
     if direct:
@@ -118,7 +118,7 @@ def policy_toml(story: Story) -> str:
                   f"id = {_toml(room_id(story, room))}", f"label = {_toml(room.title)}",
                   f"unit = {_toml(unit_name(story))}", f"persons = {_toml(members)}",
                   f"location = {_toml(bool(story.sharing))}",
-                  f"home_room = {_toml(room is home)}", "proactive = true"]
+                  f"home_room = {_toml(room is home)}", "ambient = true", "proactive = true"]
     return "\n".join(lines) + "\n"
 
 

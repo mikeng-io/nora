@@ -8,8 +8,10 @@ from nora.agent.toolkit.results import (
     NO_LONGER_ALLOWED,
     NOBODY_WAITS,
     NOT_FOR_ALL_HERE,
+    SPOKEN_SINCE,
     _record,
 )
+from nora.domain.engagement import WENT_ON
 from nora.domain.observation_render import parse_handle
 from nora.domain.observations import SourceScope
 from nora.domain.polls import LIMITS, poll_problem, votes_supported
@@ -34,6 +36,7 @@ _OUTCOMES = {
     ACCESS_UNAVAILABLE: ("unavailable", ACCESS_NOT_TOLD),
     NOT_ALLOWED: ("refused", NO_LONGER_ALLOWED),
     NOT_OPEN: ("refused", NOT_FOR_ALL_HERE),
+    WENT_ON: ("refused", SPOKEN_SINCE),
     ACTED_INSTEAD: ("refused", NOBODY_WAITS),
     "poll_spent": ("refused", "You already posted or tried a poll this turn. Post no other."),
     "unsupported": ("unavailable", "{platform} cannot carry this. Answer in words."),

@@ -45,6 +45,10 @@ NO_LONGER_ALLOWED = (
 ACCESS_NOT_TOLD = (
     "Whether this may be sent here cannot be checked now, so nothing was sent. End the turn."
 )
+#: What a look at a quiet room is told when it is quiet no more.
+SPOKEN_SINCE = (
+    "Somebody has spoken here since this turn began, so nothing was sent. End the turn."
+)
 #: What a send was stopped for when somebody there may not know what the turn was shown.
 NOT_FOR_ALL_HERE = (
     "Nothing was sent, and nothing you write in this turn can be sent here any more. End the turn. "

@@ -263,6 +263,15 @@ class LostJobBody:
 #: the same escaping checks cover both paths.
 TAG_HEADER = "Somebody just called you in this conversation. That is why this turn opened."
 
+#: The input explains itself: nobody called, whose words these are, and that silence is an answer.
+LOOK_HEADER = (
+    "Nobody has called you. People were talking in this conversation, it has been quiet for a "
+    "short while, and that is why this turn opened: one look at what they said. Their last "
+    "messages are at the end of the transcript, the newest of them below. Is there something you "
+    "want to say to it now? If so, say it here. If not, end the turn without sending anything: "
+    "silence is a complete answer here, and most turns like this one end that way."
+)
+
 #: A live call sets no tone of its own, and what is said last is what a voice model keeps to.
 LIVE_HEADER = (
     "The person here has called you, and you are talking with them aloud. From your first word to "

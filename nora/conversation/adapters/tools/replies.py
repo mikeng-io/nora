@@ -15,6 +15,7 @@ from nora.agent.toolkit.results import (
     NO_LONGER_ALLOWED,
     NOBODY_WAITS,
     NOT_FOR_ALL_HERE,
+    SPOKEN_SINCE,
     _record,
     _send_status,
     send_message_text,
@@ -22,6 +23,7 @@ from nora.agent.toolkit.results import (
 from nora.agent.toolkit.transcript import ALONE_MAX_CHARS, _strip_media_markers
 from nora.conversation.adapters.tools.cards import with_cards
 from nora.conversation.adapters.tools.shared import platform_message_id_of
+from nora.domain.engagement import WENT_ON
 from nora.domain.ports import (
     OutboundQuote,
 )
@@ -409,7 +411,8 @@ _NOT_TAKEN = (
     "reword it. You may try once more with the same words."
 )
 #: Who it would answer, or who would hear it, keeps it back for the rest of the turn.
-_MAY_NOT = {NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE}
+_MAY_NOT = {
+    NOT_ALLOWED: NO_LONGER_ALLOWED, NOT_OPEN: NOT_FOR_ALL_HERE, WENT_ON: SPOKEN_SINCE}
 #: What kept a message back when no guard judged its words.
 _NOT_SENT = {
     "send_failed": _NOT_TAKEN,

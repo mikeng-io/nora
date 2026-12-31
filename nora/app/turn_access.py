@@ -137,10 +137,11 @@ async def may_run(runner: Any, work: Any, request: EngagementRequest, adapter: A
     waited before may have lost its message meanwhile. A portal turn was asked about before it took
     its slot."""
     ran = owed_again(work)
-    if ((ran or work.attempts or (work.result or {}).get("waiting_for"))
+    # Nobody waits for a look, so it asks before it costs a model call whatever came before.
+    if ((ran or request.look is not None or work.attempts or (work.result or {}).get("waiting_for"))
             and await runner._ingest.withdrawn(request.message, request.message_row_id)):
         return await _skip(runner, work, "message_deleted", request, adapter if ran else None)
-    if not ran:
+    if not ran and request.look is None:
         return True
     if work.platform != PORTAL and runner._access is not None:
         allowed = await ReplyAccess.of_sender(

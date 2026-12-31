@@ -119,6 +119,7 @@ def build_runner(
 @dataclass(frozen=True)
 class RunnersWiring:
     limits: Any
+    look_runner: Any
     proactive_runner: Any
     summons_runner: Any
 
@@ -155,13 +156,12 @@ def runners(
         max_tokens=cfg.proactive.max_tokens,
     )
     # Allow silence on public summons because required tool choice would force a call.
-    summons_runner: LiveAgentRunner | None = None
-    if summons_wired:
-        summons_runner = LiveAgentRunner(
+    def _may_be_silent(purpose: str, skills: SkillCatalogueSource | None) -> LiveAgentRunner:
+        return LiveAgentRunner(
             models=factory.ModelSource(
-                client=model_client_for("summons"),
+                client=model_client_for(purpose),
                 spec=factory.ModelSpec(
-                    model=route_model("summons", tier.model),
+                    model=route_model(purpose, tier.model),
                     max_tokens=tier.max_tokens,
                     temperature=tier.temperature,
                     reasoning_effort=tier.reasoning_effort,
@@ -169,10 +169,14 @@ def runners(
                 ),
             ),
             retry=factory.build_retry_policy(timeout_seconds=tier.timeout_seconds),
-            skills=None,
+            skills=skills,
             agent_name=cfg.agent.name,
             metrics=metrics,
         )
+
+    summons_runner = _may_be_silent("summons", None) if summons_wired else None
+    # A look at a room that went quiet is the answering turn's own model and effort.
+    look_runner = _may_be_silent("tag", skills)
     # `output_tokens` comes from `[llm.limits]`, NOT from `tier.max_tokens`: the two are
     # separate values, and tying them would make the whole loop's output budget equal to one
     # call's ceiling — see `factory.build_limits`.
@@ -182,7 +186,7 @@ def runners(
         total_tokens=tier.limits.total_tokens,
     )
     return RunnersWiring(
-        limits=limits,
+        limits=limits, look_runner=look_runner,
         proactive_runner=proactive_runner,
         summons_runner=summons_runner,
     )

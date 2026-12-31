@@ -64,7 +64,7 @@ class DeliveryActs:
     @contextmanager
     def pass_scope(
         self, ctx: TagContext, occasion: Occasion, model: str, doctrine: str,
-        *, intention: str | None = None,
+        *, intention: str | None = None, look: bool = False,
     ) -> Iterator[None]:
         message = ctx.message
         unit = message.admitted_unit or self._scope.room_unit(
@@ -80,7 +80,7 @@ class DeliveryActs:
             occasion, "engagement", ctx.tag_id, current_trace_id() or "", model,
             revisions.get("rev_code") or "", doctrine, "",
             revisions.get("rev_config") or "", revisions.get("rev_identity") or "",
-            revisions.get("rev_policy") or "", spoken=said_in_call(message.raw),
+            revisions.get("rev_policy") or "", spoken=said_in_call(message.raw), look=look,
         )
         with act_pass(
             ActAuthority(

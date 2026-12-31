@@ -8,6 +8,7 @@ from typing import Any
 from nora.agent import no_model
 from nora.app.bridge_queue import BridgeRuntime, WorkRunner
 from nora.app.portal_turns import PortalTurns
+from nora.app.quiet_look import QuietLooks
 from nora.domain.lineage import PORTAL
 from nora.infra.sql.bridge_store import WORK_KINDS, SqlBridgeStore
 from nora.infra.sql.transcript_history import SqlTranscriptHistory
@@ -63,6 +64,8 @@ async def runtime(
         room_command=room_command,
         onboarding=onboarding,
         nudges=nudges_of(engine),
+        looks=(QuietLooks(engine, allowlist, cfg.engagement.queue.quiet_seconds)
+               if cfg.engagement.queue.look_when_quiet else None),
     )
     bridge_runtime = BridgeRuntime(
         store=bridge_store,

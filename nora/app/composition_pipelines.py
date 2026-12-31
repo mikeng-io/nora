@@ -153,7 +153,7 @@ def build_engagement(
     reasoning_strip_store: Any, registry: Any, room_commands: Any,
     rosters: Any, runner: Any,
     slots: Any, tag_trace_store: Any, tier: Any, tool_call_log_store: Any,
-    tool_registry: Any, graph: Any, engine: Any, sending: Any,
+    tool_registry: Any, graph: Any, engine: Any, sending: Any, look_runner: Any,
 ) -> EngagementWiring:
 
     engagement = EngagementPipeline(
@@ -198,7 +198,7 @@ def build_engagement(
         # authenticated path.
         room_commands=room_commands,
         portal_lines=SqlTranscriptHistory(engine),
-        sending=sending,
+        sending=sending, look_runner=look_runner,
     )
     return EngagementWiring(engagement=engagement)
 

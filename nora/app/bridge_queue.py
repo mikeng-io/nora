@@ -15,7 +15,7 @@ from typing import Any
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.app import turn_access
+from nora.app import quiet_look, turn_access
 from nora.app.bridge_obligations import enqueue_downstream
 from nora.app.bridge_outage import Outage
 from nora.app.bridge_payloads import (
@@ -29,6 +29,7 @@ from nora.app.bridge_payloads import (
 )
 from nora.app.loop_nudges import LoopNudges
 from nora.domain.actions import ActionOwner
+from nora.domain.engagement import QUIET_LOOK
 from nora.domain.lineage import PORTAL
 from nora.domain.observations import SourceScope
 from nora.domain.room_hold import CURRENT_HOLD, HoldLost
@@ -181,7 +182,9 @@ class WorkRunner:
                  observations: Any = None,
                  onboarding: Any = None, access: Any = None, room_command: Any = None,
                  live_platforms: Callable[[], frozenset[str]] | None = None,
-                 portal: Any = None, nudges: LoopNudges | None = None) -> None:
+                 portal: Any = None, nudges: LoopNudges | None = None,
+                 looks: quiet_look.QuietLooks | None = None) -> None:
+        self._looks = looks  # None: she looks at no room that went quiet
         self._nudges = nudges or LoopNudges()
         self._store, self._portal = store, portal  # `PortalTurns`: a portal turn's own steps
         self._live_platforms = live_platforms  # claim only live platforms' rows
@@ -612,7 +615,7 @@ class WorkRunner:
                     conn, store=self._store, work=work, envelope=envelope,
                     message=result_message, decision=decision, row_id=row_id,
                     room_command=self._room_command,
-                    downstream=downstream)
+                    downstream=downstream, looks=self._looks)
                 # The bridge already emits one queued receipt per canonical event at enqueue.
                 ok = await self._store.finish_work(
                     conn, work.id, generation=work.generation,
@@ -864,9 +867,15 @@ class WorkRunner:
                 {"reason": "prior attempt started an action"})
             return
         # A portal turn is owed: every recorded message has one, so nothing debounces or drops it.
-        persisted = (work.result or {}).get("admission") or (
-            {"verdict": "RUN_NOW"} if work.platform == PORTAL else None)
+        # Nor does anything a look, which nobody asked for and which keeps no call out.
         request = turn_access.request_of(work)
+        persisted = (work.result or {}).get("admission") or (
+            {"verdict": "RUN_NOW"}
+            if work.platform == PORTAL or request.occasion == QUIET_LOOK else None)
+        if request.occasion == QUIET_LOOK:
+            if (looking := await quiet_look.taken(self, work, request)) is None:
+                return
+            request = looking
         adapter = self._adapters.get(work.platform)
         bound = (adapter.bind_owner(owner)
                  if adapter is not None and hasattr(adapter, "bind_owner")
@@ -916,19 +925,6 @@ class WorkRunner:
         await self._finish(work, state, result, again_in=pause)
 
     # ---- deferred kinds -----------------------------------------------------
-
-    def _current_room(self, work: Any, absorbed: bool) -> tuple[Any, str | None]:
-        """Require current admission in the original unit so old data cannot follow a move."""
-        if not absorbed or self._allowlist is None:
-            return None, "room not absorbed"
-        room = self._allowlist.conversation(work.platform, work.conversation_id)
-        if room is None:
-            return None, "room not listed"
-        if not room.absorbed:
-            return None, "room not absorbed"
-        if room.unit != work.payload.get("unit"):
-            return None, "unit binding moved"
-        return room, None
 
     async def _run_stimulus(self, work: Any) -> None:
         await self._finish(work, "intentional_skip", {"reason": "stimulus off"})
