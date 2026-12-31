@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
+import asyncio
+from datetime import datetime
+
 import pytest
 import sqlalchemy as sa
 
 from evals.checkpoint import checkpoint_database
-from evals.outcome import PASS
+from evals.outcome import ERROR, PASS
 from evals.runner_cli import _offline_reflection_stub
+from nora.app.bridge_queue import WorkRunner
 from nora.domain.engagement import QUIET_LOOK
 from nora.infra.sql.engine import create_sql_engine
 from nora.infra.sql.schema import BRIDGE_WORK, TAG_TRACE
+from nora.subject.story_quiet import QuietRooms
 from tests.integration.subject.eval_runner_support import evidence_run
 from tests.integration.subject.test_story_play import _cases, _runner, _shown
 from tests.integration.subject.test_story_play import _credentials as _credentials
@@ -58,3 +63,78 @@ async def test_a_quiet_room_of_a_story_is_looked_at_when_the_story_says_so(
     assert len(began) == 1
     clocks = _shown(looks[0]).partition("<clock>")[2][:200]
     assert "10:02" in clocks
+
+
+async def test_a_slow_queue_makes_no_look_late_and_loses_none(
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch,
+):
+    """Nobody goes about, so nothing but the talk itself stops the story between two messages."""
+    claim_next = WorkRunner._claim_next
+
+    async def slowly(self, *args, **known):
+        await asyncio.sleep(1)
+        return await claim_next(self, *args, **known)
+
+    ask, waits = QuietRooms.next, []
+
+    async def asked(self, before):
+        look = await ask(self, before)
+        async with self._engine.connect() as conn:
+            waits.extend(await conn.scalars(sa.select(
+                BRIDGE_WORK.c.due_at > sa.func.now() + sa.text("interval '1 year'")).where(
+                    BRIDGE_WORK.c.payload["occasion"].as_string() == QUIET_LOOK,
+                    BRIDGE_WORK.c.state == "pending")))
+        return look
+
+    monkeypatch.setattr(WorkRunner, "_claim_next", slowly)
+    monkeypatch.setattr(QuietRooms, "next", asked)
+    story, (lived, _) = _cases(tmp_path, events=_talk)
+    runner = _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
+                     example_config_path, **{"engagement.queue.look_when_quiet": True})
+    with evidence_run(tmp_path):
+        trial = await runner.run(lived)
+    assert trial.verdict == PASS, trial.error
+    engine = create_sql_engine(str(sa.make_url(clean_pg_url).set(
+        database=checkpoint_database(lived.stimuli[-1].checkpoint),
+    ).render_as_string(hide_password=False)))
+    try:
+        async with engine.connect() as conn:
+            began = list(await conn.scalars(sa.select(TAG_TRACE.c.started_at).where(
+                TAG_TRACE.c.occasion == QUIET_LOOK).order_by(TAG_TRACE.c.started_at)))
+    finally:
+        await engine.dispose()
+    # Two minutes after 10:00:20, and after 11:46:00, the last words of the part.
+    due = [datetime.fromisoformat(f"2026-11-20T{at}+08:00") for at in ("10:02:20", "11:48:00")]
+    late = [at / 1000 - when.timestamp() for at, when in zip(began, due, strict=True)]
+    assert all(0 <= seconds < 30 for seconds in late), late
+    assert waits and all(waits), "a look waits for the story's time, however long she takes"
+
+
+def _talk(events):
+    last = {**events["m1"], "id": "m6", "text": "here now", "at": "2026-11-20T11:46:00+08:00"}
+    told = [*events.values(), last]
+    return sorted((event for event in told if event["type"] not in ("stay", "way")),
+                  key=lambda event: event["at"])
+
+
+@pytest.mark.parametrize("fault", ["not taken", "taken and not ended"])
+async def test_a_part_that_ends_before_its_looks_have_is_an_error(
+    empty, clean_pg_url, tmp_path, example_config_path, monkeypatch, fault,
+):
+    async def nothing(self, *_):
+        return None
+
+    async def only_marks(self, look):
+        self._taken.add(look.work)
+
+    if fault == "not taken":
+        monkeypatch.setattr(QuietRooms, "next", nothing)
+    else:
+        monkeypatch.setattr(QuietRooms, "take", only_marks)
+        monkeypatch.setattr(QuietRooms, "ended", nothing)
+    story, (lived, _) = _cases(tmp_path)
+    runner = _runner(tmp_path, story, clean_pg_url, empty, _offline_reflection_stub,
+                     example_config_path, **{"engagement.queue.look_when_quiet": True})
+    with evidence_run(tmp_path):
+        trial = await runner.run(lived)
+    assert trial.verdict == ERROR and "looks at quiet rooms never ended" in str(trial.error)
