@@ -34,6 +34,8 @@ someone, and there is no real Nora behind her: she is never captioned as a
 | site and portal illustration, reactions, stickers, runtime self-images | Mini |
 | cinematic art: the site's world, the social banner, her social profile picture | Mini, in dimensional soft materials in the Lingnan mountain-and-sea world |
 | her live form on the site | Mini, a layered 2D rig |
+| the portal's [World](../web/world.md) | Mini, cut flat out of paper and standing in it; one still for each state |
+| a [live call](motion.md) | her petals drawn in light, no figure |
 | adult illustration | the adult form, 2D anime |
 | every icon: beside the wordmark, the favicon, the app icon, her avatar among people in the interface, the project's avatar | the clasp emblem, not her |
 | 3D of either form | modeling references only ([modeling](modeling.md)) |

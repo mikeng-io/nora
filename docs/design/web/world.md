@@ -1,167 +1,81 @@
 ---
 class: design
-subject: the world, a shared 3D place that is a presentation of what Nora holds
+subject: "the World: what goes on for one person, drawn as a place with Nora at home in it"
 owns:
-  - world: "a shared 3D place visited in the portal whose fixed base is built by hand and whose contents are a presentation of the unit's graph"
-  - world placement: "Nora's act of making a claim or intention real as an object in her unit's world, with a short spec of how it looks"
-  - avatar reading: "the items Nora attaches to a person's avatar from what she holds about them in this unit, which that person may hide"
+  - World: "the open threads one person may see, drawn as a place: a ground for each room and Nora at home in the middle; it holds nothing and shows nothing that their list of threads does not"
+  - ground: "the piece of the World that stands for one shared room and holds the matters that came from it"
 area: web
 links:
   - {to: docs/design/web/README.md, rel: uses}
-  - {to: docs/design/cognition/graph.md, rel: uses}
-  - {to: docs/design/cognition/storage.md, rel: uses}
-  - {to: docs/design/cognition/acts.md, rel: uses}
-  - {to: docs/design/cognition/boundaries.md, rel: uses}
+  - {to: docs/design/web/threads.md, rel: uses}
+  - {to: docs/design/principles.md, rel: uses}
+  - {to: docs/design/appearance/motion.md, rel: uses}
+  - {to: docs/design/appearance/stage.md, rel: uses}
 ---
 
-# The world
+# The World
 
-The world is a shared 3D place people visit in a browser, signed in through the
-[portal](README.md). It has a fixed base built by hand. What fills the base, and
-how it changes, comes from Nora's cognition: what she holds open, what she knows
-about each circle, what is planned, where people go, what she makes of each
-person. It is her understanding made visible.
+The World is one person's open [threads](threads.md), drawn as a place. Whoever opens it sees at a glance
+how much goes on, with whom, and what Nora holds for them, and sees her. It is a way in: everything in it
+leads to a page that says more.
 
-## The world is a presentation
+## What it is made of
 
-A presentation is a read over rows, assembled for an occasion, and nothing
-writes it ([graph](../cognition/graph.md)). The world is one more portal
-presentation: assembled for a reader at read time through one path, under
-withdrawal, and never stored as data.
+It adds no read, no route and no rule about who sees what. It draws what the portal already reads.
 
-- **One world per unit.** The unit is the read boundary, and a boundary is
-  drawn by scope, never by a filter inside it. Each unit's rooms are districts
-  of its world, and every member sees all of it, so two people in one place can
-  point at the same object. A person in two units visits two worlds, and nothing
-  of one appears in the other, avatars included. Rooms whose talk must not meet
-  already belong to different units, so the world needs no privacy model of its
-  own.
-- **It draws from claims, intentions and aggregates, never from items.** A
-  message, a photo or a location fix of a person is never an object in the
-  world, and neither is a reading of one.
-- **Withdrawal applies.** A forgotten row is hidden at once from rendering
-  ([storage](../cognition/storage.md)), and a hidden or unsupported row takes its
-  object with it at the next assembly, with no world-specific code.
-- **It can be assembled as of a past time**, because rows are append-only and
-  the projection is a pure function of them.
-
-| source | in the world |
-|---|---|
-| a room of the unit | a district, with its own building and ground |
-| the room's intentions and situations | the district's mood: light, weather, how busy it is |
-| the room's culture | landmarks only that group would recognise |
-| an open matter | an object Nora placed: a framed picture, a ticket stub, a souvenir |
-| a settled matter | a pinned card on the district's board |
-| a planned gathering | something that appears before the date and leaves after it: a banner, a table set for dinner |
-| a person's profile | Nora's reading of that person, worn by their avatar |
-| Nora's own profile | her home: what is in it, how it changes |
-| places and routines | a map of the real places the unit goes, with where people usually are at this hour |
-| relationships | who stands near whom when avatars idle |
-| music played in the unit's rooms | the venue's setlist and posters |
-
-## Who decides what
-
-| part | decided by |
-|---|---|
-| the base: terrain, Nora's home, the districts, the venue | the operator, by hand |
-| what each district holds | the projection |
-| what Nora chooses to make real, and how it looks | Nora, through a world placement |
-| turning a spec into a 3D item | the asset pipeline: code and models, no agent |
-| a person's body and base look | that person |
-| Nora's reading of a person, worn on their avatar | Nora; the person may hide it |
-
-**The projection** is a pure function of the unit's supported rows: a row's kind
-picks a stock object and its identity picks a free cell in its district by a
-fixed rule. It stores nothing, so an object can shift when a neighbour arrives
-or leaves. It mirrors the graph; it does not choose.
-
-**A world placement** is Nora's act ([acts](../cognition/acts.md)): place,
-change or retire an object for a row, with a short spec. Code validates every
-call: the row exists, is supported and belongs to this unit, the district is one
-of the unit's rooms, and the spec is within length. Doctrine says when to use it.
-Her act is an item like any other, so she sees her own earlier placements and
-may change or retire them, and a row may cite them.
-
-**Rows and precedence.** A placement and the asset made for it are her acts. A
-person's avatar choice and each item they hide are that person's own acts,
-recorded as theirs. The scene a viewer receives is the presentation and is never
-stored. For one row, Nora's latest placement wins over the projection, and a
-person's hide wins over both on their own avatar. Deleting any of these rows is
-a forget with its cascade, never a reset.
-
-## The look
-
-An isometric, toon-shaded diorama, rendered in the portal. It runs in a phone
-browser and needs no first-person controls; stylised avatars avoid the uncanny
-valley; objects sit on a grid, so one slightly off in scale or style still reads
-as belonging. One fixed palette and one toon material cover everything: the
-pipeline applies both, so library and generated objects match
-([appearance](../appearance/README.md)).
-
-Nora's home is at the centre, one district per room of the unit around it, and
-the [venue](venue.md) is its own building. The world follows Hong Kong time: day
-and night, and gatherings that appear before their date and leave after it, so
-returning tomorrow shows something changed. People visit Nora's world and do
-not get their own, which keeps her cognition the single source and gives one
-place to look for what changed and why.
-
-## Avatars
-
-| part | what | who sets it |
+| in the World | is | read from |
 |---|---|---|
-| **the person's look** | body, face, hair, base outfit | the person, in an avatar editor or from a preset; Nora never touches it |
-| **Nora's reading** | items attached to one point: something held, a hat, a badge, a title or the name she uses, a small memo bubble | Nora, from the person's profile in this unit |
+| **a ground** | a shared room something goes on in | the rooms of the threads |
+| **a table** with faces at it | a matter of [ours](threads.md#what-a-thread-is-made-of), and the people in it | the thread |
+| **a flag** on the table | that it takes place: solid when settled, outlined while the place is open, as on the [map](map.md) | the thread's event |
+| **a lantern** | a matter of Nora's, in the [stage's meaning](../appearance/stage.md#the-motifs); it burns copper when a next step has its time | the thread and its steps |
+| **her home**, in the middle | Nora, and what came from no room the reader shares, their own private chats among it | the threads that name no room |
+| **the light** | the hour, in the [group's own zone](README.md#whose-clock-it-tells): day, dusk, night and where shadows fall | the clock |
 
-Hiking boots in hand for someone she knows climbs every weekend; a lucky charm
-before an exam she knows about, gone the day after. If Nora decided the whole
-character, people would feel labelled; if she had no part, it would be any
-avatar app. The split keeps the body theirs and the reading hers.
+- **It is the reader's own view.** Two people of one group see two Worlds, as they see two lists of threads. Whether
+  a matter is there was [decided](threads.md#who-sees-a-thread) before the World was given it.
+- **It says nothing of what is left out**: no gap, no count and no empty ground tells that there is more.
+  A part that could not be read is said to be missing, in the words the list has for it.
+- **It shows matters, never what was said.** A matter is its name, its people and its time. The words it came from
+  are on its thread, and what rests on what is in the [graph](graph.md).
+- **What stands nearest her home comes first.** Within a ground the matters stand in the list's own order,
+  so the place says what a list says by position.
+- **Settled matters are not there.** When the last matter of a room is settled, its ground is gone too.
+- **One group at a time**, the one shown everywhere else.
 
-- **Veto.** A person can hide any item of Nora's reading, or all of it. A hide
-  is read only to draw the scene; no cognition read returns it, so it never
-  becomes a signal about the person.
-- **Attached items only.** Clothing that deforms with the body needs rigging,
-  and automatic generation does that badly.
-- **Per world.** Nora's reading in each unit comes only from that unit's
-  graph, so she sees you differently in each group and the worlds show it. The
-  person's own look is the same in both.
+## Nora in it
 
-## Making an object real
+She stands at her home, as [Mini cut out of paper](../appearance/identity.md#one-identity-two-forms). Her state there is her
+[rosette's](../appearance/motion.md), with the same words beside it: awake, at work on what this reader asked her, or not able to answer.
 
-Nora decides; the pipeline makes. She never models anything: she writes a spec,
-and everything after is code and models with no agent in the loop, run as a
-[service job](../cognition/acts.md#delegated-work) through the job runner the way a video is
-([generation](../media/generation.md)). The placement shows the closest library
-object until the job finishes, then swaps.
+- **She never walks to a ground, and never looks busy with one.** That would tell that something goes on in a room
+  the reader may not be in.
+- **She is never shown as choosing to be silent.** A message that nobody addressed to her opens no turn, so there
+  was no choice to show. That she looked at a matter and said nothing is a [deed](threads.md#what-a-thread-is-made-of) and
+  is told on its thread, as something that happened.
+- **Pressing her offers what a person can do with her**, each by name: write to her, and [call her](../voice/live-call.md) for
+  whoever may. The press alone opens no microphone.
 
-Resolution runs cheapest first:
+## Being in it
 
-1. **Library.** Search the spec over the asset library: nearly free, and most
-   specs once the library has grown.
-2. **A picture on a stock object.** A frame, poster, ticket, sign, card or mug
-   carries a generated image as a texture. Most memory objects are this, and a
-   texture swap never produces a broken mesh.
-3. **Generate.** Text to image to a textured 3D mesh, on a GPU job.
+- **A matter opens its thread**, and coming back finds the place as it was left. From the thread go the ways to
+  [how it came about](graph.md#ways-through-it) and to its flag on the map.
+- **The view moves for a hand**, and comes near a ground that is chosen.
+- **A change arrives as everywhere**: a [notice](README.md#how-a-request-reaches-nora) says that something changed, the
+  threads are read again, and what differs for this reader changes in its place, [plucked](../appearance/motion.md#places-that-are-a-picture)
+  once. While the place is open nothing that stands is moved for what comes. What goes is simply not there any more, and nothing marks it.
+- **With nothing going on** it is her home and a sentence, as [every empty page](README.md#an-empty-page).
+- **The same is there as a list**, by ground, for whoever wants or needs one. The keyboard goes from matter to matter and hears each
+  in words.
 
-Clean-up is code: reduce to a face budget, apply the world's material and
-palette, normalise scale to the grid, set the pivot and render a thumbnail.
+## Why this shape
 
-**The check is fail-closed.** A vision model looks at the thumbnail with the
-spec and answers pass or fail. A fail, an error from any stage or a timeout all
-mean the object is not placed and the closest library object stands in. A bad
-generation never reaches the world, and an error is never read as a pass. An
-accepted object joins the library with its spec, so the next similar spec ends
-at step one.
+- **The reader's view, not one for all.** Being in a group is not being in each of its rooms, so a place that everybody
+  sees alike would show somebody what they were not there for ([golden principles](../principles.md#who-may-know-what)).
+- **A drawing of the list, not a second list.** Were it to choose or keep anything itself, the two would disagree.
+- **No figures for people.** What Nora makes of somebody is [theirs alone to read](README.md#invariants), and where they
+  usually are is too. Their faces at the table say who is in it, which is what the thread says.
+- **Threads stays the home.** Looking something up is quicker in a list. The World is one step away in the menu, and is
+  where the [sample](sample.md) opens.
 
-The pipeline's inputs are an image Nora generated for the spec, never an item of
-a person: no chat photo, no face. A hard daily cap on generation jobs is read
-from durable job state before every create.
-
-## What the world never does
-
-- Show an item of a person: a quote, a photo from chat, a perception.
-- Filter per viewer inside a unit.
-- Share a place across units: every place belongs to one unit's world, and one
-  shared across units would need its own ruling on what it may show.
-- Generate buildings or districts; structure is built by hand.
-- Generate clothing that deforms with the body.
+**The reading that would reopen this**: people who have it go on opening Threads and leave the World aside.

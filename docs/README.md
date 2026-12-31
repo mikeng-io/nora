@@ -118,11 +118,12 @@
 | design | [design/web/manage.md](design/web/manage.md) | Manage, the pages of the control panel where somebody who looks after a unit sees what was given to whom in it, and changes it |
 | design | [design/web/map.md](design/web/map.md) | the map: where the people you share with are now, where a day went, where what is coming will be, and the places you keep |
 | design | [design/web/music.md](design/web/music.md) | the group's music in the portal: one device plays it aloud and everyone adds to it |
+| design | [design/web/sample.md](design/web/sample.md) | the sample: the web app with invented people in it and no Nora behind it |
 | design | [design/web/sign-in.md](design/web/sign-in.md) | sign-in to the portal: the ways in, the session, fresh proof and what an outage does |
 | design | [design/web/status.md](design/web/status.md) | Health, the place that says whether every part of Nora works, what a fault means for people, and since when |
 | design | [design/web/threads.md](design/web/threads.md) | a thread: one matter that is going on, read from what Nora holds, and what a person can do to it |
 | design | [design/web/venue.md](design/web/venue.md) | the venue, singing together in the world, aligned by song position |
-| design | [design/web/world.md](design/web/world.md) | the world, a shared 3D place that is a presentation of what Nora holds |
+| design | [design/web/world.md](design/web/world.md) | the World: what goes on for one person, drawn as a place with Nora at home in it |
 | decision | [design/decisions.md](design/decisions.md) | every rule that holds now, one line each, with the test that enforces it |
 | adr | [adr/0001-honcho-is-interpretation-not-record.md](adr/0001-honcho-is-interpretation-not-record.md) | Honcho is the interpretation; SQLite is the record |
 | adr | [adr/0002-honcho-session-binding-deferred.md](adr/0002-honcho-session-binding-deferred.md) | Honcho session binding: deferred, with a deadline |

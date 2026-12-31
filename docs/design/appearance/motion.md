@@ -2,6 +2,7 @@
 class: design
 subject: motion, how the desk confirms and its one thread lives, and how the stage lives
 owns:
+  - picture place: "a place of the desk that is a picture of what was read and fills the window: the map, the graph, the World and a call"
   - scroll is the timeline: "each stage scene is scrubbed by scroll position, plays backwards on scroll up, and never traps the wheel, the keyboard or find-in-page"
 area: appearance
 links:
@@ -26,19 +27,14 @@ links:
   through no words, and lies where the page leaves it room: under the last line or the shorter
   column, in the corner beside the title where a page is longer than the window, at the free side
   of the list of threads, and behind the card that You begins with. It says nothing the page does not say, and
-  it is put away on the map, which is a world of its own.
-- **The [graph](../web/graph.md) is a world of its own too, and it is made of that ribbon.**
-  Arriving there, the strands behind the last page unwind into the threads of the graph.
-  A camera moves through it only when a hand or a telling asks for it, and comes to rest within
-  two or three seconds; the words of a telling stand still meanwhile. A thread that is touched
-  is plucked and rings out. At rest only what is still open drifts.
+  it is put away where the page [is a picture](#places-that-are-a-picture).
 - **Nora's rosette is her live state.** Her thread is wound about the clasp in five
   petals. It turns slowly while she is awake, opens as someone types to her, gathers
   into a swell that runs round while she works, ripples when her words arrive, and lies grey and still
   when she cannot answer or [nobody can say](../web/status.md#how-she-is). Words beside it say the same.
 - **In a [live call](../voice/live-call.md) she is there in person, drawn in light**: her five petals as a
-  body, and round them the net of her mind. It is the one picture of her on the desk that fills the window,
-  only while the call lasts, and always night, in the dark that the device has. Her petals move with the sound of her
+  body, and round them the net of her mind. It fills the window
+  only while the call lasts, and is always night, in the dark that the device has. Her petals move with the sound of her
   real voice and with nothing invented in its place. She turns to the person while they speak, gives them the word
   when they speak over her, and gathers while she looks something up, when the words of that look that the page may
   show stand in the net and what she found goes into her as she says it. Her gestures follow her own words and end
@@ -49,6 +45,22 @@ links:
   the hand leaves or within a second, and nothing waits for it.
 - **What is still read has its shape at once:** a skeleton as high as what takes its place, or a turning
   mark where nobody knows the shape, as on a map. Both are ready-made parts, and one component places them.
+
+### Places that are a picture
+
+The [map](../web/map.md), the [graph](../web/graph.md), the [World](../web/world.md) and a call fill the window with
+what was read. They are the desk's, and keep the same rules:
+
+- **The view moves only for a hand or a telling**, and comes to rest within two or three seconds. Words
+  that are being told stand still meanwhile. No scroll plays anything.
+- **At rest almost nothing moves**: a live position's pulse on the map, what is still open in the graph,
+  the flames in the World, her light in a call.
+- **What changed is plucked**: its thread is touched once and rings out within a second. Only a difference this
+  reader may see plucks anything, and what is gone leaves without a sign.
+- **The same is there in words**, as a list, for whoever cannot or will not use the picture.
+- **From one to the next a thing keeps its name.** What was pressed is carried on as the title of what opens. The strands behind the
+  last page unwind into the threads of the graph, and her clasp opens into the petals of a call when it was begun from
+  the World. Two pictures of her never stand at once.
 
 ## Stage: the world moves, Nora lives
 

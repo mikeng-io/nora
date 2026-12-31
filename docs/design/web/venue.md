@@ -39,7 +39,7 @@ from one shared start signal.
 - Each listener plays its own instrumental a fixed delay behind the singer and
   places the voice at its tagged position. Network delay and jitter stop
   mattering, because alignment is by song position, not arrival time.
-- Lyrics, avatar animation and any score follow the same clock.
+- Lyrics, the picture of who sings and any score follow the same clock.
 
 **Device latency is still real.** Bluetooth output adds delay the connection
 cannot see, and a browser's reported output latency is unreliable. A one-time

@@ -184,5 +184,5 @@ If the rows cannot be read, the place says so and draws nothing.
   come late move nothing, because every stitch and every thread is already in its place.
 - **Told by code.** A model asked to tell how something came about would tell a good story. The
   edges already are the story.
-- **A picture beside the [world](world.md), not instead of it.** The world is a place people
-  share and visit; this is one person's reading of what is held.
+- **A picture beside the [World](world.md), not instead of it.** The World shows what goes on now and
+  leads on; this shows what it all rests on, along time.

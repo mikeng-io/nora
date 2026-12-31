@@ -23,7 +23,7 @@ neon, no city of circuitry, no digital grid.
 ## The motifs
 
 The motifs are the [Cognitive Graph](../cognition/README.md) made visible. Each
-has one meaning everywhere on the stage.
+has one meaning everywhere on the stage, and the lantern keeps its own in the portal's [World](../web/world.md).
 
 | motif | means |
 |---|---|

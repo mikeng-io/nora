@@ -54,8 +54,8 @@ The host speaks to the model through one port, so that another model can take it
 
 ## Whose call it is
 
-- **Only the person starts one**, by a press beside the message box of their own
-  [conversation](../web/chat.md) in the portal. Nora never calls anybody, and nothing
+- **Only the person starts one**, by a press on a button that says so, beside the message box of their own
+  [conversation](../web/chat.md) in the portal or with her in the [World](../web/world.md#nora-in-it). Nora never calls anybody, and nothing
   listens before the press or after the end. A client the person let in may not start one.
 - **The call page is that conversation, spoken.** It covers the window while the call
   lasts, has no place in the navigation, and ends where it began, with the call's lines
@@ -193,7 +193,7 @@ gets:
 | look, slowly too, and work on her own computer | touch what a room keeps, or a matter of another room |
 | start work that reports to the portal room | send, react, play, post or act where anybody else would notice, now or later |
 | commit a promise that is delivered in the portal room | change who somebody is, what is remembered or forgotten, a consent, or who is admitted |
-| make a [draft](../web/cards.md#drafts) of words for another room, for its person to approve | count spoken words as the asker's own in the draft's check: they are a reading of sound |
+| make a [draft](../web/cards.md#drafts) of words for another room, which its person approves by a press, on the call page too, and never by saying so | count spoken words as the asker's own in the draft's check: they are a reading of sound |
 
 What it may not do she says, and that it can be asked in writing. The live pass promises
 nothing itself: it says that she will see to it once the call request is recorded.
