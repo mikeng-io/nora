@@ -3,17 +3,15 @@ past-day tests of the door share."""
 
 from __future__ import annotations
 
-import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
-from functools import partial
 from typing import Any
+from uuid import uuid4
 
 import sqlalchemy as sa
 
 from nora.app.api import build_public_door
-from nora.app.audience import AudienceHistory
 from nora.domain.access_contract import (
     Action,
     Effect,
@@ -33,12 +31,9 @@ from nora.domain.managed import (
     room_scope_id,
 )
 from nora.domain.management import Scope, ScopeKind
-from nora.domain.ports import Roster
 from nora.domain.presence import WireState
 from nora.infra.sql.cognitive_graph_schema import REGISTRY
 from nora.infra.sql.presence import PresenceStore
-from nora.infra.sql.revisions import SqlRevisionStore
-from nora.infra.sql.room_roster import SqlRoomRosterStore
 from nora.infra.sql.schema import (
     PRESENCE_DERIVED_PLACES,
     PRESENCE_FIXES,
@@ -53,11 +48,12 @@ from nora.location import DaySources, map_routes
 from nora.location.domain.rides import RideGuesser
 from nora.memory.wire import SqlPastDays
 from nora.obs.metrics import Metrics
-from nora.people import AuthorityService, named_viewable_rooms
+from nora.people import AuthorityService
 from nora.testing.grant_store import FakeGrantStore
 from nora.testing.managed import FakeBindingStore, FakeTopologySource
 from nora.testing.session_authority import FakeSessionAuthority
 from nora.testing.statement_record import FakeStatementRecord
+from tests.web.own_pages import own_pages
 
 NOW = datetime(2026, 12, 20, 12, tzinfo=UTC)
 #: Midnight of the past day in the installation's timezone, eight hours ahead of UTC.
@@ -97,6 +93,9 @@ class World:
     build: int
     circles: dict[str, frozenset[str]]
     loc_units: dict[tuple[str, str], str]
+    #: Rooms of the unit beside `ROOM`, once `opened`.
+    other_rooms: tuple[tuple[str, str], ...] = ()
+    topology: Any = None
     routes: tuple[Any, ...] = ()
     metrics: Metrics = field(default_factory=Metrics)
 
@@ -115,36 +114,32 @@ class World:
         await self.bindings.set_membership(
             person_id=person_id, scope=ROOM_SCOPE, member=True, source="authored")
 
+    async def may_view(self, *people: str, room: tuple[str, str] = ROOM) -> None:
+        """From now on these alone may look at the room by name."""
+        address = ResourceAddress(ResourceKind.GROUP_ROOM, "/".join(room))
+        await self.statements.change(
+            release=[one for one in await self.statements.all_statements()
+                     if one.resource == address],
+            add=[Statement(Identity(who), Action.VIEW, address, Effect.ALLOW, authored())
+                 for who in people], operation_id=str(uuid4()))
+        await self.authority.publish()
+
+    async def opened(self, room: tuple[str, str], *people: str, location: bool = True) -> None:
+        """Another room of the unit, with its people."""
+        scope = Scope(ScopeKind.ROOM, room_scope_id(*room))
+        self.topology.rooms[scope.id] = (UNIT, False)
+        self.other_rooms += (room,)
+        if location:
+            self.loc_units[room] = UNIT
+        for who in people:
+            await self.bindings.set_membership(
+                person_id=who, scope=scope, member=True, source="authored")
+        await self.may_view(*people, room=room)
+
     async def shares(self, person_id: str, state: WireState = WireState.LIVE,
                      circle: str = "c1", at: datetime = BEGAN) -> None:
         await self.presence.record_member_state(
             circle_id=circle, person_id=person_id, state=state.value, at_ms=ms(at))
-
-    async def record_policy(self, at: datetime, *, location: bool = True) -> None:
-        await SqlRevisionStore(self.engine).record_config(
-            file="policy.toml", path="/p", loaded_at=at, hostname="h", content=(
-                f'[[conversations]]\nplatform = "{ROOM[0]}"\nid = "{ROOM[1]}"\n'
-                f'label = "Room one"\nunit = "{UNIT}"\npersons = ["alice", "bob", "carol"]\n'
-                f'location = {"true" if location else "false"}\n'))
-
-    async def record_circles(
-        self, at: datetime, circles: Mapping[str, list[str]] | None,
-    ) -> None:
-        await SqlRevisionStore(self.engine).record_config(
-            file="circles", path="", loaded_at=at, hostname="h", content=json.dumps(circles))
-
-    async def record_roster(self, at: datetime, *people: str, available: bool = True) -> None:
-        await SqlRoomRosterStore(self.engine).record(
-            platform=ROOM[0], conversation_id=ROOM[1], observed_at=at, roster=Roster(
-                available=available, members=tuple(frozenset({f"sig-{p}"}) for p in people)))
-
-    async def record_audience(self, at: datetime = BEGAN) -> None:
-        await SqlRevisionStore(self.engine).record_config(
-            file="config.toml", path="/c", content='[identity]\nbackend = "managed"\n',
-            loaded_at=at, hostname="h")
-        await self.record_policy(at)
-        await self.record_circles(at, {"c1": ["alice", "bob", "carol"]})
-        await self.record_roster(at, "alice", "bob", "carol")
 
     async def computed(self, person_id: str, until: datetime = NOW,
                        ongoing: dict[str, Any] | None = None) -> None:
@@ -262,7 +257,7 @@ async def build_world(
         ).returning(ROLLUP_BUILD.c.id))
     world = World(
         engine=engine, bindings=bindings, sessions=FakeSessionAuthority(), statements=statements,
-        authority=authority, presence=PresenceStore(engine), build=int(build),
+        authority=authority, presence=PresenceStore(engine), build=int(build), topology=topology,
         circles={"c1": frozenset({"alice", "bob", "carol"})}, loc_units={ROOM: UNIT})
     for person_id in ("alice", "bob", "carol"):
         await world.person(person_id)
@@ -272,22 +267,21 @@ async def build_world(
     world.sessions.mint(TOKEN, PersonSession(
         session_id="sess-alice", external_id="alice", authenticated_at=NOW,
         expires_at=NOW + timedelta(days=1), methods=("code",)))
-    await statements.change(add=(Statement(
-        Identity("alice"), Action.VIEW,
-        ResourceAddress(ResourceKind.GROUP_ROOM, "/".join(ROOM)), Effect.ALLOW, authored(),
-    ),), operation_id="op-seed-days")
-    await authority.publish()
+    await world.may_view("alice", "bob", "carol")
 
     async def circles() -> Mapping[str, frozenset[str]]:
         return dict(world.circles)
 
+
     world.routes = map_routes(
         past_days=DaySources(
-            episodes=episodes or SqlPastDays(engine), audiences=AudienceHistory(engine),
-            timezone="Asia/Hong_Kong", kept=timedelta(days=30), poll_gap_ms=900_000,
-            together_radius_m=150.0, together_min_ms=600_000, rides=rides),
+            episodes=episodes or SqlPastDays(engine), timezone="Asia/Hong_Kong",
+            kept=timedelta(days=30), poll_gap_ms=900_000, together_radius_m=150.0,
+            together_min_ms=600_000, rides=rides),
         store=world.presence, bindings=bindings, clock=clock, grounds=grounds,
-        named_rooms=partial(named_viewable_rooms, topology=topology, authority=authority),
-        current_circles=circles_fn or circles,
-        location_unit=lambda platform, room: world.loc_units.get((platform, room)))
+        clearances=own_pages(
+            bindings, authority, topology, circles=circles_fn or circles,
+            rooms=lambda: [(room, UNIT, room in world.loc_units)
+                           for room in (ROOM, *world.other_rooms)]),
+        current_circles=circles_fn or circles)
     return world

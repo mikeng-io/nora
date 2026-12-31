@@ -426,13 +426,13 @@ def gallery(
                      identity_ids=references.identity_ids)))
 
 
-def room_authority(*, rooms, ids, people, line_keys, closed, primary_room, room_label) -> Any:
-    """Who may see what was sent in a room: `rooms` is one person's access and `ids` every id of
-    theirs, `people` who may be named, `line_keys` what a person is shown of their own direct
-    lines, `closed` the messages that are closed to them in some units."""
+def room_authority(*, clearances, people, line_keys, primary_room, room_label) -> Any:
+    """Who may see what was sent in a room: `clearances` is what a person's own pages may show
+    them, `people` who may be named, and `line_keys` what a person is shown of their own direct
+    lines."""
     from nora.media.app.room_access import Authority
 
-    return Authority(rooms=rooms, ids=ids, people=people, line_keys=line_keys, closed=closed,
+    return Authority(clearances=clearances, people=people, line_keys=line_keys,
                      primary_room=primary_room, room_label=room_label)
 
 

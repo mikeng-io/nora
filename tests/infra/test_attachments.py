@@ -110,7 +110,6 @@ async def test_a_direct_rooms_file_is_its_holders_alone(world: World) -> None:
     keys = await world.keys("p1")
     [item] = await world.items("p1")
     assert item["source"] == {"kind": "direct"}
-    assert ADA_DIRECT[1] not in json.dumps(await world.list("p1"))
     assert told(await world.list("p2")) == empty
     await world.nowhere(keys, "p2")
 

@@ -42,7 +42,7 @@ class ScopedCircles:
 
     @property
     def own_chat(self) -> bool:
-        """Whether the room is one person's web chat, where their map says who may be told of."""
+        """Whether the room is one person's web chat, whose answers their map gives."""
         return getattr(self._room, "platform", None) == PORTAL
 
     @property
@@ -58,22 +58,7 @@ class ScopedCircles:
             raise CircleUnavailableError("the person of this chat is unavailable")
         return view.people[0]
 
-    async def _on_their_map(self) -> tuple[Circle, ...]:
-        """The viewer's circles, each with those of its people whom the map shows them."""
-        viewer, access = await self.viewer(), self._room.access
-        groups: dict[str, dict[str, PersonRef]] = {}
-        for person_id, admitted in (await self.map.admitted(viewer.person_id)).items():
-            ref = await access.person_ref(person_id, scope=self._room.room_scope)
-            person = await access.person(person_id)
-            if ref is None or person is None:
-                raise CircleUnavailableError("a person on the map is unavailable")
-            for circle in admitted.circles:
-                groups.setdefault(circle, {})[person_id] = ref.with_aliases((person.display_name,))
-        return _circles(groups)
-
     async def _load(self) -> tuple[Circle, ...]:
-        if self.own_chat:
-            return await self._on_their_map()
         if not self.managed:
             return tuple(self._legacy)
         access = getattr(self._room, "access", None)
@@ -84,6 +69,9 @@ class ScopedCircles:
         for row, ref in await access.life360_refs(scope=scope):
             if row.circle_id is None:
                 raise CircleUnavailableError("current circle is unavailable")
+            if self.own_chat:  # Their pages call everybody by the one name.
+                person = await access.person(ref.person_id)
+                ref = ref.with_aliases((person.display_name,) if person is not None else ())
             groups.setdefault(row.circle_id, {})[ref.person_id] = ref
         return _circles(groups)
 

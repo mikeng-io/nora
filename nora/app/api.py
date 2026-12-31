@@ -10,6 +10,7 @@ from typing import Any
 
 from aiohttp import web
 
+from nora.agent.own_pages import OwnClearances
 from nora.app.blobs_api import media_area
 from nora.app.bridge_reader import record_intake_event
 from nora.app.composition_asked_about import door_names
@@ -364,7 +365,7 @@ def public_routes(
     primary_room: Callable[[str, str], str] | None = None,
     presence: PresencePositionsStore | None = None,
     presence_circles: Callable[[], Awaitable[Mapping[str, frozenset[str]]]] | None = None,
-    location_unit: Callable[[str, str], str | None] | None = None,
+    own_clearances: OwnClearances | None = None,
     past_days: DaySources | None = None,
     subject_claims: SubjectClaimsRead | None = None,
     screen: Callable[[str], str | None] | None = None,
@@ -411,17 +412,12 @@ def public_routes(
             store=exports, room_label=room_label, primary_room=primary_room,
             named_rooms=functools.partial(
                 named_viewable_rooms, topology=topology, authority=authority)))
-    if any(dep is not None for dep in (presence, presence_circles, location_unit)):
-        if (presence is None or presence_circles is None or location_unit is None
-                or topology is None or authority is None):
+    if presence is not None or presence_circles is not None:
+        if presence is None or presence_circles is None or own_clearances is None:
             raise ValueError(
-                "presence, presence_circles, location_unit, topology and authority "
-                "must be provided together"
-            )
+                "presence, presence_circles and own_clearances must be provided together")
         routes.extend(map_routes(
-            past_days=past_days, store=presence, bindings=bindings, location_unit=location_unit,
-            named_rooms=functools.partial(
-                named_viewable_rooms, topology=topology, authority=authority),
+            past_days=past_days, store=presence, bindings=bindings, clearances=own_clearances,
             current_circles=presence_circles, grounds=places.reads.grounds if places else None,
         ))
     if subject_claims is not None:

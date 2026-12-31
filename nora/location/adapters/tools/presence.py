@@ -16,6 +16,7 @@ from nora.agent.whereis import (
 )
 from nora.location.app.circles import reader_for
 from nora.location.app.circles import record_result as _record
+from nora.location.domain.page_limits import habit_told
 
 log = logging.getLogger("nora.tools")
 
@@ -139,8 +140,8 @@ def _make__resolve_bound_place(deps):
                    and not room_access.is_file_backend
                    else persons.subject_id_for(place.subject_id))
         reader = reader_for(deps)
-        if reader.own_chat and subject != (await reader.viewer()).person_id:
-            return None, None  # Their map shows no place that was worked out for another.
+        if reader.own_chat and not habit_told((await reader.viewer()).person_id, subject):
+            return None, None
         for circle in circles:
             if not any(
                 pid == subject for pid in circle.person_ids

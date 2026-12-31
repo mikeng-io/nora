@@ -8,6 +8,7 @@ from typing import Any
 
 import pytest
 
+from nora.domain.presence import WireState
 from nora.infra.sql import create_sql_engine
 from nora.location.domain.places import place_handle
 from tests.web.past_days_world import DAY, HEADERS, ROAD, WINDOW, World, build_world, hour
@@ -20,7 +21,6 @@ async def world(clean_pg_url: str) -> AsyncIterator[World]:
     engine = create_sql_engine(clean_pg_url)
     try:
         built = await build_world(engine)
-        await built.record_audience()
         yield built
     finally:
         await engine.dispose()
@@ -66,8 +66,6 @@ async def test_a_stay_kept_for_two_circles_counts_once(aiohttp_client: Any, worl
     for person in ("alice", "bob", "carol"):
         await world.shares(person, circle="c2")
     await world.polled(DAY - timedelta(days=5), DAY + timedelta(days=3), circle="c2")
-    people = ["alice", "bob", "carol"]
-    await world.record_circles(DAY - timedelta(days=2), {"c1": people, "c2": people})
     await world.stay("bob", hour(3), hour(5), seen_by=("c1", "c2"))
     _, payload = await _ask(aiohttp_client, world)
     assert payload["items"][0]["away_seconds"] == 2 * 3600
@@ -102,17 +100,18 @@ async def test_an_hour_is_usual_from_three_days_on(aiohttp_client: Any, world: W
     assert (place["arrival"], place["departure"]) == (None, None)
 
 
-async def test_only_the_time_the_viewer_could_see_is_counted(
+async def test_only_the_time_somebody_shared_is_counted(
     aiohttp_client: Any, world: World,
 ) -> None:
     await _a_day(world)
-    # Alice left the circle at eleven, and Carol before anything of the day.
-    await world.record_circles(hour(-1), {"c1": ["alice", "bob"]})
-    await world.record_circles(hour(11), {"c1": ["bob", "carol"]})
+    # Bob paused at eleven, and Carol before anything of the day.
+    for who, since in (("bob", 11), ("carol", -1)):
+        await world.shares(who, WireState.SHARING_OFF, at=hour(since))
+        await world.shares(who, WireState.LIVE, at=hour(30))
     outcome, payload = await _ask(aiohttp_client, world)
     assert outcome == "ok"
     (bob,) = payload["items"]
     assert (bob["home_seconds"], bob["away_seconds"]) == (8 * 3600, 2 * 3600)
     assert (bob["trips"], bob["company"]) == (1, [])
-    world.circles["c1"] = frozenset({"bob", "carol"})
+    world.circles["c1"] = frozenset({"alice", "carol"})
     assert (await _ask(aiohttp_client, world))[1]["items"] == []

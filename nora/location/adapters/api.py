@@ -8,6 +8,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from nora.agent.own_pages import OwnClearances
 from nora.domain.api import (
     CallerKind,
     ContractName,
@@ -21,8 +22,6 @@ from nora.domain.values import now_utc
 from nora.location.app.positions import (
     CurrentCircles,
     Grounds,
-    LocationUnit,
-    NamedRooms,
     PositionReads,
     Staying,
 )
@@ -122,9 +121,8 @@ def positions_route(
     *,
     store: PresencePositionsStore,
     bindings: BindingStore,
-    named_rooms: NamedRooms,
+    clearances: OwnClearances,
     current_circles: CurrentCircles,
-    location_unit: LocationUnit,
     clock: Callable[[], datetime] = now_utc,
     staying: Staying | None = None,
     grounds: Grounds | None = None,
@@ -133,9 +131,8 @@ def positions_route(
     reads = PositionReads(
         store=store,
         bindings=bindings,
-        named_rooms=named_rooms,
+        clearances=clearances,
         current_circles=current_circles,
-        location_unit=location_unit,
         clock=clock,
         staying=staying,
         grounds=grounds,

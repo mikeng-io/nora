@@ -1,5 +1,5 @@
-"""Read use cases for `files/attachments`: the files people sent in the rooms a person may view
-now and in their own direct rooms, one of them, and its bytes. What they may not see answers like
+"""Read use cases for `files/attachments`: the files people sent, as far as a person's own
+clearance opens them, one of them, and its bytes. What they may not see answers like
 what does not exist. Nothing here logs a hash, a name or a room."""
 
 from __future__ import annotations
@@ -147,9 +147,7 @@ class AttachmentReads:
         """The files of one unit, newest first, or of one room in it."""
         after = FilePlace.parse(cursor, unit) if cursor is not None else None
 
-        async def _load(scope: FileScope, units: frozenset[str]) -> tuple[Page[ShownFile], bool]:
-            if unit not in units:
-                raise NotVisible
+        async def _load(scope: FileScope) -> tuple[Page[ShownFile], bool]:
             page = await self._store.page(
                 self._authority.within(scope, unit, room), after=after, limit=limit)
             items = await self._shown(viewer, page.files)
@@ -159,12 +157,13 @@ class AttachmentReads:
                 next_cursor=page.after.encode() if page.after is not None else None,
             ), complete
 
-        return await self._answer(_FILES_SOURCE, lambda: self._authority.twice(viewer, _load))
+        return await self._answer(_FILES_SOURCE, lambda: self._authority.twice(
+            viewer, _load, unit=unit))
 
     async def get_file(self, viewer: str, ref: str) -> Read[ShownFile]:
         key = decode_file(ref)
 
-        async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[ShownFile, bool]:
+        async def _load(scope: FileScope) -> tuple[ShownFile, bool]:
             found = await self._store.file(scope, key) if key is not None else None
             shown = await self._shown(viewer, (found,)) if found is not None else ()
             if not shown:
@@ -178,7 +177,7 @@ class AttachmentReads:
         the whole file was checked, which can take a while."""
         named = decode_blob(token)
 
-        async def _load(scope: FileScope, _units: frozenset[str]) -> tuple[OpenedFile, bool]:
+        async def _load(scope: FileScope) -> tuple[OpenedFile, bool]:
             if self._blobs is None:
                 raise Unsettled
             found = await self._store.file(scope, named[0]) if named is not None else None

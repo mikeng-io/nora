@@ -12,8 +12,10 @@ from nora.agent.room import _key, who_is_meant
 from nora.agent.whereis import STALE_AFTER_MS, recorded_iso
 from nora.domain.api import MAX_PAGE_LIMIT, ReadOutcome
 from nora.domain.models import PersonRef
+from nora.domain.presence_circles import CircleUnavailableError
 from nora.location.app.circles import record_result as _record
 from nora.location.domain.days import ShownStay, day_bounds
+from nora.location.domain.page_limits import habit_told
 from nora.location.domain.positions import PersonPosition, PlaceName
 from nora.memory import remember_own_note
 
@@ -29,7 +31,7 @@ _POINT = (
 
 def in_own_chat(deps: Any, reader: Any, tools: dict[str, Tool]) -> dict[str, Tool]:
     """`tools` as they are, or in a person's own web chat what their map says in place of what
-    reads another's positions."""
+    reads positions in a room."""
     if not reader.own_chat:
         return tools
     own = _OwnChat(deps, reader)
@@ -47,10 +49,14 @@ class _OwnChat:
         return answer
 
     async def _whom(self, asked: str | None) -> tuple[PersonRef | None, dict[str, Any] | None]:
-        """Whom `asked` names on the viewer's map; a hidden person reads as an unknown one."""
+        """Whom `asked` names of those the viewer may locate; anybody else reads as unknown."""
         circles = await self._reader.read()
         viewer = await self._reader.viewer()
-        people = {ref.person_id: ref for circle in circles for ref in circle.people}
+        clearance = await self._deps.clearance()
+        if clearance is None or clearance.location_unread:
+            raise CircleUnavailableError("who may be located here is unavailable")
+        people = {ref.person_id: ref for circle in circles for ref in circle.people
+                  if clearance.locates((ref.person_id,))}
         name = _key(asked or "")
         if name in _ONESELF or name in self._deps._been_everyone:
             found = tuple(ref for ref in (people.get(viewer.person_id),) if ref is not None)
@@ -120,9 +126,9 @@ class _OwnChat:
         return routine_read
 
     async def _only_theirs(self, tool: str, name: str | None) -> dict[str, Any] | None:
-        """The map tells no habit of anybody but the person looking at it."""
         ref, refused = await self._whom(name)
-        if ref is not None and ref.person_id != (await self._reader.viewer()).person_id:
+        if ref is not None and not habit_told(
+                (await self._reader.viewer()).person_id, ref.person_id):
             refused = {
                 "status": "refused",
                 "note": "Here only their own habits are told, not another person's. Say so in one "

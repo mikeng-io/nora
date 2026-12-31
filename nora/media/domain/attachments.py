@@ -4,13 +4,15 @@ room sees them, and the keys they are asked for by. Pictures and videos are not 
 from __future__ import annotations
 
 import re
-from collections.abc import Collection, Mapping
+from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Any, Protocol
 
 from nora.domain.api import InvalidCursorError, decode_cursor, encode_cursor
+from nora.domain.clearance import Clearance
 from nora.domain.computer_exports import OPAQUE, sniff_export_head
+from nora.domain.lineage import split_room
 
 _MAX_PLACE = 2**31 - 1
 _MAX_MS = 2**63 - 1  # Whatever a stored clock may say, so that no page is the last by accident.
@@ -142,16 +144,52 @@ class Room:
     unit: str
 
 
+class ReadersUnreadError(LookupError):
+    """Nobody could tell whether somebody may know what was found."""
+
+
 @dataclass(frozen=True, slots=True)
 class FileScope:
-    """What one person may see now: the files of `rooms`, and in each of `direct_units` those of
-    the direct lines that one of `owners`, every id of theirs, held when they were written."""
+    """What one person may see now: in each unit, what their clearance opens there. `only` narrows
+    it to one group room, by each of its addresses."""
 
-    rooms: frozenset[Room]
-    direct_units: frozenset[str]
-    owners: frozenset[str]
-    #: Messages of `rooms` that are closed to them, by graph id: said of them before they joined.
-    closed: frozenset[str] = frozenset()
+    clearances: Mapping[str, Clearance]
+    only: frozenset[Room] | None = None
+
+    def groups(self) -> frozenset[Room]:
+        """Every address of the group rooms whose files may be searched."""
+        rooms = self._rooms(lambda clearance: clearance.rooms - clearance.here)
+        return rooms if self.only is None else rooms & self.only
+
+    def chats(self) -> frozenset[Room]:
+        """Every address of their own private chats, none of which is in one group room."""
+        return frozenset() if self.only is not None else self._rooms(
+            lambda clearance: clearance.here)
+
+    def _rooms(self, references: Callable[[Clearance], frozenset[str]]) -> frozenset[Room]:
+        return frozenset(
+            Room(platform, address, unit) for unit, clearance in self.clearances.items()
+            for platform, address in map(split_room, references(clearance))
+            if platform is not None)
+
+    @property
+    def closed(self) -> frozenset[str]:
+        """Messages that are closed to them, by graph id."""
+        return frozenset[str]().union(*(
+            clearance.before.records for clearance in self.clearances.values()))
+
+    def permits(self, unit: str, lineage: object, *, origin: str | None, record: str) -> bool:
+        """Whether they may know one message that was found, as it is stored. Raises where nobody
+        could tell."""
+        clearance = self.clearances.get(unit)
+        if clearance is None:
+            return False
+        about: dict[str, Any] = {"origin": origin, "source": "messages", "record": record}
+        if clearance.permits(lineage, **about):
+            return True
+        if clearance.unsure(lineage, **about):
+            raise ReadersUnreadError
+        return False
 
 
 @dataclass(frozen=True, slots=True)
@@ -186,8 +224,7 @@ class AttachmentStore(Protocol):
 
     async def page(self, scope: FileScope, *, after: FilePlace | None, limit: int) -> FilePage:
         """The files among the next `limit` rows after `after`. Not `complete` when one of those
-        rows could not be read or settled, or when a file the person sent in a direct room was
-        never recorded as theirs."""
+        rows could not be read or settled."""
         ...
 
     async def file(self, scope: FileScope, key: FileKey) -> SentFile | None: ...

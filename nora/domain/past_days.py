@@ -1,5 +1,5 @@
-"""What a past day on the map is read from: the audience recorded for that time, and the
-computed stays and trips with what each location circle saw of them."""
+"""What a past day on the map is read from: the computed stays and trips, with what each location
+circle saw of them."""
 
 from __future__ import annotations
 
@@ -9,36 +9,7 @@ from typing import Protocol
 
 from nora.domain.presence import PresenceFix, WireState
 
-RoomKey = tuple[str, str]
 Interval = tuple[int, int]
-
-
-@dataclass(frozen=True, slots=True)
-class RecordedRoom:
-    """One room as recorded: its unit while location was enabled there, else None, and its
-    members' platform ids, None when its roster was not recorded or could not be read."""
-
-    unit: str | None
-    members: frozenset[str] | None
-
-
-@dataclass(frozen=True, slots=True)
-class AudienceSpan:
-    """The recorded audience over `[from_ms, to_ms)`, in which no record changed. `circles` is
-    who shared each circle, and a room's value is None, where that part has no usable record."""
-
-    from_ms: int
-    to_ms: int
-    circles: Mapping[str, frozenset[str]] | None
-    rooms: Mapping[RoomKey, RecordedRoom | None]
-
-
-class RecordedAudiences(Protocol):
-    async def __call__(
-        self, rooms: Sequence[RoomKey], from_ms: int, to_ms: int,
-    ) -> tuple[AudienceSpan, ...]:
-        """The recorded audience of `rooms` over the whole interval, in time order."""
-        ...
 
 
 @dataclass(frozen=True, slots=True)

@@ -1,4 +1,4 @@
-"""What a trip's two ends are called, and how a time of access is joined and cut."""
+"""What a trip's two ends are called, and how the time that may be told is joined and cut."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ from dataclasses import replace
 import pytest
 
 from nora.domain.mobility import DWELL_CAP_MS
-from nora.domain.past_days import Episodes, StayRow, TripRow
+from nora.domain.past_days import Episodes, Readings, StayRow, TripRow
+from nora.domain.presence import WireState
 from nora.location.domain.days import (
-    Allowed,
     Grant,
     PastDays,
     PastPerson,
@@ -17,12 +17,13 @@ from nora.location.domain.days import (
     Told,
     past_days,
     together,
+    told,
 )
 
 MINUTE = 60_000
 END = 600 * MINUTE
-BOB = PastPerson("bob", "Bob", ("bob",), frozenset({"c1"}), (), frozenset())
-ALWAYS = Allowed((Grant("c1", "family", 0, END),), ())
+BOB = PastPerson("bob", "Bob", ("bob",), frozenset({"c1"}), frozenset({"family"}))
+ALWAYS = (Grant("c1", "family", 0, END),)
 
 
 def _at(start: int, end: int) -> dict[str, object]:
@@ -41,8 +42,8 @@ def _trip(start: int, end: int) -> TripRow:
 
 
 def _read(stays: tuple[StayRow, ...], trips: tuple[TripRow, ...],
-          allowed: Allowed = ALWAYS) -> PastDays:
-    return past_days({"bob": BOB}, {"bob": Told(allowed.grants, allowed.grants, ())},
+          grants: tuple[Grant, ...] = ALWAYS) -> PastDays:
+    return past_days({"bob": BOB}, {"bob": Told(grants, grants, ())},
                      Episodes(stays, trips, {"bob": 2 * END}),
                      from_ms=0, to_ms=END, now_ms=2 * END)
 
@@ -68,16 +69,20 @@ def test_a_short_stop_between_two_trips_is_no_known_place() -> None:
     assert _ends(found) == [("Gym", None), (None, "Office")]
 
 
-def test_a_trip_that_access_covers_only_in_part_is_not_shown_at_all() -> None:
-    partly = Allowed((Grant("c1", "family", 0, 80 * MINUTE),), ())
+def test_a_trip_that_was_shared_only_in_part_is_not_shown_at_all() -> None:
+    partly = (Grant("c1", "family", 0, 80 * MINUTE),)
     found = _read((_stay(0, 60, "Gym"),), (_trip(65, 90),), partly)
     assert (found.trips, len(found.stays)) == ((), 1)
 
 
-def test_what_was_allowed_before_positions_were_kept_becomes_unknown() -> None:
-    assert ALWAYS.kept_from(60 * MINUTE) == Allowed(
-        (Grant("c1", "family", 60 * MINUTE, END),), ((0, 60 * MINUTE),))
-    assert ALWAYS.kept_from(-1) == ALWAYS
+@pytest.mark.parametrize(("kept", "unknown"), [(60 * MINUTE, ((0, 60 * MINUTE),)), (-1, ())])
+def test_what_was_shared_before_positions_were_kept_is_unknown(
+    kept: int, unknown: tuple[tuple[int, int], ...],
+) -> None:
+    shared = Readings({("bob", "c1"): ((0, WireState.LIVE),)}, {"c1": ((0, END),)}, {})
+    found = told(BOB, shared, (0, END), kept_ms=kept)
+    assert (found.grants, found.unknown) == (
+        (Grant("c1", "family", max(kept, 0), END),), unknown)
 
 
 @pytest.mark.parametrize(("begins", "expected"), [
@@ -88,7 +93,7 @@ def test_a_leg_says_since_when_nobody_was_seen_from_half_an_hour_on(
     """Whatever the reason: the stay in between that waits for a rebuild is one."""
     held = replace(_stay(70, 80, "Shop"), held=True)
     found = past_days(
-        {"bob": BOB}, {"bob": Told(ALWAYS.grants, ALWAYS.grants, ())},
+        {"bob": BOB}, {"bob": Told(ALWAYS, ALWAYS, ())},
         Episodes((_stay(0, 60, "Gym"), held, _stay(begins, 300, "Office")), (),
                  {"bob": 2 * END}), from_ms=0, to_ms=END, now_ms=2 * END)
     assert [stay.unseen_from for stay in found.stays] == [None, expected]
@@ -102,7 +107,8 @@ def test_whoever_is_near_only_one_of_two_is_not_with_both() -> None:
 
     met = together(
         [shown("ann", 0, 60, -0.0009), shown("bob", 0, 90, 0.0), shown("cid", 30, 90, 0.0009),
-         shown("dan", 55, 90, 0.0)], radius_m=150.0, min_overlap_ms=10 * MINUTE)
+         shown("dan", 55, 90, 0.0)], among=[frozenset({"ann", "bob", "cid", "dan"})],
+        radius_m=150.0, min_overlap_ms=10 * MINUTE)
     assert sorted((tuple(p.person_id for p in m.people), m.from_ms // MINUTE, m.to_ms // MINUTE)
                   for m in met) == [
         (("ann", "bob"), 0, 60), (("bob", "cid"), 30, 55), (("bob", "cid", "dan"), 55, 90)]

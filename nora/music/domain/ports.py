@@ -21,6 +21,8 @@ from nora.music.domain.model import (
 
 #: The units a person is a member of now, asked in one question.
 MemberUnits = Callable[[str], Awaitable[tuple[str, ...]]]
+#: Whether a person may know what is one unit's own; it raises where nobody can tell.
+OpensUnit = Callable[[str, str], Awaitable[bool]]
 #: The names people go by, for those of these ids that have one.
 PersonNames = Callable[[frozenset[str]], Awaitable[dict[str, str]]]
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from dataclasses import replace
 from datetime import timedelta
 from typing import Any
 from urllib.parse import urlencode
@@ -12,8 +13,11 @@ from urllib.parse import urlencode
 import pytest
 import sqlalchemy as sa
 
+from nora.agent.lineage import LineagePolicy
+from nora.agent.own_pages import OwnPages
 from nora.app.api import build_public_door
 from nora.domain.authentication import PersonSession
+from nora.domain.lineage import PORTAL
 from nora.infra.sql.cognitive_graph_schema import EDGE
 from nora.infra.sql.schema import MESSAGES
 from nora.infra.sql.schema_gallery import SMALL_COPY
@@ -48,14 +52,8 @@ class World:
         self.http: Any = None
 
     async def opened(self, client: Any) -> World:
-        async def ids(person: str) -> tuple[str, ...]:
-            return (person,)
-
         async def nobody(_people: Any) -> dict[str, Any]:
             return {}
-
-        async def nothing_closed(_viewer: str, _units: Any) -> frozenset[str]:
-            return frozenset()
 
         async def lines(viewer: str, rows: Any) -> dict[int, tuple[str, ...]]:
             """A is shown each line of their own direct room but one that says "gone"."""
@@ -69,8 +67,9 @@ class World:
             self.scenario.engine, posts=None, screen=_screen(), blobs=self.blobs,
             social_off=None, names_person=None, references=None, finder=None, told=None,
             rooms=media_wire.room_authority(
-                rooms=self.graph.ask, ids=ids, people=nobody, line_keys=lines,
-                closed=nothing_closed,
+                clearances=OwnPages(self.graph.access, LineagePolicy.from_policy(
+                    replace(self.scenario.policy, _primary=UNIT), access=self.graph.access)),
+                people=nobody, line_keys=lines,
                 primary_room=lambda platform, room: room, room_label=_label)).reads
 
         async def pictures(viewer: str, asked: Any) -> Any:
@@ -107,6 +106,10 @@ class World:
             at=ago(minutes=minutes), raw_json=raw, media_json=json.dumps(
                 [{"sha256": sha, "media_type": kind, "size": len(data)}]),
             **({"direct_owner": A} if room == DM_A else {}))
+        if room == DM_A:  # The one private chat a unit holds is the one on her own surface.
+            async with self.scenario.engine.begin() as conn:
+                await conn.execute(sa.update(MESSAGES).where(MESSAGES.c.id == native).values(
+                    platform=PORTAL, origin_room=f"{PORTAL}:{A}"))
         await media(self.scenario, sha, native, room=room, at=ago(minutes=minutes))
         if copied:
             small = await self.blobs.put(data=still(30, 20, colour=(minutes, 1, 2), kind="WEBP"))

@@ -50,7 +50,7 @@ def chat(world: World, acts: Acts) -> GroupMusicInChat:
 
     store = world.store()
     return GroupMusicInChat(
-        reads=MusicReads(store=store, member_units=world.member_units, names=_names,
+        reads=MusicReads(store=store, opens=world.opens, names=_names,
                          source=world.source),
         operations=MusicOperations(store=store, member_units=world.member_units),
         member_units=world.member_units, canonical_person=_canonical,
