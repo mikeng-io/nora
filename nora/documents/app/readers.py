@@ -122,7 +122,10 @@ class ClearedReaders:
             {chat.unit} if chat is not None else set()))
         if lineage.unlisted_units():
             raise DocumentsUnreadError
-        return _together([await self._in_unit(person_id, unit) for unit in units])
+        held = [await self._in_unit(person_id, unit) for unit in units]
+        if lineage.unlisted_units():  # A listing may have run out meanwhile.
+            raise DocumentsUnreadError
+        return _together(held)
 
     async def _in_unit(self, person_id: str, unit: str) -> DocumentReader:
         target, cleared = await self._people.clearance_of(person_id, unit)

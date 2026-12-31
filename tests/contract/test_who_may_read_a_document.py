@@ -69,6 +69,8 @@ class World:
         self.unread: set[str] = set()  # Rooms whose people could not be read.
         self.sharing: set[str] = set()  # Who shares where they are.
         self.sharing_unread = False
+        #: The units short of rooms, one answer for each time it is asked and then none.
+        self.unlisted: list[frozenset[str]] = []
 
     @property
     def readers(self) -> ClearedReaders:
@@ -110,7 +112,8 @@ class World:
                 return as_read(await read_room(**kwargs))
 
         return ClearedReaders(access, AsRead(**{
-            field.name: getattr(lineage, field.name) for field in fields(lineage)}),
+            **{field.name: getattr(lineage, field.name) for field in fields(lineage)},
+            "unlisted_units": lambda: self.unlisted.pop(0) if self.unlisted else frozenset()}),
             who_is_there=who_is_there)
 
     @property
@@ -338,6 +341,19 @@ async def test_a_list_of_people_that_was_not_read_is_never_nothing(world: World)
     reads = DocumentReads(store=world.store, bindings=FakeBindingStore(), readers=world.readers,
                           blobs=world.blobs, primary_room=lambda _platform, room: room)
     assert (await reads.list_documents(ANNA, state="archived")).outcome is ReadOutcome.UNAVAILABLE
+
+
+MISSING = frozenset({"unit-of-missing-rooms"})
+
+
+@pytest.mark.parametrize("unlisted", [[MISSING], [frozenset(), MISSING]])
+async def test_somebodys_documents_are_unavailable_while_or_once_rooms_cannot_be_listed(
+    world: World, unlisted: list[frozenset[str]],
+) -> None:
+    world.unlisted = [*unlisted]
+    with pytest.raises(DocumentsUnreadError):
+        await world.readers.oneself(ANNA)
+    assert await world.readers.oneself(ANNA)
 
 
 async def test_what_is_closed_whatever_an_unread_list_says_is_as_if_it_did_not_exist(
