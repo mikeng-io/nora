@@ -177,36 +177,6 @@ async def delivery_keys(
     return tuple((key, act_id, proof) for key, act_id, proof in await conn.execute(statement))
 
 
-async def room_item_ids(
-    conn: AsyncConnection,
-    unit: str,
-    room_refs: tuple[str, ...],
-    since: datetime,
-    until: datetime,
-    cap: int,
-) -> tuple[str, ...]:
-    queries = []
-    for name in ITEM_SOURCES:
-        item = METADATA.tables[name].c
-        at = sa.func.coalesce(item.occurred_at, item.asserted_at)
-        # A pass's started marker only points at its trigger, which is counted already.
-        marker = (item.output_kind != "started",) if name == "nora_pass_output" else ()
-        queries.append(
-            sa.select(item.graph_id)
-            .where(
-                item.unit == unit,
-                item.origin_room.in_(room_refs),
-                item.graph_id.is_not(None),
-                at > since,
-                at <= until,
-                *marker,
-            )
-            .limit(cap + 1)
-        )
-    candidates = sa.union_all(*queries).limit(cap + 1).cte("room_item_candidates")
-    return tuple(await conn.scalars(sa.select(candidates.c.graph_id)))
-
-
 def standing_candidates(unit: str, rooms: tuple[str, ...], cap: int) -> sa.Select[Any]:
     c = INTENTION.c
     return sa.select(c.id).where(
@@ -305,6 +275,25 @@ async def newest_room_items(
     statement = sa.select(union.c.graph_id, union.c.at, union.c.table_name).order_by(
         union.c.at.desc(), union.c.graph_id).limit(cap)
     return tuple((await conn.execute(statement)).tuples())
+
+
+def newer_than(
+    items: tuple[tuple[str, datetime, str], ...], shown: Collection[str],
+    since: tuple[datetime, ...], cap: int, enough: int | None = None,
+) -> tuple[int | None, ...]:
+    """How many of the newest `items` of a room are `shown` and after each of `since`, at most
+    `enough`; None where there may be more than the `cap` of them that were asked about."""
+    times = [at for key, at, _ in items[:cap] if key in shown]
+    # None that was not asked about is newer than the first of them.
+    unread = items[cap][1] if len(items) > cap else None
+
+    def newer(start: datetime) -> int | None:
+        count = sum(at > start for at in times)
+        if enough is not None and count >= enough:
+            return enough
+        return None if unread is not None and start < unread else count
+
+    return tuple(map(newer, since))
 
 
 @lru_cache(maxsize=16)
