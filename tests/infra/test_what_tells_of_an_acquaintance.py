@@ -11,7 +11,8 @@ import pytest
 import sqlalchemy as sa
 
 from nora.access import IdentityAccess
-from nora.agent.lineage import records_closed_to
+from nora.agent.lineage import links_in
+from nora.domain.acquaintances import closed_to
 from nora.domain.lineage import ACQUAINTANCE, Lineage
 from nora.infra.sql.cognitive_graph_schema import CLAIM, ENTITY
 from nora.memory import ActAuthority, ReadingRoom, act_pass, wire
@@ -70,7 +71,9 @@ def _is_a_member(**changes: Any) -> dict[str, Any]:
 async def _closed(world: Any) -> frozenset[str]:
     access = IdentityAccess(file_persons=world.persons, file_policy=world.policy)
     wire.tell_acquaintances(world.engine, access)
-    return await records_closed_to(access, PERSON, [UNIT])
+    before = closed_to(await links_in(access, UNIT), frozenset({PERSON}))
+    assert not before.unread
+    return before.records
 
 
 async def test_what_tells_of_a_person_says_so_and_what_is_made_from_it_too(world) -> None:
