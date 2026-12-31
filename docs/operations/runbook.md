@@ -449,10 +449,11 @@ answers text; media arrives as sent and unavailable.
    `docker compose -f docker-compose.yml -f deploy/telegram-bridge/compose.yaml up -d --build telegram-bridge bridge-projection nora`.
    Nora is recreated with it, as she needs the credential and reads the new platform.
 
-**Not on a Komodo-managed host yet.** The release pipeline neither builds this
-service nor knows the overlay, so the next release would recreate
+**Not on a Komodo-managed host yet.** A release builds and publishes this image,
+but its Compose model has no Telegram, so the next release would recreate
 `bridge-projection` without the Telegram leg and every Telegram message would
-then be refused.
+then be refused. Away from such a host, [deploy/public](../../deploy/public/README.md)
+runs it from the published image.
 
 | part of `system/health` | Meaning | Action |
 |---|---|---|
