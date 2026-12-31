@@ -1,5 +1,18 @@
 # Changelog
 
+## [8.0.128](https://github.com/mikeng-io/nora/compare/v8.0.127...v8.0.128) (2026-12-31)
+
+
+### Features
+
+* **cli:** install the nora command without Nora, from PyPI or Homebrew ([38b1a9c](https://github.com/mikeng-io/nora/commit/38b1a9c97fe62ceaa509fa779df575c3ee436e61))
+
+
+### Bug Fixes
+
+* **cli:** publish only the very bytes that were built, once the owner allows it ([86f4903](https://github.com/mikeng-io/nora/commit/86f4903d01b0c458fd33bc75ad8543ac5f5c7533))
+* **memory:** a wake's commitments and an offer pass over no lost read ([87ee3d3](https://github.com/mikeng-io/nora/commit/87ee3d35fb56c0e176fb7ed2c744e9df5750e0cc))
+
 ## [8.0.127](https://github.com/mikeng-io/nora/compare/v8.0.126...v8.0.127) (2026-12-31)
 
 
