@@ -1,5 +1,12 @@
 # Changelog
 
+## [8.0.121](https://github.com/mikeng-io/nora/compare/v8.0.120...v8.0.121) (2026-12-31)
+
+
+### Features
+
+* **config:** an installation may leave out [platforms.signal] ([06ac7be](https://github.com/mikeng-io/nora/commit/06ac7beb23956fc5d963f24242836a30517300b1))
+
 ## [8.0.120](https://github.com/mikeng-io/nora/compare/v8.0.119...v8.0.120) (2026-12-31)
 
 
