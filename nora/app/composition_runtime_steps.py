@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+from collections import ChainMap
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
@@ -56,6 +57,7 @@ from nora.app.proactive_fire import FireAgent, FireRoom
 from nora.app.source_health import AdapterHealthRecorder
 from nora.app.wake_rooms import WakeRoomSlots
 from nora.config import Config
+from nora.domain.lineage import PORTAL
 from nora.domain.ports import MusicBridges
 from nora.engagement.graph_context import EngagementGraph
 from nora.infra.embedder import LlamaEmbedder, fingerprint, model_file
@@ -63,8 +65,10 @@ from nora.infra.sql.dropped_history import DroppedHistory
 from nora.infra.sql.memory_embed import MemoryEmbedWorker
 from nora.infra.sql.revisions import SqlRevisionStore
 from nora.infra.sql.source_health import SqlSourceHealthLog
+from nora.infra.sql.transcript_history import SqlTranscriptHistory
 from nora.infra.sql.work_nudges import nudges_of
 from nora.obs.metrics import Metrics
+from nora.platform.portal import PortalSurface
 from nora.policy import Policy
 
 from .runtime import ComputerLifecycle
@@ -376,6 +380,9 @@ async def compose_fire_and_proactive(
     capabilities: CapabilitiesWiring, agent: AgentSurfaceWiring, refs: LateRefs,
 ) -> FireWiring:
     """Recover stranded compute jobs and wire fire delivery, proactive poller and job poller."""
+    media_wire = importlib.import_module("nora.media").wire
+    surface: Any = PortalSurface(
+        hold_files=media_wire.portal_custody(core.engine, blobs=platforms.blobs))
     lost_jobs = (await build_recover(
         clock=clock, compute_backends=capabilities.compute_backends,
         compute_jobs=core.compute_jobs, metrics=metrics,
@@ -399,8 +406,11 @@ async def compose_fire_and_proactive(
         memory_area.wire, core.engine, cfg.heartbeat, clock, capabilities.slots,
         FireRoom(
             core.access, core.record_store, core.persons_view, content.quote_window,
-            platforms.presence_reader, core.allowlist, platforms.registry.adapters,
+            platforms.presence_reader, core.allowlist,
+            # Over the live adapters, so one that is registered later is found.
+            ChainMap({PORTAL: surface}, platforms.registry.adapters),
             platforms.rosters, capabilities.preview_source, content.documents_context,
+            SqlTranscriptHistory(core.engine), content.media_join,
         ),
         FireAgent(
             platforms.proactive_runner, agent.tool_registry, content.doctrine_store,

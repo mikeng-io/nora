@@ -432,11 +432,11 @@ async def _her_words(_: ManagedServices, held: LivePolicy) -> bool:
     return held.conversation(*HELP) is not None
 
 
-async def _reminder(_: ManagedServices, held: LivePolicy) -> bool:
+async def _reminder(services: ManagedServices, held: LivePolicy) -> bool:
     async def read(*_: object, **__: object) -> DeliveryEvidence:
         return DeliveryEvidence(current=True, origin_room=None, prior=None)
     history: Any = SimpleNamespace(read=read)
-    return (await DeliveryArbitration(history, held).recheck(
+    return (await DeliveryArbitration(history, held, services.access).recheck(
         "one", room_key(*HELP), datetime.now(UTC))).status == "deliver"
 
 

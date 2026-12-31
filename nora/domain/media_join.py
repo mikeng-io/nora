@@ -42,14 +42,14 @@ Screen = Callable[[str], str | None]
 
 #: Check payer labels at runtime because some callers lack static checks.
 JoinPath = Literal[
-    "tag", "fire", "dreamer", "cognition", "wake",
+    "tag", "fire", "proactive", "dreamer", "cognition", "wake",
     "transcript_read",
     "judge_source",
     "unknown",
 ]
 JOIN_PATHS: tuple[str, ...] = get_args(JoinPath)
 #: Who gets the names of the people in a picture. Not `wake`: who is in one wakes nobody.
-NAMED_PATHS = frozenset({"tag", "fire", "transcript_read"})
+NAMED_PATHS = frozenset({"tag", "fire", "proactive", "transcript_read"})
 
 #: Bound each query and batch the rest because a one-pass backfill cannot recover truncated
 #: rows.

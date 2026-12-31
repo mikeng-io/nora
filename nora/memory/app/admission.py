@@ -16,7 +16,7 @@ from nora.agent.egress import (
 )
 from nora.agent.security import looks_like_coordinate
 from nora.domain.doctrine_check import LawRule
-from nora.domain.lineage import PORTAL, split_room
+from nora.domain.lineage import split_room
 from nora.domain.time_text import ZONE
 from nora.memory.app.act_scope import resolve_graph_handle
 from nora.memory.app.admission_identity import AdmissionIdentity
@@ -71,6 +71,7 @@ from nora.memory.domain.asked_change import (
     changed_row,
     from_elsewhere,
     keeps_scope,
+    unasked_in_private,
 )
 from nora.memory.domain.conditions import (
     ItemMatch,
@@ -558,7 +559,8 @@ class AdmissionService:
                 destination = await self._identity.room(prior, context.unit) if prior else None
             if destination is None or destination.unit != context.unit:
                 return Refusal("unresolved_room", "origin_room")
-            return await self._check_destination(choice, destination, "origin_room")
+            return (unasked_in_private(data, choice.base, context, destination.id)
+                    or await self._check_destination(choice, destination, "origin_room"))
         choices: list[Admitted] = []
         destinations: set[str] = set()
         for index, room in enumerate(proposal.rooms):
@@ -572,7 +574,8 @@ class AdmissionService:
             destination = refs.rooms[room]
             if destination is None or destination.unit != context.unit:
                 return Refusal("unresolved_room", "rooms")
-            checked = await self._check_destination(choice, destination, "rooms")
+            checked = (unasked_in_private(data, choice.base, context, destination.id)
+                       or await self._check_destination(choice, destination, "rooms"))
             if isinstance(checked, Refusal):
                 return checked
             if destination.id in destinations:
@@ -584,9 +587,6 @@ class AdmissionService:
     async def _check_destination(
         self, choice: Admitted, destination: RoomReference, field: str,
     ) -> Admitted | Refusal:
-        if split_room(destination.id)[0] == PORTAL:
-            # ponytail: the fire path reaches no portal room yet; lift this when it does.
-            return Refusal("no_later_delivery", "delivery")
         if destination.id != choice.row.origin_room or not await self._identity.delivery_permits(
             choice.row, destination,
         ):

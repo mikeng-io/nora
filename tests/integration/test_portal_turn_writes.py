@@ -161,11 +161,11 @@ class Web:
             graph_tools={"graph_retrieval": tools, "engagement_graph_retrieval": tools,
                          "intention_admission": self.admission(), **self.tools}, **self.more)
 
-    def admission(self) -> Any:
+    def admission(self, rooms: dict[tuple[str, str], str] | None = None) -> Any:
         return memory_wire.admission(
             self.world.engine, None, self.world.policy,
             LeakGuard(self.world.doctrine.get(applies_to="tag"), self.world.cfg.doctrine.canary),
-            content_checks=False, access=self.access, room_slots=FakeRoomSlots({}))
+            content_checks=False, access=self.access, room_slots=FakeRoomSlots(rooms or {}))
 
     async def say(self, text: str, model: Acts) -> tuple[str, list[Any]]:
         """Ada writes in the web app and Nora takes the turn: her message's graph id, and what
@@ -780,13 +780,3 @@ async def test_a_groups_matter_is_not_reworded_without_citing_who_asked(web):
 
     assert _refusal(answers[-1])[0] == "missing_evidence"
     assert await web.matters() == before
-
-
-async def test_a_delivery_for_later_is_refused_while_nothing_can_bring_it_to_the_web_app(web):
-    _, (answer,) = await web.say("Fixture remind me", Acts(_commit(
-        "open", "Remind them", delivery="choose_moment",
-        trigger={"kind": "time", "at": SOON.isoformat()})))
-
-    reason, note = _refusal(answer)
-    assert reason == "no_later_delivery" and "later time" in note
-    assert await web.matters() == {}

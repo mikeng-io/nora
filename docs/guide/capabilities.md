@@ -32,7 +32,7 @@ Each is a door into the same Nora.
 
 ## Following through
 
-- Reminders, at a time or when something happens.
+- Reminders, at a time or when something happens, in the group or in your private chat with her.
 - Promises on someone's behalf, followed until something real closes them.
 - Watching an outside source while it matters, such as a page or a price.
 

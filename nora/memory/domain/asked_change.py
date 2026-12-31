@@ -1,5 +1,6 @@
-"""A room's own matter, changed because somebody who may speak there asked for it in their portal
-room (docs/design/cognition/boundaries.md «Scope»): the change keeps the matter's scope."""
+"""What rests on somebody asking for it in their portal room: a change of another room's matter,
+which keeps the matter's scope (docs/design/cognition/boundaries.md «Scope»), and a delivery there
+at a later time (docs/design/identity/direct-messages.md «When Nora writes first»)."""
 
 from __future__ import annotations
 
@@ -7,12 +8,14 @@ from collections.abc import Mapping
 from dataclasses import replace
 
 from nora.domain.graph_registration import source_lineage
-from nora.domain.lineage import ROW, Lineage, message
+from nora.domain.lineage import PORTAL, ROW, Lineage, message, split_room
+from nora.memory.domain.admission import Refusal
 from nora.memory.domain.admission_proposals import (
     AddEdge,
     MergeEntities,
     PassContext,
     Proposal,
+    ProposalFields,
     Retire,
     Revise,
     RowFacts,
@@ -61,3 +64,19 @@ def keeps_scope(row: RowFacts, base: RowFacts) -> bool:
     ).union(Lineage.of({ROW: (message(base.origin_room),)}))
     return (row.origin_room == base.origin_room and row.exposure == base.exposure
             and held.union(row.lineage) == held)
+
+
+def unasked_in_private(
+    data: ProposalFields, base: RowFacts | None, context: PassContext, destination: str,
+) -> Refusal | None:
+    """Nora writes first in a private chat only for what its person asks of her there: the pass
+    that answers them cites that message. The pass that delivers it may only move it on."""
+    if split_room(destination)[0] != PORTAL:
+        return None
+    if context.occasion == "called" and context.room == destination:
+        cited = context.asked is not None and context.asked in data.citations
+        return None if cited else Refusal("missing_evidence", "citations")
+    if (context.occasion == "proactive" and base is not None
+            and base.delivery_mode == "choose_moment" and base.origin_room == destination):
+        return None
+    return Refusal("not_asked_here", "delivery")

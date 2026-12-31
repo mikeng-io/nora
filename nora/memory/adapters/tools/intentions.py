@@ -67,8 +67,8 @@ _REFUSALS = {
     "private_words": "This repeats words you read here that are not the matter's own. "
         "The matter stays as it was. State only how it now stands, or tell them you could not "
         "change it.",
-    "no_later_delivery": "Nothing can be sent here at a later time yet. Say so. You can keep it "
-        "for when it comes up.",
+    "not_asked_here": "You write first in a private chat only for what its person asked you in "
+        "that chat. Keep it for when it comes up.",
     "not_this_delivery": "Only change the intention this pass delivers.",
     "passive_commit_only": "This pass can open an intention without scheduling a delivery, "
         "or revise one it opened in this pass.",
