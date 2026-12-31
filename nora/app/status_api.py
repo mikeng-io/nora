@@ -182,10 +182,16 @@ def _silence(pace_seconds: float) -> int:
     return max(_SHORTEST_SILENCE_MS, int(pace_seconds * 1000) * _READINGS_MISSED)
 
 
+def activity_sources(cfg: Config) -> tuple[str, ...]:
+    """Where what people do online is read: Discord wherever its platform is on, Steam where
+    `[online]` is."""
+    return tuple(name for name, read in (
+        ("discord", cfg.platforms.discord.enabled), ("steam", cfg.online.enabled)) if read)
+
+
 def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
     """The parts of this installation that are switched on and leave a record, by id."""
     enabled = {name: platform for name, platform in cfg.platforms if platform.enabled}
-    on = enabled.keys()
     silence = _silence(STEADY_READING_INTERVAL_MS / 1000)
     parts = []
     for name, platform in enabled.items():
@@ -210,10 +216,9 @@ def recorded_parts(cfg: Config) -> tuple[RecordedPart, ...]:
         parts.append(RecordedPart(
             "social", (HealthTrack("social.instagram", STATUS_SCOPE),), silence, silence,
             everyone="state"))
-    # Discord is read wherever its platform is on, Steam where `[online]` is. Not for everyone: a
-    # fault shows only while somebody linked an account there, and so tells of them.
-    activity = [name for name, read in (("discord", "discord" in on), ("steam", cfg.online.enabled))
-                if read]
+    # Not for everyone: a fault shows only while somebody linked an account there, and so tells of
+    # them.
+    activity = activity_sources(cfg)
     if activity:
         silence = _silence(ACTIVITY_POLL_SECONDS)
         parts.append(RecordedPart(

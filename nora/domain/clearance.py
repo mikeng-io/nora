@@ -28,7 +28,7 @@ from nora.domain.lineage import (
     unresolved,
 )
 
-__all__ = ["Clearance", "before_in", "for_nobody", "for_oneself", "for_room"]
+__all__ = ["Clearance", "before_in", "for_nobody", "for_oneself", "for_room", "whose_open"]
 
 #: What somebody gave to the whole unit, in rows that name no room.
 _GIVEN_TO_THE_UNIT = frozenset({
@@ -187,6 +187,16 @@ def _groups(target: RenderRoom, unit: str) -> tuple[RoomFacts, ...]:
 def people_of(target: RenderRoom, unit: str) -> frozenset[str]:
     """The people of a unit: whom its groups name, and never whoever an open one lets in."""
     return frozenset[str]().union(*(_known(room, target) for room in _groups(target, unit)))
+
+
+def whose_open(
+    target: RenderRoom, clearance: Clearance, unit: str, kind: str,
+) -> frozenset[str]:
+    """Whose own things of `kind`, such as their play, the readers may be told of in `unit`."""
+    # Who asks for themselves alone may be in none of its groups.
+    asked = people_of(target, unit) | ({clearance.oneself} - {None})
+    return frozenset(person for person in asked if person is not None and clearance.permits(
+        [LineageEntry(kind, person).to_json()], origin=None, source=""))
 
 
 def _open_to(target: RenderRoom, unit: str, readers: frozenset[str]) -> frozenset[str]:

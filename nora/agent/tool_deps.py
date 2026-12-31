@@ -33,7 +33,7 @@ from nora.agent.toolkit.files import (
 )
 from nora.agent.toolkit.results import _record_media
 from nora.agent.toolkit.rooms import _known_names
-from nora.domain.clearance import Clearance, people_of
+from nora.domain.clearance import Clearance, whose_open
 from nora.domain.computer_events import COGNITION_ADAPTOR, DREAMER_ACTOR_PREFIX
 from nora.domain.external_files import (
     NOT_ACCEPTED,
@@ -42,7 +42,7 @@ from nora.domain.external_files import (
     FileBytes,
     resolve_file_code,
 )
-from nora.domain.lineage import LineageEntry, RenderRoom
+from nora.domain.lineage import RenderRoom
 from nora.domain.managed import AccessUnreadError
 from nora.domain.media import HANDLE_CHARS, GifCandidate, MediaObject, born_in_room
 from nora.domain.mobility_place_forecast import place_words
@@ -299,11 +299,7 @@ class ToolDeps:
             return None
         target, clearance = found
         unit = target.room.unit if target.room is not None else ""
-        # Who asks for themselves alone may be in none of its groups.
-        asked = people_of(target, unit) | {
-            person for person in (clearance.oneself,) if person is not None}
-        open_ = {person for person in asked if clearance.permits(
-            [LineageEntry(kind, person).to_json()], origin=None, source="")}
+        open_ = whose_open(target, clearance, unit, kind)
         access = self._identities
         if access is None:
             people = tuple(ref for person, ref in self.turn.persons.by_person.items()

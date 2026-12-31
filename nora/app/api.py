@@ -111,6 +111,7 @@ from nora.obs.tracing import current_trace_id, instrument_aiohttp_app
 from nora.people import (
     MAX_TOKEN_LIFETIME,
     OPERATOR_TOKEN_ENV,
+    ActivityReads,
     AppSignIn,
     AuthorityService,
     CodeSignIn,
@@ -122,6 +123,7 @@ from nora.people import (
     PortalLinks,
     ProviderSignIn,
     RecognitionOperations,
+    RegisterOperations,
     RegistryOperations,
     RegistryReads,
     ReplacedSessions,
@@ -131,6 +133,7 @@ from nora.people import (
     SqlRecognitionChoice,
     StatementRecord,
     accounts_route,
+    activity_route,
     app_sign_in_steps,
     client_used,
     identify_bearer,
@@ -406,6 +409,7 @@ def public_routes(
     settings: DoorSettings | None = None, usage: UsageReads | None = None,
     prices: DoorPrices | None = None, connections: Connections | None = None,
     offers: OfferReads | None = None, gallery: Any = None, attachments: Any = None,
+    activity: ActivityReads | None = None,
 ) -> tuple[CollectionRoute[Any], ...]:
     """Every route the public door serves, gathered from its owners."""
     routes: list[CollectionRoute[Any]] = [
@@ -435,6 +439,7 @@ def public_routes(
             past_days=past_days, store=presence, bindings=bindings, clearances=own_clearances,
             current_circles=presence_circles, grounds=places.reads.grounds if places else None,
         ))
+    routes += (activity_route(activity),) if activity is not None else ()
     if subject_claims is not None:
         if screen is None or topology is None or authority is None:
             raise ValueError(
@@ -601,14 +606,11 @@ def _instance_operations(
 def public_operations(
     *,
     documents: DocumentStore | None = None, document_readers: DocumentReaders | None = None,
-    topology: TopologySource | None = None,
-    authority: AuthorityService | None = None,
-    memory_operations: MemoryOperations | None = None,
-    claims: ClaimActing | None = None,
+    topology: TopologySource | None = None, authority: AuthorityService | None = None,
+    memory_operations: MemoryOperations | None = None, claims: ClaimActing | None = None,
     thread_stops: ThreadStopping | None = None,
     thread_graph: Callable[[Any], Any] | None = None,
-    bindings: BindingStore | None = None,
-    sessions: SessionAuthority | None = None,
+    bindings: BindingStore | None = None, sessions: SessionAuthority | None = None,
     statements: StatementRecord | None = None,
     fresh_proof_seconds: float | None = None,
     codes: bool = True,
@@ -624,9 +626,10 @@ def public_operations(
     notifications: DeviceNotifications | None = None,
     links: PortalLinks | None = None,
     grants: GrantOperations | None = None, registry: RegistryOperations | None = None,
-    social: SocialChoiceOperations | None = None, proofs: OwnProofs | None = None,
-    places: DoorPlaces | None = None, connections: Connections | None = None,
-    issuer: Issuer | None = None, sent_files: SentFiles | None = None,
+    registrations: RegisterOperations | None = None, proofs: OwnProofs | None = None,
+    social: SocialChoiceOperations | None = None, connections: Connections | None = None,
+    places: DoorPlaces | None = None, sent_files: SentFiles | None = None,
+    issuer: Issuer | None = None,
     drafts: Drafts | None = None, cards_on: bool = False, steps: SetUpSteps | None = None,
     offers: OfferReads | None = None, picks: Picks | None = None, gallery: Any = None,
     relinks: SqlRelinks | None = None, features: SqlFeatures | None = None,
@@ -648,7 +651,8 @@ def public_operations(
             bindings=bindings, sessions=sessions, statements=statements, codes=codes,
             fresh_proof_window=timedelta(seconds=fresh_proof_seconds), recognition=recognition,
             looks=None if people is None else people.looks, links=links, grants=grants,
-            registry=registry, social=social, proofs=proofs, issuer=issuer,
+            registry=registry, registrations=registrations, social=social, proofs=proofs,
+            issuer=issuer,
         ))
         if notifications is not None:
             routes.append(notified_device_operations_route(notifications, fresh_proof=fresh))

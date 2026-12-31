@@ -1,6 +1,6 @@
 """The `management` operations on Nora's API: ending a session or a client sign-in, turning
 recognition or social reading off or on, one's own «profile», linking and unlinking the caller's
-own accounts, adding or removing a strong proof of one's own, and granting and retracting access.
+own accounts, one's own strong proofs, access, groups and rooms, and registering an account.
 Every kind needs fresh proof, except ending one's own session or client sign-in and turning a
 choice off, which only take away, and a look and having been told, which give nothing."""
 
@@ -34,6 +34,11 @@ from nora.people.adapters.grants_api import (
     RetractOperation,
     statement_asked,
 )
+from nora.people.adapters.identity_operations_api import (
+    REGISTER_MODELS,
+    RegisterOperation,
+    register_asked,
+)
 from nora.people.adapters.management_api import LookItem
 from nora.people.adapters.management_reach_api import _ActionName
 from nora.people.adapters.proofs_api import AppCode, Ceremony, PasskeyCreation
@@ -46,6 +51,7 @@ from nora.people.adapters.registry_api import (
 )
 from nora.people.app.fresh_proof import FreshProof
 from nora.people.app.grant_operations import GrantOperations
+from nora.people.app.identity_operations import RegisterOperations
 from nora.people.app.own_look import PROFILE, LookOperations
 from nora.people.app.portal_links import (
     APPROVE_LINK,
@@ -258,7 +264,7 @@ ManagementKind = Literal[
     "turn_off_social_reading", "turn_on_social_reading", "profile", "link_code", "link",
     "approve_link", "refuse_link", "unlink", "await_account", "claim_account", "add_proof",
     "remove_proof", "grant", "retract", "add_unit", "add_room", "add_space", "change_resource",
-    "move_resource", "remove_resource", "restore_resource",
+    "move_resource", "remove_resource", "restore_resource", "register",
 ]
 
 
@@ -394,9 +400,10 @@ _KINDS: tuple[tuple[str, type[BaseModel]], ...] = (
     (REMOVE_PROOF, RemoveProofOperation),
     *GRANT_MODELS,
     *REGISTRY_MODELS,
+    *REGISTER_MODELS,
 )
 _ALL_KINDS = frozenset(kind for kind, _ in _KINDS) - {
-    kind for kind, _ in (*GRANT_MODELS, *REGISTRY_MODELS)}
+    kind for kind, _ in (*GRANT_MODELS, *REGISTRY_MODELS, *REGISTER_MODELS)}
 
 
 def management_operations_route(
@@ -413,12 +420,13 @@ def management_operations_route(
     proofs: OwnProofs | None = None,
     grants: GrantOperations | None = None,
     registry: RegistryOperations | None = None,
+    registrations: RegisterOperations | None = None,
     issuer: Issuer | None = None,
     clock: Callable[[], datetime] = now_utc,
 ) -> OperationRoute:
     """Declare `POST /v1/management/operations` and `GET /v1/management/operations/{id}`.
-    Without `recognition`, `social`, `looks`, `links`, `proofs`, `grants` or `registry` their kinds
-    are unavailable, and without `issuer` no client sign-in ends. `codes`: the door sends them."""
+    A kind whose part is not given is unavailable, and without `issuer` no client sign-in ends.
+    `codes`: the door sends them."""
     ops = SessionOperations(bindings=bindings, sessions=sessions, issuer=issuer, clock=clock)
     fresh_proof = FreshProof(
         bindings=bindings, sessions=sessions, statements=statements, window=fresh_proof_window,
@@ -471,6 +479,10 @@ def management_operations_route(
         elif isinstance(body, RegistryOperation):
             answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock()) if registry is None
                       else await registry.submit(request.caller, registry_asked(body)))
+        elif isinstance(body, RegisterOperation):
+            answer = (unwired(OperationOutcome.UNAVAILABLE, None, clock())
+                      if registrations is None
+                      else await registrations.submit(request.caller, register_asked(body)))
         else:
             answer = await _own(request.caller, body)
         return _answered(answer)
@@ -481,6 +493,9 @@ def management_operations_route(
         body = request.payload
         if registry is not None and isinstance(body, RegistryOperation):
             first = await registry.refused_first(request.caller, registry_asked(body))
+            return None if first is None else _answered(first)
+        if registrations is not None and isinstance(body, RegisterOperation):
+            first = await registrations.refused_first(request.caller, register_asked(body))
             return None if first is None else _answered(first)
         if grants is None or not isinstance(body, (GrantOperation, RetractOperation)):
             return None
@@ -498,6 +513,8 @@ def management_operations_route(
             read = await grants.get(request.caller, operation_id=request.item_id)
         if read.outcome is ReadOutcome.NOTHING_FOUND and registry is not None:
             read = await registry.get(request.caller, operation_id=request.item_id)
+        if read.outcome is ReadOutcome.NOTHING_FOUND and registrations is not None:
+            read = await registrations.get(request.caller, operation_id=request.item_id)
         payload = _to_item(read.payload) if read.payload is not None else None
         return cast("Read[ManagementOperationItem]", replace(cast("Any", read), payload=payload))
 

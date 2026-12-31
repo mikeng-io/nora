@@ -3883,6 +3883,70 @@
     "title": "SongItem",
     "type": "object"
    },
+   "SuspendOperationItem": {
+    "description": "One recorded suspension. Refused as `no_such_subject` where nobody has that id, and as\n`at_host`, which is not recorded, where the host's file holds the people.",
+    "properties": {
+     "id": {
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "suspend",
+      "title": "Kind",
+      "type": "string"
+     },
+     "outcome": {
+      "enum": [
+       "complete",
+       "rejected"
+      ],
+      "title": "Outcome",
+      "type": "string"
+     },
+     "reason": {
+      "anyOf": [
+       {
+        "enum": [
+         "operation_conflict",
+         "no_such_subject",
+         "at_host"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Reason"
+     },
+     "recorded_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Recorded At"
+     },
+     "subject": {
+      "title": "Subject",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "outcome"
+    ],
+    "title": "SuspendOperationItem",
+    "type": "object"
+   },
    "UnitNumbers": {
     "properties": {
      "answered": {
@@ -6231,6 +6295,9 @@
         "$ref": "#/components/schemas/PriceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/SuspendOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -6275,7 +6342,7 @@
      "when",
      "from"
     ],
-    "title": "ReadEnvelope[Union[FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem]]",
+    "title": "ReadEnvelope[Union[FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem, SuspendOperationItem]]",
     "type": "object"
    },
    "management_operations.result": {
@@ -6303,6 +6370,9 @@
         "$ref": "#/components/schemas/PriceOperationItem"
        },
        {
+        "$ref": "#/components/schemas/SuspendOperationItem"
+       },
+       {
         "type": "null"
        }
       ],
@@ -6347,7 +6417,7 @@
      "when",
      "from"
     ],
-    "title": "OperationEnvelope[Union[FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem]]",
+    "title": "OperationEnvelope[Union[FeatureOperationItem, ConnectionChange, SettingOperationItem, PriceOperationItem, SuspendOperationItem]]",
     "type": "object"
    },
    "own_credentials.list": {
@@ -7123,6 +7193,45 @@
      "from"
     ],
     "title": "ReadEnvelope[PagePayload[SetupItem]]",
+    "type": "object"
+   },
+   "suspend_operations.suspend": {
+    "additionalProperties": false,
+    "description": "Suspends an identity: every door, platform and app refuses them from the next question on.\nWhat they were given stands, and is in force again when the suspension ends.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "suspend",
+      "title": "Kind",
+      "type": "string"
+     },
+     "subject": {
+      "description": "The person, by their identity id.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Subject",
+      "type": "string"
+     },
+     "why": {
+      "description": "Kept in the record of the operation, and told to nobody.",
+      "maxLength": 500,
+      "minLength": 1,
+      "pattern": "^[^\\x00-\\x1f\\x7f]+$",
+      "title": "Why",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "subject",
+     "why"
+    ],
+    "title": "SuspendOperation",
     "type": "object"
    },
    "usage.list": {
@@ -8505,6 +8614,7 @@
           "resume_connection": "#/components/schemas/connection_operations.resume_connection",
           "set_price": "#/components/schemas/price_operations.set_price",
           "set_setting": "#/components/schemas/setting_operations.set_setting",
+          "suspend": "#/components/schemas/suspend_operations.suspend",
           "turn_off_feature": "#/components/schemas/feature_operations.turn_off_feature",
           "turn_on_feature": "#/components/schemas/feature_operations.turn_on_feature",
           "unset_price": "#/components/schemas/price_operations.unset_price",
@@ -8548,6 +8658,9 @@
          },
          {
           "$ref": "#/components/schemas/price_operations.unset_price"
+         },
+         {
+          "$ref": "#/components/schemas/suspend_operations.suspend"
          }
         ]
        }
@@ -8724,7 +8837,8 @@
      "set_setting",
      "unset_setting",
      "set_price",
-     "unset_price"
+     "unset_price",
+     "suspend"
     ],
     "x-nora-outcomes": [
      "complete",

@@ -25,7 +25,8 @@ by the kind and size of the collection, never by which platform it is on:
 | any collection whose member list cannot be read | each when they first speak in a registered room |
 
 - **An administrator may name one observed account** at any time
-  ([administration](administration.md#what-it-may-change)).
+  ([administration](administration.md#what-it-may-change)), from a chat or through
+  [her API](../api/contracts.md#reading), where only an account on the room's own member list can be named.
 - **The list limit is one number for every platform**, no larger than the largest member
   list whose registration has been measured.
 - **A group is open when its platform says strangers can walk in**: it is public, or its

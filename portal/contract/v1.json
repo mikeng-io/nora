@@ -100,6 +100,181 @@
     "title": "AccountItem",
     "type": "object"
    },
+   "ActivityEntry": {
+    "additionalProperties": false,
+    "description": "One thing somebody does or did online. Of now only `kind` and `title` are told.",
+    "properties": {
+     "coverage": {
+      "anyOf": [
+       {
+        "enum": [
+         "covered",
+         "partial",
+         "unavailable"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Whether its source was watched all the while. Null for a milestone.",
+      "title": "Coverage"
+     },
+     "end_confirmed": {
+      "anyOf": [
+       {
+        "type": "boolean"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "End Confirmed"
+     },
+     "kind": {
+      "description": "`custom` is a status in their own words, told of now alone; `milestone`, such as an achievement, of the past alone.",
+      "enum": [
+       "playing",
+       "listening",
+       "streaming",
+       "voice",
+       "custom",
+       "milestone"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
+     "last_confirmed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "When it was last seen going on: nothing is known of after that.",
+      "title": "Last Confirmed At"
+     },
+     "since": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Since"
+     },
+     "title": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "description": "Null where it holds what is not shown.",
+      "title": "Title"
+     },
+     "until": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Null for a milestone and for what had not ended. Without `end_confirmed` it ended by then, and perhaps before.",
+      "title": "Until"
+     }
+    },
+    "required": [
+     "kind",
+     "title"
+    ],
+    "title": "ActivityEntry",
+    "type": "object"
+   },
+   "ActivityItem": {
+    "additionalProperties": false,
+    "description": "What one source tells of one person: of now with how available they are, of the past with\nwhat they did there, oldest first.",
+    "properties": {
+     "activities": {
+      "items": {
+       "$ref": "#/components/schemas/ActivityEntry"
+      },
+      "title": "Activities",
+      "type": "array"
+     },
+     "availability": {
+      "anyOf": [
+       {
+        "enum": [
+         "online",
+         "away",
+         "idle",
+         "looking_to_play",
+         "looking_to_trade",
+         "snooze",
+         "busy",
+         "dnd",
+         "offline",
+         "unknown"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of now alone. `unknown` is never offline, and being in a voice room says nothing of it.",
+      "title": "Availability"
+     },
+     "observed_at": {
+      "anyOf": [
+       {
+        "format": "date-time",
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "description": "Of now alone: when it was seen.",
+      "title": "Observed At"
+     },
+     "person": {
+      "$ref": "#/components/schemas/PersonRef"
+     },
+     "platform": {
+      "description": "Where it was seen, such as `discord` or `steam`.",
+      "title": "Platform",
+      "type": "string"
+     }
+    },
+    "required": [
+     "person",
+     "platform",
+     "activities"
+    ],
+    "title": "ActivityItem",
+    "type": "object"
+   },
    "ApprovalOperationItem": {
     "description": "One approval of the draft `subject`, or why it changed nothing. `state` is how the draft\nstands now, null where there is no such draft of the caller's.",
     "properties": {
@@ -1044,6 +1219,7 @@
           "management.profile",
           "management.put_aside_step",
           "management.refuse_link",
+          "management.register",
           "management.relink",
           "management.remove_notified_device",
           "management.remove_proof",
@@ -4415,7 +4591,8 @@
        "change_resource",
        "move_resource",
        "remove_resource",
-       "restore_resource"
+       "restore_resource",
+       "register"
       ],
       "title": "Kind",
       "type": "string"
@@ -6639,6 +6816,49 @@
      "complete"
     ],
     "title": "PagePayload[AccountItem]",
+    "type": "object"
+   },
+   "PagePayload_ActivityItem_": {
+    "properties": {
+     "complete": {
+      "description": "False only when something is missing that following next_cursor will not bring; a page followed by a cursor with nothing else missing is complete.",
+      "title": "Complete",
+      "type": "boolean",
+      "x-nora-mcp": true
+     },
+     "items": {
+      "items": {
+       "$ref": "#/components/schemas/ActivityItem"
+      },
+      "title": "Items",
+      "type": "array",
+      "x-nora-mcp": true
+     },
+     "next_cursor": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Next Cursor",
+      "x-nora-mcp": true
+     },
+     "order": {
+      "title": "Order",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "items",
+     "order",
+     "complete"
+    ],
+    "title": "PagePayload[ActivityItem]",
     "type": "object"
    },
    "PagePayload_AttachmentItem_": {
@@ -15606,6 +15826,68 @@
     "title": "ReadEnvelope[PagePayload[AccountItem]]",
     "type": "object"
    },
+   "activity.list": {
+    "properties": {
+     "from": {
+      "$ref": "#/components/schemas/ReadSourcePayload",
+      "x-nora-mcp": true
+     },
+     "outcome": {
+      "$ref": "#/components/schemas/ReadOutcome",
+      "x-nora-mcp": true
+     },
+     "payload": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/PagePayload_ActivityItem_"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "scope": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/ScopePayload"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "x-nora-mcp": true
+     },
+     "trace": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "default": null,
+      "title": "Trace",
+      "x-nora-mcp": true
+     },
+     "when": {
+      "format": "date-time",
+      "title": "When",
+      "type": "string",
+      "x-nora-mcp": true
+     }
+    },
+    "required": [
+     "outcome",
+     "when",
+     "from"
+    ],
+    "title": "ReadEnvelope[PagePayload[ActivityItem]]",
+    "type": "object"
+   },
    "approval_operations.approval": {
     "additionalProperties": false,
     "description": "Typed request body for `approval`: the caller tells Nora to say a draft of theirs, as it\nstands and once. A draft never changes, so its id names its exact words and room.",
@@ -20184,6 +20466,56 @@
      "kind"
     ],
     "title": "RefuseLinkOperation",
+    "type": "object"
+   },
+   "management_operations.register": {
+    "additionalProperties": false,
+    "description": "Makes one account seen in a room a new identity, the answer's `subject`, that nothing is\nallowed; needs `manage_members` there. `no_such_account`: it is not on the room's member list;\n`at_host`: the host's file holds the people. An `incomplete` one goes on when sent again.",
+    "properties": {
+     "id": {
+      "format": "uuid",
+      "title": "Id",
+      "type": "string"
+     },
+     "kind": {
+      "const": "register",
+      "title": "Kind",
+      "type": "string"
+     },
+     "native_id": {
+      "description": "The platform's own id of the account, any that the room's member list has of it.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Native Id",
+      "type": "string"
+     },
+     "platform": {
+      "enum": [
+       "signal",
+       "discord",
+       "whatsapp",
+       "instagram",
+       "telegram"
+      ],
+      "title": "Platform",
+      "type": "string"
+     },
+     "resource": {
+      "description": "The room, by its id in `resources`.",
+      "maxLength": 128,
+      "minLength": 1,
+      "title": "Resource",
+      "type": "string"
+     }
+    },
+    "required": [
+     "id",
+     "kind",
+     "platform",
+     "native_id",
+     "resource"
+    ],
+    "title": "RegisterOperation",
     "type": "object"
    },
    "management_operations.remove_proof": {
@@ -32520,6 +32852,7 @@
           "profile": "#/components/schemas/management_operations.profile",
           "put_aside_step": "#/components/schemas/set_up_step_operations.put_aside_step",
           "refuse_link": "#/components/schemas/management_operations.refuse_link",
+          "register": "#/components/schemas/management_operations.register",
           "relink": "#/components/schemas/relink_operations.relink",
           "remove_notified_device": "#/components/schemas/notified_device_operations.remove_notified_device",
           "remove_proof": "#/components/schemas/management_operations.remove_proof",
@@ -32618,6 +32951,9 @@
          },
          {
           "$ref": "#/components/schemas/management_operations.restore_resource"
+         },
+         {
+          "$ref": "#/components/schemas/management_operations.register"
          },
          {
           "$ref": "#/components/schemas/notified_device_operations.add_notified_device"
@@ -32849,6 +33185,7 @@
      "move_resource",
      "remove_resource",
      "restore_resource",
+     "register",
      "add_notified_device",
      "relink",
      "turn_on_feature",
@@ -32894,6 +33231,7 @@
      "move_resource",
      "remove_resource",
      "restore_resource",
+     "register",
      "add_notified_device",
      "renew_notified_device",
      "remove_notified_device",
@@ -36538,6 +36876,194 @@
     "x-nora-kind": "item",
     "x-nora-mcp": true,
     "x-nora-name": "music_songs",
+    "x-nora-outcomes": [
+     "ok",
+     "nothing_found",
+     "unavailable"
+    ]
+   }
+  },
+  "/v1/presence/activity": {
+   "get": {
+    "description": "What the people of one `unit` do online, now or in a window of at most 7 days of the past. `person` keeps one person and `kind` one kind of activity. It is told to whoever is in the unit, as far as each person lets it be seen; somebody outside it and nobody at all answer the same, as nothing found. Who hides it, who has no account linked and whom nobody could ask are not told apart: each is left out, and `complete` is false. Where nothing could be told of anybody asked about it is `unavailable`, which never means that they did nothing.",
+    "operationId": "list_activity",
+    "parameters": [
+     {
+      "in": "query",
+      "name": "unit",
+      "required": true,
+      "schema": {
+       "maxLength": 128,
+       "minLength": 1,
+       "title": "Unit",
+       "type": "string"
+      }
+     },
+     {
+      "in": "query",
+      "name": "person",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "maxLength": 128,
+         "minLength": 1,
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Person"
+      }
+     },
+     {
+      "in": "query",
+      "name": "kind",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "enum": [
+          "playing",
+          "listening",
+          "streaming",
+          "voice",
+          "custom",
+          "milestone"
+         ],
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Kind"
+      }
+     },
+     {
+      "in": "query",
+      "name": "since",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Since"
+      }
+     },
+     {
+      "in": "query",
+      "name": "until",
+      "required": false,
+      "schema": {
+       "anyOf": [
+        {
+         "format": "date-time",
+         "type": "string"
+        },
+        {
+         "type": "null"
+        }
+       ],
+       "default": null,
+       "title": "Until"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/activity.list"
+        }
+       }
+      },
+      "description": "Read completed (outcome is ok or nothing_found)."
+     },
+     "400": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "Malformed or unknown query parameters or cursor."
+     },
+     "401": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "properties": {
+          "error": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "error"
+         ],
+         "type": "object"
+        }
+       }
+      },
+      "description": "No known caller."
+     },
+     "503": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "anyOf": [
+          {
+           "$ref": "#/components/schemas/activity.list"
+          },
+          {
+           "properties": {
+            "error": {
+             "type": "string"
+            }
+           },
+           "required": [
+            "error"
+           ],
+           "type": "object"
+          }
+         ]
+        }
+       }
+      },
+      "description": "Unavailable: the read, or the check of who is calling."
+     }
+    },
+    "summary": "List what the people of a unit do online, now or in a window of the past.",
+    "tags": [
+     "presence"
+    ],
+    "x-nora-callers": [
+     "person"
+    ],
+    "x-nora-collection": "activity",
+    "x-nora-contract": "presence",
+    "x-nora-kind": "list",
+    "x-nora-name": "activity",
     "x-nora-outcomes": [
      "ok",
      "nothing_found",
