@@ -1,5 +1,31 @@
 # Changelog
 
+## [8.0.100](https://github.com/mikeng-io/nora/compare/v8.0.99...v8.0.100) (2026-12-31)
+
+
+### Features
+
+* **agent:** everybody in a place is asked about once more just before something leaves ([8391a46](https://github.com/mikeng-io/nora/commit/8391a46f945cf2ef4b8d86054b44178bbc829b07))
+* **documents:** a document keeps its sources, and Clearance says who reads it ([d842fa5](https://github.com/mikeng-io/nora/commit/d842fa5f6056a50d92d7615d4e58ed5ddaba81c2))
+* **documents:** what a pass was only shown passes on its rooms, and a refusal is unsure only where a list decides ([d41afff](https://github.com/mikeng-io/nora/commit/d41afff3a0e910a62002c84cc93162c5668db2fe))
+* **documents:** what is shown of another room's picture or work names that room ([c302add](https://github.com/mikeng-io/nora/commit/c302add71642d51ba71b2c721b4df0e06b961ee2))
+* **memory:** what is kept of a tool's answer keeps what the call brought in ([ba988c3](https://github.com/mikeng-io/nora/commit/ba988c3037653d8c33f3b890708e158904581e8a))
+* **tools:** every tool that looks something up says where it is from ([993e259](https://github.com/mikeng-io/nora/commit/993e259e2f36cf05f27e0c6a93708f4551068ad9))
+
+
+### Bug Fixes
+
+* **agent:** a room with only guests is a room that was read, and every send of a platform is listed ([54749a3](https://github.com/mikeng-io/nora/commit/54749a345b4f4181572297a20742d60b6ec4e19c))
+* **computer:** the rooms of what the block tells are read by kind of record ([a203ddd](https://github.com/mikeng-io/nora/commit/a203dddb466aa90150c6e34f10cd05d4a10e2d10))
+* **documents:** a running job's word and a nameless reference tell their sources ([a993a90](https://github.com/mikeng-io/nora/commit/a993a90d9d7b816db910eec920187f0ae86a2a24))
+* **memory:** a list of pictures is searched within the clearance ([b72c72c](https://github.com/mikeng-io/nora/commit/b72c72cbce3ed4414ae97e170c69f77649a2db60))
+* **memory:** what is concluded from an act in a room is from that room ([612211a](https://github.com/mikeng-io/nora/commit/612211adcc9e0c9677092c00c57b94ff612b9f92))
+
+
+### Performance
+
+* **access:** who holds a web chat is one read, and a page of documents asks no more as it grows ([ace673e](https://github.com/mikeng-io/nora/commit/ace673eb428caafc88b0ca6f65e0279cf30eb745))
+
 ## [8.0.99](https://github.com/mikeng-io/nora/compare/v8.0.98...v8.0.99) (2026-12-31)
 
 
