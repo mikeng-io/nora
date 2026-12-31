@@ -7,7 +7,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import datetime
 from functools import partial
 from typing import Any, Literal, Protocol, cast
 
@@ -67,13 +67,10 @@ from nora.policy import Policy
 
 log = logging.getLogger(__name__)
 
-#: How long something due in a private chat waits for its person to be allowed one.
-_PRIVATE_WAIT = timedelta(days=1)
-
 
 class RecheckResult(Protocol):
     @property
-    def status(self) -> Literal["deliver", "withhold", "hold", "unavailable"]: ...
+    def status(self) -> Literal["deliver", "withhold", "unavailable"]: ...
 
     @property
     def reason(self) -> str | None: ...
@@ -85,8 +82,6 @@ class DeliveryRecheck(Protocol):
     ) -> RecheckResult: ...
 
     async def owes_words(self, unit: str, intention_id: str, now: datetime) -> bool: ...
-
-    async def private_chat_allowed(self, person: str) -> bool: ...
 
 
 class _PassView(Protocol):
@@ -161,6 +156,17 @@ class _Ending:
     held: bool = False  # held back: this room may not be shown it now
 
 
+async def _record_withheld(
+    acts: ActEnvelope, authority: ActAuthority, result: RecheckResult,
+) -> None:
+    """Unsaid for a known reason is the end of it; what could not be read is tried again."""
+    if result.status == "unavailable":
+        await acts.record_silence(
+            authority, reason=RECHECK_UNAVAILABLE, recheck_reason=result.reason)
+    else:
+        await acts.record_silence(authority, reason=result.reason or result.status)
+
+
 class _ReplyAdmission:
     def __init__(
         self, recheck: DeliveryRecheck, acts: ActEnvelope, authority: ActAuthority,
@@ -207,15 +213,7 @@ class _ReplyAdmission:
             log.info("Proactive send held back: its room changed while it was written")
             self.withheld = self.held = True
             return False
-        if result.status == "hold":
-            self.withheld = self.held = True
-            return False
-        if result.status == "unavailable":
-            await self._acts.record_silence(
-                self._authority, reason=RECHECK_UNAVAILABLE, recheck_reason=result.reason,
-            )
-        else:
-            await self._acts.record_silence(self._authority, reason=result.reason or result.status)
+        await _record_withheld(self._acts, self._authority, result)
         self.withheld = True
         self._stopped = result.reason == STOPPED
         if self._stopped:
@@ -272,12 +270,13 @@ class ProactiveFire:
                 ending = _Ending()
                 try:
                     async with agent.timeout(agent.timeout_seconds):
-                        if target.platform == PORTAL and (
-                                shut := await self._private_chat_shut(target.conversation_id)):
-                            ending.held = self._clock() - claim.due.eligible_at <= _PRIVATE_WAIT
-                            if not ending.held:
-                                await self._acts.record_silence(authority, reason=shut)
-                            return
+                        if target.platform == PORTAL:  # before its lines or a model are asked
+                            result = await self._recheck.recheck(
+                                claim.due.intention, room_key(PORTAL, target.conversation_id),
+                                self._clock(), occurrence=claim.due.occurrence)
+                            if result.status != "deliver":
+                                await _record_withheld(self._acts, authority, result)
+                                return
                         doctrine = agent.doctrine.get(applies_to=PROACTIVE)
                         authority = self._authority(claim, target, doctrine.sha256)
                         adapter: Any = self._room.adapters[target.platform]
@@ -313,15 +312,6 @@ class ProactiveFire:
                         agent.metrics.inc("nora_proactive_stimulus_parked_total")
         finally:
             clear_tag_id()
-
-    async def _private_chat_shut(self, person: str) -> str | None:
-        """Why nothing may be said in this private chat now; None when it may."""
-        try:
-            allowed = await self._recheck.private_chat_allowed(person)
-        except Exception as error:  # noqa: BLE001 - an outage is waited out, and fails nothing
-            log.warning("whether a private chat is allowed is unread (%s)", type(error).__name__)
-            return "permission_unread"
-        return None if allowed else "room_not_allowed"
 
     async def _mark_lost(self, authority: ActAuthority, count: int) -> int:
         """Store a lost-record marker the pass could not; return the count still unmarked."""

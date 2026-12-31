@@ -15,8 +15,7 @@ from nora.policy import Policy
 
 @dataclass(frozen=True, slots=True)
 class DeliveryRecheck:
-    #: `hold`: not now, and what is due stays due.
-    status: Literal["deliver", "withhold", "hold", "unavailable"]
+    status: Literal["deliver", "withhold", "unavailable"]
     reason: str | None = None
 
 
@@ -56,13 +55,9 @@ class DeliveryArbitration:
             if (
                 current_room is None or current_room.unit != room.unit
                 or current_room.primary_id != room.primary_id
-                or (platform != PORTAL and not self._policy.proactive_allowed(
-                    platform=platform, conversation_id=conversation_id,
-                ))
+                or not await self._may_write_first(platform, conversation_id, room.unit)
             ):
                 return DeliveryRecheck("withhold", "room_not_allowed")
-            if platform == PORTAL and not await self.private_chat_allowed(conversation_id):
-                return DeliveryRecheck("hold", "room_not_allowed")
         except Exception:  # noqa: BLE001 — any incomplete pre-send read withholds delivery.
             return DeliveryRecheck("unavailable", "read_failed")
         if evidence is None or not evidence.current:
@@ -74,15 +69,16 @@ class DeliveryArbitration:
             return DeliveryRecheck("withhold", evidence.prior)
         return DeliveryRecheck("deliver")
 
-    async def private_chat_allowed(self, person: str) -> bool:
-        """Whether the person of a portal room may have a private chat now. What is due there was
-        asked for there, which admission saw to. Raises when it cannot be told."""
-        room, holder = self._policy.conversation(PORTAL, person), await self._access.direct_holder(
-            PORTAL, person)
-        if room is None or holder is None:
+    async def _may_write_first(self, platform: str, conversation_id: str, unit: str) -> bool:
+        """A group room by its setting; a portal room while its person may have a private chat."""
+        if platform != PORTAL:
+            return self._policy.proactive_allowed(
+                platform=platform, conversation_id=conversation_id)
+        holder = await self._access.direct_holder(PORTAL, conversation_id)
+        if holder is None:
             return False
         found = await self._access.check(
-            scope=Scope(ScopeKind.UNIT, room.unit), person_id=holder, permit=Action.DIRECT)
+            scope=Scope(ScopeKind.UNIT, unit), person_id=holder, permit=Action.DIRECT)
         if found.verdict is Verdict.UNAVAILABLE:
             raise LookupError("whether a private chat is allowed could not be told")
         return found.allowed

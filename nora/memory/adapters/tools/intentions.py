@@ -11,6 +11,7 @@ from zoneinfo import ZoneInfo
 from pydantic import PlainSerializer, WrapValidator
 
 from nora.agent.toolkit.results import _record
+from nora.domain.lineage import PORTAL, split_room
 from nora.domain.time_text import ZONE, names_weekday, read_time, weekday_apart
 from nora.memory.adapters.tools.event_notes import event_repair
 from nora.memory.adapters.tools.operation_list import operation_list
@@ -57,6 +58,10 @@ _ENTRY_NOTES = {
     "unavailable": "The operation could not be recorded.",
     "commit_uncertain": "Read back the intention before retrying.",
 }
+
+#: What is planned in a private chat, told as it is planned, so that no other room is promised.
+_ONLY_HERE = (" It arrives in this private chat and nowhere else: if they asked for another chat, "
+              "tell them now that from here you cannot write there later.")
 
 _REFUSALS = {
     "same_matter": "An open matter that looks like this one is held already. Revise it, or say "
@@ -456,6 +461,8 @@ async def submit_operations(
         if isinstance(outcome, Stored) and not isinstance(entry, Refusal):
             result["note"] = what_is_left(outcome) or _admitted_note(
                 entry, now() if now else datetime.now(UTC), outcome.trigger)
+            if _said_in_private(entry, outcome.room):
+                result["note"] += _ONLY_HERE
             result["note"] += repeats_note(outcome.repeats)
         if isinstance(outcome, Stored) and rediscover is not None:
             result["neighbourhood"] = await rediscover(outcome.id)
@@ -491,6 +498,12 @@ async def submit_operations(
             "note": ("Use the operation results to repair what is left." if asks
                      else "Nothing is left to repair." if "unneeded" in statuses
                      else "All operations were admitted.")}
+
+
+def _said_in_private(entry: Proposal, room: str | None) -> bool:
+    data = fields(entry)
+    return (isinstance(data, CreateIntention) and data.delivery_mode == "choose_moment"
+            and room is not None and split_room(room)[0] == PORTAL)
 
 
 def _admitted_note(entry: Proposal, now: datetime, stored: object) -> str:

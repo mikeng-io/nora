@@ -53,6 +53,7 @@ from tests.integration.test_portal_turn_writes import (
     Acts,
     Web,
     _commit,
+    _matter,
     _operation,
     _refusal,
 )
@@ -122,7 +123,7 @@ class Fire:
 async def asked(web: Web, **fields: Any) -> str:
     """Ada asks for the reminder in the web app; the plan's id."""
     _, (answer,) = await web.say("Fixture remind me to call the dentist", Acts(_commit(
-        "open", PLAN, delivery="choose_moment", trigger=AT, **fields)))
+        "open", PLAN, **{"delivery": "choose_moment", "trigger": AT, **fields})))
     assert answer["status"] == "ok", answer
     return answer["operations"][0]["id"]
 
@@ -198,39 +199,79 @@ async def test_reflection_may_not_turn_what_was_asked_into_something_else(web):
     assert result.outcomes == (Refusal("not_asked_here", "delivery"),)
 
 
-async def test_it_waits_while_a_private_chat_is_not_allowed_and_then_comes(web):
+async def claims(web: Web) -> list[tuple[str, int]]:
+    """Every time the reminder came due: how its claim stands, and its failed tries."""
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with web.world.engine.connect() as conn:
+        return [tuple(row) for row in await conn.execute(
+            sa.select(c.state, c.attempts).order_by(c.occurrence))]
+
+
+async def silences(web: Web) -> list[str]:
+    out = NORA_PASS_OUTPUT.c
+    async with web.world.engine.connect() as conn:
+        return list(await conn.scalars(sa.select(out.silence_reason).where(
+            out.output_kind == "silence", out["pass"].like("proactive:%"))))
+
+
+async def test_without_the_permission_it_ends_unsaid_before_anything_is_read(web):
     await asked(web)
     await direct(web, Effect.DENY)
     fire = Fire(web, Speaks())
 
     assert await fire.look() == []
-    assert fire.model.invocations == 0
+    assert (await claims(web), await silences(web)) == ([("closed", 0)], ["room_not_allowed"])
 
     await direct(web, None)
-    assert await fire.look(DUE + timedelta(minutes=10)) == [REMINDER]
+    assert await fire.look(DUE + timedelta(hours=1)) == []
+    assert fire.model.invocations == 0
 
 
-async def test_a_permission_taken_away_while_she_writes_holds_her_words_back(web):
+async def test_a_permission_taken_away_while_she_writes_ends_it_unsaid(web):
     await asked(web)
     fire = Fire(web, Speaks(first=lambda: direct(web, Effect.DENY)))
 
     assert await fire.look() == []
     assert fire.model.invocations == 1
+    assert (await claims(web), await silences(web)) == ([("closed", 0)], ["room_not_allowed"])
 
-    fire.model.first = None
+
+async def test_one_that_repeats_comes_again_after_a_day_without_the_permission(web):
+    await asked(web, trigger={**AT, "recurrence": {"every": "daily", "count": 3}})
+    await direct(web, Effect.DENY)
+    fire = Fire(web, Speaks())
+    assert await fire.look() == []
+
     await direct(web, None)
-    assert await fire.look(DUE + timedelta(minutes=10)) == [REMINDER]
+    assert await fire.look(DUE + timedelta(days=1)) == [REMINDER]
+    assert await claims(web) == [("closed", 0), ("closed", 0)]
 
 
-async def test_a_permission_nobody_can_tell_is_no_permission_and_is_asked_again(web):
+async def test_an_unreadable_permission_is_tried_with_growing_pauses_and_never_ends_it(web):
+    await asked(web)
+    fire = Fire(web, Speaks())
+    web.grants.down = True
+
+    for tries in range(1, 11):
+        assert await fire.look(DUE + timedelta(minutes=2 ** (tries - 1) - 1)) == []
+        assert await claims(web) == [("released" if tries < 10 else "parked", tries)]
+
+    assert fire.model.invocations == 0
+
+
+@pytest.mark.parametrize("while_she_writes", [False, True])
+async def test_after_a_short_outage_of_the_permission_it_comes(web, while_she_writes):
     await asked(web)
 
     async def outage() -> None:
-        web.grants.down = not web.grants.down and not fire.model.invocations
+        web.grants.down = True
 
-    fire = Fire(web, Speaks(first=outage))
+    fire = Fire(web, Speaks(first=outage if while_she_writes else None))
+    web.grants.down = not while_she_writes
     assert await fire.look() == []
-    web.grants.down = False
+    assert await claims(web) == [("released", 1)]
+
+    web.grants.down, fire.model.first = False, None
     assert await fire.look(DUE + timedelta(minutes=10)) == [REMINDER]
 
 
@@ -258,7 +299,7 @@ async def test_a_second_try_after_it_was_said_says_nothing(web):
         await conn.execute(sa.update(GRAPH_STIMULUS_CLAIM).values(state="released", attempts=0))
 
     assert await fire.look(DUE + timedelta(hours=1)) == [REMINDER]
-    assert fire.model.invocations == 2
+    assert fire.model.invocations == 1
 
 
 async def test_a_group_asked_for_from_a_private_chat_is_refused(web):
@@ -302,41 +343,30 @@ async def test_what_a_picture_in_the_chat_showed_is_told_to_the_pass(web):
     assert "call the dentist [a fixture letter]" in fire.model.shown[0]["prompt"]
 
 
-async def claims(web: Web) -> list[tuple[str, int]]:
-    async with web.world.engine.connect() as conn:
-        return [tuple(row) for row in await conn.execute(sa.select(
-            GRAPH_STIMULUS_CLAIM.c.state, GRAPH_STIMULUS_CLAIM.c.attempts))]
+ONLY_HERE = "arrives in this private chat and nowhere else"
 
 
-async def test_one_denied_for_good_waits_a_day_and_then_ends_once_with_its_reason(web):
-    await asked(web)
-    await direct(web, Effect.DENY)
-    fire = Fire(web, Speaks())
+async def test_nora_reads_as_she_plans_it_that_it_comes_in_this_chat_alone(web):
+    """Asked for a group, it knows before it answers that it cannot write there later."""
+    _, (opened,) = await web.say("Fixture tell the dinner group at six", Acts(_commit(
+        "open", "Tell the fixture group", delivery="choose_moment", trigger=AT)))
+    plan = opened["operations"][0]
+    _, (_, moved) = await web.say("Fixture make it later", Acts(
+        ("graph_read", {"id": plan["id"]}), _commit(
+            "revise", "Tell the group", base=plan["id"], delivery="choose_moment", trigger=AT)))
+    _, (unsent,) = await web.say("Fixture I may move house", Acts(
+        _commit("open", "Ask how it went")))
 
-    assert await fire.look(SOON + timedelta(hours=23)) == []
-    assert await claims(web) == [("released", 0)]
-    assert await fire.look(SOON + timedelta(hours=25)) == []
-    assert await claims(web) == [("closed", 0)]
-    async with web.world.engine.connect() as conn:
-        said_nothing = sa.select(NORA_PASS_OUTPUT.c.silence_reason).where(
-            NORA_PASS_OUTPUT.c.output_kind == "silence",
-            NORA_PASS_OUTPUT.c["pass"].like("proactive:%"))
-        assert list(await conn.scalars(said_nothing)) == ["room_not_allowed"]
-
-    await direct(web, None)
-    assert await fire.look(SOON + timedelta(days=21)) == []
-    assert fire.model.invocations == 0
+    assert ONLY_HERE in plan["note"] and "cannot write there later" in plan["note"]
+    assert ONLY_HERE in moved["operations"][0]["note"]
+    assert ONLY_HERE not in unsent["operations"][0]["note"]
 
 
-async def test_an_outage_of_more_than_ten_rounds_uses_up_no_attempt(web):
-    await asked(web)
-    fire = Fire(web, Speaks())
-    web.grants.down = True
+async def test_a_groups_own_reminder_moved_from_here_is_not_said_to_come_here(web):
+    key = await _matter(web, GROUP, delivery_mode="choose_moment", trigger=PARSED)
 
-    for hour in range(12):
-        assert await fire.look(DUE + timedelta(hours=hour)) == []
-        assert await claims(web) == [("released", 0)]
+    _, (_, moved) = await web.say("Fixture move it", Acts(("graph_read", {"id": key}), _commit(
+        "revise", base=key, delivery="choose_moment", trigger=AT)))
 
-    web.grants.down = False
-    assert await fire.look(DUE + timedelta(hours=13)) == [REMINDER]
-    assert fire.model.invocations == 1
+    assert moved["status"] == "ok", moved
+    assert ONLY_HERE not in moved["operations"][0]["note"]

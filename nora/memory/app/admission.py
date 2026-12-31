@@ -407,7 +407,7 @@ class AdmissionService:
             stored = Stored(
                 choice.row.id, choice.base.id if choice.base is not None else None,
                 tuple(extra.row.id for extra in choice.deliveries), *left_unsaid(proposal),
-                unknown_people=unknown, repeats=repeats)
+                unknown_people=unknown, repeats=repeats, room=choice.row.origin_room)
             related = tuple(Stored(t.row.id, t.base.id if t.base else None) for t in choice.topics)
             if not write:
                 if isinstance(data, CreateClaim) and data.part == "grade":
