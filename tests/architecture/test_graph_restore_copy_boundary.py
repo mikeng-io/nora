@@ -97,7 +97,7 @@ _COPY_BODIES = {
     _SAVED: "90bc34f6fea5de32e1f2",
     _HEADS: "c3e048f8a5a97f58c614",
     _NOT_HELD: "daf34fc023b4b183bc6a",
-    _PREPARE_SAVED: "663b8cdeba55b068d8e9",
+    _PREPARE_SAVED: "5a8f92e86fd3676e8e72",
     _VERIFY: "a3d840050ee2b1fbb5d1",
     _GATE: "dada280ba5bb4d8e392d",
     _REWIND: "2e40344388fb5a62934b",
@@ -116,7 +116,7 @@ _COPY_BODIES = {
     "evals.runner.Runner._moment_templates": "3a11bad7907acf2f8814",
     # Shared setup owns rewind and cut verification. Restore still gates composition on setup.
     "evals.runner.Runner._restore": "5f38e95596bf3f7e6f42",
-    "evals.runner.Runner.setup": "ed5e1974aac6452dd169",
+    "evals.runner.Runner.setup": "f39101ed0a005a8f2b10",
     _AS_OF: "04e4cf33f9945aea1ded",
     _APPEND_ONLY: "b8c9489274fe981f2964",
     _BUILDER: "55b7635e8c9ed562012b",

@@ -133,6 +133,9 @@ class MediaComprehension:
                 conversation_id=conversation_id, person=person, timestamp=timestamp, owed=owed,
             ))
 
+    def is_reading(self, sha256: str) -> bool:
+        return sha256 in self._inflight
+
     def keep_no_record(self) -> None:
         """Read what arrives and nothing later: no item is marked as owed or looked at again."""
         self._owed = None

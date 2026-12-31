@@ -221,11 +221,20 @@ class SemanticClock:
         self._start = start
         self._started = None if stepped else monotonic()
         self._until: datetime | None = None
+        self._end: datetime | None = None
 
     def __call__(self) -> datetime:
+        return self._at(monotonic())
+
+    def _at(self, instant: float) -> datetime:
         if self._started is None:
             return self._start
-        return self._start + timedelta(seconds=monotonic() - self._started)
+        now = self._start + timedelta(seconds=instant - self._started)
+        return now if self._end is None else min(now, self._end)
+
+    def end_at(self, end: datetime) -> None:
+        """Stand still from `end` on: what is still being done then is done at that very time."""
+        self._end = end
 
     @contextmanager
     def held(self) -> Iterator[None]:
@@ -269,8 +278,7 @@ class SemanticClock:
         self, target: datetime | timedelta, *, allow_elapsed: bool,
     ) -> tuple[datetime, timedelta]:
         instant = monotonic()
-        now = (self._start if self._started is None
-               else self._start + timedelta(seconds=instant - self._started))
+        now = self._at(instant)
         at = now + target if isinstance(target, timedelta) else target
         if at < now:
             if allow_elapsed:

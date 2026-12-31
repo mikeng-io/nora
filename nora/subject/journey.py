@@ -102,11 +102,11 @@ def message_envelope(
 
 
 async def settled_event(
-    engine: Any, canonical: Any, task: asyncio.Task, *, cfg: Config,
+    engine: Any, canonical: Any, task: asyncio.Task, *, cfg: Config, behind: int = 0,
 ) -> tuple[Any, Any]:
     """Return the event and settled work. Retained failures and uncertainty are errors. Allow time
-    for a real model call and send because turn work settles after both."""
-    seconds = cfg.llm.timeout_seconds + 60
+    for a real model call and send, and for each of the answers it waits `behind`."""
+    seconds = (cfg.llm.timeout_seconds + 60) * (1 + behind)
     async with asyncio.timeout(seconds):
         while True:
             async with engine.connect() as conn:
@@ -242,18 +242,29 @@ class JourneyDriver:
         """Use the owning platform and account stream. Preserve declared actor, identity and sent,
         received and queued times through admission. Return explicit declines and raise on
         unexpected states."""
+        admitted, work = await self.settled_declared(await self.enqueue_declared(declared))
+        return declared, admitted, work
+
+    async def enqueue_declared(self, declared: Envelope) -> Any:
+        """Hand the input to its bridge's stream and return its event's id, without waiting."""
         reader = self._declared_reader(declared)
-        producer = StreamProducer(self.runtime.redis, reader.stream)
-        _, canonical = await producer.enqueue(declared)
+        _, canonical = await StreamProducer(self.runtime.redis, reader.stream).enqueue(declared)
+        return canonical
+
+    async def settled_declared(
+        self, canonical: Any, *, behind: int = 0,
+    ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
+        """The input's event and work once both have ended; it waits `behind` other answers."""
         if self.task is None:
             raise EvidenceError("the app never started for this journey")
-        event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg)
+        event, work = await settled_event(self.engine, canonical, self.task, cfg=self.subject.cfg,
+                                          **({"behind": behind} if behind else {}))
         admitted = dict(event)
         if event["state"] == "intentional_skip":
             admitted["outcome"] = DECLINED_AT_ADMISSION
         elif event["state"] != "done":
             raise EvidenceError(f"bridge admission ended {event['state']!r}")
-        return declared, admitted, [dict(row) for row in work]
+        return admitted, [dict(row) for row in work]
 
     def message_envelope(
         self, sender: PersonRef, text: str, *, mention: bool, event_id: str, stamp: int,

@@ -1,14 +1,20 @@
-"""Prepare case-owned seed rows and carry their evidence into each clone."""
+"""Prepare what a case owns: its services, its seed rows, and their evidence in each clone."""
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
 
+from aiohttp import web
+
+from evals import situation
 from evals.case import Case, Message
 from evals.projection import SEED_WRITTEN
-from nora.subject.eval_evidence import current
+from evals.story_stimulus import IN_A_STORY, story_applications, story_of, world_of
+from nora.subject.bridge_stubs import BridgeStubs, stub_services
+from nora.subject.eval_evidence import EvidenceError, current
 from nora.subject.obtain import Subject
 from nora.subject.seed import seed_compute_job, seed_document
 
@@ -61,3 +67,40 @@ async def write_seed(case: Case, subject: Subject, cut: datetime) -> tuple[int, 
                                       if stored_job.completed_at else None),
                         at_ms=case.anchor.before_ms)
     return cursor
+
+
+def applications(
+    case: Case, cfg: Any, bridge: BridgeStubs,
+    model: Callable[..., Awaitable[web.StreamResponse]] | None,
+) -> tuple[dict[str, web.Application], Any]:
+    """Every service binding of one trial: the world, the bridge stubs and the model."""
+    platforms = {f"platforms.{name}.base_url": name for name in type(cfg.platforms).model_fields
+                 if getattr(cfg.platforms, name).enabled}
+    world = world_of(case).http
+    playback = world.playback()
+    world.request_log = playback.request_log
+    served: dict[str, str] = {}
+    for path, service in playback.bindings.items():
+        if path in platforms:
+            if service in served:
+                raise ValueError("a world service serves one platform")
+            served[service] = platforms[path]
+
+    def recorded(platform: str, app: web.Application) -> None:
+        direct = getattr(cfg.platforms, platform).mode == "direct"
+        bridge.add_routes(platform, app, direct=direct, recorded=True)
+
+    apps = playback.applications(
+        before=lambda service, app: (recorded(served[service], app)
+                                     if service in served else None))
+    stub_services(cfg, bridge, apps, situation.LIVE_HANDLE_STANDINS)
+    apps.update(story_applications(story_of(case)))
+    model_paths = ("llm.base_url", *(f"providers.{name}.base_url" for name in cfg.providers))
+    if model is not None:
+        llm = web.Application()
+        llm[IN_A_STORY] = story_of(case) is not None
+        llm.router.add_post("/v1/chat/completions", model)
+        apps.update(dict.fromkeys(model_paths, llm))
+    elif set(model_paths).intersection(apps):
+        raise EvidenceError("live model routes cannot bind to a recorded service")
+    return apps, playback

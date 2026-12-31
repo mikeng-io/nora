@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
-from collections.abc import Callable, Sequence
+from collections.abc import Awaitable, Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any
@@ -318,12 +318,19 @@ def _step_candidates(
     return candidates
 
 
+def has_poller_tick(since: datetime, after: datetime, at: datetime, tick_seconds: float) -> bool:
+    """Whether the grid anchored at `since` has a tick in `(after, at]`."""
+    return _last_poller_tick(since, at, tick_seconds) > after
+
+
 async def _run_candidate(
     driver: JourneyDriver, poller: Any, clock: SemanticClock,
     advance: Callable[[datetime, str], None], at: datetime, rule: str,
-    *, poll_on_clock: bool,
+    *, poll_on_clock: bool, on_the_way: Callable[[datetime], Awaitable[None]] | None,
 ) -> bool:
     """Execute one scheduled step; return whether `poller.poll()` ran at `at`."""
+    if on_the_way is not None:
+        await on_the_way(at)
     if at > clock():
         advance(at, rule)
     await _tick_observe(driver, clock)
@@ -380,12 +387,11 @@ async def run_window(
     advance: Callable[[datetime, str], None],
     timeout_seconds: float = 300.0, max_steps: int = 200, max_wakes: int = DEFAULT_MAX_WAKES,
     stop: Callable[[], bool] | None = None,
+    on_the_way: Callable[[datetime], Awaitable[None]] | None = None, goes_on: bool = False,
 ) -> WindowRun:
-    """Advance `(since, until]` admission-by-admission through the real wake poller.
-
-    `stop` is read after every drain: when it returns True the window raises
-    `WindowStopped` with no wake of its own in flight.
-    """
+    """Advance `(since, until]` admission-by-admission through the real wake poller. `stop` is read
+    after every drain and raises `WindowStopped` with no wake in flight. `on_the_way` brings in what
+    happens up to each jump. The unit `goes_on` after `until`: `left_undone` tells what stays."""
     if since.utcoffset() is None or until.utcoffset() is None or until <= since:
         raise EvidenceError("window requires aware instants with since < until")
     clock.begin_window(until)
@@ -430,7 +436,8 @@ async def run_window(
                 step = await poller.next_window_step(
                     unit, clock(), until, ignore_parked=opening_wake, claim_until=last_tick,
                 )
-                _refuse_wake_step(step.status)
+                if not (goes_on and step.status == "stranded"):
+                    _refuse_wake_step(step.status)
                 if step.status == "busy":
                     owner = "graph_stimulus_claim claimant=wake state=claimed"
                     await asyncio.sleep(0.02)
@@ -452,10 +459,13 @@ async def run_window(
                     if await _run_candidate(
                         driver, poller, clock, advance, at, rule,
                         poll_on_clock=_is_poller_tick(since, at, tick_seconds),
+                        on_the_way=on_the_way,
                     ):
                         last_polled_tick = at
                     continue
                 if clock() < until:
+                    if on_the_way is not None:
+                        await on_the_way(until)
                     advance(until, "window_end")
                     await _tick_observe(driver, clock)
                     if until == last_tick and last_polled_tick != until:
@@ -464,9 +474,10 @@ async def run_window(
                         await _drain_poller(driver, poller)
                         await _tick_observe(driver, clock)
                         continue
-                if review_step is not None and review_step[1] == "review_stranded":
+                if (review_step is not None and review_step[1] == "review_stranded"
+                        and not goes_on):
                     raise EvidenceError("window ended with failed scheduled review")
-                if proactive_due is not None:
+                if proactive_due is not None and not goes_on:
                     raise EvidenceError("window ended with an unsettled due reminder")
                 unclaimed_context = step.unclaimed_context
                 break
@@ -480,6 +491,32 @@ async def run_window(
         unit=unit, since=since, until=until, wakes=wakes,
         unclaimed_context=unclaimed_context,
     )
+
+
+async def left_undone(
+    driver: JourneyDriver, clock: SemanticClock, *, since: datetime, until: datetime,
+) -> tuple[str, ...]:
+    """What she owed by `until` and has not done, by the database and her own rules. `since` anchors
+    the poller's grid. An item that a closed pass left for the next is none: that pass ended."""
+    unit, poller = driver.subject.unit, driver.subject.deps.wake_poller
+    last_tick = _last_poller_tick(since, until, driver.subject.cfg.cognition.tick_seconds)
+    c = GRAPH_STIMULUS_CLAIM.c
+    async with driver.engine.connect() as conn:
+        rows = (await conn.execute(sa.select(c.claimant, c.state, c.pass_id).where(
+            c.unit == unit).distinct())).all()
+    closed = {row.pass_id for row in rows if row.state == "closed"}
+    undone = {f"{row.claimant} {row.state}" for row in rows if row.state != "closed"
+              and not (row.state == "released" and row.pass_id in closed)}
+    step = await poller.next_window_step(unit, clock(), until, claim_until=last_tick)
+    if step.status not in ("done", "stranded"):
+        undone.add(f"wake {step.status}")
+    review = await poller.next_review_step(unit, clock(), last_tick)
+    if review is not None and review[1] == "review_stranded":
+        undone.add("review released")
+    if driver.subject.cfg.heartbeat.enabled and (
+            await _proactive_state(driver.engine, unit, until, frozenset()))[2] is not None:
+        undone.add("proactive due")
+    return tuple(sorted(undone))
 
 
 async def unit_room_scope(

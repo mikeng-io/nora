@@ -604,6 +604,11 @@ KNOWN_CALLS = {
  # The eval harness runs cancellable migrations on its own temporary databases.
  'subject/sandbox_trial.py': {'_trim_history sa.delete ROW_HISTORY': 2},
  'subject/sandbox_restore.py': {'_migrate_in_worker asyncio.create_subprocess_exec': 1},
+ # An invented story's own pictures and sounds go into the trial's file store, a directory that
+ # ends with the trial. Nobody outside is reached.
+ 'subject/story_play.py': {'StoryPlayer._set_up self._deps.blobs.put': 1},
+ 'subject/story_private.py': {'PrivateRooms.upload self._uploads.put key': 1,
+                              '_Uploads._blob self._blobs.put': 1},
  # The saved-state rewind resets runtime tables on a disposable trial clone.
  'subject/saved_state.py': {
      'drop_what_no_restore_holds sa.delete METADATA.tables[table]': 1,

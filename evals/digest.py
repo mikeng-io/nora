@@ -11,7 +11,7 @@ from pathlib import Path
 from typing import Any, Literal
 from xml.parsers import expat
 
-from evals.outcome import ERROR, FAIL, PASS, UNKNOWN
+from evals.outcome import ERROR, FAIL, PASS, UNKNOWN, UNMEASURED
 from evals.report_html import _trial_events
 from nora.subject.effects import tool_outcome
 from nora.subject.eval_evidence import EvidenceError, read_events
@@ -23,7 +23,7 @@ _STAGES = {
     "input", "perception", "encoding", "linking", "retrieval", "context", "decision",
     "execution", "settlement", "grader", "specification", "unknown",
 }
-_VERDICTS = {PASS: "P", FAIL: "F", ERROR: "E", UNKNOWN: "E"}
+_VERDICTS = {PASS: "P", FAIL: "F", ERROR: "E", UNKNOWN: "E", UNMEASURED: "U"}
 _BLOCK_START = re.compile(r"<[A-Za-z_][\w.-]*(?=[\s/>]|$)")
 _LOG_VOLATILE = re.compile(
     r"(?P<label>\b(?:id|(?:event|trace|span|request|attempt|case|run|message|user)[_-]id)"

@@ -6,16 +6,20 @@ import base64
 import ipaddress
 import json
 import sys
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from http import HTTPStatus
 from types import FrameType
-from typing import Any
+from typing import Any, Protocol
 from urllib.parse import urlsplit
 
 import aiohttp
+import httpx
+import httpx2
 from aiohttp.client_proto import ResponseHandler
 from aiohttp.http_writer import StreamWriter
+from aiohttp.payload import BytesPayload
 from multidict import CIMultiDict, CIMultiDictProxy
 from opentelemetry import trace
 from opentelemetry.semconv._incubating.attributes.gen_ai_attributes import GEN_AI_TOOL_NAME
@@ -118,11 +122,24 @@ def _response(row: dict[str, Any], url: URL) -> ReplayResponse:
                           body.replace("${service_origin}", str(url.origin())).encode())
 
 
+class Outside(Protocol):
+    """Answers by what stands in a request and by the test's time, where a row has one address."""
+
+    def on(self, clock: Callable[[], datetime]) -> Outside: ...
+
+    def answer(self, method: str, url: URL, body: bytes) -> tuple[str, dict[str, Any]] | str:
+        """The answering entry and its row, or why there is none."""
+        ...
+
+
 class UrlWorld:
     """One opening of a case's URL set and its in-memory attempt identities."""
 
-    def __init__(self, rows: Mapping[str, Any] | None) -> None:
+    def __init__(self, rows: Mapping[str, Any] | None, outside: Outside | None = None) -> None:
+        #: Only declared rows make an undeclared address the case's failure; a gap of
+        #: `outside` is the world's.
         self.owns_urls = rows is not None
+        self._outside = outside
         self._rows = {http_url(url): (str(index), row)
                       for index, (url, row) in enumerate((rows or {}).items(), 1)}
         self._path_rows = {http_path_key(url): entry for url, entry in self._rows.items()
@@ -137,11 +154,24 @@ class UrlWorld:
     def attempted(self, attempt: str) -> URL | None:
         return self._attempts.get(attempt)
 
-    def fetch(self, method: str, url: URL, *, component: str = "url_world") -> ReplayResponse:
+    def run_on(self, clock: Callable[[], datetime]) -> None:
+        """Give an outside that came without a clock the trial's own."""
+        if self._outside is not None:
+            self._outside = self._outside.on(clock)
+
+    def fetch(self, method: str, url: URL, component: str = "url_world",
+              body: bytes = b"") -> ReplayResponse:
         key = http_path_key(url)
         matched = self._rows.get(url) or self._path_rows.get(key) or next(
             (entry for (*origin, prefix), entry in self._prefix_rows
              if origin == [*key[:3]] and key[3].startswith(prefix)), None)
+        undeclared = "URL response not declared"
+        if matched is None and self._outside is not None:
+            answered = self._outside.answer(method, url, body)
+            if isinstance(answered, str):
+                undeclared = answered
+            else:
+                matched = answered
         row_id, row = matched if matched is not None else (None, None)
         safe = url.with_user(None).with_query([(key, "") for key in url.query])
         attempt = str(len(self._attempts) + 1)
@@ -153,12 +183,23 @@ class UrlWorld:
                             matched_row=row_id)
         if row is not None and "unavailable" not in row:
             return _response(row, url)
-        reason = row["unavailable"] if row is not None else "URL response not declared"
+        reason = row["unavailable"] if row is not None else undeclared
         if evidence:
             evidence.record(WORLD_UNAVAILABLE, service="url_world", method=method,
                             path=str(safe), reason=reason, fetch_attempt=attempt,
                             host=url.host, component=component)
         return ReplayResponse(503, {}, b"external response unavailable")
+
+
+def sent_bytes(request: Any) -> bytes:
+    """What a client's request carries, or nothing for an upload that can be read only once."""
+    if isinstance(request, aiohttp.ClientRequest):
+        body = request.body
+        return body.decode(errors="replace").encode() if isinstance(body, BytesPayload) else b""
+    try:
+        return bytes(request.content)
+    except (httpx.StreamError, httpx2.StreamError):
+        return b""
 
 
 def aiohttp_response(request: aiohttp.ClientRequest, response: ReplayResponse,
