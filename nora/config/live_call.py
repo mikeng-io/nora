@@ -31,7 +31,7 @@ class LiveCallConfig(BaseModel):
     #: Where on Vertex AI it runs. The sign-in is `[google_cloud]`'s.
     location: str = Field(default="asia-south1", min_length=1)
     voice: str = Field(default="Aoede", min_length=1)
-    language: str = Field(default="yue-HK", min_length=1)
+    language: str = Field(default="en-US", min_length=1)
 
     #: A call in which nobody speaks ends after so long, and the page says so shortly before.
     quiet_seconds: float = Field(default=30.0, ge=10, le=600)

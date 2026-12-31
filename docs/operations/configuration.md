@@ -726,7 +726,7 @@ Google**, with what Nora is told at its beginning and what she looks up in it.
 | `people` | none | the person ids that may call; nobody else is offered one |
 | `recognition` | `false` | whether she is told by name who the camera shows, as [`[media.recognition]`](../design/media/recognition.md) lets her |
 | `model`, `location` | `gemini-3.8-live`, `asia-south1` | the speech model, and where on Vertex AI it runs |
-| `voice`, `language` | `Aoede`, `yue-HK` | how she sounds and what she mostly speaks |
+| `voice`, `language` | `Aoede`, `en-US` | how she sounds and what she mostly speaks |
 | `quiet_seconds`, `notice_seconds` | `30`, `10` | a call in which nobody speaks ends after so long; the page says so that long before |
 | `longest_seconds` | `600` | a call ends after so long, whatever happens in it |
 | `host_url`, `nora_url` | `http://call-host:9114`, `http://nora:9110` | where the call host answers the public door, and Nora the call host |

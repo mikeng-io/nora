@@ -53,7 +53,7 @@ def config_toml(tmp_path, media_root):
     path = tmp_path / "config.toml"
     shutil.copy(root / "config.example.toml", path)
     text = path.read_text()
-    marker = 'data_dir = "~/workspace/nora/data"'
+    marker = 'data_dir = "/app/data"'
     assert marker in text, "config.example.toml's [store].data_dir moved"
     path.write_text(text.replace(marker, f'data_dir = "{media_root.parent}"'))
     return path
