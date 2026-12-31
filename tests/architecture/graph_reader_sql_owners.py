@@ -415,10 +415,11 @@ WRITE_SQL_OWNERS = {
     ("nora.memory.adapters.review_anchors", "SqlReviewTargets.upcoming_guesses"),
     ("nora.memory.adapters.wake_claims", "SqlWakeClaims.next_window_step"),
     ("nora.subject.window_run", "_opening_state"),
+    ("nora.subject.window_run", "_proactive_due"),
     ("nora.subject.window_run", "_proactive_state"),
     ("nora.subject.window_run", "_recorded_wakes"),
     ("nora.subject.window_run", "owning_wake_passes"),
-    # Which of the unit's claims never closed: claimant, state and pass id alone.
+    # Which of the unit's claims never closed: claimant, state, ids and time, for an error alone.
     ("nora.subject.window_run", "left_undone"),
 } | {
     # An invented story's own trial, which began in an empty database: what stands there is held
